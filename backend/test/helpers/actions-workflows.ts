@@ -165,8 +165,17 @@ export function gateCommands(script: string): readonly string[] {
  * the two cannot come to disagree about what the filter says.
  */
 export function pullRequestPaths(source: string): readonly string[] {
+  return triggerPaths(source, 'pull_request');
+}
+
+/** The same for `on.push.paths`; empty when the workflow runs on every push. */
+export function pushPaths(source: string): readonly string[] {
+  return triggerPaths(source, 'push');
+}
+
+function triggerPaths(source: string, event: 'pull_request' | 'push'): readonly string[] {
   const on = /^on:\s*\n((?:[ \t]+.*\n|\s*\n)*)/m.exec(source)?.[1] ?? '';
-  const block = /^ {2}pull_request:\s*\n((?: {4}.*\n|\s*\n)*)/m.exec(on)?.[1] ?? '';
+  const block = new RegExp(`^ {2}${event}:\\s*\\n((?: {4}.*\\n|\\s*\\n)*)`, 'm').exec(on)?.[1] ?? '';
   const paths = /^ {4}paths:\s*\n((?: {6}.*\n|\s*\n)*)/m.exec(block)?.[1] ?? '';
   return paths
     .split('\n')

@@ -36,6 +36,9 @@ import {
   type ReturnCaseSummary,
   type ReturnStatusDto,
   type SettlementPrefill,
+  RETURN_REFUND_SETTLED_EVENT,
+  ReturnRefundSettledEventV1Schema,
+  type ReturnRefundSettledEventV1,
 } from './returns.js';
 import {
   GUEST_VERIFICATION_LINK_VALID_MINUTES,
@@ -304,8 +307,15 @@ describe('the authorizer and the case reference (180 FR-A41 – FR-A44, D-7)', (
     );
   });
 
-  it('leaves the sort unchanged: the authorizer is not sortable', () => {
-    expect(adminReturnsSortSchema.options).toEqual(['submittedAt:asc', 'submittedAt:desc', 'rmaNumber:asc', 'rmaNumber:desc']);
+  it('sorts by the filing, the number and the refund deadline (issue #905): the authorizer is not sortable', () => {
+    expect(adminReturnsSortSchema.options).toEqual([
+      'submittedAt:asc',
+      'submittedAt:desc',
+      'rmaNumber:asc',
+      'rmaNumber:desc',
+      'reimbursementDueAt:asc',
+      'reimbursementDueAt:desc',
+    ]);
   });
 });
 
@@ -749,5 +759,48 @@ describe('guest complaints — contracts (181 G-1)', () => {
       const { guest: _g, ...withoutGuest } = event;
       expect(ReturnCaseCreatedEventV1Schema.safeParse(withoutGuest).success).toBe(false);
     });
+  });
+});
+
+/**
+ * `specs/215-product-reviews/` T035a (contracts/ports-and-events.md §1b) — the
+ * settlement event is published with its payload type, and gains the case's
+ * `orderId`: `null` for a case without a platform order
+ * (`specs/180-off-platform-complaints/`).
+ */
+describe('return.refund.settled.v1 — published (215 T035a)', () => {
+  const event = {
+    eventId: U(1),
+    occurredAt: '2026-12-22T10:00:00.000Z',
+    returnCaseId: U(2),
+    orderId: U(3),
+    refundId: U(4),
+    resolutionType: 'refund',
+    amount: 12.5,
+    currency: 'PLN',
+    settlementState: 'settled',
+  };
+
+  it('names the event', () => {
+    expect(RETURN_REFUND_SETTLED_EVENT).toBe('return.refund.settled.v1');
+  });
+
+  it('carries the order id, and null for a case without a platform order', () => {
+    expect(ReturnRefundSettledEventV1Schema.parse(event).orderId).toBe(U(3));
+    expect(ReturnRefundSettledEventV1Schema.parse({ ...event, orderId: null, refundId: null, settlementState: null }).orderId).toBeNull();
+    const { orderId: _o, ...withoutOrder } = event;
+    expect(ReturnRefundSettledEventV1Schema.safeParse(withoutOrder).success).toBe(false);
+    expect(ReturnRefundSettledEventV1Schema.safeParse({ ...event, note: 'x' }).success).toBe(false);
+  });
+
+  it('may say how much of a refund is paid out (issue #3395)', () => {
+    expect(ReturnRefundSettledEventV1Schema.parse(event).paidOutAmount).toBeUndefined();
+    expect(ReturnRefundSettledEventV1Schema.parse({ ...event, paidOutAmount: 0 }).paidOutAmount).toBe(0);
+  });
+
+  it('types the payload as the schema reads it', () => {
+    expectTypeOf<ReturnRefundSettledEventV1['orderId']>().toEqualTypeOf<string | null>();
+    expectTypeOf<ReturnRefundSettledEventV1['refundId']>().toEqualTypeOf<string | null>();
+    expectTypeOf<ReturnRefundSettledEventV1['amount']>().toEqualTypeOf<number>();
   });
 });

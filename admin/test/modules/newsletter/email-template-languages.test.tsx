@@ -30,6 +30,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (props: {
     previewLanguage?: string | null;
     onSaveAsTemplate?: (meta: { name: string; code: string }, data: Data) => Promise<void>;
@@ -75,7 +77,7 @@ const { AutomationBuilder } = await import('../../../../packages/modules/newslet
 const BLOCK = { id: 'block-1', code: 'footer', name: 'Footer', content: canvas, active: true, isSystem: false, version: 1 };
 const AUTOMATION = {
   id: 'automation-1', name: 'Welcome', status: 'draft', triggerType: 'all', triggerTagIds: [],
-  language: 'pl-PL', reentryPolicy: 'once', steps: [{ type: 'send', subject: 'Hello', content: canvas }], version: 1,
+  language: 'pl-PL', reentryPolicy: 'once', runs: { active: 0, completed: 0, cancelled: 0, expired: 0 }, steps: [{ type: 'send', subject: 'Hello', content: canvas }], version: 1,
 };
 const bundle = {
   ...passthroughBundle('newsletter', [...Object.keys(newsletterEn), 'emailBlocks.field.language', 'automation.field.language']),
@@ -85,12 +87,15 @@ const bundle = {
   ]),
 };
 
+const CHANNELS = { data: [{ id: 'channel-1', code: 'shop', name: { en: 'Shop' }, active: true, systemDefault: true }] };
+
 beforeEach(() => {
   get.mockReset().mockImplementation(async (url: string) => {
     if (url.startsWith('/api/v1/admin/sales-channels?')) {
       return { items: [{ code: 'shop', defaultLanguage: 'en-US' }], total: 1 };
     }
     if (url === '/api/v1/admin/sales-channels/shop') return { languages: ['en-US', 'pl-PL'] };
+    if (url === '/api/v1/admin/newsletter/sales-channels') return CHANNELS;
     throw new Error(`Unexpected GET ${url}`);
   });
   listBlocks.mockReset().mockResolvedValue({ items: [BLOCK] });
@@ -226,7 +231,8 @@ describe('newsletter e-mail template locale (#1623)', () => {
         return { items: [{ code: 'shop', defaultLanguage: 'en-US' }] };
       }
       if (url === '/api/v1/admin/sales-channels/shop') return { languages: ['en-US'] };
-      throw new Error(`Unexpected GET ${url}`);
+      if (url === '/api/v1/admin/newsletter/sales-channels') return CHANNELS;
+    throw new Error(`Unexpected GET ${url}`);
     });
     renderAutomation('/newsletter/automations/automation-1');
     await screen.findByDisplayValue('Welcome');

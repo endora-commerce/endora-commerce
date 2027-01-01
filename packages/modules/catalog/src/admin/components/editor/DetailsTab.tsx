@@ -339,7 +339,7 @@ function ContentSection(): ReactNode {
         <SectionSlotStatus section="content" />
         <ScopedFieldGrid>
           <DeclaredFormSection section="content" className={IN_FIELD_GRID} />
-          <ProductUrlRedirects productId={ctx.productId} canWrite={!ctx.readOnly} />
+          <ProductUrlRedirects productId={ctx.productId} version={ctx.state.version} canWrite={!ctx.readOnly} />
         </ScopedFieldGrid>
       </EditorSection>
     </DeclaredFormProvider>
@@ -682,8 +682,8 @@ const SECTION_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
- * A slot field's label as the declared form renders it (D-300.17): the operator row's, in the
- * reader's language, else the contribution's own from its module's bundle.
+ * A slot field's label as the declared form renders it (D-300.17): the operator row's by
+ * `effectiveTextOf`, else the contribution's own from its module's bundle.
  */
 function useSlotLabel(): (wire: string) => string {
   const { t, language } = useTranslationContext();
@@ -691,10 +691,8 @@ function useSlotLabel(): (wire: string) => string {
   const { form } = useEffectiveForm(PRODUCT_FORMS.edit.id);
   return (wire) => {
     const row = form?.slots?.find((slot) => slot.key === wire)?.label;
-    if (row !== undefined) {
-      const text = row.source === 'code' ? t(row.module, row.key) : row.text[language];
-      if (text !== undefined) return text;
-    }
+    const text = effectiveTextOf(row, t, language);
+    if (text !== undefined) return text;
     const slot = contributions.fields.find((field) => `${field.module}.${field.key}` === wire);
     return slot === undefined ? wire : t(slot.module, slot.labelKey);
   };

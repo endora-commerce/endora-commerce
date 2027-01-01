@@ -7,8 +7,8 @@ import { tForLocale } from '../../lib/i18n/messages';
  * Issue #641 (#86) — one-click buy refused by the setting or the buyer's
  * defaults is `422 ONE_CLICK_UNAVAILABLE`, its `details.code` the eligibility
  * reason, where it was `VALIDATION_FAILED` with `details.code:
- * 'one_click_unavailable'`. The product page's one-click action lands on
- * `/cart?error=<code>`, so the cart names the code and each reason.
+ * 'one_click_unavailable'`. Issue #2626 keeps a PDP refusal on the product
+ * page; these keys still name the code when a cart URL carries it.
  */
 function refusal(reason: string): StorefrontApiError {
   return new StorefrontApiError(422, 'ONE_CLICK_UNAVAILABLE', 'One-click buy is not available.', undefined, {

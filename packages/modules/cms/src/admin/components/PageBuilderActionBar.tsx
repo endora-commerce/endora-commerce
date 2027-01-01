@@ -1,16 +1,6 @@
 'use client';
 
-import { createPortal } from 'react-dom';
-import {
-  Children,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { Children, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ActionBar } from '@puckeditor/core';
 import { Columns2, LayoutGrid, Plus } from 'lucide-react';
 import {
@@ -26,83 +16,18 @@ import {
   resolveContentSliderIdForItem,
   resolveTabsPanelForItem,
 } from '@endora-commerce/page-builder-core/editor';
-import { useActionBarTarget, QuickTooltip, wrapQuickTooltip } from '@endora-commerce/page-builder-admin';
+import { useActionBarTarget, QuickTooltip, RowLayoutFlyout, wrapQuickTooltip } from '@endora-commerce/page-builder-admin';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ContentSliderActionBarExtras } from './ContentSliderActionBarExtras.js';
 import { SliderPreviewActionBarExtras } from './SliderPreviewActionBarExtras.js';
 import { TabsActionBarExtras } from './TabsActionBarExtras.js';
 import { isPuckItemType, safeGetPuckItem } from './puck-safe.js';
 
-function RowLayoutFlyout({
-  anchorRef,
-  onClose,
-  onSelect,
-}: {
-  anchorRef: React.RefObject<HTMLElement | null>;
-  onClose: () => void;
-  onSelect: (presetId: RowLayoutPresetId) => void;
-}): ReactElement | null {
-  const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' });
-  const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const anchor = anchorRef.current;
-    if (!anchor) return;
-    const doc = anchor.ownerDocument;
-    setPortalRoot(doc.body);
-    const rect = anchor.getBoundingClientRect();
-    setStyle({
-      position: 'fixed',
-      top: rect.bottom + 6,
-      left: rect.left,
-      zIndex: 9999,
-      visibility: 'visible',
-    });
-  }, [anchorRef]);
-
-  useEffect(() => {
-    const anchor = anchorRef.current;
-    const doc = anchor?.ownerDocument ?? document;
-    const onPointerDown = (event: PointerEvent): void => {
-      const target = event.target as Node;
-      if (menuRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
-      onClose();
-    };
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    doc.addEventListener('pointerdown', onPointerDown);
-    doc.addEventListener('keydown', onKeyDown);
-    return (): void => {
-      doc.removeEventListener('pointerdown', onPointerDown);
-      doc.removeEventListener('keydown', onKeyDown);
-    };
-  }, [anchorRef, onClose]);
-
-  if (!portalRoot) return null;
-
-  return createPortal(
-    <div ref={menuRef} className="pb-row-action-flyout" style={style} role="menu">
-      <p className="pb-row-action-flyout__heading">Layout</p>
-      {ROW_LAYOUT_PRESETS.map((preset) => (
-        <button
-          key={preset.id}
-          type="button"
-          className="pb-row-action-flyout__item"
-          onClick={(): void => onSelect(preset.id)}
-        >
-          {preset.label}
-        </button>
-      ))}
-    </div>,
-    portalRoot,
-  );
-}
-
 function RowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
   const dispatch = usePageBuilderPuck((s) => s.dispatch);
   const getItemById = usePageBuilderPuck((s) => s.getItemById);
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);
+  const t = useTranslation('core');
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchorRef = useRef<HTMLSpanElement>(null);
 
@@ -124,9 +49,9 @@ function RowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
   return (
     <>
       <span ref={layoutAnchorRef} className="pb-row-action-bar__layout-anchor">
-        <QuickTooltip text="Column layout">
+        <QuickTooltip text={t('pageBuilder.rowActions.layout')}>
           <ActionBar.Action
-            label="Column layout"
+            label={t('pageBuilder.rowActions.layout')}
             onClick={(): void => setLayoutOpen((open) => !open)}
           >
             <LayoutGrid size={16} />
@@ -136,18 +61,19 @@ function RowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
       {layoutOpen ? (
         <RowLayoutFlyout
           anchorRef={layoutAnchorRef}
+          presets={ROW_LAYOUT_PRESETS}
           onClose={(): void => setLayoutOpen(false)}
           onSelect={(presetId): void => applyRow((props) => applyRowLayoutPreset(props, presetId))}
         />
       ) : null}
-      <QuickTooltip text="Add column and fit row">
-        <ActionBar.Action label="Add column and fit row" onClick={(): void => applyRow(addColumnFitRow)}>
+      <QuickTooltip text={t('pageBuilder.rowActions.addColumnFit')}>
+        <ActionBar.Action label={t('pageBuilder.rowActions.addColumnFit')} onClick={(): void => applyRow(addColumnFitRow)}>
           <Plus size={16} />
         </ActionBar.Action>
       </QuickTooltip>
-      <QuickTooltip text="Add full-width column">
+      <QuickTooltip text={t('pageBuilder.rowActions.addColumnFull')}>
         <ActionBar.Action
-          label="Add full-width column"
+          label={t('pageBuilder.rowActions.addColumnFull')}
           onClick={(): void => applyRow(addColumnFullWidth)}
         >
           <Columns2 size={16} />
@@ -162,20 +88,31 @@ export function PageBuilderActionBar({
   label,
   children,
   parentAction,
+  readOnly = false,
 }: {
   label?: string;
   children: ReactNode;
   parentAction: ReactNode;
+  /**
+   * Issue #3238 — a read-only editor. The row actions and a slider's add and remove change the
+   * canvas with Puck's own `dispatch`, which its read-only permissions do not reach, so none is
+   * offered; navigation that changes nothing stays.
+   */
+  readOnly?: boolean;
 }): ReactElement {
   const target = useActionBarTarget();
   const selectedItem = usePageBuilderPuck((s) => s.selectedItem);
+  /** The bar is a row's when it carries the row block's name, in whatever language that is. */
+  const rowLabel = usePageBuilderPuck((s) => s.config.components['cms.Row']?.label);
   const selectedRowId =
     selectedItem?.type === 'cms.Row' && typeof selectedItem.props.id === 'string'
       ? selectedItem.props.id
       : null;
   const rowId =
-    label === 'Row' ? (target?.type === 'cms.Row' ? target.id : selectedRowId) : null;
-  const showRowExtras = Boolean(rowId);
+    label !== undefined && label === rowLabel
+      ? (target?.type === 'cms.Row' ? target.id : selectedRowId)
+      : null;
+  const showRowExtras = !readOnly && Boolean(rowId);
 
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);
   const getItemById = usePageBuilderPuck((s) => s.getItemById);
@@ -227,7 +164,7 @@ export function PageBuilderActionBar({
       {contentSliderId || productSliderId || tabsId ? (
         <ActionBar.Group>
           {tabsId ? <TabsActionBarExtras tabsId={tabsId} /> : null}
-          {contentSliderId ? <ContentSliderActionBarExtras sliderId={contentSliderId} /> : null}
+          {contentSliderId ? <ContentSliderActionBarExtras sliderId={contentSliderId} readOnly={readOnly} /> : null}
           {productSliderId ? (
             <SliderPreviewActionBarExtras carouselId={productSliderId} type="catalog.ProductSlider" />
           ) : null}

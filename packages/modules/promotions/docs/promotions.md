@@ -17,10 +17,25 @@ and surfaces the result in the cart and on the placed order.
   fields (cart total, payment method, delivery method, delivery country,
   delivery postal code, organization, customer group, product category) and
   promo-eligible product attributes. Conditions carry an operator
-  (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/
-  `startsWith`) and values; groups combine children with `AND`/`OR` (max depth
+  (*is*, *is not*, *more than*, *from*, *less than*, *up to*, *between*, *is one
+  of*, *is none of*, *contains*, *starts with*; *from*, *up to* and *between*
+  include the values you enter; stored as `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/
+  `between`/`in`/`notIn`/`contains`/`startsWith`) and values; groups combine children with `AND`/`OR` (max depth
   5). A rule may be authored inline or referenced from the **named-rule**
-  library (`promotion_rules`).
+  library (`promotion_rules`). A stored value that a picker does not list, such
+  as an organization you have no access to or one that no longer exists, is shown
+  as *Not in the list* and stays in the condition until you take it off. The
+  library offers the same lists as the rule of a promotion. The organization list
+  shows the first 200 by name; type a part of the name to find any other.
+- **Typed values** — an amount takes a comma or a dot as its decimal sign:
+  `500,50` and `500.50` are the same. *Between* has two fields. *Is one of* and
+  *is none of* take a list: separate its values with a semicolon, a new line, or
+  a comma and a space. When you leave the field, the line below it says how the
+  value was read; text that is not a number, or an amount left empty, is refused
+  there. A stored condition
+  with more values than its operator uses is shown with what counts and what was
+  probably meant, and the rule is saved only after you choose. Until then the
+  promotion works as before.
 - **Action** — one configured effect from the registry. Built-ins:
   `free_delivery`, `percentage_off_cart`, `amount_off_cart`,
   `buy_x_get_y_free` (cheapest/most-expensive target), `spend_x_percent_off`,
@@ -40,7 +55,9 @@ and surfaces the result in the cart and on the placed order.
   pool. Usage is counted only on successful order placement.
 - **Statistics** — `promotion_usages` records each finalized redemption with
   denormalized dimensions, aggregated into totals + breakdowns by customer,
-  customer group, organization, and sales channel.
+  customer group, organization, and sales channel. An administrator limited to
+  some organizations sees the figures of those organizations. The usage limits
+  always count the redemptions of every organization.
 
 ## Application flow
 
@@ -56,7 +73,9 @@ and surfaces the result in the cart and on the placed order.
 
 ## What a discount is computed on
 
-A discount is an amount the buyer does not pay, taken off the gross total.
+A discount is an amount the buyer does not pay: a **gross** amount, VAT included.
+The order takes it off the goods line by line, so it lowers their VAT (see *The
+discount on an order* in the orders documentation).
 
 - **Percent-off actions** — `percentage_off_cart`, `buy_x_units_percent_off`,
   `spend_x_percent_off`, `every_nth_product_percent_off` and the legacy
@@ -84,6 +103,26 @@ the discount an order would take. Until issue #1350 percent-off and free-unit
 actions computed on net prices; until issue #1396 thresholds compared, and
 fixed amounts were capped at, the net subtotal.
 
+**Which lines a discount belongs to.** A promotion aimed at products, or giving a
+unit free, takes its discount off the lines of those units. A promotion on the
+whole cart spreads it over all the lines, in proportion to what the buyer still
+pays for each, so 10 % off the cart is 10 % off every line. The amounts add up to
+the discount exactly: the cents left over go to the largest remainders, a tie to
+the earlier line. No line loses more than it costs.
+
+A discount never goes beyond the lines it applies to. When an earlier promotion
+has already taken part of what the buyer pays for them, a later one takes only
+what is left there, and its amount in `appliedPromotions` is what it really took.
+With nothing left, it is not applied and does not count as used.
+`PromotionApplication`
+answers this as `lineDiscounts`, one gross amount per line of the snapshot, in
+its order. An engine of an overlay that leaves it out still works: the order
+then spreads the whole discount in proportion to the lines' gross.
+
+An action names the lines itself with `lineWeights` (how much of the discount
+each line takes). One that answers `perLine`, by product, is spread over that
+product's lines by their gross; one that answers neither is spread over the cart.
+
 ## Usage finalization (race-safe)
 
 `finalizeUsage` runs inside the order-placement transaction. Each applicable
@@ -96,6 +135,21 @@ never both succeed. The buyer reads a sentence that names the coupon they applie
 when no coupon was applied — never the promotion's id, which travels only as
 `details.promotionId`.
 
+A cart and an order leave out a promotion whose limit is already used up, for
+this customer, their organization or everybody. A visitor who has not signed in
+has no limit per customer yet, so the promotion can go when they sign in. The
+refusal above is for the one order that lost the last use to another at the same
+moment. For a promotion without a coupon it carries what the order costs now, in
+`details.total` and `details.currency`; placed again, the order goes through at
+that total. When the coupon on the customer's own cart loses its last use, `orders`
+answers `409 ORDER_COUPON_REMOVED` in place of this refusal, and the coupon comes off
+the cart.
+
+`promotionCodePort.resolveByCode(code, buyer)` answers `refusal` for the buyer it is
+given: `wrong_channel`, `usage_limit_reached` or `null`. Without a buyer the answer
+carries no `refusal`. `organizationId` and `customerGroupId` say whom the promotion is
+meant for, `null` for everybody; the caller compares them with its buyer.
+
 ## Public surface (admin, gated by `promotions:read|write|delete`)
 
 | Verb + Path | Purpose |
@@ -104,7 +158,7 @@ when no coupon was applied — never the promotion's id, which travels only as
 | `GET /api/v1/admin/promotions?page=&pageSize=` | One page of promotions by name, with `meta: { page, pageSize, total }`; without `pageSize` the whole list (issue #1664) |
 | `GET /api/v1/admin/promotions/action-types` | Action catalogue for the editor |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Promo-eligible attributes |
-| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor |
+| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor. `organizations` answers the first 200 by name; `?search=` finds others by a part of the name, and `?ids=` (at most 100, comma-separated) names the ones a rule holds. The payment or delivery method picker is empty while the module that owns it is off. |
 | `POST /api/v1/admin/promotions/preview` | Apply against a `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Single-coupon management |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Activate or deactivate many coupons at once |
@@ -132,6 +186,8 @@ architecture page.
 | `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id`, and `POST /api/v1/admin/promotions` with a code that already exists | the promotion summary, `changedFields`, `activationChange` |
 | `coupon.create_single` | `PROMOTION_HOOKABLE_ACTIONS.createCoupon` | `POST /api/v1/admin/promotions/:id/coupons` | `promotionId`, `couponId`, `code`, `limitScope` |
 | `coupon.generate_batch` | `PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch` | `POST /api/v1/admin/promotions/:id/coupon-batches` | `promotionId`, `batchId`, `generated`, `limitScope`, `codes` |
+| `promotion.delete` | `PROMOTION_HOOKABLE_ACTIONS.delete` | `DELETE /api/v1/admin/promotions/:id` | `promotionId`, `kind`, `actionType`, `couponCount` |
+| `coupon.set_active_bulk` | `PROMOTION_HOOKABLE_ACTIONS.setCouponsActive` | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | `promotionId`, `isActive`, `count`, `couponIds` |
 
 The promotion summary is the promotion's ids, codes and type, and never its
 name, description, amounts or action settings. It holds `promotionId`, `code`,
@@ -149,25 +205,40 @@ A promotion created already active is reported only by `promotion.create`, with
 promotion becomes active therefore handles both actions: `promotion.create` with
 `isActive: true`, and `promotion.update` with `activationChange: 'activated'`.
 
-All four actions offer both phases. An `afterCommit` handler is delivered
+A `promotion.delete` hook runs after the removal, on its transaction. The
+promotion, its coupons and their batches can no longer be read there, so a module
+that must know more than the hook data keeps its own record by `promotionId`.
+Refusing the write puts all of it back. `couponCount` is the number of coupons
+removed with the promotion. Removing a promotion that does not exist records
+nothing and runs no hook.
+
+`coupon.set_active_bulk` is one write, and one hook call, for the whole
+selection. `count` and `couponIds` cover every coupon of the promotion that the
+selection named, including those that already were in that state.
+
+Every action offers both phases. An `afterCommit` handler is delivered
 through the platform's outbox after the write commits, at least once. Its
 `data` carries ids and codes from a closed set only:
 
 - a promotion's `promotionId`, `kind`, `actionType`, `isActive`, `ruleId` and
   `usageLimitScopes`, plus `changedFields` and `activationChange` on an update;
 - a coupon's `promotionId`, `couponId` and `limitScope`;
-- a batch's `promotionId`, `batchId`, `generated` and `limitScope`.
+- a batch's `promotionId`, `batchId`, `generated` and `limitScope`;
+- a removal's `promotionId`, `kind`, `actionType` and `couponCount`;
+- a bulk (de)activation's `promotionId`, `isActive` and `count`, without the
+  coupon ids.
 
 A promotion or coupon code is free text, so it never reaches the outbox. A
 hook's noted changes appear in the write's single audit entry as names, under
-`extensions.<moduleId>.changedFields`. Both coupon writes are recorded against
+`extensions.<moduleId>.changedFields`. The coupon writes are recorded against
 their promotion (`objectType: 'promotion'`), as they were before they became
 Commands. No HTTP body carries extension input (`extensions`) yet.
 
 Not hookable:
 
-- `promotion.delete`, `coupon.set_active_bulk` and the named-rule writes
-  (`promotion_rule.*`), which are not Commands yet (issue #1886);
+- the named-rule writes (`promotion_rule.create`, `.update` and `.delete`).
+  Each runs as a Command, so the write and its one audit entry commit together,
+  but none takes a hook. Removing a rule that does not exist records nothing;
 - a coupon's redemption, which order placement records in its own transaction.
   React to it through the in-process `promotion.used.v1` event that order
   placement emits (issue #1887).
@@ -180,12 +251,13 @@ token in front of the message until issue #628; the status is unchanged.
 
 | Code | Status | When | `details` |
 | --- | --- | --- | --- |
-| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — a promotion's usage limit was reached between the cart and placement | `promotionId`; with a coupon, `code: 'with_coupon'` and `couponCode` |
+| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — a promotion's usage limit was reached between the cart and placement | `promotionId`; with a coupon, `code: 'with_coupon'` and `couponCode`; without one, `total` and `currency`: what the order costs without the promotion |
 | `PROMOTION_COUPON_CODE_TAKEN` | `409` | `POST …/coupons` — another coupon has this code | `couponCode` |
 | `PROMOTION_COUPON_SPACE_EXHAUSTED` | `400` | `POST …/coupon-batches` — the length and format hold fewer unique codes than asked for | `requested`, `generated` |
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — another rule has this name | `name` |
 | `PROMOTION_RULE_IN_USE` | `409` | `DELETE /api/v1/admin/promotion-rules/:id` — promotions use the rule | `ruleId`, `promotionCount` |
 | `PROMOTION_ATTRIBUTE_NOT_ELIGIBLE` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]` — a criterion names an attribute not usable in promotion rules | `attributeKey` |
+| `PROMOTION_RULE_VALUES_INVALID` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]`, `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — the values of a condition do not fit its operator. The stored rule, sent back unchanged, is accepted | `code` (`too_many_values`, `two_values_needed` or `not_a_number`), `ruleField`, `op` |
 
 A batch larger than the generator's bound, an unknown action type, rule or
 attribute, an operator the attribute's type does not allow and an option the

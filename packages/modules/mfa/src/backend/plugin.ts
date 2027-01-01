@@ -13,8 +13,10 @@ import type {
   CustomerAccountPreferencePort,
   CustomerSignInCompletionPort,
   MfaLoginPort,
+  OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ChallengeStore } from './services/challenge-store.js';
 import { createFactorWithdrawal } from './services/factor-withdrawal.js';
@@ -35,7 +37,6 @@ import { SocialLinkService } from './services/social-link-service.js';
 import type { CustomerChannelAccess } from './services/customer-channel-access.js';
 import type { OAuthProviderPort } from './services/oauth-provider-service.js';
 import { SecretCipher } from './services/secret-cipher.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { registerMfaPublicRoutes } from './routes.public.js';
 import { registerMfaSelfServiceRoutes, registerMfaSocialLinkTicketRoute } from './routes.self-service.js';
 import { registerMfaAdminOrgPolicyRoutes, registerMfaAdminRoutes } from './routes.admin.js';
@@ -82,6 +83,8 @@ export interface MfaModuleOptions {
    */
   customerPasswordState: CustomerPasswordStatePort;
   sessionService: AuthSessionPort;
+  /** Whether an organization an administrator names exists. */
+  organizations: Pick<OrganizationDetailsPort, 'countByIds'>;
   /**
    * Issue #349 — an administrator's role, from `admin_roles`' published
    * `permissionService`. Its `requiresTwoFactor` is a second source of the
@@ -228,7 +231,7 @@ export function mfaModule(options: MfaModuleOptions): {
   );
 
   const enrolmentService = cipher
-    ? new MfaEnrolmentService(options.emFactory, cipher, options.auditLogService)
+    ? new MfaEnrolmentService(options.emFactory, cipher, options.commandBus)
     : null;
 
   const verifySecondFactor = enrolmentService
@@ -281,6 +284,7 @@ export function mfaModule(options: MfaModuleOptions): {
     if (options.requireAdmin) {
       await registerMfaAdminOrgPolicyRoutes(app, {
         orgPolicyService,
+        organizations: options.organizations,
         requireAdmin: options.requireAdmin,
         resolveAdminActor: options.resolveAdminActor,
       });
@@ -302,19 +306,16 @@ export function mfaModule(options: MfaModuleOptions): {
     await registerMfaSelfServiceRoutes(app, {
       pathPrefix: '/api/v1/account/mfa',
       subjectType: 'customer',
-      auditObjectType: 'customer_account',
       sessionCookieName: SESSION_COOKIE_NAME,
       withdrawFactorGrants,
       requireGuard: options.requireCustomer,
       resolveSubjectId: (req) => options.resolveCustomerActor(req).customerAccountId,
       resolveOrganizationId: (req) => options.resolveCustomerActor(req).organizationId,
       isOnBehalf: isCustomerSessionOnBehalf,
-      emFactory: options.emFactory,
       enrolmentService,
       verifySecondFactor,
       policyResolver,
       socialLinkService,
-      auditLogService: options.auditLogService,
       resolveAccountEmail: options.resolveAccountEmail,
       verifyAccountPassword: options.verifyAccountPassword,
     });
@@ -336,7 +337,7 @@ export function mfaModule(options: MfaModuleOptions): {
       const socialIdentityService = new SocialIdentityService(
         options.emFactory,
         options.socialAccountResolvers,
-        options.auditLogService,
+        options.commandBus,
         options.customerChannelAccess,
       );
       await registerMfaOAuthRoutes(app, {
@@ -348,7 +349,7 @@ export function mfaModule(options: MfaModuleOptions): {
         sessionService: options.sessionService,
         backendBaseUrl: options.backendBaseUrl ?? 'http://localhost:8080',
         storefrontBaseUrl,
-        storefrontOriginFor: createStorefrontOriginResolver(
+        storefrontOriginFor: createStorefrontAddressResolver(
           options.readChannelStorefrontUrl ?? (async () => null),
           storefrontBaseUrl,
         ),
@@ -381,25 +382,20 @@ export function mfaModule(options: MfaModuleOptions): {
       await registerMfaSelfServiceRoutes(app, {
         pathPrefix: '/api/v1/admin/account/mfa',
         subjectType: 'admin',
-        auditObjectType: 'admin_user',
         sessionCookieName: ADMIN_SESSION_COOKIE_NAME,
         withdrawFactorGrants,
         requireGuard: requireAdmin(),
         resolveSubjectId: (req) => resolveAdminActor(req).adminUserId,
-        emFactory: options.emFactory,
         enrolmentService,
         verifySecondFactor,
         policyResolver,
         socialLinkService,
-        auditLogService: options.auditLogService,
         resolveAccountEmail: options.resolveAccountEmail,
         verifyAccountPassword: options.verifyAccountPassword,
       });
       await registerMfaAdminRoutes(app, {
         enrolmentService,
-        auditLogService: options.auditLogService,
         requireAdmin,
-        resolveAdminActor,
         withdrawFactorGrants,
         resolveOrganizationCustomerIds: options.resolveOrganizationCustomerIds,
         resolveCustomerOrganization: options.resolveCustomerOrganization,

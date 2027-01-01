@@ -18,6 +18,7 @@ A module is not imported by application code. The platform discovers the extensi
 | `@endora-commerce/mod-customer-accounts/admin` | the Admin UI contribution: the screens, navigation and palette actions it adds |
 | `@endora-commerce/mod-customer-accounts/backend` | the composition root the platform calls, with the entities, services, routes and workers it registers |
 | `@endora-commerce/mod-customer-accounts/migrations` | the module’s own schema migrations, in the order the platform runs them |
+| `@endora-commerce/mod-customer-accounts/ports` | type-only — the port interfaces other modules resolve this one through |
 | `@endora-commerce/mod-customer-accounts/tailwind.css` | the Tailwind source declaration for the admin code above |
 
 ## Depends on
@@ -37,7 +38,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
+- `bullmq` ^6
 - `fastify` ^5.11.0
+- `ioredis` ^6
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
 - `zod` ^4

@@ -24,6 +24,8 @@ export interface RecordHistoryEntryShape {
   actedAt: string;
   action: string;
   actor: { kind: string; id: string | null; name: string | null };
+  /** The code of the caller that asked for the write, when it named itself (issue #2720). */
+  callerSource?: string | null | undefined;
   before: unknown;
   after: unknown;
 }
@@ -58,14 +60,24 @@ function same(a: unknown, b: unknown): boolean {
  * differs, for something that only appeared (a creation, a link, a note) the
  * fields it arrived with, for something removed the fields it had. A field in
  * `silent` — an identifier that says nothing to a reader — is never a row.
+ *
+ * An after-state with no key outside `silent` — `{}` included — is read as no
+ * after-state: a removal's after-state is `null` or carries only notes about
+ * the write (a `reason`, `extensions`, or — on an entry recorded before the
+ * caller's code moved to its own column — a caller's `source`), never a field of
+ * the removed record (`specs/conventions/audit-state.md` §8), so it draws the
+ * fields the record had either way rather than every field as "value → none".
+ * A before-state is read as recorded: a status change whose before-state holds
+ * only its silent status still lists what arrived beside it as "none → value".
  */
 export function recordHistoryChanges(
   entry: { before: unknown; after: unknown },
   silent: ReadonlySet<string> = new Set(),
 ): RecordHistoryChange[] {
-  const before = asState(entry.before);
-  const after = asState(entry.after);
   const shown = (field: string): boolean => !silent.has(field);
+  const before = asState(entry.before);
+  const recorded = asState(entry.after);
+  const after = recorded && Object.keys(recorded).some(shown) ? recorded : null;
   if (before && after) {
     return [...new Set([...Object.keys(before), ...Object.keys(after)])]
       .filter(shown)
@@ -217,7 +229,7 @@ export function RecordHistoryChangeList(props: RecordHistoryChangeListProps): Re
   const t = useTranslation('core');
   if (props.changes.length === 0) return null;
   return (
-    <dl className={cn('grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(8rem,auto)_1fr]', props.className)}>
+    <dl className={cn('grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(8rem,auto)_minmax(0,1fr)]', props.className)}>
       {props.changes.map((change) => {
         const whole = props.renderChange?.(change);
         return (
@@ -274,6 +286,7 @@ export function RecordHistory<E extends RecordHistoryEntryShape>(props: RecordHi
     );
 
   const actor = (entry: E): string => {
+    if (entry.actor.kind === 'customer') return t('history.actor.customer');
     if (entry.actor.kind !== 'admin') return t('history.actor.system');
     return entry.actor.name ?? t('history.actor.deleted');
   };
@@ -322,6 +335,12 @@ export function RecordHistory<E extends RecordHistoryEntryShape>(props: RecordHi
                   <h3 className="text-sm font-medium">{props.heading(entry)}</h3>
                   <p className="text-xs text-muted-foreground">
                     <span>{actor(entry)}</span>
+                    {entry.callerSource ? (
+                      <>
+                        {' · '}
+                        <span>{t('history.actor.source', { code: entry.callerSource })}</span>
+                      </>
+                    ) : null}
                     {' · '}
                     <time dateTime={entry.actedAt}>{props.formatTime ? props.formatTime(entry.actedAt) : formatDateTime(entry.actedAt, language)}</time>
                   </p>

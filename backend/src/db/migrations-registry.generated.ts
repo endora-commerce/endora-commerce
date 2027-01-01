@@ -42,10 +42,14 @@ import { Migration20261210T083701I18nTranslationCatalogueSnapshots } from '@endo
 // ── admin_actions ───────────────────────────────────────────────────────────
 import { Migration20260507T142354AdminActionsInit } from '@endora-commerce/mod-admin-actions/migrations';
 import { Migration20261030T145645AdminActionsKeywordsKey } from '@endora-commerce/mod-admin-actions/migrations';
+import { Migration20261209T120000AdminActionsWhenSetting } from '@endora-commerce/mod-admin-actions/migrations';
+import { Migration20261228T050319AdminActionsRequiredPermissions } from '@endora-commerce/mod-admin-actions/migrations';
 
 // ── admin_notifications ─────────────────────────────────────────────────────
 import { Migration20260611T140350AdminNotificationsInit } from '@endora-commerce/mod-admin-notifications/migrations';
 import { Migration20261007T194748AdminNotificationsMessageKeys } from '@endora-commerce/mod-admin-notifications/migrations';
+import { Migration20261214T142419AdminNotificationsSourceModule } from '@endora-commerce/mod-admin-notifications/migrations';
+import { Migration20261228T190300AdminNotificationsRequiredPermission } from '@endora-commerce/mod-admin-notifications/migrations';
 
 // ── admin_users ─────────────────────────────────────────────────────────────
 import { Migration20260425T053028AdminUsersInit } from '@endora-commerce/mod-admin-users/migrations';
@@ -67,6 +71,7 @@ import { Migration20260724T173916ApiKeysDistributorBinding } from '@endora-comme
 // ── assets_library ──────────────────────────────────────────────────────────
 import { Migration20260505T102206AssetsLibraryInit } from '@endora-commerce/mod-assets-library/migrations';
 import { Migration20261018T141739AssetsLibraryAssetVersionsPermalinks } from '@endora-commerce/mod-assets-library/migrations';
+import { Migration20261228T210000AssetsLibraryQrCodesAccessDays } from '@endora-commerce/mod-assets-library/migrations';
 
 // ── blog ────────────────────────────────────────────────────────────────────
 import { Migration20260506T081055BlogInit } from '@endora-commerce/mod-blog/migrations';
@@ -90,6 +95,7 @@ import { Migration20261102T121950CartsCartItemQuoteRequest } from '@endora-comme
 import { Migration20261102T122014CartsCartStatusWorking } from '@endora-commerce/mod-carts/migrations';
 import { Migration20261119T090000CartsBuyingFor } from '@endora-commerce/mod-carts/migrations';
 import { Migration20261207T023122CartsApprovedContentsFingerprint } from '@endora-commerce/mod-carts/migrations';
+import { Migration20261228T103000CartsApprovalLimits } from '@endora-commerce/mod-carts/migrations';
 
 // ── catalog ─────────────────────────────────────────────────────────────────
 import { Migration20260429T064146CatalogAttributeSetsInit } from '@endora-commerce/mod-catalog/migrations';
@@ -135,6 +141,17 @@ import { Migration20261104T121504CatalogProductContentValues } from '@endora-com
 import { Migration20261107T093126CatalogSkuUniqueAmongLive } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261107T120008CatalogProductCreatedAtMilliseconds } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261114T000706CatalogCategoryMainImage } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101034CatalogProductLinkAccessoryKind } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101038CatalogProductsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261217T205641CatalogCategoryUrlKeys } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261222T201644CatalogCategoryDefaultChannelBackfill } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261224T034322CatalogAdminNameKeyRestorable } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261226T135650CatalogCategoryFormerSlugs } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261226T152659CatalogProductFormerSlugs } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261226T204257CatalogSkuLowerLiveIndex } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261227T122100CatalogDeletedProductUrlKeys } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261228T122843CatalogVariantGalleryItems } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -147,6 +164,7 @@ import { Migration20261023T052237CmsPageTreeAndShare } from '@endora-commerce/mo
 import { Migration20261027T165458CmsPageParentPathInUrl } from '@endora-commerce/mod-cms/migrations';
 import { Migration20261028T090524CmsPageBreadcrumbsOverlay } from '@endora-commerce/mod-cms/migrations';
 import { Migration20261029T131218CmsPageTranslations } from '@endora-commerce/mod-cms/migrations';
+import { Migration20261228T182048CmsFooterPages } from '@endora-commerce/mod-cms/migrations';
 
 // ── comparisons ─────────────────────────────────────────────────────────────
 import { Migration20260501T185834ComparisonsInit } from '@endora-commerce/mod-comparisons/migrations';
@@ -175,6 +193,9 @@ import { Migration20261110T140633CoreSchemaExtensionsLedger } from '@endora-comm
 import { Migration20261112T124348CoreCommandOutbox } from '@endora-commerce/platform/migrations';
 import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platform/migrations';
 import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
+import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
+import { Migration20261228T065950CoreAuditCustomerNetworkIndex } from '@endora-commerce/platform/migrations';
+import { Migration20261231T114116CoreSettingGroupCustomName } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -184,6 +205,7 @@ import { Migration20260425T063333CreditLimitsInit } from '@endora-commerce/mod-c
 import { Migration20260817T201111CreditLimitsReturnTopups } from '@endora-commerce/mod-credit-limits/migrations';
 import { Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk } from '@endora-commerce/mod-credit-limits/migrations';
 import { Migration20260821T140323CreditLimitsReservationReservingOrganization } from '@endora-commerce/mod-credit-limits/migrations';
+import { Migration20261226T131417CreditLimitsReturnsLowerTheDebt } from '@endora-commerce/mod-credit-limits/migrations';
 
 // ── crm ─────────────────────────────────────────────────────────────────────
 import { Migration20261005T132439CrmInit } from '@endora-commerce/mod-crm/migrations';
@@ -196,6 +218,10 @@ import { Migration20261028T143444CrmOpportunityReferenceKinds } from '@endora-co
 import { Migration20261109T163616CrmOpportunityValueChanges } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261122T074243CrmOpportunityListSavedViews } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261127T091624CrmOpportunityCommentCustomFieldValues } from '@endora-commerce/mod-crm/migrations';
+import { Migration20261208T130308CrmQuoteLedMode } from '@endora-commerce/mod-crm/migrations';
+import { Migration20261227T120509CrmCommentsNotesWalkIndex } from '@endora-commerce/mod-crm/migrations';
+import { Migration20261227T170946CrmOpportunityStalls } from '@endora-commerce/mod-crm/migrations';
+import { Migration20261231T123449CrmPersonalTextsErased } from '@endora-commerce/mod-crm/migrations';
 
 // ── currencies ──────────────────────────────────────────────────────────────
 import { Migration20261117T065542CurrenciesTable } from '@endora-commerce/mod-currencies/migrations';
@@ -208,6 +234,7 @@ import { Migration20261020T110920CustomFieldsDefinitionCarryTo } from '@endora-c
 import { Migration20261106T094044CustomFieldsDefinitionCustomerInputAdminAccess } from '@endora-commerce/mod-custom-fields/migrations';
 import { Migration20261128T190224CustomFieldsFormLayoutOverrides } from '@endora-commerce/mod-custom-fields/migrations';
 import { Migration20261128T220617CustomFieldsFormLayoutOperations } from '@endora-commerce/mod-custom-fields/migrations';
+import { Migration20261223T094848CustomFieldsDefinitionWebAddress } from '@endora-commerce/mod-custom-fields/migrations';
 
 // ── customer_accounts ───────────────────────────────────────────────────────
 import { Migration20260425T055041CustomerAccountsPasswordResetTokens } from '@endora-commerce/mod-customer-accounts/migrations';
@@ -223,6 +250,13 @@ import { Migration20260912T094701CustomerAccountsSalesChannelCustomerAccounts } 
 import { Migration20261103T190132CustomerAccountsOrganizationRoleAssignment } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261104T094540CustomerAccountsDropLegacyRoleColumn } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261115T145934CustomerAccountsPreferredLanguage } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261223T131723CustomerAccountsCommunicationConsents } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261228T140500CustomerAccountsValueChanges } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261228T181831CustomerAccountsCommunicationConsentProofs } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261231T162507CustomerAccountsConsentProofKinds } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -230,6 +264,7 @@ import { Migration20261113T082045CustomerNotificationsInit } from '@endora-comme
 // ── customers ───────────────────────────────────────────────────────────────
 import { Migration20260611T140404CustomersCustomerAddressesInit } from '@endora-commerce/mod-customers/migrations';
 import { Migration20261105T180317CustomersAddressBookRetirement } from '@endora-commerce/mod-customers/migrations';
+import { Migration20261227T163343CustomersDropCustomerAddresses } from '@endora-commerce/mod-customers/migrations';
 
 // ── delivery_methods ────────────────────────────────────────────────────────
 import { Migration20260611T140354DeliveryMethodsShippingMethodsAdapterAndShipments } from '@endora-commerce/mod-delivery-methods/migrations';
@@ -247,9 +282,13 @@ import { Migration20261210T164537DocumentTemplatesQuoteLineDescriptionDetail } f
 
 // ── email ───────────────────────────────────────────────────────────────────
 import { Migration20260817T070014EmailDeliveryRecord } from '@endora-commerce/mod-email/migrations';
+import { Migration20261225T223301EmailDeliveryLogLinks } from '@endora-commerce/mod-email/migrations';
 
 // ── erp_connector ───────────────────────────────────────────────────────────
 import { Migration20260911T120000ErpConnectorInit } from '@endora-commerce/mod-erp-connector/migrations';
+
+// ── filter_landing_pages ────────────────────────────────────────────────────
+import { Migration20261222T151149FilterLandingPagesInit } from '@endora-commerce/mod-filter-landing-pages/migrations';
 
 // ── forms ───────────────────────────────────────────────────────────────────
 import { Migration20261102T111501FormsInit } from '@endora-commerce/mod-forms/migrations';
@@ -259,6 +298,7 @@ import { Migration20260715T171116GoogleAnalyticsInit } from '@endora-commerce/mo
 
 // ── import_export ───────────────────────────────────────────────────────────
 import { Migration20261103T154219ImportExportImportProfiles } from '@endora-commerce/mod-import-export/migrations';
+import { Migration20261223T115027ImportExportImportProfileAllowSeoColumns } from '@endora-commerce/mod-import-export/migrations';
 
 // ── inventory ───────────────────────────────────────────────────────────────
 import { Migration20260503T182812InventoryWorkflow } from '@endora-commerce/mod-inventory/migrations';
@@ -269,6 +309,10 @@ import { Migration20260830T182139InventoryOrganizationAttribution } from '@endor
 import { Migration20260912T125716InventoryOrganizationWarehouses } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261115T065605InventoryAvailabilityNotificationScope } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261222T140949InventoryStockSyncs } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261227T170500InventorySharedVariantStock } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261227T234423InventoryStockSyncVariants } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261229T214526InventoryStockConsumption } from '@endora-commerce/mod-inventory/migrations';
 
 // ── invoice_ledger ──────────────────────────────────────────────────────────
 import { Migration20260908T125013InvoiceLedgerInit } from '@endora-commerce/mod-invoice-ledger/migrations';
@@ -285,6 +329,16 @@ import { Migration20261017T075839InvoicesDropInvoiceTemplates } from '@endora-co
 import { Migration20261024T145631InvoicesVatSummary } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261108T073244InvoicesInvoiceLineKind } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261116T204304InvoicesInvoiceLineKindRetained } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261221T135630InvoicesDebitNotes } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261222T073820InvoicesCorrectionReason } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261225T205321InvoicesCorrectionWording } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T013200InvoicesInvoiceLineDiscount } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T085709InvoicesDeferredIssues } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T120551InvoicesTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T132415InvoicesDebitNoteTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T143514InvoicesReductionsNotPaid } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T201500InvoicesDocumentDay } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T224500InvoicesEmailedAt } from '@endora-commerce/mod-invoices/migrations';
 
 // ── languages ───────────────────────────────────────────────────────────────
 import { Migration20260425T161557LanguagesCurrenciesInit } from '@endora-commerce/mod-languages/migrations';
@@ -312,6 +366,13 @@ import { Migration20260903T101752NewsletterNamespaceBlockNames } from '@endora-c
 import { Migration20260912T125702NewsletterSubscriberTenantScopeIndex } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261202T143450NewsletterConsents } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261211T090810NewsletterAutomationRunOpenUnique } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261224T145117NewsletterPendingSignup } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261224T221500NewsletterAutomationStepIds } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261227T012515NewsletterCampaignSendClaim } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261227T150000NewsletterConsentChannelAndLanguage } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261227T210000NewsletterCampaignAudienceFilters } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261228T051417NewsletterAutomationRunSubscriberIdx } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261231T175109NewsletterErasureNotices } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -339,6 +400,16 @@ import { Migration20261108T000543OrdersCompletedAt } from '@endora-commerce/mod-
 import { Migration20261108T073238OrdersChargeLines } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261110T143322OrdersOrderExternalReferences } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261118T162646OrdersPayerOnOrder } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261217T180424OrdersChildForeignKeys } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261222T202120OrdersOrderItemsProductOrderIdx } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261223T082202OrdersSourceQuoteRequestIndex } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261226T013100OrdersOrderItemDiscounts } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261226T081306OrdersOrderLanguage } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261227T200000OrdersBuyerAtPlacement } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261229T120000OrdersOverpaymentReturns } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261229T214530OrdersStockConsumeEffect } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261231T113117OrdersStockSettlements } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -365,16 +436,25 @@ import { Migration20261125T082019OrganizationsMergePointer } from '@endora-comme
 import { Migration20261130T221738OrganizationsModerationEvaluations } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T090839OrganizationsJoinRequests } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261224T141309OrganizationsPersonalVatStatus } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261224T230137OrganizationsRegisteredSalesChannel } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261225T191800OrganizationsVerificationTokenRecipient } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261227T213000OrganizationsTaxIdRetry } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261228T055245OrganizationsValueChanges } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261228T165759OrganizationsRoleNameCanonical } from '@endora-commerce/mod-organizations/migrations';
 
 // ── payment_methods ─────────────────────────────────────────────────────────
 import { Migration20260611T140353PaymentMethodsAdapter } from '@endora-commerce/mod-payment-methods/migrations';
 import { Migration20260821T084920PaymentMethodsFailureStatusOnHold } from '@endora-commerce/mod-payment-methods/migrations';
 import { Migration20260912T094631PaymentMethodsSalesChannelPaymentMethods } from '@endora-commerce/mod-payment-methods/migrations';
+import { Migration20261214T141221PaymentMethodsSurchargeCurrency } from '@endora-commerce/mod-payment-methods/migrations';
 
 // ── payments ────────────────────────────────────────────────────────────────
 import { Migration20260925T115728PaymentsRefundedAmount } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261114T001851PaymentsProcessColumns } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261213T153842PaymentsRefundRecords } from '@endora-commerce/mod-payments/migrations';
+import { Migration20261226T104239PaymentsRefundRecordWithoutPayment } from '@endora-commerce/mod-payments/migrations';
+import { Migration20261229T102942PaymentsAttemptGatewayUrl } from '@endora-commerce/mod-payments/migrations';
 
 // ── pim_connector ───────────────────────────────────────────────────────────
 import { Migration20260826T153500PimConnectorInit } from '@endora-commerce/mod-pim-connector/migrations';
@@ -392,6 +472,9 @@ import { Migration20261022T111815PriceListsPriceBooksConversion } from '@endora-
 import { Migration20261022T182527PriceListsProductLines } from '@endora-commerce/mod-price-lists/migrations';
 import { Migration20261023T152351PriceListsPriceSurfaceTargetedMarks } from '@endora-commerce/mod-price-lists/migrations';
 import { Migration20261110T073922PriceListsValueChanges } from '@endora-commerce/mod-price-lists/migrations';
+import { Migration20261125T133746PriceListsCatalogueChangeWatermark } from '@endora-commerce/mod-price-lists/migrations';
+import { Migration20261226T191500PriceListsPriceBookListSavedViews } from '@endora-commerce/mod-price-lists/migrations';
+import { Migration20261227T140503PriceListsPriceSurfaceProductType } from '@endora-commerce/mod-price-lists/migrations';
 
 // ── product_feeds ───────────────────────────────────────────────────────────
 import { Migration20260802T073547ProductFeedsInit } from '@endora-commerce/mod-product-feeds/migrations';
@@ -404,6 +487,20 @@ import { Migration20260806T125806ProductFeedsDelivery } from '@endora-commerce/m
 import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from '@endora-commerce/mod-product-feeds/migrations';
+import { Migration20261228T144000ProductFeedsEarlyRun } from '@endora-commerce/mod-product-feeds/migrations';
+
+// ── product_reviews ─────────────────────────────────────────────────────────
+import { Migration20261222T144536ProductReviewsInit } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20261222T235500ProductReviewsKeptOrder } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20261223T053101ProductReviewsReportAttributionCheck } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20261223T155405ProductReviewsRequests } from '@endora-commerce/mod-product-reviews/migrations';
+
+// ── product_visibility_rules ────────────────────────────────────────────────
+import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261228T081119ProductVisibilityRulesWebsiteRuleLeftOffs } from '@endora-commerce/mod-product-visibility-rules/migrations';
 
 // ── projects ────────────────────────────────────────────────────────────────
 import { Migration20261026T144350ProjectsInit } from '@endora-commerce/mod-projects/migrations';
@@ -415,6 +512,9 @@ import { Migration20261114T153132ProjectsConfigurationVersions } from '@endora-c
 import { Migration20261122T074256ProjectsListSavedViews } from '@endora-commerce/mod-projects/migrations';
 import { Migration20261125T124200ProjectsMergePointer } from '@endora-commerce/mod-projects/migrations';
 import { Migration20261127T091628ProjectsCommentCustomFieldValues } from '@endora-commerce/mod-projects/migrations';
+import { Migration20261223T095133ProjectsOrderJoins } from '@endora-commerce/mod-projects/migrations';
+import { Migration20261223T095355ProjectsOrganizationRoles } from '@endora-commerce/mod-projects/migrations';
+import { Migration20261227T120512ProjectsCommentsNotesWalkIndex } from '@endora-commerce/mod-projects/migrations';
 
 // ── promotions ──────────────────────────────────────────────────────────────
 import { Migration20260505T074605PromotionsCriteria } from '@endora-commerce/mod-promotions/migrations';
@@ -456,6 +556,9 @@ import { Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders } 
 import { Migration20261124T131435QuoteRequestsQuoteRequestSharing } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators } from '@endora-commerce/mod-quote-requests/migrations';
+import { Migration20261216T084045QuoteRequestsBaseQuoteChain } from '@endora-commerce/mod-quote-requests/migrations';
+import { Migration20261227T191200QuoteRequestsVariantCompletedEvent } from '@endora-commerce/mod-quote-requests/migrations';
+import { Migration20261231T115417QuoteRequestsCustomerErasures } from '@endora-commerce/mod-quote-requests/migrations';
 
 // ── related_payers ──────────────────────────────────────────────────────────
 import { Migration20261118T144820RelatedPayersLinksAndRequests } from '@endora-commerce/mod-related-payers/migrations';
@@ -469,6 +572,31 @@ import { Migration20261108T125405ReturnsCaseChargeRefunds } from '@endora-commer
 import { Migration20261113T145001ReturnsAuthorizerStatusNotifications } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261113T155433ReturnsOffPlatformComplaints } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261116T104415ReturnsGuestComplaints } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261217T180428ReturnsChildForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261218T200247ReturnsLineForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261221T093810ReturnsCaseDeliveryRefused } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261221T133825ReturnsDeductionKindAndDebitNote } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T082347ReturnsSettlementDecision } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T091959ReturnsCaseLanguage } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T151200ReturnsRefundCreditDebtLowered } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T165000ReturnsRefundCorrectionReplaced } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261227T180000ReturnsRefundAccount } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261227T182000ReturnsRefundPayout } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T001718ReturnsWithdrawalMark } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T031041ReturnsRefundAmountDueLowered } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T094500ReturnsRefundPaymentStatedReceived } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T104500ReturnsGoodsNotExpected } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T111505ReturnsRefundAccountClearFailureNotified } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T131500ReturnsNothingOwed } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261231T022006ReturnsLatePaymentDifference } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261231T120000ReturnsStatedCostBearer } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261231T120500ReturnsRetireCostBearerOutsideWindow } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -477,6 +605,9 @@ import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerc
 import { Migration20260425T154404SeoInit } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261025T215911SeoMetaOverrideChannelScope } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261103T171312SeoProductMetaThreeLevels } from '@endora-commerce/mod-seo/migrations';
+import { Migration20261222T144943SeoSitemapIndex } from '@endora-commerce/mod-seo/migrations';
+import { Migration20261222T185627SeoPageDirectives } from '@endora-commerce/mod-seo/migrations';
+import { Migration20261223T125545SeoMetaImports } from '@endora-commerce/mod-seo/migrations';
 
 // ── shipments ───────────────────────────────────────────────────────────────
 import { Migration20260817T194652ShipmentsOrderFk } from '@endora-commerce/mod-shipments/migrations';
@@ -486,10 +617,14 @@ import { Migration20260819T171006ShipmentsStatusPendingManual } from '@endora-co
 import { Migration20260426T135443ShoppingListsInit } from '@endora-commerce/mod-shopping-lists/migrations';
 import { Migration20260611T140418ShoppingListsDefault } from '@endora-commerce/mod-shopping-lists/migrations';
 
+// ── staff_announcements ─────────────────────────────────────────────────────
+import { Migration20261214T144650StaffAnnouncementsInit } from '@endora-commerce/mod-staff-announcements/migrations';
+
 // ── tasks ───────────────────────────────────────────────────────────────────
 import { Migration20261026T133731TasksInit } from '@endora-commerce/mod-tasks/migrations';
 import { Migration20261028T140002TasksTaskManagement } from '@endora-commerce/mod-tasks/migrations';
 import { Migration20261110T054810TasksValueChanges } from '@endora-commerce/mod-tasks/migrations';
+import { Migration20261226T235719TasksMyTasksViews } from '@endora-commerce/mod-tasks/migrations';
 
 // ── taxes ───────────────────────────────────────────────────────────────────
 import { Migration20260426T081516TaxesPromotionsInit } from '@endora-commerce/mod-taxes/migrations';
@@ -499,6 +634,11 @@ import { Migration20260912T094654TaxesSalesChannelTaxes } from '@endora-commerce
 import { Migration20260629T113442TransactionalEmailsInit } from '@endora-commerce/mod-transactional-emails/migrations';
 import { Migration20260801T111001TransactionalEmailsEmailDefaultsReseed } from '@endora-commerce/mod-transactional-emails/migrations';
 import { Migration20260903T101748TransactionalEmailsNamespaceBlockNames } from '@endora-commerce/mod-transactional-emails/migrations';
+
+// ── url_redirects ───────────────────────────────────────────────────────────
+import { Migration20261217T160245UrlRedirectsInit } from '@endora-commerce/mod-url-redirects/migrations';
+import { Migration20261220T080011UrlRedirectsOperations } from '@endora-commerce/mod-url-redirects/migrations';
+import { Migration20261226T164650UrlRedirectsCompileFailure } from '@endora-commerce/mod-url-redirects/migrations';
 
 // ── webhooks ────────────────────────────────────────────────────────────────
 import { Migration20260425T091359WebhooksUs7Init } from '@endora-commerce/mod-webhooks/migrations';
@@ -522,10 +662,14 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── admin_actions ───────────────────────────────────────────────────────────
   migration('admin_actions', Migration20260507T142354AdminActionsInit),
   migration('admin_actions', Migration20261030T145645AdminActionsKeywordsKey),
+  migration('admin_actions', Migration20261209T120000AdminActionsWhenSetting),
+  migration('admin_actions', Migration20261228T050319AdminActionsRequiredPermissions),
 
   // ── admin_notifications ─────────────────────────────────────────────────────
   migration('admin_notifications', Migration20260611T140350AdminNotificationsInit),
   migration('admin_notifications', Migration20261007T194748AdminNotificationsMessageKeys),
+  migration('admin_notifications', Migration20261214T142419AdminNotificationsSourceModule),
+  migration('admin_notifications', Migration20261228T190300AdminNotificationsRequiredPermission),
 
   // ── admin_users ─────────────────────────────────────────────────────────────
   migration('admin_users', Migration20260425T053028AdminUsersInit),
@@ -547,6 +691,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── assets_library ──────────────────────────────────────────────────────────
   migration('assets_library', Migration20260505T102206AssetsLibraryInit),
   migration('assets_library', Migration20261018T141739AssetsLibraryAssetVersionsPermalinks),
+  migration('assets_library', Migration20261228T210000AssetsLibraryQrCodesAccessDays),
 
   // ── blog ────────────────────────────────────────────────────────────────────
   migration('blog', Migration20260506T081055BlogInit),
@@ -570,6 +715,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('carts', Migration20261102T122014CartsCartStatusWorking),
   migration('carts', Migration20261119T090000CartsBuyingFor),
   migration('carts', Migration20261207T023122CartsApprovedContentsFingerprint),
+  migration('carts', Migration20261228T103000CartsApprovalLimits),
 
   // ── catalog ─────────────────────────────────────────────────────────────────
   migration('catalog', Migration20260429T064146CatalogAttributeSetsInit),
@@ -615,6 +761,17 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261107T093126CatalogSkuUniqueAmongLive),
   migration('catalog', Migration20261107T120008CatalogProductCreatedAtMilliseconds),
   migration('catalog', Migration20261114T000706CatalogCategoryMainImage),
+  migration('catalog', Migration20261216T101034CatalogProductLinkAccessoryKind),
+  migration('catalog', Migration20261216T101038CatalogProductsAttributeValuesGin),
+  migration('catalog', Migration20261216T101042CatalogProductVariantsAttributeValuesGin),
+  migration('catalog', Migration20261217T205641CatalogCategoryUrlKeys),
+  migration('catalog', Migration20261222T201644CatalogCategoryDefaultChannelBackfill),
+  migration('catalog', Migration20261224T034322CatalogAdminNameKeyRestorable),
+  migration('catalog', Migration20261226T135650CatalogCategoryFormerSlugs),
+  migration('catalog', Migration20261226T152659CatalogProductFormerSlugs),
+  migration('catalog', Migration20261226T204257CatalogSkuLowerLiveIndex),
+  migration('catalog', Migration20261227T122100CatalogDeletedProductUrlKeys),
+  migration('catalog', Migration20261228T122843CatalogVariantGalleryItems),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),
@@ -627,6 +784,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('cms', Migration20261027T165458CmsPageParentPathInUrl),
   migration('cms', Migration20261028T090524CmsPageBreadcrumbsOverlay),
   migration('cms', Migration20261029T131218CmsPageTranslations),
+  migration('cms', Migration20261228T182048CmsFooterPages),
 
   // ── comparisons ─────────────────────────────────────────────────────────────
   migration('comparisons', Migration20260501T185834ComparisonsInit),
@@ -655,6 +813,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261112T124348CoreCommandOutbox),
   migration('core', Migration20261125T082017CoreRecordMerges),
   migration('core', Migration20261210T155304CoreSettingsReferenceSource),
+  migration('core', Migration20261217T194428CoreAuditCallerSource),
+  migration('core', Migration20261228T065950CoreAuditCustomerNetworkIndex),
+  migration('core', Migration20261231T114116CoreSettingGroupCustomName),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),
@@ -664,6 +825,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('credit_limits', Migration20260817T201111CreditLimitsReturnTopups),
   migration('credit_limits', Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk),
   migration('credit_limits', Migration20260821T140323CreditLimitsReservationReservingOrganization),
+  migration('credit_limits', Migration20261226T131417CreditLimitsReturnsLowerTheDebt),
 
   // ── crm ─────────────────────────────────────────────────────────────────────
   migration('crm', Migration20261005T132439CrmInit),
@@ -676,6 +838,10 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('crm', Migration20261109T163616CrmOpportunityValueChanges),
   migration('crm', Migration20261122T074243CrmOpportunityListSavedViews),
   migration('crm', Migration20261127T091624CrmOpportunityCommentCustomFieldValues),
+  migration('crm', Migration20261208T130308CrmQuoteLedMode),
+  migration('crm', Migration20261227T120509CrmCommentsNotesWalkIndex),
+  migration('crm', Migration20261227T170946CrmOpportunityStalls),
+  migration('crm', Migration20261231T123449CrmPersonalTextsErased),
 
   // ── currencies ──────────────────────────────────────────────────────────────
   migration('currencies', Migration20261117T065542CurrenciesTable),
@@ -688,6 +854,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('custom_fields', Migration20261106T094044CustomFieldsDefinitionCustomerInputAdminAccess),
   migration('custom_fields', Migration20261128T190224CustomFieldsFormLayoutOverrides),
   migration('custom_fields', Migration20261128T220617CustomFieldsFormLayoutOperations),
+  migration('custom_fields', Migration20261223T094848CustomFieldsDefinitionWebAddress),
 
   // ── customer_accounts ───────────────────────────────────────────────────────
   migration('customer_accounts', Migration20260425T055041CustomerAccountsPasswordResetTokens),
@@ -703,6 +870,13 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261103T190132CustomerAccountsOrganizationRoleAssignment),
   migration('customer_accounts', Migration20261104T094540CustomerAccountsDropLegacyRoleColumn),
   migration('customer_accounts', Migration20261115T145934CustomerAccountsPreferredLanguage),
+  migration('customer_accounts', Migration20261223T131723CustomerAccountsCommunicationConsents),
+  migration('customer_accounts', Migration20261223T211958CustomerAccountsConsentsPerChannel),
+  migration('customer_accounts', Migration20261225T024500CustomerAccountsResetTokenRecipient),
+  migration('customer_accounts', Migration20261228T081830CustomerAccountsHistoryRedactionVersion),
+  migration('customer_accounts', Migration20261228T140500CustomerAccountsValueChanges),
+  migration('customer_accounts', Migration20261228T181831CustomerAccountsCommunicationConsentProofs),
+  migration('customer_accounts', Migration20261231T162507CustomerAccountsConsentProofKinds),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),
@@ -710,6 +884,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── customers ───────────────────────────────────────────────────────────────
   migration('customers', Migration20260611T140404CustomersCustomerAddressesInit),
   migration('customers', Migration20261105T180317CustomersAddressBookRetirement),
+  migration('customers', Migration20261227T163343CustomersDropCustomerAddresses),
 
   // ── delivery_methods ────────────────────────────────────────────────────────
   migration('delivery_methods', Migration20260611T140354DeliveryMethodsShippingMethodsAdapterAndShipments),
@@ -727,9 +902,13 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
 
   // ── email ───────────────────────────────────────────────────────────────────
   migration('email', Migration20260817T070014EmailDeliveryRecord),
+  migration('email', Migration20261225T223301EmailDeliveryLogLinks),
 
   // ── erp_connector ───────────────────────────────────────────────────────────
   migration('erp_connector', Migration20260911T120000ErpConnectorInit),
+
+  // ── filter_landing_pages ────────────────────────────────────────────────────
+  migration('filter_landing_pages', Migration20261222T151149FilterLandingPagesInit),
 
   // ── forms ───────────────────────────────────────────────────────────────────
   migration('forms', Migration20261102T111501FormsInit),
@@ -739,6 +918,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
 
   // ── import_export ───────────────────────────────────────────────────────────
   migration('import_export', Migration20261103T154219ImportExportImportProfiles),
+  migration('import_export', Migration20261223T115027ImportExportImportProfileAllowSeoColumns),
 
   // ── inventory ───────────────────────────────────────────────────────────────
   migration('inventory', Migration20260503T182812InventoryWorkflow),
@@ -749,6 +929,10 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('inventory', Migration20260912T125716InventoryOrganizationWarehouses),
   migration('inventory', Migration20261115T065605InventoryAvailabilityNotificationScope),
   migration('inventory', Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus),
+  migration('inventory', Migration20261222T140949InventoryStockSyncs),
+  migration('inventory', Migration20261227T170500InventorySharedVariantStock),
+  migration('inventory', Migration20261227T234423InventoryStockSyncVariants),
+  migration('inventory', Migration20261229T214526InventoryStockConsumption),
 
   // ── invoice_ledger ──────────────────────────────────────────────────────────
   migration('invoice_ledger', Migration20260908T125013InvoiceLedgerInit),
@@ -765,6 +949,16 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261024T145631InvoicesVatSummary),
   migration('invoices', Migration20261108T073244InvoicesInvoiceLineKind),
   migration('invoices', Migration20261116T204304InvoicesInvoiceLineKindRetained),
+  migration('invoices', Migration20261221T135630InvoicesDebitNotes),
+  migration('invoices', Migration20261222T073820InvoicesCorrectionReason),
+  migration('invoices', Migration20261225T205321InvoicesCorrectionWording),
+  migration('invoices', Migration20261226T013200InvoicesInvoiceLineDiscount),
+  migration('invoices', Migration20261226T085709InvoicesDeferredIssues),
+  migration('invoices', Migration20261226T120551InvoicesTwoLanguages),
+  migration('invoices', Migration20261226T132415InvoicesDebitNoteTwoLanguages),
+  migration('invoices', Migration20261226T143514InvoicesReductionsNotPaid),
+  migration('invoices', Migration20261226T201500InvoicesDocumentDay),
+  migration('invoices', Migration20261226T224500InvoicesEmailedAt),
 
   // ── languages ───────────────────────────────────────────────────────────────
   migration('languages', Migration20260425T161557LanguagesCurrenciesInit),
@@ -792,6 +986,13 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20260912T125702NewsletterSubscriberTenantScopeIndex),
   migration('newsletter', Migration20261202T143450NewsletterConsents),
   migration('newsletter', Migration20261211T090810NewsletterAutomationRunOpenUnique),
+  migration('newsletter', Migration20261224T145117NewsletterPendingSignup),
+  migration('newsletter', Migration20261224T221500NewsletterAutomationStepIds),
+  migration('newsletter', Migration20261227T012515NewsletterCampaignSendClaim),
+  migration('newsletter', Migration20261227T150000NewsletterConsentChannelAndLanguage),
+  migration('newsletter', Migration20261227T210000NewsletterCampaignAudienceFilters),
+  migration('newsletter', Migration20261228T051417NewsletterAutomationRunSubscriberIdx),
+  migration('newsletter', Migration20261231T175109NewsletterErasureNotices),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),
@@ -819,6 +1020,16 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261108T073238OrdersChargeLines),
   migration('orders', Migration20261110T143322OrdersOrderExternalReferences),
   migration('orders', Migration20261118T162646OrdersPayerOnOrder),
+  migration('orders', Migration20261217T180424OrdersChildForeignKeys),
+  migration('orders', Migration20261222T202120OrdersOrderItemsProductOrderIdx),
+  migration('orders', Migration20261223T082202OrdersSourceQuoteRequestIndex),
+  migration('orders', Migration20261226T013100OrdersOrderItemDiscounts),
+  migration('orders', Migration20261226T081306OrdersOrderLanguage),
+  migration('orders', Migration20261226T101502OrdersOrderItemProductNames),
+  migration('orders', Migration20261227T200000OrdersBuyerAtPlacement),
+  migration('orders', Migration20261229T120000OrdersOverpaymentReturns),
+  migration('orders', Migration20261229T214530OrdersStockConsumeEffect),
+  migration('orders', Migration20261231T113117OrdersStockSettlements),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
@@ -845,16 +1056,25 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('organizations', Migration20261130T221738OrganizationsModerationEvaluations),
   migration('organizations', Migration20261201T090839OrganizationsJoinRequests),
   migration('organizations', Migration20261201T154728OrganizationsJoinRequestDeciderKindLength),
+  migration('organizations', Migration20261224T141309OrganizationsPersonalVatStatus),
+  migration('organizations', Migration20261224T230137OrganizationsRegisteredSalesChannel),
+  migration('organizations', Migration20261225T191800OrganizationsVerificationTokenRecipient),
+  migration('organizations', Migration20261227T213000OrganizationsTaxIdRetry),
+  migration('organizations', Migration20261228T055245OrganizationsValueChanges),
+  migration('organizations', Migration20261228T165759OrganizationsRoleNameCanonical),
 
   // ── payment_methods ─────────────────────────────────────────────────────────
   migration('payment_methods', Migration20260611T140353PaymentMethodsAdapter),
   migration('payment_methods', Migration20260821T084920PaymentMethodsFailureStatusOnHold),
   migration('payment_methods', Migration20260912T094631PaymentMethodsSalesChannelPaymentMethods),
+  migration('payment_methods', Migration20261214T141221PaymentMethodsSurchargeCurrency),
 
   // ── payments ────────────────────────────────────────────────────────────────
   migration('payments', Migration20260925T115728PaymentsRefundedAmount),
   migration('payments', Migration20261114T001851PaymentsProcessColumns),
   migration('payments', Migration20261213T153842PaymentsRefundRecords),
+  migration('payments', Migration20261226T104239PaymentsRefundRecordWithoutPayment),
+  migration('payments', Migration20261229T102942PaymentsAttemptGatewayUrl),
 
   // ── pim_connector ───────────────────────────────────────────────────────────
   migration('pim_connector', Migration20260826T153500PimConnectorInit),
@@ -872,6 +1092,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('price_lists', Migration20261022T182527PriceListsProductLines),
   migration('price_lists', Migration20261023T152351PriceListsPriceSurfaceTargetedMarks),
   migration('price_lists', Migration20261110T073922PriceListsValueChanges),
+  migration('price_lists', Migration20261125T133746PriceListsCatalogueChangeWatermark),
+  migration('price_lists', Migration20261226T191500PriceListsPriceBookListSavedViews),
+  migration('price_lists', Migration20261227T140503PriceListsPriceSurfaceProductType),
 
   // ── product_feeds ───────────────────────────────────────────────────────────
   migration('product_feeds', Migration20260802T073547ProductFeedsInit),
@@ -884,6 +1107,20 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_feeds', Migration20261023T195611ProductFeedsRunWithdrawalReason),
   migration('product_feeds', Migration20261023T234605ProductFeedsPriceListFkDropped),
   migration('product_feeds', Migration20261025T145041ProductFeedsGoogleTemplatePackFields),
+  migration('product_feeds', Migration20261228T144000ProductFeedsEarlyRun),
+
+  // ── product_reviews ─────────────────────────────────────────────────────────
+  migration('product_reviews', Migration20261222T144536ProductReviewsInit),
+  migration('product_reviews', Migration20261222T235500ProductReviewsKeptOrder),
+  migration('product_reviews', Migration20261223T053101ProductReviewsReportAttributionCheck),
+  migration('product_reviews', Migration20261223T155405ProductReviewsRequests),
+
+  // ── product_visibility_rules ────────────────────────────────────────────────
+  migration('product_visibility_rules', Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration),
+  migration('product_visibility_rules', Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule),
+  migration('product_visibility_rules', Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus),
+  migration('product_visibility_rules', Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs),
+  migration('product_visibility_rules', Migration20261228T081119ProductVisibilityRulesWebsiteRuleLeftOffs),
 
   // ── projects ────────────────────────────────────────────────────────────────
   migration('projects', Migration20261026T144350ProjectsInit),
@@ -895,6 +1132,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('projects', Migration20261122T074256ProjectsListSavedViews),
   migration('projects', Migration20261125T124200ProjectsMergePointer),
   migration('projects', Migration20261127T091628ProjectsCommentCustomFieldValues),
+  migration('projects', Migration20261223T095133ProjectsOrderJoins),
+  migration('projects', Migration20261223T095355ProjectsOrganizationRoles),
+  migration('projects', Migration20261227T120512ProjectsCommentsNotesWalkIndex),
 
   // ── promotions ──────────────────────────────────────────────────────────────
   migration('promotions', Migration20260505T074605PromotionsCriteria),
@@ -936,6 +1176,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('quote_requests', Migration20261124T131435QuoteRequestsQuoteRequestSharing),
   migration('quote_requests', Migration20261202T082402QuoteRequestsQuoteRequestParties),
   migration('quote_requests', Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators),
+  migration('quote_requests', Migration20261216T084045QuoteRequestsBaseQuoteChain),
+  migration('quote_requests', Migration20261227T191200QuoteRequestsVariantCompletedEvent),
+  migration('quote_requests', Migration20261231T115417QuoteRequestsCustomerErasures),
 
   // ── related_payers ──────────────────────────────────────────────────────────
   migration('related_payers', Migration20261118T144820RelatedPayersLinksAndRequests),
@@ -949,6 +1192,31 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261113T145001ReturnsAuthorizerStatusNotifications),
   migration('returns', Migration20261113T155433ReturnsOffPlatformComplaints),
   migration('returns', Migration20261116T104415ReturnsGuestComplaints),
+  migration('returns', Migration20261217T180428ReturnsChildForeignKeys),
+  migration('returns', Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys),
+  migration('returns', Migration20261218T200247ReturnsLineForeignKeys),
+  migration('returns', Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting),
+  migration('returns', Migration20261221T093810ReturnsCaseDeliveryRefused),
+  migration('returns', Migration20261221T133825ReturnsDeductionKindAndDebitNote),
+  migration('returns', Migration20261226T082347ReturnsSettlementDecision),
+  migration('returns', Migration20261226T091959ReturnsCaseLanguage),
+  migration('returns', Migration20261226T151200ReturnsRefundCreditDebtLowered),
+  migration('returns', Migration20261226T165000ReturnsRefundCorrectionReplaced),
+  migration('returns', Migration20261227T180000ReturnsRefundAccount),
+  migration('returns', Migration20261227T182000ReturnsRefundPayout),
+  migration('returns', Migration20261227T193000ReturnsReimbursementDeadline),
+  migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
+  migration('returns', Migration20261229T001718ReturnsWithdrawalMark),
+  migration('returns', Migration20261229T031041ReturnsRefundAmountDueLowered),
+  migration('returns', Migration20261229T094500ReturnsRefundPaymentStatedReceived),
+  migration('returns', Migration20261229T104500ReturnsGoodsNotExpected),
+  migration('returns', Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries),
+  migration('returns', Migration20261229T111505ReturnsRefundAccountClearFailureNotified),
+  migration('returns', Migration20261229T131500ReturnsNothingOwed),
+  migration('returns', Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim),
+  migration('returns', Migration20261231T022006ReturnsLatePaymentDifference),
+  migration('returns', Migration20261231T120000ReturnsStatedCostBearer),
+  migration('returns', Migration20261231T120500ReturnsRetireCostBearerOutsideWindow),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),
@@ -957,6 +1225,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('seo', Migration20260425T154404SeoInit),
   migration('seo', Migration20261025T215911SeoMetaOverrideChannelScope),
   migration('seo', Migration20261103T171312SeoProductMetaThreeLevels),
+  migration('seo', Migration20261222T144943SeoSitemapIndex),
+  migration('seo', Migration20261222T185627SeoPageDirectives),
+  migration('seo', Migration20261223T125545SeoMetaImports),
 
   // ── shipments ───────────────────────────────────────────────────────────────
   migration('shipments', Migration20260817T194652ShipmentsOrderFk),
@@ -966,10 +1237,14 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('shopping_lists', Migration20260426T135443ShoppingListsInit),
   migration('shopping_lists', Migration20260611T140418ShoppingListsDefault),
 
+  // ── staff_announcements ─────────────────────────────────────────────────────
+  migration('staff_announcements', Migration20261214T144650StaffAnnouncementsInit),
+
   // ── tasks ───────────────────────────────────────────────────────────────────
   migration('tasks', Migration20261026T133731TasksInit),
   migration('tasks', Migration20261028T140002TasksTaskManagement),
   migration('tasks', Migration20261110T054810TasksValueChanges),
+  migration('tasks', Migration20261226T235719TasksMyTasksViews),
 
   // ── taxes ───────────────────────────────────────────────────────────────────
   migration('taxes', Migration20260426T081516TaxesPromotionsInit),
@@ -979,6 +1254,11 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('transactional_emails', Migration20260629T113442TransactionalEmailsInit),
   migration('transactional_emails', Migration20260801T111001TransactionalEmailsEmailDefaultsReseed),
   migration('transactional_emails', Migration20260903T101748TransactionalEmailsNamespaceBlockNames),
+
+  // ── url_redirects ───────────────────────────────────────────────────────────
+  migration('url_redirects', Migration20261217T160245UrlRedirectsInit),
+  migration('url_redirects', Migration20261220T080011UrlRedirectsOperations),
+  migration('url_redirects', Migration20261226T164650UrlRedirectsCompileFailure),
 
   // ── webhooks ────────────────────────────────────────────────────────────────
   migration('webhooks', Migration20260425T091359WebhooksUs7Init),

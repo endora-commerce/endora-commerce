@@ -28,6 +28,7 @@ export const CRM_SETTING_CODES = {
   AUTO_CREATE_FROM_ORDERS: 'crm.auto_create_from_orders',
   AUTO_CREATE_FROM_QUOTE_REQUESTS: 'crm.auto_create_from_quote_requests',
   BOARD_CARD_FIELDS: 'crm.board_card_fields',
+  QUOTE_LED_MODE: 'crm.quote_led_mode',
 } as const;
 
 const settings = defineModuleSettingsManifest({
@@ -70,6 +71,20 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'crm',
       valueType: 'boolean',
       defaultValue: false,
+    },
+    {
+      // `specs/209-quote-led-crm/` FR-001, research R-02 — platform-wide, read per use through
+      // `backend/domain/quote-led-mode.ts`, never cached.
+      code: CRM_SETTING_CODES.QUOTE_LED_MODE,
+      name: 'One opportunity per quote (quote-led mode)',
+      description:
+        "When on, every quote created after this is switched on gets its own sales opportunity, created and moved by the system: its stages follow the quote, its notes, messages, events and attachments are on the quote's page, and nobody creates or links an opportunity by hand. Quotes that already exist get none. Switching it off keeps every opportunity and its history. Off by default.",
+      groupCode: 'crm',
+      valueType: 'boolean',
+      defaultValue: false,
+      // R-11 — published to every admin session, so CRM's nav, palette and quote-page tabs
+      // follow the mode (`whenSetting`). Declared before any `whenSetting` names it.
+      surfaceFlag: true,
     },
     {
       // User Story 19. Written by the *Board card* section of the CRM
@@ -198,7 +213,13 @@ export const manifest = defineModuleManifest({
   // through, and `emailDefaultsPort`, the registry this module pushes that
   // e-mail's default subject and body into (User Story 21). `auth`, already
   // here, also answers whether the reminder's recipient is in the Admin UI.
+  //
+  // `languages` (`specs/209-quote-led-crm/` FR-044) answers the platform default language a quote
+  // trigger's reason sentence is written in, and `_i18n` the trigger labels of the mapping
+  // screen, in the bundle of the module that offers each; both declare `nonDeactivatable`, so the
+  // edges cost no operator an activation control.
   dependencies: [
+    '_i18n',
     'admin_users',
     'assets_library',
     'audit_logs',
@@ -206,6 +227,7 @@ export const manifest = defineModuleManifest({
     'catalog',
     'custom_fields',
     'customer_accounts',
+    'languages',
     'orders',
     'organizations',
     'sales_channels',
@@ -239,10 +261,10 @@ export const manifest = defineModuleManifest({
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'CRM stops notifying people about assignments and messages; everything else in CRM ' +
-        'keeps working',
+        'CRM tells nobody about assignments, messages and stalled opportunities (never replayed), and event ' +
+        'names stay in sent reminders after an anonymisation until it is back; the rest works',
       reason:
-        'The one call into this owner is `crm-notifier.ts`, which decides its presence in front ' +
+        'Both calls into this owner are in `crm-notifier.ts`, which decides its presence in front ' +
         'of the gate and answers `not-present` in its return type; nothing in this module fails ' +
         'closed on it, and no table of that owner is referenced from this module\'s schema.',
     },
@@ -308,6 +330,19 @@ export const manifest = defineModuleManifest({
         'none. A reference holds its Project by value, so no table of that owner is referenced from ' +
         "this module's schema.",
     },
+    // `specs/209-quote-led-crm/` research R-08 — in quote-led mode a quote's Opportunity joins
+    // and leaves the quote's Project through `projects`' command port.
+    {
+      moduleId: 'projects',
+      name: 'projectCommandPort',
+      kind: 'degrades-without',
+      whenAbsent: "A quote's Opportunity is not added to the quote's Project, nor removed from it.",
+      reason:
+        'Every call into this owner goes through `crm-project-links.ts`, whose callers ask ' +
+        '`isPresent()` in front of the gate: with Projects off the link is not written, from that ' +
+        'decision rather than from a caught refusal. A link is that owner\'s row; no table of it is ' +
+        "referenced from this module's schema.",
+    },
     // Issue #474 (owner ruling of 2026-10-27) — the reporting time zone CRM
     // analytics count days in, owned by `analytics` so no single reporting
     // module owns it. `analytics` is operator-switchable and must stay so.
@@ -315,7 +350,9 @@ export const manifest = defineModuleManifest({
       moduleId: 'analytics',
       name: 'reportingTimeZonePort',
       kind: 'degrades-without',
-      whenAbsent: 'CRM analytics count days in UTC instead of the reporting time zone.',
+      whenAbsent:
+        'CRM analytics, the overdue mark and the date filters of the opportunity list and board count days ' +
+        'in UTC instead of the reporting time zone.',
       reason:
         'The one call into this owner is `reporting-time-zone.ts`, which asks `analytics`’ presence in front ' +
         'of the gate and answers `UTC` without it; the figures are counted either way, and no table of that ' +
@@ -336,7 +373,14 @@ export const manifest = defineModuleManifest({
   ],
   settings,
   // Constitution XVII — the operator's activation control.
-  activation: { settingCode: 'crm.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass stop with the module (issue #3914).
+  activation: { settingCode: 'crm.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /**
+   * `specs/189-command-middleware/` D-296.13 — the removal of texts after a customer's
+   * anonymisation (issue #3914), run from `customer_account.anonymized.v1` and the daily pass.
+   */
+  erasureActions: ['crm.opportunity.erase_personal_texts', 'crm.opportunity.erase_decline_reasons'],
   /**
    * `requires` is advisory: the Opportunity screen shows the Orders linked to
    * it and searches Orders to link one, through `orders`' own admin endpoints,
@@ -412,6 +456,10 @@ export const manifest = defineModuleManifest({
     // Issue #1734 — a saved view of the Opportunities page named as one its owner has.
     { code: 'CRM_SAVED_VIEW_NAME_TAKEN' },
     { code: 'CRM_MESSAGE_IMMUTABLE' },
+    // `specs/209-quote-led-crm/` contracts/admin-api.md §4.
+    { code: 'CRM_QUOTE_LED_MANAGED', tokens: ['create', 'link', 'owner', 'value', 'managed_field', 'closing_stage', 'shared_stage', 'delete'] },
+    { code: 'CRM_QUOTE_LED_OFF' },
+    { code: 'CRM_STATUS_IN_TRIGGER_MAPPING' },
     // One sentence per broken rule: the raise carries the rule as its refusal
     // token (`details.code`) beside `details.rule`, which the contract names.
     {
@@ -425,6 +473,15 @@ export const manifest = defineModuleManifest({
         'mapping_unknown_status',
         'mapping_duplicate',
         'mapping_duplicate_order_status',
+        // `specs/209-quote-led-crm/` — the quote trigger mapping, and the `closed` kind
+        // offered only in quote-led mode (FR-056).
+        'trigger_mapping_unknown_status',
+        'trigger_mapping_unknown_trigger',
+        'trigger_mapping_duplicate',
+        'closed_kind_not_offered',
+        // `specs/224-crm-stalled-opportunities/` — an idle threshold or a win probability on a
+        // status that is not open.
+        'stall_threshold_not_open',
       ],
     },
   ],
@@ -454,6 +511,8 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'opportunity', 'opportunities', 'pipeline'],
       keywordsKey: 'actions.openOpportunities.keywords',
       weight: 320,
+      // `specs/209-quote-led-crm/` FR-032 — in quote-led mode the work starts from the quotes board.
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
     {
       id: 'new-opportunity',
@@ -465,6 +524,8 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'opportunity', 'new', 'create'],
       keywordsKey: 'actions.newOpportunity.keywords',
       weight: 321,
+      // FR-030 — nobody creates an opportunity by hand in quote-led mode.
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
     {
       id: 'open-opportunity-board',
@@ -476,6 +537,20 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'opportunity', 'board', 'kanban', 'pipeline'],
       keywordsKey: 'actions.openOpportunityBoard.keywords',
       weight: 322,
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
+    },
+    {
+      // `specs/209-quote-led-crm/` FR-032 — the same board, named for what it holds in the mode.
+      id: 'open-quotes-board',
+      labelKey: 'actions.openQuotesBoard.label',
+      descriptionKey: 'actions.openQuotesBoard.description',
+      icon: 'PanelLeft',
+      targetRoute: '/crm/board',
+      requiredPermission: 'crm:read',
+      keywords: ['crm', 'quote', 'quotes', 'board', 'kanban', 'pipeline'],
+      keywordsKey: 'actions.openQuotesBoard.keywords',
+      weight: 320,
+      whenSetting: { code: 'crm.quote_led_mode', equals: true },
     },
     {
       id: 'open-crm-analytics',
@@ -484,7 +559,7 @@ export const manifest = defineModuleManifest({
       icon: 'LineChart',
       targetRoute: '/crm/analytics',
       requiredPermission: 'crm:analytics',
-      keywords: ['crm', 'analytics', 'report', 'statistics', 'sales rep'],
+      keywords: ['crm', 'analytics', 'report', 'statistics', 'sales rep', 'stalled', 'stuck', 'stale', 'idle'],
       keywordsKey: 'actions.openCrmAnalytics.keywords',
       weight: 323,
     },
@@ -520,6 +595,20 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'workflow', 'status', 'statuses', 'transitions', 'pipeline'],
       keywordsKey: 'actions.openCrmWorkflow.keywords',
       weight: 326,
+    },
+    {
+      // `specs/224-crm-stalled-opportunities/` FR-034 — the stalled list. In quote-led mode the
+      // list is withdrawn: the board's *Stalled only* toggle stands in (OQ-9, ruled).
+      id: 'open-stalled-opportunities',
+      labelKey: 'actions.openStalledOpportunities.label',
+      descriptionKey: 'actions.openStalledOpportunities.description',
+      icon: 'Hourglass',
+      targetRoute: '/crm/opportunities/stalled',
+      requiredPermission: 'crm:read',
+      keywords: ['crm', 'opportunity', 'stalled', 'idle'],
+      keywordsKey: 'actions.openStalledOpportunities.keywords',
+      weight: 327,
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
   ],
   /**
@@ -585,8 +674,16 @@ export const manifest = defineModuleManifest({
       {
         host: 'organization',
         key: 'organization-opportunities',
+        // FR-047: the pairing row's Organization is also set in SQL (`quote-led-pairing-service.ts`,
+        // `quote-led-reconcile-service.ts`), each site asking the freeze first.
+        freeze: 'guarded',
         phase: 'records',
-        references: [{ entity: 'CrmOpportunity', property: 'organizationId', disposition: 're_point' }],
+        // `specs/209-quote-led-crm/` T014 — the payer Organization and the quote-led pairings follow too.
+        references: [
+          { entity: 'CrmOpportunity', property: 'organizationId', disposition: 're_point' },
+          { entity: 'CrmOpportunity', property: 'payerOrganizationId', disposition: 're_point' },
+          { entity: 'CrmQuoteOpportunity', property: 'organizationId', disposition: 're_point' },
+        ],
       },
       // US6, T085 — references naming a merged-away Project name the survivor
       // (`crm.opportunity_reference.merge_reassign`); the texts are not rewritten.

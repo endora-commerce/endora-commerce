@@ -120,6 +120,7 @@ const catalogProducts = {
   findPackagingUnitInProduct: async () => null,
   listPackagingUnitsByProductIds: async () => [],
   listLinksBySourceIds: async () => [],
+  listAccessoryLinksBySourceIds: async () => [],
   listValueOverridesByProductIds: async () => [],
 } as unknown as CatalogProductReadPort;
 
@@ -133,7 +134,7 @@ function serviceWith(gallery: CatalogGalleryPort, bridgeRows: unknown[]): Compar
     gallery,
     settingsStub,
     attributePortStub,
-    { resolveListingPrices: async () => new Map() },
+    { resolveListingPriceDetails: async () => new Map() },
   );
 }
 

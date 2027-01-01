@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
-import type {
-  CustomFieldAdminAccess,
-  CustomFieldDefinitionDto,
-  EditorSaveSessionHandle,
-  SupportedEntityType,
+import {
+  webAddressHref,
+  type CustomFieldAdminAccess,
+  type CustomFieldDefinitionDto,
+  type EditorSaveSessionHandle,
+  type SupportedEntityType,
 } from '@endora-commerce/contracts';
 // `apiClient` comes through the kit's published `lib` **barrel** rather than
 // through `../../lib/api-client.js` — see the note in
@@ -14,7 +15,9 @@ import { ApiError, apiClient } from '../../lib/index.js';
 import { Alert, AlertDescription } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 import { DateInput } from '../../ui/date-input.js';
+import { DecimalInput } from '../../ui/decimal-input.js';
 import { EditorSection, type EditorSectionChrome, type EditorSectionHeading } from '../../ui/editor-section.js';
+import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Select } from '../../ui/select.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
@@ -22,11 +25,20 @@ import { useTranslationContext } from '../../i18n/TranslationProvider.js';
 import { resolveCustomFieldLabel } from '../custom-field-filters/custom-field-filter-chips.js';
 import { INERT_SAVE_SESSION, useSaveParticipant } from '../../save-session/SaveSessionProvider.js';
 import type { SaveParticipantHandlers } from '../../save-session/session-store.js';
+import { WebAddressLink } from './WebAddressLink.js';
 
 export interface CustomFieldValuesPanelProps {
   entityType: SupportedEntityType;
   /** Current stored values for the host record. */
   values: Record<string, unknown>;
+  /**
+   * Feature 223 — the bag the record **holds**, for a host that feeds its unsaved edits back
+   * through `values` (the stored bag with its draft over it). A web-address field links only a
+   * stored value, so it must not follow the text being typed; it follows this bag, which the host
+   * moves when its write (a page Save included) succeeds. `values` when omitted — right for a
+   * host whose `values` is the stored bag.
+   */
+  storedValues?: Record<string, unknown>;
   /**
    * Persist the edited bag. Host owns the write (its own endpoint). A field the
    * operator cleared is in the bag as `null` (an empty string for text, an
@@ -180,6 +192,15 @@ function changedOf(bag: Bag, baseline: Bag, keys: ReadonlySet<string>): Bag {
  * again; under a page Save the session holds the baseline. A key edited back to
  * the loaded value is not sent.
  *
+ * **A field marked as a web address** (`specs/223-project-value-and-parties/` FR-045,
+ * FR-046). Its value is drawn by {@link WebAddressLink}, the one place a value becomes a link:
+ * a `read` value that is an address is a link, and in edit mode the input stays with the
+ * **stored** value linked beside it — `storedValues`, for a host that feeds its draft back
+ * through `values`, so the link never follows unsaved text. A changed value that is not an address is refused at the
+ * field in the reader's language once the input is left, and that sentence takes the place of
+ * a host's refusal of the same field; a stored non-address left alone is never refused here,
+ * as the server does not refuse it.
+ *
  * **Under a page Save** (feature 180, FR-062). With `saveSession` the edited bag lives in the
  * session, so it survives the panel unmounting, counts one change per edited `edit`-level key,
  * and is written by the page's Save through the host's `save` — the panel's own button is not
@@ -188,6 +209,7 @@ function changedOf(bag: Bag, baseline: Bag, keys: ReadonlySet<string>): Bag {
 export function CustomFieldValuesPanel({
   entityType,
   values,
+  storedValues,
   save,
   onChange,
   fieldErrors,
@@ -219,6 +241,9 @@ export function CustomFieldValuesPanel({
   // the ones for a non-`edit` field are shown from here, since an editable
   // field's refusal is the host's to place through `fieldErrors`.
   const [saveRefusals, setSaveRefusals] = useState<Record<string, string>>({});
+  // Feature 223 — the web-address fields whose input was left since their last change: a
+  // value is judged when the operator is done typing it, not at every keystroke.
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
 
   // `readOnly` lowers every `edit` definition to `read`: shown, not editable, never in the bag.
   const levelOf = useCallback(
@@ -303,6 +328,7 @@ export function CustomFieldValuesPanel({
   }, [entityType, given]);
 
   const set = (key: string, value: unknown): void => {
+    if (left.has(key)) setLeft((previous) => new Set([...previous].filter((k) => k !== key)));
     const next = { ...current, [key]: value };
     if (inSession) participant.setDraft((previous) => ({ ...previous, [key]: value }));
     else setDraft(next);
@@ -375,21 +401,31 @@ export function CustomFieldValuesPanel({
           // A term and its definition, as a note's value lines show it (issue #2219): `aria-readonly`
           // is not allowed on plain text, and a value with no input needs no read-only state. The
           // pairing ties the value to its label; no `aria-labelledby`: the value is text, not a control.
+          const text = formatReadValue(d, current[d.key], language, t);
           return (
-            <dl key={d.id} className="space-y-1">
+            <dl key={d.id} className="grid gap-1.5">
               <dt className="text-sm font-medium leading-none">{resolveCustomFieldLabel(d.label, d.labelDefault, language)}</dt>
-              <dd id={`${fieldIdPrefix}-${d.key}`} className="text-sm">
-                {formatReadValue(d, current[d.key], language, t)}
+              <dd id={`${fieldIdPrefix}-${d.key}`} className="min-w-0 text-sm">
+                {d.webAddress === true ? <WebAddressLink value={current[d.key]} fallback={text} /> : text}
               </dd>
             </dl>
           );
         }
-        const fieldError = refusals[d.key];
+        const stored = (inSession ? loaded : baseline)[d.key];
+        const addressRefused =
+          d.webAddress === true &&
+          (left.has(d.key) || refusals[d.key] !== undefined) &&
+          !sameValue(current[d.key], stored) &&
+          typeof current[d.key] === 'string' &&
+          current[d.key] !== '' &&
+          webAddressHref(current[d.key]) === null;
+        const fieldError = addressRefused ? t('customFields.webAddress.refused') : refusals[d.key];
         const controlId = `${fieldIdPrefix}-${d.key}`;
         const errorId = `${controlId}-error`;
         const labelId = `${controlId}-label`;
         return (
-          <div key={d.id} className="space-y-1">
+          // One layout for every field: the label above its control, with a gap.
+          <div key={d.id} className="grid gap-1.5">
             <Label id={labelId} htmlFor={d.valueType === 'multiselect' ? undefined : controlId}>
               {resolveCustomFieldLabel(d.label, d.labelDefault, language)}
               {d.required && <span className="text-destructive"> *</span>}
@@ -397,7 +433,15 @@ export function CustomFieldValuesPanel({
             {renderInput(d, current[d.key], (v) => set(d.key, v), language, fieldIdPrefix, {
               labelId,
               ...(fieldError ? { errorId } : {}),
+              ...(d.webAddress === true
+                ? { onBlur: (): void => setLeft((previous) => new Set(previous).add(d.key)) }
+                : {}),
             })}
+            {d.webAddress === true && webAddressHref((storedValues ?? values)[d.key]) !== null ? (
+              <p className="min-w-0 text-sm">
+                <WebAddressLink value={(storedValues ?? values)[d.key]} />
+              </p>
+            ) : null}
             {fieldError ? (
               // Not a live region (issue #2061): the host's refusal region, or the panel's own
               // save error, announces the refusal; this is what the field is described by.
@@ -418,7 +462,11 @@ export function CustomFieldValuesPanel({
   );
 }
 
-const inputClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm';
+/**
+ * The width of a text, number, date and select control: the row's width up to a
+ * cap, the same for all four, so a section mixing them reads as one column.
+ */
+const controlWidth = 'w-full max-w-md';
 
 /** `edit` for a definition read from a server that predates feature 175. */
 function accessOf(def: CustomFieldDefinitionDto): CustomFieldAdminAccess {
@@ -473,6 +521,8 @@ interface FieldWiring {
   readonly labelId: string;
   /** The id of the field's refusal message, while it has one (issue #2061). */
   readonly errorId?: string;
+  /** Feature 223 — told when a text input is left. */
+  readonly onBlur?: () => void;
 }
 
 function renderInput(
@@ -496,19 +546,20 @@ function renderInput(
           id={`${prefix}-${def.key}`}
           {...invalid}
           type="checkbox"
+          className="size-4 justify-self-start"
           checked={value === true}
           onChange={(e) => onChange(e.target.checked)}
         />
       );
     case 'number':
       return (
-        <input
+        <DecimalInput
           id={`${prefix}-${def.key}`}
           {...invalid}
-          type="number"
-          className={inputClass}
-          value={value === undefined || value === null ? '' : String(value)}
-          onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+          className={controlWidth}
+          value={value === undefined || value === null ? null : String(value)}
+          // Text that is no number goes on as it is, for the server to refuse at this field.
+          onValueChange={(text, readable) => onChange(text === '' ? null : readable ? Number(text) : text)}
         />
       );
     case 'date':
@@ -516,7 +567,7 @@ function renderInput(
         <DateInput
           id={`${prefix}-${def.key}`}
           {...invalid}
-          className="w-auto"
+          className={controlWidth}
           value={typeof value === 'string' ? value : ''}
           onChange={(next) => onChange(next || null)}
         />
@@ -526,6 +577,7 @@ function renderInput(
         <Select
           id={`${prefix}-${def.key}`}
           {...invalid}
+          className={controlWidth}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value || null)}
         >
@@ -569,12 +621,16 @@ function renderInput(
     }
     default:
       return (
-        <input
+        <Input
           id={`${prefix}-${def.key}`}
           {...invalid}
-          className={inputClass}
+          // Feature 223 — an address takes the row's whole width: a long address is not cut at the cap.
+          className={def.webAddress === true ? 'w-full' : controlWidth}
+          // Feature 223 — an address is typed with the URL keyboard, never capitalised or corrected.
+          {...(def.webAddress === true ? { inputMode: 'url' as const, autoCapitalize: 'none', spellCheck: false } : {})}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value)}
+          {...(wiring.onBlur ? { onBlur: wiring.onBlur } : {})}
         />
       );
   }

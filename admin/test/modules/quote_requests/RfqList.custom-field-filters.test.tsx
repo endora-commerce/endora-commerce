@@ -1,6 +1,7 @@
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { CustomFieldListFilterField, SavedListView } from '@endora-commerce/contracts';
@@ -34,7 +35,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   );
   return {
     ...actual,
-    useAuth: () => ({ me: { role: { code: 'platform_admin' } } }),
+    useAuth: () => ({ me: { role: { code: 'platform_admin' } }, hasPermission: () => true }),
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
       post: (...args: unknown[]) => api.post(...args),
@@ -331,6 +332,30 @@ describe('RfqList — custom-field filters', () => {
       await renderList('/quote-requests?scope=all&cf.source.in=web');
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(listParams()).toHaveLength(1);
+    });
+
+    it('moves focus to the results when the refused filter is removed as soon as the refusal is there', async () => {
+      refuse = 'source';
+      // An answer takes a moment, as a real one does, so the list shows that it is loading.
+      const answer = api.get.getMockImplementation()!;
+      api.get.mockImplementation(async (path: string) => {
+        await new Promise((done) => setTimeout(done, 5));
+        return answer(path) as unknown;
+      });
+      await pressOnCommit({
+        ready: () => screen.queryByRole('button', { name: 'Remove this filter' }),
+        after: () => {
+          void renderList('/quote-requests?scope=all&cf.source.in=web', false);
+        },
+        press: () => {
+          refuse = null;
+          return screen.getByRole('button', { name: 'Remove this filter' });
+        },
+        then: () => {
+          expect(screen.getAllByText(/^#RFQ-/)[0]).toBeInTheDocument();
+          expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+        },
+      });
     });
 
     it('shows a refusal in place of the results, and moves focus to them once it is removed', async () => {

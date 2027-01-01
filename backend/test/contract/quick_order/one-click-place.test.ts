@@ -4,9 +4,11 @@ import {
   type CartWritePort,
   type CatalogProductReadPort,
   type OrderCommandPort,
+  type QuickOrderOneClickEligibility,
 } from '@endora-commerce/contracts';
 import {
   buyerChannelIds,
+  createMinimumPackagingUnit,
   createMinimumProduct,
   minimumFixtureRun,
   setProductMinimum,
@@ -181,6 +183,41 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
     expect(data).toEqual({ enabled: true, reason: null });
   });
 
+  it('checks a saved surcharge against the channel without purchase context and preserves the preference', async () => {
+    const sql = (statement: string, params: unknown[] = []) => h.em().getConnection().execute(statement, params);
+    const [original] = await sql('select additional_price, currency from payment_methods where id = ?', [SEED_PAYMENT_METHOD_ID]);
+    if (original === undefined) throw new Error('Seed payment method was not found');
+    const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
+    expect(channel.defaultCurrency).toBe('PLN');
+    const eligibility = async (product = true) => {
+      const res = await h.app.inject({ method: 'GET', cookies: COOKIE,
+        url: `/api/v1/quick-order/one-click/eligibility${product ? `?productId=${SEED_PRODUCT_101_ID}` : ''}` });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().data;
+    };
+    const configure = (amount: string, currency: string | null) => sql(
+      'update payment_methods set additional_price = ?, currency = ? where id = ?', [amount, currency, SEED_PAYMENT_METHOD_ID]);
+    const storedPreference = () => sql("select * from quick_order_default_preferences where scope = 'customer' and scope_id = ?", [TEST_CUSTOMER_ID]);
+    try {
+      const before = await storedPreference();
+      expect(before).toMatchObject([{ default_payment_method_id: SEED_PAYMENT_METHOD_ID }]);
+      await configure('10.00', 'PLN');
+      expect.soft(await eligibility()).toEqual({ enabled: true, reason: null });
+      expect.soft(await eligibility(false)).toEqual({ enabled: true, reason: null });
+      expect(await storedPreference()).toEqual(before);
+
+      await configure('10.00', 'EUR');
+      expect(await eligibility()).toEqual({ enabled: false, reason: 'missing_defaults' });
+      expect(await eligibility(false)).toEqual({ enabled: false, reason: 'missing_defaults' });
+
+      await configure('0.00', null);
+      expect(await eligibility()).toEqual({ enabled: true, reason: null });
+      expect(await storedPreference()).toEqual(before);
+    } finally {
+      await configure(original.additional_price, original.currency);
+    }
+  });
+
   it('places a real order from the buyer defaults', async () => {
     const res = await h.app.inject({
       method: 'POST',
@@ -204,6 +241,96 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
     );
     const items = await em.find(OrderItem, { orderId: order.id });
     expect(items.map((i) => [i.productId, i.quantity])).toEqual([[SEED_PRODUCT_101_ID, 2]]);
+  });
+
+  /** Issue #3892 — the total beside the button is the one the order is placed at. */
+  describe('the total shown before the order', () => {
+    const rows = async (table: string) =>
+      Number((await h.em().getConnection().execute(`select count(*)::int as n from ${table}`))[0]!.n);
+    const written = async () => ({
+      carts: await rows('carts'),
+      items: await rows('cart_items'),
+      orders: await rows('orders'),
+      audit: await rows('audit_log_entries'),
+    });
+    const ask = async (query: string) => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/quick-order/one-click/eligibility?productId=${SEED_PRODUCT_101_ID}${query}`,
+        cookies: COOKIE,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: QuickOrderOneClickEligibility }).data;
+    };
+    const place = (payload: Record<string, unknown>) =>
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/quick-order/one-click',
+        cookies: COOKIE,
+        payload: { productId: SEED_PRODUCT_101_ID, ...payload },
+      });
+
+    beforeAll(async () => {
+      const sql = h.em().getConnection();
+      await sql.execute("update delivery_methods set cost = '15.50' where id = ?", [SEED_DELIVERY_METHOD_ID]);
+      await sql.execute("update payment_methods set additional_price = '2.25', currency = 'PLN' where id = ?", [SEED_PAYMENT_METHOD_ID]);
+    });
+    afterAll(async () => {
+      const sql = h.em().getConnection();
+      await sql.execute("update delivery_methods set cost = '0.00' where id = ?", [SEED_DELIVERY_METHOD_ID]);
+      await sql.execute("update payment_methods set additional_price = '0.00', currency = null where id = ?", [SEED_PAYMENT_METHOD_ID]);
+    });
+
+    it.each([1, 3])('is what an order of %i pieces is placed at, and writes nothing', async (quantity) => {
+      const before = await written();
+      const { total, ...offered } = await ask(`&quantity=${quantity}`);
+      expect(offered).toEqual({ enabled: true, reason: null });
+      expect(await written()).toEqual(before);
+
+      const res = await place({
+        quantity,
+        expectedTotal: { amount: total!.total.toFixed(2), currency: total!.currency },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const { order } = (res.json() as { data: { order: { id: string; currency: string } } }).data;
+      const stored = await h.em().findOneOrFail(Order, { id: order.id });
+      expect(total!.total.toFixed(2)).toBe(Number(stored.total).toFixed(2));
+      expect((total!.goods - total!.discount + total!.delivery + total!.paymentSurcharge).toFixed(2)).toBe(
+        total!.total.toFixed(2),
+      );
+      expect(total).toMatchObject({ delivery: 15.5, paymentSurcharge: 2.25, currency: order.currency });
+    });
+
+    it('refuses an order that costs more than was shown, naming the new total, and leaves nothing behind', async () => {
+      const { total } = await ask('&quantity=2');
+      const before = await written();
+      const res = await place({
+        quantity: 2,
+        expectedTotal: { amount: (total!.total - 0.01).toFixed(2), currency: total!.currency },
+      });
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { error: unknown }).error).toMatchObject({
+        code: ERROR_CODES.ORDER_TOTAL_INCREASED,
+        details: { total: total!.total.toFixed(2), currency: total!.currency },
+      });
+      const after = await written();
+      expect([after.carts, after.items, after.orders]).toEqual([before.carts, before.items, before.orders]);
+    });
+
+    it('says why there is no total, and still offers the button', async () => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/quick-order/one-click/eligibility?productId=00000000-0000-4000-8000-00000000dead&quantity=1',
+        cookies: COOKIE,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().data).toEqual({
+        enabled: true,
+        reason: null,
+        total: null,
+        totalRefusal: ERROR_CODES.PRODUCT_NOT_FOUND,
+      });
+    });
   });
 
   /**
@@ -509,6 +636,30 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
       } finally {
         await setProductMinimum(h.em(), SEED_PRODUCT_101_ID, previous);
       }
+    });
+
+    it('orders packaging units, and refuses fewer than the unit allows (issue #3810)', async () => {
+      const unit = await createMinimumPackagingUnit(h.em(), { productId: K.id, name: 'Carton', baseQuantity: 4, minOrderUnits: 2 });
+      const post = (quantity: number) =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/quick-order/one-click',
+          cookies: COOKIE,
+          payload: { productId: K.id, packagingUnitId: unit, quantity },
+        });
+      const before = await orderCount();
+      const refused = await post(1);
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect((refused.json() as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY,
+      );
+      expect(await orderCount()).toBe(before);
+
+      const res = await post(3);
+      expect(res.statusCode, res.body).toBe(201);
+      const orderId = (res.json() as { data: { order: { id: string } } }).data.order.id;
+      const items = await h.em().find(OrderItem, { orderId });
+      expect(items.map((i) => [i.productId, i.quantity])).toEqual([[K.id, 12]]);
     });
 
     it('US4 #2 — one-click with an explicit 5 is refused by the add path', async () => {

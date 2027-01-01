@@ -78,6 +78,12 @@ export {
   resolvePublicApiBaseUrl,
 } from './public-api-base-url.js';
 
+/** Where a sales channel's shop is, for the links a module sends out (issue #3206). */
+export {
+  createStorefrontAddressResolver,
+  storefrontAddressFor,
+} from './storefront-address.js';
+
 /**
  * The Admin UI's base address (issue #185): `null` when unset or malformed, so
  * a module that mails an administrator omits the link rather than breaking it.
@@ -149,6 +155,9 @@ export { currentRequestMeta, enterSystemScope } from './scope.js';
  */
 export { scopeRequestToActor } from './request-scope-hook.js';
 
+/** The gate of a route that serves whoever a token or a password names, not whoever is signed in (#3397). */
+export { runAsAnonymous } from './request-scope-hook.js';
+
 /**
  * The audit seam (D-160.10). `AuditLogService` is the host's implementation and
  * is deliberately **not** published: Principle XIII routes a domain write
@@ -164,6 +173,26 @@ export {
   type AuditLogPosition,
 } from './ports/audit.js';
 export { AuditLogEntry } from './audit/audit-log-entry.entity.js';
+
+/**
+ * A record's own history read out of the audit log (issue #1031): the page, its
+ * cursor, the reach, who acted, and the owner's stored values put in the place
+ * of the names an entry carries. The owner authorises the record first and
+ * decides what its entries show.
+ */
+export {
+  readRecordHistory,
+  withoutCustomFields,
+  type RecordHistoryDeps,
+  type RecordHistoryInput,
+  type RecordHistoryStates,
+  type RecordValueChange,
+  type ServedRecordHistoryEntry,
+} from './audit/record-history.js';
+/** What such a history serves of the entries themselves: codes and the names of what changed. */
+export { recordedNamesOnly } from './audit/recorded-names.js';
+/** What such a store keeps of a change: only what differs, a long text or list shortened. */
+export { changedRecordValues } from './audit/record-values.js';
 
 /**
  * Erasing an anonymised subject's audit history in place (issue #844) — the
@@ -195,13 +224,18 @@ export {
 // Spec 206 (FR-014) — `_i18n` hands the enabled translation languages to the
 // request-language ladder.
 // WP-6 adds the predicate a route applies to a `?language=` code; issue #2457
-// the language a message composed outside a request is worded in.
+// the language a message composed outside a request is worded in; issue #2605
+// the enabled languages as a list.
 export {
+  enabledTranslationLanguages,
   isEnabledTranslationLanguage,
   messageLanguageOf,
   registerTranslationLanguageProvider,
   type TranslationLanguageProvider,
 } from './i18n/request-language.js';
+
+// Issue #3121 — the office's copies of an e-mail to a customer.
+export { sendOfficeEmailCopies, type OfficeEmailCopies } from './office-email-copies.js';
 
 export {
   hashPassword,
@@ -258,12 +292,29 @@ export {
 export { NoSystemDefaultChannel } from './sales-channels/no-system-default-channel.error.js';
 // `SalesChannelMembershipService` itself is **not** published (§1.4e): a
 // consumer resolves `salesChannelMembershipPort` and types on
-// `SalesChannelMembershipPort`. The two mutation types stay — they are
+// `SalesChannelMembershipPort`. The mutation types stay — they are
 // parameter and return shapes of that port's own methods.
 export {
   type MembershipMutationOptions,
   type MembershipMutationResult,
+  type MembershipBatchResult,
 } from './sales-channels/sales-channel-membership.service.js';
+// The governor contribution: types only. The registry class is the
+// host's; the write token is opaque and nothing published constructs one. A module resolves the
+// registry as `salesChannelMembershipGovernors` from a boot hook.
+export {
+  type ChannelMembershipGovernance,
+  type ChannelMembershipGovernor,
+  type ChannelMembershipGovernorRegistryPort,
+  type GovernorWriteToken,
+} from './sales-channels/membership-governors.js';
+// The admission-check contribution, resolved as `salesChannelMembershipAdmissionChecks`: types only.
+export {
+  type ChannelMembershipAdmissionCheck,
+  type ChannelMembershipAdmissionRegistryPort,
+  type MembershipAdmissionRefusal,
+  type MembershipAdmissionRequest,
+} from './sales-channels/membership-admission.js';
 // `registerSalesChannelResolverMiddleware` is the host's: the root registers
 // the middleware, a module reads the channel it resolved.
 export {
@@ -353,7 +404,7 @@ export {
 } from './ports/require-admin.js';
 export { type OrganizationReadPort, type OrganizationSnapshot } from './ports/organizations.js';
 export { type RequireCustomerGuard } from './ports/require-customer.js';
-export { type SettingsReadPort, type SettingsReadResult } from './ports/settings.js';
+export { type SettingsReadOptions, type SettingsReadPort, type SettingsReadResult } from './ports/settings.js';
 export {
   type ResolvedChannel,
   type SalesChannelAccessPort,

@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-meta-ads",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Meta Ads integration: per-sales-channel Meta Pixel, consent-gated tracking, standard commerce events, and configurable custom events.",
@@ -50,7 +50,8 @@
   "scripts": {
     "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json && tsc -p tsconfig.ui.build.json",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json --noEmit",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "test": "vitest run"
   },
   "peerDependencies": {
     "@endora-commerce/admin-kit": "workspace:*",
@@ -84,17 +85,18 @@
     "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.13",
-    "@mikro-orm/decorators": "^7.2.13",
-    "@mikro-orm/migrations": "^7.2.13",
-    "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
-    "fastify": "^5.12.8",
-    "lucide-react": "^1.87.0",
+    "@mikro-orm/core": "^7.2.16",
+    "@mikro-orm/decorators": "^7.2.16",
+    "@mikro-orm/migrations": "^7.2.16",
+    "@mikro-orm/postgresql": "^7.2.16",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "fastify": "^5.12.10",
+    "lucide-react": "^1.95.0",
     "react": "^19.3.1",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "typescript": "^6.0.3",
+    "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
 }

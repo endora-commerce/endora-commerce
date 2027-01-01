@@ -38,7 +38,7 @@ export interface FieldDeclaration<K extends string = string> {
   readonly references?: string;
   readonly accepts: readonly FieldOverrideKind[];
   /**
-   * D-300.31: the fixed values the owner's system paths write (e.g. `['vat_exempt']` on the
+   * D-300.31: the fixed values the owner's system paths write (e.g. `['vat_payer']` on the
    * organization's `vatStatus`). Composition refuses a tightening that rejects one
    * (`rule-excludes-system-value`).
    */
@@ -139,8 +139,8 @@ conversion's hook data carries the after-state record, so every writer of `name`
 `taxId` cannot project it (`organization.tax_id.change`). `registeredAddress` is a composite, and a
 composite admits no tightening. The other writers of `parentId` and `status` (the hierarchy moves,
 moderation) are not registered yet, and registering them as rule-check-only writers is the route
-when a case asks for it (D-300.27). `vatStatus` declares `systemValues: ['vat_exempt']`
-(D-300.31).
+when a case asks for it (D-300.27). `vatStatus` declares `systemValues: ['vat_payer']`
+(D-300.31; `vat_exempt` until issue #3123).
 
 ## §5 Contract-surface rows (added to `specs/conventions/contract-surface.md` by WP-H)
 

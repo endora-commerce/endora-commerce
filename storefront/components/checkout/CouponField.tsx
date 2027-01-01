@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Spinner } from './PlaceOrderButton';
+import { formatMoney } from '../../lib/i18n/money';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
@@ -35,6 +36,8 @@ export interface CouponActionState {
   /** The code the input shows after the action: the one entered, or none once removed. */
   code: string;
   message: string | null;
+  /** Advances only when the action changes the cart. */
+  cartRevision?: number;
 }
 
 export type CouponAction = (
@@ -48,6 +51,10 @@ interface CouponContextValue {
 }
 
 const CouponContext = createContext<CouponContextValue>({ state: null, pending: false });
+
+export function useCheckoutCoupon(): CouponContextValue {
+  return useContext(CouponContext);
+}
 
 /**
  * Holds the coupon action's state for the `CouponField` inside `children`, and renders the
@@ -71,7 +78,7 @@ export function CouponScope({
 
 export interface CouponFieldProps {
   applied: { code: string | null; amount: number; currency: string } | null;
-  /** Active storefront locale; resolves the PL/EN copy. */
+  /** The page's locale, for the copy and the discount. */
   locale: string;
 }
 
@@ -140,7 +147,7 @@ export function CouponField({ applied, locale }: CouponFieldProps): ReactNode {
             <>
               {t('checkout.coupon.appliedPrefix')}
               <strong>{applied.code}</strong>{' '}
-              {`${t('checkout.coupon.appliedSuffix')}−${applied.amount.toFixed(2)} ${applied.currency}`}
+              {`${t('checkout.coupon.appliedSuffix')}−${formatMoney(applied.amount, applied.currency, locale)}`}
             </>
           ) : removed ? (
             t('checkout.coupon.removed')

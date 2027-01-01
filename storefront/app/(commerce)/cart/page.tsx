@@ -12,10 +12,12 @@ import {
   submitCartForApproval,
   setCartBuyingFor,
   saveCartItemToShoppingList,
+  type CartApprovalReturn,
   type CartCookieJar,
   type CartItem,
   type CartSummary,
 } from '../../../lib/api/cart';
+import { withReadTimeout } from '../../../lib/api/read-timeout';
 import { listShoppingLists } from '../../../lib/api/shopping-lists';
 import { getServerContext } from '../../../lib/server-context';
 import {
@@ -23,11 +25,14 @@ import {
   getSessionCookie,
   setAnonCartCookie,
 } from '../../../lib/session';
+import { couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
 import { CartTotals } from '../../../components/CartTotals';
+import { cartTotalsStrings } from '../../../lib/cart-totals-strings';
 import { UpsellStrip } from '../../../components/UpsellStrip';
+import { linkedPriceLabels } from '../../../lib/linked-price';
 import { CartCouponInput } from '../../../components/CartCouponInput';
 import { CartConvertButtons } from '../../../components/CartConvertButtons';
 import { CartDroppedLinesBanner } from '../../../components/CartDroppedLinesBanner';
@@ -61,13 +66,17 @@ import { shoppingListDisplayName } from '../../../lib/shopping-list-name';
 import { formatMoney } from '../../../lib/i18n/money';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { OrderCurrencyNotice } from '../../../components/OrderCurrencyNotice';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.cart.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Cart page — Industria-themed (feature 027 T045 / T046 / T059 / T074 / T096).
@@ -96,6 +105,7 @@ export default async function CartPage({
     typed?: string;
     /** Issue #745 — the minimum a refused edit of that line was below (a whole number). */
     min?: string;
+    sku?: string;
     couponError?: string;
     /** Issue #791 — a decimal amount and an ISO 4217 code, read through `lib/url-typed-values.ts`. */
     couponShortfall?: string;
@@ -124,15 +134,17 @@ export default async function CartPage({
   const jar = await readJar();
 
   // Activity bookkeeping — reactivates an abandoned cart. Never blocks
-  // the render (the backend route is a 200/no-op when no cart exists).
-  await touchCart(jar).catch(() => undefined);
+  // the render (the backend route is a 200/no-op when no cart exists). A write
+  // the buyer is told nothing about, so the page may stop waiting for it.
+  await withReadTimeout('/api/v1/cart/touch', () => touchCart(jar)).catch(() => undefined);
 
-  const result = await getCart(jar);
+  const { locale, ctx, modules, currency, defaultCurrency } = await getServerContext();
+  // Read in the page's language, which the line names and variant labels follow.
+  const result = await getCart(jar, ctx);
   if (result === CART_UNAVAILABLE) {
     // `carts` is not present (issue #132). The page renders the absence rather
     // than a Next error page: an empty cart is a cart, and this is not one.
-    const { locale: absentLocale } = await getServerContext();
-    const absentStrings = STRINGS(absentLocale);
+    const absentStrings = STRINGS(locale);
     return (
       <div className="mx-auto max-w-[1360px] px-[24px]">
         <Breadcrumbs strings={absentStrings.breadcrumbs} />
@@ -150,7 +162,6 @@ export default async function CartPage({
       </div>
     );
   }
-  if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
   const cart = result.cart;
 
   const session = await getSessionCookie();
@@ -163,7 +174,6 @@ export default async function CartPage({
   // keeps editing the guest basket (owner ruling PR-4). Whether the basket
   // must be sent for approval is not judged here at all: the backend answers
   // it in `primaryCta` from the role (issue #619, FR-031).
-  const { locale, ctx, modules } = await getServerContext();
   // Issue #672 (Principle XVII item 5) — the conversion into a quote request and
   // save-to-list are offered only while their modules are present, too.
   const abilities = withModulePresence(commerceAbilities(memberSession(me)), moduleActionPresence(modules));
@@ -204,6 +214,13 @@ export default async function CartPage({
 
   const strings = STRINGS(locale);
 
+  // Issue #3164 — an up-sell shows its gross in a basket that shows gross prices, at its own rate; where
+  // it shows the net in a basket that shows gross prices too, it says so.
+  const upsellLabels = linkedPriceLabels(displayMode, {
+    net: tForLocale(locale)('commerce.common.net'),
+    gross: tForLocale(locale)('commerce.common.gross'),
+  });
+
   // Issue #790 — `?listAdded=` names a list by id; the banner reads the name of the buyer's own
   // list, so a crafted link cannot put text on the page. An id that is not one shows nothing.
   const listAddedName =
@@ -236,11 +253,33 @@ export default async function CartPage({
     </>
   ) : null;
 
+  // Issue #3375 — the buyer changed organization: what came along from the cart of the old one.
+  const movedCart = cart.previousOrganization ? (
+    <>
+      <div className="mb-3 rounded-md border border-line bg-surface-alt px-[14px] py-[10px] text-[13px] text-fg-soft" role="status">
+        {strings.previousOrganization(cart.previousOrganization)}
+      </div>
+      <CartDroppedLinesBanner droppedLines={cart.previousOrganization.skippedLines} strings={strings.dropped} />
+    </>
+  ) : null;
+
+  // Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure.
+  // Issue #791 — a minimum or credit-limit refusal names the figures beside it when they are in shape.
+  const errorAlert = params.error ? (
+    <div className="mb-3 rounded-md border border-[#fecaca] bg-[#fef2f2] px-[14px] py-[10px] text-[13px] text-[#b91c1c]" role="alert">
+      {urlErrorText(CART_ERRORS, params.error, params, locale)}
+    </div>
+  ) : null;
+
   if (cart.items.length === 0) {
+    // Issue #2615 — a refused one-click buy (and a first add to cart that failed) lands here with
+    // the cart still empty; the buyer is told why, above the empty cart.
     return (
       <div className="mx-auto max-w-[1360px] px-[24px]">
         <Breadcrumbs strings={strings.breadcrumbs} />
+        {errorAlert}
         {previousRejection}
+        {movedCart}
         <div className="rounded-md border border-line bg-surface px-[24px] py-[48px] text-center">
           <h1 className="m-0 mb-2 text-[22px] font-semibold text-fg">{strings.heading}</h1>
           <p className="m-0 mb-[18px] text-[14px] text-muted">{strings.empty}</p>
@@ -260,7 +299,13 @@ export default async function CartPage({
       <header className="mb-4 flex items-end justify-between gap-4">
         <div>
           <h1 className="m-0 text-[24px] font-semibold tracking-[-0.02em] text-fg">{strings.heading}</h1>
-          <p className="mt-1 text-[13px] text-muted">{strings.subheading(cart.items.length, primaryCta)}</p>
+          <p className="mt-1 text-[13px] text-muted">
+            {/* A line that cannot be ordered: nothing is ready for checkout yet. */}
+            {strings.subheading(
+              cart.items.length,
+              primaryCta === 'checkout' && cartBlocksCheckout(cart) ? 'blocked_by_organization' : primaryCta,
+            )}
+          </p>
         </div>
       </header>
 
@@ -271,6 +316,7 @@ export default async function CartPage({
       />
 
       {previousRejection}
+      {movedCart}
 
       {/* Feature 027 — approval-state banner (US4). */}
       {cart.approvalStatus ? (
@@ -280,8 +326,20 @@ export default async function CartPage({
           rejectedReason={null}
           submitForApprovalAction={submitForApprovalAction}
           linesBlockedNote={cartBlocksCheckout(cart) ? tForLocale(locale)('cart.approvalBlocked') : null}
-          strings={strings.approvalBanner}
+          strings={{
+            ...strings.approvalBanner,
+            // Changing an approved cart withdraws the approval; a role that may not change it is not warned.
+            ...(abilities.editCart ? { approved: strings.approvedAndEditable } : {}),
+            // Why a cart that was approved waits again, or must be sent again.
+            ...(cart.approvalReturn
+              ? { [cart.approvalReturn.cause === 'cart_changed' ? 'submissionRequired' : 'pending']: strings.approvalReturned(cart.approvalReturn) }
+              : {}),
+          }}
         />
+      ) : null}
+      {/* `specs/225-cart-approval-limit/` — up to what amount this buyer orders without asking. */}
+      {cart.approvalLimit ? (
+        <p className="mt-0 mb-3 text-[13px] text-muted">{strings.approvalLimit(cart.approvalLimit)}</p>
       ) : null}
 
       {/* Conversion-redirect banners */}
@@ -302,6 +360,7 @@ export default async function CartPage({
             productName: d.productName,
             reason: d.reason,
             minimum: d.minimum,
+            message: d.message,
           }))}
           strings={strings.dropped}
         />
@@ -315,13 +374,10 @@ export default async function CartPage({
         </div>
       ) : null}
 
-      {/* Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure.
-          Issue #791 — a minimum or credit-limit refusal names the figures beside it when they are in shape. */}
-      {params.error && !cart.items.some((it) => cartLineEditError(params, it, locale) !== null) ? (
-        <div className="mb-3 rounded-md border border-[#fecaca] bg-[#fef2f2] px-[14px] py-[10px] text-[13px] text-[#b91c1c]" role="alert">
-          {urlErrorText(CART_ERRORS, params.error, params, locale)}
-        </div>
-      ) : null}
+      <OrderCurrencyNotice place="cart" chosen={currency} channelDefault={defaultCurrency} locale={locale} className="mb-3" />
+
+      {/* A refusal beside a line is shown there, not here. */}
+      {cart.items.some((it) => cartLineEditError(params, it, locale) !== null) ? null : errorAlert}
 
       {/* Issue #1252 — a typed quantity saves itself, and the page's other actions wait for it. */}
       <CartQuantityAutosave strings={strings.autosave}>
@@ -385,7 +441,7 @@ export default async function CartPage({
               </div>
             </div>
 
-            <UpsellStrip upsells={upsells} locale={locale} strings={strings.upsells} />
+            <UpsellStrip upsells={upsells} locale={locale} strings={{ ...strings.upsells, ...upsellLabels }} />
           </div>
 
           <aside className="sticky top-[96px] rounded-md border border-line bg-surface p-[20px]">
@@ -416,7 +472,8 @@ export default async function CartPage({
                           | 'wrong_channel'
                           | 'wrong_customer_group'
                           | 'wrong_organization'
-                          | 'coupon_format_invalid',
+                          | 'coupon_format_invalid'
+                          | 'usage_limit_reached',
                         // Issue #791 — read only when both are in shape; otherwise the bare refusal.
                         ...(couponShortfall ? { shortfall: couponShortfall } : {}),
                       }
@@ -446,7 +503,8 @@ export default async function CartPage({
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              <span>{strings.taxesNote}</span>
+              {/* Issue #3291 — amounts shown with their VAT have no tax left to calculate. */}
+              <span>{displayMode !== 'net_only' && cart.vat ? strings.deliveryNote : strings.taxesNote}</span>
             </div>
           </aside>
         </div>
@@ -493,8 +551,11 @@ function toViewModel(it: CartItem, locale: string): CartLineViewModel {
     // unknown (a deleted product, FR-037) fall back to the SKU, then to a
     // sentence — never to the raw product id.
     productName: cartLineDisplayName(it, locale),
-    sku: it.productSku ?? null,
+    sku: it.variantSku ?? it.productSku ?? null,
+    variantSku: it.variantSku ?? null,
+    variantLabel: it.variantLabel ?? null,
     productSlug: it.productSlug ?? null,
+    thumbnailUrl: it.productThumbnailUrl ?? null,
     quantity: it.quantity,
     unitPrice: it.unitPrice,
     lineTotal: it.lineTotal ?? {
@@ -503,6 +564,7 @@ function toViewModel(it: CartItem, locale: string): CartLineViewModel {
     },
     ...(it.unavailable !== undefined ? { unavailable: it.unavailable } : {}),
     ...(it.unavailableReason !== undefined ? { unavailableReason: it.unavailableReason } : {}),
+    ...(it.orderableQuantity !== undefined ? { orderableQuantity: it.orderableQuantity } : {}),
     // Feature 155 — the input floor and the server's below-minimum verdict.
     packagingUnitName: it.packagingUnitName ?? null,
     minOrderQuantity: it.minOrderQuantity ?? null,
@@ -665,7 +727,7 @@ async function convertToQrAction(formData: FormData): Promise<void> {
   const note = ((formData.get('note') as string) ?? '').trim() || null;
   let slug: string;
   try {
-    slug = (await convertCartToQuoteRequest(await readJar(), note)).quoteRequestSlug;
+    slug = (await convertCartToQuoteRequest(await readJar(), note, (await getServerContext()).ctx)).quoteRequestSlug;
   } catch (err) {
     return await localeRedirect(`/cart?error=${CART_ERRORS.failureCode(err, 'CONVERT_FAILED')}`);
   }
@@ -713,6 +775,12 @@ async function submitForApprovalAction(): Promise<void> {
 
 type CartPrimaryCtaState = NonNullable<CartSummary['primaryCta']>;
 
+/** Why a cart that was approved is approved no longer; the coupon's sentence names its code beside these. */
+const APPROVAL_RETURN_KEYS = {
+  prices_updated: 'commerce.cart.approval.pricesUpdated',
+  cart_changed: 'commerce.cart.approval.changed',
+} as const;
+
 /** Issue #751 — the cart subheading's plural base, per what the buyer can do next. */
 const SUBHEADING_BY_CTA = {
   checkout: 'commerce.cart.subheading',
@@ -732,6 +800,7 @@ function STRINGS(locale: string): {
   itemCount: (n: number) => string;
   continueShopping: string;
   taxesNote: string;
+  deliveryNote: string;
   breadcrumbs: { label: string; home: string; cart: string };
   summary: { heading: string };
   line: Parameters<typeof CartLine>[0]['strings'];
@@ -741,7 +810,11 @@ function STRINGS(locale: string): {
   convertButtons: Parameters<typeof CartConvertButtons>[0]['strings'];
   dropped: Parameters<typeof CartDroppedLinesBanner>[0]['strings'];
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
+  approvedAndEditable: string;
+  approvalReturned: (why: CartApprovalReturn) => string;
+  approvalLimit: (limit: { amount: number; currency: string }) => string;
   previousRejection: (reason: string | null, restored: boolean) => string;
+  previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
   upsells: Parameters<typeof UpsellStrip>[0]['strings'];
   banner: { qrCreated: string; listAdded: (listName: string) => string };
@@ -769,6 +842,7 @@ function STRINGS(locale: string): {
     itemCount: (n: number) => t.plural('lineGroups.summary.items', n),
     continueShopping: t('commerce.common.continueShopping'),
     taxesNote: t('commerce.cart.taxesNote'),
+    deliveryNote: t('commerce.cart.deliveryNote'),
     breadcrumbs: { label: t('commerce.common.breadcrumb'), home: t('nav.home'), cart: t('nav.cart') },
     summary: { heading: t('commerce.common.summary') },
     line: {
@@ -784,6 +858,10 @@ function STRINGS(locale: string): {
         out_of_stock: t('commerce.cart.line.unavailable.outOfStock'),
         not_purchasable: t('commerce.cart.line.unavailable.notPurchasable'),
         no_price_in_customer_list: t('commerce.cart.line.unavailable.noPriceInCustomerList'),
+        variant_required: t('commerce.cart.line.unavailable.variantRequired'),
+        variant_unavailable: t('commerce.cart.line.unavailable.variantUnavailable'),
+        no_variants: t('commerce.cart.line.unavailable.noVariants'),
+        awaiting_seller: t('commerce.cart.line.unavailable.awaitingSeller'),
       },
     },
     autosave: {
@@ -791,23 +869,14 @@ function STRINGS(locale: string): {
       saved: t('commerce.cart.line.saved'),
       failed: t('cart.line.updateFailed'),
     },
-    totals: {
-      subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
-      discountLabel: (code: string | null) =>
-        code ? format(t('commerce.common.discountWithCode'), { code }) : t('commerce.common.discount'),
-      grandTotalLabel: t('commerce.common.total'),
-      deliveryLabel: t('commerce.cart.totals.delivery'),
-      deliveryValue: t('commerce.cart.totals.deliveryValue'),
-      netSuffix: t('commerce.common.net'),
-      grossSuffix: t('commerce.common.gross'),
-    },
+    totals: cartTotalsStrings(t),
     coupon: {
       label: t('commerce.cart.coupon.label'),
       placeholder: t('commerce.cart.coupon.placeholder'),
       applyButton: t('checkout.coupon.apply'),
       clearButton: t('commerce.common.remove'),
       activeCode: () => t('commerce.cart.coupon.active'),
-      autoDropped: (code: string) => format(t('commerce.cart.coupon.autoDropped'), { code }),
+      autoDropped: (code: string, reason: string) => couponRemovedText({ code, reason }, t),
       rejectedReason: (reason: string, shortfall?: { amount: number; currency: string }) => {
         const labels: Record<string, string> = {
           invalid_code: t('commerce.cart.coupon.rejected.invalidCode'),
@@ -821,6 +890,7 @@ function STRINGS(locale: string): {
           wrong_customer_group: t('commerce.cart.coupon.rejected.wrongCustomerGroup'),
           wrong_organization: t('commerce.cart.coupon.rejected.wrongOrganization'),
           coupon_format_invalid: t('commerce.cart.coupon.rejected.formatInvalid'),
+          usage_limit_reached: t('commerce.cart.coupon.rejected.usageLimitReached'),
         };
         // `?couponError=` is the buyer's to edit: only a reason this page names is read (issue #745).
         return Object.hasOwn(labels, reason) ? labels[reason]! : t('commerce.cart.coupon.rejected.generic');
@@ -836,6 +906,9 @@ function STRINGS(locale: string): {
       reasonNotPurchasable: t('commerce.cart.dropped.reason.notPurchasable'),
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
+      reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
+      reasonVariantRequired: t('commerce.cart.dropped.reason.variantRequired'),
+      reasonVariantUnavailable: t('commerce.cart.dropped.reason.variantUnavailable'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },
@@ -849,6 +922,13 @@ function STRINGS(locale: string): {
       submissionRequired: t('commerce.cart.approval.submissionRequired'),
       submitButton: t('commerce.common.submitForApproval'),
     },
+    approvedAndEditable: `${t('commerce.cart.approval.approved')} ${t('commerce.cart.approval.approvedChange')}`,
+    approvalReturned: (why: CartApprovalReturn) =>
+      why.cause === 'coupon_dropped'
+        ? format(t('commerce.cart.approval.couponDropped'), { code: why.code })
+        : t(APPROVAL_RETURN_KEYS[why.cause]),
+    approvalLimit: (limit) =>
+      format(t('commerce.cart.approval.limit'), { amount: formatMoney(limit.amount, limit.currency, locale) }),
     previousRejection: (reason: string | null, restored: boolean) =>
       [
         reason
@@ -856,10 +936,20 @@ function STRINGS(locale: string): {
           : t('commerce.cart.approval.previousRejected'),
         ...(restored ? [t('commerce.cart.approval.previousRejectedRestored')] : []),
       ].join(' '),
+    previousOrganization: ({ carriedLineCount, quoteLeftBehind, creationNotAllowed }) => {
+      if (creationNotAllowed) return t('commerce.cart.previousOrganization.creationNotAllowed');
+      if (quoteLeftBehind) return t('commerce.cart.previousOrganization.quote');
+      return t(
+        carriedLineCount > 0
+          ? 'commerce.cart.previousOrganization.carried'
+          : 'commerce.cart.previousOrganization.nothingCarried',
+      );
+    },
     readOnlyNote: t('commerce.cart.readOnlyNote'),
     upsells: {
       heading: t('commerce.cart.upsells.heading'),
       noPriceLabel: t('commerce.common.priceOnRequest'),
+      fromVariantsLabel: t('product.priceFromVariants'),
     },
     banner: {
       qrCreated: t('commerce.cart.banner.qrCreated'),

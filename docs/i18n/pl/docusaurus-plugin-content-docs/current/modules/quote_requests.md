@@ -14,7 +14,8 @@ klienta i ta w panelu administracyjnym pokazują tę samą historię w kolejnoś
 
 ## Statusy
 
-Sześć wartości, które zastąpiły zestaw z wczesnej wersji platformy:
+Siedem wartości. Pierwsze sześć zastąpiło zestaw z wczesnej wersji platformy; `Superseded` doszedł
+razem z ofertami na podstawie innej:
 
 - `Created from admin` — przygotowane przez opiekuna handlowego lub administratora, czeka na
   akceptację klienta. Oferta utworzona przez operatora pozostaje **nieudostępniona** — klient jej
@@ -25,14 +26,51 @@ Sześć wartości, które zastąpiły zestaw z wczesnej wersji platformy:
 - `Completed` — na podstawie tego zapytania złożono zamówienie.
 - `Canceled` — odrzucone przez którąkolwiek ze stron (z opcjonalnym powodem).
 - `Expired` — automatycznie przestawione przez worker wygasania po upływie skonfigurowanego czasu.
+- `Superseded` (w interfejsie *Zastąpione*) — zamknięte przez udostępnienie nowszej oferty
+  utworzonej na jej podstawie; zob. [Oferty na podstawie innej](#based-on-another). Ani anulowane, ani
+  wygasłe, i nigdy nie wraca do otwartych.
 
-`Canceled`, `Completed` i `Expired` są statusami końcowymi.
+`Canceled`, `Completed`, `Expired` i `Superseded` są statusami końcowymi. Kod, który czyta statusy
+ofert, musi być gotowy na wartości, których jeszcze nie zna: `QuoteRequestStatus` jest oznaczony
+jako rozszerzalny, a nieznaną wartość należy traktować jako zamkniętą — ani otwartą, ani taką, z
+której można zamówić.
+
+## Lista w panelu: status i pochodzenie {#admin-list-status-origin}
+
+Lista w panelu administracyjnym pokazuje jeden status oferty, a to, kto ją utworzył, w osobnej
+kolumnie **Pochodzenie**. `Created from admin` mówi, kto utworzył ofertę, a nie na jakim jest
+etapie, więc otwartą ofertę lista nazywa jej stanem:
+
+- **Nieudostępniona** — oferta operatora, której klient jeszcze nie widzi;
+- **Oczekuje na klienta** — ruch należy do klienta: udostępniona oferta operatora albo zapytanie,
+  na które operator odpowiedział wersją, której klient jeszcze nie zaakceptował;
+- **Oczekujące** — zapytanie klienta czekające na odpowiedź operatora.
+
+Zamknięta oferta pokazuje swój status. Ekran oferty nadal pokazuje zapisany status, a filtr
+statusu na liście nadal oferuje zapisane statusy, w tym *Utworzone przez admina*.
+
+**Pochodzenie** to *Administrator* dla oferty utworzonej przez operatora na ekranie *Utwórz
+zapytanie ofertowe* i *Klient* dla oferty złożonej ścieżką kupującego: własnego zapytania klienta,
+*Złóż ponownie*, koszyka oraz listy zakupowej zamienionej w zapytanie. **Obecnie *Klient* widnieje
+też przy *Skopiuj do zapytania* wykonanym przez operatora na zamówieniu i przy szybkim zamówieniu
+budowanym przez operatora**: oba przechodzą ścieżką kupującego, która zapisuje klienta jako twórcę
+oferty. Pochodzenie nie zmienia się
+w dalszym toku, więc zatwierdzona albo wygasła oferta operatora nadal ma pochodzenie
+*Administrator*. Filtr pochodzenia obok filtra statusu zawęża listę do jednych albo drugich; w API
+to `source=admin` lub `source=customer`, a każdy wiersz podaje `source`. Filtr **Udostępnienie**
+jest w sekcji *Więcej filtrów*.
+
+Zapisane widoki przechowują filtr pochodzenia i kolumnę. Widok zapisany, zanim kolumna powstała,
+zachowuje kolumny, z którymi go zapisano; dodaj do niego kolumnę w wyborze kolumn i zapisz go
+ponownie.
 
 ## Publiczne API
 
 Endpointy klienta wymagają sesji klienta, a trzy z nich, które tworzą zapytanie ofertowe lub
 wypełniają koszyk, także uprawnienia organizacyjnego roli członka — zob. *Uprawnienia
-organizacyjne*; endpointy administracyjne są chronione uprawnieniem `rfqs:handle`. Endpointy wykonujące zmiany (typu PATCH) przyjmują wersję w nagłówku `If-Match` na
+organizacyjne*; endpointy administracyjne, które coś zmieniają, są chronione uprawnieniem
+`rfqs:handle`, a odczyty w panelu przyjmują `rfqs:read` albo `rfqs:handle` — zob. [Dostęp tylko do
+odczytu](#read-only-access). Endpointy wykonujące zmiany (typu PATCH) przyjmują wersję w nagłówku `If-Match` na
 potrzeby optymistycznej kontroli współbieżności, a akceptacja i odrzucenie wersji przez klienta
 dodatkowo wymagają podania `expectedRevisionNumber`.
 
@@ -44,7 +82,7 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 
 | Metoda + ścieżka | Odbiorca | Cel |
 | --- | --- | --- |
-| `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. |
+| `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. Opcjonalnie `section=current\|closed` — zob. [Aktualne i zamknięte zapytania](#customer-sections). |
 | `GET /api/v1/quote-requests/:id` | klient | Szczegóły, z opcjonalnym blokiem `comparisonAgainstLastSeen`, gdy zapytanie czeka na akceptację. |
 | `POST /api/v1/quote-requests` | klient | Utworzenie i wysłanie w jednym wywołaniu. Wymaga `quote_requests.create`. |
 | `PATCH /api/v1/quote-requests/:id` | klient | Edycja zapytania w statusie Pending, którego strona wewnętrzna jeszcze nie zmieniła — zob. *Edycja szkicu przez klienta*. |
@@ -52,13 +90,20 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `POST /api/v1/quote-requests/:id/reject-revision` | klient | Odrzucenie najnowszej wersji z opcjonalnym powodem. |
 | `POST /api/v1/quote-requests/:id/resubmit` | klient | Skopiowanie starego zapytania do nowego, w statusie Pending, według bieżących cen klienta. Wymaga `quote_requests.create`. |
 | `POST /api/v1/quote-requests/:id/convert-to-order` | klient | Wypełnienie koszyka klienta pozycjami zapytania w statusie Approved po uzgodnionych cenach jednostkowych i zwrócenie adresu procesu zamówienia. Wymaga `carts.create`. |
-| `GET /api/v1/admin/quote-requests` | administrator | Jedna strona listy, zawężonej do przypisań opiekuna handlowego. Serwer stosuje `assignmentScope`, `organizationId`, `status`, `q` (numer zapytania, nazwa organizacji lub klienta albo pełny identyfikator), `sharing` (`unshared` lub `shared`; brak = oba), `sort` (`updatedAt` lub `total`, `asc` / `desc`) i stronicowanie (`page`, `pageSize` do 200, domyślnie 25); `pagination` podaje `page`, `pageSize` i `total`. |
+| `GET /api/v1/admin/quote-requests` | administrator | Jedna strona listy, zawężonej do przypisań opiekuna handlowego. Serwer stosuje `assignmentScope`, `organizationId`, `status`, `q` (numer zapytania, nazwa organizacji lub klienta albo pełny identyfikator), `sharing` (`unshared` lub `shared`; brak = oba), `source` (`admin` lub `customer`; brak = oba — zob. *Lista w panelu: status i pochodzenie*), `sort` (`updatedAt` lub `total`, `asc` / `desc`) i stronicowanie (`page`, `pageSize` do 200, domyślnie 25); `pagination` podaje `page`, `pageSize` i `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | administrator | Szczegóły z pełną tożsamością wykonawców w dzienniku zdarzeń oraz, dla każdej pozycji, ceną referencyjną i propozycją klienta — zob. *Cena referencyjna*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | administrator | Historia zapytania w postaci czytelnych wpisów — zob. *Historia*. |
-| `POST /api/v1/admin/quote-requests` | administrator | Utworzenie w imieniu klienta → status `Created from admin`, oferta nieudostępniona. Pozycje mogą pozostać bez ceny. |
+| `GET /api/v1/admin/quote-requests/:id/line-catalog` | administrator | Dane identyfikujące pozycje oferty (kod produktu, miniatura, komórki atrybutów, rodzaj) — zob. *Katalog pozycji*. |
+| `POST /api/v1/admin/quote-requests/line-catalog` | administrator | To samo dla pozycji jeszcze niezapisanych, od 1 do 200 w jednym żądaniu. Wymaga także `catalog:read`. |
+| `POST /api/v1/admin/quote-requests/accessory-suggestions` | administrator | Akcesoria grupy produktów, które opiekun może dodać — zob. *Podpowiedzi akcesoriów*. Wymaga także `catalog:read`. |
+| `POST /api/v1/admin/quote-requests` | administrator | Utworzenie w imieniu klienta → status `Created from admin`, oferta nieudostępniona. Pozycje mogą pozostać bez ceny. Z `baseQuoteRequestId` — oferta na podstawie innej, zob. [Oferty na podstawie innej](#based-on-another). |
 | `GET /api/v1/admin/quote-requests/create-defaults` | administrator | `{ validityDays }` — domyślna ważność, z którą startuje nowa oferta (`null` = bez terminu). |
-| `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`. |
+| `GET /api/v1/admin/quote-requests/:id/derivation-draft` | administrator | Wypełnienie formularza nowej oferty na podstawie tej. Tylko odczyt. |
+| `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` | administrator | `{ onShare }` (`close` albo `keep_open`): co udostępnienie tego szkicu zrobi z jego ofertą bazową. Opcjonalny `If-Match`. |
+| `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`; dla oferty na podstawie innej opcjonalne pole treści `confirmedBaseQuoteStatus`. |
 | `PATCH /api/v1/admin/quote-requests/:id` | administrator | Zmiana zapytania w statusie Pending lub Created from admin → wymaga ponownej akceptacji klienta (przy ofercie nieudostępnionej nikt nie dostaje powiadomienia). |
+| `GET /api/v1/admin/quote-requests/:id/items/:itemId/variants` | administrator | Warianty, które operator może ustawić w pozycji — zob. *Wariant pozycji*. |
+| `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant` | administrator | `{ variantId, expiresInDays? }`: ustawienie wariantu pozycji, która go nie ma, i opcjonalnie późniejszego terminu ważności. Opcjonalny `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/approve` | administrator | Zatwierdzenie zapytania w statusie Pending, którego każda pozycja ma uzgodnioną cenę jednostkową. |
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | administrator | Wypełnienie koszyka klienta, do którego należy zatwierdzone zapytanie, pozycjami po uzgodnionych cenach jednostkowych — z zastąpieniem jego dotychczasowej zawartości — aby klient sfinalizował zakup w checkoucie. Koszyk należy do kanału, w którym złożono zapytanie. Te same zasady co przy konwersji wykonywanej przez klienta; zapisywane w audycie jako `quote_request.prepare_customer_basket`. |
 | `POST /api/v1/admin/quote-requests/:id/cancel` | administrator | Anulowanie z opcjonalnym powodem. |
@@ -70,8 +115,20 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET` / `PUT /api/v1/admin/organizations/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie wartości negocjacji cen organizacji. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 | `GET` / `PUT /api/v1/admin/customers/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie nadpisania na koncie klienta, z wynikową obowiązującą wartością. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 
-Treść żądania utworzenia i edycji szkicu przez klienta przyjmuje najwyżej **200 pozycji**; dłuższa
-lista jest odrzucana z `400 VALIDATION_FAILED`.
+Zapytanie ofertowe zawiera najwyżej **1000 pozycji**. Utworzenie i edycja szkicu przez klienta oraz
+utworzenie i edycja przez opiekuna handlowego odrzucają dłuższą listę z `400 VALIDATION_FAILED`.
+Te cztery zapisy przyjmują treść żądania do **4 MiB** (po stronie klienta) i **8 MiB** (po stronie
+opiekuna); zwykłe zapytanie z 1000 pozycji i uwagami po 200 znaków ma około 0,31 MiB. Większa
+treść jest odrzucana z `413 QUOTE_REQUEST_TOO_LARGE`, którego komunikat prosi o skrócenie uwag albo
+podzielenie oferty na kilka; formularze tworzenia i modyfikacji w panelu administracyjnym pokazują
+go i zachowują to, co wpisał użytkownik. Pozostałe ścieżki zachowują domyślny limit serwera, 1 MiB.
+
+Limit 4 MiB po stronie klienta dotyczy własnych programów sklepu — integracji, które wywołują API
+bezpośrednio. Formularz zapytania w referencyjnym sklepie wysyła szkic do **900 KiB** (około
+0,9 MB): wysyła go przez akcję serwera Next.js, a Next odrzuca treść akcji większą niż 1 MB, zanim
+API zostanie wywołane. Większy szkic nie jest wysyłany; formularz pokazuje to samo zdanie co
+`QUOTE_REQUEST_TOO_LARGE` i zachowuje pozycje oraz uwagi. Zwykły szkic z 1000 pozycji i uwagami
+o długości 2000 znaków ma około 93 KB.
 
 Trzy endpointy przypisujące opiekuna handlowego *do* organizacji — `GET`, `POST` i `DELETE` pod
 `/api/v1/admin/organizations/:id/sales-reps` — należą do modułu **organizations** i są chronione
@@ -79,7 +136,8 @@ uprawnieniem `organizations:assign-sales-rep`, a nie `rfqs:handle`. Kiedyś był
 a ten podział nie jest kosmetyczny: przypisanie opiekuna opisuje organizację, więc musi działać
 także wtedy, gdy moduł zapytań ofertowych jest wyłączony, i nie może być chronione kodem uprawnienia
 modułu, który może zniknąć. Jedyny pozostały wyżej endpoint odczytuje zapytania ofertowe i jest
-chroniony przez `rfqs:handle` właśnie po to, by znikał razem z tym modułem.
+chroniony kodami tego modułu (`rfqs:read` albo `rfqs:handle`) właśnie po to, by znikał razem z tym
+modułem.
 
 ## Oferty nieudostępnione i udostępnianie {#unshared-quotes-and-sharing}
 
@@ -94,8 +152,8 @@ oznacza wszystkie istniejące oferty jako udostępnione.
 
 Panel administracyjny oznacza nieudostępnioną ofertę plakietką **Nieudostępniona** na jej ekranie
 i na liście, a jej ekran mówi pod nagłówkiem, że widzi ją tylko Twój zespół i klient nie dostaje
-powiadomienia, dopóki nie zostanie udostępniona. Filtr **Udostępnienie** na liście (w API `sharing=unshared` lub `shared`) zawęża ją do ofert
-nieudostępnionych albo udostępnionych.
+powiadomienia, dopóki nie zostanie udostępniona. Filtr **Udostępnienie** na liście, w sekcji *Więcej filtrów* (w API `sharing=unshared` lub
+`shared`), zawęża ją do ofert nieudostępnionych albo udostępnionych.
 
 ### Dopóki oferta jest nieudostępniona {#while-a-quote-is-unshared}
 
@@ -142,10 +200,13 @@ Udostępnienie jest odrzucane — nic nie jest zapisywane i nikt nie dostaje pow
 | --- | --- |
 | Oferta jest już udostępniona — dotyczy to także zapytania złożonego przez klienta i oferty operatora sprzed tego zachowania | `409 RFQ_ALREADY_SHARED` |
 | Oferta nie ma już statusu `Created from admin` (została anulowana lub wygasła) | `409 RFQ_NOT_QUOTED` |
+| Oferta ma status `Superseded` | `409 RFQ_SUPERSEDED` |
 | `If-Match` wskazuje starszą wersję | `409 VERSION_CONFLICT` |
 | Pozycja nie ma uzgodnionej ceny jednostkowej | `409 QUOTE_INCOMPLETE`; `details.code` to `share`, a `details.lines` wymienia każdą taką pozycję (`id`, `position`, `productName`, `variantLabel`, `groupName`) w kolejności wyświetlania |
+| Pozycja produktu sprzedawanego w wariantach nie wskazuje żadnego albo wskazuje usunięty | `409 QUOTE_LINE_VARIANT_MISSING`; `details.lines` wymienia każdą taką pozycję w ten sam sposób |
 | Konto klienta nie należy już do organizacji oferty, zostało usunięte lub zanonimizowane albo jest zablokowane | `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE`; `details.code` to `not_member`, `inactive` lub `blocked` |
 | Odmawia hook innego modułu | status, kod i `details` tego hooka — zob. [Akcja dostępna dla hooków](#hookable-action) |
+| Udostępnienie zamknęłoby ofertę bazową, którą klient zaakceptował, gdy potwierdzenie pokazywało jeszcze inny status | `409 RFQ_BASE_QUOTE_ACCEPTED`; `details.status` to status oferty bazowej — zob. [Oferty na podstawie innej](#based-on-another-share) |
 
 Oferta organizacji, której wywołujący nie widzi, odpowiada `404`. Dwa jednoczesne udostępnienia tej
 samej oferty są wykonywane po kolei: drugie odpowiada `409 RFQ_ALREADY_SHARED`, a klient dostaje
@@ -200,6 +261,190 @@ wartość `null` dla oferty bez kanału. Hook, który potrzebuje pozycji, odczyt
 
 Żaden inny zapis tego modułu nie jest dostępny dla hooków.
 
+## Oferty na podstawie innej {#based-on-another}
+
+Opiekun, który musi zmienić ofertę już widzianą przez klienta — inne ilości, inny produkt, lepsza
+cena — może zamiast ją poprawiać utworzyć **nową ofertę na jej podstawie**. Nowa oferta, oferta
+*pochodna*, startuje ze starej, swojej oferty *bazowej*: dostaje własny numer, a obie są powiązane w
+obie strony. Gdy nowa oferta zostanie udostępniona, ofertę bazową można zamknąć ze statusem
+`Superseded`, tak aby klient nie mógł jej już zaakceptować ani zamówić po starych cenach.
+
+### Tworzenie {#based-on-another-create}
+
+**Nowa oferta na podstawie tej** to pierwsza pozycja menu **Więcej** na ekranie oferty — w każdym
+statusie, udostępnionej czy nie — a jedna oferta może być bazą dowolnie wielu ofert. Wymaga
+`rfqs:handle` i dostępu do organizacji oferty; każdy inny dostaje odpowiedź jak dla oferty, która nie
+istnieje. Otwiera ekran *Utwórz zapytanie ofertowe* wypełniony z oferty bazowej. Nic nie jest
+zapisywane, dopóki nie zapiszesz, a wyjście z ekranu niczego nie zapisuje przy ofercie bazowej.
+
+- **Kopiowane**: organizacja nabywcy, osoba kontaktowa, oddział i płatnik (każde, dopóki nadal
+  spełnia warunki; w przeciwnym razie wybór pyta), waluta, kanał sprzedaży, notatka nagłówka,
+  wartości pól niestandardowych, grupy pozycji i separatory oraz każda pozycja z produktem,
+  wariantem, opakowaniem, ilością, notatką klienta do pozycji, Twoim opisem pozycji, miejscem na
+  liście i uzgodnioną ceną. Pozycja, której produktu nie możesz już użyć, jest pomijana, a ekran ją
+  wymienia.
+- **Niekopiowane**: własne uwagi klienta (notatka nagłówka jest kopiowana tylko wtedy, gdy napisał
+  ją handlowiec; notatka zmieniona przez handlowca liczy się jako jego), ceny proponowane przez klienta, termin ważności (nowa oferta startuje z domyślną
+  ważnością liczoną od jej własnego udostępnienia), historia zmian i ceny referencyjne. Nowa oferta
+  zapisuje własne ceny referencyjne, więc jej pokazany rabat może się różnić od rabatu oferty
+  bazowej przy tej samej uzgodnionej cenie. Kanał sprzedaży w innej walucie czyści skopiowane ceny,
+  a ekran o tym informuje.
+- **Przypisana do Ciebie** jako opiekuna, który ją utworzył.
+- **Projekt oferty bazowej.** Gdy oferta bazowa należy do projektu, nowa oferta dołącza do niego,
+  jeśli możesz ją tam powiązać; regułę opisuje strona modułu Projekty. W przeciwnym razie oferta
+  powstaje bez powiązania, a ekran to mówi — chyba że nie widzisz tego projektu.
+
+Powiązanie ustawia się raz, przy tworzeniu oferty, i nigdy go nie zmienia ani nie usuwa. Nie można
+zmienić organizacji nabywcy oferty utworzonej na podstawie innej ani nabywcy oferty, która ma oferty
+pochodne: ekran tworzenia blokuje oddział, a API odmawia kodem
+`422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH` przy tworzeniu i `409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED`
+przy zmianie stron oferty. Zmiany osoby kontaktowej i płatnika nadal przechodzą.
+
+**Złóż ponownie** po stronie klienta ustawia to samo powiązanie z ofertą, z której wysłano
+zapytanie, i nigdy jej nie zamyka ani o nią nie pyta. Nowe zapytanie zachowuje handlowca
+z poprzedniej oferty, chyba że organizacja ma własnych opiekunów obsługujących oferty, a ten handlowiec do nich nie
+należy: wtedy, jak przy każdym innym zapytaniu, nikt nie jest przypisany, dopóki nie zrobi tego operator albo moduł.
+Handlowiec, który nie jest już aktywny, nie może już obsługiwać ofert albo nie ma już dostępu do
+organizacji, nie jest zachowywany, a zapytanie pozostaje nieprzypisane. Zapytania złożone ponownie, zanim to
+zachowanie zainstalowano, dostały powiązanie z zapisanego źródła, o ile to źródło nadal istnieje w tej
+samej organizacji.
+
+### Udostępnienie: zamknąć ofertę bazową czy zostawić ją otwartą {#based-on-another-share}
+
+Dopóki oferta bazowa jest otwarta, ekran tworzenia i ekran szkicu oferują wybór, zapisywany razem ze
+szkicem:
+
+- **Zamknij ofertę bazową, gdy ta oferta zostanie udostępniona** — zaznaczone domyślnie. Oferta
+  bazowa otrzyma status *Zastąpione*, a klient nie będzie mógł jej zaakceptować ani zamówić. Do tego
+  czasu pozostaje ważna.
+- **Zostaw ofertę bazową otwartą** — klient może zaakceptować i zamówić obie oferty.
+
+Utworzenie, edycja czy odrzucenie szkicu niczego w ofercie bazowej nie zmienia; zamyka ją dopiero
+udostępnienie. Wybór można zmieniać, dopóki szkic nie zostanie udostępniony. Gdy oferta bazowa jest
+już zamknięta, wyboru nie ma, a jej status się nie zmienia — także w szkicu utworzonym, gdy była
+otwarta, a zamkniętej później, na przykład przez udostępnienie innej oferty na jej podstawie: szkic mówi
+wtedy, że oferta bazowa jest już zamknięta, a pytanie o udostępnienie nie wspomina o jej zamknięciu.
+
+Po udostępnieniu oferty *Powiązane oferty* mówią, co zrobiło jej udostępnienie: oferta bazowa
+otrzymała status `Superseded`, pozostała otwarta albo była już zamknięta.
+
+Baner ekranu tworzenia mówi, co udostępnienie zrobi z ofertą bazową, zgodnie z wyborem. Potwierdzenie
+udostępnienia — przy **Udostępnij klientowi** i przy **Utwórz i udostępnij** — wymienia ofertę bazową
+i w osobnym akapicie mówi, co się z nią stanie. Udostępnienie, które zamyka ofertę bazową, robi
+obie rzeczy w jednym zapisie: nowa oferta zostaje udostępniona, a bazowa otrzymuje status
+`Superseded`, albo nie dzieje się nic. Klient dowiaduje się o nowej ofercie ze zwykłego powiadomienia
+o przygotowanej ofercie i nie dostaje osobnej wiadomości o zamknięciu.
+
+- **Zaakceptowana w międzyczasie.** Jeśli klient zaakceptował ofertę bazową po tym, jak
+  potwierdzenie pokazało Ci jej status, udostępnienie zostaje odrzucone kodem
+  `409 RFQ_BASE_QUOTE_ACCEPTED` i niczego nie zmienia. Pytanie pada ponownie i mówi najpierw, że
+  klient w międzyczasie zaakceptował ofertę bazową: potwierdź ponownie, aby zamknąć zaakceptowaną
+  ofertę, albo przełącz wybór na pozostawienie jej otwartej.
+- **Klient API wysyła `confirmedBaseQuoteStatus`.** Treść `POST …/:id/share` przyjmuje status
+  oferty bazowej taki, jaki zobaczył Twój użytkownik (`baseQuote.status` ze szczegółów). Bez tego
+  pola udostępnienie, które zamknęłoby ofertę bazową w statusie `Approved`, jest zawsze odrzucane
+  kodem `RFQ_BASE_QUOTE_ACCEPTED`; odczytaj `details.status`, potwierdź z użytkownikiem i wyślij
+  udostępnienie ponownie z `confirmedBaseQuoteStatus: "Approved"`.
+- **Już zamówiona.** Oferta bazowa, z której złożono zamówienie, liczy się jako zrealizowana, nawet
+  zanim jej status to pokaże: nie zostaje zastąpiona.
+- **Ograniczenie: zamówienie, które korzystało z oferty bazowej tylko przez pozycje koszyka.** Liczy
+  się tylko zamówienie złożone z samej oferty bazowej. Zamówienie złożone z innej oferty, z pozycją
+  koszyka uzgodnioną w ofercie bazowej, nie powstrzymuje oferty bazowej przed przejściem w
+  `Superseded`: pozycja zamówienia nie zapisuje oferty. Samo składanie zamówienia pozostaje
+  bezpieczne: złożenie zamówienia i udostępnienie zamykające ofertę bazową nigdy nie przechodzą
+  oba, a koszyk oparty na ofercie `Superseded` jest odrzucany przy składaniu zamówienia.
+- **Zmieniony w trakcie.** Wybór przełączony na zamknięcie w chwili, gdy udostępnienie się
+  rozpoczynało, daje `409 VERSION_CONFLICT`; udostępnij ponownie.
+- **Ostateczne.** Ani udostępnienia, ani zamknięcia nie da się cofnąć, a anulowanie, odrzucenie czy
+  wygaśnięcie nowej oferty nie otwiera ponownie oferty bazowej. Aby zaproponować ją znowu, utwórz
+  nową ofertę na podstawie którejkolwiek z nich.
+
+### Status Superseded {#superseded}
+
+Oferta w statusie `Superseded` (*Zastąpione*) jest zamknięta i ostateczna: nigdy nie liczy się jako
+anulowana, wygasła ani otwarta, a worker wygasania ją pomija. Jej nazwa jest widoczna na obu ekranach
+oferty, na obu listach i w PDF, a lista w panelu administracyjnym, jej filtr i zapisane widoki ją
+oferują.
+
+| Odrzucane kodem `409 RFQ_SUPERSEDED` | Nadal dostępne |
+| --- | --- |
+| Administrator: zmiana, zatwierdzenie, anulowanie, udostępnienie, zmiana stron oferty, wysyłka PDF, przygotowanie koszyka klienta. Klient: akceptacja, odrzucenie, edycja szkicu, zamiana w koszyk. | Odczyt, pobranie PDF, przypisanie, pola niestandardowe, *Nowa oferta na podstawie tej* oraz *Złóż ponownie* po stronie klienta |
+
+Koszyk, który opiera się na jej cenach, jest odrzucany przy składaniu zamówienia kodem
+`410 QUOTE_VALIDITY_ENDED`, `details.code` `superseded`. Klient czyta *Ta oferta została zastąpiona
+nowszą.*
+
+**Co z nią zrobić**: otwórz nowszą ofertę z odnośnika na ekranie oferty — *Zastąpiona przez* w sekcji
+*Powiązane oferty* panelu administracyjnego, *Nowsza oferta* na koncie klienta — i pracuj z nią. Klient, który nie może otworzyć
+nowszej oferty, widzi status i komunikat bez odnośnika i pyta swojego opiekuna.
+
+### Co widzi każdy czytelnik {#based-on-another-visibility}
+
+- **Ekran administratora.** Oferta pochodna pokazuje *Na podstawie* z numerem i statusem oferty bazowej;
+  oferta bazowa wymienia swoje *Oferty pochodne*, od najnowszej, łącznie z zapytaniami złożonymi
+  ponownie, a oferta `Superseded` wskazuje ofertę, przez którą została *zastąpiona* — tylko tam, nie
+  ponownie wśród ofert pochodnych. Historia zawiera
+  *Na podstawie tej oferty utworzono nową ofertę* i *Zastąpiona nowszą ofertą*, każdy z numerem drugiej
+  oferty jako odnośnikiem, przy ofercie bazowej oraz *Utworzona na podstawie oferty …* przy pochodnej.
+- **Konto klienta.** Nic z nieudostępnionej oferty pochodnej nigdzie się nie pokazuje: żaden
+  odnośnik, numer, licznik, wpis historii ani powiadomienie. Po jej udostępnieniu każda z ofert
+  wskazuje drugą, a oba wpisy historii pojawiają się z datą udostępnienia. Ograniczenie: pod
+  *Nowsza oferta* nowsza oferta pokazuje zwykły status, na przykład *Od opiekuna*, tam gdzie lista
+  i strona samej oferty mówią *Oczekuje akceptacji*.
+- **Oferta, której czytelnik nie może otworzyć**, nigdy nie jest wskazana numerem ani odnośnikiem.
+  Administrator czyta jedno zdanie, *Powiązana oferta jest poza Twoim dostępem.*, i nigdy liczbę;
+  klient nie czyta nic, a oferta `Superseded` mówi, że została zastąpiona, bez odnośnika.
+- **Gdy `quote_requests.visibility` ma wartość `own`** (zob.
+  [Kto widzi zapytanie ofertowe](#who-sees-a-quote-request)), powiązana oferta, którą ustawienie
+  ukrywa przed administratorem bez `rfqs:see_all`, jest ofertą, której nie może on otworzyć, tak jak
+  wyżej: bez numeru, statusu i odnośnika, w panelu, historii i potwierdzeniu udostępnienia.
+  Udostępnienie nigdy nie zamyka oferty bazowej, której administrator nie widzi, i nie można utworzyć
+  oferty na jej podstawie: wypełnienie formularza i utworzenie odpowiadają jak dla nieznanej oferty.
+
+**Wstrzymane identyfikatory.** Odpowiedzi pomijają identyfikator oferty, której czytelnik nie może
+otworzyć — traktuj te pola jako opcjonalne:
+
+| Odpowiedź | Pole | Pomijane |
+| --- | --- | --- |
+| Szczegóły administratora, `events[].payload` | `sourceRfqId`, `newRfqId`, `baseRfqId`, `supersededByRfqId` | gdy wywołujący nie może odczytać oferty, którą wskazuje |
+| Historia administratora | `relatedQuoteRequestId` | `null`, gdy wywołujący nie może odczytać oferty |
+| Szczegóły klienta, `events[].payload` | `sourceRfqId`, `newRfqId` | gdy użytkownik nie może otworzyć oferty, którą wskazuje; dawniej wysyłane zawsze |
+| Szczegóły klienta, `events[].payload` | `baseRfqId`, `supersededByRfqId` | zawsze |
+
+### Dla integracji {#based-on-another-api}
+
+`RelatedQuote` to `{ id, businessId, status }`.
+
+| Odpowiedź lub treść | Pole | Znaczenie |
+| --- | --- | --- |
+| Szczegóły administratora | `baseQuote`, `baseQuoteOutOfReach` | oferta bazowa albo `null`; `true`, gdy istnieje, ale wywołujący nie może jej odczytać |
+| Szczegóły administratora | `derivedQuotes`, `derivedQuotesOutOfReach` | czytelne oferty pochodne, od najnowszej; `true`, gdy co najmniej jednej nie można odczytać |
+| Szczegóły administratora | `baseQuoteOnShare` | przed udostępnieniem: `close`, `keep_open` albo `null`, gdy udostępnienie nie zamknęłoby oferty bazowej; po udostępnieniu to, co ono zrobiło: `close` tylko wtedy, gdy zamknęło ofertę bazową, `keep_open`, gdy zostawiło otwartą ofertę bazową, którą mogło zamknąć (otwartą, tej samej organizacji, w zasięgu administratora), w pozostałych przypadkach `null` |
+| Szczegóły administratora | `supersededAt` | kiedy oferta otrzymała status `Superseded` |
+| Historia administratora | `relatedQuote` | oferta wskazana przez wpis albo `null` |
+| Szczegóły klienta | `baseQuote`, `derivedQuotes` | tylko oferty, które ten użytkownik może otworzyć; żaden znacznik nie mówi, że istnieje inna |
+| Treść utworzenia przez administratora | `baseQuoteRequestId`, `baseQuoteOnShare`, `items[].baseLineId` | oferta bazowa, wybór (domyślnie `close`, gdy oferta bazowa jest otwarta) i pozycja bazowa, z której przeniesiono pozycję — jej wariant i opakowanie są kopiowane z tamtej pozycji |
+
+`quoteRequestCommandPort.create` przyjmuje te same trzy pola i nie sprawdza czytelnika. Trasa wyboru
+odmawia kodami `404 NOT_FOUND` (nieznana oferta albo oferta bazowa poza zasięgiem),
+`409 RFQ_ALREADY_SHARED`, `409 RFQ_NOT_QUOTED`, `409 RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` (brak oferty
+bazowej albo jest zamknięta) i `409 VERSION_CONFLICT`.
+
+**Zdarzenia.** `rfq.created_by_admin.v1` niesie `baseQuoteRequestId`. Zamknięcie emituje
+`rfq.superseded.v1` — `rfqId` (oferta bazowa), `supersededByRfqId`, `organizationId` — raz, po
+zatwierdzeniu udostępnienia, niezależnie od tego, czy ktoś go słucha. To zdarzenie wewnątrz procesu,
+nieoferowane webhookom wychodzącym. Subskrybent, który cokolwiek mówi klientowi, najpierw sprawdza,
+czy obie oferty są mu udostępnione.
+
+### Przy wyłączonych modułach {#based-on-another-off}
+
+- **Zapytania ofertowe wyłączone**: znikają akcja, obie trasy, pola i powiązania, a nic nie jest
+  zamykane. Zapisane powiązania, wybory i statusy `Superseded` zostają i wracają razem z modułem.
+- **CRM wyłączony albo jego tryb prowadzony ofertą wyłączony**: oferta bazowa jest zamykana
+  dokładnie tak samo. Co robi z tym CRM, opisuje wyzwalacz `superseded` na stronie modułu CRM.
+- **Projekty wyłączone**: nowa oferta powstaje bez projektu oferty bazowej i nie zostaje z nim
+  powiązana później.
+
 ## Strony oferty: oddział, osoba kontaktowa i płatnik {#parties}
 
 `specs/199-quote-request-parties/`. Każda oferta wskazuje trzy strony:
@@ -211,14 +456,17 @@ wartość `null` dla oferty bez kanału. Hook, który potrzebuje pozycji, odczyt
 
 **Kandydaci na płatnika i ustawienie domyślne.** Płatnik jest jednym z kandydatów oddziału, w tej
 kolejności: jego powiązania płatników z `related_payers`, których można teraz użyć w kanale oferty,
-centrala (gdy oddział nie jest korzeniem) i sam oddział. Jedno takie powiązanie ustawia płatnika na
-nie; kilka zostawia płatnika pustego do wyboru przez operatora (oferta tworzona przez operatora musi
-wtedy go wskazać, `422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia centralę (dla korzenia — sam
-oddział). Organizacje między oddziałem a korzeniem nigdy nie są kandydatami. Gdy `related_payers`
-jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
+i sam oddział. Jedno takie powiązanie ustawia płatnika na nie; kilka zostawia płatnika pustego do
+wyboru przez operatora (oferta tworzona przez operatora musi wtedy go wskazać,
+`422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia oddział. Centrala płaci za oddział tylko przez
+powiązanie płatnika, jak w każdym zamówieniu: bez niego nie jest kandydatem (zgłoszenie #3309). Gdy
+`related_payers` jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
 kandydatów, osoby kontaktowe i ustawienie domyślne dla ekranów tworzenia i zmiany, a
 `GET /api/v1/admin/quote-requests/branch-search` znajduje oddział po nazwie lub NIP w drzewach, do
-których handlowiec ma dostęp. Oba wymagają `rfqs:handle`.
+których handlowiec ma dostęp. Każdy oddział jest podany ze swoją centralą; centrala, do której
+handlowiec nie sięga, jest podana tylko z nazwy (`{ name, outOfReach: true }`). Wyszukanie centrali
+spoza zasięgu nadal znajduje oddziały w zasięgu, które leżą pod nią. Obie trasy wymagają
+`rfqs:handle`.
 
 **Kiedy płatnik jest ustalony.** W szkicu płatnik może się zmieniać. Ustala go (`payerFixedAt`)
 pierwsza odpowiedź sprzedawcy na udostępnionej ofercie — udostępnienie oferty operatora, pierwsza
@@ -226,11 +474,28 @@ zmiana lub akceptacja zapytania klienta — i potem nie zmienia się, chyba że 
 Organizacji. Płatnik, który przestał być kandydatem, jest w tym momencie odrzucany
 (`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`), dopóki operator nie wybierze aktualnego.
 
+**Kto płaci za zamówienie.** Zamówienie złożone z oferty opłaca płatnik, którego wskazuje oferta.
+Składanie zamówienia zachowuje tego płatnika i nie proponuje innego, a zamówienie wskazujące innego
+płatnika albo żadnego jest odrzucane (`422 QUOTE_PAYER_NOT_USABLE`, token `mismatch`). Gdy wskazany
+płatnik nie może teraz zapłacić, zamówienie jest zatrzymane, a strona mówi, co zrobić:
+
+| Token | Kiedy | Co widzi kupujący |
+| --- | --- | --- |
+| `not_usable` | Płatnik nie ma już użytecznego powiązania z kupującym, jest centralą wskazaną bez powiązania albo `related_payers` jest wyłączony. | Prośbę o kontakt ze sprzedawcą. |
+| `not_permitted` | Rola kupującego nie pozwala zamawiać z płatnikiem. | Prośbę o zwrócenie się do osoby, której rola na to pozwala. |
+| `choose_in_cart` | Koszyk jest kupowany dla innego płatnika niż w ofercie albo powiązanie jest na warunkach płatnika, a koszyk nie jest dla niego kupowany. | Prośbę o wybór w koszyku, dla kogo kupuje. |
+
+`POST /api/v1/orders/preview-total` podaje to samo wcześniej jako `quotePayer`. Oferta bez płatnika
+— sprzed wprowadzenia płatnika w ofertach albo z kilkoma powiązaniami i bez wyboru — zostawia wybór
+kupującemu, jak w każdym zamówieniu. Ustalonego płatnika nie można zmienić, więc przy zatrzymanym
+zamówieniu dodaj powiązanie płatnika albo utwórz z tej oferty nową, z właściwym płatnikiem.
+
 **Zmiana stron.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`, `If-Match`)
 przyjmuje `customerAccountId`, `organizationId` i `payerOrganizationId`, co najmniej jedno z nich.
 Uruchamia polecenie z hookami `quote_request.change_parties` i zwraca szczegóły oferty panelu.
 Oddział zmienia się tylko w nieudostępnionej ofercie i tylko na oddział przypisany do kanału
-oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
+oferty, za który płatnik oferty też może płacić — szkicu, w którym oddział płaci sam za siebie, nie
+można więc przenieść na oddział siostrzany, ten potrzebuje nowej oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
 dopóki oferta jest otwarta, a w ofercie `Approved` tylko z osoby, która nie jest członkiem
 oddziału (konto centrali, konto, które opuściło oddział, lub konto usunięte), na uprawnionego
 członka oddziału (aby oddział mógł zamówić). Zmiana osoby kontaktowej w udostępnionej ofercie powiadamia tylko nową
@@ -333,6 +598,45 @@ W praktyce oznacza to, że:
 - Zapytania, które otrzymało status `Approved` z niewycenioną pozycją, zanim te reguły zaczęły
   obowiązywać, nie da się zamienić na zamówienie. Jego pozycji nie można już edytować, więc
   rozwiązaniem jest `resubmit`, które tworzy nowe zapytanie do wyceny przez sprzedawcę.
+
+## Wariant pozycji {#line-variant}
+
+Produkt sprzedawany w wariantach wycenia się jako jeden z nich, aby zamówienie utworzone z oferty
+mówiło, co wysłać. Pozycja zachowuje nazwę wariantu (`variantLabel`, na przykład
+`Kolor: Czerwony · Rozmiar: M`), zapisaną, gdy wariant trafia do pozycji, w języku, w którym
+zachowana jest nazwa produktu.
+
+- **Zapytanie klienta** wskazuje wariant w każdej takiej pozycji. Pozycja bez wariantu jest odrzucana
+  z kodem `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego
+  produktu z kodem `422 PRODUCT_VARIANT_NOT_FOUND`.
+- **Pozycję operatora** można zapisać bez wariantu, tak jak można ją zapisać bez ceny. Udostępnienie
+  oferty, jej zatwierdzenie i przygotowanie koszyka klienta są wtedy odrzucane z kodem
+  `409 QUOTE_LINE_VARIANT_MISSING`, który wymienia te pozycje.
+- **Ekran szczegółów oznacza taką pozycję** jako *Brak wariantu* i proponuje **Ustal wariant**.
+  Działa to w ofercie o statusie `Pending`, `Created from admin` albo `Approved`, także
+  udostępnionej: zmienia się tylko wariant. Uzgodniona cena, ilość, status i rewizja pozostają,
+  a klient nie musi akceptować oferty ponownie. Zmiana jest zapisywana w audycie jako
+  `quote_request.complete_line_variant` i widać ją w Historii, także u klienta. Pozycja, której
+  wariant nadal można zamówić, odpowiada `409 QUOTE_LINE_HAS_VARIANT`: inny wariant to zmiana oferty
+  i przechodzi przez *Modyfikację*.
+- **Klient** z ofertą, w której jest taka pozycja — udostępnioną lub zaakceptowaną przed
+  wprowadzeniem tej reguły albo z wariantem usuniętym później — czyta, że sprzedawca musi uzupełnić
+  ofertę, i do tego czasu nie może jej zamówić (`409 QUOTE_AWAITING_SELLER`). Gdy ustalono ostatni
+  brakujący wariant, dostaje jedną wiadomość: e-mailem (`quote_request_customer_variant_completed`),
+  w centrum powiadomień i jako push. Koszyk wypełniony wcześniej z tej oferty zachowuje pozycję bez wariantu; klient
+  składa zamówienie z oferty jeszcze raz.
+- **Razem z wariantem można przesunąć termin ważności**, bo klient czekał na sprzedawcę. Okno
+  pokazuje termin i proponuje nowy, gdy obecny minął albo zostało do niego mniej niż tydzień:
+  domyślną ważność sklepu, a bez niej 14 dni od dziś. Operator potwierdza go, zmienia albo usuwa.
+  W API jest to opcjonalne `expiresInDays` (od 1 do 3650, liczone od teraz). Termin można przesunąć
+  tylko na późniejszy (inaczej `400 VALIDATION_FAILED`), oferta bez terminu go nie dostaje, a klient
+  nie akceptuje jej ponownie. Zmiana jest w audycie, w Historii i w wiadomości. Oferty, której termin
+  minął i nie został przesunięty, nadal nie można zamówić, więc nikt nie dostaje wtedy wiadomości.
+  Oferta o statusie `Expired` odpowiada `410 RFQ_EXPIRED`: klient składa zapytanie ponownie. Wysłany
+  wcześniej PDF zachowuje stary termin; wyślij go jeszcze raz, jeśli klient go potrzebuje.
+
+Obie odpowiedzi ze szczegółami zawierają `awaitingSeller` przy ofercie i `needsVariant` przy każdej
+pozycji.
 
 ## Termin ważności
 
@@ -483,7 +787,10 @@ zapytania, którego wywołujący nie widzi.
 Każdy wiersz listy w panelu administracyjnym podaje też `statusName`, czyli nazwę statusu w języku
 odpowiedzi obok kodu `status`, a inne moduły nazywają status przez
 `quoteRequestReadPort.statusName(status, language)` — tymi samymi słowami, których używa
-wyszukiwanie globalne, więc żaden moduł nie trzyma ich kopii.
+wyszukiwanie globalne, więc żaden moduł nie trzyma ich kopii. (Zamiast *Utworzone przez
+admina* wyszukiwanie globalne pokazuje stan udostępnienia, a lista w panelu administracyjnym stan
+opisany w sekcji [Lista w panelu: status i pochodzenie](#admin-list-status-origin); `statusName`
+pozostaje nazwą zapisanego statusu.)
 
 ## Historia
 
@@ -539,6 +846,43 @@ nigdy same adresy. Przygotowanie koszyka klienta zapisuje koszyk i jego wielkoś
 Przeniesienie z szansy sprzedażowej wymienia przeniesione pola jako `changedCustomFields`, bez ich
 wartości. Wartości zostają w zapytaniu, jego rewizjach i tej historii, czytanej zgodnie z
 widocznością samego zapytania.
+
+## Gdy konto klienta zostaje zanonimizowane {#when-a-customer-is-anonymised}
+
+Anonimizacja konta klienta usuwa też własne teksty klienta z zapytań ofertowych. Zapytanie, jego
+pozycje, ceny, statusy i daty zostają.
+
+**Usuwane są:**
+
+- notatka do zapytania i notatki do pozycji, także w każdej rewizji;
+- powód, który klient podał, odrzucając ofertę — w zapytaniu i w jego historii;
+- kopie tych tekstów w zapytaniach utworzonych na podstawie zapytań klienta: przez ponowne wysłanie
+  i w ofertach opartych na innej, także gdy utworzył je współpracownik klienta lub administrator;
+- późniejszy tekst w tym samym miejscu, czyli w notatce do zapytania lub do tej samej pozycji, który
+  zawiera cały tekst klienta jako osobne słowa, bez względu na autora. Tekst napisany innymi słowami
+  zostaje, a tekst klienta krótszy niż 5 znaków znika tylko tam, gdzie jest całą notatką;
+- w zapytaniach, których osobą kontaktową jest klient, adresy e-mail we wpisach historii o wysłaniu
+  PDF. Znika też adres wpisany przez administratora, bo nie da się go odróżnić od adresu klienta.
+
+**Zostają:**
+
+- teksty współpracowników klienta i administratorów, także w tym samym zapytaniu: tekst należy do
+  osoby, której rewizja go wprowadziła. Tekst w starym zapytaniu, którego nie wyjaśnia żadna rewizja,
+  uznaje się za tekst osoby kontaktowej, chyba że zapytanie utworzył administrator;
+- opisy pozycji, separatory i nazwy grup, które piszą administratorzy;
+- informacja, że PDF wysłano, kiedy, kto to zrobił i z jaką wiadomością.
+
+Usunięty tekst wygląda tak, jakby nigdy go nie podano. Zapis z formularza edycji, który administrator
+miał wtedy otwarty, jest odrzucany z kodem `409 VERSION_CONFLICT`, więc tekst nie może wrócić.
+
+**Wysłanych już e-maili i plików PDF nie da się cofnąć.** PDF pobrany lub wysłany później powstaje
+z obecnej treści zapytania, bez usuniętych tekstów.
+
+Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych,
+zanim ta funkcja powstała, oraz wtedy, gdy moduł był wyłączony — raz dla każdego konta; o tym drugim
+przypadku mówi sekcja *Dane osobowe w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik
+audytu zapisuje na koncie `quote_request.erase_customer_texts` z liczbą zmienionych zapytań, rewizji
+i wpisów historii, bez samych tekstów.
 
 ## Edycja szkicu przez klienta
 
@@ -605,6 +949,25 @@ inna edycja pozycji (`409 RFQ_NOT_QUOTED`). Nie dochodzi żadne nowe uprawnienie
 samej zasady, której używają sumy oferty — a tam, gdzie ekran pokazuje ceny katalogowe, także rabat
 względem ceny katalogowej. Są przeliczane przy każdej edycji i przeniesieniu pozycji. Ekran
 tworzenia nie pokazuje VAT, więc jego sekcje pokazują liczbę pozycji i wartość netto.
+
+**Która stawka VAT.** Oferta przechowuje ceny netto, a nie stawkę VAT. Dopóki nie stanie się
+zamówieniem, każda pozycja pokazuje stawkę, którą zamówienie złożone teraz naliczyłoby za jej
+produkt według reguł podatkowych, które mogą się różnić między typami produktów. Status VAT i kraj są
+tymi płatnika, którego oferta pokazuje: jego status VAT i kraj adresu, który oferta dla niego
+drukuje, a bez adresu kraj jego rejestracji. Gdy płaci kupujący albo oferta nie pokazuje płatnika, są
+to status VAT i kraj rejestracji kupującego. Zapytanie klienta nie pokazuje płatnika przed pierwszą
+odpowiedzią, więc do tego czasu jego VAT jest VAT-em kupującego, także w panelu. Pozycja dodana podczas edycji ma stawkę dopiero po zapisaniu zmiany;
+do tego czasu jej sekcja pokazuje tylko wartość netto. Gdy stała się zamówieniem, pokazuje stawki zapisane w pozycjach
+tego zamówienia, także wtedy, gdy status VAT albo reguła podatkowa zmieni się później: w widoku
+szczegółów i na liście, u kupującego i u administratora, oraz w pliku PDF. Jeżeli pozycje mają
+kilka stawek, szczegóły pokazują osobny wiersz VAT dla każdej z nich. Gdy całe zamówienie ma jedną
+stawkę, oferta pokazuje ją także przy produkcie, którego w zamówieniu już nie ma. Jeżeli stawek nie
+da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma w zamówieniu z kilkoma
+stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
+(`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
+`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką). VAT zamówienia zależy od
+adresu rozliczeniowego wybranego przy składaniu zamówienia i od płatnika, o czym strona klienta, szczegóły w panelu i wbudowany układ
+PDF informują pod sumami.
 
 **Zapis.** Grupowanie zapisuje ten sam przycisk, który zapisuje pozycje — **Zapisz rewizję** albo
 przycisk tworzenia — w tym samym zapisie, z tym samym sprawdzeniem współbieżności, i jest ono
@@ -695,6 +1058,77 @@ zadeklarowaną w `groups` treści żądania. `separators` bez `items` daje `400`
 separatorem tej oferty — każdy pod własną ścieżką `separators.<i>.<klucz>`. Każda odpowiedź
 podaje przy pozycji `lineDescription`, a na najwyższym poziomie `separators` (`{ id, title,
 groupId, lineIndex, ordinal }`); odpowiedź dla klienta pomija separatory grupy bez pozycji.
+
+## Katalog pozycji {#line-catalogue}
+
+To, co identyfikuje pozycję oferty dla opiekuna handlowego — **kod produktu** (wariantu, a gdy
+go brak — produktu), **miniatura** (główny obraz produktu: miniatura z galerii, w jej braku obraz
+bazowy, w jego braku pierwszy obraz), **komórki atrybutów** wybranych w
+`quote_requests.line_attribute_columns` oraz **rodzaj** pozycji (jej opcja atrybutu
+`quote_requests.kind_attribute`) — jest odczytywane na bieżąco z katalogu i nigdy nie jest
+zapisywane w ofercie. Odpowiadają na to dwie ścieżki administracyjne; **żaden ekran panelu
+jeszcze z nich nie korzysta**.
+
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:read` albo `rfqs:handle`) — pozycje zapisanej oferty.
+  Oferta jest wczytywana według tej samej reguły zasięgu co jej szczegóły, więc oferta spoza
+  zasięgu administratora daje `404`, tak samo jak nieznana. Uprawnienie do katalogu nie jest
+  potrzebne: każdy administrator, który może otworzyć ofertę, widzi, co identyfikuje jej pozycje.
+- `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` **oraz** `catalog:read`) —
+  pozycje jeszcze niezapisane: `{ salesChannelId?, lines: [{ productId, variantId }] }`, od 1 do
+  200 pozycji, `variantId` równe `null` dla produktu bez wariantu; nieznany klucz daje `400`.
+  Uprawnienia są sprawdzane przed treścią żądania, więc niepoprawna treść bez `catalog:read`
+  daje `403`.
+
+Obie odpowiadają `{ columns, kind, entries }`. `columns` to skonfigurowane atrybuty, które
+nadal istnieją, w wybranej kolejności, z etykietami w języku administratora. `kind` to atrybut
+rodzaju wraz z opcjami albo `null`, gdy żaden nie jest wybrany, został usunięty lub nie jest już
+atrybutem jednokrotnego wyboru. `entries` ma klucze `<productId>:<variantId lub ->`
+(identyfikatory małymi literami) i podaje dla każdej pozycji `exists`, `sku`, `thumbnailUrl`,
+`values` (dla każdej kolumny wartość jako tekst w języku administratora: opcje przez etykietę,
+kilka wartości rozdzielonych `, `, tak/nie; `null`, gdy brak) oraz `kindValue` (`null`, gdy
+produkt pozycji nie ma bieżącej opcji atrybutu rodzaju). Miniatura jest ustalana w kanale
+sprzedaży oferty (`GET`) albo w `salesChannelId` z treści żądania (`POST`), a w ich braku w
+kanale domyślnym.
+
+**Widoczność.** Przy włączonym module *Reguły widoczności produktów* obie ścieżki zwracają tylko
+to, co administrator może zobaczyć: pozycja, której nie mógłby dodać do oferty — produkt spoza
+jego kategorii widoczności, wariant spoza niej, nawet gdy produkt jest widoczny dzięki innemu
+wariantowi, oraz każda pozycja dla roli bez kategorii — dostaje **neutralny wpis**
+`{ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null }`, dokładnie taki
+jak produkt nieznany, usunięty lub zarchiwizowany, więc odpowiedź nigdy ich nie rozróżnia.
+`columns` i `kind` nie są zawężane. Przy wyłączonym module nic nie jest zawężane; gdy moduł jest
+włączony, a jego reguł nie da się odczytać, obie ścieżki odpowiadają `5xx` zamiast odpowiedzi
+bez filtra.
+
+**Liczba pozycji.** `POST` przyjmuje najwyżej 200 pozycji. `GET` odpowiada dla każdej pozycji
+oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 1000 — i czyta katalog raz na
+żądanie, niezależnie od liczby pozycji.
+
+## Podpowiedzi akcesoriów {#accessory-suggestions}
+
+**Akcesoria** produktu są ustalane w katalogu (lista *Akcesoria* na karcie powiązań w edytorze
+produktu; strona *Powiązania produktów* modułu Katalog). To dane administracyjne: klienci nigdy
+ich nie widzą. Dla produktów, które opiekun dodaje do oferty, API panelu zwraca ich akcesoria przez
+jedną ścieżkę; **żaden ekran panelu jeszcze z niej nie korzysta**.
+
+- `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` **oraz**
+  `catalog:read`) z `{ productIds }`, od 1 do 200 identyfikatorów produktów; nieznany klucz daje
+  `400`. Uprawnienia są sprawdzane przed treścią żądania, więc niepoprawna treść bez
+  `catalog:read` daje `403`.
+- Odpowiedź to `{ suggestions: [{ product: { id, sku, name, slug }, suggestedBy }] }`: każde
+  akcesorium raz, z produktami z żądania, które je wskazują (`suggestedBy`, w kolejności
+  żądania), uporządkowane według miejsca pierwszego wskazującego produktu w `productIds`, a potem
+  według pozycji akcesorium na liście tego produktu. Pusta lista oznacza, że nie ma czego
+  podpowiedzieć.
+- Akcesoria nieaktywne, zarchiwizowane i usunięte są pomijane. Podawane są tylko akcesoria
+  produktów z żądania: akcesoria akcesoriów już nie (jeden poziom).
+- Nic nie jest zapisywane ani audytowane; o tym, co dodać, decyduje opiekun.
+
+**Widoczność.** Przy włączonym module *Reguły widoczności produktów* produkt z żądania, którego
+administrator nie mógłby dodać do oferty, niczego nie podpowiada i nigdy nie pojawia się w
+`suggestedBy`, a akcesorium, którego nie mógłby dodać, jest pomijane — to samo sprawdzenie co w
+katalogu pozycji. Przy wyłączonym module nic nie jest zawężane; gdy moduł jest włączony, a jego
+reguł nie da się odczytać, ścieżka odpowiada `5xx`.
 
 ## Minimalne ilości zamówienia i jednostki opakowania
 
@@ -817,6 +1251,43 @@ lub konto oraz starą i nową wartość.
 w storefroncie i egzekwowanie znikają; zapisane wartości zostają i znów obowiązują po ponownym
 włączeniu modułu.
 
+## Dostęp tylko do odczytu {#read-only-access}
+
+Zapytania ofertowe w panelu otwierają dwa kody uprawnień:
+
+- **Podgląd zapytań ofertowych** (`rfqs:read`) — lista zapytań ofertowych, strona zapytania, jego
+  historia, kafelek oczekujących ofert na pulpicie i zapytania ofertowe w wyszukiwaniu globalnym.
+  Rola, która ma tylko ten kod, widzi każde zapytanie, na które pozwala jej widoczność organizacji,
+  a każda kontrolka zapisu na tych stronach jest ukryta albo wyłączona: nie ma **Nowego zapytania
+  ofertowego**, zapisywania ani usuwania zapisanych widoków (udostępnione widoki można wybrać
+  i zastosować), akcji Zatwierdź, Udostępnij, Przygotuj koszyk, Anuluj, Modyfikuj,
+  eksportu ani wysyłki PDF, zmiany stron oferty, oferty bazowej ani wartości pól niestandardowych, ani
+  nowego terminu dla oferty po terminie. Edytor ról podpowiada obok niego `price_lists:read`
+  i `customers:read`: strona zapytania odczytuje pierwszym bieżące ceny, a filtry listy drugim
+  klientów. Bez nich te części zostają puste; reszta działa.
+- **Obsługa zapytań ofertowych** (`rfqs:handle`) — wszystko powyżej oraz każda akcja, która zmienia
+  zapytanie ofertowe, ekran **Nowe zapytanie ofertowe** i PDF oferty. Rola z tym kodem nie potrzebuje
+  `rfqs:read`.
+
+Pozycja **Otwórz skrzynkę zapytań** w palecie poleceń jest dostępna dla roli z `rfqs:read` albo
+`rfqs:handle`, tak jak pozycja w menu bocznym i wyszukiwanie globalne.
+
+`platform_admin` ma oba. **Istniejące role utworzone przez operatora nie dostają `rfqs:read`
+automatycznie**: rola tylko do odczytu utworzona, zanim ten kod powstał, nadal nie otworzy zapytań
+ofertowych, a otwarcie zapytania z bezpośredniego linku pokazuje komunikat, że rola nie ma
+uprawnienia, z nazwą każdego uprawnienia, które otwiera ten ekran, w tym **Podgląd zapytań
+ofertowych**. Aby dać
+takiej roli dostęp do odczytu, otwórz **Dostęp → Role**, edytuj rolę i zaznacz
+**Podgląd zapytań ofertowych**.
+
+W API każda trasa `GET` tego modułu w panelu przyjmuje dowolny z tych kodów, poza czterema, które
+zostają przy `rfqs:handle`: `GET /api/v1/admin/quote-requests/:id/pdf`, która wydaje ofertę jako
+plik i zapamiętuje szablon, o który ją poproszono, oraz trzema, które obsługują wyłącznie ekran
+**Nowe zapytanie ofertowe** — `GET /api/v1/admin/quote-requests/create-defaults`,
+`…/party-candidates` i `…/branch-search`. Każda trasa, która coś zmienia, zostaje przy
+`rfqs:handle`. Trasa, która wymaga też kodu innego modułu (`catalog:read` w katalogu pozycji dla
+pozycji niezapisanych i w podpowiedziach akcesoriów), nadal go wymaga.
+
 ## Model widoczności
 
 Opiekun handlowy to administrator platformy z rolą `sales_representative`. Regułę widoczności
@@ -824,7 +1295,7 @@ skupia w jednym miejscu predykat
 `SalesRepAssignmentService.canSeeOrganization(adminUserId, organizationId)`:
 
 1. Każda rola poza `sales_representative` (`platform_admin` albo rola niestandardowa
-   z uprawnieniem `rfqs:handle`) → widzi każdą organizację (zgłoszenie #957).
+   z uprawnieniem `rfqs:read` albo `rfqs:handle`) → widzi każdą organizację (zgłoszenie #957).
 2. Rola `sales_representative` widzi organizację wtedy i tylko wtedy, gdy łączy ich wiersz w
    `organization_sales_rep_assignments` LUB organizacja nie ma w tej tabeli żadnych wierszy
    (reguła zastępcza dla organizacji bez opiekuna — taką organizację widzi każdy opiekun handlowy).
@@ -841,6 +1312,43 @@ sam `404` co dla nieistniejącego identyfikatora, na każdym endpoincie administ
 ofertowych — szczegółach, historii i każdej akcji. (We wcześniejszych wersjach część z nich
 odpowiadała `403`, co zdradzało, że zapytanie istnieje).
 
+### Kto widzi zapytanie ofertowe {#who-sees-a-quote-request}
+
+Ustawienie *Kto widzi zapytanie ofertowe* (`quote_requests.visibility`) dodaje drugi warunek dla
+administratorów:
+
+- **Każdy administrator** (`everyone`, wartość domyślna) — nic się nie zmienia: obowiązuje tylko
+  powyższa reguła.
+- **Tylko własne** (`own`) — administrator widzi zapytanie tylko wtedy, gdy je utworzył, jest ono do
+  niego przypisane albo sam jest przypisany do jego organizacji.
+
+Uprawnienie *Wgląd we wszystkie zapytania ofertowe niezależnie od widoczności* (`rfqs:see_all`)
+znosi to ograniczenie dla roli; `platform_admin` je ma. Ani ono, ani ustawienie nigdy nie poszerza
+zbioru organizacji opiekuna handlowego.
+
+Ukryte zapytanie odpowiada tak, jakby nie istniało: `404` w szczegółach, historii, PDF i każdej
+akcji; nie ma go też na liście i w jej sumach, w wyszukiwarce panelu, na liście zapytań klienta
+w panelu ani w licznikach otwartych zapytań. Inne moduły czytają przez `quoteRequestReadPort`, który
+stosuje tę samą regułę do pytającego administratora: projekt, szansa sprzedaży lub wzmianka pokazuje
+powiązane zapytanie jako niedostępne. Wyliczana wartość szansy nadal je uwzględnia, bo ta kwota jest
+taka sama dla wszystkich. Klientów, zadań w tle i kluczy API ustawienie nie dotyczy.
+
+Gdy szanse sprzedaży podążają za ofertami, szansa z ukrytym zapytaniem nie pokazuje jego numeru ani
+odnośnika do niego, a powiązania z ukrytym zapytaniem nie można zmienić ani usunąć. To, co zapisała
+sama szansa, widzi nadal każdy, kto ją czyta: jej wartość, pola własne oraz automatyczny tytuł, który
+zawiera numer zapytania.
+
+Zanim wybierzesz **Tylko własne**, nadaj `rfqs:see_all` roli, która obsługuje nowe zapytania.
+W przeciwnym razie zapytanie klienta z organizacji bez przypisanego administratora zobaczą
+(i dostaną o nim powiadomienie) tylko administratorzy platformy. Administrator, który przypisze
+zapytanie komuś innemu, może przestać je widzieć.
+
+Administrator, który podszywa się pod klienta, widzi to, co ten klient, a więc także udostępnione
+zapytania, które ustawienie przed nim ukrywa. Nie nadawaj `customers:impersonate` roli, która ma
+widzieć tylko własne zapytania.
+
+### Co widzą członkowie organizacji
+
 Członek, który ma w swojej organizacji rolę *Administrator*, widzi każde zapytanie ofertowe tej
 organizacji, a nie tylko własne — na liście, w szczegółach i w każdej akcji, która wskazuje
 zapytanie. Każdy inny członek widzi tylko własne; zapytanie współpracownika odpowiada `404`. Reguła
@@ -851,6 +1359,23 @@ wewnętrzna akceptacja zapytań ofertowych, ta widoczność przejdzie na osobne 
 `RfqCustomerPort.listForCustomer` — z którego `customers` czyta własną listę kupującego i listę
 jednego klienta w panelu administracyjnym — zawsze zwraca zapytania wysłane przez to konto, bez
 względu na jego rolę, i nigdy oferty nieudostępnionej.
+
+### Aktualne i zamknięte zapytania {#customer-sections}
+
+Lista zapytań ofertowych w sklepie ma dwie sekcje, każdą pod własnym adresem i z liczbą zapytań:
+*Aktualne* pod `/quote-requests`, od których lista się otwiera, i *Zamknięte* pod
+`/quote-requests/closed`. *Zamknięte* obejmują każde zapytanie *Anulowane*, *Wygasłe* i *Zastąpione*,
+które klient może zobaczyć, zamknięte przed aktualizacją lub po niej; każdy inny status, także
+*Zrealizowane*, jest aktualny. To, kto może otworzyć zamknięte zapytanie i wysłać je ponownie, się nie
+zmienia, a każdy link do niego nadal działa.
+
+`GET /api/v1/quote-requests?section=current` lub `?section=closed` zwraca zapytania tej sekcji w
+kolejności listy oraz `counts: { current, closed }`, liczone według tej samej reguły co wiersze. Bez
+`section` odpowiedź jest taka jak dotąd: każde widoczne zapytanie, także zamknięte, bez `counts`. Każda
+inna wartość daje `400 VALIDATION_FAILED`.
+
+**Aktualizacja.** Po aktualizacji lista zapytań w sklepie zyskuje sekcję *Zamknięte*, a zapytania
+zamknięte wcześniej od razu do niej trafiają. Nie trzeba niczego uruchamiać.
 
 ## Uprawnienia organizacyjne
 
@@ -940,7 +1465,7 @@ Jeśli adres zawiera filtr, który nie jest już dostępny, lista mówi o tym, p
 oferuje **Usuń ten filtr**. Zapisany widok z takim filtrem pomija go przy wczytaniu, z komunikatem,
 który go nazywa. Wywołujący API przesyłają filtry jako `customFieldFilters` w
 `GET /api/v1/admin/quote-requests`, a dostępne pola odczytują z
-`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:handle`). Odwrócony zakres (`min` większe niż `max`, `from` późniejsze niż `to`) lub operator niepasujący do typu pola daje `400` `VALIDATION_FAILED`.
+`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:read` albo `rfqs:handle`). Odwrócony zakres (`min` większe niż `max`, `from` późniejsze niż `to`) lub operator niepasujący do typu pola daje `400` `VALIDATION_FAILED`.
 
 ## Zapisane widoki
 
@@ -962,7 +1487,8 @@ pozycja to **— Wybierz widok —**, a obok niej dwa przyciski: **Zapisz widok*
 - **Widok nigdy nie poszerza tego, co widzisz.** Przechowuje wartości filtrów, nigdy wyniki. Po
   wczytaniu widoku lista jest odczytywana z *twoimi* uprawnieniami i *twoimi* organizacjami,
   niezależnie od tego, kto widok zapisał. *Moje organizacje* oznacza organizacje przypisane do
-  ciebie, administratora, który wczytuje widok — a nie do tego, kto go zapisał — a *Wszystkie*
+  ciebie, administratora, który wczytuje widok — a nie do tego, kto go zapisał — oraz zapytania
+  innych organizacji, które sam utworzyłeś albo które są przypisane do ciebie, a *Wszystkie*
   nadal pokazuje tylko to, co wolno ci widzieć. Organizacja jest zapisana jako identyfikator:
   jeśli jest poza twoim zasięgiem, jej nazwa nie jest pokazywana, a lista jest po prostu pusta.
 - **Zapisywanie.** **Zapisz widok** otwiera jedno okno z polem **Nazwa** i polem wyboru
@@ -1009,8 +1535,11 @@ pozycja to **— Wybierz widok —**, a obok niej dwa przyciski: **Zapisz widok*
 | `PATCH /api/v1/admin/quote-requests/list-views/:id` | `200` — zmieniony widok; dowolne z `name`, `shared`, `filters`, `sort`, `visibleColumns`. Panel administracyjny go nie wywołuje. Treść, która niczego nie zmienia — pusta albo z wartościami takimi jak zapisane — niczego nie zapisuje ani nie loguje i zwraca bieżący widok |
 | `DELETE /api/v1/admin/quote-requests/list-views/:id` | `200` — `{ data: { deleted: <id> } }` |
 
-- **Uprawnienie.** Wszystkie cztery trasy wymagają `rfqs:handle` — kodu, który chroni listę — i są
-  zarejestrowane za bramką obecności modułu razem z resztą jego tras panelu. Nie ma osobnego kodu
+- **Uprawnienie.** Trzy trasy, które zmieniają widok, wymagają `rfqs:handle`; `GET` przyjmuje też
+  `rfqs:read`, tak jak lista. Rola z samym `rfqs:read` dostaje listę wyboru, by wybrać
+  i zastosować widoki zwrócone jej przez `GET` — udostępnione — ale ani **Zapisz widok**, ani
+  **Usuń widok**. Wszystkie
+  cztery są zarejestrowane za bramką obecności modułu razem z resztą jego tras panelu. Nie ma osobnego kodu
   uprawnienia. Żądanie bez aktora-administratora jest odrzucane z `401 UNAUTHORIZED`. Statyczny
   segment `list-views` ma pierwszeństwo przed `quote-requests/:id`.
 - **Stan wyłączony.** Gdy `quote_requests` nie jest faktycznie obecny, wszystkie cztery odpowiadają
@@ -1084,9 +1613,14 @@ nie zmienia oferty, jej wersji ani numeru wersji, więc nigdy nie koliduje ze zm
 przez współpracownika. **Zarządzaj szablonami PDF** w oknie prowadzi do szablonów ofert, jeśli
 handlowiec może przeglądać szablony dokumentów.
 
-**Język.** Okno oferuje języki, które ma wybrany szablon, z zaznaczonym domyślnym językiem kanału
-sprzedaży oferty (dla oferty bez kanału — językiem domyślnego kanału systemowego). Według niego
+**Język.** Okno oferuje języki, które ma wybrany szablon, z zaznaczonym językiem osoby, która złożyła
+zapytanie, o ile kanał sprzedaży oferty go oferuje, a w przeciwnym razie z domyślnym językiem tego
+kanału (dla oferty bez kanału — domyślnego kanału systemowego). Według niego
 drukowane są wszystkie teksty, liczby, kwoty i daty; w nim powstaje też e-mail.
+
+**Data oferty.** PDF podaje dzień utworzenia bieżącej wersji oferty; dla oferty bez wersji — dzień
+złożenia, a w jego braku dzień utworzenia. Ponowne pobranie PDF innego dnia jej nie zmienia. Data
+oferty i *Ważna do* to dni w strefie czasowej kanału sprzedaży oferty.
 
 **Co drukuje PDF.** **Bieżące** pozycje i ceny oferty, przygotowane dla handlowca, który o PDF prosi:
 nagłówek (numer, data, data ważności, wersja), organizację nabywcy z NIP i adresem (dla
@@ -1115,25 +1649,32 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   ma wartość* znika, gdy nikt nie dostał rabatu.
 - Pola wyróżnione pogrubieniem są **wewnętrzne**: klienci nie widzą ich w innych miejscach. Szablon
   może je drukować, a edytor oznacza każdą kolumnę, wpis szczegółów i sumę, która to robi.
-- **VAT** jest liczony od sumy netto według jednej stawki VAT oferty, a `brutto = netto + VAT`, jak
-  na ekranach oferty; kolumna VAT pozycji jest zaokrąglana dla każdej pozycji osobno i może różnić
-  się od sumy VAT o grosz.
+- **VAT** jest liczony osobno dla każdej stawki, od sumy netto przy tej stawce, a
+  `brutto = netto + VAT`, jak na ekranach oferty; kolumna VAT pozycji jest zaokrąglana dla każdej
+  pozycji osobno i może różnić się od sumy VAT o grosz. Oferta otwarta drukuje
+  obecną stawkę każdego produktu, a oferta, która stała się zamówieniem, stawki tego zamówienia; *stawka VAT* w sumach nie ma wartości, gdy stawek jest kilka, a gdy nie da
+  się ich odczytać, VAT nie jest drukowany.
 - Nazwa produktu, SKU i atrybuty są odczytywane z katalogu w chwili tworzenia PDF. Nazwa to nazwa
   produktu w języku układu w kanale sprzedaży oferty (w kanale domyślnym systemu, gdy oferta nie ma
   kanału) — angielski układ oferty złożonej po polsku drukuje więc nazwy angielskie. Zapisana w
   pozycji nazwa jest drukowana zamiast niej, gdy kanał nie oferuje języka układu, gdy katalog nie ma
   nazwy albo gdy produkt został w międzyczasie usunięty; produkt usunięty drukuje się też bez SKU i
   atrybutów. Etykieta wariantu jest drukowana tak, jak została zapisana.
-- **Adres strony produktu** to strona produktu w sklepie kanału sprzedaży oferty, w języku układu:
-  ustawienie kanału *Adres sklepu*, a gdy go brak — zmienna środowiskowa `STOREFRONT_BASE_URL`, po
+- **Adres strony produktu** to strona produktu w sklepie kanału sprzedaży oferty, w języku układu,
+  gdy kanał go oferuje, a w przeciwnym razie w domyślnym języku kanału: ustawienie kanału *Adres
+  sklepu*, a gdy go brak — zmienna środowiskowa `STOREFRONT_BASE_URL`, po
   której następuje ścieżka produktu w sklepie (`/en/p/drill`). Jest pusty dla produktu usuniętego po
-  złożeniu oferty albo nieobecnego w kanale oraz gdy żaden z tych adresów nie jest skonfigurowany. Można go drukować jako
+  złożeniu oferty albo nieobecnego w kanale oraz gdy żaden z tych adresów nie jest skonfigurowany.
+  Jest drukowany tylko dla produktu, który organizacja oferty może otworzyć w kanale w chwili
+  tworzenia PDF; dla produktu zarchiwizowanego, wyłączonego w tym języku, poza oknem publikacji lub
+  poza grupą odbiorców organizacji pozycja zachowuje nazwę, SKU i atrybuty, ale nie drukuje adresu. Można go drukować jako
   kolumnę albo zaznaczyć *Drukuj jako link* w kolumnie nazwy produktu, by każda nazwa była linkiem do
   swojej strony (domyślnie wyłączone).
 
-Układ wbudowany drukuje liczbę porządkową, produkt, SKU, ilość, opakowanie, cenę katalogową i rabat %
-(obie tylko wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i
-brutto, uwagi pod pozycją oraz sumy — po angielsku i po polsku.
+Układ wbudowany drukuje liczbę porządkową, produkt, ilość, cenę katalogową i rabat % (obie tylko
+wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i brutto, uwagi pod
+pozycją oraz sumy — po angielsku i po polsku. Wariant, SKU i opakowanie stoją pod nazwą produktu,
+każde wtedy, gdy pozycja je ma, więc długa nazwa ma więcej miejsca.
 
 **Grupy w PDF.** Pogrupowana oferta drukuje każdą grupę, która ma pozycję, jako wiersz nagłówka — jej
 nazwę i liczbę pozycji — potem jej pozycje, a następnie wiersz sumy częściowej dla każdej sumy
@@ -1176,7 +1717,7 @@ bez żadnego zapisu, gdy:
 | Ponad 10 wysyłek jednego administratora w ciągu minuty | `429 RATE_LIMITED` |
 | Oferta nie jest jeszcze udostępniona klientowi (opcja *Wyślij PDF do klienta* nie jest przy niej dostępna) | `409 RFQ_NOT_SHARED` |
 
-**API** (wszystkie trasy wymagają `rfqs:handle` i dostępu do oferty; `503 MODULE_DISABLED`, gdy
+**API** (wszystkie trasy wymagają `rfqs:handle` — lista szablonów przyjmuje też `rfqs:read` — i dostępu do oferty; `503 MODULE_DISABLED`, gdy
 szablony dokumentów są wyłączone):
 
 | Trasa | Cel |
@@ -1198,11 +1739,12 @@ istniejący moduł ustawień.
 | --- | --- | --- | --- |
 | `quote_requests.expiry_days` | integer | `0` | Wygaszanie zapytań w statusie Pending lub Created from admin po N dniach bez aktywności, o ile nie niosą oferty, która jest jeszcze ważna. Osobno dla każdego kanału sprzedaży: każde zapytanie podlega wartości swojego kanału, a `0` wyłącza kanał z wygaszania. Ustawienie wartości wygasza istniejące zaległości — zobacz *Zadania w tle*. |
 | `quote_requests.default_validity_days` | integer | `0` | *Domyślna ważność ofert przygotowanych przez sprzedaż (dni)*: liczba dni ważności oferty utworzonej przez operatora, liczona od jej udostępnienia — zob. *Termin ważności*. `0` = bez terminu. Od `0` do `3650`; zapisana wartość spoza tego zakresu jest odczytywana jako `0` i odnotowywana w logu jako ostrzeżenie. Jedna wartość dla całego sklepu, nie osobno dla kanałów sprzedaży. Dotyczy ofert utworzonych po zmianie. |
+| `quote_requests.visibility` | `everyone` albo `own` | `everyone` | *Kto widzi zapytanie ofertowe*: czy administrator widzi każde zapytanie, czy tylko własne — zob. *Kto widzi zapytanie ofertowe*. Jedna wartość dla wszystkich kanałów sprzedaży; zapis dla jednego kanału dostaje odmowę `400 VALIDATION_FAILED`. |
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na kartach produktów w storefroncie. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na stronach produktów. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Łączenie takich samych pozycji przy przenoszeniu oferty do koszyka*: pozycje oferty z tym samym produktem, wariantem, uzgodnioną ceną jednostkową i walutą stają się jedną pozycją koszyka o sumie ilości. Osobno dla każdego kanału sprzedaży, odczytywane dla kanału koszyka; dotyczy konwersji wykonanych po zmianie — zob. [Łączenie pozycji jednego produktu](#consolidating-lines). |
-| `quote_requests.line_attribute_columns` | lista kluczy atrybutów | `[]` | *Kolumny atrybutów w pozycjach oferty*: atrybuty katalogu pokazywane jako kolumny w pozycjach oferty, w wybranej kolejności. Wybierane po nazwie w selektorze atrybutów katalogu; można wybrać atrybut dowolnego typu. **Wartości tych atrybutów w pozycjach oferty widzi każdy administrator obsługujący oferty, także bez dostępu do katalogu** — wybieraj z rozwagą. Jedna wartość dla wszystkich kanałów sprzedaży: edytowana w widoku wszystkich kanałów, a zapis dla wybranych kanałów jest odrzucany. Wybrany atrybut, który później usunięto, jest pokazywany jako *Niedostępny atrybut*, dopóki się go nie usunie z listy. **Na razie ukryte:** żaden ekran panelu jeszcze go nie odczytuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404` — do czasu wdrożenia tabeli pozycji oferty, która z niego korzysta. |
-| `quote_requests.kind_attribute` | klucz atrybutu | `''` | *Atrybut rodzaju produktu w podsumowaniu oferty*: jeden atrybut jednokrotnego wyboru, którego opcje są rodzajami w podsumowaniu wg rodzaju na ekranach oferty w panelu. Pusty — podsumowanie nie jest pokazywane. Można wybrać tylko atrybut jednokrotnego wyboru. Jedna wartość dla wszystkich kanałów sprzedaży, edytowana w widoku wszystkich kanałów; zapis dla wybranych kanałów jest odrzucany. **Na razie ukryte:** żaden ekran panelu jeszcze go nie odczytuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404` — do czasu wdrożenia tabeli pozycji oferty, która z niego korzysta. |
+| `quote_requests.line_attribute_columns` | lista kluczy atrybutów | `[]` | *Kolumny atrybutów w pozycjach oferty*: atrybuty katalogu, których wartości katalog pozycji zwraca jako kolumny (`columns`, `values` każdej pozycji), w wybranej kolejności; można wybrać atrybut dowolnego typu. **Katalog pozycji zwraca te wartości każdemu administratorowi, który może otworzyć ofertę (`rfqs:read` albo `rfqs:handle`), także bez dostępu do katalogu** — wybieraj z rozwagą. Jedna wartość dla wszystkich kanałów sprzedaży: zapis dla wybranych kanałów jest odrzucany. Wybrany atrybut, który później usunięto, jest pomijany w `columns`, dopóki się go nie usunie z listy. **Na razie ukryte:** odczytują je tylko ścieżki katalogu pozycji i żaden ekran panelu go nie pokazuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404`; można je ustawić tylko przez usługę ustawień. |
+| `quote_requests.kind_attribute` | klucz atrybutu | `''` | *Atrybut rodzaju produktu w podsumowaniu oferty*: jeden atrybut jednokrotnego wyboru, którego opcje są rodzajami pozycji zwracanymi przez katalog pozycji (`kind`, `kindValue` każdej pozycji). Pusty — rodzaj nie jest zwracany. Można wybrać tylko atrybut jednokrotnego wyboru. Jedna wartość dla wszystkich kanałów sprzedaży: zapis dla wybranych kanałów jest odrzucany. Żaden ekran panelu nie pokazuje jeszcze podsumowania wg rodzaju. **Na razie ukryte:** odczytują je tylko ścieżki katalogu pozycji i żaden ekran panelu go nie pokazuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404`; można je ustawić tylko przez usługę ustawień. |
 
 ## Zadania w tle
 
@@ -1295,6 +1837,13 @@ każdego zapytania. Instancja, która miała już inną wartość ustawioną dla
 więc jej działanie przy pierwszych uruchomieniach po aktualizacji — kanał z niższą wartością
 wygasi swoje zaległe, nieaktywne zapytania, a kanał ustawiony na `0` przestanie wygaszać.
 
+### Usuwanie tekstów zanonimizowanych klientów {#customer-text-erasure-job}
+
+Raz dziennie, w kolejce `quote_requests.customer-text-erasure`, moduł szuka zanonimizowanych kont
+klientów, których tekstów jeszcze nie usunął — zob.
+[Gdy konto klienta zostaje zanonimizowane](#when-a-customer-is-anonymised). W dniu, w którym ma
+konta do sprawdzenia, zapisuje w dzienniku audytu wpis `tenant.escape_hatch`.
+
 ## Model danych
 
 Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
@@ -1309,6 +1858,9 @@ Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
   tabeli odbiorcy. Zastąpiła `quote_request_notification_events`, którą migracja
   `20261113T081826_quote_requests_notifications_redesign.ts` usunęła razem z wierszami — nic ich
   nigdy nie doręczyło.
+
+Jeszcze jedna tabela, `quote_request_customer_erasures`, zapisuje każde zanonimizowane konto, którego
+teksty usunięto, kiedy to zrobiono i według której wersji reguł.
 
 `quote_requests.shared_with_customer` (not null, domyślnie `true`, więc każda oferta istniejąca przed
 wprowadzeniem udostępniania jest udostępniona), `shared_at`, `shared_by_admin_user_id` i
@@ -1424,6 +1976,7 @@ Są dwie strony.
 | Operator zapisuje nową ofertę (rewizję) | e-mail, wpis w centrum, push | — |
 | Operator zatwierdza zapytanie | e-mail, wpis w centrum, push | — |
 | Operator anuluje zapytanie | e-mail, wpis w centrum, push | — |
+| Operator ustala ostatni brakujący wariant w ofercie, na którą klient czeka | e-mail, wpis w centrum, push | — |
 | Zamówienie kończy zapytanie | nic — wystarcza potwierdzenie zamówienia | — |
 
 Kupujący, którego własne działanie wywołało zmianę, dostaje **e-mail** jako
@@ -1442,9 +1995,10 @@ nie dodaje.
 
 ### Co niesie każdy kanał
 
-- **E-mail do kupującego** — jeden z dziewięciu e-maili w grupie *Zapytania
-  ofertowe* w **Szablonach e-maili**, w domyślnym języku kanału sprzedaży
-  zapytania (po angielsku dla zapytania złożonego bez kanału). Podaje numer
+- **E-mail do kupującego** — jeden z dziesięciu e-maili w grupie *Zapytania
+  ofertowe* w **Szablonach e-maili**, w języku odbiorcy, o ile kanał sprzedaży zapytania
+  go oferuje, a w przeciwnym razie w domyślnym języku tego kanału (dla zapytania
+  złożonego bez kanału w języku zapisanym na koncie, a bez niego po angielsku). Podaje numer
   zapytania i prowadzi do zapytania w sklepie, gdy kanał ma adres sklepu:
   ustawienie `sales_channels.storefront_url` (*Storefront URL*), a gdy kanał
   pozostawia je puste — zmienną środowiskową `STOREFRONT_BASE_URL`. Bez żadnego
@@ -1456,8 +2010,10 @@ nie dodaje.
   sprzedaży zapytania (we wszystkich kanałach dla zapytania złożonego bez
   kanału). Zobacz stronę modułu *Powiadomienia klientów*.
 - **Push** — to samo zdanie, pod tytułem *Aktualizacja zapytania ofertowego*,
-  w domyślnym języku kanału sprzedaży zapytania (po polsku albo po angielsku;
-  po angielsku dla każdego innego języka); otwiera zapytanie. Wychodzi tylko
+  w języku odbiorcy według tej samej zasady co e-mail (dla zapytania bez kanału
+  liczy się domyślny kanał systemowy; w dowolnym języku włączonym
+  na ekranie *Języki*; po angielsku, gdy ten język nie jest włączony); otwiera
+  zapytanie. Wychodzi tylko
   wtedy, gdy w kanale są włączone powiadomienia push i powiadomienia o ofertach
   (*Notify on quote status changes*), kupujący nie wyłączył swojego wyboru
   *Quote updates* i ma urządzenie zarejestrowane w tym kanale. Zobacz stronę
@@ -1465,8 +2021,9 @@ nie dodaje.
 - **Wpis w dzwonku** — jeden wpis na administratora, z samym numerem zapytania,
   prowadzący do ekranu zapytania w panelu administracyjnym.
 - **E-mail do operatora** — tylko przy złożonym lub ponownie złożonym
-  zapytaniu, w języku panelu administracyjnego administratora (po polsku dla
-  polskiego, w pozostałych przypadkach po angielsku); podaje numer zapytania,
+  zapytaniu, w języku panelu administracyjnego administratora, o ile jest on
+  włączony na ekranie **Języki** (po angielsku, gdy nie jest albo gdy
+  administrator nie zapisał języka); podaje numer zapytania,
   organizację, kupującego, który działał, i liczbę pozycji. Gdy ustawiono
   `ADMIN_BASE_URL` (adres, pod którym działa panel administracyjny), e-mail ma
   przycisk **Otwórz zapytanie ofertowe**, prowadzący do ekranu zapytania w
@@ -1480,7 +2037,7 @@ więcej.
 
 ### E-maile
 
-Wszystkie jedenaście jest domyślnie włączonych. Ich temat i treść edytuje się —
+Wszystkie dwanaście jest domyślnie włączonych. Ich temat i treść edytuje się —
 dla każdego języka i kanału sprzedaży — albo wyłącza każdy z nich w **Szablonach
 e-maili**; każdy ma domyślną treść po angielsku i po polsku.
 
@@ -1495,6 +2052,7 @@ e-maili**; każdy ma domyślną treść po angielsku i po polsku.
 | `quote_request_customer_revised` | strona kupującego | operator zapisuje ofertę czekającą na kupującego |
 | `quote_request_customer_approved` | strona kupującego | operator zatwierdza zapytanie |
 | `quote_request_customer_canceled` | strona kupującego | operator anuluje zapytanie |
+| `quote_request_customer_variant_completed` | strona kupującego | operator ustala ostatni brakujący wariant w ofercie, na którą klient czekał |
 | `quote_request_operator_submitted` | strona operatora | kupujący składa zapytanie |
 | `quote_request_operator_resubmitted` | strona operatora | kupujący składa zapytanie ponownie |
 
@@ -1549,7 +2107,7 @@ brak skonfigurowanego serwera poczty, zapisano tylko w logu, brak adresu lub
 konta, wyłączone przez odbiorcę, brak zarejestrowanego urządzenia) — oraz
 liczbę prób. Nieudane doręczenie pokazuje ostatni błąd pod *Pokaż błąd*.
 Osoba, której nie da się już odczytać, jest pokazywana jako nieznany
-użytkownik. Wymaga `rfqs:handle`, jak cała Historia; widok zapytania u
+użytkownik. Wymaga `rfqs:read` albo `rfqs:handle`, jak cała Historia; widok zapytania u
 kupującego nigdy tego nie pokazuje.
 
 ### Dla programistów
@@ -1745,6 +2303,7 @@ wierszy:
 | `organizationId` | Organizacja, dla której je utworzono. |
 | `adminUserId` | Administrator, który je utworzył, albo `null`, gdy utworzył je kod serwerowy bez udziału administratora — zob. *Zapisy po stronie serwera*. |
 | `origin` | To, co żądanie utworzenia niosło jako `origin`, albo `null`. |
+| `baseQuoteRequestId` | Oferta bazowa oferty utworzonej na podstawie innej; w pozostałych przypadkach pola nie ma. |
 
 Jest emitowane przy utworzeniu oferty, gdy jest ona jeszcze nieudostępniona: to ogłoszenie po
 stronie operatora, które nie dociera do żadnego klienta. Udostępnienie nie emituje żadnego zdarzenia
@@ -1815,7 +2374,7 @@ dla trasy dostępnej dla klienta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod pisany małymi literami, który nazywa integrację (`erp`, `pim.sync`, najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. To on odróżnia dwie
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. To on odróżnia dwie
   integracje, gdy obie zapisują jako system. Każda inna wartość jest odrzucana z
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie zapisane.
 - `expectedVersion` — odczytana `version`; zapytanie, które się w międzyczasie zmieniło, jest
@@ -1863,7 +2422,9 @@ Utworzenie zapytania przez kupującego **jest** jego wysłaniem: jeden zapis zak
 statusie *Pending*, z pozycjami, rewizją 1, wpisami historii o utworzeniu i wysłaniu oraz
 powiadomieniami o nowym zapytaniu. Nie ma szkicu wysyłanego później. *Wyślij ponownie* to ten sam
 zapis na pozycjach wcześniejszego zapytania: **nowe** zapytanie z wpisem o ponownym wysłaniu, które
-nie zmienia wcześniejszego.
+nie zmienia wcześniejszego. W miarę możliwości zachowuje handlowca wcześniejszego zapytania (patrz
+*Złóż ponownie*, czyli to samo *Wyślij ponownie*, wyżej), więc hook może zastać ustawione `assignedAdminUserId`; jego `assign` je
+zastępuje.
 
 Zarejestruj hook poleceń wobec referencji z `QUOTE_REQUEST_HOOKABLE_ACTIONS`
 (`@endora-commerce/contracts`) i wymień `quote_requests` w `dependencies` swojego manifestu. Hook
@@ -1925,8 +2486,12 @@ ctx.commandHooks([
   (token `submission`).
 - **Zmiana jest audytowana w tym samym zapisie.** `assign` uruchamia własne polecenie modułu,
   `quote_request.assign`, jako polecenie podrzędne wysłania: z osobnym wpisem audytu, z
-  identyfikatorem modułu hooka jako `source`, obok niezmienionego wpisu `quote_request.create` lub `quote_request.resubmit`.
-  Ponowne przypisanie obecnej osoby niczego nie zapisuje.
+  identyfikatorem modułu hooka w polu `callerSource`, obok niezmienionego wpisu `quote_request.create` lub `quote_request.resubmit`.
+  Identyfikator modułu, który nie jest poprawnym kodem wywołującego (na przykład zaczyna się od `_`
+  albo ma więcej niż 64 znaki), jest zapisywany po zamianie na taki kod: małe litery, każdy znak
+  spoza `a-z`, `0-9`, `_`, `.` i `-` zastąpiony przez `_`, wszystko przed pierwszą literą pominięte
+  (`module`, gdy nic nie zostaje), najwyżej 64 znaki — więc wysłanie zapytania nigdy nie zostaje z
+  tego powodu odrzucone. Ponowne przypisanie obecnej osoby niczego nie zapisuje.
 - **Powiadomienia trafiają do osoby przypisanej.** O nowym zapytaniu dowiadują się osoba przypisana i
   przedstawiciele handlowi organizacji (zob. *Powiadomienia*). Po `assign` powiadomienia są
   rejestrowane ponownie, w tej samej transakcji, więc osoba przypisana je dostaje.
@@ -2005,8 +2570,12 @@ Każda pozycja pokazuje nazwę i SKU produktu, edytowalną ilość (liczbę cał
 uzgodnioną cenę jednostkową i akcję usunięcia.
 
 **Uzgodniona cena jednostkowa jest wstępnie wypełniana bieżącą ceną klienta** przez
-`POST /api/v1/admin/price-books/resolve` dla wybranego klienta i ilości w pozycji, przy
-najwyżej czterech żądaniach naraz. Cena jest wypełniana dopiero po wybraniu klienta z organizacją —
+`POST /api/v1/admin/price-books/resolve` dla wybranego klienta i ilości w pozycji. **Ceny pozycji są
+pobierane partiami**: pozycje dodane razem — jednym zatwierdzeniem *Przeglądaj produkty* albo
+wyceniane ponownie po zmianie klienta — trafiają do jednego żądania liczącego do 200 pozycji, przy
+najwyżej dwóch żądaniach naraz, więc 1000 pozycji to około pięciu żądań. Każda odpowiedź jest
+dopasowywana do pozycji po jej kluczu, nigdy po miejscu w odpowiedzi; pozycja, której odpowiedź nie
+obejmuje, nie ma ceny. Cena jest wypełniana dopiero po wybraniu klienta z organizacją —
 pozycje dodane wcześniej są wtedy uzupełniane — a odpowiedź jest stosowana tylko wtedy, gdy nadal
 pasuje do produktu, ilości i klienta pozycji. Gdy żadna cena nie zostanie wyznaczona, pole zostaje
 puste. **Cena wpisana ręcznie nigdy nie jest nadpisywana**: zmiana ilości jej nie zmienia. Cena
@@ -2015,6 +2584,18 @@ ilości i czyszczona, gdy tylko ilość przestaje być liczbą całkowitą równ
 odpowiada już wtedy żadnej ilości — a po poprawieniu ilości jest wyznaczana ponownie. Zmiana
 klienta czyści każdą cenę, która nie została wpisana ręcznie, i wyznacza ją ponownie dla nowego
 klienta, więc taka cena może stać się pusta.
+
+**Cena, której nie udało się pobrać, to nie „brak ceny”.** Gdy serwer odrzuca żądanie ceny, bo
+wysłano zbyt wiele żądań (`429`), ekran czeka tak długo, jak każe nagłówek `Retry-After`
+odpowiedzi — w tym czasie nie wysyła żadnego innego żądania ceny, bo wszystkie dzielą jeden limit —
+i pyta ponownie. Błąd serwera lub utracone połączenie są ponawiane po 1, 2, 4 i 8 sekundach. Partia,
+której żądanie się nie powiodło, jest ponawiana jako partia — tylko z tymi pozycjami, które nadal
+zadają to samo pytanie (pozycja usunięta, wyceniona ręcznie lub ze zmienioną w międzyczasie ilością
+zostaje pominięta) — najwyżej cztery razy; potem każda jej pozycja mówi *Nie udało się wczytać ceny.*
+i oferuje **Spróbuj ponownie** dla tej pozycji. Pozycji z innych partii to nie dotyczy. Każda inna
+odmowa od razu prowadzi do tego stanu.
+Dopóki pozycja nie ma ceny, **Utwórz i udostępnij** pozostaje wyłączone i mówi, że części cen nie
+udało się wczytać.
 
 **Ofertę tworzą dwa przyciski**: **Zapisz bez udostępniania** tworzy ją jako nieudostępnioną, a **Utwórz
 i udostępnij** tworzy ją i udostępnia klientowi — zob. *Oferty nieudostępnione i udostępnianie*.
@@ -2062,6 +2643,23 @@ ofertę** przechodzi do niej; z tego miejsca zapytania nie da się wysłać drug
 nieudostępniona, także po **Utwórz i udostępnij**: nic nie zostaje udostępnione, a ekran proponuje
 **Udostępnij klientowi** obok **Otwórz ofertę**.
 
+**Reguły widoczności produktów.** Gdy ten moduł jest włączony, pozycja
+ograniczonego administratora, której produktu on nie widzi, jest odrzucana kodem
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` na tym ekranie oraz — dla nowej pozycji
+lub zmienionego wariantu — na zakładce **Modyfikacja**: pozycja jest oznaczona
+*Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.*, komunikat
+jest pokazywany raz, a oba przyciski tworzenia (na zakładce **Modyfikacja** —
+**Zapisz rewizję**) pozostają nieaktywne, z powodem *Usuń oznaczone pozycje,
+aby kontynuować.* pod nimi, dopóki oznaczona pozycja byłaby nadal wysłana; nic
+nie jest zapisywane.
+Produkt, który taki administrator widzi tylko przy cenie 0, ma oznaczenie
+*brak ustalonej ceny* w polu wyboru produktu i w przeglądarce oraz przy pozycji,
+dopóki nie ma ona uzgodnionej ceny powyżej 0 (cena oczekiwana przez klienta, od
+której zaczyna pole na zakładce **Modyfikacja**, nie jest uzgodniona — kiedy
+dokładnie oznaczenie znika, opisuje strona modułu reguł widoczności produktów).
+Oznaczenie jest tylko informacją: nie blokuje zapisu, udostępnienia ani
+akceptacji i nie wpływa na `QUOTE_INCOMPLETE`. Oba opisuje strona tego modułu.
+
 ## Panele na ekranie zapytania ofertowego
 
 Strefa panelu administracyjnego `quote_request.detail.after` jest osadzona raz, na końcu ekranu
@@ -2073,11 +2671,22 @@ uprawnienia wymaganego przez panel — strefa nie renderuje niczego, a ekran jes
 bez niej.
 
 Strefa panelu administracyjnego `quote_request.detail.sidebar` jest osadzona raz, w karcie panelu
-bocznego obok zakładek, i przekazuje wkładowi ten sam `{ quoteRequestId }`. Każdy wkład jest
+bocznego obok zakładek, i przekazuje wkładowi ten sam `{ quoteRequestId }`,
+a także `baseQuoteRequestId` dla oferty opartej na innej, którą czytający może otworzyć, oraz
+`quoteRequestVersion`: wersję zapytania widoczną na ekranie, która rośnie przy każdym jego zapisie,
+więc wkład wie, kiedy ponownie odczytać to, co z zapytania wynika. Każdy wkład jest
 sekcją tej jednej karty. Panel boczny jest rysowany tylko wtedy, gdy coś go wypełnia, więc gdy
 nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez strefy. Moduły CRM, Projekty
 i Zadania wnoszą tu szansę, z którą zapytanie ofertowe jest powiązane, jego projekt i zadania;
 wkłady do `quote_request.detail.after` działają bez zmian.
+
+Strefa panelu administracyjnego `quote_request.create.origin` jest osadzona na górze ekranu
+tworzenia i tylko wtedy, gdy ekran otwarto z innego rekordu (`?originType=&originId=`).
+Przekazuje wkładowi `{ originType, originId }` dokładnie tak, jak ekran je otrzymał i jak wysyła
+je w żądaniu utworzenia; identyfikatora zapytania jeszcze nie ma. Ten moduł nie odczytuje żadnej
+z tych wartości, więc rekord nazywa moduł, do którego należy typ źródła: moduł Projekty mówi, z
+którym projektem nowe zapytanie zostanie powiązane. Gdy nikt nic nie wnosi, ekran jest taki jak
+bez strefy.
 
 Inne moduły mogą też dodawać karty do ekranu zapytania ofertowego, między kartami `modify` a
 `history` (po `overview` przy zamkniętym zapytaniu), przez strefę zakładek rekordu
@@ -2095,7 +2704,7 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Imię i nazwisko lub e-mail klienta | tak |
 | Uwagi klienta | nie |
 
-Wynik pokazuje numer, organizację, datę złożenia i status, a jego wybranie otwiera zapytanie ofertowe. Zapytania ofertowe pojawiają się dla roli z uprawnieniem `rfqs:handle`, z taką samą widocznością organizacji jak na liście zapytań ofertowych.
+Wynik pokazuje numer, organizację, datę złożenia i status, a jego wybranie otwiera zapytanie ofertowe. Zapytanie utworzone w panelu ma *Udostępnione* albo *Nieudostępnione* zamiast *Utworzone przez admina*. Zapytania ofertowe pojawiają się dla roli z uprawnieniem `rfqs:read` albo `rfqs:handle`, z taką samą widocznością organizacji jak na liście zapytań ofertowych.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

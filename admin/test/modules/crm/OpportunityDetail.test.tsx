@@ -337,7 +337,7 @@ describe('OpportunityDetail — linked orders', () => {
     // The Order's status is shown by its name, not by its code — once the
     // Orders module's statuses have been read, which is a request of its own.
     expect(await within(region).findByText('New')).toBeInTheDocument();
-    expect(within(region).getByText(/990,00/)).toBeInTheDocument();
+    expect(within(region).getByText(/990\.00/)).toBeInTheDocument();
   });
 
   it('links an order of the same organization, found by search', async () => {
@@ -456,6 +456,20 @@ describe('OpportunityDetail — the stage bar (User Story 20)', () => {
     expect(everyStatusShown()).not.toContain('Won');
     // The bar draws no line, so it counts no stage.
     expect(everyStatusShown()).not.toMatch(/\d+ of \d+/);
+  });
+
+  it('names a closed (no outcome) status by its own words and mark, never won\u2019s or lost\u2019s (FR-053)', async () => {
+    const CLOSED = { code: 'superseded', name: 'Superseded', color: '#94a3b8', kind: 'closed' } as const;
+    current = detail({ status: QUALIFIED, allowedTransitions: [CLOSED] });
+    await renderPage();
+    const button = within(stageBar()).getByRole('button', {
+      name: en('opportunity.stage.moveToClosing', {
+        status: 'Superseded',
+        outcome: en('opportunity.stage.kind.closed'),
+      }),
+    });
+    expect(button.querySelector('svg.lucide-circle-slash')).not.toBeNull();
+    expect(button.querySelector('svg.lucide-trophy, svg.lucide-circle-x')).toBeNull();
   });
 
   it('names each button by what pressing it does, its visible label included', async () => {
@@ -845,6 +859,27 @@ describe('OpportunityDetail — the header and the sidebar (User Story 20)', () 
     expect(within(header).getByText('Anna Nowak')).toBeInTheDocument();
   });
 
+  it('shows the stalled and overdue marks in the header, outside the heading (`specs/224-crm-stalled-opportunities/`)', async () => {
+    const enteredAt = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000).toISOString();
+    current = detail({
+      stall: { enteredAt, thresholdDays: 7, stalledSince: enteredAt },
+      overdue: true,
+      expectedCloseDate: '2026-01-15',
+    });
+    await renderPage();
+    const heading = screen.getByRole('heading', { level: 1 });
+    const header = heading.closest('header') as HTMLElement;
+    const stalled = within(header).getByText(/^Stalled · /);
+    const overdue = within(header).getByText(/^Overdue since /);
+    expect(heading).not.toContainElement(stalled);
+    expect(heading).not.toContainElement(overdue);
+    expect(heading.textContent).not.toMatch(/Stalled|Overdue/);
+    // What a day is, once on the screen, behind a focusable ⓘ.
+    expect(
+      within(header).getByRole('button', { name: new RegExp(`^${core('common.helpTip.label')}`) }),
+    ).toBeInTheDocument();
+  });
+
   it('says in that line that nobody holds an unassigned opportunity', async () => {
     await renderPage();
     const header = screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement;
@@ -872,7 +907,7 @@ describe('OpportunityDetail — the header and the sidebar (User Story 20)', () 
 
     const value = group('opportunity.facts.valueAndDeadline');
     const figure = within(value).getByRole('group', { name: en('value.title') });
-    expect(figure).toHaveTextContent(/12[\s ]500,00/);
+    expect(figure).toHaveTextContent(/12,500\.00/);
     expect(within(figure).getByText(en('value.mode.manual'))).toBeInTheDocument();
     expect(fact(value, 'opportunity.field.expectedCloseDate')).not.toHaveTextContent(
       en('opportunity.facts.notSet'),
@@ -1012,5 +1047,26 @@ describe('OpportunityDetail — loading and failure', () => {
     expect(
       await screen.findByText('This opportunity does not exist or is not available to you.'),
     ).toBeInTheDocument();
+  });
+});
+
+/**
+ * `specs/209-quote-led-crm/` T064, FR-016 — who pays is shown beside who buys, in the facts,
+ * only when it is set: an Opportunity without a payer shows the facts it always did.
+ */
+describe('the payer', () => {
+  it('is a fact beside the Organization when set, leading to its Organization', async () => {
+    current = detail({ payerOrganization: { id: '00000000-0000-4000-8000-0000000000a9', name: 'Acme Holding' } });
+    await renderPage();
+    const facts = screen.getByRole('complementary', { name: en('opportunity.section.details') });
+    expect(within(facts).getByText(en('opportunity.field.payer'))).toBeTruthy();
+    const link = within(facts).getByRole('link', { name: 'Acme Holding' });
+    expect(link.getAttribute('href')).toBe('/organizations/00000000-0000-4000-8000-0000000000a9');
+  });
+
+  it('is not shown when there is none', async () => {
+    await renderPage();
+    const facts = screen.getByRole('complementary', { name: en('opportunity.section.details') });
+    expect(within(facts).queryByText(en('opportunity.field.payer'))).toBeNull();
   });
 });

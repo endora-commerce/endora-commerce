@@ -469,27 +469,6 @@ export * from '@endora-commerce/cli/rules/port-catches.js';
 export const PORT_CATCH_PINS: Readonly<Record<string, PortCatchPin>> = {};
 
 export const PORT_CATCHES_TO_DRAIN: Readonly<Record<string, string>> = {
-  'packages/modules/organizations/src/backend/routes.public.ts:onLogin':
-    'LEDGER-PERMANENT (D-70), and the tolerance here is the requirement rather than ' +
-    'a swallow somebody forgot to narrow. Feature 037 FR-007/FR-008 and SC-004 say ' +
-    'in so many words that a merge failure must not break the login, and the `catch` ' +
-    'covers four failure modes of which a presence answer is one: a transient ' +
-    'database error, a concurrent merge, a malformed cookie token. Narrowing it with ' +
-    '`rethrowIfModuleDisabled` would be worse than deleting it, not a compromise — ' +
-    '`setSessionCookie` has already written the session cookie onto the response at ' +
-    'routes.public.ts:160, so the 503 would reach a buyer who is authenticated, ' +
-    'which is the same argument the `webhooks` entry makes about a delivery already ' +
-    'attempted. What makes the site safe is not the shape of the `catch`: `carts` is ' +
-    'locked, and the comparison adoption is now **decided** in the root contribution ' +
-    '(`composition.ts`, `effectiveState.isPresent("comparisons")`) rather than ' +
-    'attempted, so no presence answer reaches this `catch` at all. Two tests hold ' +
-    'both halves, and deleting either half fails one of them: ' +
-    '`test/contract/auth/customer-login-cart-merge.contract.test.ts:203` goes red if ' +
-    'the `catch` goes, and ' +
-    '`test/contract/organizations/login-comparisons-off.contract.test.ts` goes red if ' +
-    'the probe goes — its third assertion, that no `cart_merge_on_login_failed` line ' +
-    'is logged, is what tells a decided adoption from a caught one, because the ' +
-    'first two assertions pass with no probe at all. Nothing is: do not drain this.',
   'packages/modules/webhooks/src/backend/services/webhook-delivery-worker.ts:recordDelivery':
     'LEDGER-PERMANENT, and not because nobody has looked (D-60). This is a ' +
     '**self-edge**: `webhooks` resolves its own gated port per call, deliberately, ' +
@@ -589,6 +568,45 @@ export const PORT_CATCHES_TO_DRAIN: Readonly<Record<string, string>> = {
     "re-throws `ModuleDisabledError`, so the `admin_notifications` gate statically escapes to " +
     "this `catch`. It cannot arrive (`presenceAwareRecorder` answers absence first), and " +
     'FR-093 requires the job not to fail here. Retires with the `notifyExhausted` entry.',
+  'packages/modules/seo/src/backend/services/sitemap-channel-triggers.ts:work':
+    'THE TOP OF A LISTENER: nobody waits for this work, so a re-throw would be an unhandled ' +
+    'rejection, which ends the process. It runs after a module was switched on or off and only ' +
+    'writes request rows; `seo` itself is asked for before it (`isPresent`), and the ports of ' +
+    "`cms` and `url_redirects` that the same work object builds through are reached by a build, " +
+    'never by a request. The failure is logged as `seo.sitemap.trigger_failed` and the 6-hour ' +
+    'refresh covers it. `sitemap-channel-triggers.test.ts` holds it. Nothing is: do not drain this.',
+  'packages/modules/seo/src/backend/services/sitemap-source-registry.ts:onChange':
+    'NO GATED PORT IS REACHED HERE. `source.connect` hands a contributor its `notify` and the ' +
+    '`try` covers that hand-over alone: `notify` is called later, from the contributor, and ' +
+    'collects marks without waiting or throwing. The analysis reads the closure passed to ' +
+    '`connect` as if it ran inside the `try`. Retires when a closure handed to a call is told ' +
+    'apart from one that is called there.',
+  'packages/modules/search/src/backend/plugin.ts:pollOnce#promise':
+    'THE TOP OF A TIMER, and presence is decided before it (issue #126; spec 202, review ' +
+    "checkpoint 4). The periodic reindex tick asks `effectiveState.isPresent('search')` first " +
+    'and outside this `.catch`; what can still arrive here is `catalog` — the binding dependency ' +
+    'whose ports the sweep reads — switched off while a sweep is under way. Both the index ' +
+    "settings check and the sweep re-throw `ModuleDisabledError` (the sweep's `catch` since the " +
+    'full reindex runs under the index-sync lease, which made the reach visible to this analysis), ' +
+    'so it lands here, where a re-throw would be an unhandled rejection in a timer and re-arming ' +
+    'is the only correct answer: this timer *is* the loop, and the next tick decides presence ' +
+    'again. Logged with the error. Retires if the sweep moves to a BullMQ job, whose work gate ' +
+    'answers the question for it.',
+  'packages/modules/catalog/src/backend/services/product-page-revalidation.ts:governedChannelIds':
+    'AFTER THE FACT, and the presence answer is decided before the port is asked (spec 202, ' +
+    'FR-059/FR-061/FR-073). `governedChannelIds` is the closure `governedChannelIdsSource` ' +
+    "returns, and it asks `effectiveState.isPresent('product_visibility_rules')` before it " +
+    'reaches `productRuleGovernancePort` (`catalog` declares it `degrades-without`) — a probe ' +
+    'held in a deps closure that this analysis cannot read. What is left for `#touchesGoverned` ' +
+    "to absorb is a switch-off racing that probe, or an ordinary failure of the read; both are " +
+    'logged with the error and answer \'governed\', which drops the listing tags once more than ' +
+    'needed and never keeps a governed channel\'s old set. Re-throwing would be worse, not ' +
+    'stricter: the call runs in a debounced, timer-driven batch after the announcing write ' +
+    'committed or after `search` announced an index catch-up (`search.index.products_synced`, ' +
+    'R-22 item 8), so a re-throw is an unhandled rejection rather than an answer to anybody ' +
+    '(D-62/D-67) and it would also drop the product-page tags of the whole batch. Retires when ' +
+    'the analysis reads a presence probe ahead of a reach, or when the source answers "not ' +
+    'present" in its return type.',
 };
 
 async function main(): Promise<void> {

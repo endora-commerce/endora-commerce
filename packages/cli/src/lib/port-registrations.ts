@@ -29,6 +29,7 @@ import {
   NO_HOST_RESIDENT_MODULES,
   type HostResidentModules,
 } from './module-population.js';
+import { parseSource } from './parsed-source.js';
 
 /**
  * Stand-in recorded when a `lazyPort` name is not a string literal. It is owned
@@ -144,7 +145,7 @@ export function calleeTail(node: ts.CallExpression): string {
 
 /** Every registration name a module claims: `di.register` keys plus `di.providePort`. */
 export function registeredNames(source: string, file: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const names: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
@@ -204,7 +205,7 @@ export interface ProvidedPort {
  * rule mutated.
  */
 export function providedPorts(source: string, file: string): ProvidedPort[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const ports: ProvidedPort[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && calleeTail(node) === 'di.providePort') {
@@ -472,7 +473,7 @@ export function isLazyPortCall(node: ts.CallExpression, callees: ReadonlySet<str
  * `apps/<deployment>/modules/<id>/` tree (the divergence derivation, issue #1952).
  */
 export function resolutionsIn(source: string, file: string, moduleId: string): PortResolution[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const found: PortResolution[] = [];
   const cradleAliases = collectCradleAliases(sf);
   const lazyCallees = lazyPortCallees(sf);
@@ -705,7 +706,7 @@ export function resolutionsIn(source: string, file: string, moduleId: string): P
  * name this analysis can reason about.
  */
 export function rootRegisteredNames(source: string, file: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const names: string[] = [];
   const collect = (literal: ts.ObjectLiteralExpression): void => {
     for (const property of literal.properties) {

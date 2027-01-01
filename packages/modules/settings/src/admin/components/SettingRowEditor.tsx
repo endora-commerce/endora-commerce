@@ -3,6 +3,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, Check, Copy, RotateCcw } from 'lucide-react';
 import type { SettingDto } from '@endora-commerce/contracts';
 import {
@@ -11,6 +12,7 @@ import {
   Input,
   Switch,
   type FormFieldControlProps,
+  DecimalInput,
 } from '@endora-commerce/admin-kit/ui';
 import { cn } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -24,6 +26,11 @@ import {
   ReferenceSettingInput,
   isReferenceSetting,
 } from './ReferenceSettingInput.js';
+import {
+  StructuredSettingInput,
+  useStructuredSettingEditor,
+  type StructuredSettingEditor,
+} from './StructuredSettingInput.js';
 import { useSettingLabels } from './setting-label.js';
 
 /**
@@ -65,9 +72,11 @@ interface Props {
   resetting: boolean;
   /**
    * Feature 073 / FR-033 — the module that owns this setting is not effectively
-   * present. The stored value is still shown (off is not uninstall), but every
-   * input is disabled and the server refuses the write anyway, so a stale tab
-   * cannot save through this row either.
+   * present. The stored value is still shown (off is not uninstall), but no
+   * input takes an edit — a text field is read-only, every other control
+   * disabled — and the server refuses the write anyway, so a stale tab cannot
+   * save through this row either. Issue #3238: the page also locks every row
+   * for a caller without `settings:write`.
    */
   readOnly?: boolean;
   /**
@@ -76,17 +85,48 @@ interface Props {
    * copy of the sentence of its own.
    */
   readOnlyReasonId?: string;
+  /**
+   * The row belongs to a switched-off module and is faded. A row locked only
+   * for want of a permission is not: it stays at full contrast, so its hints
+   * and default values remain readable.
+   */
+  dimmed?: boolean;
+  /**
+   * Issue #3777 — what the last refused save of this row said, by field: each
+   * `details[].path` of a `422 VALIDATION_FAILED` and its `issue`. Handed to a
+   * contributed structured editor, which shows them at its fields.
+   */
+  saveErrors?: Readonly<Record<string, string>>;
   onChange: (patch: Partial<SettingDraft>) => void;
   onCopyCode: () => void;
   onReset: () => void;
 }
 
+const NOT_OFFERED: StructuredSettingEditor = { offered: false };
+
 /**
  * Inline editor for one setting — always in edit mode. The Apply-to scope
  * lives at the page level (a single global channel context); the row only
  * carries the value the user is typing.
+ *
+ * Issue #3777 — only a `json` row asks whether its owner contributes a form to
+ * `settings.setting.editor`; every other row, a secret's first, never reaches
+ * the zone at all.
  */
-export function SettingRowEditor({
+export function SettingRowEditor(props: Props): ReactNode {
+  return props.setting.valueType === 'json' ? (
+    <StructuredSettingRowEditor {...props} />
+  ) : (
+    <SettingRow {...props} structuredEditor={NOT_OFFERED} />
+  );
+}
+
+function StructuredSettingRowEditor(props: Props): ReactNode {
+  const structuredEditor = useStructuredSettingEditor(props.setting, props.draft);
+  return <SettingRow {...props} structuredEditor={structuredEditor} />;
+}
+
+function SettingRow({
   setting,
   draft,
   channelContext,
@@ -94,10 +134,13 @@ export function SettingRowEditor({
   resetting,
   readOnly = false,
   readOnlyReasonId,
+  dimmed = false,
+  saveErrors,
   onChange,
   onCopyCode,
   onReset,
-}: Props): ReactNode {
+  structuredEditor,
+}: Props & { structuredEditor: StructuredSettingEditor }): ReactNode {
   const t = useTranslation('settings');
   const labels = useSettingLabels();
   const isMultiline = setting.valueType === 'string' && setting.multiline === true;
@@ -116,6 +159,8 @@ export function SettingRowEditor({
     if (hasEnum && typeof value === 'string' && value !== '') {
       return labels.settingOption(setting, value);
     }
+    // Issue #3838 — nothing stored under a structured setting is "empty", not `{}`.
+    if (value === null || value === undefined || value === '' || isEmptyStructure(value)) return t('editor.emptyValue');
     return formatRaw(value);
   };
   const description = labels.settingDescription(setting);
@@ -127,6 +172,10 @@ export function SettingRowEditor({
   // manifest names a `referenceSource` is edited through the source module's
   // picker, for all sales channels only.
   const isReference = isReferenceSetting(setting);
+  // Issue #3777 — a `json` setting whose owner contributes a form to
+  // `settings.setting.editor` is edited through it (`structuredEditor`);
+  // otherwise, and whenever the stored value is one the form cannot show, as
+  // JSON text.
   const overrideCount = setting.valuesByChannel.length;
   const source = effectiveSource(setting, channelContext);
   // Secret settings are redacted server-side (value === null); presence is
@@ -148,7 +197,18 @@ export function SettingRowEditor({
   // through the kit's `FormField`. A composite editor (an address block, an
   // asset or image picker) has no one element a `<label>` can point at, so it
   // is a group named by the setting instead.
+  // The branch below that renders the image URL editor, and only that one.
+  const rendersImageInput =
+    !hasEnum &&
+    !isReference &&
+    setting.code !== SELLER_COMPANY_DATA_CODE &&
+    !isAssetIdSetting(setting) &&
+    isImageUrlSetting(setting);
+  // The branch below that renders a contributed structured editor.
+  const rendersStructuredEditor =
+    !hasEnum && !isReference && setting.code !== SELLER_COMPANY_DATA_CODE && structuredEditor.offered;
   const isComposite =
+    rendersStructuredEditor ||
     isReference ||
     setting.code === SELLER_COMPANY_DATA_CODE ||
     isAssetIdSetting(setting) ||
@@ -158,6 +218,18 @@ export function SettingRowEditor({
   // single-line control. A text area, a JSON value and a composite editor need
   // the row's width, so they keep the stacked field.
   const isWide = isComposite || isMultiline || setting.valueType === 'json';
+  // Issue #3238 — a locked text field stays focusable and readable: it is
+  // `readOnly`, not disabled. A choice, a switch and a composite editor have
+  // no read-only state of their own, so the fieldset still disables them. An
+  // image URL editor locks itself (no upload, no remove, a read-only URL field),
+  // so its show-URL toggle stays usable and a long address can be read whole.
+  // A contributed structured editor is handed `readOnly` and locks itself too,
+  // so its text fields stay focusable and readable.
+  const isTextLike =
+    !hasEnum &&
+    (!isComposite || rendersImageInput || rendersStructuredEditor) &&
+    setting.valueType !== 'boolean' &&
+    setting.valueType !== 'credential_ref';
   const facts = settingFacts({
     setting,
     channelContext,
@@ -199,7 +271,7 @@ export function SettingRowEditor({
         // Issue #1437 (DS-03): a row of the group card, divided from the next by the list's rule,
         // not a bordered box of its own.
         'relative space-y-2 py-3',
-        readOnly && 'opacity-70',
+        dimmed && 'opacity-70',
       )}
     >
       {/* Issue #1518 (SHELL-09) — a changed row is marked by a bar at its edge:
@@ -272,7 +344,14 @@ export function SettingRowEditor({
                   className="flex items-start gap-1 font-medium text-amber-800"
                 >
                   <AlertTriangle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-                  <span>{notice}</span>
+                  {/* Issue #3898 — a notice that names the screen resolving it is a link to it. */}
+                  {setting.notice?.href ? (
+                    <Link className="underline underline-offset-2" to={setting.notice.href}>
+                      {notice}
+                    </Link>
+                  ) : (
+                    <span>{notice}</span>
+                  )}
                 </p>
               ) : null}
               {missingWritePermission !== undefined ? (
@@ -287,7 +366,7 @@ export function SettingRowEditor({
         {...(facts !== null && !isReference ? { hint: facts } : {})}
       >
         {(control) => (
-          <fieldset disabled={readOnly} className="contents">
+          <fieldset disabled={readOnly && !isTextLike} className="contents">
             <div className={cn(isWide && 'w-full', !isWide && !(isBoolean && !hasEnum) && 'w-72 max-w-full')}>
               {setting.enumOptions && setting.enumOptions.length > 0 ? (
                 <select
@@ -314,10 +393,20 @@ export function SettingRowEditor({
                 />
               ) : setting.code === SELLER_COMPANY_DATA_CODE ? (
                 <SellerCompanyDataInput value={draft.text} onChange={setText} />
+              ) : structuredEditor.offered ? (
+                <StructuredSettingInput
+                  setting={setting}
+                  editor={structuredEditor}
+                  channelContext={channelContext}
+                  readOnly={readOnly}
+                  describedById={control['aria-describedby']}
+                  errors={saveErrors}
+                  onChange={setText}
+                />
               ) : isAssetIdSetting(setting) ? (
-                <AssetIdSettingInput value={draft.text} onChange={setText} />
+                <AssetIdSettingInput value={draft.text} onChange={setText} readOnly={readOnly} />
               ) : isImageUrlSetting(setting) ? (
-                <ImageSettingInput value={draft.text} onChange={setText} />
+                <ImageSettingInput value={draft.text} onChange={setText} readOnly={readOnly} />
               ) : setting.valueType === 'credential_ref' ? (
                 <ConfigurationReferenceInput
                   control={control}
@@ -332,7 +421,7 @@ export function SettingRowEditor({
                   autoComplete="new-password"
                   value={draft.text}
                   onChange={(e) => setText(e.target.value)}
-                  disabled={readOnly}
+                  readOnly={readOnly}
                   placeholder={
                     hasGlobalOverride || setting.valuesByChannel.some((v) => v.isSet)
                       ? t('editor.placeholder.secretSet')
@@ -429,9 +518,12 @@ function settingFacts(input: {
   );
 }
 
+function isEmptyStructure(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && Object.keys(value).length === 0;
+}
+
 function formatPreview(value: unknown): string {
-  if (value === null || value === undefined) return '∅';
-  if (typeof value === 'string') return value === '' ? '""' : value;
+  if (typeof value === 'string') return value;
   try {
     return JSON.stringify(value);
   } catch {
@@ -447,7 +539,7 @@ const MULTILINE_PREVIEW_LENGTH = 60;
  * ellipsis whenever the value holds more than what is shown.
  */
 function formatMultilinePreview(value: unknown): string {
-  if (typeof value !== 'string' || value === '') return formatPreview(value);
+  if (typeof value !== 'string') return formatPreview(value);
   const firstLine = value.split(/\r?\n/).find((line) => line.trim() !== '')?.trim() ?? '';
   const shown = firstLine.slice(0, MULTILINE_PREVIEW_LENGTH);
   return shown === value ? shown : `${shown}…`;
@@ -485,7 +577,7 @@ function renderInput(
         className="min-h-[96px] w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
         value={value}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         placeholder={t('editor.placeholder.json')}
       />
     );
@@ -500,7 +592,7 @@ function renderInput(
         className="min-h-[160px] w-full resize-y rounded-md border bg-background px-3 py-2 font-mono text-sm"
         value={value}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         spellCheck={false}
       />
     );
@@ -511,18 +603,21 @@ function renderInput(
         {...control}
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         placeholder={t('editor.placeholder.stringList')}
       />
     );
   }
+  if (valueType === 'number') {
+    return <DecimalInput {...control} value={value} onValueChange={(text): void => setValue(text)} readOnly={readOnly} />;
+  }
   return (
     <Input
       {...control}
-      type={valueType === 'number' ? 'number' : 'text'}
+      type="text"
       value={value}
       onChange={(e) => setValue(e.target.value)}
-      disabled={readOnly}
+      readOnly={readOnly}
     />
   );
 }
@@ -616,7 +711,8 @@ export function parseValue(valueType: SettingDto['valueType'], text: string): un
     case 'credential_ref':
       return text;
     case 'number':
-      return Number(text);
+      // Text that is no number is sent as it is, for the server to refuse, not as an empty value.
+      return Number.isNaN(Number(text)) ? text : Number(text);
     case 'boolean':
       return text === 'true';
     case 'string_list':

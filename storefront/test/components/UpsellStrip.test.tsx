@@ -9,6 +9,7 @@ import { UpsellStrip, type UpsellLineViewModel } from '../../components/UpsellSt
 const STRINGS = {
   heading: 'You might also need',
   noPriceLabel: 'Price on request',
+  fromVariantsLabel: 'from, depending on the variant',
 };
 
 const ONE_UPSELL: UpsellLineViewModel = {
@@ -41,6 +42,29 @@ describe('UpsellStrip — SSR rendering', () => {
     expect(html).toContain('Premium bracket');
     expect(html).toContain('Shiny grommet');
     expect(html).toMatch(/49,99\s*zł/);
+  });
+
+  // Issue #3164 — at the product's own rate; without a rate the net, labelled net.
+  it('shows the gross in a basket that shows gross prices, and the net where the rate is not known', () => {
+    const show = (vatRate?: number | null): string =>
+      renderToString(
+        <UpsellStrip
+          upsells={[{ ...ONE_UPSELL, unitPrice: { amount: 100, currency: 'PLN' }, vatRate }]}
+          locale="pl-PL"
+          strings={{ ...STRINGS, netLabel: 'netto', grossLabel: 'brutto' }}
+        />,
+      )
+        .replace(/<[^>]+>/g, '')
+        .replace(/\u00a0/g, ' ');
+    expect(show(0.08)).toContain('108,00 zł brutto');
+    for (const none of [undefined, null]) expect(show(none)).toContain('100,00 zł netto');
+  });
+
+  it('says that the price is the lowest one only where the variants differ in price (#3195)', () => {
+    const show = (priceVariesByVariant?: boolean): string =>
+      renderToString(<UpsellStrip upsells={[{ ...ONE_UPSELL, priceVariesByVariant }]} strings={STRINGS} />);
+    expect(show(true)).toContain('from, depending on the variant');
+    expect(show()).not.toContain('from, depending on the variant');
   });
 
   it('falls back to noPriceLabel when an up-sell has no resolved price', () => {

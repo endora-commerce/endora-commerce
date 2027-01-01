@@ -15,6 +15,7 @@ import type {
   QuoteRequestSeparator,
 } from '@endora-commerce/contracts';
 import {
+  accountMessageLanguage,
   arrangeLineGroups,
   flattenSections,
   interleaveSeparators,
@@ -25,9 +26,12 @@ import {
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
-import { localized } from './texts.js';
+import { localized } from '../../document/texts.js';
+import { quoteBooleanTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 import { displayAttributeValue, mergedAttributeValues } from '../services/line-attribute-values.js';
 import type { PartiesQuote } from '../services/party-candidates-service.js';
+import { payerShown, type QuoteVat } from '../services/quote-vat.js';
+import { rfqAudience } from '../services/rfq-service.js';
 
 /**
  * Builds the data one quote PDF prints (`data-model.md` §4.1, research R-12).
@@ -50,6 +54,12 @@ import type { PartiesQuote } from '../services/party-candidates-service.js';
  * effective URL key, on `sales_channels.storefront_url`, else
  * `STOREFRONT_BASE_URL`), and none for a deleted product.
  *
+ * Issue #1932 — only for a product the quote's Organization can open there:
+ * the ids are narrowed with `filterAvailable` at the channel, the scope
+ * language and the quote Organization's audience before the URL keys are read,
+ * as the `effectiveKeys` contract asks of a buyer-facing caller. A line whose
+ * product is not available keeps its name, SKU and attributes.
+ *
  * Every owner read here is a binding dependency of this module; `catalog`,
  * `custom_fields` and `sales_channels` are non-deactivatable.
  */
@@ -62,21 +72,33 @@ export interface QuoteDocumentDataBuilderDeps {
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   readonly adminUsers: Pick<AdminUserReadPort, 'findById'>;
   readonly salesChannels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
-  /** Issue #1904 — the effective product names at (channel, language). */
-  readonly catalogTexts: Pick<CatalogProductAvailabilityPort, 'effectiveTexts'>;
+  /**
+   * Issue #1904 — the effective product names at (channel, language); issue
+   * #1932 — which products the quote's Organization can open there.
+   */
+  readonly catalogTexts: Pick<CatalogProductAvailabilityPort, 'effectiveTexts' | 'filterAvailable'>;
   /** Issue #1904 — the effective URL keys per channel language. */
   readonly catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /**
-   * Issue #1904 — a channel's storefront address (`resolveCustomerStorefrontUrl`:
+   * Issue #1904 — a channel's storefront address (`storefrontAddressFor`:
    * the setting, then `STOREFRONT_BASE_URL`); `null` when neither is configured.
    */
   readonly storefrontUrl: (salesChannelId: string) => Promise<string | null>;
-  readonly taxRate: (organizationId: string) => Promise<number>;
+  /** The VAT the quote shows (issue #3166): its order's once it became one, else the present rate. */
+  readonly quoteVat: (
+    quote: QuoteDocumentQuote,
+    productIds: readonly string[],
+  ) => Promise<QuoteVat>;
   /**
    * `specs/199-quote-request-parties/` T035 — the quote's parties as the admin detail reads them
    * (`PartyCandidatesService.partiesOf`, system scope, FR-006 address).
    */
   readonly parties: (quote: PartiesQuote) => Promise<QuoteRequestParties>;
+  /**
+   * Issue #2582 — this module's bundle through `_i18n`, for the yes and no a
+   * boolean value prints in the document's language. Absent: English/Polish.
+   */
+  readonly translate?: QuoteDocumentTranslate;
   readonly now?: () => Date;
 }
 
@@ -92,6 +114,7 @@ export type QuoteDocumentQuote = Pick<
   | 'expiresAt'
   | 'headerNote'
   | 'organizationId'
+  | 'convertedOrderId'
   | 'customerAccountId'
   | 'assignedAdminUserId'
   | 'salesChannelId'
@@ -142,10 +165,16 @@ export class QuoteDocumentDataBuilder {
     this.now = deps.now ?? (() => new Date());
   }
 
-  /** The default language of the quote's channel — the system default channel's for a quote with none. */
-  async suggestedLanguage(salesChannelId: string | null | undefined): Promise<string> {
+  /**
+   * The requester's language while the quote's channel offers it, else that channel's default, as
+   * its e-mails (issue #3346) — the system default channel's for a quote with none.
+   */
+  async suggestedLanguage(
+    salesChannelId: string | null | undefined,
+    requesterLanguage: string | null | undefined,
+  ): Promise<string> {
     const channel = salesChannelId ? await this.deps.salesChannels.getById(salesChannelId) : null;
-    return (channel ?? (await this.deps.salesChannels.getSystemDefault())).defaultLanguage;
+    return accountMessageLanguage(channel ?? (await this.deps.salesChannels.getSystemDefault()), requesterLanguage);
   }
 
   async build(input: {
@@ -159,6 +188,8 @@ export class QuoteDocumentDataBuilder {
     readonly proposals?: ReadonlyMap<string, number | null>;
     /** Spec 208 — the quote's stored separators; those of a section with no line are not printed (FR-023). */
     readonly separators?: readonly QuoteRequestSeparator[];
+    /** Issue #3423 — when the quote's current revision was made; `null` for a quote with no revision. */
+    readonly revisedAt: Date | null;
   }): Promise<QuoteRequestDocumentData> {
     const { quote, language } = input;
     // Feature 159 (FR-011) — the one display order; only groups holding a line
@@ -170,14 +201,14 @@ export class QuoteDocumentDataBuilder {
     const variantParents = [...new Set(lines.filter((line) => line.variantId).map((line) => line.productId))];
     // `specs/199-quote-request-parties/` FR-006, I-5 — a shared request before its first response
     // carries no payer, whoever it is sent to; an operator draft's preview does.
-    const payerPrinted = quote.payerOrganizationId != null && !(quote.sharedWithCustomer && quote.payerFixedAt == null);
-    const [organization, customer, rep, channel, taxRate, products, variants, attributes, definitions, parties] =
+    const payerPrinted = payerShown(quote);
+    const [organization, customer, rep, channel, vat, products, variants, attributes, definitions, parties] =
       await Promise.all([
         this.deps.organizations.findById(quote.organizationId),
         this.deps.customerAccounts.findById(quote.customerAccountId),
         quote.assignedAdminUserId ? this.deps.adminUsers.findById(quote.assignedAdminUserId) : null,
         quote.salesChannelId ? this.deps.salesChannels.getById(quote.salesChannelId) : null,
-        this.deps.taxRate(quote.organizationId),
+        this.deps.quoteVat(quote, productIds),
         productIds.length > 0 ? this.deps.catalogProducts.findByIds(productIds) : [],
         variantParents.length > 0 ? this.deps.catalogProducts.listVariantsByProductIds(variantParents) : [],
         this.deps.attributes.listByFlag('isVisibleOnProductPage'),
@@ -199,7 +230,11 @@ export class QuoteDocumentDataBuilder {
       channel ?? (await this.deps.salesChannels.getSystemDefault()),
       products.filter((product) => !product.deletedAt),
       language,
+      quote.organizationId,
     );
+
+    // Issue #2582 — read at the quote's own channel, whoever asks for the PDF.
+    const booleans = await quoteBooleanTextsIn(this.deps.translate, language, { channel: quote.salesChannelId ?? null });
 
     const attributeValues = (line: QuoteDocumentLine): Record<string, string> => {
       const product = productById.get(line.productId);
@@ -208,7 +243,7 @@ export class QuoteDocumentDataBuilder {
       const values = mergedAttributeValues(product, variant);
       const out: Record<string, string> = {};
       for (const attribute of attributes as readonly CatalogAttributeView[]) {
-        const text = displayAttributeValue(values[attribute.key], attribute.options ?? [], language);
+        const text = displayAttributeValue(values[attribute.key], attribute.options ?? [], language, booleans);
         if (text !== '') out[attribute.key] = text;
       }
       return out;
@@ -220,7 +255,7 @@ export class QuoteDocumentDataBuilder {
       .sort((a, b) => a.definition.sortOrder - b.definition.sortOrder)
       .map(({ definition, options }) => ({
         label: localized(definition.label, language, definition.labelDefault || definition.key),
-        value: displayAttributeValue(bag[definition.key], options ?? [], language),
+        value: displayAttributeValue(bag[definition.key], options ?? [], language, booleans),
       }))
       .filter((detail) => detail.value.trim() !== '');
 
@@ -240,12 +275,14 @@ export class QuoteDocumentDataBuilder {
         businessId: quote.businessId,
         status: quote.status,
         revisionNumber: quote.currentRevisionNumber,
+        issuedAt: (input.revisedAt ?? quote.submittedAt ?? quote.createdAt).toISOString(),
         createdAt: quote.createdAt.toISOString(),
         submittedAt: quote.submittedAt?.toISOString() ?? null,
         approvedAt: quote.approvedAt?.toISOString() ?? null,
         expiresAt: quote.expiresAt?.toISOString() ?? null,
         headerNote: quote.headerNote ?? null,
-        taxRate,
+        taxRate: vat.taxRate,
+        taxRateStatus: vat.status,
         // `specs/199-quote-request-parties/` T035 (FR-020) — the stored document currency.
         currency: quote.currency,
       },
@@ -298,6 +335,7 @@ export class QuoteDocumentDataBuilder {
           referenceUnitPrice: decimal(line.referenceUnitPrice),
           referenceCurrency: line.referenceCurrency ?? null,
           lineCurrency: line.lineCurrency,
+          taxRate: vat.rateOf(line.productId),
           lineNote: line.lineNote ?? null,
           lineDescription: line.lineDescription?.trim() ? line.lineDescription : null,
           attributes: attributeValues(line),
@@ -314,12 +352,17 @@ export class QuoteDocumentDataBuilder {
    * `channel`. Names only where the channel offers the language (else the
    * catalogue's answer would be another language's); pages in the language the
    * channel resolves it to, on its storefront — none without a storefront
-   * address, and none for a product the channel does not carry.
+   * address, none for a product the channel does not carry, and (issue #1932)
+   * none for a product `organizationId` cannot open there: archived, switched
+   * off in the scope language, outside its window or its audience. A product
+   * a website rule leaves out of the channel is not admitted either: the
+   * buyer cannot open its page.
    */
   private async catalogueLinks(
     channel: ScopeChannel,
     products: readonly Pick<CatalogProductRecord, 'id' | 'slug'>[],
     language: string,
+    organizationId: string,
   ): Promise<{ names: Map<string, string>; urls: Map<string, string> }> {
     const names = new Map<string, string>();
     const urls = new Map<string, string>();
@@ -336,8 +379,18 @@ export class QuoteDocumentDataBuilder {
     for (const [id, text] of texts ?? []) if (text.name.trim() !== '') names.set(id, text.name);
     const base = origin?.trim().replace(/\/+$/, '') ?? '';
     if (base === '') return { names, urls };
-    const keys = await this.deps.catalogUrlKeys.effectiveKeys(ids, channel.id);
-    for (const product of products) {
+    const available = await this.deps.catalogTexts.filterAvailable(ids, {
+      channelId: channel.id,
+      languageCode: scopeLanguage,
+      audience: rfqAudience({ organizationId }),
+    });
+    const linkable = products.filter((product) => available.has(product.id));
+    if (linkable.length === 0) return { names, urls };
+    const keys = await this.deps.catalogUrlKeys.effectiveKeys(
+      linkable.map((product) => product.id),
+      channel.id,
+    );
+    for (const product of linkable) {
       // A product the channel does not carry has no keys there, and no page.
       const channelKeys = keys.get(product.id);
       const key = channelKeys ? (channelKeys.get(scopeLanguage) ?? product.slug) : null;

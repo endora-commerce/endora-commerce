@@ -24,7 +24,7 @@ describe('ModalDialog stylesheet (issue #804)', () => {
 
   it('lays the footer out as a right-aligned action row with 44px targets', () => {
     expect(rule('.b2b-dialog__foot')).toMatch(/justify-end/);
-    expect(rule('.b2b-dialog__foot > .btn')).toMatch(/min-h-11/);
+    expect(rule('.b2b-dialog__foot > .btn')).toMatch(/min-h-touch/);
   });
 
   it('paints the danger button with the bad tokens', () => {

@@ -45,12 +45,40 @@ describe('check-text-budget — the key grammar', () => {
   });
 
   it('leaves every other key unbudgeted', () => {
-    // A bare `description` is an action's palette description or a dialog body;
-    // a camelCase `…Hint` is not the `hint` key family the ruling names.
+    // A bare `description` is an action's palette description or a dialog body.
     expect(budgetOf('actions.newProduct.description')).toBeNull();
-    expect(budgetOf('pageBuilder.linkField.anchorHint')).toBeNull();
+    expect(budgetOf('actions.x.description')).toBeNull();
     expect(budgetOf('errors.NOT_FOUND')).toBeNull();
     expect(budgetOf('settingLabels.analytics.reporting_time_zone.label')).toBeNull();
+  });
+
+  it('puts a camelCase `…Hint` in the `hint` family (issue #3583)', () => {
+    // The admin shows it beside a field exactly as it shows a `….hint`, so it
+    // is the same copy under a different key spelling.
+    expect(budgetOf('pageBuilder.linkField.anchorHint')?.id).toBe('hint');
+    expect(budgetOf('workflow.field.stallThresholdHint')?.id).toBe('hint');
+    expect(budgetOf('importProfiles.field.utf8Hint')?.id).toBe('hint');
+    expect(budgetOf('automations.pauseHint')?.budget).toBe(80);
+  });
+
+  it('reads `Hint` as a camelCase suffix only after a lower-case letter or a digit', () => {
+    // A segment that *is* `Hint`, or an acronym run ending in it, is not the
+    // camelCase spelling the family describes; neither is `Hint` mid-segment.
+    expect(budgetOf('orders.Hint')).toBeNull();
+    expect(budgetOf('orders.field.URLHint')).toBeNull();
+    expect(budgetOf('orders.field.hintText')).toBeNull();
+    expect(budgetOf('orders.fieldHint.label')).toBeNull();
+  });
+
+  it('keeps the families the lower-case keys were already in', () => {
+    expect(budgetOf('adminUsers.resetPassword.hint')?.id).toBe('hint');
+    expect(budgetOf('orders.page.description')?.id).toBe('page-description');
+    expect(budgetOf('home.recentActivity.subtitle')?.id).toBe('subtitle');
+    expect(budgetOf('warehouses.page.help')?.id).toBe('help');
+    expect(budgetOf('settingLabels.analytics.reporting_time_zone.description')?.id).toBe(
+      'setting-description',
+    );
+    expect(budgetOf('actions.x.description')).toBeNull();
   });
 
   it('declares each family once', () => {
@@ -72,6 +100,14 @@ describe('check-text-budget — what it refuses', () => {
     expect(
       kinds(run([bundle('orders', { 'orders.hint': `${atBudget}a` })]), 'over-budget'),
     ).toEqual(['orders:orders.hint']);
+  });
+
+  it('holds a camelCase `…Hint` to 80, as it holds a `….hint`', () => {
+    const key = 'workflow.field.stallThresholdHint';
+    expect(run([bundle('workflow', { [key]: long(80) })]).findings).toEqual([]);
+    expect(kinds(run([bundle('workflow', { [key]: long(81) })]), 'over-budget')).toEqual([
+      `workflow:${key}`,
+    ]);
   });
 
   it('holds a setting description to 120, not 80', () => {

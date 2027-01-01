@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   assertAbsentPage,
+  assertLanguageRedirect,
+  linksAProduct,
   assertServedPage,
   canonicalOf,
   canonicalPathOf,
@@ -56,11 +58,13 @@ function servedPage(overrides: Partial<ServedPage> = {}): ServedPage {
     status: 200,
     html,
     declaredJsonLd: ['Product', 'Offer'],
+    shopDescription: null,
     domainContent: {
       heading: 'Pump 01',
       priceOrQuote: { currencyAffix: 'zł', quotePhrase: 'Request a quote' },
     },
     expectedCanonical: '/p/pump-01',
+    expectedAlternates: null,
     ...overrides,
   };
 }
@@ -136,6 +140,13 @@ describe('the served-HTML findings', () => {
     );
   });
 
+  it('a page about one thing may have no description, and never the shop\'s', () => {
+    const page = servedPage({ shopDescription: 'A B2B shop.' });
+    expect(kinds(page)).toEqual([]);
+    expect(kinds({ ...page, html: page.html.replace(/<meta[^>]*>/u, '') })).toEqual([]);
+    expect(kinds({ ...page, html: page.html.replace('A pump.', 'A B2B shop. – page 2') })).toEqual(['shop-meta-description']);
+  });
+
   it('missing-canonical', () => {
     const page = servedPage();
     expect(kinds({ ...page, html: page.html.replace(/<link[^>]*>/u, '') })).toContain(
@@ -148,6 +159,28 @@ describe('the served-HTML findings', () => {
     expect(
       kinds({ ...page, html: page.html.replace('/p/pump-01"', '/p/pump-02"') }),
     ).toContain('canonical-mismatch');
+  });
+
+  it('alternates-mismatch — a page owes the address of each of its languages, and only those', () => {
+    const links =
+      '<link rel="alternate" hrefLang="pl-PL" href="https://shop.example.com/pl/c/drills/czerwone"/>' +
+      '<link rel="alternate" hrefLang="en-US" href="https://shop.example.com/en/c/drills/red"/>' +
+      '<link rel="alternate" hrefLang="x-default" href="https://shop.example.com/c/drills/czerwone"/>';
+    const page = servedPage({
+      expectedAlternates: {
+        'pl-PL': '/pl/c/drills/czerwone',
+        'en-US': '/en/c/drills/red',
+        'x-default': '/c/drills/czerwone',
+      },
+    });
+    const served = (alternates: string): ServedPage => ({ ...page, html: page.html.replace('</head>', `${alternates}</head>`) });
+    expect(kinds(served(links))).toEqual([]);
+    expect(kinds(page)).toEqual(['alternates-mismatch']);
+    // The other language under this page's own key.
+    expect(kinds(served(links.replace('/en/c/drills/red', '/en/c/drills/czerwone')))).toEqual(['alternates-mismatch']);
+    expect(kinds(served(`${links}<link rel="alternate" hrefLang="de-DE" href="https://shop.example.com/de/c/drills/red"/>`))).toEqual([
+      'alternates-mismatch',
+    ]);
   });
 
   it('missing-h1 and multiple-h1', () => {
@@ -485,6 +518,7 @@ describe('what a green does not mean', () => {
   it('names the three bounds and the rule no automated pass decides', () => {
     expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('one sales channel');
     expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('one language');
+    expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('one URL-prefix state');
     expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('colour is never the only carrier of meaning');
   });
 });
@@ -521,5 +555,51 @@ describe('prefers-reduced-motion', () => {
     expect(classifyReducedMotion([{ route: '/', mediaQueryMatches: true, animating: [] }])).toEqual(
       [],
     );
+  });
+});
+
+/**
+ * Issue #2781 — with the default language prefixed, an absent page is asserted in two steps:
+ * the unprefixed address answers 307 to the prefixed one (spec 167 FR-011), and the prefixed
+ * one answers 404 (`assertAbsentPage`, url-shape §7). This is the first step.
+ */
+describe('the language redirect in front of an unprefixed address', () => {
+  const probe = {
+    route: '/c/[slug]',
+    url: '/c/endora-conformance-absent-6f2a91c4',
+    expected: '/pl/c/endora-conformance-absent-6f2a91c4',
+  };
+
+  it('passes a 307 to the prefixed address', () => {
+    expect(assertLanguageRedirect({ ...probe, status: 307, location: probe.expected })).toEqual([]);
+  });
+
+  it('reports a 404 at the unprefixed address — the prefix setting is not being applied', () => {
+    const [finding] = assertLanguageRedirect({ ...probe, status: 404, location: null });
+    expect(finding?.kind).toBe('unprefixed-address-not-redirected');
+    expect(finding?.route).toBe('/c/[slug]');
+    expect(finding?.detail).toContain(probe.url);
+    expect(finding?.detail).toContain('404');
+  });
+
+  it('reports a permanent redirect: FR-011 answers 307, because the language is the reader\'s', () => {
+    const [finding] = assertLanguageRedirect({ ...probe, status: 308, location: probe.expected });
+    expect(finding?.kind).toBe('unprefixed-address-not-redirected');
+    expect(finding?.detail).toContain('308');
+  });
+
+  it('reports a 307 that lands anywhere but the prefixed address', () => {
+    const [finding] = assertLanguageRedirect({ ...probe, status: 307, location: '/pl' });
+    expect(finding?.kind).toBe('unprefixed-address-not-redirected');
+    expect(finding?.detail).toContain(probe.expected);
+  });
+});
+
+describe('a category page linking a product, under the language prefix (#2781)', () => {
+  it('matches the product path it is given, and only that one', () => {
+    expect(linksAProduct('<a href="/pl/p/bolt">Bolt</a>', '/pl/p/')).toBe(true);
+    expect(linksAProduct('<a href="/p/bolt">Bolt</a>', '/pl/p/')).toBe(false);
+    expect(linksAProduct('<a href="/pl/p/bolt">Bolt</a>')).toBe(false);
+    expect(linksAProduct('<a href="/p/bolt">Bolt</a>')).toBe(true);
   });
 });

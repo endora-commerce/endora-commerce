@@ -21,6 +21,7 @@ import {
   type DocumentTypeRegistration,
   type DocumentTypeRegistryPort,
 } from '@endora-commerce/contracts';
+import { positionLabelIn, type DocumentTemplatesTranslator } from '../rendering/facility-texts.js';
 
 /** A registration this registry refuses — a boot error naming the contributor. */
 export class DocumentTypeRegistrationError extends Error {
@@ -36,14 +37,11 @@ const FACILITY_DATA_BLOCKS = new Set<string>(COLLECTION_BLOCK_NAMES);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as below.
 type AnyCollection = DocumentCollectionDeclaration<any>;
 
-/** The facility's *Position* label, per primary language subtag (153 contract §1). */
-const POSITION_LABELS: Readonly<Record<string, string>> = { en: 'No.', pl: 'Lp.' };
-
-function positionField(language: string): DocumentFieldDefinition {
-  const primary = language.split('-')[0]?.toLowerCase() ?? 'en';
+/** The facility's *Position* field (153 contract §1), labelled in the document's language. */
+function positionField(label: string): DocumentFieldDefinition {
   return {
     path: DOCUMENT_POSITION_FIELD,
-    label: POSITION_LABELS[primary] ?? POSITION_LABELS['en']!,
+    label,
     valueKind: 'number',
     group: 'line',
     audience: 'customer',
@@ -99,6 +97,8 @@ export class DocumentTypeRegistry implements DocumentTypeRegistryPort {
     private readonly isModulePresent: (moduleId: string) => boolean = () => true,
     private readonly log: (message: string, context: Record<string, unknown>) => void = (message, context) =>
       console.warn(message, context),
+    /** This module's bundle, for the *Position* label in any enabled language (issue #2582). */
+    private readonly translator?: DocumentTemplatesTranslator,
   ) {}
 
   register(registration: AnyRegistration): void {
@@ -246,20 +246,32 @@ export class DocumentTypeRegistry implements DocumentTypeRegistryPort {
 
   /**
    * One collection's catalogue for a language (153 contract §1): the facility's
-   * *Position* first, then the host's fields with the per-call refusals applied
+   * *Position* first, labelled from this module's bundle in that language, then
+   * the host's fields with the per-call refusals applied
    * — a path outside the grammar, in a reserved family, or offered twice is
    * dropped and logged once. A `fields()` that rejects answers an empty host
    * catalogue for this call (logged): the document still renders and its
    * columns print their empty text.
    */
-  async catalogue(code: string, key: string, language: string): Promise<CollectionCatalogue> {
+  async catalogue(
+    code: string,
+    key: string,
+    language: string,
+    /** The document's sales channel, whose wording the *Position* label reads; absent for the editor's sample. */
+    salesChannelId?: string | null,
+  ): Promise<CollectionCatalogue> {
     const collection = this.collections(code).find((candidate) => candidate.key === key);
     if (!collection) return { fields: [], summaryFields: [] };
     const fields = await this.readFields(code, key, 'fields', () => collection.fields(language));
     const summaryFields = collection.summaryFields
       ? await this.readFields(code, key, 'summaryFields', () => collection.summaryFields!(language))
       : [];
-    return { fields: [positionField(language), ...fields], summaryFields };
+    const position = await positionLabelIn(
+      this.translator,
+      language,
+      salesChannelId === undefined ? undefined : { channel: salesChannelId },
+    );
+    return { fields: [positionField(position), ...fields], summaryFields };
   }
 
   private async readFields(

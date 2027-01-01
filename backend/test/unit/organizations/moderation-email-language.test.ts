@@ -87,7 +87,7 @@ interface RenderedSend {
  * test assert its own fixture; resolving it is what makes "which language did
  * the buyer get" a real question with a real answer.
  *
- * `findOne` answers `null` for every override row, so the resolver takes its
+ * `find` answers no override row, so the resolver takes its
  * third tier — the module default — which is the tier a fresh install serves.
  */
 function senderOverModuleDefaults(): {
@@ -95,7 +95,7 @@ function senderOverModuleDefaults(): {
   send: (input: TransactionalEmailSendInput) => Promise<TransactionalSendOutcome>;
 } {
   const resolver = new ContentResolver();
-  const em = { async findOne(): Promise<null> { return null; } } as unknown as EntityManager;
+  const em = { async find(): Promise<[]> { return []; } } as unknown as EntityManager;
   const sent: RenderedSend[] = [];
   return {
     sent,

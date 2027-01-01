@@ -10,11 +10,11 @@ import {
   BuyerSelfServiceGrantRegistry,
   CommandHookRegistry,
   buyerSelfServiceActionsFrom,
+  hookableActionsFrom,
   buyerSelfServiceCallsFrom,
-  type AuditLogService,
 } from '@endora-commerce/platform/composition';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
-import type { SalesChannelsCacheInvalidation } from '@endora-commerce/platform/kernel';
+import type { SalesChannelMembershipPort, SalesChannelsCacheInvalidation } from '@endora-commerce/platform/kernel';
 import {
   SalesChannelsService,
   type ChannelBridgeRead,
@@ -46,7 +46,6 @@ export function salesChannelsServiceFor(
   emFactory: () => EntityManager,
   extras: {
     eventBus: EventBus;
-    auditLogService?: AuditLogService;
     cache?: SalesChannelsCacheInvalidation;
   },
 ): SalesChannelsService {
@@ -55,6 +54,7 @@ export function salesChannelsServiceFor(
     salesChannelAttributionRegistry: SalesChannelAttributionRegistryPort;
     salesChannelBridgeRegistry: ChannelBridgeRead;
     commandBus: CommandBus;
+    salesChannelMembershipPort: SalesChannelMembershipPort;
   };
   return new SalesChannelsService(
     emFactory,
@@ -70,8 +70,11 @@ export function salesChannelsServiceFor(
     // ambient TenantContext around `create` / `update`: the bus refuses without
     // one, which is the point.
     cradle.commandBus,
-    extras.auditLogService,
     extras.cache,
+    undefined,
+    undefined,
+    // The governed-default guard fails closed without it, as `registerModule` composes it.
+    cradle.salesChannelMembershipPort,
   );
 }
 
@@ -123,10 +126,11 @@ export function transactionBoundCommandBus(
   const orm = { em: { fork: () => em() } } as unknown as MikroORM;
   // `specs/193-admin-form-extensions/` D-300.10 — the bus admits a Command's
   // `buyerSelfService` only on an action a manifest lists, as a composed root's
-  // does: every manifest's list, and nothing else of the hook registry.
+  // does: every manifest's list. Likewise a `hookAction` only when a manifest
+  // declares it hookable (issue #3268). No hook is registered.
   const hooks = new CommandHookRegistry();
   hooks.seal({
-    hookableActions: [],
+    hookableActions: hookableActionsFrom(DISCOVERED_MANIFESTS.map((entry) => entry.manifest)),
     moduleDependencies: {},
     commandHookOrder: {},
     buyerSelfServiceActions: buyerSelfServiceActionsFrom(DISCOVERED_MANIFESTS.map((entry) => entry.manifest)),

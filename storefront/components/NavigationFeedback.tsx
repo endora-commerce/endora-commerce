@@ -100,6 +100,7 @@ export function NavigationFeedback({
   const [pending, setPending] = useState(false);
   const [level, setLevel] = useState<Level>(0);
   const startedFrom = useRef<string | null>(null);
+  const shownPath = useRef<string | null>(null);
 
   const start = useCallback(() => {
     startedFrom.current = window.location.href;
@@ -120,13 +121,19 @@ export function NavigationFeedback({
       );
       if (handled) start();
     };
+    // Back and forward: the browser has changed the address before it says so. Within one path that
+    // leaves nothing to tell the commit by — neither `pathname` nor the address moves again — so the
+    // bar would stay until `GIVE_UP_AFTER_MS`; no bar is the lesser fault (issue #2876).
+    const onPopState = (): void => {
+      if (window.location.pathname !== shownPath.current) start();
+    };
     // Capture phase: the router's own handler stops propagation on some links.
     document.addEventListener('click', onClick, true);
-    window.addEventListener('popstate', start);
+    window.addEventListener('popstate', onPopState);
     starts.add(start);
     return () => {
       document.removeEventListener('click', onClick, true);
-      window.removeEventListener('popstate', start);
+      window.removeEventListener('popstate', onPopState);
       starts.delete(start);
     };
   }, [start]);
@@ -137,6 +144,7 @@ export function NavigationFeedback({
     setPending(false);
     setLevel(0);
     startedFrom.current = null;
+    shownPath.current = window.location.pathname;
   }, [pathname]);
 
   useEffect(() => {

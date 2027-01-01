@@ -15,6 +15,7 @@ import {
   patchCmsTemplateRequestSchema,
   putCmsColorPaletteRequestSchema,
   putCmsBrandTokensRequestSchema,
+  putCmsFooterPagesRequestSchema,
   putCmsPageContentRequestSchema,
   type CmsBrandTokensAdminRead,
   type CmsHookSummary,
@@ -29,6 +30,7 @@ import type { CmsTemplateService } from './services/cms-template-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { PageBuilderTranslationService } from './services/translation/page-builder-translation.service.js';
 import type { CmsBrandTokensService } from './services/brand-tokens-service.js';
+import type { CmsFooterPagesService } from './services/footer-pages-service.js';
 
 /** Feature 151 — a canvas at the 200 000-character ceiling, with styling, stays below this. */
 const TRANSLATE_BODY_LIMIT = 5 * 1024 * 1024;
@@ -49,6 +51,7 @@ export async function registerCmsAdminRoutes(
     requireAdmin: RequireAdminFactory;
     translation: PageBuilderTranslationService;
     brandTokensService: CmsBrandTokensService;
+    footerPagesService: CmsFooterPagesService;
     /**
      * Issue #1809 — a seeded hook's name and description in the request's
      * language (`localizeSeededHook`). Absent: the stored text, as before.
@@ -134,6 +137,19 @@ export async function registerCmsAdminRoutes(
       };
     },
   );
+
+  // Issue #3044 — the pages a sales channel's footer links to. Saved under `cms.write`, the code
+  // that already fills the footer's `footer.*` hooks.
+  app.get('/api/v1/admin/cms/footer-pages/:salesChannelId', { preHandler: requireRead }, async (request) => {
+    const { salesChannelId } = request.params as { salesChannelId: string };
+    return { data: await deps.footerPagesService.read(salesChannelId) };
+  });
+
+  app.put('/api/v1/admin/cms/footer-pages/:salesChannelId', { preHandler: requireWrite, config: { request: { body: putCmsFooterPagesRequestSchema } } }, async (request) => {
+    const { salesChannelId } = request.params as { salesChannelId: string };
+    const body = putCmsFooterPagesRequestSchema.parse(request.body);
+    return { data: await deps.footerPagesService.update(salesChannelId, body) };
+  });
 
   /**
    * Feature 151 — the Page Builder translation

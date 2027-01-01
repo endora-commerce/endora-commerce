@@ -56,6 +56,11 @@ function build(
     membership,
     // Issue #829 — no line is archived.
     { findByIds: async () => [] },
+    undefined,
+    undefined,
+    undefined,
+    // Spec 202 — the operator may order every line.
+    { assertLinesInCategory: async () => undefined },
   );
   return { svc, writes };
 }
@@ -95,12 +100,14 @@ async function refusal(promise: Promise<unknown>): Promise<HttpError> {
   throw new Error('expected a refusal');
 }
 
+const OPERATOR_ID = '00000000-0000-4000-8000-0000000000d1';
+
 describe('OrderCreationAdminService.create — the Organization\'s channels bind the operator', () => {
   it('places the order on an active channel the Organization is assigned to', async () => {
     const port = membership();
     const { svc, writes } = build(port);
 
-    const order = await svc.create(null, input(ASSIGNED));
+    const order = await svc.create(OPERATOR_ID, input(ASSIGNED));
 
     expect(order.id).toBe('order-1');
     expect(port.listChannelsForEntity).toHaveBeenCalledWith('organization', ORG_ID);
@@ -114,7 +121,7 @@ describe('OrderCreationAdminService.create — the Organization\'s channels bind
   ])('refuses %s with 422 ORDER_SALES_CHANNEL_NOT_ALLOWED, writing nothing', async (_label, channelId) => {
     const { svc, writes } = build(membership());
 
-    const err = await refusal(svc.create(null, input(channelId)));
+    const err = await refusal(svc.create(OPERATOR_ID, input(channelId)));
 
     expect(err.statusCode).toBe(422);
     expect(err.code).toBe(ERROR_CODES.ORDER_SALES_CHANNEL_NOT_ALLOWED);
@@ -126,7 +133,7 @@ describe('OrderCreationAdminService.create — the Organization\'s channels bind
   it('fails closed with 500 INTERNAL when the membership port is not wired, writing nothing', async () => {
     const { svc, writes } = build(undefined);
 
-    const err = await refusal(svc.create(null, input(ASSIGNED)));
+    const err = await refusal(svc.create(OPERATOR_ID, input(ASSIGNED)));
 
     expect(err.statusCode).toBe(500);
     expect(err.code).toBe(ERROR_CODES.INTERNAL);

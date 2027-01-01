@@ -155,6 +155,20 @@ describe('customer-account write ports refuse another customer’s personal Orga
     );
     const bound = await asWorker(() => members.attachToOrganization(owner.id, personal.id, administrator));
     expect(bound).toMatchObject({ organizationId: personal.id, organizationRoleId: administrator });
+
+    // Issue #2474 — the attach is the `customer_account.attach_organization`
+    // Command: one entry, the worker's system actor, the move by name only.
+    const attached = (await entries(owner.id)).filter((row) => row.action === 'customer_account.attach_organization');
+    expect(attached).toHaveLength(1);
+    const [row] = attached;
+    expect(row!.actorAdminUserId ?? null).toBeNull();
+    expect(row!.actorCustomerAccountId ?? null).toBeNull();
+    expect(row!.impersonatedCustomerAccountId ?? null).toBeNull();
+    expect(row!.ipAddress ?? null).toBeNull();
+    expect(row!.userAgent ?? null).toBeNull();
+    expect(row!.stateAfter).toEqual({ organizationRoleId: administrator, changedFields: ['organizationId', 'organizationRoleId'] });
+    expect(JSON.stringify(attached)).not.toContain(personal.id);
+    expect(JSON.stringify(attached)).not.toContain(company.id);
   });
 
   // --- `prepareCreate(...).command(...)`: the rule inside the Command (#2146) ---

@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   pickOperatorText,
+  webAddressHref,
   type CustomFieldCustomerDescription,
   type CustomFieldInputSurface,
   type CustomFieldValidationError as CustomFieldValidationErrorDto,
@@ -64,6 +65,24 @@ const BUYER_MESSAGES: Readonly<Record<CustomFieldValidationErrorDto['code'], str
 };
 
 /**
+ * Feature 223 — what a BUYER reads beside a refused web address: the rule, rather than
+ * `wrong_type`'s general sentence. The code stays `wrong_type`; only the words differ, from
+ * `customFields.valueError.web_address` in a language the bundle has.
+ */
+const BUYER_WEB_ADDRESS_MESSAGE =
+  'Enter a whole address starting with http:// or https://, with no spaces or user name.';
+
+/** A buyer refusal, with the bundle sentence that words it when that is not the code's own. */
+type BuyerRefusal = CustomFieldValidationErrorDto & { readonly wording?: 'web_address' };
+
+/** The buyer refusal of `key` for what {@link judgeBuyerValue} answered. */
+function buyerRefusal(key: string, judged: { code: CustomFieldValidationErrorDto['code']; webAddress?: true }): BuyerRefusal {
+  return judged.webAddress
+    ? { field: key, code: judged.code, message: BUYER_WEB_ADDRESS_MESSAGE, wording: 'web_address' }
+    : { field: key, code: judged.code, message: BUYER_MESSAGES[judged.code] };
+}
+
+/**
  * CustomFieldValueService (feature 055) — validates a host record's custom-field
  * bag against its definitions and strips dormant keys on read.
  *
@@ -111,6 +130,8 @@ export class CustomFieldValueService {
       const result = coerce(definition.valueType, raw, options);
       if ('code' in result) {
         errors.push({ field: key, code: result.code, message: result.message });
+      } else if (inPatch && refusedAsWebAddress(definition, result.value, currentBag[key])) {
+        errors.push({ field: key, code: 'wrong_type', message: webAddressMessage(key) });
       } else {
         merged[key] = result.value;
       }
@@ -158,14 +179,14 @@ export class CustomFieldValueService {
     }
 
     const open = openOn(await this.definitions.listForEntity(entityType), surface);
-    const errors = notOpenRefusals(keys, open);
+    const errors: BuyerRefusal[] = notOpenRefusals(keys, open);
 
     const bag: Record<string, unknown> = {};
     for (const { definition, options } of open) {
       const key = definition.key;
       const given = Object.prototype.hasOwnProperty.call(supplied, key) ? supplied[key] : undefined;
       const judged = judgeBuyerValue(definition, options, given);
-      if ('code' in judged) errors.push({ field: key, code: judged.code, message: BUYER_MESSAGES[judged.code] });
+      if ('code' in judged) errors.push(buyerRefusal(key, judged));
       else if (!judged.empty) bag[key] = judged.value;
     }
 
@@ -199,12 +220,13 @@ export class CustomFieldValueService {
     if (keys.length === 0) return merged;
 
     const open = openOn(await this.definitions.listForEntity(entityType), surface);
-    const errors = notOpenRefusals(keys, open);
+    const errors: BuyerRefusal[] = notOpenRefusals(keys, open);
     for (const { definition, options } of open) {
       const key = definition.key;
       if (!Object.prototype.hasOwnProperty.call(supplied, key)) continue;
-      const judged = judgeBuyerValue(definition, options, supplied[key]);
-      if ('code' in judged) errors.push({ field: key, code: judged.code, message: BUYER_MESSAGES[judged.code] });
+      const stored = Object.prototype.hasOwnProperty.call(currentBag, key) ? currentBag[key] : undefined;
+      const judged = judgeBuyerValue(definition, options, supplied[key], stored);
+      if ('code' in judged) errors.push(buyerRefusal(key, judged));
       else if (judged.empty) delete merged[key];
       else merged[key] = judged.value;
     }
@@ -252,15 +274,16 @@ export class CustomFieldValueService {
    * sentence: wording a refusal may never replace it.
    */
   private async worded(
-    errors: CustomFieldValidationErrorDto[],
+    refusals: BuyerRefusal[],
     language: TranslationLanguage | undefined,
   ): Promise<CustomFieldValidationErrorDto[]> {
     const translate = this.translate;
-    if (language === undefined || translate === undefined) return errors;
+    const errors = refusals.map(({ wording, ...error }) => ({ error, sentenceKey: wording ?? error.code }));
+    if (language === undefined || translate === undefined) return errors.map(({ error }) => error);
     return Promise.all(
-      errors.map(async (error) => {
+      errors.map(async ({ error, sentenceKey }) => {
         try {
-          const sentence = await translate(`customFields.valueError.${error.code}`, language);
+          const sentence = await translate(`customFields.valueError.${sentenceKey}`, language);
           return sentence ? { ...error, message: sentence } : error;
         } catch {
           return error;
@@ -385,24 +408,48 @@ function notOpenRefusals(keys: readonly string[], open: CachedDefinition[]): Cus
 }
 
 /**
+ * Whether a value of a field marked as a web address is refused
+ * (`specs/223-project-value-and-parties/` FR-046, research R-9): it is not one
+ * and it differs from the value stored. A value stored before the field was
+ * marked, or sent back unchanged, never blocks a write of the record.
+ */
+function refusedAsWebAddress(
+  definition: CachedDefinition['definition'],
+  value: unknown,
+  stored: unknown,
+): boolean {
+  return definition.webAddress === true && value !== stored && webAddressHref(value) === null;
+}
+
+/** The administrator's refusal of a value that is not a web address; it names the field. */
+function webAddressMessage(key: string): string {
+  return `Field "${key}" must be a whole web address starting with http:// or https://, with no spaces or user name.`;
+}
+
+/**
  * One value a BUYER supplied for an open definition: a string is trimmed and a
  * whitespace-only one is empty; an empty value is `missing_required` for a
  * required field and `{ empty: true }` otherwise; text over 1 000 characters is
- * `out_of_range`; anything else goes through {@link coerce}. The refusal carries
- * only the code — the caller words it, since `coerce`'s sentence echoes the value.
+ * `out_of_range`; anything else goes through {@link coerce}, and a field marked
+ * as a web address then refuses a value that is not one unless it equals
+ * `stored` (feature 223). The refusal carries only the code — the caller words
+ * it, since `coerce`'s sentence echoes the value.
  */
 function judgeBuyerValue(
   definition: CachedDefinition['definition'],
   options: CachedDefinition['options'],
   given: unknown,
-): { empty: true } | { empty: false; value: unknown } | { code: CustomFieldValidationErrorDto['code'] } {
+  stored?: unknown,
+): { empty: true } | { empty: false; value: unknown } | { code: CustomFieldValidationErrorDto['code']; webAddress?: true } {
   const raw = typeof given === 'string' ? given.trim() : given;
   if (isEmpty(raw)) return definition.required ? { code: 'missing_required' } : { empty: true };
   if (definition.valueType === 'text' && typeof raw === 'string' && raw.length > CUSTOMER_INPUT_TEXT_MAX) {
     return { code: 'out_of_range' };
   }
   const result = coerce(definition.valueType, raw, options);
-  return 'code' in result ? { code: result.code } : { empty: false, value: result.value };
+  if ('code' in result) return { code: result.code };
+  if (refusedAsWebAddress(definition, result.value, stored)) return { code: 'wrong_type', webAddress: true };
+  return { empty: false, value: result.value };
 }
 
 /**

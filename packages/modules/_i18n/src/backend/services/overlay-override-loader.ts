@@ -54,6 +54,11 @@ export interface OverlayOverrideCollision {
 export interface MergedOverlayOverrides {
   /** `language → namespace → entries`. */
   readonly entries: Map<string, Map<string, TranslationBundleEntries>>;
+  /**
+   * `language → namespace → key → the overlay applied last`. Every key, a
+   * single writer included — the catalogue names that module on the editor.
+   */
+  readonly owners: Map<string, Map<string, Record<string, string>>>;
   readonly collisions: readonly OverlayOverrideCollision[];
 }
 
@@ -178,9 +183,18 @@ export function mergeOverlayOverrides(sources: readonly OverlayOverrideSource[])
     }
   }
   const collisions: OverlayOverrideCollision[] = [];
+  const owners = new Map<string, Map<string, Record<string, string>>>();
   for (const setter of setters.values()) {
-    if (setter.overlays.length < 2) continue;
-    collisions.push({ ...setter, winner: setter.overlays[setter.overlays.length - 1]! });
+    const winner = setter.overlays[setter.overlays.length - 1]!;
+    if (setter.overlays.length >= 2) collisions.push({ ...setter, winner });
+    let byNamespace = owners.get(setter.language);
+    if (!byNamespace) {
+      byNamespace = new Map();
+      owners.set(setter.language, byNamespace);
+    }
+    const keys = byNamespace.get(setter.namespace) ?? {};
+    byNamespace.set(setter.namespace, keys);
+    keys[setter.key] = winner;
   }
-  return { entries, collisions };
+  return { entries, owners, collisions };
 }

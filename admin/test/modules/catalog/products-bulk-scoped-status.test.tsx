@@ -90,10 +90,17 @@ async function scopedGroup(): Promise<HTMLElement> {
   return screen.findByRole('group', { name: /status in one channel/i });
 }
 
+/** The channel's select, once the channels are read. */
+async function channelSelect(group: HTMLElement): Promise<HTMLElement> {
+  const select = within(group).getByRole('combobox', { name: /sales channel/i });
+  await waitFor(() => expect(select.querySelector(`option[value="${B2C}"]`)).not.toBeNull());
+  return select;
+}
+
 async function chooseScope(user: ReturnType<typeof userEvent.setup>, value: string, language = 'de'): Promise<void> {
   await user.click(screen.getByRole('checkbox', { name: /status in one channel/i }));
   const group = await scopedGroup();
-  await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+  await user.selectOptions(await channelSelect(group), B2C);
   const languageSelect = within(group).getByRole('combobox', { name: /language/i });
   await waitFor(() => expect(within(languageSelect).getByRole('option', { name: 'de' })).toBeTruthy());
   await user.selectOptions(languageSelect, language);
@@ -159,7 +166,7 @@ describe('bulk status in one channel (US5)', () => {
     renderDialog();
     await user.click(await screen.findByRole('checkbox', { name: /status in one channel/i }));
     const group = await scopedGroup();
-    await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+    await user.selectOptions(await channelSelect(group), B2C);
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
     const value = within(group).getByRole('combobox', { name: /^status$/i });
     expect(value.getAttribute('aria-invalid')).toBe('true');
@@ -215,6 +222,30 @@ describe('bulk status in one channel (US5)', () => {
     expect(rows[2]?.textContent).toMatch(/saved with values missing/i);
   });
 
+  it('a product refused on a governed channel names the translated reason, never the code (spec 202 FR-059)', async () => {
+    const user = userEvent.setup();
+    const message = 'This product is on a sales channel whose products follow the rule "R", so a bulk edit cannot switch it on.';
+    postSpy.mockResolvedValue({
+      data: {
+        bulkOperationId: 'op-g',
+        summary: { succeeded: 0, skipped: 0, failed: 1, total: 1 },
+        results: [
+          { productId: P1, status: 'failed', reason: 'governed_reactivation', details: { code: 'PRODUCT_REACTIVATION_GOVERNED', message } },
+        ],
+      },
+    });
+    renderDialog();
+    await chooseScope(user, 'active');
+    await user.click(screen.getByRole('button', { name: /^apply$/i }));
+    const table = await screen.findByRole('table');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]?.textContent).toMatch(/make this change in the product editor/i);
+    expect(table.textContent).not.toMatch(/PRODUCT_REACTIVATION_GOVERNED|governed_reactivation/);
+    expect((catalogPl as Record<string, string>)['productsList.bulkEdit.reason.governed_reactivation']).toMatch(
+      /wprowadź tę zmianę w edytorze produktu/i,
+    );
+  });
+
   it('names each reported product by name and SKU and links it to its scopes tab (D3)', async () => {
     const user = userEvent.setup();
     postSpy.mockImplementation((path: string, body: { ids?: string[] }) => {
@@ -260,7 +291,7 @@ describe('bulk status in one channel (US5)', () => {
     renderDialog();
     await user.click(await screen.findByRole('checkbox', { name: /status in one channel/i }));
     const group = await scopedGroup();
-    await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+    await user.selectOptions(await channelSelect(group), B2C);
     const languageSelect = within(group).getByRole('combobox', { name: /language/i });
     await waitFor(() => expect(within(languageSelect).getByRole('option', { name: 'de' })).toBeTruthy());
     await user.selectOptions(languageSelect, 'de');
@@ -296,7 +327,7 @@ describe('bulk status in one channel (US5)', () => {
     renderDialog();
     await user.click(await screen.findByRole('checkbox', { name: /status in one channel/i }));
     const group = await scopedGroup();
-    await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+    await user.selectOptions(await channelSelect(group), B2C);
     expect(await within(group).findByText(/languages could not be loaded/i)).toBeTruthy();
     await user.selectOptions(within(group).getByRole('combobox', { name: /^status$/i }), 'inactive');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));

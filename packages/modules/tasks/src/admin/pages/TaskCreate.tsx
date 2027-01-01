@@ -4,7 +4,7 @@ import { CornerLeftUp, Link2, UserCheck } from 'lucide-react';
 import type { CreateTaskBody, TaskContext, TaskDetail, TaskLinkTarget } from '@endora-commerce/contracts';
 import { TASK_LINK_KINDS, TASK_TITLE_MAX, UUID_SHAPE_PATTERN } from '@endora-commerce/contracts';
 import { CustomFieldValuesPanel, StickyFormActions } from '@endora-commerce/admin-kit/components';
-import { readReturnTo, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
+import { readReturnTo, useAuth, useFocusFirstInvalid, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import {
   Button,
   Card,
@@ -21,7 +21,7 @@ import { AssigneePicker, type ChosenAssignee } from '../components/AssigneePicke
 import { dueOf, TaskFieldInputs, taskFieldValuesOf, type TaskFieldValues } from '../components/TaskFieldInputs.js';
 import { useCurrentAdmin } from '../lib/current-admin.js';
 import { errorMessage } from '../lib/labels.js';
-import { useFocusFirstInvalid } from '../lib/use-focus-first-invalid.js';
+import { TASK_CREATED_STATE } from '../lib/created-task.js';
 
 const UUID = UUID_SHAPE_PATTERN;
 const LINK_PARAM = new RegExp(`^(${TASK_LINK_KINDS.join('|')}):(${UUID})$`, 'i');
@@ -54,7 +54,8 @@ function contextFromParam(value: string | null): TaskContext | null {
  * description in the kit's reference editor, the due date with an optional
  * time, the start date, the priority, the tags, the assignees and the `task`
  * custom fields (`specs/165-task-management/` User Story 1). The new Task
- * starts in the workflow's initial status and opens.
+ * starts in the workflow's initial status and opens — or, added from a record
+ * with a way back, returns to that record, whose Tasks panel says it was created.
  *
  * `?parent=<taskId>` — *Add sub-task* on a Task's screen — creates the Task as
  * a sub-task of that one (User Story 5), named at the top of the form. The
@@ -64,7 +65,8 @@ function contextFromParam(value: string | null): TaskContext | null {
  * `?link=<kind>:<id>` — *Add task* on an Opportunity's, an Order's or a Quote
  * Request's *Tasks* panel — creates the Task linked to that record, and
  * `?context=<type>:<id>[:<group>]` creates it in that record and group
- * (User Story 6). The form says so; the server validates both.
+ * (User Story 6). The form says so, naming the record to who may see it
+ * (issue #512); the server validates both.
  *
  * *Save as draft* creates the Task as its caller's draft — nobody else sees
  * it or is told until it is published on its screen — and the **Private**
@@ -117,6 +119,32 @@ export function TaskCreate(): ReactNode {
     };
   }, [parentTaskId]);
 
+  // The record the note names. One the reader may not see is not answered, and is not named.
+  const [recordLabel, setRecordLabel] = useState<string | null>(null);
+  const linkKind = link?.kind;
+  const linkId = link?.id;
+  const contextType = context?.contextType;
+  const contextId = context?.contextId;
+  useEffect(() => {
+    setRecordLabel(null);
+    const read =
+      linkKind && linkId
+        ? tasksApi.lookupRecord(linkKind, linkId)
+        : contextType && contextId
+          ? tasksApi.lookupContextFilters({ contextType, contextId }).then((found) => found[0] ?? null)
+          : null;
+    if (!read) return undefined;
+    let live = true;
+    read
+      .then((record) => {
+        if (live) setRecordLabel(record?.label ?? null);
+      })
+      .catch(() => undefined);
+    return (): void => {
+      live = false;
+    };
+  }, [linkKind, linkId, contextType, contextId]);
+
   const submit = async (event: Pick<FormEvent, 'preventDefault'>, asDraft = false): Promise<void> => {
     event.preventDefault();
     if (title.trim() === '') {
@@ -144,6 +172,15 @@ export function TaskCreate(): ReactNode {
     setError(null);
     try {
       const created = await tasksApi.createTask(body);
+      // Added from a record (its Tasks panel, or a record it is placed in): back to that record,
+      // where the new Task is listed — the representative was working there. A draft is still
+      // to be finished, so it opens.
+      // `replace`: Back from the record does not reopen this form, which would invite a second
+      // Task. The record's Tasks panel says which Task was created (`TASK_CREATED_STATE`).
+      if (returnTo && (link || context) && !asDraft) {
+        void navigate(returnTo, { replace: true, state: { [TASK_CREATED_STATE]: created.number } });
+        return;
+      }
       // The new Task's Back still leads to the screen this form was opened from.
       const target = `/tasks/${created.id}`;
       void navigate(returnTo ? withReturnTo(target, returnTo) : target);
@@ -157,7 +194,8 @@ export function TaskCreate(): ReactNode {
     <>
       <PageHeader
         title={t('create.title')}
-        description={t('create.description')}
+        // Opened from a record, the form says which record instead (`create.link.*`, `create.context`).
+        description={link || context ? undefined : t('create.description')}
         back={returnTo ? { label: tCore('common.action.back'), to: returnTo } : { label: t('create.back'), to: '/tasks' }}
       />
       <Card className="max-w-3xl">
@@ -172,10 +210,16 @@ export function TaskCreate(): ReactNode {
             {link ? (
               <p className="flex items-center gap-2 text-sm">
                 <Link2 aria-hidden="true" className="size-4 text-muted-foreground" />
-                {t(`create.link.${link.kind}`)}
+                {recordLabel
+                  ? t(`create.link.${link.kind}.named`, { record: recordLabel })
+                  : t(`create.link.${link.kind}`)}
               </p>
             ) : null}
-            {context ? <p className="text-sm">{t('create.context')}</p> : null}
+            {context ? (
+              <p className="text-sm">
+                {recordLabel && !link ? t('create.context.named', { record: recordLabel }) : t('create.context')}
+              </p>
+            ) : null}
             {/* Issue #1564 (WORK-16): required is the kit FormField's asterisk and aria-required, not a prose note. */}
             <FormField label={t('field.title')} error={missingTitle ? t('create.error.title') : undefined} required>
               <Input

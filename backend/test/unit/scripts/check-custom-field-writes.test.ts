@@ -46,7 +46,7 @@ describe('check-custom-field-writes — over this repository', () => {
 
 describe('check-custom-field-writes — a finding is exit 1', () => {
   it('exits 1 over a tree whose declaration names another body than its route validates', () => {
-    const fixture = createSplitModuleTreeFixture({ packaged: [] });
+    const fixture = createSplitModuleTreeFixture();
     try {
       const manifest = join(fixture.root, 'packages', 'modules', 'tasks', 'src', 'manifest.ts');
       const text = readFileSync(manifest, 'utf8');

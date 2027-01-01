@@ -16,9 +16,23 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   (wartość koszyka, metoda płatności, metoda dostawy, kraj dostawy, kod pocztowy dostawy,
   organizacja, grupa klientów, kategoria produktu) oraz atrybutach produktów, które mogą być
   używane w promocjach. Warunki mają operator
-  (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/`startsWith`) i wartości;
+  (*jest równe*, *jest różne od*, *więcej niż*, *od*, *mniej niż*, *do*, *pomiędzy*, *jest jednym z*,
+  *nie jest żadnym z*, *zawiera*, *zaczyna się od*; *od*, *do* i *pomiędzy* obejmują podane wartości;
+  zapisywane jako `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/`startsWith`)
+  i wartości;
   grupy łączą elementy podrzędne przez `AND`/`OR` (najwyżej 5 poziomów). Regułę można zapisać
   bezpośrednio w promocji albo odwołać się do biblioteki **nazwanych reguł** (`promotion_rules`).
+  Zapisana wartość, której nie ma na liście wyboru, na przykład organizacja, do której nie masz
+  dostępu albo która już nie istnieje, jest pokazana jako *Spoza listy* i zostaje w warunku, dopóki
+  jej nie usuniesz. Biblioteka ma te same listy wyboru co reguła promocji. Lista organizacji
+  pokazuje pierwsze 200 według nazwy; wpisz część nazwy, aby znaleźć każdą inną.
+- **Wpisywane wartości** — kwota przyjmuje przecinek albo kropkę jako znak dziesiętny: `500,50`
+  i `500.50` znaczą to samo. *Pomiędzy* ma dwa pola. *Jest jednym z* i *nie jest żadnym z* przyjmują
+  listę: jej wartości rozdziel średnikiem, nowym wierszem albo przecinkiem i spacją. Gdy opuścisz
+  pole, wiersz pod nim mówi, jak wartość została odczytana; tekst, który nie jest liczbą,
+  i pusta kwota zostają tam odrzucone. Zapisany warunek, który ma więcej wartości, niż używa jego operator, jest pokazany razem
+  z tym, co się liczy i o co prawdopodobnie chodziło, a regułę zapiszesz dopiero po wyborze. Do tego
+  czasu promocja działa jak dotąd.
 - **Akcja** — jeden skonfigurowany skutek z rejestru. Wbudowane: `free_delivery`,
   `percentage_off_cart`, `amount_off_cart`, `buy_x_get_y_free` (gratis najtańszy albo najdroższy
   produkt), `spend_x_percent_off`, `spend_x_amount_off`, `every_nth_product_percent_off`,
@@ -36,6 +50,8 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   skutecznym złożeniu zamówienia.
 - **Statystyki** — `promotion_usages` zapisuje każde wykorzystanie promocji wraz z danymi do analizy
   i sumuje je w podziale na klientów, grupy klientów, organizacje i kanały sprzedaży.
+  Administrator ograniczony do wybranych organizacji widzi statystyki tych organizacji. Limity
+  wykorzystania zawsze liczą użycia ze wszystkich organizacji.
 
 ## Stosowanie promocji
 
@@ -50,7 +66,9 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
 
 ## Od czego liczony jest rabat
 
-Rabat to kwota, której kupujący nie płaci, odejmowana od sumy brutto.
+Rabat to kwota, której kupujący nie płaci: kwota **brutto**, razem z VAT.
+Zamówienie odejmuje ją od towarów pozycja po pozycji, więc obniża ona ich VAT
+(zob. *Rabat na zamówieniu* w dokumentacji zamówień).
 
 - **Akcje procentowe** — `percentage_off_cart`, `buy_x_units_percent_off`,
   `spend_x_percent_off`, `every_nth_product_percent_off` i dawny rodzaj
@@ -80,6 +98,26 @@ issue #1350 akcje procentowe i z gratisem liczyły rabat od cen netto; do zmiany
 z issue #1396 progi porównywały sumę netto, a kwoty stałe były do niej
 ograniczone.
 
+**Do których pozycji należy rabat.** Promocja na wybrane produkty albo dająca
+sztukę gratis odejmuje rabat od pozycji z tymi sztukami. Promocja na cały koszyk
+dzieli go na wszystkie pozycje, proporcjonalnie do tego, ile kupujący jeszcze za
+każdą płaci, więc 10 % na koszyk to 10 % na każdej pozycji. Kwoty sumują się do
+rabatu co do grosza: grosze, które zostają z podziału, trafiają do pozycji z
+największą resztą, a przy równych resztach do wcześniejszej. Żadna pozycja nie
+traci więcej, niż kosztuje.
+
+Rabat nigdy nie wychodzi poza pozycje, których dotyczy. Jeśli wcześniejsza promocja
+odjęła już część ich ceny, kolejna odejmuje tylko to, co tam zostało, a jej kwota w
+`appliedPromotions` to kwota faktycznie odjęta. Gdy nie zostało nic, promocja nie jest
+naliczana i nie liczy się jako wykorzystana. `PromotionApplication` podaje to jako
+`lineDiscounts`: jedną kwotę brutto na pozycję, w kolejności pozycji. Własny
+silnik promocji, który tego pola nie podaje, działa dalej: zamówienie dzieli
+wtedy cały rabat proporcjonalnie do kwot brutto pozycji.
+
+Akcja wskazuje pozycje przez `lineWeights` (jaka część rabatu przypada na każdą
+z nich). Odpowiedź akcji w `perLine`, według produktu, jest dzielona na pozycje
+tego produktu według ich kwot brutto, a bez obu pól — na cały koszyk.
+
 ## Zapisywanie wykorzystania (odporne na wyścigi)
 
 `finalizeUsage` działa w transakcji składania zamówienia. Każdy licznik w danym zakresie jest
@@ -91,6 +129,19 @@ zastosowany przez niego kupon (`details.code` `with_coupon`, `couponCode`), albo
 jej nazwy, gdy kuponu nie było — nigdy identyfikator promocji, który trafia tylko do
 `details.promotionId`.
 
+Koszyk i zamówienie pomijają promocję, której limit jest już wykorzystany: przez tego klienta, jego
+organizację albo przez wszystkich. Gość, który się nie zalogował, nie ma jeszcze limitu na klienta,
+więc promocja może zniknąć po zalogowaniu. Powyższa odmowa dotyczy tylko zamówienia, które w tej
+samej chwili przegrało ostatnie użycie z innym. Przy promocji bez kuponu podaje, ile zamówienie
+kosztuje teraz, w `details.total` i `details.currency`; złożone ponownie, przechodzi w tej kwocie.
+Gdy ostatnie użycie straci kupon z własnego koszyka klienta, `orders` odpowiada zamiast tego
+`409 ORDER_COUPON_REMOVED`, a kupon znika z koszyka.
+
+`promotionCodePort.resolveByCode(code, buyer)` zwraca `refusal` dla podanego kupującego:
+`wrong_channel`, `usage_limit_reached` albo `null`. Bez kupującego odpowiedź nie zawiera `refusal`.
+`organizationId` i `customerGroupId` mówią, dla kogo jest promocja (`null` oznacza wszystkich);
+z kupującym porównuje je wywołujący.
+
 ## API publiczne (panel administracyjny, chronione przez `promotions:read|write|delete`)
 
 | Metoda i ścieżka | Przeznaczenie |
@@ -99,7 +150,7 @@ jej nazwy, gdy kuponu nie było — nigdy identyfikator promocji, który trafia 
 | `GET /api/v1/admin/promotions?page=&pageSize=` | Jedna strona promocji według nazwy, z `meta: { page, pageSize, total }`; bez `pageSize` cała lista (issue #1664) |
 | `GET /api/v1/admin/promotions/action-types` | Katalog akcji dla edytora |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Atrybuty, których można używać w promocjach |
-| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | Pozostałe listy wyboru edytora reguł |
+| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | Pozostałe listy wyboru edytora reguł. `organizations` zwraca pierwsze 200 według nazwy; `?search=` znajduje inne po części nazwy, a `?ids=` (najwyżej 100, rozdzielone przecinkami) podaje nazwy tych, które są w regule. Lista metod płatności lub dostawy jest pusta, gdy moduł, do którego należą, jest wyłączony. |
 | `POST /api/v1/admin/promotions/preview` | Podgląd zastosowania dla `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Zarządzanie pojedynczymi kuponami |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Aktywowanie lub dezaktywowanie wielu kuponów naraz |
@@ -125,6 +176,8 @@ architektury *Command Bus*.
 | `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id` oraz `POST /api/v1/admin/promotions` z kodem, który już istnieje | podsumowanie promocji, `changedFields`, `activationChange` |
 | `coupon.create_single` | `PROMOTION_HOOKABLE_ACTIONS.createCoupon` | `POST /api/v1/admin/promotions/:id/coupons` | `promotionId`, `couponId`, `code`, `limitScope` |
 | `coupon.generate_batch` | `PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch` | `POST /api/v1/admin/promotions/:id/coupon-batches` | `promotionId`, `batchId`, `generated`, `limitScope`, `codes` |
+| `promotion.delete` | `PROMOTION_HOOKABLE_ACTIONS.delete` | `DELETE /api/v1/admin/promotions/:id` | `promotionId`, `kind`, `actionType`, `couponCount` |
+| `coupon.set_active_bulk` | `PROMOTION_HOOKABLE_ACTIONS.setCouponsActive` | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | `promotionId`, `isActive`, `count`, `couponIds` |
 
 Podsumowanie promocji to jej identyfikatory, kody i typ — nigdy nazwa, opis, kwoty ani ustawienia
 akcji. Zawiera `promotionId`, `code`, `kind`, `actionType`, `isActive`, `ruleId`, identyfikatory
@@ -140,25 +193,38 @@ Promocję utworzoną od razu jako aktywną zgłasza wyłącznie `promotion.creat
 więc obsłużyć obie akcje: `promotion.create` z `isActive: true` oraz `promotion.update` z
 `activationChange: 'activated'`.
 
-Wszystkie cztery akcje oferują obie fazy. Odbiorca `afterCommit` jest obsługiwany przez kolejkę
+Hook akcji `promotion.delete` działa po usunięciu, w tej samej transakcji. Promocji, jej kuponów ani
+ich partii nie da się już w niej odczytać, więc moduł, który potrzebuje więcej niż dane hooka,
+przechowuje własny zapis według `promotionId`. Odrzucenie zapisu przywraca wszystko. `couponCount` to
+liczba kuponów usuniętych razem z promocją. Usunięcie promocji, która nie istnieje, niczego nie
+zapisuje i nie uruchamia hooka.
+
+`coupon.set_active_bulk` to jeden zapis i jedno wywołanie hooka na całe zaznaczenie. `count` i
+`couponIds` obejmują wszystkie zaznaczone kupony tej promocji, także te, które już były w tym stanie.
+
+Każda akcja oferuje obie fazy. Odbiorca `afterCommit` jest obsługiwany przez kolejkę
 dostarczeń platformy po zatwierdzeniu zapisu, co najmniej raz. Jego `data` zawiera tylko
 identyfikatory i kody z zamkniętego zbioru:
 
 - dla promocji `promotionId`, `kind`, `actionType`, `isActive`, `ruleId` i `usageLimitScopes`, a przy
   aktualizacji także `changedFields` i `activationChange`;
 - dla kuponu `promotionId`, `couponId` i `limitScope`;
-- dla partii `promotionId`, `batchId`, `generated` i `limitScope`.
+- dla partii `promotionId`, `batchId`, `generated` i `limitScope`;
+- dla usunięcia promocji `promotionId`, `kind`, `actionType` i `couponCount`;
+- dla zbiorczego włączenia lub wyłączenia kuponów `promotionId`, `isActive` i `count`, bez
+  identyfikatorów kuponów.
 
 Kod promocji lub kuponu to dowolny tekst, więc nigdy nie trafia do kolejki dostarczeń. Zmiany
 zgłoszone przez hook trafiają do jedynego wpisu audytu zapisu jako nazwy, w
-`extensions.<moduleId>.changedFields`. Oba zapisy kuponów są rejestrowane wobec swojej promocji
+`extensions.<moduleId>.changedFields`. Zapisy kuponów są rejestrowane wobec swojej promocji
 (`objectType: 'promotion'`), tak jak przed przejściem na polecenia. Żadne ciało żądania HTTP nie
 przenosi jeszcze danych rozszerzeń (`extensions`).
 
 Niedostępne dla hooków:
 
-- `promotion.delete`, `coupon.set_active_bulk` i zapisy nazwanych reguł (`promotion_rule.*`), które
-  nie są jeszcze poleceniami (zgłoszenie #1886);
+- zapisy nazwanych reguł (`promotion_rule.create`, `.update` i `.delete`). Każdy z nich działa jako
+  polecenie, więc zapis i jego jedyny wpis audytu są zatwierdzane razem, ale żaden nie przyjmuje hooka.
+  Usunięcie reguły, która nie istnieje, niczego nie zapisuje;
 - realizacja kuponu, którą złożenie zamówienia zapisuje we własnej transakcji. Można na nią reagować
   przez zdarzenie wewnątrzprocesowe `promotion.used.v1` emitowane przy składaniu zamówienia
   (zgłoszenie #1887).
@@ -171,12 +237,13 @@ komunikatu; status się nie zmienił.
 
 | Kod | Status | Kiedy | `details` |
 | --- | --- | --- | --- |
-| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — limit użyć promocji wyczerpał się między koszykiem a złożeniem zamówienia | `promotionId`; z kuponem także `code: 'with_coupon'` i `couponCode` |
+| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — limit użyć promocji wyczerpał się między koszykiem a złożeniem zamówienia | `promotionId`; z kuponem także `code: 'with_coupon'` i `couponCode`; bez kuponu `total` i `currency`: ile zamówienie kosztuje bez tej promocji |
 | `PROMOTION_COUPON_CODE_TAKEN` | `409` | `POST …/coupons` — inny kupon ma już ten kod | `couponCode` |
 | `PROMOTION_COUPON_SPACE_EXHAUSTED` | `400` | `POST …/coupon-batches` — długość i format mieszczą mniej unikalnych kodów, niż zamówiono | `requested`, `generated` |
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — inna reguła ma już tę nazwę | `name` |
 | `PROMOTION_RULE_IN_USE` | `409` | `DELETE /api/v1/admin/promotion-rules/:id` — z reguły korzystają promocje | `ruleId`, `promotionCount` |
 | `PROMOTION_ATTRIBUTE_NOT_ELIGIBLE` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]` — kryterium wskazuje atrybut, którego nie można używać w regułach promocyjnych | `attributeKey` |
+| `PROMOTION_RULE_VALUES_INVALID` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]`, `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — wartości warunku nie pasują do jego operatora. Zapisana reguła odesłana bez zmian jest przyjmowana | `code` (`too_many_values`, `two_values_needed` albo `not_a_number`), `ruleField`, `op` |
 
 Partia większa niż limit generatora, nieznany typ akcji, reguła lub atrybut, operator niedozwolony
 dla typu atrybutu i opcja, której atrybut nie ma, nadal dają `VALIDATION_FAILED`.

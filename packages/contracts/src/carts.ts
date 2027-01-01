@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema, moneySchema, uuidSchema } from './common.js';
 import { boundedLineQuantity, lineQuantitySchema } from './line-bounds.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
+import { twoDecimalAmount } from './money-input.js';
 
 /**
  * Cart + CartItem contracts. The Cart can be anonymous (cookie-held) or
@@ -72,6 +73,13 @@ export const addCartItemRequestSchema = z.object({
 });
 export type AddCartItemRequest = z.infer<typeof addCartItemRequestSchema>;
 
+/**
+ * Issue #3558 — `POST /api/v1/cart/items/batch`: the members of a set, added together or not at all.
+ * More lines than a cart holds answer `CART_LINE_CAP_EXCEEDED`.
+ */
+export const addCartItemsRequestSchema = z.object({ lines: z.array(addCartItemRequestSchema).min(1) });
+export type AddCartItemsRequest = z.infer<typeof addCartItemsRequestSchema>;
+
 // Foundation `updateCartItemRequestSchema` previously required positive
 // quantity; feature 027 widens it to allow `0` (which deletes the line)
 // per the storefront-cart contract. The old export `updateCartItemRequest`
@@ -129,6 +137,7 @@ export const couponDropReasonSchema = z.enum([
   'wrong_customer_group',
   'wrong_organization',
   'coupon_format_invalid',
+  'usage_limit_reached',
 ]);
 export type CouponDropReason = z.infer<typeof couponDropReasonSchema>;
 
@@ -139,13 +148,30 @@ export const cartDroppedLineReasonSchema = z.enum([
   'removed_by_conversion',
   /** Feature 155 — the line would leave its product below a minimum (R8). */
   'below_minimum',
+  /** Issue #3376 — a bundle or a grouped set, which is added from its product page. */
+  'composite_product',
+  /** Issue #3558 — the product is sold in variants and the line names none. */
+  'variant_required',
+  /** Issue #3558 — the line's variant was deleted, or is not the product's. */
+  'variant_unavailable',
 ]);
 export type CartDroppedLineReason = z.infer<typeof cartDroppedLineReasonSchema>;
 
 export const cartLineUnavailableReasonSchema = z.enum([
+  /** Not one piece can be ordered now. */
   'out_of_stock',
+  /** Some can, but fewer than the line asks for; `orderableQuantity` says how many where the shop shows numbers. */
+  'insufficient_stock',
   'not_purchasable',
   'no_price_in_customer_list',
+  /** Issue #3558 — no variant is chosen: the buyer chooses one on the product page. */
+  'variant_required',
+  /** Issue #3558 — the chosen variant was deleted. */
+  'variant_unavailable',
+  /** Issue #3558 — the product is sold in variants and has none left: there is nothing to choose. */
+  'no_variants',
+  /** Issue #3558 — the same on a line priced by a quote: the seller sets the variant on the quote. */
+  'awaiting_seller',
 ]);
 export type CartLineUnavailableReason = z.infer<typeof cartLineUnavailableReasonSchema>;
 
@@ -176,9 +202,16 @@ export const cartViewLineSchema = z.object({
   /** The product's SKU, kept on an unavailable line too. */
   productSku: z.string().nullable().optional(),
   /**
-   * Declared since feature 027 and **not answered by any cart route today**
-   * (issue #128): a client must treat it as absent. Optional so the schema
-   * describes the wire rather than a field nobody sends.
+   * Issue #3558 — the variant's own SKU and its label in the response language ("Colour: Red · Size:
+   * M"), as they are now. `null` on a line without a variant, on one whose variant was deleted, and
+   * in the replies that resolve no product name either.
+   */
+  variantSku: z.string().nullable().optional(),
+  variantLabel: z.string().nullable().optional(),
+  /**
+   * The picture a listing shows of the product in this basket's sales channel and language, or
+   * `null`: it has none, or it is not available there. Answered by `GET /api/v1/cart`
+   * (issue #3799); like the name, `null` on the line-mutation replies, which do not resolve it.
    */
   productThumbnailUrl: z.string().nullable().optional(),
   quantity: z.number().int().positive(),
@@ -186,6 +219,8 @@ export const cartViewLineSchema = z.object({
   lineTotal: moneySchema,
   unavailable: z.boolean(),
   unavailableReason: cartLineUnavailableReasonSchema.nullable(),
+  /** On `insufficient_stock`: how many pieces can be ordered, only where the channel shows exact stock numbers. */
+  orderableQuantity: z.number().int().nonnegative().optional(),
   /**
    * Feature 043 — set when the line was added as a packaging unit (e.g. a
    * pallet). `displayName` already includes the appended unit name.
@@ -239,8 +274,8 @@ export type CartVatRow = z.infer<typeof cartVatRowSchema>;
  * 2026-10-24): per rate, on the sum of the line nets at that rate, rounded
  * half-up once; gross = net + VAT. The same computation the order makes at
  * placement, for the same lines and rates, so the cart's gross is the order's
- * before the checkout's delivery and payment charges, which the order adds
- * untaxed. A client renders these figures and does not compute VAT itself.
+ * before the checkout's delivery and payment charges. The rows are the goods'
+ * before the discount. A client renders these figures and does not compute VAT itself.
  */
 export const cartVatSchema = z.object({
   currency: z.string().length(3),
@@ -248,12 +283,18 @@ export const cartVatSchema = z.object({
   rows: z.array(cartVatRowSchema),
   /** The sum of the rows' VAT. */
   vatTotal: z.number().finite(),
-  /** `subtotal + vatTotal`. */
+  /**
+   * What the goods come to before the discount, `subtotal + vatTotal`; with a
+   * discount it can be a grosz off, so that less `discount` it is `grandTotalGross`.
+   */
   subtotalGross: z.number().finite(),
   /**
-   * `subtotalGross − discount`, never below zero: the discount comes off the
-   * gross, untaxed, as it does on the order.
+   * What the discount takes off `subtotal` (issue #926): it is a gross amount
+   * whose net lowers the goods' net, and so their VAT, line by line, by the
+   * rule the order is placed under. Optional so that an older reply still parses.
    */
+  discountNet: z.number().finite().nonnegative().optional(),
+  /** What the buyer pays for the goods after the discount: `subtotalGross` less `discount`. */
   grandTotalGross: z.number().finite(),
 });
 export type CartVat = z.infer<typeof cartVatSchema>;
@@ -290,6 +331,11 @@ const cartDroppedLineSchema = z.object({
   reason: cartDroppedLineReasonSchema,
   /** Feature 155 — the minimum a `below_minimum` line missed. */
   minimum: z.number().int().positive().optional(),
+  /**
+   * Issue #2143 — why the line was left out, in the language of the response, for a client that has no wording of
+   * its own for the reason. Absent when the module has no sentence for it.
+   */
+  message: z.string().optional(),
 });
 
 /** Feature 045 — one applied promotion's contribution to the cart discount. */
@@ -307,6 +353,25 @@ const couponDroppedThisReadSchema = z
     reason: couponDropReasonSchema,
   })
   .nullable();
+
+/**
+ * Why an approved cart is approved no longer. What the system changed sends the
+ * cart back to its approver (`pending`): its coupon no longer counts, or its prices
+ * were brought up to date. `cart_changed`: the buyer changed the cart, or the payer
+ * it was bought for can no longer be used, which withdraws the approval
+ * (`not_required`) until the buyer sends it again. `null` for any other cart.
+ */
+export const cartApprovalReturnSchema = z.discriminatedUnion('cause', [
+  z.object({
+    cause: z.literal('coupon_dropped'),
+    code: z.string(),
+    reason: couponDropReasonSchema,
+    returnedAt: isoDateTimeSchema,
+  }),
+  z.object({ cause: z.literal('prices_updated'), returnedAt: isoDateTimeSchema }),
+  z.object({ cause: z.literal('cart_changed'), returnedAt: isoDateTimeSchema }),
+]);
+export type CartApprovalReturn = z.infer<typeof cartApprovalReturnSchema>;
 
 /**
  * Issue #650 — the rejection of the buyer's previous basket on this channel.
@@ -343,6 +408,23 @@ export const cartPreviousRejectionSchema = z.object({
 export type CartPreviousRejection = z.infer<typeof cartPreviousRejectionSchema>;
 
 /**
+ * Issue #3375 — the buyer changed Organization, and this basket replaced the one
+ * of the Organization they left. Answered from the read that opened it until the
+ * buyer changes the basket; `null` otherwise, and when the old basket was empty.
+ */
+export const cartPreviousOrganizationSchema = z.object({
+  /** How many of the old basket's lines came along, priced for the new Organization. */
+  carriedLineCount: z.number().int().nonnegative(),
+  /** The lines that did not, because they cannot be bought here, with the reason. */
+  skippedLines: z.array(cartDroppedLineSchema),
+  /** The old basket was made from a quote for that Organization, so nothing came along. */
+  quoteLeftBehind: z.boolean(),
+  /** The buyer's role in the new Organization does not allow creating a cart, so nothing came along. */
+  creationNotAllowed: z.boolean().default(false),
+});
+export type CartPreviousOrganization = z.infer<typeof cartPreviousOrganizationSchema>;
+
+/**
  * `specs/182-related-payers/` (FR-110, research R-3) — the cart's *Buying for*
  * context: the payer the cart is bought for, and the terms its link carried when
  * it was set. `null` — the buyer's own Organization. With `terms = 'payer'` every
@@ -363,6 +445,34 @@ export type CartBuyingFor = z.infer<typeof cartBuyingForSchema>;
 export const cartBuyingForResetReasonSchema = z.enum(['link_not_usable', 'terms_changed', 'capability_unavailable']);
 export type CartBuyingForResetReason = z.infer<typeof cartBuyingForResetReasonSchema>;
 
+/**
+ * `specs/225-cart-approval-limit/` — up to what amount an Organization's carts need
+ * no approval: the net value of the goods after every discount, delivery and payment
+ * surcharges left out. A cart in another currency needs approval.
+ */
+export const cartApprovalLimitSchema = z.object({
+  amount: twoDecimalAmount(z.number().positive().max(999_999_999_999.99)),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+export type CartApprovalLimit = z.infer<typeof cartApprovalLimitSchema>;
+
+/**
+ * `PUT /api/v1/organization/cart-approval-limit` and its operator twin,
+ * `PUT /api/v1/admin/organizations/:id/cart-approval-limit`. `null` removes the
+ * limit: every cart of a member whose role needs approval is approved by a person.
+ */
+export const setCartApprovalLimitRequestSchema = z.strictObject({
+  limit: cartApprovalLimitSchema.nullable(),
+});
+export type SetCartApprovalLimitRequest = z.infer<typeof setCartApprovalLimitRequestSchema>;
+
+/** The Organization's limit, `null` for none, and when it was last set. Answered by both pairs. */
+export const cartApprovalLimitViewSchema = z.object({
+  limit: cartApprovalLimitSchema.nullable(),
+  updatedAt: isoDateTimeSchema.nullable(),
+});
+export type CartApprovalLimitView = z.infer<typeof cartApprovalLimitViewSchema>;
+
 export const cartFullPayloadSchema = z.object({
   id: uuidSchema.nullable(),
   customerAccountId: uuidSchema.nullable(),
@@ -378,14 +488,10 @@ export const cartFullPayloadSchema = z.object({
   /** Feature 045 — per-promotion breakdown of the cart discount. */
   appliedPromotions: z.array(cartAppliedPromotionSchema).default([]),
   /**
-   * `subtotal − discount`, never below zero — a **net** figure. `discount` is
-   * a gross reduction (issues #1350, #1396), taken off here untaxed, as the
-   * order and the invoice book it until #926: one 0 % discount line (vector
-   * DC1). It equals the net of the order's goods lines plus its discount line,
-   * except where the discount exceeds the net subtotal — a fixed amount is
-   * capped at the gross — where it reads 0. What the buyer pays is
-   * `vat.grandTotalGross`. #926 makes it the true net after the per-rate
-   * reduction; its name and meaning (the net after discount) stay.
+   * The goods' net after the discount, `subtotal − vat.discountNet`. `discount`
+   * is a gross reduction (issues #1350, #1396) whose net comes off the lines it
+   * applies to (issue #926), as on the order and the invoice. What the buyer
+   * pays is `vat.grandTotalGross`.
    */
   grandTotal: moneySchema,
   primaryCta: cartPrimaryCtaSchema,
@@ -404,6 +510,19 @@ export const cartFullPayloadSchema = z.object({
    * without the key parses as `null`.
    */
   previousRejection: cartPreviousRejectionSchema.nullable().default(null),
+  /**
+   * Issue #3375 — see {@link cartPreviousOrganizationSchema}. Additive: a reply
+   * without the key parses as `null`.
+   */
+  previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
+  /**
+   * The Organization's {@link cartApprovalLimitSchema}, for a buyer whose role needs
+   * approval while the cart is in none; `null` otherwise. Additive: a reply without
+   * the key parses as `null`.
+   */
+  approvalLimit: cartApprovalLimitSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read
@@ -520,7 +639,18 @@ export const upsellProductSchema = z.object({
   productName: z.string(),
   productSlug: z.string(),
   productThumbnailUrl: z.string().nullable(),
+  /**
+   * The net price the catalogue shows for the product to this basket's buyer; the lowest one of a
+   * product with variants. `null` for a product sold on request only or that nothing prices.
+   */
   unitPrice: moneySchema.nullable(),
+  /** Issue #3195 — as {@link ProductSummary}'s: the variants differ in price, so `unitPrice` is a "from". */
+  priceVariesByVariant: z.boolean().optional(),
+  /**
+   * Issue #3164 — the VAT rate this basket is charged for the product, a fraction. Absent or `null`
+   * when it could not be resolved: show the net, labelled net.
+   */
+  vatRate: z.number().finite().nonnegative().nullable().optional(),
   matchCount: z.number().int().positive(),
 });
 export type UpsellProduct = z.infer<typeof upsellProductSchema>;
@@ -670,6 +800,9 @@ export const orgCartDetailLineSchema = z.object({
   /** The product's name in the response language, the packaging unit appended; `null` when the product is gone. */
   displayName: z.string().nullable(),
   productSku: z.string().nullable(),
+  /** The variant's SKU and label as they are now; `null` without a variant or when it was deleted. */
+  variantSku: z.string().nullable().optional(),
+  variantLabel: z.string().nullable().optional(),
   quantity: z.number().int().positive(),
   unitPrice: moneySchema,
   lineTotal: moneySchema,
@@ -690,6 +823,18 @@ export const orgCartDetailViewSchema = orgCartSummarySchema.extend({
   approvedAt: isoDateTimeSchema.nullable(),
   rejectedAt: isoDateTimeSchema.nullable(),
   rejectedReason: z.string().nullable(),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
+  /**
+   * Issue #3634 — the coupon and the discount, the goods' net after it and their
+   * VAT, as the buyer's cart read answers them for the prices stored on the lines
+   * ({@link cartFullPayloadSchema}); `total` is the lines' net before the discount.
+   * What the buyer pays is `vat.grandTotalGross`, delivery and payment charges left
+   * out. Additive: a reply without the keys parses as `null`.
+   */
+  discount: cartDiscountSchema.default(null),
+  grandTotal: moneySchema.nullable().default(null),
+  vat: cartVatSchema.nullable().default(null),
   items: z.array(orgCartDetailLineSchema),
 });
 export type OrgCartDetailView = z.infer<typeof orgCartDetailViewSchema>;
@@ -925,6 +1070,9 @@ export interface CartItemRecord {
    * the line's agreed quantity, the one its agreed price holds at.
    */
   quoteSeededQuantity: number | null;
+  /** The agreement's price, independent of the price at the line's current quantity. */
+  agreedUnitPrice?: string | null;
+  agreedCurrency?: string | null;
   /**
    * Issue #167 — the accepted Quote Request this line's agreement was seeded from; `null` (or
    * absent) on every line that carries none. Written with {@link quoteSeededQuantity}, and read
@@ -997,8 +1145,13 @@ export interface CartSeedOptions {
 export interface CartSeedUnorderableLine {
   productId: string;
   variantId: string | null;
-  /** `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only. */
-  reason: 'unpriced' | 'quote_only';
+  /**
+   * `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only;
+   * `composite`: a bundle or a grouped set without the products it consists of; `variant_required`: sold in
+   * variants, and none is named; `variant_unavailable`: the variant is gone;
+   * `out_of_stock`: not one piece of it can be ordered now.
+   */
+  reason: 'unpriced' | 'quote_only' | 'composite' | 'variant_required' | 'variant_unavailable' | 'out_of_stock';
 }
 
 /**
@@ -1041,6 +1194,28 @@ export interface CartSeedUnorderableLine {
 export interface CartReadPort {
   findActiveForCustomer(ctx: CartCustomerContext): Promise<CartWithItems | null>;
   findById(cartId: string): Promise<CartWithItems | null>;
+  /** Price the already-read checkout snapshot, without reloading or writing the basket. */
+  findPriceDrift(input: {
+    cart: Readonly<CartRecord>;
+    items: readonly Readonly<CartItemRecord>[];
+    organizationId: string | null;
+  }): Promise<CartLinePriceDrift[]>;
+}
+
+/** A basket line whose stored price or currency is no longer current. */
+export interface CartLinePriceDrift {
+  cartItemId: string;
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  /** Decimal string — the price the line holds. */
+  storedUnitPrice: string;
+  storedCurrency: string;
+  /** Decimal string — the price it may be ordered at now; `null` when it may not be ordered. */
+  currentUnitPrice: string | null;
+  currentCurrency: string | null;
+  /** Feature 160 (FR-030) — the tier that prices the line now; `null` when it may not be ordered. */
+  currentPriceSource?: 'agreed' | 'base' | 'catalogue' | 'buyer' | 'sale' | null;
 }
 
 /**
@@ -1117,6 +1292,21 @@ export type CartBatchLineOutcome =
  * (`addItems` with `workingBasket`) and leaves the active one alone; one that
  * means to re-seed the active basket calls `replaceItemsForCustomer`, which
  * keeps it active.
+ *
+ * **Who may call it** (issue #2389). The port refuses no caller: it cannot
+ * tell whether an administrator's lines were checked, so the caller is the gate.
+ *
+ * | The caller acts for | What it owes before it writes lines |
+ * | --- | --- |
+ * | a customer, or an administrator impersonating one | nothing: a buyer's lines are not narrowed by an administrator's category |
+ * | an API key, a worker or another system context | nothing: the system scope |
+ * | an administrator without an impersonation | the line check, `AdminProductVisibilityPort.assertLinesInCategory`, with that administrator's scope |
+ *
+ * One exception: the lines of an approved quote (`sourceQuoteRequestId`) were
+ * checked when they were added to the quote and are not checked again. The
+ * callers in this repository, and who checks each, are listed in
+ * `backend/test/unit/orders/placement-port-callers.test.ts`, which fails on a
+ * caller it does not know.
  */
 export interface CartWritePort {
   getOrCreateForCustomer(ctx: CartCustomerContext): Promise<CartRecord>;
@@ -1155,7 +1345,10 @@ export interface CartWritePort {
    * `below_minimum` outcome. `'throw'` — any such line refuses the whole batch
    * after step (2) and before anything is written: `422
    * PRODUCT_BELOW_MINIMUM_QUANTITY` / `PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY`,
-   * every offending line in `details.lines` keyed by its `index`.
+   * every offending line in `details.lines` keyed by its `index`. When an order
+   * closes the active cart while the batch is written, the lines not yet written
+   * are judged again with the buyer's next cart; once a line was written, one
+   * below a minimum there is a `below_minimum` outcome with `'throw'` too.
    *
    * `workingBasket` (a customer actor only; issue #169) — the batch is written
    * into a fresh **working** basket of the customer's on the actor's channel,
@@ -1202,8 +1395,26 @@ export interface CartWritePort {
       keepRepeatedLines?: boolean;
       language?: string;
       languageTag?: string;
+      /**
+       * `specs/202-product-visibility-rules/` FR-091 — accept a line whose product (or variant) is
+       * absent from the basket's channel only because the channel's website rule leaves it out,
+       * judged as if it were on the channel (`ProductAvailabilityScope.admitRuleExcluded`): its
+       * publication window, its audience and its channel status still apply. Set by `orders`'
+       * admin order create only; a buyer's add never sets it.
+       */
+      admitRuleExcluded?: true;
     },
   ): Promise<CartWithItems & { outcomes: CartBatchLineOutcome[] }>;
+  /**
+   * Issue #3892 — the working basket {@link addItems} would write for this one line, with nothing
+   * written: the same preconditions, minimums and price, and the same refusals. Neither the basket
+   * nor its line exists; their ids name nothing.
+   */
+  previewItem(
+    customer: CartCustomerContext,
+    line: CartBatchLineInput,
+    options?: { language?: string; languageTag?: string },
+  ): Promise<CartWithItems>;
   /**
    * Clear the customer's active cart and seed it with these lines, creating
    * the cart when there is none. The single-active-cart model admin
@@ -1284,4 +1495,3 @@ export interface CartQueryPort {
 export interface CartAnonymizationPort {
   anonymizeForCustomerAccount(customerAccountId: string): Promise<number>;
 }
-

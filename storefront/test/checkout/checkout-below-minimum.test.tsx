@@ -77,6 +77,32 @@ describe('checkoutBelowMinimumRows', () => {
   });
 });
 
+describe('a line the shop has too few of', () => {
+  const row = (item: Record<string, unknown>, locale = 'en-US') =>
+    checkoutBelowMinimumRows(
+      [{ cartItemId: ITEM_A, productId: PRODUCT, kind: 'product_unavailable' }],
+      [{ id: ITEM_A, displayName: 'T-shirt', variantLabel: 'Colour: Red', ...item }],
+      locale,
+    )[0];
+
+  it('is named with its variant and says what the cart says', () => {
+    expect(row({ unavailableReason: 'out_of_stock' })).toEqual({
+      cartItemId: ITEM_A,
+      name: 'T-shirt (Colour: Red)',
+      reasons: ['Out of stock. Remove this line to place the order.'],
+    });
+  });
+
+  it('says how many can be ordered only with a number to say', () => {
+    const reason = (item: Record<string, unknown>, locale?: string) => row({ unavailableReason: 'insufficient_stock', ...item }, locale)?.reasons[0];
+    expect(reason({ orderableQuantity: 4 })).toBe('You can order at most 4 pcs now. Reduce the quantity to place the order.');
+    expect(reason({ orderableQuantity: 4 }, 'pl-PL')).toBe('Teraz możesz zamówić najwyżej 4 szt. Zmniejsz ilość, aby złożyć zamówienie.');
+    expect(reason({})).toBe('Not available in this quantity. Reduce the quantity to place the order.');
+    // Other lines of the product took what is left.
+    expect(reason({ orderableQuantity: 0 })).toBe('Not available in this quantity. Reduce the quantity to place the order.');
+  });
+});
+
 describe('BelowMinimumSummary', () => {
   const lines = [
     { cartItemId: ITEM_A, productId: PRODUCT, productName: 'Anchor bolt M8', kind: 'pieces' as const, minimum: 10 },

@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import type { Country, DictionaryCurrency, DictionaryLanguage } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { shippedCoreBundle, shippedModuleBundle } from '../../helpers/core-bundle';
+import { adminSession, withSession } from '../../helpers/render-with-session';
 
 /**
  * Issue #1562 (UX audit 2026-11-17, WORK-13) — a dictionary screen has one
@@ -21,6 +22,7 @@ const listCountries = vi.fn();
 const listCurrencies = vi.fn();
 const listLanguages = vi.fn();
 const listTranslations = vi.fn();
+const listTranslatedLanguages = vi.fn();
 
 vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => ({
   dictionaryClient: {
@@ -28,6 +30,7 @@ vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => 
     listCurrencies: (...args: unknown[]) => listCurrencies(...args),
     listLanguages: (...args: unknown[]) => listLanguages(...args),
     listTranslations: (...args: unknown[]) => listTranslations(...args),
+    listTranslatedLanguages: (...args: unknown[]) => listTranslatedLanguages(...args),
   },
 }));
 
@@ -96,10 +99,14 @@ function Location(): ReactElement {
 
 function renderPage(url = '/dictionaries'): ReturnType<typeof renderWithI18n> {
   return renderWithI18n(
-    <MemoryRouter initialEntries={[url]}>
-      <DictionaryPage />
-      <Location />
-    </MemoryRouter>,
+    // Issue #3238 — the page offers its writes to a dictionary.write role.
+    withSession(
+      <MemoryRouter initialEntries={[url]}>
+        <DictionaryPage />
+        <Location />
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['dictionary.write'] }) },
+    ),
     PL,
     { language: 'pl' },
   );
@@ -110,6 +117,7 @@ beforeEach(() => {
   listCurrencies.mockReset().mockResolvedValue({ data: CURRENCIES });
   listLanguages.mockReset().mockResolvedValue({ data: LANGUAGES });
   listTranslations.mockReset().mockResolvedValue({ data: [] });
+  listTranslatedLanguages.mockReset().mockResolvedValue({ data: {} });
 });
 
 const isFilled = (element: HTMLElement): boolean => element.className.split(/\s+/).includes('bg-primary');

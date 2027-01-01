@@ -2,20 +2,30 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   BULK_OPERATION_TYPES,
+  type AdminNotificationMessage,
   type AdminUserReadPort,
   type ProductScopeStatus,
   type BulkUpdateProductsRequest,
   type EmailMailerPort,
+  type TranslationLanguage,
   isUuidShape,
+  UUID_SHAPE_PATTERN,
 } from '@endora-commerce/contracts';
 
-import { effectiveState } from '@endora-commerce/platform/kernel';
+import { effectiveState, messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { AdminPermissionChecker } from '@endora-commerce/platform/kernel';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { applyUndo, type RevertRecord } from '@endora-commerce/platform/commands';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { Product } from '../entities/product.entity.js';
+import {
+  predicateClause,
+  requireVisibility,
+  SYSTEM_PRODUCT_SCOPE,
+  type AdminProductReadScope,
+  type CatalogAdminProductVisibility,
+} from './admin-product-visibility.js';
 import type { CatalogEventBus } from './catalog-admin.service.js';
 import {
   BulkOperation,
@@ -29,6 +39,7 @@ import type {
   BulkUpdateOutcome,
 } from './catalog-bulk-update.service.js';
 import { readScopedStatuses, restoreScopedStatus, type StatusScope } from './product-scopes.service.js';
+import { withProductStatusHookData } from '../commands/product-status-hook-data.js';
 
 /**
  * BulkOperationService — queued product bulk-edit.
@@ -73,6 +84,10 @@ export interface BulkNotificationInput {
   title: string;
   body?: string | null;
   linkPath?: string | null;
+  /** `title`'s address in this module's bundle, resolved in the reader's language (issue #2580). */
+  titleMessage?: AdminNotificationMessage | null;
+  /** `body`'s address in this module's bundle, resolved in the reader's language (issue #2580). */
+  bodyMessage?: AdminNotificationMessage | null;
 }
 
 /**
@@ -216,6 +231,19 @@ export class BulkOperationService {
        * Absent only in compositions that queue nothing for an admin (some tests).
        */
       permissionChecker?: AdminPermissionChecker;
+      /**
+       * Spec 202 (FR-033, TM-1, TM-3 (2)) — `product_visibility_rules`' admin scope, presence-decided
+       * by the wiring. A restricted caller sees, and may undo, only operations whose selection holds
+       * no product hidden from them; a queued run resolves its requester's scope at execution.
+       * Without it every scope is the system's.
+       */
+      visibility?: CatalogAdminProductVisibility;
+      /**
+       * Issue #2580 — `_i18n`'s `adminI18nService.translate`, bound to this module's
+       * bundle: the completion e-mail is written in its requester's admin language.
+       * Absent, the e-mail is English.
+       */
+      translate?: BulkOperationTranslate;
     } = {},
     /**
      * Feature 054 — when injected, product bulk edits capture per-product revert
@@ -302,11 +330,31 @@ export class BulkOperationService {
     return rows.map((r) => r.id);
   }
 
-  async list(input: ListBulkOperationsInput = {}): Promise<ListBulkOperationsResult> {
+  async list(scope: AdminProductReadScope, input: ListBulkOperationsInput = {}): Promise<ListBulkOperationsResult> {
     const em = this.emFactory();
     const where = input.status && input.status.length > 0 ? { status: { $in: input.status } } : {};
     const limit = Math.min(Math.max(input.limit ?? 25, 1), 100);
     const offset = Math.max(input.offset ?? 0, 0);
+    const clean = this.#selectionWithoutHidden(scope, '"o"');
+    if (clean) {
+      // Spec 202 (TM-1) — filtered in the statement that pages, so `total` counts what is shown.
+      const statuses = input.status && input.status.length > 0 ? input.status : null;
+      const filter = `${clean.sql}${statuses ? ' and "o"."status" = any(?::text[])' : ''}`;
+      const params = [...clean.params, ...(statuses ? [`{${statuses.join(',')}}`] : [])];
+      const [counted] = await em.execute<Array<{ n: number }>>(
+        `select count(*)::int as "n" from "catalog_bulk_operations" "o" where ${filter}`,
+        params,
+      );
+      const ids = await em.execute<Array<{ id: string }>>(
+        `select "o"."id" from "catalog_bulk_operations" "o" where ${filter}
+          order by "o"."created_at" desc, "o"."id" desc limit ? offset ?`,
+        [...params, limit, offset],
+      );
+      const found = ids.length === 0 ? [] : await em.find(BulkOperation, { id: { $in: ids.map((r) => r.id) } });
+      const byId = new Map(found.map((op) => [op.id, op]));
+      const items = ids.map((r) => byId.get(r.id)).filter((op): op is BulkOperation => op !== undefined);
+      return { items: items.map(serialize), total: counted!.n };
+    }
     const [rows, total] = await em.findAndCount(BulkOperation, where, {
       orderBy: { createdAt: 'desc', id: 'desc' },
       limit,
@@ -315,11 +363,48 @@ export class BulkOperationService {
     return { items: rows.map(serialize), total };
   }
 
-  async get(id: string): Promise<SerializedBulkOperation | null> {
+  async get(scope: AdminProductReadScope, id: string): Promise<SerializedBulkOperation | null> {
     const em = this.emFactory();
     if (!isUuidShape(id)) return null;
     const op = await em.findOne(BulkOperation, { id });
-    return op ? serialize(op) : null;
+    if (!op || (await this.#touchesHidden(scope, id))) return null;
+    return serialize(op);
+  }
+
+  /**
+   * Spec 202 (TM-1) — a clause over the operation alias that holds when its selection names no
+   * product hidden from `scope`; `null` for a scope that narrows nothing. A missing id in the
+   * selection hides nothing; for a `deny` scope every existing product is hidden. A deleted row the
+   * rules hide is hidden too (FR-088): the undo writes a product row whether deleted or not. A
+   * selection id is matched lower-cased: the payload keeps the spelling it was queued with, and
+   * the database reads a UUID in either case. The join compares `uuid` to `uuid`, so each selection
+   * id is one primary-key lookup: a cast of `"p"."id"` to text would scan `products` once per
+   * element, for every operation row the count and the page evaluate. An element that is not
+   * UUID-shaped joins nothing (and, unguarded, would fail the cast).
+   */
+  #selectionWithoutHidden(scope: AdminProductReadScope, alias: '"o"'): { sql: string; params: unknown[] } | null {
+    const visibility = requireVisibility(this.deps.visibility, scope);
+    if (!visibility) return null;
+    const clause = predicateClause(visibility.productPredicate(scope, { productId: '"p"."id"' }));
+    if (clause === null) return null;
+    return {
+      sql: `not exists (
+        select 1 from jsonb_array_elements_text(coalesce(${alias}."payload"->'productIds', '[]'::jsonb)) as "x"("pid")
+          join "products" "p" on "p"."id" = case when "x"."pid" ~ '^${UUID_SHAPE_PATTERN}$' then lower("x"."pid")::uuid end
+        ${clause === false ? '' : ` where not coalesce((${clause.sql}), false)`})`,
+      params: clause === false ? [] : clause.params,
+    };
+  }
+
+  /** Whether the operation's selection names a product hidden from `scope`. */
+  async #touchesHidden(scope: AdminProductReadScope, operationId: string): Promise<boolean> {
+    const clean = this.#selectionWithoutHidden(scope, '"o"');
+    if (!clean) return false;
+    const rows = await this.emFactory().execute<Array<{ id: string }>>(
+      `select "o"."id" from "catalog_bulk_operations" "o" where "o"."id" = ? and ${clean.sql}`,
+      [operationId, ...clean.params],
+    );
+    return rows.length === 0;
   }
 
   /**
@@ -407,14 +492,18 @@ export class BulkOperationService {
 
     try {
       // Feature 163 (S-W2) — every per-product Command (Archive / Restore, a scope
-      // write) runs acting for the admin who queued the operation, so its audit row
+      // write), and the run's summary (issue #2474), runs acting for the admin who
+      // queued the operation, so its audit row
       // names them as the inline path's does; the id is the one the route recorded
       // server-side at `create()`. A run with no known requester never gets here: the
       // re-check below fails it (S-L3).
       await this.#assertRequesterMayWrite(op.requestedByAdminUserId);
+      // Spec 202 (TM-3 (2)) — the requester's scope as of now, never the one they had when queuing;
+      // the bulk update re-checks each product against it at its write.
+      const scope = this.deps.visibility ? await this.deps.visibility.scopeFor(op.requestedByAdminUserId) : SYSTEM_PRODUCT_SCOPE;
       const result = await withSystemScopeActingFor(op.requestedByAdminUserId, `catalog bulk operation ${id} for its requester`, () => this.bulkUpdateService.bulkUpdate(
+        scope,
         req,
-        { actorAdminUserId: op.requestedByAdminUserId },
         {
           skipBatchLimit: true,
           onProgress: async (p) => {
@@ -591,21 +680,17 @@ export class BulkOperationService {
 
     const succeeded = summary?.succeeded ?? 0;
     const total = summary?.total ?? op.total;
-    const isReindex = op.type === BULK_OPERATION_TYPES.SEARCH_REINDEX;
-    const title = isReindex
-      ? status === 'completed'
-        ? `Search reindex finished — ${total} documents indexed`
-        : 'Search reindex failed'
-      : status === 'completed'
-        ? `Bulk edit finished — ${succeeded}/${total} updated`
-        : 'Bulk edit failed';
-    const body = isReindex
-      ? status === 'completed'
-        ? `The search index was rebuilt: ${total} documents indexed.`
-        : `The search reindex could not be completed: ${error ?? 'unknown error'}.`
-      : status === 'completed'
-        ? `${total} products processed: ${succeeded} succeeded, ${summary?.skipped ?? 0} skipped, ${summary?.failed ?? 0} failed.`
-        : `The bulk edit of ${op.total} products could not be completed: ${error ?? 'unknown error'}.`;
+    const kind = op.type === BULK_OPERATION_TYPES.SEARCH_REINDEX ? 'reindex' : 'edit';
+    // A completed run is told in figures; a failed one by its error detail, which
+    // is third-party text and passes through as written (`module-i18n.md`).
+    const params: Record<string, string | number> =
+      status === 'completed'
+        ? { succeeded, total, skipped: summary?.skipped ?? 0, failed: summary?.failed ?? 0 }
+        : { total: op.total, error: error ?? BULK_NOTICE_ENGLISH['bulkOperations.notification.unknownError'] };
+    const titleKey = `bulkOperations.notification.${kind}.${status}.title` as const;
+    const bodyKey = `bulkOperations.notification.${kind}.${status}.body` as const;
+    const title = fillNotice(BULK_NOTICE_ENGLISH[titleKey], params);
+    const body = fillNotice(BULK_NOTICE_ENGLISH[bodyKey], params);
 
     try {
       // The outcome is read rather than discarded: `not-present` is the
@@ -620,6 +705,10 @@ export class BulkOperationService {
         subjectId: op.id,
         title,
         body,
+        // The bell is read later, by its reader in a language of their own, so it
+        // carries the address of each sentence beside the English one (#2580).
+        titleMessage: { scope: 'catalog', key: titleKey, params },
+        bodyMessage: { scope: 'catalog', key: bodyKey, params },
         linkPath: '/catalog/bulk-operations',
       });
     } catch (err) {
@@ -633,11 +722,22 @@ export class BulkOperationService {
 
     if (this.deps.mailer && admin?.email) {
       try {
+        // The e-mail has one reader, whose language is known: the requester's saved
+        // admin language, English when none is saved or it is not enabled (#2580).
+        const language = messageLanguageOf(admin.preferredLanguage);
+        const prose = (key: BulkNoticeKey, values?: Record<string, string | number>): Promise<string> =>
+          bulkNoticeProse(this.deps.translate, key, language, values);
+        const mailParams =
+          status === 'failed' && error === undefined
+            ? { ...params, error: await prose('bulkOperations.notification.unknownError') }
+            : params;
+        const subject = await prose(titleKey, mailParams);
+        const text = `${await prose(bodyKey, mailParams)}\n\n${await prose('bulkOperations.notification.email.footer')}`;
         const outcome = await this.deps.mailer.send({
           messageId: `bulk-op-${op.id}-${status}`,
           to: admin.email,
-          subject: title,
-          text: `${body}\n\nView the bulk actions page in the admin panel for details.`,
+          subject,
+          text,
           kind: `catalog.bulk_operation.${status}`,
           meta: { bulkOperationId: op.id, status },
         });
@@ -666,15 +766,18 @@ export class BulkOperationService {
    * never clobber) any product changed since. Runs as an audited `bulk.undo`
    * Command and is idempotent-safe on re-invocation (FR-006/FR-007/FR-014).
    */
-  async undo(operationId: string): Promise<UndoOutcome> {
+  async undo(scope: AdminProductReadScope, operationId: string): Promise<UndoOutcome> {
     const em = this.emFactory();
     if (!isUuidShape(operationId)) return { ok: false, code: 'NOT_FOUND' };
     const op = await em.findOne(BulkOperation, { id: operationId });
     if (!op) return { ok: false, code: 'NOT_FOUND' };
+    // Spec 202 (FR-033, TM-1) — an operation that affected a product hidden from the caller is,
+    // to them, an operation that does not exist.
+    if (await this.#touchesHidden(scope, operationId)) return { ok: false, code: 'NOT_FOUND' };
     // Issue #501 — an operation still in flight is its own refusal, not "cannot be undone":
     // the admin hides Undo until completion, and the API says why when it is reached anyway.
     if (op.status === 'pending' || op.status === 'running') return { ok: false, code: 'RUNNING' };
-    if (op.status !== 'completed' || !op.reversible || !op.revertState || op.revertState.length === 0) {
+    if (op.status !== 'completed' || !isReversible(op) || !op.revertState || op.revertState.length === 0) {
       return { ok: false, code: 'NOT_REVERSIBLE' };
     }
     if (op.undoStatus === 'reverted') return { ok: false, code: 'ALREADY_REVERTED' };
@@ -686,7 +789,11 @@ export class BulkOperationService {
     }));
     const restored: RestoredProduct[] = [];
     const outcome = await this.commandBus.run(
-      this.#undoCommand(operationId, records, restored, statusScopeOf(op.payload)),
+      // Spec 202 T049 — hookable (`CATALOG_HOOKABLE_ACTIONS.productBulkUpdateUndo`).
+      withProductStatusHookData(
+        this.#undoCommand(operationId, records, restored, statusScopeOf(op.payload)),
+        records.map((r) => r.recordId),
+      ),
     );
     // After commit only: `commandBus.run` has resolved, so the restores are saved.
     // The undo emits for every reverted field — a status or visibility undo used to
@@ -833,19 +940,27 @@ export type UndoOutcome =
 /**
  * Field keys of a bulk edit that can be undone by restoring direct product
  * columns. Returns `[]` (⇒ not reversible) when the edit is empty or touches a
- * non-revertible field (the category bridge) — all-or-nothing, never partial.
+ * non-revertible field (the category and channel bridges) — all-or-nothing, never partial.
  *
  * Feature 163 (R30.3) — `archived` (bulk Archive / Restore) is the `archivedAt`
  * column; a `status` edit is the status alone, since a status write no longer
  * touches `archivedAt` (FR-010).
  */
-const NON_REVERTIBLE_BULK_FIELDS = new Set(['categoryIds']);
+const NON_REVERTIBLE_BULK_FIELDS: ReadonlySet<string> = new Set(['categories', 'salesChannels'] satisfies (keyof BulkUpdateProductsRequest['fields'])[]);
 const BULK_FIELD_COLUMN: Readonly<Record<string, string>> = { archived: 'archivedAt' };
 function revertibleFieldKeys(fields: Record<string, unknown>): string[] {
   const keys = Object.keys(fields);
   if (keys.length === 0) return [];
   if (keys.some((k) => NON_REVERTIBLE_BULK_FIELDS.has(k))) return [];
   return [...new Set(keys.map((k) => BULK_FIELD_COLUMN[k] ?? k))];
+}
+
+/**
+ * Whether an undo can put the whole edit back. Read from the edit as well as from the stored flag:
+ * an edit of categories or sales channels was stored as reversible before issue #3353.
+ */
+function isReversible(op: BulkOperation): boolean {
+  return op.reversible && revertibleFieldKeys((op.payload.fields ?? {}) as Record<string, unknown>).length > 0;
 }
 
 /** The revert-record key of a bulk scoped-status edit (FR-052): the status at its one scope. */
@@ -857,6 +972,68 @@ function statusScopeOf(payload: BulkOperationPayload): StatusScope | null {
     | { channelId: string; languageCode: string | null }
     | undefined;
   return field ? { channelId: field.channelId, languageCode: field.languageCode } : null;
+}
+
+/**
+ * Issue #2580 — what a finished bulk operation tells its requester, in the bell and
+ * in an e-mail. The bell is read later in its reader's own language, so it stores
+ * each sentence's key and params beside this English; the e-mail is written in the
+ * requester's admin language. The English is `i18n/en.json`'s, held equal to it by
+ * `bulk-operation-notify.test.ts`, and is the last tier when the bundle cannot answer.
+ *
+ * Counts are large here — the queue takes only selections over the inline limit — and
+ * the Polish wording says each one as a figure after a label, so one sentence holds
+ * for every count and the bell, which resolves no plural group, can draw it.
+ */
+const BULK_NOTICE_ENGLISH = {
+  'bulkOperations.notification.reindex.completed.title': 'Search reindex finished — {total} documents indexed',
+  'bulkOperations.notification.reindex.completed.body': 'The search index was rebuilt: {total} documents indexed.',
+  'bulkOperations.notification.reindex.failed.title': 'Search reindex failed',
+  'bulkOperations.notification.reindex.failed.body': 'The search reindex could not be completed: {error}.',
+  'bulkOperations.notification.edit.completed.title': 'Bulk edit finished — {succeeded}/{total} updated',
+  'bulkOperations.notification.edit.completed.body':
+    '{total} products processed: {succeeded} succeeded, {skipped} skipped, {failed} failed.',
+  'bulkOperations.notification.edit.failed.title': 'Bulk edit failed',
+  'bulkOperations.notification.edit.failed.body': 'The bulk edit of {total} products could not be completed: {error}.',
+  'bulkOperations.notification.email.footer': 'View the bulk actions page in the admin panel for details.',
+  'bulkOperations.notification.unknownError': 'unknown error',
+} as const;
+
+type BulkNoticeKey = keyof typeof BULK_NOTICE_ENGLISH;
+
+/**
+ * `_i18n`'s `adminI18nService.translate`, bound to this module's bundle. It answers
+ * `catalog.<key>` for a key no bundle carries.
+ */
+export type BulkOperationTranslate = (
+  key: string,
+  language: TranslationLanguage,
+  params?: Record<string, string | number>,
+) => Promise<string>;
+
+/** One notice sentence in `language`, English when the bundle cannot answer. */
+async function bulkNoticeProse(
+  translate: BulkOperationTranslate | undefined,
+  key: BulkNoticeKey,
+  language: TranslationLanguage,
+  params?: Record<string, string | number>,
+): Promise<string> {
+  if (translate) {
+    try {
+      const text = await translate(key, language, params);
+      if (text !== `catalog.${key}`) return text;
+    } catch {
+      // The English tier below is the answer to an unreachable bundle.
+    }
+  }
+  return fillNotice(BULK_NOTICE_ENGLISH[key], params);
+}
+
+function fillNotice(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    params[name] != null ? String(params[name]) : match,
+  );
 }
 
 /** Pick a plain, JSON-cloned snapshot of a product's `keys` for revert state. */
@@ -937,7 +1114,7 @@ function serialize(op: BulkOperation): SerializedBulkOperation {
     createdAt: op.createdAt.toISOString(),
     startedAt: op.startedAt ? op.startedAt.toISOString() : null,
     finishedAt: op.finishedAt ? op.finishedAt.toISOString() : null,
-    reversible: op.reversible,
+    reversible: isReversible(op),
     undoStatus: op.undoStatus,
     undoneAt: op.undoneAt ? op.undoneAt.toISOString() : null,
   };

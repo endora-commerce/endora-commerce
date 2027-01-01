@@ -53,7 +53,7 @@ import {
 } from '../lib/book-edit-state.js';
 import { bulkText, type BulkAction } from '../lib/bulk.js';
 import { errorCode, errorMessage } from '../lib/api-errors.js';
-import { LINE_KINDS, inactiveText, kindLabel, lineLabel, priceKindText, refusalText } from '../lib/grid-labels.js';
+import { LINE_KINDS, kindLabel, lineLabel, lineNotice, priceKindText, refusalText } from '../lib/grid-labels.js';
 import { formatPriceCell, type PriceCellLanguage } from '../lib/price-cell.js';
 import { usePriceBooksApi } from '../lib/use-price-books-api.js';
 import { AddLineDialog, type AddLineMode } from './AddLineDialog.js';
@@ -61,7 +61,7 @@ import { BulkChangeDialog } from './BulkChangeDialog.js';
 import { CellDetailDialog } from './CellDetailDialog.js';
 import { ImportDialog } from './ImportDialog.js';
 import { downloadText } from '../lib/download.js';
-import { exportFiles } from '../lib/price-book-csv.js';
+import { csvLanguageOf, exportFiles } from '../lib/price-book-csv.js';
 import { PRECEDENCE_ANCHOR } from './PrecedenceView.js';
 
 /**
@@ -123,7 +123,7 @@ export function PriceBookGrid(props: {
   const t = useTranslation('price_lists');
   const api = usePriceBooksApi();
   const { language: adminLanguage } = useTranslationContext();
-  const language: PriceCellLanguage = adminLanguage === 'pl' ? 'pl' : 'en';
+  const language: PriceCellLanguage = adminLanguage;
   const { hasPermission } = useAuth();
   const { book, editable } = props;
   const id = useId();
@@ -233,6 +233,7 @@ export function PriceBookGrid(props: {
       orderedKeys.map((key) => {
         const line = state.lines.get(key)!;
         const { label, detail } = lineLabel(t, line);
+        const notice = lineNotice(t, line);
         return {
           key,
           label,
@@ -245,9 +246,7 @@ export function PriceBookGrid(props: {
                 </Badge>
               ) : null}
               <span className="block text-xs text-muted-foreground">{detail}</span>
-              {line.inactiveReason ? (
-                <span className="block text-xs text-amber-800">{t('grid.line.inactive', { reason: inactiveText(t, line.inactiveReason) })}</span>
-              ) : null}
+              {notice ? <span className="block text-xs text-amber-800">{notice}</span> : null}
             </span>
           ),
         };
@@ -520,8 +519,8 @@ export function PriceBookGrid(props: {
 
   /**
    * The book's rows for the current filter as CSV (FR-018, T093): read 1 000
-   * at a time, written as files of at most 5 000 rows in the admin language's
-   * decimal separator.
+   * at a time, written as files of at most 5 000 rows in the CSV format of the
+   * admin language (`csvLanguageOf`: Polish, else English).
    */
   const exportRows = async (): Promise<void> => {
     setStatus(t('grid.csv.status.exporting'));
@@ -537,7 +536,7 @@ export function PriceBookGrid(props: {
         rows.push(...answer.data);
         if (answer.data.length < EXPORT_PAGE_SIZE || rows.length >= answer.meta.totalCount) break;
       }
-      const files = exportFiles(rows, { bookName: book.name, date: new Date(), language });
+      const files = exportFiles(rows, { bookName: book.name, date: new Date(), language: csvLanguageOf(language) });
       for (const file of files) downloadText(file.name, file.content);
       setStatus(
         files.length === 1

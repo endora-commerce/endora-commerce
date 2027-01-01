@@ -34,6 +34,10 @@ Kliknij przycisk w nagłówku albo przejdź do `/compare`. Zobaczysz tabelę z p
 
 - Wiersz nagłówka zawsze pokazuje **nazwę**, **cenę** w walucie kanału sprzedaży i **główne zdjęcie**
   każdego produktu.
+- Ceny są takie jak w sklepie: brutto w sklepie pokazującym tylko ceny brutto, każda według stawki VAT
+  danego produktu; netto w sklepie pokazującym ceny netto. Sklep pokazujący obie ceny pokazuje tu cenę
+  netto z oznaczeniem „netto”. Produkt, którego stawki VAT nie udało się odczytać, ma cenę netto z
+  oznaczeniem „netto”. PDF pokazuje te same ceny co strona.
 - Niżej widać każdy atrybut, który administrator katalogu oznaczył jako porównywalny (waga, materiał,
   wymiary itd. — zależnie od kategorii).
 
@@ -90,8 +94,16 @@ PDF jest drukowany w języku, w którym wyświetlany jest sklep, z tymi samymi w
 produktów**: operator projektuje go w **Szablonach dokumentów** (otwiera je przycisk **Szablon PDF**
 na ekranie **Porównania**), z nagłówkiem porównania, tabelą porównania, linkiem do udostępniania i
 blokami ogólnymi, takimi jak logo czy stopka. Dopóki żaden szablon nie jest ustawiony jako domyślny,
-używany jest układ wbudowany. Gdy moduł Szablony dokumentów jest wyłączony, PDF ma stały układ po
-angielsku.
+używany jest układ wbudowany. Przykładowe porównanie w edytorze nazywa produkty i wiersze w
+edytowanym języku. Gdy moduł Szablony dokumentów jest wyłączony, PDF zachowuje stały układ.
+Tytuł i podpis trybu pochodzą z tłumaczeń modułu Porównania w języku eksportu, z uwzględnieniem
+zmian operatora i angielskiego jako języka zapasowego; każdy wiersz atrybutu nazywany jest
+w języku PDF, a gdy go brak — po angielsku.
+Kolumny usuniętych produktów w PDF o stałym układzie podlegają tym samym regułom tłumaczenia;
+strona porównania i PDF z szablonu zachowują dotychczasowe brzmienie.
+Słowa „netto” i „brutto” przy cenie pochodzą z tych samych tłumaczeń w obu układach. PDF z szablonu
+uwzględnia zmianę tłumaczenia wprowadzoną dla wszystkich kanałów sprzedaży, ale nie zmianę tylko dla
+jednego kanału.
 
 ### 7. Zakończ
 
@@ -173,7 +185,7 @@ który kanał oferuje, w przeciwnym razie język domyślny kanału (`requestScop
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
-| `GET /api/v1/comparisons/me` | storefront (anonimowy lub zalogowany klient) | Odczyt porównania wywołującego; `204 No Content`, gdy go nie ma |
+| `GET /api/v1/comparisons/me` | storefront (anonimowy lub zalogowany klient) | Odczyt porównania wywołującego; `204 No Content`, gdy go nie ma. Każdy produkt zawiera cenę netto `price`, `priceDisplayMode` i `vatRate` — stawkę VAT czytającego dla tego produktu (`null`, gdy nie udało się jej odczytać) |
 | `POST /api/v1/comparisons/me/products` | storefront | Dodanie produktu (przy pierwszym wywołaniu tworzy porównanie i ciasteczko `compare_token`); ponad limit kanału odrzucane z `409 COMPARISON_FULL` |
 | `DELETE /api/v1/comparisons/me/products/:productId` | storefront | Usunięcie produktu; `404 PRODUCT_NOT_IN_COMPARISON`, gdy go nie ma |
 | `PATCH /api/v1/comparisons/me` | storefront | Zmiana zapisanego widoku (`all` / `common` / `differences`) |
@@ -229,7 +241,8 @@ nie istnieje” — brak wiersza i `404 COMPARISON_NOT_FOUND` wystarczą, bez do
 ## Klient anonimowy → zalogowany
 
 Anonimowi klienci mają ciasteczko `compare_token` (HttpOnly, SameSite=Lax, Path=/, Max-Age = 1 rok).
-Przy logowaniu istniejący hook `onLogin` w `organizationsModule` odczytuje to ciasteczko i wywołuje
+Po zakończeniu logowania krok rejestrowany przez ten moduł, `comparisons.adopt_guest_comparison`
+([kroki logowania](organizations.md#sign-in-steps)), odczytuje to ciasteczko i wywołuje
 `ComparisonService.adoptAnonymousComparison(...)`:
 
 - Klient bez porównania → porównanie anonimowe zostaje do niego przypisane (ustawiane jest
@@ -270,6 +283,17 @@ zastępczą. Adres `file://` ani ścieżka na serwerze nigdy nie są czytane.
 Moduł porównań nie ma w czasie kompilacji żadnych zależności od modułu `carts`. Usunięcie modułu
 porównań nie wpływa na działanie katalogu, ustawień, kanałów sprzedaży i koszyków — nie zostają
 żadne wiszące odwołania.
+
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta usuwane są jego porównania, a udostępnione linki do nich przestają
+działać. Codzienny przebieg (kolejka `comparisons.customer-erasure`) robi to samo dla kont
+zanonimizowanych wcześniej. Historia audytu dostaje jeden wpis na konto, z samą liczbą porównań.
+Porównanie gościa, który się nie zalogował, nie należy do żadnego konta i zostaje.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego porównania zostają do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

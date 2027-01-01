@@ -123,7 +123,7 @@ describe('SettingRowEditor — every control is named by the setting', () => {
     ['json', { valueType: 'json', defaultValue: {} }, 'textbox'],
     ['multi-line string', { multiline: true }, 'textbox'],
     ['string list', { valueType: 'string_list', defaultValue: [] }, 'textbox'],
-    ['number', { valueType: 'number', defaultValue: 3 }, 'spinbutton'],
+    ['number', { valueType: 'number', defaultValue: 3 }, 'textbox'],
     ['string', {}, 'textbox'],
   ] as const)('%s', (_kind, overrides, role) => {
     renderRow(setting(overrides as Partial<SettingDto>));
@@ -174,10 +174,12 @@ describe('SettingRowEditor — descriptions are linked to the control', () => {
     );
   });
 
-  it('links the read-only reason, and the control is disabled', () => {
+  it('links the read-only reason, and the control is read-only', () => {
     renderRow(setting({ editable: false }), { readOnly: true, readOnlyReasonId: 'group-reason' });
     const input = screen.getByRole('textbox', { name: 'Demo field' }) as HTMLInputElement;
-    expect(input.disabled).toBe(true);
+    // Issue #3238 — a locked text field stays focusable: read-only, not disabled.
+    expect(input.readOnly).toBe(true);
+    expect(input.disabled).toBe(false);
     expect(descriptions(input)).toContain('editor.readOnlyReason');
   });
 

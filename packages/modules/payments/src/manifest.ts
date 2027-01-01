@@ -21,6 +21,8 @@ import {
 export const paymentsErrorCodes = defineModuleErrorCodes([
   'PAYMENT_NOT_DUE',
   'PAYMENT_ORDER_CLOSED',
+  // Issue #3757 — settled returns lowered what is left to pay.
+  'PAYMENT_AMOUNT_LOWERED',
   'PAYMENT_ADAPTER_UNAVAILABLE',
   // Issue #630 (#86) — a payment whose own state refuses the request, at the
   // admin retry (`PaymentService.openRetry`) and the `receive_payment` ingress.
@@ -50,6 +52,17 @@ export const paymentsSettingsManifest = defineModuleSettingsManifest({
       groupCode: 'payments',
       valueType: 'boolean',
       defaultValue: true,
+    },
+    {
+      // Issue #3121 — read for the order's channel and judged when the e-mail is sent: the settings
+      // store validates no list item.
+      code: 'payments.status_email_recipients',
+      name: 'Payment e-mail recipients',
+      description:
+        "Up to 10 addresses that get a copy of each payment e-mail to a customer. These people see the customer's data in it.",
+      groupCode: 'payments',
+      valueType: 'string_list',
+      defaultValue: [],
     },
   ],
 });
@@ -84,7 +97,9 @@ export const manifest = defineModuleManifest({
   // one, and the guard is `organizationReadPort.assertCanTransact`. It is
   // already transitively before this module through `orders`, so the entry
   // changes no install or migration order — it states the edge.
+  // `_i18n` words the payment status in the buyer's e-mail (issue #3109).
   dependencies: [
+    '_i18n',
     'auth',
     'customer_accounts',
     'delivery_methods',
@@ -177,6 +192,7 @@ export const manifest = defineModuleManifest({
   errorCodes: [
     { code: paymentsErrorCodes.PAYMENT_NOT_DUE },
     { code: paymentsErrorCodes.PAYMENT_ORDER_CLOSED },
+    { code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED },
     { code: paymentsErrorCodes.PAYMENT_ADAPTER_UNAVAILABLE },
     // Issue #630 (#86) — the payment's own state refuses the request; they were
     // `409 VALIDATION_FAILED` with an English literal. A retry of a paid order
@@ -198,6 +214,8 @@ export const manifest = defineModuleManifest({
   // it has no admin screen of its own — so the directory and this declaration
   // arrive together.
   i18n: { bundlesDir: 'i18n' },
+  /** Issue #3419 — why an operator stated the outcome of a refund, cleared with the customer's data. */
+  erasureActions: ['payment.erase_refund_statement_reason'],
   docs: { dir: 'docs' },
   // Feature 047 — admin-editable transactional email owned by this module.
   transactionalEmails: [
@@ -208,7 +226,7 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'payment.statusLabel', label: 'Payment status', sampleValue: 'Paid' },
-        { key: 'payment.failureReason', label: 'Failure reason', sampleValue: 'Card declined' },
+        { key: 'payment.failureReason', label: 'Failure reason', sampleValue: 'The payment was not accepted.' },
       ],
     },
   ],

@@ -6,8 +6,14 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { CreditLimit } from '../entities/credit-limit.entity.js';
 import { CreditLimitReservation } from '../entities/credit-limit-reservation.entity.js';
 import { CreditLimitReturnTopup } from '../entities/credit-limit-return-topup.entity.js';
-import type { CreditTopupResult, OrganizationInheritancePort } from '@endora-commerce/contracts';
-import { compareDecimals, moneySum, isUuidShape } from '@endora-commerce/contracts';
+import type {
+  CreditTopupInput,
+  CreditTopupResult,
+  LowerDebtResult,
+  OrganizationInheritancePort,
+} from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+import { ERROR_CODES, compareDecimals, moneyDifference, moneySum, isUuidShape } from '@endora-commerce/contracts';
 import { availableCredit, coversAmount, creditAmount } from './credit-money.js';
 
 /**
@@ -58,17 +64,42 @@ export type AdjustResult =
   | { ok: false; code: 'ADJUSTMENT_BELOW_ACTIVE' };
 
 /**
- * What `creditFromReturn` answers (D-91).
- *
- * `CreditTopupResult` — the shape `returns` states and this module satisfies —
- * plus the one fact the port does not carry: whether this call is the one that
- * moved the grant. A retried settlement is `applied: true, alreadyApplied:
- * true`, which is what keeps the audit row and the domain event to one per
- * return case while the caller still sees a credited return.
+ * What `creditFromReturn` answers (D-91): the port's answer, plus the one fact
+ * the port does not carry — whether an earlier call already settled the case. A
+ * repeat is `alreadyApplied: true`, which is what keeps the audit row and the
+ * domain event to one per return case.
  */
 export interface CreditFromReturnResult extends CreditTopupResult {
   alreadyApplied: boolean;
 }
+
+/** A return being settled, as this module needs it. */
+type SettledReturn = CreditTopupInput;
+
+/** What one return did here: two-place decimal strings. */
+interface ReturnOutcome {
+  readonly already: boolean;
+  /** Taken off what is owed for the order. */
+  readonly lowered: string;
+  /** Added to the limit. */
+  readonly raised: string;
+  /** Neither: a refund pays it out, a credit leaves it to the operator. */
+  readonly left: string;
+  /** The limit after it, when the organization holds one and the return is a credit. */
+  readonly granted?: string;
+  readonly reservationId?: string;
+  /** Another rest than the one expected: nothing was written. */
+  readonly unexpected?: true;
+}
+
+/** With what the caller expects to be left to pay out, when it knows (issue #3395). */
+type ExpectedReturn = SettledReturn & { readonly expectedRemainder?: string };
+
+const remainderOf = (amount: string | number, lowered: string, raised: string): string =>
+  moneyDifference(amount, moneySum([lowered, raised]));
+
+/** Whether this very call raised the limit, which is what `credit_limit.adjusted.v1` announces. */
+const raisedNow = (outcome: ReturnOutcome): boolean => !outcome.already && compareDecimals(outcome.raised, 0) > 0;
 
 export class CreditLimitService {
   constructor(
@@ -295,79 +326,83 @@ export class CreditLimitService {
   }
 
   /**
-   * Credit an organization's grant for a settled return, **once per return
-   * case** (D-91).
+   * Settle a return as credit, **once per return case** (D-91).
+   *
+   * What is still owed for the order goes down first, and only the rest — what
+   * the customer has paid — raises the limit (issue #3377): raising it by an
+   * unpaid amount would grant credit for goods nobody paid for.
    *
    * The settlement ordering law attempts every external effect before it writes
    * any state, so a refusal from a later step leaves a case an admin can settle
-   * again — and the retry arrives here with the same `returnCaseId`. Until D-91
-   * this method's caller read the grant and added to it, ignoring the
-   * `returnCaseId` it was already being handed, so the second attempt credited
-   * the organization a second time.
-   *
-   * The credit and the `credit_limit_return_topups` row are written by one
-   * Command, so they commit together: the fact that a case was credited cannot
-   * outlive the credit, and the credit cannot outlive the fact. The unique
-   * index on `return_case_id` settles two concurrent retries.
+   * again, and the retry arrives here with the same `returnCaseId`. Both writes
+   * and the `credit_limit_return_topups` row commit in one Command, and the
+   * unique index on `return_case_id` settles two concurrent retries.
    */
-  async creditFromReturn(input: {
-    organizationId: string;
-    amount: number;
-    currency: string;
-    returnCaseId: string;
-  }): Promise<CreditFromReturnResult> {
-    if (this.commandBus) {
-      return this.commandBus.run(this.#creditFromReturnCommand(input));
-    }
+  async creditFromReturn(input: SettledReturn): Promise<CreditFromReturnResult> {
+    const outcome = await this.#settleReturn(input, 'credit');
+    return {
+      applied: compareDecimals(outcome.left, 0) === 0,
+      alreadyApplied: outcome.already,
+      lowered: outcome.lowered,
+      ...(outcome.granted !== undefined ? { availableAmountAfter: Number(outcome.granted) } : {}),
+    };
+  }
+
+  /**
+   * Take a refunded return off what is still owed for the order, once per return
+   * case (issue #3377). Answers what that covered, and what is left to pay out.
+   * Another rest than `expectedRemainder` changes nothing (issue #3395).
+   */
+  async lowerDebtFromReturn(input: SettledReturn & { expectedRemainder?: string }): Promise<LowerDebtResult> {
+    const { lowered, left, unexpected } = await this.#settleReturn(input, 'refund');
+    return { lowered, remainder: left, ...(unexpected ? { unexpected } : {}) };
+  }
+
+  async #settleReturn(input: ExpectedReturn, resolution: 'credit' | 'refund'): Promise<ReturnOutcome> {
+    if (this.commandBus) return this.commandBus.run(this.#settleReturnCommand(input, resolution));
     // Legacy fallback (no bus injected — e.g. unit tests): the same write,
     // unaudited, in the same single transaction.
     // Emitted after the commit, for the reason given in `adjust`.
     const em = this.emFactory();
-    const result = await em.transactional(
-      async (tx) => (await this.#applyCreditFromReturn(tx, input)).result,
-    );
-    if (result.applied && !result.alreadyApplied) {
-      this.#emitAdjusted({
-        organizationId: input.organizationId,
-        grantedAmount: result.availableAmountAfter ?? 0,
-      });
-    }
-    return result;
+    const outcome = await em.transactional((tx) => this.#applyReturn(tx, input, resolution));
+    if (raisedNow(outcome)) this.#emitAdjusted({ organizationId: input.organizationId, grantedAmount: Number(outcome.granted) });
+    return outcome;
   }
 
-  /** The `creditFromReturn` write expressed as a Command (audited via the bus). */
-  #creditFromReturnCommand(input: {
-    organizationId: string;
-    amount: number;
-    currency: string;
-    returnCaseId: string;
-  }): Command<CreditFromReturnResult> {
+  #settleReturnCommand(input: ExpectedReturn, resolution: 'credit' | 'refund'): Command<ReturnOutcome> {
     return {
-      action: 'credit_limit.credit_from_return',
+      action: `credit_limit.${resolution}_from_return`,
       objectType: 'credit_limit',
       objectId: input.organizationId,
       run: async ({ em }) => {
-        const applied = await this.#applyCreditFromReturn(em, input);
-        // Nothing moved: the organization has no grant, or this case was
-        // already credited. Commit without an audit row, as `adjust` does.
-        if (!applied.result.applied || applied.result.alreadyApplied) {
-          return { result: applied.result, skipAudit: true };
-        }
+        const outcome = await this.#applyReturn(em, input, resolution);
+        const changedFields = [
+          ...(compareDecimals(outcome.raised, 0) > 0 ? ['grantedAmount'] : []),
+          ...(compareDecimals(outcome.lowered, 0) > 0 ? ['reservationAmount'] : []),
+        ];
+        // Nothing moved: the case was settled before, nothing is owed, or the
+        // organization holds no limit. Commit without an audit row, as `adjust` does.
+        if (outcome.already || outcome.unexpected || changedFields.length === 0) return { result: outcome, skipAudit: true };
         return {
-          result: applied.result,
-          before: applied.before ?? null,
-          after: applied.after ?? null,
+          result: outcome,
+          before: null,
+          // Names, never values (#470): ids and field names, no amount.
+          after: {
+            changedFields,
+            returnCaseId: input.returnCaseId,
+            ...(outcome.reservationId ? { reservationId: outcome.reservationId } : {}),
+          },
         };
       },
-      event: (result) =>
-        result.applied && !result.alreadyApplied
+      event: (outcome) =>
+        raisedNow(outcome)
           ? {
               eventName: 'credit_limit.adjusted.v1',
               payload: {
                 eventId: randomUUID(),
                 occurredAt: new Date().toISOString(),
                 organizationId: input.organizationId,
-                amount: result.availableAmountAfter ?? 0,
+                amount: Number(outcome.granted),
               },
             }
           : undefined,
@@ -375,61 +410,146 @@ export class CreditLimitService {
   }
 
   /**
-   * Pure credit-from-return write on the given em — no audit, no event.
+   * Pure write on the given em — no audit, no event. Locks in the order
+   * `releaseByOrder` does, the reservation before the limit, and reads the row
+   * of the case only under them, so a repeat waits and then sees it.
    *
-   * The marker row is read first: an organization that has already been
-   * credited for this case is answered with the grant as it stands, so a retry
-   * is a no-op rather than a second credit. The grant itself is read under the
-   * same pessimistic lock `adjust` uses, and the over-allocation guard does not
-   * apply — a credit raises the grant, so it can never fall below what is
-   * already reserved.
+   * No lock on the limit for the debt alone: lowering a reservation only frees
+   * credit, and a placement that has just summed the reservations saw less.
    */
-  async #applyCreditFromReturn(
-    em: EntityManager,
-    input: { organizationId: string; amount: number; currency: string; returnCaseId: string },
-  ): Promise<{
-    result: CreditFromReturnResult;
-    before?: Record<string, unknown>;
-    after?: Record<string, unknown>;
-  }> {
-    const alreadyCredited = await em.findOne(CreditLimitReturnTopup, {
-      returnCaseId: input.returnCaseId,
-    });
-    if (alreadyCredited) {
-      const limit = await em.findOne(CreditLimit, { organizationId: input.organizationId });
+  async #applyReturn(em: EntityManager, input: ExpectedReturn, resolution: 'credit' | 'refund'): Promise<ReturnOutcome> {
+    const reservation = input.owedOrderId
+      ? await em.findOne(
+          CreditLimitReservation,
+          { orderId: input.owedOrderId },
+          { orderBy: { createdAt: 'desc' }, lockMode: LockMode.PESSIMISTIC_WRITE },
+        )
+      : null;
+    const limit =
+      resolution === 'credit'
+        ? await em.findOne(CreditLimit, { organizationId: input.organizationId }, { lockMode: LockMode.PESSIMISTIC_WRITE })
+        : null;
+
+    const settled = await em.findOne(
+      CreditLimitReturnTopup,
+      { returnCaseId: input.returnCaseId },
+      // As `CreditTopupReadService`: filtered, a related payer's row would read as absent.
+      { filters: { org: false } },
+    );
+    if (settled) {
+      if (settled.resolution !== resolution) {
+        throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `This return was already settled as a ${settled.resolution}.`, {
+          returnCaseId: input.returnCaseId,
+        });
+      }
       return {
-        result: {
-          applied: true,
-          alreadyApplied: true,
-          ...(limit ? { availableAmountAfter: Number(limit.grantedAmount) } : {}),
-        },
+        already: true,
+        lowered: settled.reservationLowered,
+        raised: settled.limitRaised,
+        left: remainderOf(settled.amount, settled.reservationLowered, settled.limitRaised),
+        ...(limit ? { granted: limit.grantedAmount } : {}),
       };
     }
 
-    const limit = await em.findOne(
-      CreditLimit,
-      { organizationId: input.organizationId },
+    const owed = reservation?.status === 'active' && reservation.currency === input.currency ? reservation.amount : '0';
+    const lowered = creditAmount(compareDecimals(owed, input.amount) < 0 ? owed : input.amount);
+    // Under the lock on the reservation: a payment for the order releases it.
+    if (input.expectedRemainder !== undefined && compareDecimals(moneyDifference(input.amount, lowered), input.expectedRemainder) !== 0) {
+      return { already: false, lowered, raised: '0.00', left: moneyDifference(input.amount, lowered), unexpected: true };
+    }
+    if (reservation && compareDecimals(lowered, 0) > 0) {
+      reservation.amount = moneyDifference(reservation.amount, lowered);
+      if (compareDecimals(reservation.amount, 0) === 0) {
+        reservation.status = 'released';
+        reservation.releasedAt = new Date();
+        reservation.releasedReason = 'returned';
+      }
+    }
+
+    // No limit to raise is a declared outcome, not a failure: the settlement
+    // records `pending_manual` and an operator settles it out of band.
+    const paid = moneyDifference(input.amount, lowered);
+    const raised = limit ? paid : '0.00';
+    if (limit) limit.grantedAmount = creditAmount(moneySum([limit.grantedAmount, raised]));
+
+    if (compareDecimals(lowered, 0) > 0 || compareDecimals(raised, 0) > 0) {
+      em.persist(
+        em.create(CreditLimitReturnTopup, {
+          returnCaseId: input.returnCaseId,
+          organizationId: input.organizationId,
+          amount: creditAmount(input.amount),
+          currency: input.currency,
+          resolution,
+          reservationId: compareDecimals(lowered, 0) > 0 ? reservation!.id : null,
+          reservationLowered: lowered,
+          limitRaised: raised,
+        }),
+      );
+    }
+    return {
+      already: false,
+      lowered,
+      raised,
+      left: remainderOf(input.amount, lowered, raised),
+      ...(limit ? { granted: limit.grantedAmount } : {}),
+      ...(compareDecimals(lowered, 0) > 0 ? { reservationId: reservation!.id } : {}),
+    };
+  }
+
+  /**
+   * Takes back what {@link lowerDebtFromReturn} did for a case whose rest was
+   * certainly not paid out (issue #3395), so the case can be settled another way.
+   * A reservation the return itself ended is active again only while the order is
+   * still owed; one that was paid off or cancelled since stays released.
+   */
+  async restoreDebtFromReturn(input: { organizationId: string; returnCaseId: string; owedOrderId?: string | null }): Promise<void> {
+    if (!this.commandBus) {
+      await this.emFactory().transactional((tx) => this.#restoreDebt(tx, input));
+      return;
+    }
+    await this.commandBus.run(this.restoreDebtFromReturnCommand(input));
+  }
+
+  /** {@link restoreDebtFromReturn} as a Command, for `returns` to run as a child of its own (issue #3342). */
+  restoreDebtFromReturnCommand(input: { organizationId: string; returnCaseId: string; owedOrderId?: string | null }): Command<void> {
+    return {
+      action: 'credit_limit.refund_from_return_undone',
+      objectType: 'credit_limit',
+      objectId: input.organizationId,
+      run: async ({ em }) => {
+        const reservationId = await this.#restoreDebt(em, input);
+        if (!reservationId) return { result: undefined, skipAudit: true };
+        return {
+          result: undefined,
+          before: null,
+          after: { changedFields: ['reservationAmount'], returnCaseId: input.returnCaseId, reservationId },
+        };
+      },
+    };
+  }
+
+  /** The reservation given back, or `null` when the case lowered none. Locks as `#applyReturn` does. */
+  async #restoreDebt(em: EntityManager, input: { returnCaseId: string; owedOrderId?: string | null }): Promise<string | null> {
+    const find = () =>
+      em.findOne(CreditLimitReturnTopup, { returnCaseId: input.returnCaseId, resolution: 'refund' }, { filters: { org: false }, refresh: true });
+    const seen = await find();
+    if (!seen?.reservationId) return null;
+    const reservation = await em.findOneOrFail(
+      CreditLimitReservation,
+      { id: seen.reservationId },
       { lockMode: LockMode.PESSIMISTIC_WRITE },
     );
-    // No grant to credit. A declared outcome, not a failure: the settlement
-    // records `pending_manual` and an operator settles it out of band.
-    if (!limit) return { result: { applied: false, alreadyApplied: false } };
-
-    const newAmount = Number(moneySum([limit.grantedAmount, input.amount]));
-    limit.grantedAmount = creditAmount(newAmount);
-    em.persist(
-      em.create(CreditLimitReturnTopup, {
-        returnCaseId: input.returnCaseId,
-        organizationId: input.organizationId,
-        amount: creditAmount(input.amount),
-        currency: input.currency,
-      }),
-    );
-    return {
-      result: { applied: true, alreadyApplied: false, availableAmountAfter: newAmount },
-      // Names, never values (#470): the return case is an id, the amount is not recorded.
-      after: { changedFields: ['grantedAmount'], returnCaseId: input.returnCaseId },
-    };
+    const settled = await find();
+    if (!settled) return null;
+    const endedByReturn = reservation.status === 'released' && reservation.releasedReason === 'returned';
+    if (reservation.status === 'active' || (endedByReturn && input.owedOrderId === reservation.orderId)) {
+      reservation.amount = moneySum([reservation.amount, settled.reservationLowered]);
+      reservation.status = 'active';
+      reservation.releasedAt = null;
+      reservation.releasedReason = null;
+    }
+    em.remove(settled);
+    return reservation.id;
   }
 
   #emitAdjusted(input: { organizationId: string; grantedAmount: number }): void {

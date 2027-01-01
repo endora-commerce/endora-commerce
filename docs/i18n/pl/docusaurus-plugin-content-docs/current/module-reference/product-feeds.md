@@ -42,6 +42,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `taxes` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — feedy produktowe są tworzone, duplikowane, rotowane, pobierane i dostarczane jak dotąd; żaden administrator nie dostaje odmowy z powodu swojej widoczności produktów |
 
 ## Uprawnienia
 
@@ -94,4 +95,4 @@ polecenia mają postać `pnpm --filter backend run cli -- product_feeds <command
 
 | Polecenie | Działanie |
 | --- | --- |
-| `pnpm run cli product_feeds reencrypt-secrets` | Ponownie szyfruje bieżącym kluczem każdy zapisany token feedu. |
+| `pnpm run cli product_feeds reencrypt-secrets` | Dawna nazwa polecenia `settings reencrypt-secrets`, które obejmuje też tokeny feedów. |

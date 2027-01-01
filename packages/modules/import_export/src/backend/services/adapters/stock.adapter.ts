@@ -12,6 +12,13 @@ import type { ImportExportAdapter, ImportExportPorts } from '../adapter.js';
  * deterministic UUID pasted into the function body. Both go with the write: the
  * rows belong to `inventory`, so `inventory` applies them, and the row a caller
  * passes names a SKU and a quantity because that is all a spreadsheet knows.
+ *
+ * Issue #3792 — the export names each row's warehouse by its code, the default
+ * one included, so the file read back puts every quantity where it came from.
+ * The import reads the column when the file has it; a file without it, written
+ * before the column existed, keeps its meaning: every row in the default
+ * warehouse. The column is therefore not in {@link importHeader}, which is what
+ * a file must carry.
  */
 export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
   return {
@@ -19,7 +26,10 @@ export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
     owners: ['inventory', 'catalog'],
     exportPermission: 'inventory:read',
     importPermission: 'inventory:write',
-    exportHeader: ['product_sku', 'variant_id', 'on_hand', 'reserved'] as const,
+    // Spec 202 (FR-085, owner ruling 2026-11-26) — a whole-catalogue file of product-keyed rows.
+    refusedToNarrowedProductScopes: true,
+    // Appended, so a reader of the earlier four columns by position still finds them.
+    exportHeader: ['product_sku', 'variant_id', 'on_hand', 'reserved', 'warehouse_code'] as const,
 
     async exportRows(): Promise<string[][]> {
       // The SKU is `catalog`'s and the level is `inventory`'s, so the export is
@@ -30,20 +40,28 @@ export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
       if (products.length === 0) return [];
       const skuByProductId = new Map(products.map((p) => [p.id, p.sku]));
       const levels = await ports.inventoryStock.listStockForProducts([...skuByProductId.keys()]);
+      // Every warehouse, a switched-off one too: its stock is stock, and the import says why it refuses it.
+      const codeByWarehouseId = new Map((await ports.inventoryStock.listWarehouses()).map((w) => [w.id, w.code]));
       return levels
-        .map<[string, string, string, string] | null>((l) => {
+        // A row that does not count is left out (issue #3558): importing the file again would
+        // otherwise give a variant its own quantity, and the product would count per variant.
+        .filter((l) => l.counted !== false)
+        .flatMap((l) => {
           const sku = skuByProductId.get(l.productId);
-          if (!sku) return null;
-          return [sku, l.variantId ?? '', String(l.onHand), String(l.reserved)];
-        })
-        .filter((row): row is [string, string, string, string] => row !== null);
+          const warehouseCode = codeByWarehouseId.get(l.warehouseId);
+          if (!sku || warehouseCode === undefined) return [];
+          return [[sku, l.variantId ?? '', String(l.onHand), String(l.reserved), warehouseCode]];
+        });
     },
 
     importHeader: ['product_sku', 'variant_id', 'on_hand'] as const,
 
-    async importRows(records): Promise<BulkImportReport> {
+    async importRows(records, options): Promise<BulkImportReport> {
+      const namesWarehouses = (options?.header ?? []).includes('warehouse_code');
       const errors: BulkImportRowError[] = [];
       const rows: StockLevelImportRow[] = [];
+      /** The file's index of each row handed on. */
+      const indexes: number[] = [];
 
       for (const [index, record] of records.entries()) {
         // The export prefixes an SKU a spreadsheet would read as a formula; the import drops it.
@@ -61,11 +79,20 @@ export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
         }
 
         const variantId = record['variant_id']?.trim() || null;
-        rows.push({ productSku, variantId, onHand });
+        // An empty cell names no warehouse: the default one, as in a file without the column.
+        const warehouseCode = namesWarehouses ? readCsvCell(record['warehouse_code']?.trim() ?? '') : '';
+        rows.push({ productSku, variantId, onHand, ...(warehouseCode ? { warehouseCode } : {}) });
+        indexes.push(index);
       }
 
-      if (errors.length > 0) return { imported: 0, errors };
-      return ports.inventoryStockImport.importStockLevels(rows);
+      // The rows that can be stored are; the others are reported (issue #3558).
+      const report = await ports.inventoryStockImport.importStockLevels(rows);
+      return {
+        ...report,
+        errors: [...errors, ...report.errors.map((error) => ({ ...error, index: indexes[error.index]! }))].sort(
+          (a, b) => a.index - b.index,
+        ),
+      };
     },
   };
 }

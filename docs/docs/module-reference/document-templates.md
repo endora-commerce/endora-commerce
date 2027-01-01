@@ -29,6 +29,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Module | Binding | What it means |
 | --- | --- | --- |
+| `_i18n` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `assets_library` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -38,7 +39,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `document_templates:read` | View document templates | — |
-| `document_templates:write` | Edit document templates | `document_templates:read` |
+| `document_templates:write` | Edit document templates | `document_templates:read`, `assets.read` |
 
 ## Command palette
 

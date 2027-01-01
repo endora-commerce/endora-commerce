@@ -15,7 +15,7 @@ describe('CatalogProductReadService.findPricingRefsByIds — the statement', () 
     const em = {
       execute: async (sql: string, params: unknown[] = []) => {
         calls.push({ sql, params });
-        return [{ id: 'a', attribute_values: { color: 'red' } }, { id: 'b', attribute_values: null }];
+        return [{ id: 'a', type: 'simple', attribute_values: { color: 'red' } }, { id: 'b', type: 'virtual', attribute_values: null }];
       },
     } as unknown as EntityManager;
     return { read: new CatalogProductReadService(() => em), calls };
@@ -32,11 +32,11 @@ describe('CatalogProductReadService.findPricingRefsByIds — the statement', () 
     expect(String(calls[0]!.params[0]).split(',')).toHaveLength(70_000);
   });
 
-  it('answers the attribute values, an absent one as empty', async () => {
+  it('answers the type and the attribute values, an absent one as empty', async () => {
     const { read } = service();
     expect(await read.findPricingRefsByIds(['a', 'b'])).toEqual([
-      { id: 'a', attributeValues: { color: 'red' } },
-      { id: 'b', attributeValues: {} },
+      { id: 'a', type: 'simple', attributeValues: { color: 'red' } },
+      { id: 'b', type: 'virtual', attributeValues: {} },
     ]);
   });
 

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { CartBuyingForService } from './cart-buying-for.js';
 import { CartApprovalService } from './cart-approval-service.js';
-import type { CartAuditService } from './cart-audit-service.js';
 import type { CartApprovalStatus } from '../entities/cart.entity.js';
 
 /**
@@ -42,6 +41,7 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
     flush: async () => {
       flushed += 1;
     },
+    transactional: async (body: (em: unknown) => Promise<unknown>) => body(tx),
   };
   const usable = opts.usable ?? true;
   const terms = opts.terms ?? 'payer';
@@ -72,12 +72,20 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
       return out;
     },
   };
-  // The approval re-arm a content change stages beside it, with the rows it records observed.
+  // The Command that writes a change of a cart in approval, with the history rows it stages observed.
   const recorded: Array<Record<string, unknown>> = [];
+  const tx = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
+    findOne: async () => cart,
+    find: async () => items,
+    create: (_entity: unknown, data: Record<string, unknown>) => data,
+    persist: (row: Record<string, unknown>) => void recorded.push(row),
+    flush: em.flush,
+  };
+  const run = async (command: Command<unknown>) => (await command.run({ em: tx } as unknown as CommandContext)).result;
   const approval = new CartApprovalService(
-    (() => em) as unknown as () => EntityManager,
-    { recordWithin: (_em: unknown, rows: Array<Record<string, unknown>>) => recorded.push(...rows) } as unknown as CartAuditService,
-    ...([{}, {}, {}, {}, {}] as unknown as [never, never, never, never, never]),
+    ...([() => em, {}, {}, {}, {}, {}, {}, { run }] as unknown as ConstructorParameters<typeof CartApprovalService>),
   );
   const service = new CartBuyingForService({
     emFactory: () => em as never,
@@ -165,43 +173,47 @@ describe('CartBuyingForService', () => {
     expect(await service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT })).toBeNull();
   });
 
-  it('an approved cart returns to pending approval when a payer is chosen for it', async () => {
+  it('an approved cart must be sent again when a payer is chosen for it', async () => {
     const { service, cart, recorded, flushed } = harness({ approvalStatus: 'approved' });
     await service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
-    expect(cart.approvalStatus).toBe('pending');
+    expect(cart.approvalStatus).toBe('not_required');
     expect(recorded).toEqual([
       expect.objectContaining({
         cartId: 'cart-1',
         actorId: 'acc-1',
         action: 'approval_resubmission_required',
         fromState: 'approved',
-        toState: 'pending',
+        toState: 'not_required',
       }),
     ]);
-    // The transition is written by the flush that writes the new payer.
-    expect(flushed()).toBe(1);
+    // The new payer is written by the Command that makes the transition, not on the caller's manager.
+    expect(flushed()).toBe(0);
   });
 
-  it('an approved cart returns to pending approval when its payer is cleared', async () => {
+  it('an approved cart must be sent again when its payer is cleared', async () => {
     const h = harness();
     await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
     h.cart.approvalStatus = 'approved';
     await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: null });
-    expect(h.cart.approvalStatus).toBe('pending');
-    expect(h.recorded).toEqual([expect.objectContaining({ fromState: 'approved', toState: 'pending' })]);
+    expect(h.cart.approvalStatus).toBe('not_required');
+    expect(h.recorded).toEqual([expect.objectContaining({ fromState: 'approved', toState: 'not_required' })]);
   });
 
-  it('an approved cart returns to pending approval when a read resets its payer', async () => {
+  it('an approved cart must be sent again when a read resets its payer', async () => {
     const h = harness();
     await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
     const broken = harness({ usable: false, approvalStatus: 'approved' });
     Object.assign(broken.cart, { ...h.cart, approvalStatus: 'approved' });
     Object.assign(broken.items, h.items);
     const reset = await broken.service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT });
-    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y, approvalStatus: 'pending' });
-    expect(broken.cart.approvalStatus).toBe('pending');
+    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y, approvalStatus: 'not_required' });
+    expect(broken.cart.approvalStatus).toBe('not_required');
     expect(broken.recorded).toEqual([
-      expect.objectContaining({ action: 'approval_resubmission_required', fromState: 'approved', toState: 'pending' }),
+      expect.objectContaining({
+        action: 'approval_resubmission_required',
+        fromState: 'approved',
+        toState: 'not_required',
+      }),
     ]);
   });
 

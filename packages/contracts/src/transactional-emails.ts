@@ -5,6 +5,7 @@
 // Puck data; their email-safe component set is owned by @endora-commerce/email-components.
 
 import { z } from 'zod';
+import type { EmailListUnsubscribe } from './email.js';
 
 // ---------------------------------------------------------------------------
 // Shared primitives
@@ -48,6 +49,12 @@ export const transactionalEmailManifestEntrySchema = z.object({
   description: z.string().max(2000).optional(),
   group: z.string().max(64).optional(),
   variables: z.array(emailVariableDescriptorSchema).default([]),
+  /**
+   * For an e-mail that is new in a release and goes to customers: an installation that had this
+   * module's e-mails before starts with it switched off, and an operator switches it on. A new
+   * installation starts with it on. Read once, when the definition is first created.
+   */
+  offAfterUpgrade: z.boolean().optional(),
 });
 export type TransactionalEmailManifestEntry = z.infer<typeof transactionalEmailManifestEntrySchema>;
 
@@ -91,6 +98,13 @@ export const resolvedEmailContentSchema = z.object({
   content: puckDataTreeSchema,
   source: z.enum(['channel', 'global', 'default']),
   version: z.number().int().nullable(),
+  /**
+   * Issue #3779 — the language of the text above, which is not always the one asked for: a
+   * language with no text is answered with the text a send falls back to (English, then the
+   * e-mail's first language). When it differs from the language asked for, that language has no
+   * text of its own, and an editor must not show this text as if it did.
+   */
+  language: z.string(),
 });
 export type ResolvedEmailContent = z.infer<typeof resolvedEmailContentSchema>;
 
@@ -102,6 +116,19 @@ export const transactionalEmailDetailSchema = z.object({
   description: z.string().nullable(),
   active: z.boolean(),
   languages: z.array(z.string()),
+  /**
+   * Issue #2457 — the tags this e-mail may be edited and stored under: its own
+   * `languages`, then every content language of a sales channel whose primary
+   * language is an enabled translation language, each once. A save under any
+   * other tag is refused with `422 VALIDATION_FAILED`.
+   */
+  editableLanguages: z.array(z.string()),
+  /**
+   * Issue #3779 — the languages the e-mail has text in at this scope: the shipped default's, then
+   * the stored ones (a channel scope counts the shop-wide ones it inherits). The languages an editor
+   * may copy text from into a language that has none.
+   */
+  contentLanguages: z.array(z.string()),
   variables: z.array(emailVariableDescriptorSchema),
   scope: z.object({ salesChannelId: z.string().nullable(), language: z.string() }),
   effective: resolvedEmailContentSchema,
@@ -180,6 +207,27 @@ export const previewEmailResponseSchema = z.object({
 });
 export type PreviewEmailResponse = z.infer<typeof previewEmailResponseSchema>;
 
+/**
+ * Issue #3776 — the blocks and templates an editor's preview draws, each picked as a send on the
+ * channel in the language would pick it: the reader's language, English, `fallbackLanguage` (the
+ * e-mail's first language), then the embed's own first language with content. `language` is the
+ * one each is drawn in, so the screen can say when it is not the one chosen.
+ */
+export const emailEmbedPreviewQuerySchema = z.object({
+  salesChannelId: z.string().uuid().optional(),
+  language: z.string().min(2).max(12),
+  fallbackLanguage: z.string().min(2).max(12).optional(),
+});
+export type EmailEmbedPreviewQuery = z.infer<typeof emailEmbedPreviewQuerySchema>;
+
+const pickedEmailEmbedSchema = z.object({ content: puckDataTreeSchema, language: z.string() });
+
+export const emailEmbedPreviewSchema = z.object({
+  blocks: z.record(z.string(), pickedEmailEmbedSchema),
+  templates: z.record(z.string(), pickedEmailEmbedSchema),
+});
+export type EmailEmbedPreview = z.infer<typeof emailEmbedPreviewSchema>;
+
 // ---------------------------------------------------------------------------
 // Reusable blocks & templates
 // ---------------------------------------------------------------------------
@@ -200,6 +248,15 @@ export const emailBlockDetailSchema = emailBlockSummarySchema.extend({
   description: z.string().nullable(),
   content: z.record(z.string(), puckDataTreeSchema),
   salesChannelIds: z.array(z.string()),
+  /**
+   * Issue #3776 — the tags this block (or template) may be written in, by the
+   * e-mail rule of #2457: its own `languages`, then every content language of the
+   * sales channels it is linked to (of every channel when it is linked to none),
+   * each kept while its primary language is an enabled translation language. A
+   * content save under a tag that is neither here nor in `languages` is refused
+   * with `422 VALIDATION_FAILED`.
+   */
+  editableLanguages: z.array(z.string()),
 });
 export type EmailBlockDetail = z.infer<typeof emailBlockDetailSchema>;
 
@@ -209,7 +266,12 @@ export const createEmailBlockRequestSchema = z.object({
   description: z.string().max(2000).optional(),
   active: z.boolean().optional(),
   salesChannelIds: z.array(z.string().uuid()).optional(),
-  languages: z.array(z.string().min(2).max(12)).min(1),
+  /**
+   * Issue #3776 — optional. Left out, the block (or template) starts in the
+   * content languages of the sales channels it can be used in, and in the
+   * platform's default language when they offer none. Given, it is stored as is.
+   */
+  languages: z.array(z.string().min(2).max(12)).min(1).optional(),
 });
 export type CreateEmailBlockRequest = z.infer<typeof createEmailBlockRequestSchema>;
 
@@ -350,6 +412,12 @@ export interface TransactionalEmailSendInput {
    * was written for — rather than only by a recipient and a message id.
    */
   document?: { type: string; id: string };
+  /**
+   * Issue #3029 — the address of the mail program's own unsubscribe button, for an e-mail sent
+   * under a consent the recipient can withdraw. Handed to the transport as it is
+   * (`EmailMailerSendInput.listUnsubscribe`); a sender names the address, never a header.
+   */
+  listUnsubscribe?: EmailListUnsubscribe;
   meta?: Record<string, unknown>;
 }
 
@@ -482,10 +550,14 @@ export interface EmailDefaultsRegistryPort {
  *
  * **The scope a message renders in** (issue #1256). A caller that knows the
  * recipient's sales channel and language passes them, and the message is
- * rendered from that channel's content in that language — the per-channel
- * override, else the global one, else the module default, each falling back to
- * the e-mail's first language (`TransactionalEmailSender`'s own resolution).
- * The two are resolved independently:
+ * rendered for that channel in that language (`TransactionalEmailSender`'s own
+ * resolution, issue #2457). Language beats scope: the recipient's language —
+ * the exact tag, then a tag of the same primary language — across the
+ * per-channel override, the global one and the module default, skipped while
+ * that primary language is not an enabled translation language; then English
+ * across the same three; then the e-mail's first language. The message is
+ * written in the language of the body that answered. The two are resolved
+ * independently:
  *
  * - `salesChannelId` absent or `null`, or naming a channel that no longer
  *   resolves → the **system-default channel**, which always exists (D-47);
@@ -514,6 +586,10 @@ export interface TemplateEmailSendInput {
   meta?: Record<string, unknown> | undefined;
   /** The recipient's sales channel; absent or `null` = the system-default channel. */
   salesChannelId?: string | null | undefined;
-  /** The recipient's content language (BCP-47); absent or `null` = the channel's default language. */
+  /**
+   * The recipient's content language (BCP-47); absent or `null` = the channel's
+   * default language. Any tag: one whose primary language is not enabled reads
+   * the English body.
+   */
   language?: string | null | undefined;
 }

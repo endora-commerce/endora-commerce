@@ -230,5 +230,12 @@ export const recentActivity = defineModuleRecentActivity({
       icon: 'Sparkles',
       labelKey: 'activity.verb.prompt_action.execute',
     },
+    {
+      // Issue #2474 — a delegated bulk run's end is its own Command, recorded
+      // once by the poll that finishes it, not a second `execute` entry.
+      action: 'prompt_action.complete',
+      icon: 'Sparkles',
+      labelKey: 'activity.verb.prompt_action.complete',
+    },
   ],
 });

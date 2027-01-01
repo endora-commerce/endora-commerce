@@ -21,6 +21,7 @@ const client = {
   listCountries: vi.fn(),
   listCurrencies: vi.fn(),
   listTranslations: vi.fn(),
+  listTranslatedLanguages: vi.fn(),
   setDefaultLanguage: vi.fn(),
   setDefaultCountry: vi.fn(),
   setDefaultCurrency: vi.fn(),
@@ -95,15 +96,16 @@ beforeEach(() => {
   client.listCountries.mockResolvedValue({ data: [country] });
   client.listCurrencies.mockResolvedValue({ data: [currency] });
   client.listTranslations.mockResolvedValue({ data: [] });
+  client.listTranslatedLanguages.mockResolvedValue({ data: {} });
 });
 
 const successBanners = (): Element[] =>
   Array.from(document.querySelectorAll('[data-slot="alert"][data-variant="success"]'));
 
 const CASES: Array<{ name: string; ui: () => ReactElement; setDefault: keyof typeof client; done: string }> = [
-  { name: 'Languages', ui: () => <LanguagesTab />, setDefault: 'setDefaultLanguage', done: 'language.madeDefault' },
-  { name: 'Currencies', ui: () => <CurrenciesTab />, setDefault: 'setDefaultCurrency', done: 'currency.madeDefault' },
-  { name: 'Countries', ui: () => <CountriesTab />, setDefault: 'setDefaultCountry', done: 'country.madeDefault' },
+  { name: 'Languages', ui: () => <LanguagesTab canWrite />, setDefault: 'setDefaultLanguage', done: 'language.madeDefault' },
+  { name: 'Currencies', ui: () => <CurrenciesTab canWrite />, setDefault: 'setDefaultCurrency', done: 'currency.madeDefault' },
+  { name: 'Countries', ui: () => <CountriesTab canWrite />, setDefault: 'setDefaultCountry', done: 'country.madeDefault' },
 ];
 
 /** Open the only row's menu and pick *Set default* (issue #1562). */

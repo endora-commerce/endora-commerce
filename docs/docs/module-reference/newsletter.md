@@ -36,13 +36,15 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `email` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `customer_accounts` | no | refuses-without `consentProofArchivePort` — a newsletter subscriber can be deleted neither by an operator nor with the anonymisation of their account, since the proof of their consents could not be kept |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `newsletter:read` | View newsletter | — |
-| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | — |
+| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | `assets.read` |
 
 ## Command palette
 

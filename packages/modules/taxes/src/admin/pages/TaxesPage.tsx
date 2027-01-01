@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Percent, Plus } from 'lucide-react';
-import { ApiError, apiClient, cn, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { ApiError, apiClient, cn, useSurfaceVisibility, formatPercent } from '@endora-commerce/admin-kit/lib';
+import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus, DecimalInput } from '@endora-commerce/admin-kit/ui';
 import {
   CountryPicker,
   ListPage,
@@ -12,7 +12,7 @@ import {
   useConfirmDialog,
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
 interface AdminTax {
   id: string;
@@ -30,6 +30,7 @@ const PRODUCT_TYPES = ['simple', 'variant', 'grouped', 'virtual'] as const;
 const VAT_STATUSES = ['vat_payer', 'vat_exempt', 'reverse_charge'] as const;
 
 export function TaxesPage(): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('core');
   const { confirm, confirmDialog } = useConfirmDialog();
   /**
@@ -186,7 +187,7 @@ export function TaxesPage(): ReactNode {
                     <code className="font-mono text-xs">{r.code}</code>
                   </TableCell>
                   <TableCell className="font-medium">{r.name}</TableCell>
-                  <TableCell className="tabular-nums">{(r.rate * 100).toFixed(1)}%</TableCell>
+                  <TableCell className="tabular-nums">{formatPercent(r.rate, language)}</TableCell>
                   <TableCell>{r.country ?? '—'}</TableCell>
                   <TableCell>{r.productType ?? '—'}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">
@@ -325,13 +326,12 @@ function UpsertDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="trate">{t('taxes.field.rate')}</Label>
-            <Input
+            <DecimalInput
               id="trate"
-              type="number"
-              step="0.001"
-              min="0"
+              places={4}
+              min={0}
               value={rate}
-              onChange={(e): void => setRate(e.target.value)}
+              onValueChange={setRate}
             />
           </div>
           <div className="space-y-2">

@@ -94,6 +94,8 @@ export interface RecordPhraseOptions {
   resultCount: number;
   /** Forwarded as `X-Sales-Channel`. Resolved server-side from the page context. */
   salesChannelCode: string | undefined;
+  /** The buyer's session, on a channel closed to anonymous visitors only: it refuses the count without one (#3146). */
+  sessionCookie?: string | undefined;
 }
 
 /**
@@ -111,6 +113,7 @@ export async function recordPhrase(opts: RecordPhraseOptions): Promise<void> {
     'Content-Type': 'application/json',
     Accept: 'application/json',
     ...channelHeaders(opts.salesChannelCode),
+    ...(opts.sessionCookie ? { Cookie: `b2b_session=${opts.sessionCookie}` } : {}),
   };
   try {
     await fetch(`${opts.apiBaseUrl}/api/v1/search/record`, {

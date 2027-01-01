@@ -64,9 +64,17 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents, for `docs-only-change.ts`.
+          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.2'
+      # A change to documentation alone leaves out the steps below that no page can
+      # affect; see `backend/scripts/docs-only-change.ts`. Anything else, and any
+      # failure to tell, runs them.
+      - id: scope
+        run: node backend/scripts/docs-only-change.ts || echo "docs_only=false" >> "$GITHUB_OUTPUT"
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
@@ -75,6 +83,9 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:packages
-      - run: pnpm --filter storefront run build
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm run build:packages
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm --filter storefront run build

@@ -1,10 +1,9 @@
 import { isUuidShape, type ModerationInputDigest, type OrganizationModerationDecision, type OrganizationModerationTrigger } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type Command } from '@endora-commerce/platform/commands';
 import type { PolicyTraceEntry } from '@endora-commerce/platform/kernel';
 import { Organization } from '../entities/organization.entity.js';
 import { OrganizationModerationEvaluation } from '../entities/organization-moderation-evaluation.entity.js';
 import { makeApproveOrganizationCommand } from './approve-organization.command.js';
-import { withCallerOptions } from './caller-options.js';
 
 /**
  * The source code the child approval records (`specs/186-aggregate-ports/`

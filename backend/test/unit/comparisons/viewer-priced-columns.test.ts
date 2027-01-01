@@ -7,8 +7,8 @@ import {
   type CatalogGalleryPort,
   type CatalogProductReadPort,
   type CatalogProductRecord,
-  type ListingPrice,
-  type ListingPricePort,
+  type ListingPriceDetail,
+  type ListingPriceDetailPort,
   type OrganizationDetailsPort,
   type OrganizationRecord,
   type PriceOrganization,
@@ -191,14 +191,17 @@ const catalogProductsStub: CatalogProductReadPort = {
   listPricingRefs: async () => [],
   findPricingRefsByIds: async () => [],
   listVariantsByProductIds: async () => [],
+  describeVariants: async () => [],
   findVariantsBySkus: async () => [],
   findVariantInProduct: async () => null,
   findPackagingUnitInProduct: async () => null,
   listPackagingUnitsByProductIds: async () => [],
   listLinksBySourceIds: async () => [],
+  listAccessoryLinksBySourceIds: async () => [],
   listValueOverridesByProductIds: async () => [],
   listProductIdsByAttributeValue: async () => [],
   pageProductsByAdminName: async () => ({ ids: [], total: 0 }),
+  listChannelStatuses: async () => new Map(),
 };
 
 /**
@@ -208,19 +211,24 @@ const catalogProductsStub: CatalogProductReadPort = {
 function pricingByOrganization(
   amounts: Record<string, string>,
   seen: Array<PriceOrganization | null | undefined>,
-): ListingPricePort {
+): ListingPriceDetailPort {
   return {
-    resolveListingPrices: async (input) => {
+    resolveListingPriceDetails: async (input) => {
       seen.push(input.context.organization);
       const key = input.context.organization?.id ?? 'channel';
-      const out = new Map<string, ListingPrice>();
+      const out = new Map<string, ListingPriceDetail>();
       for (const product of input.products) {
         out.set(product.id, {
-          source: 'price_list',
-          amount: amounts[key] ?? amounts['channel']!,
-          currency: 'PLN',
-          priceListId: `list-${key}`,
-          isSale: false,
+          price: {
+            source: 'price_list',
+            amount: amounts[key] ?? amounts['channel']!,
+            currency: 'PLN',
+            priceListId: `list-${key}`,
+            isSale: false,
+          },
+          basePrice: null,
+          salePrice: null,
+          displayMode: 'net_only',
         });
       }
       return out;
@@ -254,7 +262,7 @@ function organizationsPort(
 }
 
 function serviceWith(
-  listingPrices: ListingPricePort,
+  listingPrices: ListingPriceDetailPort,
   organizations: OrganizationDetailsPort,
 ): ComparisonService {
   return new ComparisonService(
@@ -458,17 +466,22 @@ function mixedVisibilityService(priced: string[][]): ComparisonService {
     ...catalogProductsStub,
     findByIds: async (ids) => ids.map((id) => records[id]!).filter(Boolean),
   };
-  const listingPrices: ListingPricePort = {
-    resolveListingPrices: async (input) => {
+  const listingPrices: ListingPriceDetailPort = {
+    resolveListingPriceDetails: async (input) => {
       priced.push(input.products.map((p) => p.id));
-      const out = new Map<string, ListingPrice>();
+      const out = new Map<string, ListingPriceDetail>();
       for (const product of input.products) {
         out.set(product.id, {
-          source: 'price_list',
-          amount: '10.00',
-          currency: 'PLN',
-          priceListId: 'list-1',
-          isSale: false,
+          price: {
+            source: 'price_list',
+            amount: '10.00',
+            currency: 'PLN',
+            priceListId: 'list-1',
+            isSale: false,
+          },
+          basePrice: null,
+          salePrice: null,
+          displayMode: 'net_only',
         });
       }
       return out;

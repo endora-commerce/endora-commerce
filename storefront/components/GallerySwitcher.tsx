@@ -88,7 +88,12 @@ export function GallerySwitcher(rawProps: {
     0,
     props.gallery.findIndex((g) => g.labels.includes('base_image')),
   );
-  const [index, setIndex] = useState(baseIndex);
+  // Issue #377 — the image itself is kept, not its place: a choice of variant shows other images, and
+  // the one the buyer is looking at stays open when it is among them.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const openIndex = props.gallery.findIndex((g) => g.id === openId);
+  const safeIndex = openIndex === -1 ? baseIndex : openIndex;
+  const itemIds = props.gallery.map((g) => g.id).join(' ');
   const [zoomed, setZoomed] = useState(false);
   // Reduced-motion is read client-side so the slide easing can be dropped
   // without depending on a stylesheet rule (dev-server CSS can lag the JS).
@@ -124,10 +129,10 @@ export function GallerySwitcher(rawProps: {
         setZoomed(false);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        setIndex((i) => Math.max(0, Math.min(i, count - 1) - 1));
+        setOpenId(itemIds.split(' ')[Math.max(0, safeIndex - 1)]!);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        setIndex((i) => Math.min(count - 1, Math.min(i, count - 1) + 1));
+        setOpenId(itemIds.split(' ')[Math.min(count - 1, safeIndex + 1)]!);
       }
     };
     document.addEventListener('keydown', onKey);
@@ -137,19 +142,18 @@ export function GallerySwitcher(rawProps: {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [zoomed, count]);
+  }, [zoomed, count, safeIndex, itemIds]);
 
   if (count === 0) {
     return <div className="aspect-square rounded-md bg-surface-alt" aria-hidden="true" />;
   }
 
-  const safeIndex = Math.min(index, count - 1);
   const active = props.gallery[safeIndex]!;
   const activeIsVideo = active.asset.kind === 'video';
 
   const goTo = (next: number): void => {
     if (next < 0 || next >= count) return;
-    setIndex(next);
+    setOpenId(props.gallery[next]!.id);
   };
 
   const onTouchStart = (e: ReactTouchEvent): void => {
@@ -359,7 +363,7 @@ export function GallerySwitcher(rawProps: {
                 }}
                 disabled={safeIndex === 0}
                 aria-label={t('commerce.gallery.previous')}
-                className="absolute left-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
+                className="absolute left-4 top-1/2 grid h-touch w-touch -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
               >
                 <Chevron dir="left" />
               </button>
@@ -371,7 +375,7 @@ export function GallerySwitcher(rawProps: {
                 }}
                 disabled={safeIndex === count - 1}
                 aria-label={t('commerce.gallery.next')}
-                className="absolute right-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
+                className="absolute right-4 top-1/2 grid h-touch w-touch -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
               >
                 <Chevron dir="right" />
               </button>

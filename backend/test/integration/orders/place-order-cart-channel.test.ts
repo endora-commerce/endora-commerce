@@ -155,12 +155,16 @@ describe('order placement — the basket of the order’s channel', () => {
     const forced: typeof realPlacement = {
       readActiveForPlacement: (em, ctx) =>
         realPlacement.readActiveForPlacement(em, { ...ctx, salesChannelId: fx.a.id }),
+      closeForOrder: (em, input) => realPlacement.closeForOrder(em, input),
       completeForOrder: (em, input) => realPlacement.completeForOrder(em, input),
       findPriceDrift: (em, input) => realPlacement.findPriceDrift(em, input),
       refreshLinePrices: (input) => realPlacement.refreshLinePrices(input),
       readWorkingForPlacement: (em, ctx) => realPlacement.readWorkingForPlacement(em, ctx),
       discardWorkingBasket: (input) => realPlacement.discardWorkingBasket(input),
+      unusableCoupon: (em, input) => realPlacement.unusableCoupon(em, input),
+      dropUnusableCoupon: (input) => realPlacement.dropUnusableCoupon(input),
       awaitsApproval: (input) => realPlacement.awaitsApproval(input),
+      judgeApproval: (input, em) => realPlacement.judgeApproval(input, em),
     };
     const registry = new PaymentAdapterRegistry();
     for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');

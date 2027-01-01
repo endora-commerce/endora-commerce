@@ -117,7 +117,10 @@ export async function registerRecentActivityRoutes(
       // A failed parse throws a ZodError, which the platform's error envelope
       // answers as `400 VALIDATION_FAILED` like every other route (issue #1339).
       const query = querySchema.parse(request.query ?? {});
-      const input: { limit?: number } = {};
+      const input: { limit?: number; language: string } = {
+        // Issue #2602 — the rows are named in the language the reader is answered in.
+        language: await request.responseLanguage(),
+      };
       if (query.limit !== undefined) input.limit = query.limit;
       return recentActivityService.list(input);
     },

@@ -3,6 +3,7 @@ import { ADMIN_SESSION_COOKIE_NAME } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { cliCommands } from '@endora-commerce/mod-admin-users';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -18,7 +19,8 @@ import { Session } from '../../helpers/package-entities.js';
  * audit row. It used to do neither.
  *
  * The command is driven through the module's own `cliCommands` declaration,
- * over the harness's composed container.
+ * over the harness's composed container, inside the system scope the host's
+ * CLI dispatcher opens around every module command.
  */
 
 const EMAIL = 'cli-rerun@example.com';
@@ -36,12 +38,14 @@ describe('admin_users create — re-run on an existing account', () => {
       cradle: () => h.container.cradle,
     } as unknown as ModuleContext;
     const command = cliCommands.find((c) => c.name === 'create')!;
-    const code = await command.run({
-      ctx,
-      argv: [`--email=${EMAIL}`, `--password=${password}`, '--first-name=Cli', '--last-name=Rerun'],
-      out: (line) => lines.push(line),
-      err: (line) => lines.push(line),
-    });
+    const code = await withSystemScope('test: admin_users create', () =>
+      command.run({
+        ctx,
+        argv: [`--email=${EMAIL}`, `--password=${password}`, '--first-name=Cli', '--last-name=Rerun'],
+        out: (line) => lines.push(line),
+        err: (line) => lines.push(line),
+      }),
+    );
     return { code: code ?? 0, lines };
   }
 

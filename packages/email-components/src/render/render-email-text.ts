@@ -1,5 +1,11 @@
 // Pure plain-text email renderer (feature 047 + email builder expansion).
 
+import {
+  DEFAULT_LOGO_ALT,
+  footerTextFor,
+  logoAlt,
+  type EmailLayoutTexts,
+} from '../defaults/layout-texts.js';
 import type { PuckDataTree } from '../schema/envelope.js';
 import type { EmailSocialProps } from '../schema/component-types.js';
 import { EMAIL_ORDER_LABELED_FIELDS } from '../schema/component-types.js';
@@ -7,8 +13,9 @@ import {
   renderContributedBlock,
   type EmailBlockRenderingOptions,
 } from './block-renderers.js';
-import { footerLegalPlainText, guardLoneVariableHref, renderEmailHtml } from './render-email-html.js';
-import { emailHtmlToPlainText } from './sanitize-email-html.js';
+import { footerLegalPlainText, guardLoneVariableHref, orderLinesLoop, renderEmailHtml } from './render-email-html.js';
+import type { EmailOrderLabelOverrides } from './order-labels.js';
+import { emailHtmlToPlainText, linksAsWords, sanitizeEmailHtml } from './sanitize-email-html.js';
 
 export interface RenderEmailTextEmbeds {
   blocks: Record<string, PuckDataTree>;
@@ -22,6 +29,10 @@ export interface RenderEmailTextOptions extends EmailBlockRenderingOptions {
   language?: string;
   /** Handed to contributed renderers whose text is derived from their HTML. */
   accentColor?: string;
+  /** Handed to the HTML a contributed block's slots are drawn with (issue #2457). */
+  orderLabels?: EmailOrderLabelOverrides;
+  /** The shared layout's texts the caller resolved (issue #3076). */
+  layoutTexts?: EmailLayoutTexts;
 }
 
 interface PuckNode {
@@ -36,6 +47,8 @@ interface Ctx {
   tree: PuckDataTree;
   language: string;
   accent: string;
+  orderLabels: EmailOrderLabelOverrides;
+  layoutTexts: EmailLayoutTexts;
   contributed: EmailBlockRenderingOptions;
 }
 
@@ -75,15 +88,20 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
     case 'transactional_emails.EmailCallout':
       return `${str(p, 'text')}\n`;
     case 'transactional_emails.EmailFooterLegal':
-      return `${footerLegalPlainText(str(p, 'text'))}\n`;
+      return `${footerLegalPlainText(footerTextFor(str(p, 'text'), ctx.language, ctx.layoutTexts))}\n`;
     case 'transactional_emails.EmailRichText':
-      return `${emailHtmlToPlainText(str(p, 'html'))}\n`;
+      return `${emailHtmlToPlainText(linksAsWords(sanitizeEmailHtml(str(p, 'html'))))}\n`;
     case 'transactional_emails.EmailButton': {
       const href = str(p, 'href');
       return guardLoneVariableHref(href, `${str(p, 'label', 'Button')}${href ? `: ${href}` : ''}\n`);
     }
-    case 'transactional_emails.EmailImage':
     case 'transactional_emails.EmailLogo': {
+      const alt = str(p, 'alt');
+      if (alt !== DEFAULT_LOGO_ALT) return alt ? `[${alt}]\n` : '';
+      const name = logoAlt(alt, ctx.layoutTexts);
+      return name ? `${name}\n` : '';
+    }
+    case 'transactional_emails.EmailImage': {
       const alt = str(p, 'alt');
       return alt ? `[${alt}]\n` : '';
     }
@@ -152,14 +170,15 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
         return `${str(p, 'title', 'Order summary')}\n${str(p, 'body')}\n`;
       }
       const lines = [str(p, 'title', 'Order summary')];
-      lines.push('{{for item in order.items}}');
       const parts: string[] = [];
       if (p['showSku'] === true) parts.push('{{var item.sku}}');
       if (p['showName'] !== false) parts.push('{{var item.name}}');
       if (p['showQuantity'] !== false) parts.push('× {{var item.quantity}}');
       if (p['showPrice'] !== false) parts.push('{{var item.price}}');
-      lines.push(parts.join(' '));
-      lines.push('{{/for}}');
+      const more =
+        '{{if order.moreItemsText}}\n{{var order.moreItemsText}}' +
+        '{{if order.moreItemsUrl}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}\n{{/if}}';
+      lines.push(orderLinesLoop(`\n${parts.join(' ')}\n`) + more);
       if (p['showTotals'] === true) lines.push('{{var order.summaryText}}');
       return `${lines.join('\n')}\n`;
     }
@@ -211,6 +230,8 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
                 maxDepth: ctx.maxDepth,
                 language: ctx.language,
                 accentColor: ctx.accent,
+                orderLabels: ctx.orderLabels,
+                layoutTexts: ctx.layoutTexts,
                 ...ctx.contributed,
               },
             ),
@@ -242,6 +263,8 @@ export function renderEmailText(
     tree: safeTree,
     language: opts.language ?? 'en-US',
     accent: opts.accentColor ?? '#1f2937',
+    orderLabels: opts.orderLabels ?? {},
+    layoutTexts: opts.layoutTexts ?? {},
     contributed: {
       ...(opts.blockRenderers ? { blockRenderers: opts.blockRenderers } : {}),
       ...(opts.onBlockError ? { onBlockError: opts.onBlockError } : {}),

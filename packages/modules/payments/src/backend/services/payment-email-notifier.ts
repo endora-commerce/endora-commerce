@@ -3,14 +3,24 @@
 // admin-editable template to the order's customer. Best-effort; event-bus
 // dispatch isolates handler errors.
 
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { compareDecimals } from '@endora-commerce/contracts';
 import type {
+  AdminI18nTranslatePort,
   CustomerAccountReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
+  TransactionalEmailSendInput,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import {
+  messageLanguageOf,
+  rethrowIfModuleDisabled,
+  sendOfficeEmailCopies,
+  type SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
+
+/** The addresses that get a copy of the payment e-mail (issue #3121). */
+export const PAYMENT_STATUS_EMAIL_RECIPIENTS_SETTING = 'payments.status_email_recipients';
 
 /**
  * Why the payment-status e-mail did — or did not — go out (issue #78).
@@ -34,6 +44,8 @@ export type PaymentEmailNotSentReason =
    * buyer "paid" or "failed" would contradict the order they see.
    */
   | 'payment_status_differs'
+  /** The order's total is 0: nobody paid anything, so there is no payment to tell of (issue #3575). */
+  | 'nothing_to_pay'
   /** The operator switched the `payment_status_changed` e-mail off. */
   | 'deactivated'
   /** No mailer is wired behind the sender. */
@@ -45,6 +57,9 @@ export type PaymentEmailNotSentReason =
   /** The send raised, and the payment stays recorded. */
   | 'failed';
 
+/** Answers about the e-mail itself, which hold for a copy of it too. */
+const NOBODY_GETS_IT: ReadonlySet<PaymentEmailNotSentReason> = new Set(['deactivated', 'no_transport', 'no_definition']);
+
 export type PaymentEmailResult = { sent: true } | { sent: false; reason: PaymentEmailNotSentReason };
 
 /**
@@ -54,7 +69,6 @@ export type PaymentEmailResult = { sent: true } | { sent: false; reason: Payment
 export type PaymentEmailLog = (message: string, context: Record<string, unknown>) => void;
 
 export interface PaymentEmailNotifierDeps {
-  emFactory: () => EntityManager;
   /**
    * Feature 075 Phase C — the order and its buyer come from the ports their
    * owners publish, not from `Order` and `CustomerAccount`. Both fail closed
@@ -64,8 +78,14 @@ export interface PaymentEmailNotifierDeps {
    * refusal reaches the subscriber rather than being logged as `failed`.
    */
   orderRead: OrderReadPort;
+  /** The language of the order's confirmation (issue #3109). */
+  emailLanguage: OrderEmailLanguagePort;
   customerAccountRead: CustomerAccountReadPort;
   getTransactionalEmailSender: () => TransactionalEmailSender | undefined;
+  /** Words the status in the e-mail's language, with the order's channel's own wording (issue #3109). */
+  translator: Pick<AdminI18nTranslatePort, 'translate'>;
+  /** Reads who gets a copy of the e-mail (issue #3121). */
+  settings: Pick<SettingsReadPort, 'get'>;
   log?: PaymentEmailLog;
 }
 
@@ -90,12 +110,10 @@ export class PaymentEmailNotifier {
   async notify(
     orderId: string,
     status: 'paid' | 'failed',
-    failureReason: string | null,
   ): Promise<PaymentEmailResult> {
     const sender = this.deps.getTransactionalEmailSender();
     if (!sender) return this.notSent(orderId, 'no_sender');
     try {
-      const em = this.deps.emFactory();
       const order = await this.deps.orderRead.findById(orderId);
       if (!order) return this.notSent(orderId, 'order_not_found');
       // Read at send time, through the owner's port: `failed` only while the
@@ -103,25 +121,45 @@ export class PaymentEmailNotifier {
       // brought us here is true about the Payment row, not necessarily about
       // the order (a late decline on an order already marked paid).
       if (order.paymentStatus !== status) return this.notSent(orderId, 'payment_status_differs');
+      if (status === 'paid' && compareDecimals(order.total, 0) === 0) return this.notSent(orderId, 'nothing_to_pay');
       const customer = await this.deps.customerAccountRead.findById(
         order.placedByCustomerAccountId,
       );
-      if (!customer?.email) return this.notSent(orderId, 'no_recipient');
-      const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
-      const outcome = await sender.send({
+      const language = await this.deps.emailLanguage.languageOf(order);
+      const words = (key: string): Promise<string> =>
+        this.deps.translator.translate('payments', key, messageLanguageOf(language), undefined, {
+          channel: order.salesChannelId,
+        });
+      const statusLabel = await words(`email.paymentStatus.${status}`);
+      // What the gateway reported is a code or a sentence for the shop, kept on the payment for the
+      // operator. The customer reads our own words, in a template the shop saved itself too.
+      const failureReason = status === 'failed' ? await words('email.paymentFailureReason') : '';
+      const message = {
         code: 'payment_status_changed',
         salesChannelId: order.salesChannelId,
-        language: channel?.defaultLanguage ?? 'en-US',
-        to: customer.email,
+        language,
         messageId: `payment_status_changed:${order.id}:${status}`,
         variables: {
           order: { businessId: order.businessId },
-          payment: { status, statusLabel: status === 'paid' ? 'Paid' : 'Failed', failureReason: failureReason ?? '' },
+          payment: { status, statusLabel, failureReason },
         },
         meta: { orderId: order.id, kind: 'payment_status_changed', status },
-      });
-      if (outcome.status !== 'sent') return this.notSent(orderId, outcome.status);
-      return { sent: true };
+      };
+      const customerEmail = customer?.email || null;
+      const result = await this.toCustomer(sender, orderId, message, customerEmail);
+      // The office gets its copies also when the customer has no address, or their message failed;
+      // nobody gets one of an e-mail that is switched off (issue #3121).
+      if (result.sent || !NOBODY_GETS_IT.has(result.reason)) {
+        await sendOfficeEmailCopies({
+          sender,
+          settings: this.deps.settings,
+          settingCode: PAYMENT_STATUS_EMAIL_RECIPIENTS_SETTING,
+          message,
+          customerEmail,
+          notSent: (reason, error) => this.logNotSent('a copy of the payment-status e-mail was not sent', orderId, reason, error),
+        });
+      }
+      return result;
     } catch (error) {
       // A switched-off module is a presence answer about the whole operation,
       // not a message that failed to render; absorbing it would report "sent
@@ -133,16 +171,36 @@ export class PaymentEmailNotifier {
     }
   }
 
+  private async toCustomer(
+    sender: TransactionalEmailSender,
+    orderId: string,
+    message: Omit<TransactionalEmailSendInput, 'to'>,
+    to: string | null,
+  ): Promise<PaymentEmailResult> {
+    if (to === null) return this.notSent(orderId, 'no_recipient');
+    try {
+      const outcome = await sender.send({ ...message, to });
+      return outcome.status === 'sent' ? { sent: true } : this.notSent(orderId, outcome.status);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      return this.notSent(orderId, 'failed', error);
+    }
+  }
+
   private notSent(
     orderId: string,
     reason: PaymentEmailNotSentReason,
     error?: unknown,
   ): PaymentEmailResult {
-    this.log('[payments] the payment-status e-mail was not sent', {
+    this.logNotSent('the payment-status e-mail was not sent', orderId, reason, error);
+    return { sent: false, reason };
+  }
+
+  private logNotSent(what: string, orderId: string, reason: string, error?: unknown): void {
+    this.log(`[payments] ${what}`, {
       orderId,
       reason,
       ...(error === undefined ? {} : { error: error instanceof Error ? error.message : error }),
     });
-    return { sent: false, reason };
   }
 }

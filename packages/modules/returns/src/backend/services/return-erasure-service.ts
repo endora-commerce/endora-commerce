@@ -1,9 +1,34 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort, ObjectStoragePort } from '@endora-commerce/contracts';
+import type { CustomerAccountReadPort, EmailDeliveryAnonymizationPort, ObjectStoragePort } from '@endora-commerce/contracts';
 import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { keepsRefundAccountOnErasure } from '../domain/erased-refund-account.js';
+import { withoutDeductionReasons } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
+import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
+import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
+import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
+import type { RefundStatementErasure } from './refund-statement-erasure.js';
+import { lockLastRefunds } from './return-refund-account-service.js';
+
+/** What the erasure of an account clears on its cases, as its audit entry names it. */
+export const ERASED_FIELDS = [
+  'contact',
+  'returnAddress',
+  'deductionReason',
+  'consumerName',
+  'confirmationEmail',
+  'refundAccountNumber',
+  'refundMethodConsentNote',
+  'withdrawalReceivedNote',
+  'withdrawalMarkReason',
+  'reimbursementExcludedReason',
+  'goodsNotExpectedReason',
+  'alternativeConsentNote',
+  'withdrawalComment',
+] as const;
 
 /**
  * Erasing a customer's personal data from their return cases
@@ -12,9 +37,14 @@ import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.
  * Feature 180 is what makes `returns` hold personal data — the contact data, the
  * ship-back address and the files of a case — so it is what makes it take part in the
  * customer anonymisation: on every case **filed by** the account the contact and the
- * address are nulled and `personal_data_erased_at` stamped, and every file of those cases
+ * address are nulled, the operator's reason for an amount withheld on a line cleared (issue
+ * #2787, ruling Q-7 — an issued debit note keeps its own snapshot), the comment sent with a
+ * withdrawal deleted (issue #905), the refund account number cleared unless a transfer can still
+ * follow (issue #905, owner decision of 2026-12-29: the refund account number of an erased account is
+ * kept until 30 days after payout; the hourly pass of `ReturnRefundAccountService` clears it later), and
+ * `personal_data_erased_at` stamped, and every file of those cases
  * and every pending upload of the account goes, bytes first, then the row. Lines,
- * purchase data and comments stay, so the case remains workable. One audited Command per
+ * purchase data and the other comments stay, so the case remains workable. One audited Command per
  * account run, names and counts only. The event erases at once; the maintenance sweep
  * reconciles what was missed while the module was off.
  *
@@ -32,7 +62,9 @@ export const RECONCILE_PAGE = 500;
 export interface ReturnErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
+  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds' | 'findByEmail'>;
+  /** `email`'s log of what was sent, which names the address a withdrawal statement gave (issue #905). */
+  readonly emailDeliveries: EmailDeliveryAnonymizationPort;
   /** `assets_library`'s object store, where the files' bytes are (research R-12). */
   readonly storage: Pick<ObjectStoragePort, 'getForBackend'>;
   readonly now?: () => Date;
@@ -42,6 +74,8 @@ export interface ReturnErasureServiceDeps {
    * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
   readonly erasure: ErasureGrant;
+  /** Issue #3419 — the reasons `payments` keeps. The daily pass clears what {@link ReturnErasureService.reconcile} erases. */
+  readonly refundStatements: Pick<RefundStatementErasure, 'clear'>;
 }
 
 export class ReturnErasureService {
@@ -49,7 +83,11 @@ export class ReturnErasureService {
 
   /** The event's body: erase in the system scope — there is no request behind it. */
   eraseForAccount(customerAccountId: string): Promise<number> {
-    return withSystemScope(RETURNS_ERASE_FOR_ACCOUNT_REASON, () => this.erase(customerAccountId));
+    return withSystemScope(RETURNS_ERASE_FOR_ACCOUNT_REASON, async () => {
+      const erased = await this.erase(customerAccountId);
+      await this.deps.refundStatements.clear(customerAccountId);
+      return erased;
+    });
   }
 
   /** Erase one account's data; answers the number of cases stamped. Runs inside a system scope. */
@@ -60,9 +98,26 @@ export class ReturnErasureService {
       (await em.count(ReturnCase, { customerAccountId, personalDataErasedAt: null })) +
       (await em.count(ReturnCaseAttachment, { customerAccountId }));
     if (pending === 0) return 0;
+    await this.forgetStatedAddresses(customerAccountId);
     return this.deps.commandBus.run(
       eraseReturnPersonalDataCommand(customerAccountId, this.now(), (row) => this.deleteObject(row), this.deps.erasure),
     );
+  }
+
+  /**
+   * The addresses the account's withdrawal statements gave leave `email`'s delivery log too, before
+   * the statements forget them (issue #905). `customers` does it for the account's own. An address
+   * another live account uses stays: its log is that person's.
+   */
+  private async forgetStatedAddresses(customerAccountId: string): Promise<void> {
+    const statements = await this.deps
+      .emFactory()
+      .find(ReturnWithdrawalStatement, { customerAccountId, confirmationEmail: { $ne: null } }, { fields: ['id', 'confirmationEmail'] });
+    for (const address of new Set(statements.map((s) => s.confirmationEmail!.trim().toLowerCase()))) {
+      const holder = await this.deps.customerAccounts.findByEmail(address);
+      const another = holder !== null && holder.id !== customerAccountId && holder.deletedAt === null && holder.anonymizedAt === null;
+      if (!another) await this.deps.emailDeliveries.anonymizeForRecipient(address);
+    }
   }
 
   /** Accounts anonymised while `returns` was off whose cases still hold their data. */
@@ -120,6 +175,8 @@ export class ReturnErasureService {
   }
 
   private async filers(after: string | null): Promise<string[]> {
+    // unfiltered-query-builder: the erasure sweep goes through the accounts of every
+    // Organization, to erase the personal data in the returns of those that were anonymised.
     const rows = (await this.deps
       .emFactory()
       .createQueryBuilder(ReturnCase, 'c')
@@ -174,8 +231,29 @@ export function eraseReturnPersonalDataCommand(
           'all',
           em.getTransactionContext(),
         );
-      const cases = await em.find(ReturnCase, { customerAccountId, personalDataErasedAt: null }, { fields: ['id'] });
+      // Issue #905 — the cases, then their refunds, under lock before anything is decided: a settlement
+      // (which writes the case under its lock) or a payout confirmation (the refund under its own) that
+      // is under way is waited for, and one that comes later waits for this.
+      const cases = await em.find(
+        ReturnCase,
+        { customerAccountId, personalDataErasedAt: null },
+        {
+          fields: ['id', 'refundAccountNumber', 'consumerWithdrawal', 'resolutionType', 'closedAt', 'nothingOwed'],
+          lockMode: LockMode.PESSIMISTIC_WRITE,
+          disableIdentityMap: true,
+        },
+      );
       const caseIds = cases.map((c) => c.id);
+      const lastRefunds = await lockLastRefunds(em, caseIds);
+      // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+      // until 30 days after payout). Issue #905 — whether nothing is owed is the case's stored marker, not
+      // judged again here: that would read the order outside this transaction; the hourly pass clears a
+      // number kept before the marker appears.
+      const keptIds = new Set(
+        cases
+          .filter((c) => c.refundAccountNumber != null && keepsRefundAccountOnErasure(c, lastRefunds.get(c.id) ?? null, at))
+          .map((c) => c.id),
+      );
       const files = await em.find(ReturnCaseAttachment, {
         $or: [...(caseIds.length > 0 ? [{ returnCaseId: { $in: caseIds } }] : []), { customerAccountId }],
       });
@@ -188,17 +266,84 @@ export function eraseReturnPersonalDataCommand(
         await em.nativeUpdate(
           ReturnCase,
           { id: { $in: caseIds } },
-          { contact: null, returnAddress: null, personalDataErasedAt: at },
+          {
+            contact: null,
+            returnAddress: null,
+            personalDataErasedAt: at,
+            // Issue #905 — what an operator wrote freely; the dates, who and what was agreed stay.
+            // So does the day a marked withdrawal was received (issue #3778): the settlement counts from it.
+            refundMethodConsentNote: null,
+            withdrawalReceivedNote: null,
+            withdrawalMarkReason: null,
+            reimbursementExcludedReason: null,
+            goodsNotExpectedReason: null,
+            alternativeConsentNote: null,
+          },
         );
+        // Issue #905 — the account number, except where a transfer can still follow; the hourly pass clears those.
+        const clearedIds = caseIds.filter((id) => !keptIds.has(id));
+        if (clearedIds.length > 0) await em.nativeUpdate(ReturnCase, { id: { $in: clearedIds } }, { refundAccountNumber: null });
+        await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
+        await eraseDecisionReasons(em, caseIds);
+        // Issue #905 (owner ruling of 2026-11-07) — a withdrawal statement is the shop's
+        // evidence and stays; the name and the address of who sent it do not.
+        await em.nativeUpdate(
+          ReturnWithdrawalStatement,
+          { returnCaseId: { $in: caseIds } },
+          { consumerName: null, confirmationEmail: null, submissionDigest: null },
+        );
+        await eraseWithdrawalComments(em, caseIds, customerAccountId);
       }
       if (fileIds.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: fileIds } });
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress'] },
+        // Issue #905 — how many cases kept the number: a count, never the number.
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: [...ERASED_FIELDS], refundAccountsKept: keptIds.size },
       };
     },
   };
+}
+
+/**
+ * Issue #905 — the comment a consumer sent with the withdrawal function
+ * is free text of theirs, so it goes with the name and the address. It is stored as the case's first
+ * comment, written by the account in the Command that wrote the statement, before the statement: the
+ * account's comments on the case up to the statement's own creation. Later replies, and the comment of
+ * a return filed through the returns form, stay as every other comment does.
+ */
+export async function eraseWithdrawalComments(em: EntityManager, caseIds: readonly string[], customerAccountId: string): Promise<void> {
+  const statements = await em.find(
+    ReturnWithdrawalStatement,
+    { returnCaseId: { $in: [...caseIds] }, channel: { $in: [...WITHDRAWAL_FUNCTION_CHANNELS] } },
+    { fields: ['returnCaseId', 'createdAt'] },
+  );
+  for (const statement of statements) {
+    await em.nativeDelete(ReturnCaseComment, {
+      returnCaseId: statement.returnCaseId,
+      authorCustomerAccountId: customerAccountId,
+      createdAt: { $lte: statement.createdAt },
+    });
+  }
+}
+
+/** The doors of the withdrawal function, whose statement can carry a comment (`withdrawalChannelSchema`). */
+const WITHDRAWAL_FUNCTION_CHANNELS = ['withdrawal_function', 'withdrawal_function_public'] as const;
+
+/**
+ * Issue #2903 — the same reasons inside the decision of an unfinished
+ * settlement. The settlement still finishes: a document it issues then states
+ * the generic wording.
+ */
+export async function eraseDecisionReasons(em: EntityManager, caseIds: readonly string[]): Promise<void> {
+  const unfinished = await em.find(
+    ReturnCase,
+    { id: { $in: [...caseIds] }, settlementDecidedAt: { $ne: null } },
+    { fields: ['id', 'settlementDecision'], disableIdentityMap: true, lockMode: LockMode.PESSIMISTIC_WRITE },
+  );
+  for (const rc of unfinished) {
+    await em.nativeUpdate(ReturnCase, { id: rc.id }, { settlementDecision: withoutDeductionReasons(rc.settlementDecision) });
+  }
 }
 
 /**

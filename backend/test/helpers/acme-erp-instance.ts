@@ -12,6 +12,7 @@ import {
 } from '@endora-commerce/test-kit/database';
 
 import mikroOrmConfig from '../../src/db/mikro-orm.config.js';
+import { INSTALLED_PACKAGE_INSTANCES_DIR } from './temp-fixture-dirs.js';
 
 /**
  * The worked example `mod-acme-erp` installed into a throwaway instance root,
@@ -39,7 +40,7 @@ import mikroOrmConfig from '../../src/db/mikro-orm.config.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, '..', 'fixtures', 'installed-packages', 'mod-acme-erp');
-const SCRATCH = join(here, '..', '.installed-package-instances');
+const SCRATCH = join(here, '..', INSTALLED_PACKAGE_INSTANCES_DIR);
 
 /** The package root inside an instance root. */
 export const ACME_ERP_PACKAGE = join('node_modules', '@acme', 'mod-acme-erp');
@@ -70,7 +71,13 @@ export interface AcmeErpInstance {
   readonly dispose: () => Promise<void>;
 }
 
-export async function bootAcmeErpInstance(): Promise<AcmeErpInstance> {
+/**
+ * `edit` rewrites files of the installed copy before anything reads it — a
+ * manifest that declares a permission, say, and a column guarded by it.
+ */
+export async function bootAcmeErpInstance(
+  edit?: (packageRoot: string) => void,
+): Promise<AcmeErpInstance> {
   const baseUrl = process.env[BASE_DATABASE_URL_ENV];
   const template = process.env[TEMPLATE_DATABASE_ENV];
   if (!baseUrl || !template) {
@@ -79,7 +86,7 @@ export async function bootAcmeErpInstance(): Promise<AcmeErpInstance> {
         `migrated template to clone; run under the backend vitest configuration.`,
     );
   }
-  const installed = installAcmeErp();
+  const installed = installAcmeErp(edit);
   const clone = await cloneTemplateForCaller(baseUrl, template);
   const previous = {
     DATABASE_URL: process.env['DATABASE_URL'],

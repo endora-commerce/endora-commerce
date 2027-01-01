@@ -1,5 +1,533 @@
 # @endora-commerce/admin-kit
 
+## 0.117.0
+
+### Minor Changes
+
+- 52ff837: `ProductBrowserDialog` and `LineGroupsEditor` gain opt-in capabilities for the quote screens (`specs/208-quote-line-editing/`). A screen that passes none of them — order create and the price lists today — gets the dialog exactly as before.
+
+  - `quantities: true` — every selected row carries a whole-number quantity field (default 1), in the column right after the product, kept across pages, tabs and filter changes. The footer toggle becomes _Selected (n)_ and opens a selection view listing every pick, with its quantity and a remove button. The confirm button reads _Add n products_ and stays at the bottom, and below `sm` the drawer takes the whole screen. `onConfirm` receives `ProductBrowserPick[]` (`ProductBrowserItem & { quantity: number }`, `noFixedPrice` carried unchanged) in pick order. A quantity that is not a whole number from 1 to `LINE_QUANTITY_MAX` refuses the confirm and keeps the selection: the selection view opens with focus on the first invalid field, and the alert names the products as buttons that focus their field (five, then "and N more"). Esc, Cancel or a scrim click with something picked asks "Discard n selected products?" first, opening on _Keep selecting_; with nothing picked it closes at once. The props with quantities are typed `ProductBrowserQuantityDialogProps`; `ProductBrowserDialogProps` gains `quantities?: false`.
+  - `alreadyAddedSelectable` — a row in `alreadyAddedIds` keeps a marker ("Already added — picking it again adds another line") but stays selectable, so confirming it adds a further line. `productSelectability` takes the matching `alreadyAddedSelectable` in its context and answers `{ selectable: true, alreadyAdded: true }` for such a row; without the option its answer is unchanged.
+  - `showNoFixedPriceMarker` also shows the marker in the new selection view.
+  - `attributeFilters` — a filter bar, collapsed behind _Filters (n)_, on the attributes the catalogue marks filterable (`GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable`), in a _Product_ and a _Variant_ group by `isVariantAxis` (read from `?flag=isVariantAxis` when the rows do not carry it). Option attributes offer their options — those a by-flag row carries as `options`, else read from `/attributes/:id/options` — booleans yes/no, other types a typed value; chosen values show as removable chips with _Clear all_. _Add filter_ is disabled, saying why, at 10 attributes, 20 values of one attribute or 50 values in all. The list request gains one `filter[attr.<key>]=<value>` per value (values of a key OR-ed, keys AND-ed with search, status and type), kept across pages; a typed number is accepted only as the plain decimal the server reads (an optional sign, digits with an optional fraction, an optional exponent; finite — not `0x10`, `0b1` or `Infinity`), else the field says _Enter a number_ without a request. A 400 `FILTER_NOT_ALLOWED`, or a 400 `VALIDATION_FAILED` at `filter[attr.<key>]` (a value the server refuses, too many values), is shown as a non-blocking message naming the filter, and its chip is marked; a 400 `VALIDATION_FAILED` with `attribute_filter_too_broad` (the filter ran past the server's 5-second bound) is announced as a request to narrow the filters with a search term or fewer values, with no Retry, since retrying reruns the same query. In each case the previous rows stay at full contrast, framed and labelled as the previous results, the filter bar stays usable and the selection is kept. Any other failure is the list's load error with Retry, as before.
+  - With any of these props the list keeps its rows, marked busy, while a page, filter or search loads; SKU, status and type hide below `md`, the SKU moving under the product name, which wraps to two lines; _Add_ reads _Adding…_ while the confirm is pending; an Esc that a select or another control answered does not close the drawer; and focus moves on when the control holding it goes (Remove, _Clear selection_, a chip, _Clear all_, _Add filter_). **It needs the `@endora-commerce/mod-catalog` release whose admin product list accepts `filter[attr.<key>]`**; against an older catalogue the parameter is not applied. No screen passes the prop yet.
+
+  `LineGroupsEditor` gains the optional `isSpanning?: (line) => boolean`, for a line that is one full-width row such as a separator. In table layout the editor renders such a line as one cell spanning `columnCount`, without cell padding, and `renderLine` returns that cell's **content**, not a `<td>`. It drags, keyboard-moves and moves through _Move to group_ like any line and is announced with `getLineLabel`; its row (or block, in list layout) carries `data-spanning`. Without the prop every line is the caller's cells, as before.
+
+- 6da0df0: `KnownIconNameSchema` accepts two more icon names, `Star` and `Flag`, and the admin kit's palette icon map draws them (lucide `Star` and `Flag`). Additive: a manifest that names neither is unaffected.
+- 4cab802: **Breaking.** `SeoProductMetaPort` gains the required method `readDirectivesScoped(productId, scope)`, and each row `listScopesForProduct` answers gains the required `directives` (an empty array for a scope with no page directive). An implementation or a test double of that port outside this repository no longer compiles until it has both; a caller needs no change.
+
+  A product's robots directive and canonical override, at Global, a sales channel or a channel language, saved with the product.
+
+  `@endora-commerce/contracts`:
+
+  - `SEO_PRODUCT_DIRECTIVE_FIELDS` (`robots`, `canonical`) and `SeoProductDirectiveField`, a field set of its own beside `SEO_PRODUCT_META_FIELDS`; `PRODUCT_FIELD_SCOPE_SETS` gains `seo:robots` and `seo:canonical` (Global, Channel, Channel × language, no empty override); `FieldPath` is unchanged (the two ports that answer it carry no page directive).
+  - `scopedValueChangesSchema.seo` (the product scoped-values save) accepts `robots` (a `SeoPageRobotsToken`) and `canonical` (a canonical cell, as written) in the scoped write encoding. A `null` (empty override) is refused `not_emptyable`, `{ inherit: true }` at Global `inherit_at_global`; at Global, _Index, follow_ and `self` stand for no directive.
+  - `SeoProductMetaWritePort.readWithin` / `applyWithin` accept the two fields (`SeoProductWritableField`). A canonical cell with a problem, one naming the product being written, or one naming a page that does not exist is refused `422 SCOPED_VALUE_INVALID` with `details.fields[] = { field: 'seo:canonical', reason: 'invalid' }` and `details.code` `canonical_<reason>` (a `SeoCanonicalProblem`, `target_self` or `target_missing`). A row is deleted only when every column, the directives included, is empty.
+  - `SeoProductMetaPort.readDirectivesScoped(productId, scope)` → `SeoProductDirectivesScoped`: the two fields' scoped views (the canonical as its cell) and the canonical override's `SeoDirectiveStatus[]` on the scope's channels.
+  - `SeoProductMetaPort.listScopesForProduct` answers, additively, each row's `directives`.
+  - `SeoDirectiveStatus.pageNoindex` (optional): the page's own robots directive in force there is `noindex`, so an active canonical has no effect. The editors show such a row as not applying.
+
+  `@endora-commerce/admin-kit`:
+
+  - `CategorySelect` and `CmsPagePicker` accept the optional `invalid` and `ariaDescribedBy`, as `ProductPicker` does, so a host can tie its error to the field.
+
+  `@endora-commerce/mod-seo`:
+
+  - `GET /api/v1/admin/seo/meta/product/:entityId` answers, additively, `directives: { scoped: { robots, canonical }, status }`.
+  - The product editor's SEO tab has an _Indexing_ group: the robots directive and the canonical page at the editor scope, where the canonical applies per channel and language, and a warning when a `noindex` page names a canonical page.
+  - `CanonicalTargetField`'s `onChange` reports `undefined` for an unfinished choice (a kind with no page picked, an emptied path), so a host keeps what it had rather than reading it as _Not set_.
+  - A refused robots directive or canonical page is shown on its own field, and the status list says when it shows saved settings while a change is staged.
+  - A path canonical held by a page now names that page's own address, not the path as typed: another letter case or a trailing slash no longer puts a redirecting address into the page head. The stored path is not rewritten.
+  - Duplicating a product does not copy the two settings.
+
+  `@endora-commerce/mod-catalog`:
+
+  - The product save writes `seo.robots` and `seo.canonical` through `seo` in its one transaction and audit entry (`seo:robots@<scope>`, `seo:canonical@<scope>` cells); `product.updated.v1` names `seo`, as for the other SEO fields. With `seo` off such a save is `503 MODULE_DISABLED`.
+  - The scope overview lists the two fields; `SCOPED_VALUE_INVALID` has a sentence per canonical refusal token.
+
+- b1d363e: Issue #2600 — one per-language name editor for every admin screen that names something in the shop's languages.
+
+  - `LocalizedTextFields` (from `@endora-commerce/admin-kit/components`) draws one field per language the active sales channels offer, all at once. A stored language no channel offers stays read-only and flagged. While the channels load, cannot be read or offer nothing, a status line says so and the fields fall back to the stored languages plus the admin's own. Props: `idBase`, `offer`, `values`, `onChange`, `fieldLabel(languageName, code)`, and optional `multiline`, `disabled`, `requireFirst`, `maxLength`. It is the catalogue's category name editor (#1507), lifted into the kit.
+  - `useContentLanguageOffer(stored)` gives the offer for a record that stores those languages. It composes `useChannelLanguages`, `offerContentLanguages` and `contentLanguageFallback`.
+  - `contentLanguageFallback(stored, adminLanguage)` has moved here from `catalog`'s admin.
+  - `localizedTextToSave(values)` gives the map an editor sends: every language the form holds, with blank ones left out. A form that starts from the whole stored map therefore keeps the languages it does not draw.
+  - `@endora-commerce/mod-i18n`: the `core` bundle ships `localizedTextFields.*` in English and Polish (`loading`, `failed`, `noChannels`, `outside.badge`, `outside.hint`, `nameIn`). The `legacyMethods.fields.nameEn` / `namePl` labels are removed, because no screen reads them any more.
+
+- 9fa8af2: `CategorySelect` takes three optional props it forwards to its combobox: `invalid` (sets `aria-invalid` and the destructive border), `ariaDescribedBy` (sets `aria-describedby`) and `ariaRequired` (sets `aria-required`). Inside a `FormField`, use the render-prop child to wire them, so the field's error describes the picker and focus-on-error reaches it: `{(control) => <CategorySelect id={control.id} ariaDescribedBy={control['aria-describedby']} invalid={control['aria-invalid'] === true} … />}`. Callers that pass none of them render as before.
+- dd80c03: Every import refuses a file that is not UTF-8 (`specs/216-seo-metadata-import-export/`, FR-027 and FR-045). This is a change of behaviour for every entity's import, products, categories, stock and URL redirects alike, and for API callers as well as the admin. It is not part of the SEO columns.
+
+  - `@endora-commerce/mod-import-export`: `POST /api/v1/admin/import/:entity` with a `text/csv` body decodes it as strict UTF-8. A body holding a byte that is not valid UTF-8 is refused as a whole with `400 VALIDATION_FAILED` and one detail, `{ path: 'body', issue: 'row N: not valid UTF-8', code: 'not_utf8', row: N }`. `row` is the first CSV row holding such a byte; the header is row 1, and a line break inside a quoted cell does not start a new row. The message says to save the file as "CSV UTF-8" and upload it again. Before, a Windows-1250 file was imported with its non-ASCII letters replaced. A byte order mark is still accepted. The character U+FFFD inside a cell is valid UTF-8 and is accepted, so an export of data that an earlier import left holding it imports again unchanged. A body sent as a JSON string is read as text, as before. A JSON body that is not a string is now `400 VALIDATION_FAILED`, `details: [{ path: 'body', issue: 'expected the CSV file itself as a text/csv body' }]`; before, it was a `500`.
+  - `@endora-commerce/mod-import-export`: the admin import screens send the chosen file as its bytes with `Content-Type: text/csv` instead of reading it as text in the browser, and word a `not_utf8` refusal in the operator's language with its row and the remedy: save the file in Excel as "CSV UTF-8 (Comma delimited)" and upload it again.
+  - `@endora-commerce/admin-kit`: `apiClient` sends a `Blob` body, a `File` included, as it is, under the content type the caller sets, instead of JSON-encoding it. Every other body is still sent as JSON.
+
+- 02f3921: `getBlob(path, init?)` in `@endora-commerce/admin-kit/lib`: a `GET` whose body is a file, such as a CSV export a screen hands to the browser as a download (`specs/216-seo-metadata-import-export/`). It answers `{ blob, response }` (`BlobResponse`). It sends the session cookies and goes through the same 401 handling as `apiClient`, so a `401` notifies the `onUnauthorized` listeners. A non-2xx answer rejects with the same `ApiError` the JSON client throws: the error envelope when the body is one, else `INTERNAL` naming the status. Nothing existing changes.
+- 1eb9eaf: Issue #2713: a second source of languages for the per-language name editor.
+
+  - `useTranslationLanguageOffer(stored)` (from `@endora-commerce/admin-kit/components`) offers every enabled translation language (`GET /api/v1/admin/i18n/languages`, the Languages screen) and then every stored language that is not enabled. Nothing is flagged read-only. While the list loads or cannot be read, it offers English, the admin's language and the stored ones. `translationLanguageOffer(enabled, stored, adminLanguage)` is the same rule as a pure function. This follows the owner ruling of 2026-12-15 on #2583: an operator-named status, reason or clause is written in every enabled language.
+  - `LocalizedTextFields` draws each field through the kit's `FormField`. New props: `error` (a refusal of the whole set, said at the first field), `hint` (under the last field) and `source: 'channels' | 'translationLanguages'` (which status line it shows). The read-only flag of a language outside the channels is the field's badge and hint, as before.
+  - `@endora-commerce/mod-i18n`: `core` adds `localizedTextFields.languages.loading` and `localizedTextFields.languages.failed` in English and Polish.
+
+- 1e0ebbf: The dialog that deletes a customer asks whether the newsletter should stop too. The question appears when the Newsletter module is on, the account owns an active or pending subscription, and the operator holds `newsletter:read` and `newsletter:write`; it is preselected. The unsubscribe is the ordinary one: audited, the consent records are kept, and no e-mail is sent. If the account is deleted and the unsubscribe fails, the dialog says so and offers to try again. Restoring the account does not subscribe the customer again.
+
+  - A new admin zone, `customer.delete.choices`, lets any module ask such a question. It hands a contribution `{ customerId, saveSession }`, the dialog's own save session: a staged choice is written after the deletion, and not at all when the deletion is refused.
+  - `AdminZone` takes an optional `onSettled`, called once every visible contribution has rendered or failed, with the modules that failed. The dialog waits for it, so confirming early never skips a question.
+  - `GET /api/v1/admin/newsletter/subscribers` and its export take `customerAccountId`, the subscriptions that account owns.
+  - `DELETE /api/v1/admin/customers/:id` is unchanged: a call to it changes no subscription.
+
+- 560ba33: Choosing another screen in the command palette, or opening a notification, now asks the same question about unsaved changes as a link does, instead of leaving the screen and losing the input. `confirmLeaveScreen(action)` from `@endora-commerce/admin-kit/lib` runs a navigation made from code outside the current screen once every screen holding unsaved changes has let it go; with nothing unsaved it runs at once. A link is still asked about once, and a screen that navigates itself after a successful save is not asked.
+
+### Patch Changes
+
+- 7c5bfd7: New module `@endora-commerce/mod-url-redirects` (module id `url_redirects`, on by default): redirect
+  rules per sales channel and language — exact, prefix and segment-pattern sources, statuses 301, 302,
+  307, 308 and 410, and targets that are a storefront path, an allowed `https://` address or an entity
+  (`kind: 'entity'`, resolved through the `urlAddressSourceRegistry` other modules contribute to). This
+  release ships the rules themselves: the admin API under `/api/v1/admin/url-redirects/rules` with its
+  validation and check-url endpoints, the `url_redirect.create`, `.update`, `.delete` and `.bulk_update` Commands, the
+  `url_redirects:read` and `url_redirects:write` permissions, four command-palette actions and the
+  module's settings. A source that looks like a regular expression is refused with
+  `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`; patterns use `*` and a trailing `**`.
+
+  `@endora-commerce/contracts` adds `url-redirects.ts` (the admin API, CSV row, compiled map and lazy
+  resolve schemas, the `url_redirects.rules.changed.v1` and `url_redirects.map.compiled.v1` events and the
+  `UrlAddressSource` contribution shape), the pure matcher `@endora-commerce/contracts/url-redirect-matcher`
+  (`matchRedirect`, `normalizeRequestPath`, `normalizeSource`, `validateTarget`, `trailingSlashRedirect`,
+  `notFoundPathAdmissible`, `looksLikeRegex`, `looksLikeSecretSegment`), the `URL_REDIRECT_*` error
+  codes, and `'Signpost'` in `KnownIconNameSchema`; `@endora-commerce/admin-kit` draws it.
+
+- da5fb0a: `Alert` with `variant="destructive"` uses `--danger-soft-fg` on `--danger-soft`, like the other coloured variants, instead of `--destructive` on a tint of itself. Its text goes from 4.23:1 to 7.66:1 (#2911). Props and markup do not change.
+- d7c6070: The rule builder's _ALL of_ / _ANY of_ select shows its whole label. _WSZYSTKIE_, _DOWOLNY_ and _ANY of_ were cut off.
+- bd1a4d3: _Marketing → SEO_ → an override stored under another letter case of a language than the sales channels use (`en-us` beside `en-US`, typed in an earlier release) opens, is saved and can be removed under its stored spelling. It was not offered, and a save could go to another language than the one shown.
+
+  An error at a field of the product editor is announced by screen readers when it appears. `SEO_PRODUCT_META_MAX` is the one source of the SEO field lengths.
+
+- 9af5fc7: The custom-field panel lays every field out the same way: the label above its control with a gap, and text, number, date and select controls at one width. A text or number field no longer sits on its label's line. `Select` draws its own chevron instead of the browser's arrow against the border: a thin chevron inset from the right edge, in the text colour.
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/contracts@0.117.0
+
+## 0.116.0
+
+### Minor Changes
+
+- 7ee8d55: `DateInput`'s calendar opens where it can be seen. It still opens under its field, and now opens
+  over it when only the room over it is visible inside the containers that clip it (a dialog body, a
+  table's scroller) or the viewport, shifted left to end inside them. Where neither side has room — a
+  record's tab panel that hides its overflow — it is placed `fixed` against the viewport and follows
+  its field as the page scrolls. It is still drawn inline, never portalled, so inside a `ModalDialog`
+  it stays in that dialog's layer and focus trap. `data-placement` and `data-strategy` on the dialog
+  say where it went.
+
+  `DateInput` no longer derives the ids of its format description, error message and calendar from
+  the caller's `id`. A host that names its own message `${id}-error`, as `CustomFieldValuesPanel`
+  does, now reaches its own message instead of the field's empty one. No prop changes.
+
+- 5831227: `DateInput` (`@endora-commerce/admin-kit/ui`) gains a calendar: a button inside the field opens a
+  date-picker dialog whose month and weekday names come from `Intl` in the admin UI language, with
+  the week starting on that language's first day (Sunday in English, Monday in Polish). Days outside
+  `min` / `max` are disabled. The keyboard works as the WAI-ARIA date-picker pattern describes
+  (arrows, PageUp / PageDown with and without Shift, Home / End, Enter / Space, Escape), and
+  Alt+ArrowDown in the field opens it. A picked day reaches the call site as `YYYY-MM-DD` through
+  the existing `onChange`.
+
+  The calendar is on by default. The new optional prop `calendar={false}` leaves it out, and a
+  read-only field never shows it. No existing prop changes, and no dependency is added.
+
+  Ship its `core` translation keys, `common.dateInput.calendar.*`, in English and Polish.
+
+- 12847a1: Add `DateInput` (and its `DateInputProps` type) to `@endora-commerce/admin-kit/ui`: a calendar-date
+  field in the admin UI language, for admin code that used `<input type="date">`, whose placeholder
+  and day / month / year order follow the browser's locale instead.
+
+  It takes and gives back `YYYY-MM-DD` (`''` for none), as the native control does:
+  `<DateInput value={date} min={from} max={to} onChange={(value) => setDate(value)} />`. It shows the
+  date in the order and with the separators of the translation context's language
+  (`MM/DD/YYYY` in English, `DD.MM.RRRR` in Polish), reads loosely typed dates, steps the day, month
+  or year under the caret with ArrowUp / ArrowDown within `min` / `max`, and refuses a date that does
+  not exist with a visible, linked error and a custom validity. `onChange` receives `''` while the
+  text is empty, incomplete or not a date. `id`, `disabled`, `required`, `readOnly`, `aria-*` and
+  `className` reach the `<input>`, so `FormField` names and describes it like an `Input`. There is no
+  calendar popover.
+
+  Ship its `core` translation keys, `common.dateInput.*`, in English and Polish. No existing export
+  changes.
+
+- f3c2d7c: `@endora-commerce/admin-kit` lets a screen disable the actions the server refuses an administrator whose product visibility is restricted (`specs/202-product-visibility-rules/` FR-102):
+
+  - `useAuth()` gains `productVisibilityRestricted: boolean`, read from `GET /api/v1/admin/me`'s optional `productVisibilityRestricted: true`. It is `false` while signed out, for an unrestricted role, and whenever `product_visibility_rules` is absent or switched off, so a screen gates on it alone, never on the module's presence. A mapping made after sign-in shows from the next `refresh()`. `AdminMe` gains the optional `productVisibilityRestricted?: true`.
+  - `RowActionMenuItem` gains a second kind, `disabledReason: string`. Unlike `disabled`, which Radix skips on the arrow keys, the entry stays in the menu's keyboard order, is `aria-disabled`, shows the reason as a second line and carries it as its description, and does nothing when chosen; its accessible name stays `children`. Before: `<RowActionMenuItem disabled title={reason}>Impersonate</RowActionMenuItem>`. Now: `<RowActionMenuItem disabledReason={reason}>Impersonate</RowActionMenuItem>`. Keep the reason short: the menu grows to fit it.
+  - `RowActionMenuItemProps` is now a union of `RowActionMenuActionItemProps` (the entry as before: `onSelect`, `disabled`, `title`, `destructive`, `asChild`) and `RowActionMenuUnavailableItemProps` (`disabledReason`, none of those), both exported. An entry passing `disabledReason` together with `onSelect`, `asChild`, `destructive`, `disabled` or `title` no longer type-checks; pass either kind. An empty `disabledReason` is no reason and renders the ordinary entry. Code that only renders `<RowActionMenuItem …>` without `disabledReason` is unaffected; code that names `RowActionMenuItemProps` as an object type to extend must pick one member.
+  - `Button` styles `aria-disabled="true"` like `disabled` — dimmed, `cursor: not-allowed` — from its variants, while it stays focusable. Before: `<Button aria-disabled="true" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50">`. Now: `<Button aria-disabled="true">`; the classes a page already passes still work. A menu entry (`DropdownMenuItem`) that is `aria-disabled` but reachable shows `cursor: not-allowed`; Radix's own disabled entries are unchanged.
+
+  `@endora-commerce/admin-kit` also gains what the order and quote screens need for the product visibility rules' line marker and line refusal (`product-visibility-rules`):
+
+  - `NoFixedPriceMarker` (with `NoFixedPriceMarkerProps`): the "no fixed price" marker, one component for every place it is shown.
+  - `ProductBrowserItem.noFixedPrice?: boolean`, read from the admin product rows. `ProductPicker` and `ProductBrowserDialog` gain the optional `showNoFixedPriceMarker`, off by default: with it, a marked product carries the marker in the picker's options and the browser's product cell. Without it nothing changes.
+  - `ProductPicker` gains the optional `invalid` and `ariaDescribedBy`, set on its input as `aria-invalid` and joined into its `aria-describedby`, so a screen can tie a line's error to the field.
+  - `productVisibilityLineRefusalOf(error)` reads a `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` into `{ message, lineIndexes }` (the distinct `items.<i>` indexes it names; any other detail is ignored), or `null` for any other failure; `refusedLineKeys(refusal, sentKeys)` maps the indexes back to the keys of the lines the screen sent. Type `ProductVisibilityLineRefusal`.
+  - `StickyFormActions` gains the optional `noteDescribes: 'primary' | 'primary-and-disabled'` (default `'primary'`, unchanged). With `'primary-and-disabled'` the `note` also describes every `disabled` secondary action (looking into a fragment), for a note that says why the actions are held back; an enabled secondary such as Cancel is never described.
+
+- b1ee0f1: `KanbanBoard` tells its caller of a drop a lane refused (`onRefuse`), so the refusal can be
+  shown on screen as well as spoken, and the ⊘ marker of a refusing lane carries the caller's
+  reason as its tooltip (`labels.refusedReason`). Both are optional.
+- cf6a91c: `useSurfaceFlagsKey()` — a key that changes exactly when the session's surface flags change.
+- 30c1a96: Surfaces conditioned on a setting, and record-tab `available` and `forward`
+  (`specs/209-quote-led-crm/` R-11; record-tab hosts RT16, RT17). Additive.
+
+  - `GatedSurface.whenSetting` is judged by `isSurfaceVisible` / `useSurfaceVisibility` after
+    permission and presence; a flag the session lacks — no `surfaceFlags` in the payload, presence
+    loading or failed — reads as its declared default, `false`, so a surface asking `equals: false`
+    is shown and one asking `equals: true` is hidden. New `satisfiesSurfaceSetting`, which delegates
+    to the contracts' `surfaceConditionHolds`. `ModulePresenceContextValue` gains `surfaceFlags` and `surfaceFlag(code)`;
+    new `useModulePresenceRefresh()` (a no-op outside the provider).
+  - `zoneComponent` / `recordTabComponent` take `whenSetting`; `recordTabComponent` takes `available`.
+    New `recordTabForward(zone, { from, resolve, … })` and the types `RecordTabAvailability`,
+    `RecordTabForwardResolver`, `RecordTabForwardOptions`, `OwnedForwardContribution`.
+  - `useRecordTabZone` draws a tab only after its `available` answers `true`, and draws a forward's
+    source tabs with the resolved props; `useAdminZone` never returns a forward.
+
+- 23edd38: Add `useFocusFirstInvalid` to `@endora-commerce/admin-kit/lib`: after a refused submit it moves the
+  focus to the first field marked `aria-invalid="true"` inside the form, so a screen-reader user hears
+  that field's name and error and the cursor is where the fix is typed (WCAG 3.3.1, 4.1.3).
+
+  ```tsx
+  const invalid = useFocusFirstInvalid<HTMLFormElement>();
+  // <form ref={invalid.containerRef} onSubmit={…}> … call invalid.refuse() where the submit stops
+  ```
+
+  `refuse()` takes effect after the render that marks the fields. Pass a ref you already hold as the
+  optional argument to reuse it as the container.
+
+  `@endora-commerce/mod-tasks` and `@endora-commerce/mod-staff-announcements` use it instead of their
+  own private copies; their forms behave as before. No existing export changes.
+
+- ef7551b: New module `@endora-commerce/mod-staff-announcements` (`staff_announcements`): announcements written
+  in the admin panel to all staff or to chosen roles, delivered to the notification bell, with an
+  optional acknowledgement ("I have read it") and a read report. It ships switched off
+  (`staff_announcements.enabled`), so installing it changes nothing until an operator turns it on.
+
+  `@endora-commerce/contracts` exports the module's schemas from `staff-announcements.ts` (the
+  audience union, the create / update / publish bodies, the detail, list, report and
+  _My announcements_ shapes, `STAFF_ANNOUNCEMENTS_PERMISSIONS`, `STAFF_ANNOUNCEMENTS_SETTING_CODES`,
+  `STAFF_ANNOUNCEMENT_ERROR_CODES`) and six error codes in `ERROR_CODES`:
+  `STAFF_ANNOUNCEMENT_INCOMPLETE`, `STAFF_ANNOUNCEMENT_NOT_DRAFT`, `STAFF_ANNOUNCEMENT_NOT_PUBLISHED`,
+  `STAFF_ANNOUNCEMENT_VERSION_CONFLICT`, `STAFF_ANNOUNCEMENT_WITHDRAWN`,
+  `STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED`. `Megaphone` joins the icons an admin action or a
+  sidebar entry may name, and `@endora-commerce/admin-kit` draws it.
+
+  `@endora-commerce/contracts` also carries the bell's port additions: `RecordAdminNotificationInput`
+  and `AdminNotificationRecord` gain an optional `sourceModuleId`, and `AdminNotificationRecordPort`
+  gains `removeBySubjectWithin(em, RemoveAdminNotificationsBySubjectInput)` and
+  `markReadBySubjectWithin(em, MarkAdminNotificationsReadBySubjectInput)`, both new exported input
+  types. An implementation of that port outside this repository must add the two methods.
+
+  `@endora-commerce/mod-admin-notifications`: a bell entry may name the module that wrote it
+  (`sourceModuleId` on `RecordAdminNotificationInput` and `AdminNotificationRecord`, column
+  `admin_notifications.source_module_id`). Such an entry is listed, counted and marked read — one or
+  all — only while that module is switched on; it comes back unread when the module does. Entries
+  without one behave as before, and no existing writer sets it. The record port gains two methods on
+  the caller's transaction, both scoped to the calling module's own entries by a required
+  `sourceModuleId`: `removeBySubjectWithin` (the personal entries about a subject — every
+  recipient's, one person's, or both — with their read cursors, broadcasts too only with
+  `includeBroadcasts: true`; refuses an input naming neither) and `markReadBySubjectWithin` (one
+  person's entries about one subject). The optional
+  `adminNotificationsModule()` composition now takes `presentModuleIds`.
+
+  `@endora-commerce/platform`: the generated first-party module list names
+  `staff_announcements` (`@endora-commerce/mod-staff-announcements`).
+
+- 7dd4562: Add optional `ready` to `useRecordTabZone` so a host can defer count loaders until its
+  zone props are filled in. Omit it or pass `true` for the previous behaviour. The product
+  editor passes `ready: type !== null`, so a contributed tab without `match` no longer runs
+  its count twice on first load (`productType: ''` then the real type).
+- 0dcde83: Add optional `dirtyCount` to `StickyFormActions` and `UnsavedChangesHint` for a pluralised
+  unsaved-changes hint. `StickyFormActions` accepts the count without `dirty` or a
+  `SaveSessionProvider`. A supplied count takes precedence over `dirty`: positive counts show
+  the number of unsaved changes, and zero leaves the polite live region mounted and empty.
+  Callers that omit the count retain their existing behaviour.
+
+  Ship the corresponding `core` translation keys, `form.unsavedChanges.count.*`, in English
+  and Polish. Existing `saveSession.action.count.*` Save button labels are unchanged.
+
+- ee78e70: `TranslateIn`, which `useTranslationIn(scope, language)` returns, also answers `answering`, the
+  language whose bundle answers now (English while the requested language loads or when it cannot be
+  read), and `ready`, true once that is the requested language. A canvas that has to match the PDF
+  draws its built-in wording until `ready`: `const t = useTranslationIn('acme', language);` then
+  `t.ready ? t('heading') : builtInHeading`.
+- d6817f3: `@endora-commerce/admin-kit/i18n` exports `useTranslationIn(scope, language)` and its return type
+  `TranslateIn`: a module's wording in a language other than the administrator's, such as the
+  language of the layout a document canvas edits. `language` is read as its primary subtag (`de-DE`
+  → `de`). That language's bundle is fetched once per session and shared by every caller; English
+  answers while it loads, when it cannot be read and for a key it lacks, and the `scope.key`
+  placeholder is the last answer. `t.plural(key, count, params?)` answers a counted sentence from
+  the plural group `key.<category>`.
+- 6f34a6d: Admin screens name records in the admin language, any enabled one, not only English or Polish.
+
+  - New `useAdminName()` in `@endora-commerce/admin-kit/lib` returns `(texts, fallback, recordDefault?) => string`. It picks a per-language name (a category's, a product's, a sales channel's) in the admin language from the translation context. The order is the exact tag, a tag of the same primary language (`de` finds `de-DE`), the record's default, English, then any non-empty name, then `fallback` (a slug or code). A plain string is returned as it is.
+  - New `preferredContentLanguage(codes, adminLanguage)` in `@endora-commerce/admin-kit/lib` returns the first code whose primary subtag is the admin language's, else the first code, else `null`. Use it to choose the language tab a per-language editor opens on.
+  - `SalesChannelPicker`, `CategorySelect`, `CategoryTreePicker` and `ScopePicker` name their records with `useAdminName()`. `ScopePicker` used to show the `en-US` name or the code whatever the admin language. `SalesChannelPicker` and `CategorySelect` now read the admin language from the translation context instead of `AppLanguageContext`. The admin sets both to the same language.
+  - `filterCategoryTree(nodes, query, locale)` matches on the name as `useAdminName()` picks it. Its third argument may be the admin language itself (`de`) as well as a tag.
+  - `adminLanguageToLocale` and `pickCategoryDisplayName` are deprecated. The first reads every admin language other than Polish as English. The second has no same-primary-language rung. Both still behave as before and will be removed in a later release. Use `useAdminName()` instead.
+
+- 5f0187d: New `pickLocalizedEntry(entries, language)` in `@endora-commerce/admin-kit/lib`. It returns the entry for `language` from a per-language map whose values are objects, such as a block's or template's Puck trees keyed by language tag. It applies `pickLocalized`'s order to the keys that hold an entry: the exact tag, a tag of the same primary language, `en-US`, `en`, then any entry. It answers `null` when there is none. `null`, `undefined` and non-object values are skipped. With no `language`, the order starts at `en-US`. The e-mail builder, the transactional e-mail editor and the CMS page builder use it to preview embedded blocks and templates in the language being edited.
+- f3c2d7c: The "no fixed price" marker of the product visibility rules (`product-visibility-rules`) reaches the admin API. An administrator restricted to a visibility category sees `noFixedPrice: true` on a product they see only because a "≥ 0" condition of their category is met at price 0 — no condition of the category is met with a price above 0. The field is additive and optional, and it is **absent** for every unrestricted administrator (their answers are unchanged byte for byte), with `product_visibility_rules` off or absent, and in every customer reply.
+
+  - `@endora-commerce/mod-product-visibility-rules`: `adminProductVisibilityPort.noFixedPrice(scope, productIds)` now answers the marked products in one read of the catalogue-price flags at the generations the scope is narrowed by (in-force designations only); it was an empty set. It is empty for every scope that is not restricted, and for a category with no "≥ 0" condition.
+  - `@endora-commerce/mod-catalog`: `GET /api/v1/admin/catalog/products` rows and `GET /api/v1/admin/catalog/products/:id` carry `noFixedPrice: true` on a marked product, read once per page. Variant rows, `batch-by-id` and the write answers do not carry it. The detail, like the list, is now sent `Cache-Control: private, no-store`.
+  - `@endora-commerce/mod-quote-requests`: every admin answer of the full quote — `GET`, `POST` and `PATCH /api/v1/admin/quote-requests[/:id]`, `PATCH /api/v1/admin/quote-requests/:id/parties`, the share, approve, cancel and assign answers — carries `noFixedPrice: true` on a line whose product (or its variant) is marked for the requesting administrator, read live, whatever the line's agreed price. It never affects `QUOTE_INCOMPLETE` or the share. When the read fails after a write has committed (create, modify, parties change, share, approve, cancel, assign), the write answers the quote without the field instead of an error, and the failure is logged in full at error level; `GET` still fails. `RfqAdminServiceDeps` gains the required `log: PlatformLogger`: a composition that constructs `RfqAdminService` itself must pass one (before: `new RfqAdminService({ …, productVisibility })`; now: `new RfqAdminService({ …, productVisibility, log })`). `quoteRequestsModule(options)` passes `options.log`, or a console logger when it is absent, so the failure is never swallowed. `QuoteLineVisibility` gains `noFixedPriceLines(operator, lines)`; a composition that builds `quoteRequestsModule(options)` with its own `productVisibility` must implement it (one built with `createQuoteLineVisibility` already does). `QuoteRequestAdminCommandDeps.productVisibility` now asks only for `assertLinesInCategory`.
+  - `@endora-commerce/contracts`: `quoteRequestItemSchema` gains the optional `noFixedPrice: true` (admin replies only), and `adminProductNoFixedPriceSchema` / `AdminProductNoFixedPrice` describe the field on the admin product row and detail.
+
+  The Admin UI shows the marker. A restricted administrator sees the words "no fixed price" (pl "brak ustalonej ceny", `productBrowser.marker.noFixedPrice` in `@endora-commerce/mod-i18n`) as a neutral outline badge under a marked product in the product picker and the product browser of the quote screens, and on a quote line — **Create quote request** and the quote's overview and **Modify** — while the line has no agreed price above 0; typing a price above 0 hides it. On **Modify** a kept or split line follows its stored agreed price until the operator edits the field (the field opens with the customer's desired price, which is not agreed); an added or switched line follows the typed price. The badge carries a small decorative tag icon and a darker border, so it is not read as the _Inactive_ outline badge. The order create screen never shows it. An unrestricted administrator sees nothing new.
+
+### Patch Changes
+
+- 9e65edd: Every admin date field is entered with the admin kit's `DateInput`, so it shows and reads the day
+  in the admin UI language instead of the browser's locale (`DD.MM.RRRR` for a Polish admin,
+  `MM/DD/YYYY` for an English one) and offers the kit's calendar:
+
+  - the kit: declared forms' date controls, the custom-field values panel and the custom-field list
+    filters;
+  - CRM: the opportunity filters and board filters, the event dialog's date, the calendar's
+    _Go to date_, the analytics range, the new-opportunity page and the opportunity's expected close;
+  - forms: the entries filter range; invoices and orders: the list filters;
+  - projects: the stage deadline, the analytics range, the new-project page and the overview's
+    start date;
+  - tasks: the due and start dates on the new-task form, the task's facts and the list filters.
+
+  The values sent are unchanged (`YYYY-MM-DD`). The CRM and projects analytics range names an
+  inverted range once, for both days, rather than each day adding a bound error of its own. Date
+  and time fields (`datetime-local`) and time fields stay native.
+
+- e511c7a: Issue #1989 — a removal's after-state is `null` or carries only notes about the write (a port caller's `source`, a `reason` code, hook `extensions`), never a field of the removed record, so `null` is not how a reader tells a removal (`specs/conventions/audit-state.md` §8).
+
+  - `recordHistoryChanges` (`@endora-commerce/admin-kit/components`) reads an after-state with no key outside `silent` — `{}` included — as no after-state. A removal recorded as `after: { source }` (with `source` silent) or `after: {}` now draws the fields the record had, as `after: null` does, instead of every field as "value → none".
+  - The Task history shows a `tasks.reminder.*` entry to its setter and recipients by reading `createdById` / `recipientIds` from the side that carries them. A reminder removed through the Task port, whose after-state is `{ source }`, was hidden from them before. `showsReminder` is exported from the service module.
+  - The audit log screen keeps drawing a removal recorded with an empty after-state as each field struck through to nothing.
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 4298b01: A module's admin screen can now add its own breadcrumb crumbs with `useBreadcrumbTrail` from `@endora-commerce/admin-kit/components`, for example the name of the record it shows. The admin shell appends them to the trail it derives from the route. A crumb whose label is still empty while the record loads reads "…", never the record's id. A path no route derives a trail for shows the screen's crumbs in place of the raw URL segments. The crumbs disappear with the screen and are ignored on any other path. The organization detail screen uses the hook and shows the organization's name in the breadcrumb.
+- bd05b02: Issue #2672 — documentation only. The JSDoc on `recordHistoryChanges` no longer lists a caller's `source` among a removal's after-state notes, except on entries recorded before the caller's code moved to its own audit-log column. Behaviour is unchanged.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [ef7551b]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [2858fe7]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

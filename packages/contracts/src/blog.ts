@@ -728,6 +728,23 @@ export const blogBySlugResponseSchema = z.discriminatedUnion('kind', [
 ]);
 export type BlogBySlugResponse = z.infer<typeof blogBySlugResponseSchema>;
 
+/**
+ * `GET /api/v1/blog/resolve/:key` — what a key names at (channel, language), without the entry's
+ * content (issue #3205). The counterpart of catalog's `productKeyResolutionSchema`: the storefront
+ * middleware asks it before it sends an address to a language.
+ */
+export const blogKeyResolutionSchema = z.discriminatedUnion('kind', [
+  /** The key is the current one of a post or a category. */
+  z.object({ kind: z.literal('entry') }),
+  /**
+   * `path` is the entry's address in the language. `permanent: true`: the key is a former one.
+   * `false`: it is the entry's current key in another language of the channel, so the address
+   * without a language prefix is not an old one.
+   */
+  z.object({ kind: z.literal('redirect'), path: z.string(), permanent: z.boolean() }),
+]);
+export type BlogKeyResolution = z.infer<typeof blogKeyResolutionSchema>;
+
 export const blogTagByCodeResponseSchema = z.object({
   tag: z.object({
     id: uuidSchema,
@@ -777,8 +794,31 @@ export const BLOG_RESERVED_URL_PREFIXES = new Set<string>([
   'author',
   'api',
   '_next',
+  // Spec 225 — `/q/<code>` is the address a printed QR code of a file holds.
+  'q',
   'manifest.webmanifest',
   'favicon.ico',
   'robots.txt',
   'sitemap.xml',
 ]);
+
+// ────────────────────────────────────────────────────────────────────
+// Events — `specs/217-sitemap-index/contracts/sitemap-sources.md` §3
+// ────────────────────────────────────────────────────────────────────
+
+/**
+ * `blog` publishes it on the in-process bus after a committed write that changes what the
+ * storefront blog shows: a post, a category, a URL key or a blog setting. Internal: offered to no
+ * webhook. `blog`'s own sitemap source reads it.
+ */
+export const BLOG_CONTENT_CHANGED_EVENT = 'blog.content_changed.v1';
+
+/** `salesChannelIds`: the channels whose blog changed; `null` = every channel. */
+export const blogContentChangedEventSchema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: z.string().min(1),
+    salesChannelIds: z.array(uuidSchema).nullable(),
+  })
+  .strict();
+export type BlogContentChangedEvent = z.infer<typeof blogContentChangedEventSchema>;

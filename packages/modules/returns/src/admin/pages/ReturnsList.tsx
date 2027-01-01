@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { Download, ListChecks, Store, Undo2, UserRound } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Download, FileWarning, ListChecks, Store, Undo2, UserRound } from 'lucide-react';
 import {
   ApiError,
   apiBaseUrl,
@@ -17,17 +17,22 @@ import {
   RowActionMenu,
   RowActionMenuItem,
   SavedViewsControl,
+  SelectionBar,
+  selectionColumn,
   useListPagination,
+  useRowSelection,
   type AppliedFilter,
   type ListPageLoad,
   type ResponsiveColumn,
   type SavedViewState,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { NoReturnableProductsAlert } from '../components/NoReturnableProductsAlert.js';
 import { returnsClient } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 
-import type { AdminReturnRow, ReturnStatusDto } from '@endora-commerce/contracts';
+import { reimbursementTone } from '../components/ReimbursementCard.js';
+import type { AdminReturnRow, ReimbursementFilter, ReturnStatusDto } from '@endora-commerce/contracts';
 
 
 const VIEWS_ENDPOINT = '/api/v1/admin/returns/list-views';
@@ -36,6 +41,8 @@ const MAX_PAGE_SIZE = 200;
 const DEFAULT_SORT = 'submittedAt:desc';
 /** The sort options the toolbar offers; a saved sort outside them loads the default. */
 const SORTS = ['submittedAt:desc', 'submittedAt:asc', 'rmaNumber:asc', 'rmaNumber:desc'] as const;
+/** Issue #905 — offered with the filter by the refund's deadline: without it, cases long finished would lead. */
+const DUE_SORTS = ['reimbursementDueAt:asc', 'reimbursementDueAt:desc'] as const;
 const KINDS = ['return', 'complaint'] as const;
 /**
  * 180 FR-B35 — the origin filter; absent = every case. 181 (research R-10) splits
@@ -44,6 +51,52 @@ const KINDS = ['return', 'complaint'] as const;
  * cases gets an empty list, and hiding it would say their scope is narrower.
  */
 const ORIGINS = ['platform', 'off_platform', 'off_platform_customer', 'guest'] as const;
+
+/** Issue #3412 — the one value of the correction filter. */
+const TO_ISSUE = 'to_issue';
+const OLDEST_FIRST = 'submittedAt:asc';
+
+/** Issue #905 — the states of a withdrawal's refund the list filters by, the most urgent first. */
+const REIMBURSEMENTS: readonly ReimbursementFilter[] = [
+  'overdue',
+  'due_soon',
+  'payout_pending',
+  'settlement_unfinished',
+  'on_track',
+  'awaiting_goods',
+];
+const DUE_FIRST = 'reimbursementDueAt:asc';
+const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => REIMBURSEMENTS.filter((s) => values.includes(s));
+
+/** Issue #3800 — the refund of a settled case; before that the expected amount, named so, or a dash, never a 0. */
+function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
+  const { language } = useTranslationContext();
+  const t = useTranslation('returns');
+  // Issue #905 — nothing was paid for the order, so there is nothing to refund yet.
+  if (row.nothingOwed) return <span>{t('list.nothingOwed')}</span>;
+  // Issue #3887 — a late payment left a difference owed: that is what is still to be given back.
+  const difference = row.reimbursement?.differenceOwed;
+  if (difference !== undefined) return <span className="tabular-nums">{t('list.differenceOwed', { amount: formatMoney(difference, row.currency, language) })}</span>;
+  const lowered = row.refundLowered;
+  if (lowered && lowered.givenBack === 0) {
+    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency, language) })}</span>;
+  }
+  if (row.offPlatform || (row.resolutionType === null && row.expectedRefundAmount === undefined)) {
+    return (
+      <span>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">{t(row.offPlatform ? 'list.notApplicable' : 'list.noAmount')}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="tabular-nums">
+      {row.expectedRefundAmount === undefined
+        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency, language)
+        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency, language) })}
+    </span>
+  );
+}
 
 /** Returns / RMA admin list (feature 046, US8). */
 export function ReturnsList(): ReactNode {
@@ -76,13 +129,52 @@ export function ReturnsList(): ReactNode {
   const [kindFilter, setKindFilter] = useState('');
   // 180 FR-B35, D-6 — kept in saved views, never in the URL, as the other filters.
   const [originFilter, setOriginFilter] = useState('');
+  // Issue #3412 — the cases whose corrective invoice is still to be issued. The command
+  // palette opens the list on it (`?correction=to_issue`); from there it is a filter like
+  // the others, so the address is cleaned.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const asked = searchParams.get('correction') === TO_ISSUE;
+  // Issue #905 — the palette opens the list on the refunds due the same way (`?reimbursement=`).
+  const askedStates = searchParams.get('reimbursement');
+  const [correctionFilter, setCorrectionFilter] = useState(asked ? TO_ISSUE : '');
+  const [reimbursementFilter, setReimbursementFilter] = useState(() => reimbursementsIn((askedStates ?? '').split(',')));
   // 181 design review A-2 — one search box over the RMA number, the case reference and the
   // whole contact e-mail (`q`), not an RMA-number field: a guest case is found by its e-mail.
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sort, setSort] = useState<string>(DEFAULT_SORT);
+  const [sort, setSort] = useState<string>(asked ? OLDEST_FIRST : reimbursementFilter.length ? DUE_FIRST : DEFAULT_SORT);
 
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!asked && askedStates === null) return;
+    const states = asked ? [] : reimbursementsIn((askedStates ?? '').split(','));
+    setStatusCodes([]);
+    setKindFilter('');
+    setOriginFilter('');
+    setSearch('');
+    setDebouncedSearch('');
+    setCorrectionFilter(asked ? TO_ISSUE : '');
+    setReimbursementFilter(states);
+    setSort(asked ? OLDEST_FIRST : states.length ? DUE_FIRST : DEFAULT_SORT);
+    setSearchParams((params) => {
+      params.delete('correction');
+      params.delete('reimbursement');
+      return params;
+    }, { replace: true });
+  }, [asked, askedStates, setSearchParams]);
+
+  /** The corrections to issue wait longest first; without the filter the newest case leads again. */
+  const filterByCorrection = (value: string): void => {
+    setCorrectionFilter(value);
+    setSort(value ? OLDEST_FIRST : DEFAULT_SORT);
+  };
+
+  /** The refunds due come first by their date; the sort goes with the filter. */
+  const filterByReimbursement = (values: string[]): void => {
+    const states = reimbursementsIn(values);
+    setReimbursementFilter(states);
+    if (states.length && !reimbursementFilter.length) setSort(DUE_FIRST);
+    if (!states.length && sort.startsWith('reimbursementDueAt')) setSort(DEFAULT_SORT);
+  };
 
   // Debounce the free-text search.
   useEffect(() => {
@@ -106,9 +198,11 @@ export function ReturnsList(): ReactNode {
     if (statusCodes.length) p.set('status', statusCodes.join(','));
     if (kindFilter) p.set('kind', kindFilter);
     if (originFilter) p.set('origin', originFilter);
+    if (correctionFilter) p.set('correction', correctionFilter);
+    if (reimbursementFilter.length) p.set('reimbursement', reimbursementFilter.join(','));
     if (debouncedSearch.trim()) p.set('q', debouncedSearch.trim());
     return `?${p.toString()}`;
-  }, [pager.query.page, pager.query.pageSize, sort, statusCodes, kindFilter, originFilter, debouncedSearch]);
+  }, [pager.query.page, pager.query.pageSize, sort, statusCodes, kindFilter, originFilter, correctionFilter, reimbursementFilter, debouncedSearch]);
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -119,7 +213,6 @@ export function ReturnsList(): ReactNode {
       setTotal(res.total);
       syncTotal(res.total);
       setCounts(res.counts);
-      setSelected(new Set());
     } catch (err) {
       setLoadError(err instanceof ApiError ? err.envelope.error.message : t('returns.error.load'));
     } finally {
@@ -135,7 +228,7 @@ export function ReturnsList(): ReactNode {
   // pager goes back to the first page on a page-size change itself).
   useEffect(() => {
     resetPage();
-  }, [resetPage, statusCodes, kindFilter, originFilter, debouncedSearch, sort]);
+  }, [resetPage, statusCodes, kindFilter, originFilter, correctionFilter, reimbursementFilter, debouncedSearch, sort]);
 
   // Issue #1815 — the operator's name for the status in the admin's language.
   const statusLabel = useCallback(
@@ -151,32 +244,26 @@ export function ReturnsList(): ReactNode {
     [statuses],
   );
 
-  const toggleOne = (id: string): void =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
+  const rowIds = useMemo(() => rows.map((r) => r.id), [rows]);
+  const selection = useRowSelection({ rowIds, resetKey: queryString });
+  const { selectedIds, clear: clearSelection } = selection;
 
   const bulkAuthorize = useCallback(async (): Promise<void> => {
     setError(null);
     clearBulkStatus();
     try {
-      const res = await returnsClient.bulkTransition([...selected], 'authorized');
+      const res = await returnsClient.bulkTransition([...selectedIds], 'authorized');
       // Some cases left as they were is a partial result, not a success.
       showBulkStatus(
         t('returns.bulk.result', { authorized: res.moved.length, skipped: res.skipped.length }),
         res.skipped.length > 0 ? 'warning' : 'success',
       );
-      setSelected(new Set());
+      clearSelection();
       await refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('returns.error.bulk'));
     }
-  }, [selected, refresh, t, showBulkStatus, clearBulkStatus]);
+  }, [selectedIds, clearSelection, refresh, t, showBulkStatus, clearBulkStatus]);
 
   // Status filter options carry the live per-status counts from the list payload.
   const statusOptions: MultiSelectOption[] = statuses.map((s) => ({
@@ -210,6 +297,14 @@ export function ReturnsList(): ReactNode {
           },
         ]
       : []),
+    ...(correctionFilter
+      ? [{ key: 'correction', label: tr('list.correctionToIssue'), onRemove: (): void => filterByCorrection('') }]
+      : []),
+    ...reimbursementFilter.map((state) => ({
+      key: `reimbursement:${state}`,
+      label: `${tr('list.reimbursement')}: ${tr(`reimbursement.state.${state}`)}`,
+      onRemove: (): void => filterByReimbursement(reimbursementFilter.filter((s) => s !== state)),
+    })),
   ];
   const filtersActive = filterChips.length > 0 || search.trim() !== '';
   /** Whether the rows on screen were read through a filter — what the empty state tells apart. */
@@ -226,6 +321,8 @@ export function ReturnsList(): ReactNode {
       ...(statusCodes.length ? { status: statusCodes } : {}),
       ...(kindFilter ? { kind: kindFilter } : {}),
       ...(originFilter ? { origin: originFilter } : {}),
+      ...(correctionFilter ? { correction: correctionFilter } : {}),
+      ...(reimbursementFilter.length ? { reimbursement: reimbursementFilter } : {}),
       ...(trimmedSearch ? { q: trimmedSearch } : {}),
     },
     sort: { field: sortField, dir: sortDir === 'asc' ? 'asc' : 'desc' },
@@ -239,48 +336,33 @@ export function ReturnsList(): ReactNode {
   const applyView = (view: SavedViewState): void => {
     const f = view.filters;
     resetPage();
-    setSelected(new Set());
     setStatusCodes(Array.isArray(f['status']) ? f['status'].filter((c): c is string => typeof c === 'string') : []);
     const kind = f['kind'];
     setKindFilter(typeof kind === 'string' && (KINDS as readonly string[]).includes(kind) ? kind : '');
     const origin = f['origin'];
     setOriginFilter(typeof origin === 'string' && (ORIGINS as readonly string[]).includes(origin) ? origin : '');
+    setCorrectionFilter(f['correction'] === TO_ISSUE ? TO_ISSUE : '');
+    const states = Array.isArray(f['reimbursement']) ? reimbursementsIn(f['reimbursement']) : [];
+    setReimbursementFilter(states);
     const saved = typeof f['q'] === 'string' ? f['q'] : typeof f['rmaNumber'] === 'string' ? f['rmaNumber'] : '';
     setSearch(saved);
     setDebouncedSearch(saved);
     const savedSort = view.sort ? `${view.sort.field}:${view.sort.dir}` : DEFAULT_SORT;
-    setSort((SORTS as readonly string[]).includes(savedSort) ? savedSort : DEFAULT_SORT);
+    const sorts: readonly string[] = states.length ? [...SORTS, ...DUE_SORTS] : SORTS;
+    setSort(sorts.includes(savedSort) ? savedSort : DEFAULT_SORT);
   };
 
   const clearAllFilters = (): void => {
     setStatusCodes([]);
     setKindFilter('');
     setOriginFilter('');
+    setCorrectionFilter('');
+    filterByReimbursement([]);
     setSearch('');
   };
 
-  const selectColumn: ResponsiveColumn<AdminReturnRow> = {
-    id: 'select',
-    header: (
-      <input
-        type="checkbox"
-        aria-label={tr('list.selection.selectAll')}
-        checked={allSelected}
-        onChange={toggleAll}
-      />
-    ),
-    render: (r) => (
-      <input
-        type="checkbox"
-        aria-label={tr('list.selection.selectRow', { number: r.reference })}
-        checked={selected.has(r.id)}
-        onChange={(): void => toggleOne(r.id)}
-      />
-    ),
-  };
-
   const columns: ResponsiveColumn<AdminReturnRow>[] = [
-    selectColumn,
+    selectionColumn({ selection, rowId: (r) => r.id, rowLabel: (r) => r.reference }),
     {
       id: 'rma',
       header: t('returns.col.rma'),
@@ -292,7 +374,7 @@ export function ReturnsList(): ReactNode {
           {r.reference}
         </Link>
       ),
-      meta: (r) => formatDateTime(r.submittedAt, language),
+      meta: (r) => formatDateTime(r.submittedAt, language, r.timeZone),
     },
     {
       id: 'kind',
@@ -305,6 +387,12 @@ export function ReturnsList(): ReactNode {
             <Badge variant="outline" className="gap-1">
               <Store className="size-3" aria-hidden="true" />
               {tr('list.offPlatform')}
+            </Badge>
+          )}
+          {r.correctionToIssue && (
+            <Badge variant="outline" className="gap-1">
+              <FileWarning className="size-3" aria-hidden="true" />
+              {tr('list.correctionToIssue')}
             </Badge>
           )}
           {r.guest && (
@@ -351,15 +439,24 @@ export function ReturnsList(): ReactNode {
     {
       id: 'refund',
       header: t('returns.col.refund'),
-      render: (r) =>
-        r.offPlatform ? (
-          <span>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">{tr('list.notApplicable')}</span>
+      render: (r) => <RefundCell row={r} />,
+    },
+    {
+      // Issue #905 — by when a consumer's withdrawal has to be reimbursed; words, never colour alone.
+      id: 'reimbursement',
+      header: tr('list.reimbursement'),
+      // A phone shows it where a case on the page has a date: the list of refunds due is about it.
+      hideOnMobile: !rows.some((r) => r.reimbursement),
+      render: (r) => {
+        if (!r.reimbursement) return '—';
+        const tone = reimbursementTone(r.reimbursement);
+        return (
+          <span className="flex flex-col items-start gap-1">
+            <Badge variant={tone === 'default' ? 'outline' : tone}>{tr(`reimbursement.state.${r.reimbursement.state}`)}</Badge>
+            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language, r.timeZone)}</span>
           </span>
-        ) : (
-          <span className="tabular-nums">{formatMoney(r.totalRefundAmount, r.currency)}</span>
-        ),
+        );
+      },
     },
     {
       id: 'customer',
@@ -382,7 +479,7 @@ export function ReturnsList(): ReactNode {
       id: 'submitted',
       header: t('returns.col.submitted'),
       hideOnMobile: true,
-      render: (r) => formatDateTime(r.submittedAt, language),
+      render: (r) => formatDateTime(r.submittedAt, language, r.timeZone),
     },
   ];
 
@@ -482,6 +579,24 @@ export function ReturnsList(): ReactNode {
                 ))}
               </Select>
               <Select
+                id="correction"
+                aria-label={tr('list.filter.correction')}
+                value={correctionFilter}
+                onChange={(e): void => filterByCorrection(e.target.value)}
+                className="w-auto"
+              >
+                <option value="">{tr('list.filter.correction')}</option>
+                <option value={TO_ISSUE}>{tr('list.correctionToIssue')}</option>
+              </Select>
+              <MultiSelect
+                className="w-44"
+                ariaLabel={tr('list.reimbursement')}
+                placeholder={tr('list.reimbursement')}
+                options={REIMBURSEMENTS.map((state) => ({ value: state, label: tr(`reimbursement.state.${state}`) }))}
+                selected={reimbursementFilter}
+                onChange={filterByReimbursement}
+              />
+              <Select
                 id="rsort"
                 aria-label={t('returns.field.sort')}
                 value={sort}
@@ -492,6 +607,12 @@ export function ReturnsList(): ReactNode {
                 <option value="submittedAt:asc">{t('returns.sort.oldest')}</option>
                 <option value="rmaNumber:asc">{t('returns.sort.rmaAsc')}</option>
                 <option value="rmaNumber:desc">{t('returns.sort.rmaDesc')}</option>
+                {reimbursementFilter.length > 0 && (
+                  <>
+                    <option value="reimbursementDueAt:asc">{tr('list.sort.reimbursementDueAsc')}</option>
+                    <option value="reimbursementDueAt:desc">{tr('list.sort.reimbursementDueDesc')}</option>
+                  </>
+                )}
               </Select>
             </>
           }
@@ -504,58 +625,54 @@ export function ReturnsList(): ReactNode {
         />
       }
       notice={
-        error || selected.size > 0 ? (
-          <>
-            {error ? (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-            {/* The bulk bar is the results card's header row (issue #1500). */}
-            {selected.size > 0 ? (
-              <div className="flex flex-wrap items-center gap-3 border-b pb-3">
-                <span className="text-sm text-muted-foreground">
-                  {t('returns.bulk.selected', { count: selected.size })}
-                </span>
-                <Button size="sm" onClick={(): void => void bulkAuthorize()}>
-                  <ListChecks aria-hidden="true" />
-                  {t('returns.bulk.authorize', { count: selected.size })}
-                </Button>
-              </div>
-            ) : null}
-          </>
+        error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null
       }
       pagination={pager.footer(total)}
     >
-      <ResponsiveTable
-        data={rows}
-        keyExtractor={(r) => r.id}
-        columns={columns}
-        emptyState={
-          resultsFiltered ? (
-            <EmptyState
-              variant="no-results"
-              title={tr('list.emptyFiltered')}
-              onClearFilters={clearAllFilters}
-              focusAfterClear={searchRef}
-            />
-          ) : (
-            <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
-          )
-        }
-        // The case number is the way in; the menu holds where else a row
-        // leads — and a case filed for a purchase made elsewhere has no order.
-        renderActions={(r) =>
-          r.orderId ? (
-            <RowActionMenu label={tr('list.rowMenu.label', { number: r.reference })}>
-              <RowActionMenuItem asChild>
-                <Link to={`/orders/${r.orderId}`}>{tr('list.rowMenu.order')}</Link>
-              </RowActionMenuItem>
-            </RowActionMenu>
-          ) : null
-        }
-      />
+      <div className="space-y-3">
+        <SelectionBar selection={selection}>
+          <Button size="sm" onClick={(): void => void bulkAuthorize()}>
+            <ListChecks aria-hidden="true" />
+            {t('returns.bulk.authorize', { count: selection.count })}
+          </Button>
+        </SelectionBar>
+        <ResponsiveTable
+          data={rows}
+          keyExtractor={(r) => r.id}
+          isRowSelected={(r) => selection.isSelected(r.id)}
+          columns={columns}
+          emptyState={
+            resultsFiltered ? (
+              <EmptyState
+                variant="no-results"
+                title={tr('list.emptyFiltered')}
+                onClearFilters={clearAllFilters}
+                focusAfterClear={searchRef}
+              />
+            ) : (
+              <>
+                <NoReturnableProductsAlert />
+                <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+              </>
+            )
+          }
+          // The case number is the way in; the menu holds where else a row
+          // leads — and a case filed for a purchase made elsewhere has no order.
+          renderActions={(r) =>
+            r.orderId ? (
+              <RowActionMenu label={tr('list.rowMenu.label', { number: r.reference })}>
+                <RowActionMenuItem asChild>
+                  <Link to={`/orders/${r.orderId}`}>{tr('list.rowMenu.order')}</Link>
+                </RowActionMenuItem>
+              </RowActionMenu>
+            ) : null
+          }
+        />
+      </div>
     </ListPage>
   );
 }

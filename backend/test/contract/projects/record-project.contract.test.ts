@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ProjectSummaryResponseSchema, type ProjectDetail } from '@endora-commerce/contracts';
+import { RecordProjectResponseSchema, type ProjectDetail } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -20,7 +20,6 @@ import {
   createStageTask,
   deleteProjectTasks,
   deleteProjects,
-  errorShape,
   stageNamed,
 } from '../../integration/projects/helpers.js';
 
@@ -32,7 +31,7 @@ import {
  * `projects:read`, and the code the record's owner reads it with: `orders:read`
  * for an Order, `rfqs:handle` for a Quote Request, `crm:read` for an
  * Opportunity, `tasks:read` for a Task. The answer is the Project's summary —
- * number, title, current Stage — or 404 `PROJECT_NOT_FOUND` when the record is
+ * number, title, current Stage — or `null` when the record is
  * in no Project **or in one the caller may not see**: the two are the same
  * answer, byte for byte (FR-020, US5 sc.5). A Task answers through its context.
  */
@@ -119,28 +118,30 @@ describe('projects (contract) — the Project of a record', () => {
     ] as const) {
       const response = await callProjects(h, 'GET', path(kind, id), { cookies: reader.cookies });
       expect(response.statusCode, `${kind}: ${response.body}`).toBe(200);
-      const { data } = ProjectSummaryResponseSchema.parse(response.json());
+      const data = RecordProjectResponseSchema.parse(response.json()).data!;
       expect(data).toMatchObject({ id: project.id, number: project.number, title: project.title });
       expect(data.currentStage?.name).toBe('Design');
     }
   });
 
-  it('a record in no Project, and one in a Project the caller may not see, answer alike — 404 PROJECT_NOT_FOUND', async () => {
+  it('a record in no Project, and one in a Project the caller may not see, answer alike — null, no error (issue #3242)', async () => {
     const none = await callProjects(h, 'GET', path('order', unlinkedOrder.id), { cookies: reader.cookies });
     const invisible = await callProjects(h, 'GET', path('order', hiddenOrder.id), { cookies: reader.cookies });
     const missing = await callProjects(h, 'GET', path('order', randomUUID()), { cookies: reader.cookies });
-    for (const response of [none, invisible, missing]) expect(response.statusCode, response.body).toBe(404);
-    expect(errorShape(none.body)).toMatchObject({ code: 'PROJECT_NOT_FOUND' });
-    expect(errorShape(invisible.body)).toEqual(errorShape(none.body));
-    expect(errorShape(missing.body)).toEqual(errorShape(none.body));
+    for (const response of [none, invisible, missing]) {
+      expect(response.statusCode, response.body).toBe(200);
+      expect(RecordProjectResponseSchema.parse(response.json())).toEqual({ data: null });
+      expect(response.body).toBe(none.body);
+    }
   });
 
   it('a Task answers through its context: none without one, none for a Project the caller may not see', async () => {
     const loose = await callProjects(h, 'GET', path('task', looseTask.id), { cookies: reader.cookies });
     const invisible = await callProjects(h, 'GET', path('task', hiddenTask.id), { cookies: reader.cookies });
-    expect(loose.statusCode, loose.body).toBe(404);
-    expect(invisible.statusCode, invisible.body).toBe(404);
-    expect(errorShape(invisible.body)).toEqual(errorShape(loose.body));
+    for (const response of [loose, invisible]) {
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toEqual({ data: null });
+    }
   });
 
   it('asks for the code the record’s owner reads it with — 403 to a projects:read holder without it', async () => {
@@ -152,6 +153,32 @@ describe('projects (contract) — the Project of a record', () => {
     ] as const) {
       const response = await callProjects(h, 'GET', path(kind, id), { cookies: projectsOnly.cookies });
       expect(response.statusCode, `${kind}: ${response.body}`).toBe(403);
+    }
+  });
+
+  it('issue #3238 — a Quote Request answers to rfqs:read as to rfqs:handle; linking one still asks for rfqs:handle', async () => {
+    const quoteViewer = await seedCrmAdmin(h.em(), 'record-quote-viewer', ['projects:read', 'projects:write', 'rfqs:read']);
+    try {
+      const response = await callProjects(h, 'GET', path('quote_request', quoteRequest.id), { cookies: quoteViewer.cookies });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(RecordProjectResponseSchema.parse(response.json()).data).toMatchObject({ id: project.id });
+
+      // The Project's links show the Quote Request to the same role.
+      const links = await callProjects(h, 'GET', `/${project.id}/links`, { cookies: quoteViewer.cookies });
+      expect(links.statusCode, links.body).toBe(200);
+      const rows = (links.json() as { data: Array<{ kind: string; recordId: string; available: boolean }> }).data;
+      expect(rows.find((row) => row.kind === 'quote_request' && row.recordId === quoteRequest.id)).toMatchObject({
+        available: true,
+      });
+
+      const another = await submitCrmQuoteRequest(h);
+      const refused = await callProjects(h, 'POST', `/${project.id}/links`, {
+        cookies: quoteViewer.cookies,
+        payload: { kind: 'quote_request', recordId: another.id },
+      });
+      expect(refused.statusCode, refused.body).toBe(403);
+    } finally {
+      quoteViewer.undo();
     }
   });
 

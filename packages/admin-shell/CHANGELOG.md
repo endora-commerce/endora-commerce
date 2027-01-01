@@ -1,5 +1,277 @@
 # @endora-commerce/admin-shell
 
+## 0.117.0
+
+### Patch Changes
+
+- 3360bab: Links to the import centre open it at the matching card: redirects, SEO metadata and, from the home screen, stock. _Import a file_ on the list of redirect imports is shown only to a role that may import redirects (#3130).
+- 560ba33: Choosing another screen in the command palette, or opening a notification, now asks the same question about unsaved changes as a link does, instead of leaving the screen and losing the input. `confirmLeaveScreen(action)` from `@endora-commerce/admin-kit/lib` runs a navigation made from code outside the current screen once every screen holding unsaved changes has let it go; with nothing unsaved it runs at once. A link is still asked about once, and a screen that navigates itself after a successful save is not asked.
+- 032910f: Global search finds a record by its number written as the lists show it: `#120` searches only the numbers of orders, quote requests, sales opportunities, projects and tasks, and works below the minimum search length (`#1`). The contracts export `ADMIN_SEARCH_NUMBER_FIELD`, `adminSearchNumberOf` and `isAdminSearchTextLongEnough`.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+
+## 0.116.0
+
+### Patch Changes
+
+- cf6a91c: The command palette re-reads its actions when the session's surface flags change, so an action
+  conditioned on a flag appears or disappears after a settings write without a reload.
+- 30c1a96: A module's sidebar entry declaring `whenSetting` is shown only while the session's surface flag
+  has the value it asks for (`specs/209-quote-led-crm/` R-11); a flag the session does not know
+  reads as its declared default, `false`. Entries without one are unchanged.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 4298b01: A module's admin screen can now add its own breadcrumb crumbs with `useBreadcrumbTrail` from `@endora-commerce/admin-kit/components`, for example the name of the record it shows. The admin shell appends them to the trail it derives from the route. A crumb whose label is still empty while the record loads reads "…", never the record's id. A path no route derives a trail for shows the screen's crumbs in place of the raw URL segments. The crumbs disappear with the screen and are ignored on any other path. The organization detail screen uses the hook and shows the organization's name in the breadcrumb.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [2858fe7]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

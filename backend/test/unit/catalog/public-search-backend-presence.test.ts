@@ -96,6 +96,8 @@ async function mountListing(backends: {
   await registerCatalogPublicRoutes(app, {
     queryService: {
       listProducts: backends.postgres,
+      offersRatingOrder: async () => false,
+      currentCategorySlug: async (slug: string) => (slug === 'Narzedzia' ? 'narzedzia' : slug),
     } as unknown as CatalogQueryService,
     searchQueryService: {
       listProducts: backends.meilisearch,
@@ -135,6 +137,14 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
     // The cache is a process singleton and the suite shares one fork: leave it
     // the way every other file finds it.
     registryCache.__setEnabledForTesting(ALL_IDS);
+  });
+
+  it('asks the index for a category by its current slug when the request carries a replaced one (#3087)', async () => {
+    for (const [requested, asked] of [['Narzedzia', 'narzedzia'], ['ogrod', 'ogrod']]) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/catalog/products?filter[category]=${requested}` });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(meilisearchListProducts.mock.lastCall![0]).toMatchObject({ categorySlug: asked });
+    }
   });
 
   it('serves the search backend while `search` is on', async () => {
@@ -238,8 +248,44 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
     const res = await app.inject({ method: 'GET', url: '/api/v1/catalog/products?limit=50' });
     expect((res.json() as { capabilities?: { priceOrdering?: boolean } }).capabilities).toEqual({
       priceOrdering: true,
+      ratingOrdering: false,
+      priceRangeBasis: 'net',
     });
   });
+
+  it.each(['gross_only', 'net_only', 'both'] as const)(
+    'answers how the page shows prices, and that its price range compares net prices (%s)',
+    async (mode) => {
+      const shop = Fastify();
+      shop.addHook('onRequest', (_request, reply, done) => {
+        void enterPlatformScope(
+          systemTenantContext('catalog public listing display mode test'),
+          () =>
+            new Promise<void>((resolve) => {
+              reply.raw.once('close', resolve);
+              done();
+            }),
+          { channel: FAKE_CHANNEL, container: createRootContainer() },
+        );
+      });
+      await registerCatalogPublicRoutes(shop, {
+        queryService: { listProducts: postgresListProducts, offersRatingOrder: async () => false } as unknown as CatalogQueryService,
+        listingPriceOrder: { pageDisplayMode: async () => mode } as unknown as ListingPriceOrderPort,
+      });
+      await shop.ready();
+      try {
+        const res = await shop.inject({ method: 'GET', url: '/api/v1/catalog/products?limit=50' });
+        expect((res.json() as { capabilities?: unknown }).capabilities).toEqual({
+          priceOrdering: true,
+          ratingOrdering: false,
+          priceDisplayMode: mode,
+          priceRangeBasis: 'net',
+        });
+      } finally {
+        await shop.close();
+      }
+    },
+  );
 
   it('refuses the price controls where the page shows no prices', async () => {
     // FR-016: a page-level display mode of `none` — since issue #492 the only
@@ -258,7 +304,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
       );
     });
     await registerCatalogPublicRoutes(nonPublic, {
-      queryService: { listProducts: postgresListProducts } as unknown as CatalogQueryService,
+      queryService: { listProducts: postgresListProducts, offersRatingOrder: async () => false } as unknown as CatalogQueryService,
       listingPriceOrder: { pageDisplayMode: async () => 'none' } as unknown as ListingPriceOrderPort,
     });
     await nonPublic.ready();
@@ -281,7 +327,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
       expect(served.statusCode).toBe(200);
       expect(
         (served.json() as { capabilities?: { priceOrdering?: boolean } }).capabilities,
-      ).toEqual({ priceOrdering: false });
+      ).toEqual({ priceOrdering: false, ratingOrdering: false, priceDisplayMode: 'none' });
     } finally {
       await nonPublic.close();
     }

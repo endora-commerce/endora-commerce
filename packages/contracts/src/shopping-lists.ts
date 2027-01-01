@@ -157,9 +157,24 @@ export type ConvertShoppingListRequest = z.infer<typeof convertShoppingListReque
 export const conversionSkipSchema = z.object({
   itemId: uuidSchema,
   productId: uuidSchema,
-  reason: z.enum(['product_archived', 'variant_unavailable', 'product_not_found', 'below_minimum']),
+  reason: z.enum([
+    'product_archived',
+    'variant_unavailable',
+    'product_not_found',
+    'below_minimum',
+    'composite_product',
+    /** Issue #3558 — saved without a variant: the buyer chooses one on the product page. */
+    'variant_required',
+    /** Not one piece of it can be ordered now. */
+    'out_of_stock',
+  ]),
   /** Feature 155 — on `below_minimum`: the minimum the line missed. */
   minimum: z.number().int().positive().optional(),
+  /**
+   * Issue #2143 — why the item was skipped, in the language of the response, for a client that has no wording of
+   * its own for the reason. Absent when the module has no sentence for it.
+   */
+  message: z.string().optional(),
 });
 export type ConversionSkip = z.infer<typeof conversionSkipSchema>;
 
@@ -168,16 +183,15 @@ export interface ShoppingListDroppedLine {
   productId: string;
   /** The id: a skip carries no name, and the storefront resolves it. */
   productName: string;
-  reason: 'below_minimum' | 'not_purchasable';
+  reason: 'below_minimum' | 'composite_product' | 'variant_required' | 'variant_unavailable' | 'out_of_stock' | 'not_purchasable';
   minimum?: number;
 }
 
 /**
  * Feature 155 (FR-011, US4 #3) — a list conversion's skipped items as the carts
  * bridge's `droppedLines`, the uniform shape of the three conversions into a
- * cart. A line below a minimum says so, with the minimum it missed; every other
- * skip is `not_purchasable`. Pure — the one mapping both composition roots call,
- * so production and the test harness cannot answer an append differently.
+ * cart. A line below a minimum says so, with the minimum it missed, and a set says
+ * that it is one. A line whose variant is missing or gone, or that is sold out, says which; every other skip is `not_purchasable`. Pure.
  */
 export function toCartDroppedLines(
   skipped: ReadonlyArray<Pick<ConversionSkip, 'productId' | 'minimum'> & { reason: string }>,
@@ -190,8 +204,58 @@ export function toCartDroppedLines(
           reason: 'below_minimum',
           ...(skip.minimum !== undefined ? { minimum: skip.minimum } : {}),
         }
-      : { productId: skip.productId, productName: skip.productId, reason: 'not_purchasable' },
+      : {
+          productId: skip.productId,
+          productName: skip.productId,
+          reason:
+            skip.reason === 'composite_product' ||
+            skip.reason === 'variant_required' ||
+            skip.reason === 'variant_unavailable' ||
+            skip.reason === 'out_of_stock'
+              ? skip.reason
+              : 'not_purchasable',
+        },
   );
+}
+
+/** Whose basket and lists a call is about. */
+export interface CartShoppingListBuyer {
+  readonly customerAccountId: string;
+  readonly organizationId: string | null;
+}
+
+/** What the basket asks of shopping lists (issue #3111). */
+export interface CartShoppingLists {
+  /** Puts one basket line on a list of the buyer. */
+  pushLineToShoppingList(
+    input: CartShoppingListBuyer & {
+      readonly shoppingListId: string;
+      readonly productId: string;
+      readonly variantId: string | null;
+      readonly quantity: number;
+    },
+  ): Promise<void>;
+  /** Adds a list's items to the buyer's basket on `salesChannelId`. */
+  appendShoppingListToCart(
+    input: CartShoppingListBuyer & {
+      readonly shoppingListId: string;
+      readonly salesChannelId: string;
+      /** The request's scope language, in which the lines are judged; absent, the channel's default. */
+      readonly languageTag?: string;
+    },
+  ): Promise<{ cartId: string; appendedLineCount: number; droppedLines: ShoppingListDroppedLine[] }>;
+}
+
+/**
+ * Container name: `cartShoppingListRegistry`. Owner: `carts`.
+ *
+ * `carts` cannot depend on the module that owns the lists: that module depends on `orders`, and `orders` on
+ * `carts`. The owner registers itself here instead, from a contribution `ctx.onBoot` hook and without a
+ * presence probe: whether it is present is asked at every use, and an absent owner answers
+ * 503 `MODULE_DISABLED`. One owner per composition.
+ */
+export interface CartShoppingListRegistryPort {
+  register(ownerModuleId: string, lists: CartShoppingLists): void;
 }
 
 export const convertToCartResponseSchema = z.object({

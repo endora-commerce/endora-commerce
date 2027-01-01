@@ -201,8 +201,9 @@ describe('quote_requests — custom-field values received from a Sales Opportuni
   });
 
   it('waits for a write that holds the row and plans over what it committed — no lost update (review fix 2026-10-21)', async () => {
-    // Another writer — an administrator's PATCH, under `underRowLock` — holds the
-    // row and changes another key of the bag. The carry must not read the bag
+    // Another writer — an administrator's PATCH, a Command that took the row
+    // `for update` (`lockUnchangedRow`) — holds the row and changes another key
+    // of the bag. The carry must not read the bag
     // before that write commits: it takes the row `for update` and plans over
     // what it re-reads. Without the lock it reads the old bag, waits only at its
     // own UPDATE, and overwrites the other writer's value. What tells the two

@@ -93,6 +93,21 @@ describe('returns off-state (Constitution XVII)', () => {
         { url: '/api/v1/admin/returns/statuses', cookies: admin },
         { url: '/api/v1/returns/reasons', headers: channel },
         { url: '/api/v1/returns', headers: channel },
+        // Issue #905 — the withdrawal function goes with the module, on both axes.
+        { url: `/api/v1/orders/${ABSENT_CASE_ID}/withdrawal`, headers: channel, cookies: CUSTOMER_COOKIE },
+        {
+          method: 'POST',
+          url: `/api/v1/orders/${ABSENT_CASE_ID}/withdrawal`,
+          headers: channel,
+          cookies: CUSTOMER_COOKIE,
+          payload: {
+            submissionId: ABSENT_CASE_ID,
+            consumerName: 'Off State',
+            confirmationEmail: 'off@example.test',
+            scope: 'whole_order',
+            confirm: true,
+          },
+        },
         // Issue #905 — the consent Commands go with the module, on both axes:
         // while it is off no consent is recorded or revoked.
         {
@@ -102,6 +117,15 @@ describe('returns off-state (Constitution XVII)', () => {
           payload: { resolution: 'credit', consentGivenAt: '2026-11-08T10:00:00.000Z', note: 'off-state probe' },
         },
         { method: 'DELETE', url: `/api/v1/admin/returns/${ABSENT_CASE_ID}/alternative-consent`, cookies: admin },
+        // Issue #2787 — the refused-parcel mark goes with the module, on both axes.
+        {
+          method: 'PUT',
+          url: `/api/v1/admin/returns/${ABSENT_CASE_ID}/delivery-refused`,
+          cookies: admin,
+          payload: { deliveryRefused: true },
+        },
+        // Issue #2787 (PR 3) — issuing a case's debit note goes with the module too.
+        { method: 'POST', url: `/api/v1/admin/returns/${ABSENT_CASE_ID}/debit-note`, cookies: admin },
         // `specs/180-off-platform-complaints/` T038 — the writes that produce a
         // notification job, and the recipients health read, go with the module.
         {
@@ -117,6 +141,7 @@ describe('returns off-state (Constitution XVII)', () => {
           payload: { body: 'off-state probe', isCustomerVisible: true, notifyCustomer: true },
         },
         { url: '/api/v1/admin/returns/notification-health', cookies: admin },
+        { url: '/api/v1/admin/returns/withdrawal-readiness', cookies: admin },
         // `specs/180-off-platform-complaints/` T097 — phase B's customer routes (the form
         // configuration, the uploads, the add-a-file route and the file stream), the admin
         // file stream and the clause administration go with the module, on both axes.

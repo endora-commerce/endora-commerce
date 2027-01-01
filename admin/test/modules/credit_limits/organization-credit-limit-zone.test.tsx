@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { CreditLimitView } from '@endora-commerce/contracts';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
+import { EditorSectionCollapseProvider } from '@endora-commerce/admin-kit/ui';
 import { ApiError, INERT_SAVE_SESSION, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
@@ -43,7 +44,7 @@ const fill = (template: string, values: Record<string, string | number>): string
   Object.entries(values).reduce((text, [key, value]) => text.replaceAll(`{${key}}`, String(value)), template);
 
 /** As the DOM matcher reads it: Testing Library collapses the no-break spaces `Intl` writes. */
-const money = (amount: number, currency: string): string => formatMoney(amount, currency).replace(/\s+/g, ' ');
+const money = (amount: number, currency: string): string => formatMoney(amount, currency, 'en').replace(/\s+/g, ' ');
 
 const view = (overrides: Partial<CreditLimitView> = {}): CreditLimitView => ({
   organizationId: ORG,
@@ -61,13 +62,14 @@ const notGranted = (): ApiError =>
   new ApiError(404, { error: { code: 'CREDIT_LIMIT_NOT_GRANTED', message: 'Not granted.' } } as never);
 
 function renderZone(
-  options: { readonly permissions?: readonly string[]; readonly present?: readonly string[] } = {},
+  options: { readonly permissions?: readonly string[]; readonly present?: readonly string[]; readonly folding?: boolean } = {},
 ): HTMLElement {
+  const zone = <AdminZone name="organization.detail.after" props={{ organizationId: ORG, saveSession: INERT_SAVE_SESSION }} />;
   const { container } = renderWithI18n(
     withSession(
       <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => {} }}>
         <MemoryRouter initialEntries={[`/organizations/${ORG}`]}>
-          <AdminZone name="organization.detail.after" props={{ organizationId: ORG, saveSession: INERT_SAVE_SESSION }} />
+          {options.folding === true ? <EditorSectionCollapseProvider>{zone}</EditorSectionCollapseProvider> : zone}
         </MemoryRouter>
       </AppLanguageContext.Provider>,
       {
@@ -113,7 +115,7 @@ describe('credit_limits contributes the organization detail zone (issue #1544)',
     expect(link).toHaveAttribute('href', DEEP_LINK);
     // Read-only: nothing in the panel edits, so nothing joins the page's Save.
     expect(within(section).queryByRole('textbox')).toBeNull();
-    expect(within(section).queryByRole('spinbutton')).toBeNull();
+    expect(within(section).queryByRole('textbox')).toBeNull();
     expect(api.get.mock.calls.map(([path]) => path)).toEqual([OWN_URL]);
   });
 
@@ -124,6 +126,23 @@ describe('credit_limits contributes the organization detail zone (issue #1544)',
     expect(
       await within(section).findByText(fill(cl['organizationPanel.overdrawn']!, { amount: money(250, 'PLN') })),
     ).toBeInTheDocument();
+  });
+
+  it('opens its folded Commerce section when the reservations exceed the limit, without an alert', async () => {
+    api.get.mockResolvedValue({ data: view({ grantedAmount: 1000, availableAmount: -250 }) });
+    renderZone({ folding: true });
+    const disclosure = await screen.findByRole('button', { name: cl['organizationPanel.title']! });
+    await waitFor(() => expect(disclosure).toHaveAttribute('aria-expanded', 'true'));
+    expect(screen.getByText(fill(cl['organizationPanel.overdrawn']!, { amount: money(250, 'PLN') }))).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('stays folded on a limit with money left', async () => {
+    api.get.mockResolvedValue({ data: view() });
+    renderZone({ folding: true });
+    const disclosure = await screen.findByRole('button', { name: cl['organizationPanel.title']! });
+    expect(await screen.findByText(money(7500, 'PLN'))).not.toBeVisible();
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('says so when the organization has no limit, and offers to grant one', async () => {

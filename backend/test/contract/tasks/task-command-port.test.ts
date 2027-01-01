@@ -615,9 +615,10 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
     ).ids;
     await asAdmin(() => port.deleteInContext({ contextType: PROBE_CONTEXT, contextId: contextC }, { source: 'stage.sync' }));
     const trail = await entries(sourced!);
-    expect(trail.map((e) => [e.action, e.stateAfter?.['source']])).toEqual([
-      ['tasks.task.create', 'stage.sync'],
-      ['tasks.task.delete', 'stage.sync'],
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(trail.map((e) => [e.action, e.callerSource, e.stateAfter?.['source']])).toEqual([
+      ['tasks.task.create', 'stage.sync', undefined],
+      ['tasks.task.delete', 'stage.sync', undefined],
     ]);
   });
 
@@ -626,7 +627,8 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
     await asAdmin(() => port.update(task.id, { title: 'With a source' }, { source: 'erp.tasks', expectedVersion: 99 }));
     const written = await entries(task.id);
     expect(written.at(-1)).toMatchObject({ action: 'tasks.task.update', actorAdminUserId: TEST_ADMIN_ID });
-    expect(written.at(-1)!.stateAfter).toMatchObject({ source: 'erp.tasks' });
+    expect(written.at(-1)!.callerSource).toBe('erp.tasks');
+    expect(written.at(-1)!.stateAfter).not.toHaveProperty('source');
 
     const count = written.length;
     expect(await refusal(asAdmin(() => port.update(task.id, { title: 'Nope' }, { source: 'Not A Code' })))).toMatchObject({
@@ -656,7 +658,7 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
     const written = await entries(task.id);
     expect(written.at(-1)!.action).toBe('tasks.task.update');
     expect(written.at(-1)!.actorAdminUserId ?? null).toBeNull();
-    expect(written.at(-1)!.stateAfter).toMatchObject({ source: 'nightly.sync' });
+    expect(written.at(-1)!.callerSource).toBe('nightly.sync');
 
     const count = written.length;
     const forbidden = { statusCode: 403, code: ERROR_CODES.FORBIDDEN };

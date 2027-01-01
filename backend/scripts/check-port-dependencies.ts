@@ -113,6 +113,7 @@ import {
   type OwnerClaim,
 } from './lib/registration-owners.js';
 import { reportReadSize, type ReadCoverage } from './lib/read-size.js';
+import { parseSource, withSharedParses } from '@endora-commerce/cli/lib/parsed-source.js';
 import {
   calleeTail,
   moduleOf,
@@ -271,6 +272,13 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   'settingsChannelResolver',
   'salesChannelResolutionPort',
   'salesChannelMembershipPort',
+  // Spec 202 (R-10, TM-10) — the membership-governor contribution point, composed off
+  // `composeSalesChannelsKernel` and sealed after boot. `product_visibility_rules` registers its
+  // website-rule governor into it from a boot hook; no module owns the name.
+  'salesChannelMembershipGovernors',
+  // Issue #3268 — the membership admission-check contribution point, composed the same way.
+  // `catalog` registers its URL-key check into it from a boot hook.
+  'salesChannelMembershipAdmissionChecks',
   // Feature 154 — the sales-channel access rule (`SalesChannelAccessPort`) and
   // the invalidating half of its per-Organization cache, both composed off
   // `composeSalesChannelsKernel` and contributed by both roots. The rule is a
@@ -333,9 +341,6 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   // pattern D16 §6 records as not feature 134's to move.
   'productFeedsPublicBaseUrl',
   'productFeedsTokenEncryptionKey',
-  // Same shape for `inventory` (T129): how this deployment names a non-admin
-  // caller on an audit record.
-  'inventoryAdminAuditContext',
   // Same shape for `catalog` (T142): whether this process runs the
   // bulk-operation consumer (Principle X), and how it names an acting admin on
   // an audit record.
@@ -1102,6 +1107,20 @@ export const CONTRIBUTION_POLICY_STATED: Readonly<Record<string, 'skip' | 'honou
   // the assistant's TTL), there is no obligation to record and no money on the
   // other side. `contributors()` stays presence-blind for diagnostics.
   'prompt_actions:promptActionBulkProgressRegistry': 'skip',
+  // Skipped: `UrlAddressSourceRegistry.lookup` / `list` answer a source only while
+  // its recorded contributor is effectively present, as the class states, so a
+  // switched-off owner's entity type is unknown to the compile, the validator and
+  // the lazy resolve — never missing: nothing is purged while it is off
+  // (`specs/213-url-redirects/` research R-8, R-19).
+  'url_redirects:urlAddressSourceRegistry': 'skip',
+  // Skipped: a build enumerates only the sources whose contributor is effectively present, and
+  // serving withholds a switched-off contributor's files. Their rows are kept, never dropped, and
+  // answer again when it returns (`specs/217-sitemap-index/research.md` R-11).
+  'seo:seoSitemapSourceRegistry': 'skip',
+  // Skipped: `ListingRatingSourceRegistry` asks for the contributor's presence at every read, so a
+  // switched-off source offers no rating order and the listing answers in its default order
+  // (issue #2678). Nothing is stored, so nothing is dropped.
+  'catalog:catalogListingRatingSourceRegistry': 'skip',
   // Skipped: a surface, and the worked example of the split the class writes
   // down — `get`, `resolve` and `list` answer as if an absent owner's adapter
   // were not registered, while `entry`, `ownerOf` and `listAll` stay
@@ -1359,7 +1378,7 @@ export function importedContributionSeams(
 ): ImportedContributionSeam[] {
   const moduleId = moduleOf(file, hostResident);
   if (moduleId === null) return [];
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
 
   /** Imported binding → the module whose sources it comes from. */
   const imported = new Map<string, string>();
@@ -1669,7 +1688,7 @@ export const ROOT_DIVERGENCE_ALLOWED: Readonly<Record<string, string>> = {};
  * name this check can reason about.
  */
 export function rootRegisteredNames(source: string, file: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const names: string[] = [];
   const collect = (literal: ts.ObjectLiteralExpression): void => {
     for (const property of literal.properties) {
@@ -1938,7 +1957,7 @@ function isRead(input: RootCheckInput, name: string): boolean {
  * access on a cradle.
  */
 export function platformReadNames(source: string, file: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const strip = (node: ts.Expression): ts.Expression => {
     let current = node;
     while (
@@ -2365,14 +2384,16 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   const kernelNames = new Set<string>();
-  for (const file of kernelFiles) {
-    const source = readFileSync(file, 'utf8');
-    // Both shapes, because the kernel writes both: `container.register({ … })`
-    // in `registerOrm` (which `rootRegisteredNames` reads) and the module-facing
-    // `di.register` / `di.providePort` spellings.
-    for (const name of rootRegisteredNames(source, file)) kernelNames.add(name);
-    for (const name of registeredNames(source, file)) kernelNames.add(name);
-  }
+  withSharedParses(() => {
+    for (const file of kernelFiles) {
+      const source = readFileSync(file, 'utf8');
+      // Both shapes, because the kernel writes both: `container.register({ … })`
+      // in `registerOrm` (which `rootRegisteredNames` reads) and the module-facing
+      // `di.register` / `di.providePort` spellings.
+      for (const name of rootRegisteredNames(source, file)) kernelNames.add(name);
+      for (const name of registeredNames(source, file)) kernelNames.add(name);
+    }
+  });
 
   // The names the installed extension packages register (feature 080, T034).
   //
@@ -2436,20 +2457,22 @@ async function main(): Promise<void> {
    * refused with a better message.
    */
   const moduleEntryPoints = new Map<string, string>();
-  for (const file of files) {
-    const source = readFileSync(file, 'utf8');
-    const moduleId = moduleOf(file, layout.hostResidentModules);
-    if (moduleId === null) continue;
-    if (
-      !moduleEntryPoints.has(moduleId) &&
-      declaresRegisterModule(source)
-    ) {
-      moduleEntryPoints.set(moduleId, file);
+  withSharedParses(() => {
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      const moduleId = moduleOf(file, layout.hostResidentModules);
+      if (moduleId === null) continue;
+      if (
+        !moduleEntryPoints.has(moduleId) &&
+        declaresRegisterModule(source)
+      ) {
+        moduleEntryPoints.set(moduleId, file);
+      }
+      for (const name of registeredNames(source, file)) treeClaims.push({ name, moduleId });
+      resolutions.push(...resolvedNames(source, file, layout.hostResidentModules));
+      seams.push(...importedContributionSeams(source, file, layout.hostResidentModules));
     }
-    for (const name of registeredNames(source, file)) treeClaims.push({ name, moduleId });
-    resolutions.push(...resolvedNames(source, file, layout.hostResidentModules));
-    seams.push(...importedContributionSeams(source, file, layout.hostResidentModules));
-  }
+  });
   // The tree wins a collision, as it does in `check-module-boundary`'s table
   // map: two registrations of one name is a `DuplicateRegistrationError` the
   // container raises for itself, and until it does, a stranger must not take a
@@ -2525,15 +2548,17 @@ async function main(): Promise<void> {
   // platform sweep asks is "does a module own this name at all", and a
   // `ctx.di.register` default is enough to answer yes (D-73).
   const moduleOwnedNames = new Map<string, string>();
-  for (const [moduleId, file] of moduleEntryPoints) {
-    const source = readFileSync(file, 'utf8');
-    for (const name of providedPortNames(source, file)) {
-      moduleRegistered.set(name, moduleId);
+  withSharedParses(() => {
+    for (const [moduleId, file] of moduleEntryPoints) {
+      const source = readFileSync(file, 'utf8');
+      for (const name of providedPortNames(source, file)) {
+        moduleRegistered.set(name, moduleId);
+      }
+      for (const name of registeredNames(source, file)) {
+        moduleOwnedNames.set(name, moduleId);
+      }
     }
-    for (const name of registeredNames(source, file)) {
-      moduleOwnedNames.set(name, moduleId);
-    }
-  }
+  });
   // A package's names belong in both, for the reason the tree's do: a gated
   // port of a package is a gate like any other, and a `PLATFORM_OWNED_NAMES`
   // entry a package owns is a module-owned name laundering a cross-module edge

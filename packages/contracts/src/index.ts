@@ -17,6 +17,9 @@ export * from './scope-notice.js';
 export * from './catalog.js';
 // Feature 155 — the minimum-order rule (specs/155-catalog-order-constraints/).
 export * from './order-minimums.js';
+// Issue #3558 — the rule for the variant a line names.
+export * from './line-variants.js';
+export * from './order-line-names.js';
 // Issue #351 — the line quantity and line count bounds every line-carrying request shares.
 export * from './line-bounds.js';
 export * from './localized-name.js';
@@ -26,14 +29,23 @@ export * from './product-summary-text.js';
 export * from './line-groups.js';
 export * from './quote-requests.js';
 export * from './organizations.js';
+// Issue #3292 — the Polish tax id's check digit, shared by the forms and the API.
+export * from './tax-id-check.js';
+export * from './bank-account-number.js';
 export * from './customers.js';
 export * from './carts.js';
 export * from './orders.js';
+// Issue #3898, part 3 — the admin API of a stock settlement of sent orders.
+export * from './order-stock-settlements.js';
 // Saved list views shared by the order, product and quote-request lists (specs/147-saved-views/).
 export * from './saved-list-views.js';
 export * from './returns.js';
 // Feature 182 — related payers: the payer link, its requests and its ports (specs/182-related-payers/).
 export * from './related-payers.js';
+// Spec 202 — product visibility rules: categories, role mappings, designations, website rule (specs/202-product-visibility-rules/).
+export * from './product-visibility.js';
+// Spec 202 T049 — catalog's hookable status writers.
+export * from './catalog-hooks.js';
 export * from './price-lists.js';
 // Feature 160 (D-287 P1) — price books: header, sets, rows, explanation, precedence.
 export * from './price-books.js';
@@ -47,8 +59,11 @@ export * from './taxes.js';
 // Issue #852 — the buyer's VAT rate per product tax class, shared by the cart and the catalogue.
 export * from './product-tax-rates.js';
 export * from './promotions.js';
+export * from './rule-targets.js';
 export * from './inventory.js';
 export * from './invoices.js';
+// Issue #2787 (PR 3) — the debit note a return's damages are documented by.
+export * from './debit-notes.js';
 export * from './payments.js';
 export * from './payment-methods.js';
 export * from './payment-return-url.js';
@@ -70,6 +85,12 @@ export * from './api-keys.js';
 export * from './webhooks.js';
 export * from './analytics.js';
 export * from './seo.js';
+export * from './seo-sitemap.js';
+// Feature 220 — per-page robots directives and canonical overrides (values, schemas, the change
+// event) and the one resolver of a page's robots, canonical and alternates
+// (`specs/220-page-robots-canonical/`). Also reachable by their own subpaths.
+export * from './seo-page-directives.js';
+export * from './seo-page-head.js';
 export * from './i18n.js';
 export * from './platform-language.js';
 export * from './accept-language.js';
@@ -128,8 +149,14 @@ export {
   cmsResolvedPageSchema,
   cmsResolvedHookSchema,
   // Feature 105, Phase 3 — what the shop advertises to a crawler.
+  CMS_PAGE_INDEX_SLUGS_MAX,
   cmsPageIndexEntrySchema,
+  cmsPageIndexQuerySchema,
   cmsPageIndexResponseSchema,
+  cmsFooterPageLinkSchema,
+  cmsFooterPagesSchema,
+  type CmsFooterPageLink,
+  type CmsFooterPages,
   // Feature 105, Phase 4 — the reserved set the editor and the refusal share.
   cmsReservedSegmentsResponseSchema,
   firstSlugSegment,
@@ -201,6 +228,7 @@ export {
   type CmsResolvedPage,
   type CmsResolvedHook,
   type CmsPageIndexEntry,
+  type CmsPageIndexQuery,
   type CmsPageIndexResponse,
   type CmsReservedSegmentsResponse,
   // Feature 075, Phase P — the in-process port surface. Named here like every
@@ -230,6 +258,7 @@ export {
 // (`specs/163-page-builder-marketing-pages/` data-model §2–3).
 export * from './page-builder-props.js';
 export * from './cms-brand.js';
+export * from './cms-footer.js';
 // Feature 169 — the contact form's submission (`specs/169-page-builder-contact-form/`).
 export * from './cms-contact-form.js';
 export * from './shopping-lists.js';
@@ -273,6 +302,8 @@ export * from './customer-account-hooks.js';
 export * from './customer-account-form.js';
 // Issue #1844 — `promotions`' promotion and coupon writes.
 export * from './promotion-hooks.js';
+// Issue #3268 — `sales_channels`' channel update.
+export * from './sales-channel-hooks.js';
 // Issue #1906 — `quote_requests`' buyer create-and-submit.
 export * from './quote-request-hooks.js';
 // Issue #1887 — `orders`' placement, one hookable action behind three audit actions.
@@ -297,6 +328,10 @@ export * from './product-value-resolver.js';
 export * from './storefront-value-overrides.js';
 export * from './product-scopes.js';
 export * from './product-url-keys.js';
+export * from './category-url-keys.js';
+// `specs/221-numbered-pagination/` — the numbered listing-page rules a storefront applies.
+export * from './listing-pages.js';
+export * from './category-channel-visibility.js';
 // Feature 174 — the three-level scope model, the one write encoding, the editor's scoped values
 // and the PIM locale mapping (`specs/174-product-editor-scope-switcher/`).
 export * from './product-scope-model.js';
@@ -305,11 +340,17 @@ export * from './product-scoped-values.js';
 export * from './pim-locale-mapping.js';
 // Feature 167 — the storefront language path prefix (`specs/167-storefront-locale-path/`).
 export * from './storefront-language-path.js';
+export * from './storefront-locale-path.js';
+// Feature 213 — the storefront address rungs and origin, shared by `seo` and the redirect tester.
+export * from './sales-channel-time-zone.js';
+export * from './storefront-address.js';
 export * from './mfa.js';
 export * from './prompt-actions.js';
 export * from './pwa.js';
 export * from './email.js';
 export * from './transactional-emails.js';
+// Issue #3121 — the addresses a `string_list` setting names, judged when an e-mail is sent.
+export * from './email-recipients.js';
 export * from './newsletter.js';
 // Issue #1843 — `newsletter`'s hookable actions on the subscriber.
 export * from './newsletter-hooks.js';
@@ -321,6 +362,7 @@ export * from './custom-fields.js';
 export * from './credentials.js';
 export * from './invoice-ledger.js';
 export * from './product-feeds.js';
+export * from './rule-values.js';
 export * from './pim-connector.js';
 export * from './erp-connector.js';
 export { canonicalisePimFieldPath, isValidPimFieldPath } from './pim-field-path.js';
@@ -347,6 +389,8 @@ export * from './admin-users.js';
 export * from './addresses.js';
 export * from './shipments.js';
 export * from './admin-notifications.js';
+// Staff announcements with read confirmation (specs/212-staff-announcements/).
+export * from './staff-announcements.js';
 // The buyer's notification centre (feature 179): port types + storefront API shapes.
 export * from './customer-notifications.js';
 // The audit-log reference registry (feature 075, D-87 drain). Not an API shape:
@@ -393,3 +437,21 @@ export * from './csv-cell.js';
 // `import_export` and `_i18n`'s translations CSV).
 export * from './csv-codec.js';
 export * from './like-pattern.js';
+// Feature 213 — URL redirects: the admin API, CSV row, map and resolve schemas, ports, events and
+// the address-source contribution (specs/213-url-redirects/), and the pure matcher the storefront
+// middleware also imports by its own subpath, `@endora-commerce/contracts/url-redirect-matcher`.
+export * from './url-redirects.js';
+export * from './url-redirect-matcher.js';
+// The redirect tester's shapes (specs/213-url-redirects/ User Story 7).
+export * from './url-redirect-tester.js';
+// Feature 218 — filter landing pages: the admin and storefront schemas, the change event and the
+// pure signature helpers, which the storefront also imports by their own Zod-free subpath,
+// `@endora-commerce/contracts/filter-landing-page-signature` (specs/218-filter-landing-pages/).
+export * from './filter-landing-pages.js';
+// Product reviews (`specs/215-product-reviews/`): the vocabularies, setting codes and events of the
+// module `product_reviews`.
+export * from './product-reviews.js';
+// The register of consents to e-mails that need one, owned by `customer_accounts`
+// (`specs/215-product-reviews/contracts/communication-consents.md`).
+export * from './communication-consents.js';
+export * from './control-characters.js';

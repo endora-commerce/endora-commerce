@@ -18,7 +18,7 @@ import {
   useListPagination,
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, EmptyState, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
@@ -33,7 +33,7 @@ import {
 import { TranslationEditor, type OrphanedOverride } from '../components/TranslationEditor.js';
 import { TranslationImportDialog } from '../components/TranslationImportDialog.js';
 import { translationsExportHref } from '../lib/csv-export.js';
-import { inheritanceLabelKey } from '../lib/editor-model.js';
+import { inheritanceBadgeText, overlaySourceBadgeTexts } from '../lib/editor-model.js';
 import { countLabel, formatPercent, type Translate } from '../lib/labels.js';
 
 /** `ListTranslationsQuerySchema` serves at most 100 rows a page. */
@@ -41,6 +41,8 @@ const MAX_PAGE_SIZE = 100;
 
 const READ_PERMISSION = 'translations:read';
 const WRITE_PERMISSION = 'translations:write';
+/** The storefront catalogue's one namespace, as the summary lists it (`STOREFRONT_NAMESPACE` on the backend). */
+const STOREFRONT_NAMESPACE = 'storefront';
 
 /** The statuses that need an operator — the stale-override report (FR-043). */
 const ATTENTION_STATUSES = ['base_changed', 'incompatible', 'orphaned'] as const satisfies readonly TranslationOverrideStatus[];
@@ -96,7 +98,7 @@ function TextCell(props: {
           {state?.override ? (
             <Badge variant="outline">{t('translations.inherited.override')}</Badge>
           ) : (
-            <Badge variant="outline">{t(inheritanceLabelKey(state?.inheritedFrom, language))}</Badge>
+            <Badge variant="outline">{inheritanceBadgeText(t, state?.inheritedFrom, language)}</Badge>
           )}
           {status !== undefined && status !== 'current' ? (
             <Badge variant={status === 'base_changed' ? 'warning' : 'destructive'}>{t(`translations.status.${status}`)}</Badge>
@@ -181,6 +183,7 @@ function CompletenessDialog(props: {
 export function TranslationsPage(): ReactNode {
   const t = useTranslation('core');
   const { language: uiLanguage } = useTranslationContext();
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canRead = hasPermission(READ_PERMISSION);
   const canWrite = hasPermission(WRITE_PERMISSION);
@@ -292,7 +295,7 @@ export function TranslationsPage(): ReactNode {
   useEffect(() => {
     if (!needsChannelNames || channelNames !== null) return;
     let alive = true;
-    listSalesChannelNames(uiLanguage)
+    listSalesChannelNames(adminName)
       .then((names) => {
         if (alive) setChannelNames(names);
       })
@@ -302,7 +305,7 @@ export function TranslationsPage(): ReactNode {
     return (): void => {
       alive = false;
     };
-  }, [needsChannelNames, channelNames, uiLanguage]);
+  }, [needsChannelNames, channelNames, adminName]);
   /** A channel's name; one the list no longer has was deleted. */
   const channelName = useCallback(
     (id: string): string => channelNames?.get(id) ?? t('translations.orphan.deletedChannel'),
@@ -310,7 +313,13 @@ export function TranslationsPage(): ReactNode {
   );
 
   // The summary names its modules in the reader's language (issue #2480); an id it does not name is shown as is.
-  const moduleName = useCallback((id: string): string => summary?.moduleNames[id] ?? id, [summary]);
+  // The storefront's catalogue is one namespace, not a module, so the summary names nothing for it; it reads as
+  // the storefront surface's own label (issue #2519).
+  const moduleName = useCallback(
+    (id: string): string =>
+      summary?.moduleNames[id] ?? (id === STOREFRONT_NAMESPACE ? t('translations.surface.storefront') : id),
+    [summary, t],
+  );
   const languageSummary = summary?.languages.find((entry) => entry.language === language);
   const modules = useMemo(() => {
     const ids = new Set<string>();
@@ -560,7 +569,13 @@ export function TranslationsPage(): ReactNode {
                   <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                     <span className="font-mono">{row.namespace}</span>
                     {row.shape === 'plural' ? <Badge variant="secondary">{t('translations.shape.plural')}</Badge> : null}
-                    {row.source === 'overlay' ? <Badge variant="secondary">{t('translations.source.overlay')}</Badge> : null}
+                    {row.source === 'overlay'
+                      ? overlaySourceBadgeTexts(t, row.overlayModuleIds).map((label) => (
+                          <Badge key={label} variant="secondary">
+                            {label}
+                          </Badge>
+                        ))
+                      : null}
                   </div>
                 </div>
               ),

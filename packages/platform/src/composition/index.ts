@@ -187,6 +187,7 @@ export {
   buyerSelfServiceCallsFrom,
   commandMiddlewareFrom,
   hookableActionsFrom,
+  keepNetworkDetailsObjectTypesFrom,
   moduleDependencyClosureFrom,
 } from '../kernel/lifecycle/command-hook-inputs.js';
 // `specs/189-command-middleware/` P1 — the command-middleware registry a root

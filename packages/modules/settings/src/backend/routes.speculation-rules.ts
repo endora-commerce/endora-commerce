@@ -16,11 +16,12 @@ export async function registerSettingsSpeculationRulesRoutes(
   app: FastifyInstance,
   deps: { speculationRulesResolver: SpeculationRulesResolver },
 ): Promise<void> {
-  app.get('/api/v1/storefront/speculation-rules', async (request) => {
+  app.get('/api/v1/storefront/speculation-rules', { config: { salesChannelAccess: 'open' } }, async (request) => {
     // The id, not the code: the channel is already resolved, and handing the
     // resolver a code made it re-resolve one (feature 075 / D-87).
     const salesChannelId = getResolvedChannel(request).id;
-    const data = await deps.speculationRulesResolver.resolve(salesChannelId);
-    return { data };
+    // Open on a closed channel (issue #3146), so the answer names its fields: never an address.
+    const { enabled, eagerness } = await deps.speculationRulesResolver.resolve(salesChannelId);
+    return { data: { enabled, eagerness } };
   });
 }

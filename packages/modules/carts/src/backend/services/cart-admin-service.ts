@@ -11,19 +11,19 @@ import type {
   OrganizationDetailsPort,
   ProductTaxRateResolver,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgConstraintFor, orgInScope, orgScopeWhere } from '@endora-commerce/platform/tenancy';
+import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import type { CartAuditService } from './cart-audit-service.js';
+import { makeCartAdminRejectCommand } from '../commands/cart-decision.commands.js';
 import type { CartSnapshot, PromotionApplication } from '@endora-commerce/contracts';
 import {
   cartLineAmount,
-  cartSubtotal,
-  cartTotalAfterDiscount,
-  cartTotalGross,
+  cartTotals,
   cartTotalsByCart,
 } from './cart-money.js';
 
@@ -42,7 +42,8 @@ export interface AdminCartPromotionPort {
  *     conversion lineage.
  *   - getAudit(id, page) — paginated cart-detail audit feed.
  *   - reject(id, adminUserId, reason) — terminal `Rejected` transition
- *     by a platform admin. Refuses on already-terminal carts.
+ *     by a platform admin, run as the `cart.admin_rejected` Command (issue
+ *     #2474). Refuses on already-terminal carts.
  *
  * Capability gates are enforced at the route level via `requireAdmin('carts:read')`
  * and `requireAdmin('carts:reject')`.
@@ -51,7 +52,6 @@ export interface AdminCartPromotionPort {
 export class CartAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly cartAuditService: CartAuditService,
     /**
      * The three read models this surface renders names from (feature 075,
      * Phase C). Every one of them was an `em.find` against another module's
@@ -62,6 +62,8 @@ export class CartAdminService {
     private readonly customerAccounts: CustomerAccountReadPort,
     private readonly organizations: OrganizationDetailsPort,
     private readonly catalogProducts: CatalogProductReadPort,
+    /** Runs `reject` as the `cart.admin_rejected` Command (issue #2474). */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     /** Feature 045 (T043) — when wired, the detail shows the real discount. */
     private readonly promotion?: AdminCartPromotionPort,
     /**
@@ -262,7 +264,6 @@ export class CartAdminService {
     const products = await this.catalogProducts.findByIds(productIds);
     const productById = new Map(products.map((p) => [p.id, p]));
 
-    const subtotal = cartSubtotal(items);
     const currency = items[0]?.currency ?? 'PLN';
 
     // Feature 045 (T043) — compute the real discount for the detail view.
@@ -273,6 +274,7 @@ export class CartAdminService {
     // indistinguishable, and an administrator reading this panel would have
     // quoted a customer the undiscounted total as if it were the real one.
     let discountTotal = 0;
+    let lineDiscounts: number[] | undefined;
     // Issue #1396 — the rates the buyer's cart read charges, for the gross
     // total beside the net one; unwired, there is no gross to show.
     const typeOf = (productId: string) => productById.get(productId)?.type ?? ('simple' as const);
@@ -306,23 +308,20 @@ export class CartAdminService {
         deliveryTotal: 0,
         promotionCode: cart.appliedPromotionCode ?? null,
         salesChannelId: cart.salesChannelId ?? null,
+        customerAccountId: cart.customerAccountId ?? null,
       });
       discountTotal = application.discountTotal;
+      lineDiscounts = application.lineDiscounts;
     }
-    const total = cartTotalAfterDiscount(subtotal, discountTotal);
-    const totalGross =
-      items.length === 0
-        ? 0
-        : rateByType
-        ? cartTotalGross(
-            items.map((it) => ({
-              unitPrice: it.unitPrice,
-              quantity: it.quantity,
-              taxRate: rateByType.get(typeOf(it.productId)),
-            })),
-            discountTotal,
-          )
-        : null;
+    const { net: total, gross: totalGross } = cartTotals(
+      items.map((it) => ({
+        unitPrice: it.unitPrice,
+        quantity: it.quantity,
+        taxRate: rateByType?.get(typeOf(it.productId)),
+      })),
+      discountTotal,
+      lineDiscounts,
+    );
 
     return {
       data: {
@@ -421,42 +420,26 @@ export class CartAdminService {
     adminUserId: string,
     reason: string,
   ): Promise<AdminCartDetailResponse> {
-    const em = this.emFactory();
     if (!isUuidShape(cartId)) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
     }
-    const cart = await em.findOne(Cart, { id: cartId });
-    if (!cart) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
-    }
-    await this.#assertCartInScope(cart);
-    if (cart.status === 'completed' || cart.status === 'rejected') {
-      // Issue #86 — its own code, not `VALIDATION_FAILED` with the token
-      // `already_terminal` as the message the operator read.
-      throw new HttpError(
-        422,
-        ERROR_CODES.CART_ALREADY_TERMINAL,
-        'This cart is already completed or rejected.',
-        { cartId: cart.id, status: cart.status },
-      );
-    }
-    const fromStatus = cart.status;
-    cart.status = 'rejected';
-    cart.rejectedAt = new Date();
-    cart.rejectedByActor = `admin:${adminUserId}`;
-    cart.rejectedReason = reason;
-    cart.lastActivityAt = new Date();
-    await em.flush();
-
-    await this.cartAuditService.record({
-      cartId: cart.id,
-      actorType: 'platform_admin',
-      actorId: adminUserId,
-      action: 'admin_rejected',
-      fromState: fromStatus,
-      toState: 'rejected',
-      reason,
-    });
+    // Issue #2474 — the transition, its history row and its one audit-log
+    // entry commit together on the Command's transaction.
+    await this.commandBus.run(
+      makeCartAdminRejectCommand({
+        cartId,
+        adminUserId,
+        reason,
+        load: async (em) => {
+          const cart = await lockCart(em, { id: cartId });
+          if (!cart) {
+            throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
+          }
+          await this.#assertCartInScope(cart);
+          return cart;
+        },
+      }),
+    );
 
     return this.getById(cartId);
   }

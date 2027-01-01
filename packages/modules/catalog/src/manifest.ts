@@ -1,4 +1,5 @@
 import {
+  CATALOG_HOOKABLE_ACTIONS,
   PRODUCT_FIELD_SET,
   PRODUCT_FORMS,
   PRODUCT_HOOKABLE_ACTIONS,
@@ -168,7 +169,8 @@ export const manifest = defineModuleManifest({
   dependencies: [
     // `_i18n` owns `adminI18nService`, through which global search's Product
     // provider labels a status in the admin's language
-    // (`specs/150-admin-global-search/`).
+    // (`specs/150-admin-global-search/`), and from which the bulk-operation
+    // e-mail is written in its requester's admin language (issue #2580).
     '_i18n',
     'audit_logs',
     // `admin_roles` owns `permissionService`, which a queued bulk operation asks at
@@ -280,6 +282,21 @@ export const manifest = defineModuleManifest({
         '`admin_notifications.enabled` a control an operator could move with nothing ' +
         'happening. Feature 072 (T142) declared it when the recorder arrived through a root ' +
         'option; the recorder is the whole answer.',
+    },
+    {
+      // Feature 214, ruling OQ-4a (research R-19) — the redirect-shadow check of a category key write.
+      moduleId: 'url_redirects',
+      name: 'urlRedirectRuleReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'Category URL key saves no longer warn about redirect rules at the same address; nothing else changes.',
+      reason:
+        'Feature 214 (`specs/214-category-url-keys/` research R-19). A category key save asks, before ' +
+        'its Command, which URL redirects rules already start at the addresses it makes live: the ' +
+        'admin editor asks the operator to confirm, the command port and the categories file report ' +
+        'a warning. A warning, never a reason to refuse a save, so the absent owner degrades to ' +
+        'asking nothing — presence is decided in front of the resolution and the call has no ' +
+        '`catch`. Not `dependencies`: this module is `nonDeactivatable`, so the edge would make ' +
+        '`url_redirects.enabled` a dead switch, and `url_redirects` gains no edge back to catalog.',
     },
     {
       moduleId: 'inventory',
@@ -395,7 +412,7 @@ export const manifest = defineModuleManifest({
       name: 'seoProductMetaWritePort',
       kind: 'refuses-without',
       whenAbsent:
-        'a product save that changes SEO fields is refused while SEO is off; saves without SEO changes, and duplicates, are unaffected',
+        'while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected',
       reason:
         'Feature 174. The editor saves the product and its SEO fields as one Command: the SEO rows ' +
         'are written on that Command\'s EntityManager, so an SEO refusal rolls the catalog rows back ' +
@@ -403,6 +420,40 @@ export const manifest = defineModuleManifest({
         'and a duplicate probes `effectiveState.isPresent(\'seo\')` first and copies no metadata ' +
         'while `seo` is off. Not `dependencies`: `seo` declares this module, and this module is ' +
         'non-deactivatable.',
+    },
+    {
+      // Spec 216 (`contracts/ports.md` §9, research R-5) — the products export's SEO columns.
+      moduleId: 'seo',
+      name: 'seoMetaOverrideReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the products export carries no SEO columns',
+      reason:
+        'Spec 216. The products export lists each product\'s own SEO values beside its catalog ' +
+        'values so a file round-trips. `exportScopedValues` probes `effectiveState.isPresent(\'seo\')` ' +
+        'before resolving the port, so while `seo` is off the file is the catalog file it was, and ' +
+        'the columns come back when it is switched on. Not `dependencies`: `seo` declares this ' +
+        'module, and this module is non-deactivatable.',
+    },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `product` and `category` ' +
+        'address sources that URL redirects resolves entity targets through and, for categories, ' +
+        'records automatic redirects from, built over its own URL keys, availability, former product ' +
+        'keys and category paths. Nothing is read back: the registry lists only sources ' +
+        'whose module is effectively present. Not `dependencies`: this module is ' +
+        'non-deactivatable, so that would make `url_redirects.enabled` a dead switch.',
+    },
+    {
+      moduleId: 'seo',
+      name: 'seoSitemapSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Lists this module’s pages in each channel’s sitemap: a push, from its contribution-only ' +
+        'boot hook, of the `products` and `categories` sources. Nothing is read back. Not ' +
+        '`dependencies`: `seo` declares this module, and this module is non-deactivatable.',
     },
     {
       moduleId: 'admin_search',
@@ -464,6 +515,37 @@ export const manifest = defineModuleManifest({
       reason:
         'The organization-bound half of the gate above — same namespace, same cycle, same ' +
         '401, and it drains with it.',
+    },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'admin product reads and writes are not narrowed by role: every administrator sees and ' +
+        'edits every product, exactly as before the feature',
+      reason:
+        'Spec 202 (R-7). The admin list, selection, batch read, variants, search, assistant tools ' +
+        'and every by-id route ask the caller\'s scope per request. `product_visibility_rules` ' +
+        'depends on this module (a `dependencies` edge back would close a cycle) and is ' +
+        'deactivatable and off by default, so its absence is a normal state: presence is probed ' +
+        'in front of the port (`index.ts`), absent reads as the system scope, and a call made ' +
+        'while present is never caught (TM-3 (4)).',
+    },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'productRuleGovernancePort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'no sales channel is governed by a website rule: a scoped value for a non-member channel ' +
+        'is refused (`SCOPE_INVALID`) and `admitRuleExcluded` admits nothing, as before the feature',
+      reason:
+        'Spec 202 T070 (FR-093, I-4). Scoped-value writers (the admin save, copy to channels, the ' +
+        'scopes update, URL keys, the CSV import and a connector through `catalogProductCommandPort.applyScopedValues`) store values for a ' +
+        'governed channel the rule has not admitted the product to yet. Spec 202 T091a (FR-090, ' +
+        'FR-091): `catalogProductAvailabilityPort.filterAvailable` with `admitRuleExcluded` asks ' +
+        '`excludedOnlyByRule` which products only the rule leaves out. Presence is probed in front ' +
+        'of the port (`index.ts`), absent reads as "nothing governed", and a call made while ' +
+        'present is never caught.',
     },
   ],
   // Feature 074 (Constitution XVII), test C2 — functional base. This module had
@@ -605,6 +687,17 @@ export const manifest = defineModuleManifest({
    * and URL redirects, all rows of this module, and every raise site is one of
    * its admin writes. Each arrives with a token-free sentence in both bundles —
    * their `details` carry channel ids, keys and product names, never a `code`.
+   *
+   * **Six were minted by feature 214** (`specs/214-category-url-keys/`
+   * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_NOT_FOUND`,
+   * `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (a key write that waited out a categories file holding the
+   * key namespace), `CATEGORIES_IMPORT_IN_PROGRESS` (a categories file that waited out another one,
+   * or key writes in flight), `CATEGORY_URL_KEY_WRITE_CONTENDED` (a key write that waited out
+   * another save of the same category or key) and `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (an admin key
+   * save over a URL redirects rule's source, until confirmed — ruling OQ-4a), D-121 T1 — category
+   * keys are rows of this module. Each arrives with a sentence in both bundles. The same
+   * feature gives `SCOPE_INVALID` the token `category`, carried in the category key writer's
+   * `details.code`, so a category refusal does not read as a product's.
    */
   errorCodes: [
     { code: 'ASSET_KIND_NOT_SUPPORTED' },
@@ -616,7 +709,8 @@ export const manifest = defineModuleManifest({
     // makes, which were `VALIDATION_FAILED`. The in-use refusals name what
     // still uses the attribute or option through their tokens.
     { code: 'ATTRIBUTE_DEFAULT_OPTION_TAKEN' },
-    { code: 'ATTRIBUTE_IN_USE', tokens: ['attribute_sets', 'products'] },
+    // Spec 202 (FR-031) — `products_uncounted`: the products refusal for a restricted caller, without a count.
+    { code: 'ATTRIBUTE_IN_USE', tokens: ['attribute_sets', 'products', 'products_uncounted'] },
     { code: 'ATTRIBUTE_KEY_TAKEN' },
     { code: 'ATTRIBUTE_NOT_FOUND' },
     { code: 'ATTRIBUTE_NOT_MASS_EDITABLE' },
@@ -631,7 +725,7 @@ export const manifest = defineModuleManifest({
     // Issue #1223 — `page_builder_content`: a content attribute's key in
     // `attributeValues`; `not_content_attribute`: a content `PUT` for a key that
     // is not a content attribute of the product's set.
-    { code: 'ATTRIBUTE_VALUE_REJECTED', tokens: ['page_builder_content', 'not_content_attribute'] },
+    { code: 'ATTRIBUTE_VALUE_REJECTED', tokens: ['page_builder_content', 'not_content_attribute', 'not_variant_axis', 'variant_value_not_allowed'] },
     // Issue #1218 (#86) — `page_builder`: a type change to or from Page Builder content.
     { code: 'ATTRIBUTE_VALUE_TYPE_LOCKED', tokens: ['page_builder'] },
     { code: 'ATTRIBUTE_VALUES_REQUIRED' },
@@ -642,10 +736,28 @@ export const manifest = defineModuleManifest({
     { code: 'BULK_TOO_LARGE' },
     { code: 'BUNDLE_SLOT_NOT_FOUND' },
     { code: 'BUNDLE_SLOT_OPTION_NOT_FOUND' },
+    // A product listing or its filter counts that reached the 5 s statement time limit (issue #3576).
+    { code: 'CATALOG_LISTING_TIMED_OUT' },
     // Issue #624 (#86) — the category refusals, which were `VALIDATION_FAILED`.
     { code: 'CATEGORY_HAS_CHILDREN' },
     { code: 'CATEGORY_MOVE_CYCLE' },
+    // Issue #2811 — a move that waited its 30 s for a categories file, or another move, holding the tree.
+    { code: 'CATEGORY_TREE_BUSY' },
     { code: 'CATEGORY_SLUG_TAKEN' },
+    // Feature 214 — the category URL keys: a Channel or Channel × language key another category
+    // holds, and an unknown category on the routes that name one apart from the Global key's.
+    { code: 'CATEGORY_NOT_FOUND' },
+    { code: 'CATEGORY_URL_KEY_TAKEN' },
+    // Feature 214, ruling OQ-4a — an admin key save over a URL redirects rule's source, until confirmed.
+    { code: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT' },
+    // Feature 214 — a key write that waited its 30 s for a categories file holding the key namespace.
+    { code: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS' },
+    // Feature 214 — a categories file that waited its 30 s for the key namespace, refused whole.
+    { code: 'CATEGORIES_IMPORT_IN_PROGRESS' },
+    // Feature 214 — a key write that waited its 5 s for the category row or a key lock another save holds.
+    { code: 'CATEGORY_URL_KEY_WRITE_CONTENDED' },
+    // Issue #3268 — a product key write or a join that waited its 5 s for another one.
+    { code: 'PRODUCT_URL_KEYS_BUSY' },
     // Issue #1218 (#86) — a capability a stored content attribute holds off.
     { code: 'CONTENT_ATTRIBUTE_CAPABILITY_LOCKED' },
     { code: 'FIELD_IMMUTABLE' },
@@ -677,6 +789,8 @@ export const manifest = defineModuleManifest({
     { code: 'PRICE_SET_IN_PRICE_BOOKS' },
     { code: 'PRODUCT_ARCHIVED' },
     { code: 'PRODUCT_BELOW_MINIMUM_QUANTITY' },
+    { code: 'PRODUCT_VARIANT_NOT_FOUND' },
+    { code: 'PRODUCT_VARIANT_REQUIRED' },
     { code: 'PRODUCT_DELETE_BLOCKED' },
     { code: 'PRODUCT_FEED_CONFIRMATION_REQUIRED' },
     { code: 'PRODUCT_FEED_DISABLED' },
@@ -687,14 +801,32 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_LINK_NOT_FOUND' },
     { code: 'PRODUCT_NOT_FOUND' },
     { code: 'PRODUCT_NOT_IN_COMPARISON' },
+    // Spec 202 (FR-059) — a bulk edit refusing to switch on a product on a governed sales channel.
+    // Raised with `{ channelId, rule }` (`governedMemberChannel`) as `details`, which carries no
+    // `code`, so no raise selects a token: the base sentence (with `{rule}`) is the one read.
+    { code: 'PRODUCT_REACTIVATION_GOVERNED', tokens: [] },
     { code: 'PRODUCT_SAVED_VIEW_NAME_TAKEN' },
     // Issue #624 (#86) — a variant for a product that is not configurable is
     // refused under this code, its token choosing the sentence.
     { code: 'PRODUCT_TYPE_MISMATCH', tokens: ['variants_need_configurable'] },
     { code: 'PRODUCT_UNMANAGED_STOCK' },
     { code: 'SCOPE_INCOMPLETE' },
-    { code: 'SCOPE_INVALID' },
-    { code: 'SCOPED_VALUE_INVALID' },
+    // Feature 214 — `category`: a category key write naming an unknown channel or a language the
+    // channel does not offer (the base sentence speaks of a product's channels).
+    { code: 'SCOPE_INVALID', tokens: ['category'] },
+    // Spec 220 — a refused canonical page of a product save names its reason.
+    {
+      code: 'SCOPED_VALUE_INVALID',
+      tokens: [
+        'canonical_malformed',
+        'canonical_unsafe_path',
+        'canonical_has_query',
+        'canonical_protected_path',
+        'canonical_too_long',
+        'canonical_target_self',
+        'canonical_target_missing',
+      ],
+    },
     { code: 'SELECTION_TOO_LARGE' },
     // Issue #624 (#86) — a grouped product naming itself as a child, and a
     // SKU rename onto a SKU a product or a variant holds (was `400
@@ -706,7 +838,9 @@ export const manifest = defineModuleManifest({
     { code: 'TARGET_PRODUCT_NOT_FOUND' },
     { code: 'UNKNOWN_OPTION' },
     { code: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED' },
-    { code: 'URL_KEY_TAKEN' },
+    // Issue #3268 — a product that cannot join a sales channel; without a token, a key write.
+    { code: 'CHANNEL_LANGUAGE_URL_KEY_CONFLICTS' },
+    { code: 'URL_KEY_TAKEN', tokens: ['joins_channel', 'joins_channel_former', 'joins_channel_hidden', 'moves_to_default', 'moves_to_default_former', 'moves_to_default_hidden'] },
     { code: 'URL_REDIRECT_NOT_FOUND' },
     { code: 'VARIANT_AXIS_MISSING' },
     { code: 'VARIANT_COMBINATION_EXISTS' },
@@ -753,9 +887,18 @@ export const manifest = defineModuleManifest({
    * breadth was weighed and accepted as correct rather than as collateral: a
    * role that may edit the catalogue through any surface and cannot read it is
    * incomplete wherever it was granted.
+   *
+   * Issue #177 adds the shared pickers the editing screens embed: the product
+   * gallery, the attachments and a category's main image choose from the
+   * assets library (`assets.read`), and a product restricted to organizations
+   * names them with the organization picker (`customers:read`).
    */
   permissions: [
-    { code: 'catalog:write', label: 'Edit catalog', requires: ['catalog:read'] },
+    {
+      code: 'catalog:write',
+      label: 'Edit catalog',
+      requires: ['catalog:read', 'assets.read', 'customers:read'],
+    },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
@@ -1043,18 +1186,44 @@ export const manifest = defineModuleManifest({
    * `product.update` hook never sees a bulk edit (D-300.8,
    * `specs/193-admin-form-extensions/contracts/hookable-writers.md` §3.1).
    */
-  hookableActions: Object.values(PRODUCT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  /*
+   * `specs/202-product-visibility-rules/` T049 (research R-11) adds every other Command that can
+   * move a product's status (global, archive, or a channel-scoped status cell), hookable
+   * `beforeCommit` with `ProductStatusHookData` (`CATALOG_HOOKABLE_ACTIONS`;
+   * `hookable-status-writers.test.ts` holds the list). Three actions are in both lists, with one
+   * declaration each — the registry refuses an action declared twice: their hook data is both
+   * shapes at once.
+   */
+  hookableActions: [
+    ...new Map(
+      [...Object.values(PRODUCT_HOOKABLE_ACTIONS), ...Object.values(CATALOG_HOOKABLE_ACTIONS)].map((ref) => [
+        ref.action,
+        toHookableActionDeclaration(ref),
+      ]),
+    ).values(),
+  ],
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
   // rule-check-only writers of the product set: the bulk edit's per-product
-  // write, the duplicate, the copy of scoped values to channels and the URL
-  // key update.
-  ruleCheckActions: ['product.bulk_update.item', 'product.duplicate', 'product.scoped_values.copy_to_channels', 'product.scopes.update', 'product.url_keys.update'],
+  // write and its per-product channel status, the duplicate, the copy of scoped
+  // values to channels and the URL key update. `product.scopes.update` is not
+  // listed: `specs/202-product-visibility-rules/` T049 declares it hookable
+  // (above), and the bulk edit's reversible channel status runs under
+  // `product.bulk_update.scoped_status` instead (FR-113).
+  ruleCheckActions: [
+    'product.bulk_update.item',
+    'product.bulk_update.scoped_status',
+    'product.duplicate',
+    'product.scoped_values.copy_to_channels',
+    'product.url_keys.update',
+  ],
   /**
    * `specs/193-admin-form-extensions/` WP-P1 (FR-120, R-23) — the product field
-   * set: the backend registers its writers with `ctx.fieldSets` (the four
-   * actions above, and as rule-check-only writers the bulk edit's
-   * `product.bulk_update.item`, the duplicate, the copy to other channels and
-   * the URL-key write, and the scopes write).
+   * set: the backend registers its writers with `ctx.fieldSets` — the four
+   * `PRODUCT_HOOKABLE_ACTIONS` and the scopes write `product.scopes.update`,
+   * hookable (D-300.36, amended by `specs/202-product-visibility-rules/` T049),
+   * and as rule-check-only writers the bulk edit's `product.bulk_update.item`
+   * and `product.bulk_update.scoped_status`, the duplicate, the copy to other
+   * channels and the URL-key write.
    */
   fieldSets: [PRODUCT_FIELD_SET],
   /**
@@ -1112,6 +1281,9 @@ export const recentActivity = defineModuleRecentActivity({
     { action: 'product.update', icon: 'Edit', labelKey: 'activity.verb.product.update' },
     { action: 'product.archive', icon: 'Archive', labelKey: 'activity.verb.product.archive' },
     { action: 'product.restore', icon: 'Box', labelKey: 'activity.verb.product.restore' },
+    // Spec 202 (FR-059) and `specs/193-admin-form-extensions/` FR-113 — a bulk edit's Restore runs
+    // as its own, unhookable Command; on the card it reads as the restore it is.
+    { action: 'product.bulk_update.restore', icon: 'Box', labelKey: 'activity.verb.product.restore' },
     {
       action: 'product.bulk_update',
       icon: 'Edit',

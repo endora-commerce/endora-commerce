@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 
 /**
@@ -23,6 +23,9 @@ export function CartSubmitButton({
   label,
   pendingLabel,
   icon,
+  describedBy,
+  accessibleLabel,
+  disabled = false,
   trackNativeSubmit = false,
 }: {
   className?: string;
@@ -32,6 +35,12 @@ export function CartSubmitButton({
   pendingLabel?: string;
   /** Idle-state leading icon (replaced by the spinner while pending). */
   icon?: ReactNode;
+  /** The id of the text that tells this button from others with its label. */
+  describedBy?: string;
+  /** The idle name for assistive technology, holding `label`, where several buttons share one. */
+  accessibleLabel?: string;
+  /** Cannot be pressed for a reason of the caller's, besides a submission in flight. */
+  disabled?: boolean;
   /** Pending from the form's native `submit` event, for a form posting to a route handler. */
   trackNativeSubmit?: boolean;
 }): ReactNode {
@@ -56,15 +65,32 @@ export function CartSubmitButton({
     };
   }, [trackNativeSubmit]);
   const pending = actionPending || submitted;
+  // A disabled button loses the focus to the page. Give it back once the button works again,
+  // unless the focus went somewhere else meanwhile.
+  const heldFocus = useRef(false);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    if (!button) return;
+    if (pending) {
+      heldFocus.current = button.ownerDocument.activeElement === button;
+      return;
+    }
+    if (heldFocus.current && button.ownerDocument.activeElement === button.ownerDocument.body) {
+      button.focus({ preventScroll: true });
+    }
+    heldFocus.current = false;
+  }, [pending]);
   return (
     <button
       ref={ref}
       type="submit"
       className={className}
       style={style}
-      disabled={pending}
+      disabled={pending || disabled}
       aria-busy={pending || undefined}
       aria-live="polite"
+      aria-describedby={describedBy}
+      aria-label={pending ? undefined : accessibleLabel}
     >
       {pending ? <Spinner /> : icon}
       {pending ? pendingLabel ?? label : label}

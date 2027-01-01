@@ -1,8 +1,8 @@
 import {
   FORM_LAYOUT_TEXT_LIMITS,
+  LANGUAGE_FALLBACK,
   OPERATOR_KINDS,
   SLOT_OPERATOR_KINDS,
-  SUPPORTED_LANGUAGES,
   type EffectiveText,
   type FieldDeclaration,
   type FieldOverrideKind,
@@ -140,13 +140,13 @@ export function validateOperatorLayout(
       refused.add(kind);
     }
 
-    // Texts (FR-092): every supported language, each within its budget.
+    // Texts (FR-092, issue #2599): the fallback language always, any other as the
+    // operator likes, and each within its budget.
     for (const { kind, input: property } of TEXT_KINDS) {
       const text = input[property];
       if (text === undefined || refused.has(kind)) continue;
-      const missing = SUPPORTED_LANGUAGES.some((language) => (text[language] ?? '').trim().length === 0);
-      if (missing) details.push({ path: at(kind), code: 'language-missing' });
-      else if (SUPPORTED_LANGUAGES.some((language) => [...text[language]!].length > FORM_LAYOUT_TEXT_LIMITS[kind])) details.push({ path: at(kind), code: 'too-long' });
+      if ((text[LANGUAGE_FALLBACK] ?? '').trim().length === 0) details.push({ path: at(kind), code: 'language-missing' });
+      else if (Object.values(text).some((value) => [...value].length > FORM_LAYOUT_TEXT_LIMITS[kind])) details.push({ path: at(kind), code: 'too-long' });
     }
 
     // Position: an anchor on a core key the form shows, else a declared section.
@@ -191,6 +191,11 @@ export function operatorLayoutForms(
 
 type DetailField = FormLayoutDetail['fields'][number];
 type CodeValues = DetailField['code'][number]['values'];
+
+/** A declaration `labelKey` as code text. Host labels are not overrides. */
+function declaredLabel(moduleId: string, labelKey: string | undefined): EffectiveText | undefined {
+  return labelKey === undefined ? undefined : { source: 'code', module: moduleId, key: labelKey };
+}
 
 function codeValues(sealed: SealedOverride, kinds: readonly FieldOverrideKind[]): CodeValues {
   const { override } = sealed;
@@ -240,9 +245,10 @@ function coreField(
     // Also a hide or read-only a present module has since made unfillable (D-300.12).
     if (kinds.some((kind) => !accepts.includes(kind)) || (row.hidden && field.required) || ((row.hidden || row.readOnly) && required)) status = 'no-longer-accepted';
   }
+  const label = declaredLabel(set.ownerModuleId, field.labelKey);
   return {
     key,
-    core: { section, required: field.required },
+    core: { section, required: field.required, ...(label === undefined ? {} : { label }) },
     code: layers.map(({ sealed, kinds }) => ({
       module: sealed.moduleId,
       origin: sealed.origin,
@@ -329,7 +335,10 @@ export function operatorLayoutDetail(
     fieldSet: form.fieldSet,
     mode: form.mode,
     ownerPresent: present,
-    sections: form.sections.map((section) => ({ key: section.key, keys: [...section.keys] })),
+    sections: form.sections.map((section) => {
+      const label = declaredLabel(form.moduleId, section.labelKey);
+      return { key: section.key, keys: [...section.keys], ...(label === undefined ? {} : { label }) };
+    }),
     fields: [...fields, ...members, ...orphaned],
     slots,
   };

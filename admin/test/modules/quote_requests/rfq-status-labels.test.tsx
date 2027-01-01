@@ -23,7 +23,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: { get: (...a: unknown[]) => getSpy(...a), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
-    useAuth: () => ({ me: { role: { code: 'platform_admin' } } }),
+    useAuth: () => ({ me: { role: { code: 'platform_admin' } }, hasPermission: () => true }),
     usePageSizePreference: () => ({ pageSize: 20 as const, setPageSize: vi.fn() }),
   };
 });
@@ -49,6 +49,8 @@ const STATUS_KEYS: Record<string, string> = {
   Approved: 'rfq.status.approved',
   Completed: 'rfq.status.completed',
   Expired: 'rfq.status.expired',
+  // `specs/219-quote-base-document/` (FR-050).
+  Superseded: 'rfq.status.superseded',
 };
 const RAW = Object.keys(STATUS_KEYS);
 const RFQ_ID = '00000000-0000-4000-8000-0000000000f1';
@@ -119,6 +121,9 @@ describe.each(['en', 'pl'] as const)('quote request status labels (%s)', (langua
     }
   });
 
+  // `Created from admin` names who made the quote: the list says that in its Origin column and
+  // names the open quote by where it stands (`rfq-list-status.test.ts`); the detail keeps it.
+  const LIST_KEYS: Record<string, string> = { ...STATUS_KEYS, 'Created from admin': 'rfq.list.badge.awaitingCustomer' };
   it.each(RAW)('labels the %s badge in the list', async (status) => {
     getSpy.mockImplementation(async (path: string) =>
       path.startsWith('/api/v1/admin/quote-requests/list-views') ||
@@ -138,7 +143,7 @@ describe.each(['en', 'pl'] as const)('quote request status labels (%s)', (langua
       { language },
     );
     const table = await screen.findByRole('table');
-    expect(within(table).getByText(core[STATUS_KEYS[status]!]!)).toBeInTheDocument();
+    expect(within(table).getByText(core[LIST_KEYS[status]!]!)).toBeInTheDocument();
     expect(rawStatusesOnScreen().filter((text) => text !== core[STATUS_KEYS[text]!])).toEqual([]);
   });
 

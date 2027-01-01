@@ -10,7 +10,9 @@ Konta administratorów platformy (oddzielne od kont klientów) oraz logowanie ja
 
 ## API publiczne
 
-Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`.
+Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`. Listę
+administratorów zwraca też uprawnienie `admin_users:read`, które pozwala ją wyświetlić — na
+potrzeby selektora administratora, np. filtra administratora w dzienniku audytu — i nic więcej.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
@@ -18,7 +20,7 @@ Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`.
 | `POST /api/v1/auth/admin/logout` | Zakończenie sesji administratora |
 | `GET /api/v1/admin/me` | Zalogowany administrator, z rolą, uprawnieniami i preferencjami Admin UI; dowolna sesja administratora, bez kodu uprawnienia |
 | `PATCH /api/v1/admin/me` | Zalogowany administrator edytuje własne imię i nazwisko oraz zmienia własne hasło; nie jest potrzebne żadne uprawnienie. Nowe `password` musi być wysłane razem z `currentPassword`: bez niego żądanie jest odrzucane z 400 `VALIDATION_FAILED`, z błędnym — z 403 `CURRENT_PASSWORD_INVALID`, z nowym hasłem takim samym jak obecne — z 400 `NEW_PASSWORD_UNCHANGED`, a odrzucone żądanie niczego nie zmienia — imienia i nazwiska również. Przyjęta zmiana hasła wylogowuje wszystkie pozostałe sesje konta (zob. *Sesje a zmiana hasła*). Powtarzane błędne bieżące hasła są ograniczane tak samo jak błędne hasła przy logowaniu (429 `ADMIN_AUTHENTICATION_THROTTLED`) |
-| `GET /api/v1/admin/admin-users` | Lista administratorów (usunięte konta są pomijane) |
+| `GET /api/v1/admin/admin-users` | Lista administratorów (usunięte konta są pomijane); `admin_users:read` lub `admin_users:manage` |
 | `POST /api/v1/admin/admin-users` | Utworzenie administratora. Pole `adminRoleId` jest wymagane: konto bez roli jest odrzucane z 400 `ADMIN_USER_ROLE_REQUIRED`. Powtórzony e-mail jest odrzucany z `EMAIL_ALREADY_REGISTERED` |
 | `PATCH /api/v1/admin/admin-users/:id` | Aktualizacja imienia, przypisanej roli lub statusu; nie ustawia hasła — pole `password` jest odrzucane z 400 `VALIDATION_FAILED`. Rolę można zmienić na inną, ale nie można jej usunąć: `adminRoleId: null` jest odrzucane z 400 `ADMIN_USER_ROLE_REQUIRED`. Ustawienie `status: 'inactive'` wylogowuje konto ze wszystkich sesji |
 | `POST /api/v1/admin/admin-users/:id/password` | Ustawienie hasła innego administratora; wylogowuje konto ze wszystkich sesji (zob. *Sesje a zmiana hasła*) |
@@ -31,8 +33,9 @@ Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`.
 | `GET /api/v1/admin/me/preferences` | Własne preferencje panelu administracyjnego zalogowanego administratora; kod uprawnienia nie jest potrzebny (zob. *Preferencje panelu administracyjnego*) |
 | `PATCH /api/v1/admin/me/preferences` | Zmiana jednej lub kilku z nich; niepoprawne żądanie jest odrzucane z 400 `VALIDATION_FAILED` i nic nie zostaje zapisane |
 | `POST /api/v1/admin/me/preferences/legacy-import` | Jednorazowe przeniesienie rozmiarów stron z przeglądarki; nigdy nie nadpisuje wartości zapisanej na serwerze |
-| `POST /api/v1/admin/organizations/:id/impersonate` | Rozpoczęcie logowania jako klient (`customers:impersonate`); przed wydaniem ciasteczka zapisuje wpis audytu `impersonation.start` |
-| `POST /api/v1/admin/impersonation/end` | Powrót do pierwotnej sesji administratora |
+| `POST /api/v1/admin/organizations/:id/impersonate` | Rozpoczęcie logowania jako klient (`customers:impersonate`); przed wydaniem ciasteczka zapisuje wpis audytu `impersonation.start` i zwraca `storefrontHandoff` — link, który otwiera sesję w sklepie (zob. *Logowanie jako klient*) |
+| `POST /api/v1/admin/impersonation/end` | Zakończenie sesji wsparcia. Z `admin_shadow_session` (panel administracyjny, na hoście API) przywraca pierwotną sesję administratora (`restored: true`); z samym ciasteczkiem sesji wsparcia (sklep) kończy sesję i niczego nie przywraca (`restored: false`) |
+| `POST /api/v1/auth/impersonation/exchange` | Wymiana kodu `storefrontHandoff` przez sklep, serwer–serwer; nie wymaga sesji. Zwraca ciasteczko sesji wsparcia albo `400 IMPERSONATION_HANDOFF_INVALID` |
 
 ## Zasięg uprawnienia `admin_users:manage`
 
@@ -181,6 +184,14 @@ Oba zapisy hasła trafiają do dziennika audytu jako `admin_user.change_password
 `via` wpisu — `self_service` albo `peer_reset` — oraz wykonawca, a wpis nigdy nie zawiera hasła
 ani jego skrótu. Samodzielne żądanie, które zmienia także imię lub nazwisko, zapisuje obok wpis
 `admin_user.update`.
+
+Utworzenie konta, jego edycja, ustawienie hasła i usunięcie są wykonywane jako polecenie
+(Command), więc wpis audytu trafia do bazy w tej samej transakcji co zapis i wskazuje
+wykonawcę: administratora, który działał, administratora edytującego własne konto albo brak
+administratora w przypadku `admin_users create`. Samodzielne żądanie, które zmienia imię lub
+nazwisko i hasło, zapisuje oba wpisy razem. Wpis spowodowany przez administratora zawiera także
+adres IP i identyfikator przeglądarki (user agent) z żądania; przywrócenie z wiersza poleceń nie
+zapisuje żadnego z nich, ponieważ działa poza żądaniem.
 
 ## Ograniczanie powtarzanych błędnych haseł i kodów
 
@@ -410,8 +421,9 @@ autorem jest ten administrator: imię i nazwisko, avatar oraz tekst w języku cz
 
 Układ panelu administracyjnego każdego administratora jest przechowywany na serwerze, razem z
 jego kontem: pozycje przypięte w pasku bocznym, zwinięte grupy paska, to, czy pasek jest zwinięty
-do ikon (tryb szyny), oraz liczba wierszy na stronie każdej listy. Układ podąża za administratorem
-do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi.
+do ikon (tryb szyny), liczba wierszy na stronie każdej listy oraz to, czy panel ustawień obok
+Page Buildera jest otwarty. Układ podąża za administratorem do każdej przeglądarki i do
+zainstalowanej aplikacji, a nikt inny go nie widzi.
 
 ### Dla operatorów
 
@@ -432,6 +444,13 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
 - **Przypięte pozycje, których nie możesz otworzyć, nie są pokazywane.** Gdy stracisz
   uprawnienie wymagane przez pozycję albo jej moduł zostanie wyłączony, przypięcie znika
   wszędzie — i wraca w to samo miejsce, gdy dostęp wróci. Nic nie jest usuwane.
+- **Panel ustawień w Page Builderze** — **Ukryj ustawienia** i **Pokaż ustawienia** w edytorach
+  strony, bloku, szablonu, wpisu i kategorii bloga są dla ciebie zapamiętywane: osobno dla ekranów
+  o szerokości co najmniej 1800 pikseli, na których panel stoi obok obszaru edycji, i osobno dla
+  węższych, na których na nim leży. Dopóki nie wybierzesz, na szerokich panel jest otwarty, a na
+  pozostałych ukryty. Zmiana z innego urządzenia obowiązuje od następnego otwarcia edytora. Nowy
+  wpis zawsze otwiera się z widocznym panelem. Wybór pamiętany dotąd przez przeglądarkę nie jest
+  przenoszony, bo nie był przypisany do administratora.
 - **Gdy zmiany nie da się zapisać** (na przykład bez połączenia), działa ona dalej na tym ekranie,
   a jeden komunikat pod górnym paskiem o tym informuje; zapis zostanie ponowiony, gdy wróci
   połączenie albo strona wróci na pierwszy plan. Zamknij komunikat przyciskiem **Zamknij**.
@@ -450,8 +469,10 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
 - **Zamknięty zbiór** to `ADMIN_PREFERENCE_KEYS` w `@endora-commerce/contracts`:
   `sidebarPins` (cele, najwyżej 200, każdy jest trasą paska bocznego), `sidebarCollapsedGroups`
   (klucze grup, najwyżej 32; sekcja Przypięte zwija się jako `pinned`), `sidebarRailMode`
-  (wartość logiczna) i `listPageSizes` (identyfikator listy → jedna z wartości 5, 10, 20, 50,
-  100, 500; najwyżej 128 list). Limity chronią serwer; nie są limitami produktu, a panel nigdy nie
+  (wartość logiczna), `listPageSizes` (identyfikator listy → jedna z wartości 5, 10, 20, 50,
+  100, 500; najwyżej 128 list), `listViewModes` (identyfikator listy → `list` albo `board`;
+  najwyżej 128 list) i `pageBuilderSettingsPanel` (`wide` albo `narrow` → `open` albo `closed`).
+  Limity chronią serwer; nie są limitami produktu, a panel nigdy nie
   odmawia przypięcia. Zapis jest ścisły (`adminPreferencesPatchSchema`): nieznany klucz, zły
   kształt, duplikat lub wartość ponad limit to 400 `VALIDATION_FAILED` i nic nie zostaje
   zapisane. Odczyt jest tolerancyjny: wartość, której późniejsze wydanie już nie rozumie, jest
@@ -460,8 +481,8 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
   `POST /api/v1/admin/me/preferences/legacy-import` wymagają sesji i żadnego kodu uprawnienia, a
   żadna trasa nie przyjmuje identyfikatora administratora — więc nikt, także rola z symbolem
   wieloznacznym, nie może odczytać ani zmienić preferencji innego administratora. `PATCH`
-  zastępuje każdą wskazaną preferencję paska bocznego i scala `listPageSizes` po liście (`null`
-  usuwa listę); import dodaje tylko listy, których serwer nie ma. Każda odpowiedź to cały
+  zastępuje każdą wskazaną preferencję paska bocznego i scala `listPageSizes` oraz `listViewModes` po
+  liście, a `pageBuilderSettingsPanel` po klasie szerokości (`null` usuwa pozycję); import dodaje tylko listy, których serwer nie ma. Każda odpowiedź to cały
   dokument. `GET /api/v1/admin/me` też zawiera `preferences`, więc panel otwiera się już
   z przypięciami, zwiniętymi grupami i w trybie szyny; gdy nie da się ich odczytać, pole ma
   wartość `null`, logowanie mimo to się udaje, a panel niczego nie zapisuje, dopóki późniejszy
@@ -471,7 +492,8 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
   ekrany o tym samym identyfikatorze dzielą jedną wartość. Wartość jest odczytywana przy otwarciu
   listy, więc zmiana z innego urządzenia obowiązuje od następnego otwarcia.
   `useAdminPreference(key)` i `useAdminPreferencesStatus()` odczytują i zapisują preferencje paska
-  bocznego; dostarcza je `AuthProvider`, więc nic więcej nie trzeba montować.
+  bocznego, a `usePageBuilderSettingsPanelPreference()` panel Page
+  Buildera; dostarcza je `AuthProvider`, więc nic więcej nie trzeba montować.
 - **Bez wpisu w dzienniku audytu.** To osobiste ustawienia interfejsu, a nie dane biznesowe:
   zapisy nie przechodzą przez Command Bus i dziennik audytu ich nie rejestruje.
 
@@ -492,6 +514,39 @@ zanim powstanie sesja: rozpoczęcie, które nie powiedzie się przy którymkolwi
 zostawia żadnego z nich i nikogo nie loguje. Gdy konto klienta zostaje zanonimizowane, jego powody
 są usuwane (`impersonation.reasons_erase`, z liczbą usuniętych). Żaden ekran nie pokazuje jeszcze
 zapisanego powodu.
+
+**Sklep na innym hoście.** Rozpoczęcie ustawia ciasteczko sesji na hoście API. Sklep działający na
+innym hoście (`api.example.com` i `shop.example.com`) go nie widzi, dlatego oba rozpoczęcia, tego
+modułu i modułu `customers`, zwracają też `storefrontHandoff`: link do
+`/auth/impersonation/complete?code=…` w sklepie kanału sprzedaży, w którym rozpoczęto sesję. Jest to
+ustawienie kanału *Adres sklepu* (`sales_channels.storefront_url`), a bez niego `STOREFRONT_BASE_URL`;
+nic, co niesie żądanie, go nie wybiera. Sklep wymienia kod w `POST /api/v1/auth/impersonation/exchange`
+i ustawia ciasteczko tej samej sesji na własnym hoście. Kod działa raz i przez dwie minuty. Wymienić
+go może tylko sklep tego kanału i tylko wtedy, gdy administrator nadal ma `customers:impersonate`,
+nie ma ograniczonej widoczności produktów, a sesja nie została zakończona. Każda inna próba
+odpowiada `400 IMPERSONATION_HANDOFF_INVALID`, a strona logowania sklepu informuje, że link wygasł.
+Przechowywany jest tylko skrót SHA-256 kodu, a sesja jest zaszyfrowana kluczem wyprowadzonym z kodu.
+Kod nigdy nie trafia do logów. Zakończenie sesji z paska w sklepie albo z panelu kończy tę jedną
+sesję. Na jednym hoście ciasteczko rozpoczęcia i tak trafia do sklepu, więc link od razu otwiera
+konto. Dopóki sklep ma sesję wsparcia dla tego klienta, ponowne otwarcie linku także otwiera konto:
+drugie kliknięcie, kliknięcie po dwóch minutach i kod odrzucony, bo sklep rozpoznaje inny kanał.
+Link wskazuje konto klienta, dla którego jest (`customer`, obok kodu), i liczy się tylko sesja
+wsparcia dla tego konta. Komunikat o wygasłym linku widzi przeglądarka bez niej, z sesją wsparcia
+innego klienta albo ze zwykłą sesją klienta.
+
+**Ograniczona widoczność produktów.** Gdy moduł `product_visibility_rules` jest włączony,
+administrator, którego rola ma ograniczoną widoczność produktów, nie może rozpocząć logowania jako
+klient: rozpoczęcie odpowiada `403 FORBIDDEN` z
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_impersonation_start" }`,
+po sprawdzeniu `customers:impersonate` i przed wyszukaniem klienta lub organizacji. Ta sama odmowa
+chroni ścieżkę rozpoczęcia w module `customers`, przez `ImpersonationPort.assertMayStart`. Sesja,
+która już trwa, nie jest kończona: działa, dopóki nie zostanie zakończona lub nie wygaśnie, najwyżej
+30 dni od rozpoczęcia, i nie kończy jej ani zmiana roli, ani wylogowanie się z panelu
+administracyjnego. Kończy ją dezaktywacja administratora lub reset jego hasła.
+`GET /api/v1/admin/me` odpowiada `productVisibilityRestricted: true` dla takiego administratora, a w
+pozostałych przypadkach pomija to pole, więc panel administracyjny może wyłączyć akcje, których
+serwer odmawia. Gdy moduł jest nieobecny lub wyłączony, nikt nie dostaje odmowy, a pola nie ma.
+Zasadę opisuje strona *Reguły widoczności produktów*.
 
 ## Encje
 

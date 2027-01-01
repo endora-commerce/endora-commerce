@@ -13,7 +13,7 @@
  * - the token is minted on the Command's own transaction, the one the entry is
  *   recorded in;
  * - the request is counted in the customer authentication throttle exactly as
- *   `requestReset` counts it — factor `password_reset`, the account's folded
+ *   `countResetRequest` counts — factor `password_reset`, the account's folded
  *   address, never "successful" — and a refusal mints nothing and records
  *   nothing.
  */
@@ -170,7 +170,7 @@ describe('customer_account.password_reset_requested — by account id (#2474)', 
     expect(JSON.stringify(h.entries[0]!.input)).not.toContain(rawToken!);
   });
 
-  it('counts the request in the reset throttle exactly as requestReset does', async () => {
+  it('counts the request in the reset throttle exactly as countResetRequest does', async () => {
     const h = harness({ account: { id: ACCOUNT_ID, email: 'buyer-2474@example.test', deletedAt: null } });
 
     await asOperator(() => h.service.issueResetTokenForAccount(ACCOUNT_ID));

@@ -112,7 +112,7 @@ describe('cart abandonment-sweep command — module presence', () => {
     const built: string[] = [];
     const worker = new CartAbandonmentWorker({
       emFactory: () => em,
-      cartAuditService: new CartAuditService(() => em, new AuditLogService(() => em)),
+      cartAuditService: new CartAuditService(new AuditLogService(() => em)),
       resolveInactivityMinutes: async () => 60,
       resolveNotificationRecipient: async () => '',
     });

@@ -156,4 +156,94 @@ describe('Custom Fields — value matrix across entities [real DB]', () => {
     });
     expect(projected).toEqual({ organization_number: 5 });
   });
+
+  /**
+   * `specs/223-project-value-and-parties/` FR-046, research R-9 — a field marked
+   * as a web address refuses a CHANGED value that is not one, by name, on the
+   * administrator's path and both buyer paths; a value stored before the mark
+   * never blocks a save of the record.
+   */
+  describe('a field marked as a web address', () => {
+    const KEY = 'organization_web_address';
+    const OTHER = 'organization_number';
+    const OLD = 'see the CRM';
+    const ADDRESS = 'https://crm.example.com/accounts/42';
+
+    beforeAll(async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/custom-fields/definitions',
+        payload: {
+          entityType: 'organization',
+          key: KEY,
+          label: {},
+          labelDefault: KEY,
+          valueType: 'text',
+          required: false,
+          sortOrder: 0,
+          config: {},
+          options: [],
+          audience: 'customer',
+          customerInput: ['organization.register', 'organization.account'],
+          webAddress: true,
+        },
+        ...ADMIN,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+    });
+
+    const refusalOf = async (write: Promise<unknown>) => {
+      const error = await write.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toSatisfy(isCustomFieldValidationFailure);
+      return (error as { errors: Array<{ field: string; code: string }> }).errors.map(({ field, code }) => ({ field, code }));
+    };
+
+    it('refuses a changed value that is not an address, naming the field', async () => {
+      expect(
+        await refusalOf(h.customFields.valueService.validateAndMerge('organization', {}, { [KEY]: 'javascript:alert(1)' })),
+      ).toEqual([{ field: KEY, code: 'wrong_type' }]);
+      expect(
+        await refusalOf(h.customFields.valueService.validateAndMerge('organization', { [KEY]: OLD }, { [KEY]: 'still not one' })),
+      ).toEqual([{ field: KEY, code: 'wrong_type' }]);
+    });
+
+    it('accepts an address, an empty value and an old non-address sent back unchanged', async () => {
+      const vs = h.customFields.valueService;
+      expect(await vs.validateAndMerge('organization', {}, { [KEY]: ADDRESS })).toEqual({ [KEY]: ADDRESS });
+      expect(await vs.validateAndMerge('organization', { [KEY]: OLD }, { [KEY]: '' })).toEqual({});
+      expect(await vs.validateAndMerge('organization', { [KEY]: OLD }, { [KEY]: OLD })).toEqual({ [KEY]: OLD });
+    });
+
+    it('keeps an old non-address while another field is saved', async () => {
+      expect(await h.customFields.valueService.validateAndMerge('organization', { [KEY]: OLD }, { [OTHER]: '3' })).toEqual({
+        [KEY]: OLD,
+        [OTHER]: 3,
+      });
+    });
+
+    it('refuses a non-address from a buyer registering, and accepts an address', async () => {
+      const vs = h.customFields.valueService;
+      expect(
+        await refusalOf(vs.validateForCustomerInput('organization', { [KEY]: 'data:text/html,x' }, 'organization.register')),
+      ).toEqual([{ field: KEY, code: 'wrong_type' }]);
+      expect(await vs.validateForCustomerInput('organization', { [KEY]: ADDRESS }, 'organization.register')).toEqual({
+        [KEY]: ADDRESS,
+      });
+    });
+
+    it('refuses a changed non-address from a buyer editing the account, and leaves an unchanged one alone', async () => {
+      const vs = h.customFields.valueService;
+      expect(
+        await refusalOf(
+          vs.validateAndMergeForCustomerInput('organization', { [KEY]: OLD }, { [KEY]: '/relative' }, 'organization.account'),
+        ),
+      ).toEqual([{ field: KEY, code: 'wrong_type' }]);
+      expect(
+        await vs.validateAndMergeForCustomerInput('organization', { [KEY]: OLD }, { [KEY]: OLD }, 'organization.account'),
+      ).toEqual({ [KEY]: OLD });
+    });
+  });
 });

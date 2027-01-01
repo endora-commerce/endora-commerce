@@ -6,6 +6,7 @@ import {
 } from '@endora-commerce/contracts';
 import { LockMode } from '@mikro-orm/core';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { QuoteVisibility } from './quote-visibility.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 
@@ -26,26 +27,28 @@ const NOT_FOUND: CustomFieldCarryReceipt = Object.freeze({ outcome: 'not-found',
  * and nothing is written; nothing carried and nothing skipped writes no entry.
  *
  * **The row is held from the read to the write.** Every other writer of a
- * request takes it `for update` (`underRowLock`); this Command does the same
- * — the Command Bus's transaction is the lock's — and plans over the bag it
- * re-reads under the lock, so an administrator's concurrent edit is either
- * committed before the plan reads it or refused afterwards on the version this
- * carry bumped. Never `underRowLock` itself: there is no version the system
- * caller read, and a 409 here would be a carry lost with nobody to retry it.
+ * request is a Command that takes it `for update` in its own transaction
+ * (`lockUnchangedRow`); this Command does the same — the Command Bus's
+ * transaction is the lock's — and plans over the bag it re-reads under the
+ * lock, so an administrator's concurrent edit is either committed before the
+ * plan reads it or refused afterwards on the version this carry bumped. Never
+ * `lockUnchangedRow` itself: there is no version the system caller read, and a
+ * 409 here would be a carry lost with nobody to retry it.
  */
 export class QuoteRequestCustomFieldCarryReceiver implements CustomFieldCarryReceiverPort {
   constructor(
-    private readonly deps: { commandBus: CommandBus; customFieldCarry: CustomFieldCarryPort },
+    private readonly deps: { commandBus: CommandBus; customFieldCarry: CustomFieldCarryPort; quoteVisibility: Pick<QuoteVisibility, 'sees'> },
   ) {}
 
   async receiveCarriedValues(input: ReceiveInput): Promise<CustomFieldCarryReceipt> {
-    return this.deps.commandBus.run(receiveCarriedValuesCommand(input, this.deps.customFieldCarry));
+    return this.deps.commandBus.run(receiveCarriedValuesCommand(input, this.deps.customFieldCarry, this.deps.quoteVisibility));
   }
 }
 
 function receiveCarriedValuesCommand(
   input: ReceiveInput,
   carryPort: CustomFieldCarryPort,
+  quoteVisibility: Pick<QuoteVisibility, 'sees'>,
 ): Command<CustomFieldCarryReceipt> {
   return {
     action: 'quote_request.custom_fields.carry',
@@ -55,7 +58,7 @@ function receiveCarriedValuesCommand(
       // The Command's EntityManager is a fresh fork, so this is a read of the
       // stored row, taken `for update`: the plan below is made under the lock.
       const quote = await em.findOne(QuoteRequest, { id: input.recordId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
-      if (!quote || quote.organizationId !== input.organizationId) {
+      if (!quote || quote.organizationId !== input.organizationId || !(await quoteVisibility.sees(quote))) {
         return { result: NOT_FOUND, skipAudit: true };
       }
       const current = { ...(quote.customFieldValues ?? {}) };
@@ -95,13 +98,18 @@ function receiveCarriedValuesCommand(
         );
       }
       await em.flush();
-      // The entry names the carried keys, never their values (D-288, #470).
+      // The entry names the carried keys, never their values (D-288, #470), and each skip by
+      // key and reason code: the label stays on the receipt and the history event above.
       return {
         result: receipt,
         before: null,
         after: {
           ...(receipt.carried.length > 0 ? { changedCustomFields: [...receipt.carried].sort() } : {}),
-          customFieldCarry: { source, carried: receipt.carried, skipped: receipt.skipped },
+          customFieldCarry: {
+            source,
+            carried: receipt.carried,
+            skipped: receipt.skipped.map(({ key, reason }) => ({ key, reason })),
+          },
         },
       };
     },

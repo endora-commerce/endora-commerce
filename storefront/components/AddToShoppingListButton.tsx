@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   invalidateShoppingListMembership,
   loadShoppingListMembership,
+  membershipKey,
 } from '../lib/shoppingListMembership';
 import { emitActionEvents } from '../lib/analytics/collector';
 import {
@@ -17,11 +18,12 @@ import { useLocalizedPath, useUrlLanguageState } from '../lib/i18n/localized-lin
 import { shoppingListDisplayName } from '../lib/shopping-list-name';
 import { format } from '../lib/i18n/format';
 import { useTranslator } from '../lib/i18n/translation-overrides';
+import { useBuyRowQuantity } from './BuyRowQuantity';
 
 /**
  * Heart toggle for the customer's default shopping list. A first click adds the
- * product, a second click removes it, and the filled heart reflects the current
- * default-list membership — the same behaviour as the product-card heart. State
+ * product, or the variant given, a second click removes that line, and the filled heart reflects the
+ * current default-list membership — the same behaviour as the product-card heart. State
  * is the authoritative server membership, shared across cards/PDP via the
  * membership cache, and kept in sync through `b2b:shopping-list:changed`.
  *
@@ -33,6 +35,7 @@ export function AddToShoppingListButton(props: {
   apiBase: string;
   productId: string;
   variantId?: string | null;
+  /** Pieces to add; in the product page's buy row, the pieces chosen there by default; else 1. */
   quantity?: number;
   /** Label shown when the product is NOT yet in the list (e.g. "Add to list"). */
   label: string;
@@ -54,11 +57,18 @@ export function AddToShoppingListButton(props: {
   locale?: string;
 }): ReactNode {
   const urlLanguage = useUrlLanguageState();
+  // Issue #3379 — in the product page's buy row, the pieces chosen there; elsewhere one.
+  const buyRowQuantity = useBuyRowQuantity();
+  const requested = props.quantity ?? buyRowQuantity ?? 1;
+  const quantity = requested > 0 ? Math.floor(requested) : 1;
   const t = useTranslator(props.locale ?? urlLanguage.current);
   const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
-  /** Whether this product is currently in the customer's default list. */
+  /** What the customer's default list holds, by product and variant. */
   const localize = useLocalizedPath();
-  const [inList, setInList] = useState(false);
+  const [savedLines, setSavedLines] = useState<ReadonlySet<string>>(new Set());
+  // Read from the props at every render: the product page changes the variant under this button.
+  const lineKey = membershipKey(props.productId, props.variantId);
+  const inList = savedLines.has(lineKey);
   /** The customer's shopping lists — drives the split-button list picker; the
    *  arrow only renders when there is more than one list. */
   const [lists, setLists] = useState<ShoppingListOption[]>([]);
@@ -72,7 +82,7 @@ export function AddToShoppingListButton(props: {
     let cancelled = false;
     const sync = (): void => {
       void loadShoppingListMembership().then((m) => {
-        if (!cancelled) setInList(m.byProduct.has(props.productId));
+        if (!cancelled) setSavedLines(new Set(m.byLine.keys()));
       });
     };
     sync();
@@ -81,7 +91,7 @@ export function AddToShoppingListButton(props: {
       cancelled = true;
       window.removeEventListener('b2b:shopping-list:changed', sync);
     };
-  }, [props.apiBase, props.productId]);
+  }, [props.apiBase]);
 
   // Load the customer's lists so the split button knows whether to offer the
   // arrow-side picker (only when > 1 list). Only needed for the labelled PDP
@@ -125,7 +135,7 @@ export function AddToShoppingListButton(props: {
     setState('busy');
     try {
       const membership = await loadShoppingListMembership();
-      const existingItemId = membership.byProduct.get(props.productId);
+      const existingItemId = membership.byLine.get(lineKey);
 
       if (existingItemId && membership.listId) {
         const res = await removeFromDefaultListAction({
@@ -137,13 +147,13 @@ export function AddToShoppingListButton(props: {
           return;
         }
         if (!res.ok) throw new Error('list');
-        membership.byProduct.delete(props.productId);
-        setInList(false);
+        membership.byLine.delete(lineKey);
+        setSavedLines(new Set(membership.byLine.keys()));
       } else {
         const res = await addToDefaultListAction({
           productId: props.productId,
           ...(props.variantId ? { variantId: props.variantId } : {}),
-          quantity: props.quantity && props.quantity > 0 ? Math.floor(props.quantity) : 1,
+          quantity,
         });
         if (!res.ok && res.reason === 'auth') {
           window.location.href = localize(`/login?next=${encodeURIComponent(localize('/shopping-lists'))}`);
@@ -154,8 +164,8 @@ export function AddToShoppingListButton(props: {
         // membership map to learn it for a later removal.
         invalidateShoppingListMembership();
         const fresh = await loadShoppingListMembership(true);
-        setInList(fresh.byProduct.has(props.productId));
-        emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity: props.quantity ?? 1 });
+        setSavedLines(new Set(fresh.byLine.keys()));
+        emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity });
       }
       window.dispatchEvent(new CustomEvent('b2b:shopping-list:changed'));
       setState('idle');
@@ -174,7 +184,7 @@ export function AddToShoppingListButton(props: {
         listId: option.id,
         productId: props.productId,
         ...(props.variantId ? { variantId: props.variantId } : {}),
-        quantity: props.quantity && props.quantity > 0 ? Math.floor(props.quantity) : 1,
+        quantity,
       });
       if (!res.ok && res.reason === 'auth') {
         window.location.href = localize(`/login?next=${encodeURIComponent(localize('/shopping-lists'))}`);
@@ -183,8 +193,8 @@ export function AddToShoppingListButton(props: {
       if (!res.ok) throw new Error('list');
       invalidateShoppingListMembership();
       const fresh = await loadShoppingListMembership(true);
-      setInList(fresh.byProduct.has(props.productId));
-      emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity: props.quantity ?? 1 });
+      setSavedLines(new Set(fresh.byLine.keys()));
+      emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity });
       window.dispatchEvent(new CustomEvent('b2b:shopping-list:changed'));
       setAddedTo(shoppingListDisplayName(option, t));
       window.setTimeout(() => setAddedTo(null), 2200);
@@ -271,7 +281,7 @@ export function AddToShoppingListButton(props: {
       </button>
       <span
         role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[12px] text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[12px] text-surface opacity-0 shadow-sm transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
       >
         {tooltip}
       </span>

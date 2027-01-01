@@ -95,9 +95,9 @@ describe('163 — basket acquisition seams honour scoped availability [integrati
     h = await setupBackendServer();
     const em = h.em();
     channels = await buyerChannelIds(em);
-    off = await createMinimumProduct(em, { sku: `S163-OFF-${RUN}`, nameEn: 'Off', namePl: 'Wył', channelIds: channels });
-    on = await createMinimumProduct(em, { sku: `S163-ON-${RUN}`, nameEn: 'On', namePl: 'Wł', channelIds: channels });
-    later = await createMinimumProduct(em, { sku: `S163-LATER-${RUN}`, nameEn: 'Later', namePl: 'Później', channelIds: channels });
+    off = await createMinimumProduct(em, { manageStock: false, sku: `S163-OFF-${RUN}`, nameEn: 'Off', namePl: 'Wył', channelIds: channels });
+    on = await createMinimumProduct(em, { manageStock: false, sku: `S163-ON-${RUN}`, nameEn: 'On', namePl: 'Wł', channelIds: channels });
+    later = await createMinimumProduct(em, { manageStock: false, sku: `S163-LATER-${RUN}`, nameEn: 'Later', namePl: 'Później', channelIds: channels });
     await setChannelStatus(em, off.id, channels, 'inactive');
   });
 
@@ -155,7 +155,7 @@ describe('163 — basket acquisition seams honour scoped availability [integrati
     const absent = await build(absentId);
     expect(absent.statusCode, absent.body).toBe(200);
     expect((absent.json() as { data: { rejected: unknown[] } }).data.rejected).toEqual([
-      { index: 0, productId: absentId, variantId: null, quantity: 1, reason: 'product_not_found' },
+      { index: 0, productId: absentId, variantId: null, quantity: 1, reason: 'product_not_found', message: expect.any(String) },
     ]);
     expect((await view()).map((line) => line.productId)).toEqual([on.id]);
     await completeActiveBaskets();

@@ -118,6 +118,18 @@ describe('SavedViewsControl — selector', () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 
+  it('issue #3238 — apply-only: lists and applies the views, and offers no Save view or Delete view', async () => {
+    const onApply = vi.fn();
+    const user = userEvent.setup();
+    renderControl({ onApply, applyOnly: true });
+    await screen.findByRole('option', { name: 'Unpaid EU' });
+    const select = screen.getByRole('combobox', { name: 'Saved views' });
+    await user.selectOptions(select, COLLEAGUE_SHARED.id);
+    expect(onApply).toHaveBeenLastCalledWith({ filters: COLLEAGUE_SHARED.filters, sort: null, visibleColumns: null });
+    expect(screen.queryByRole('button', { name: 'Save view' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete view' })).toBeNull();
+  });
+
   it('reports a list-load failure through onError', async () => {
     api.get.mockImplementation(async () => {
       throw new ApiError(500, { error: { code: 'INTERNAL', message: 'Listing exploded.' } });
@@ -202,7 +214,7 @@ describe('SavedViewsControl — save dialog', () => {
       visibleColumns: CURRENT.visibleColumns,
     });
     expect(api.get.mock.calls.length).toBeGreaterThan(getsBefore);
-    expect(screen.getByRole('button', { name: 'Save view' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save view' })).toHaveFocus());
     expect(screen.getByRole('combobox', { name: 'Saved views' })).toHaveValue('');
   });
 

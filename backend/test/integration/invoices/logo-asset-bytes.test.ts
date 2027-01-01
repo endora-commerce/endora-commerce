@@ -6,6 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { asAssetsLibrarySystem } from '../../helpers/assets-library-command-bus.js';
 /**
  * The invoice logo, from the Assets Library into the PDF — and the first test
  * this platform has had for the wiring (D-223's survey).
@@ -49,7 +50,7 @@ describe('invoices — the logo asset reaches the PDF (D-223)', () => {
   });
 
   async function uploadLogo(): Promise<string> {
-    const detail = await h.assetsLibrary.service.upload({
+    const detail = await asAssetsLibrarySystem(() => h.assetsLibrary.service.upload({
       filename: 'logo.png',
       declaredMime: 'image/png',
       stream: Readable.from([TINY_PNG]),
@@ -57,7 +58,7 @@ describe('invoices — the logo asset reaches the PDF (D-223)', () => {
       folderId: null,
       label: 'Invoice logo',
       visibility: 'public',
-    });
+    }));
     return detail.id;
   }
 
@@ -75,7 +76,7 @@ describe('invoices — the logo asset reaches the PDF (D-223)', () => {
   });
 
   it('answers null for an asset that is not an image', async () => {
-    const detail = await h.assetsLibrary.service.upload({
+    const detail = await asAssetsLibrarySystem(() => h.assetsLibrary.service.upload({
       filename: 'terms.txt',
       declaredMime: 'text/plain',
       stream: Readable.from([Buffer.from('not an image', 'utf8')]),
@@ -83,7 +84,7 @@ describe('invoices — the logo asset reaches the PDF (D-223)', () => {
       folderId: null,
       label: null,
       visibility: 'public',
-    });
+    }));
 
     await expect(h.invoices.loadAssetImage(detail.id)).resolves.toBeNull();
   });

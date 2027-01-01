@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { isTempFixtureDir } from '../../helpers/temp-fixture-dirs.js';
 
 import {
   checkHarnessTeardown,
@@ -187,21 +188,49 @@ describe('the ledger is two-way', () => {
   });
 });
 
-describe('check-harness-teardown over the real tree', () => {
-  const sources = readTree(join(BACKEND_ROOT, 'test'));
+describe('a tree parsed by the caller', () => {
+  it('reads the parse it is given rather than parsing the text again', () => {
+    const file = 'integration/x/parsed.test.ts';
+    const parsed = new Map([
+      [file, ts.createSourceFile(file, HAND_ROLLED, ts.ScriptTarget.Latest, true)],
+    ]);
+    // The text says nothing; the parse holds the hand-rolled block.
+    const withParse = findHandReleases({ sources: new Map([[file, '']]), parsed });
+    expect(withParse.length).toBeGreaterThan(0);
+    expect(findHandReleases({ sources: new Map([[file, '']]) })).toEqual([]);
+  });
+});
+
+// Reading and parsing the whole of `test/` is the slow part of this file. It
+// is done once, in `beforeAll`, and shared by the two cases that need it; the
+// timeout is explicit because the tree only grows, and on a loaded runner the
+// default 30 s was not enough for two parses of it (PRs #2638 and #2639).
+const REAL_TREE_TIMEOUT_MS = 120_000;
+
+describe('check-harness-teardown over the real tree', { timeout: REAL_TREE_TIMEOUT_MS }, () => {
+  let sources: Map<string, string>;
+  let parsed: Map<string, ts.SourceFile>;
+
+  beforeAll(() => {
+    sources = readTree(join(BACKEND_ROOT, 'test'));
+    parsed = new Map(
+      [...sources].map(([file, text]) => [
+        file,
+        ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true),
+      ]),
+    );
+  }, REAL_TREE_TIMEOUT_MS);
 
   it('reads a population large enough that a clean result means something', () => {
     // The guard against the failure this whole check family exists for: zero
     // violations over zero sources is indistinguishable from a clean tree.
     expect(sources.size, 'no sources found under test/ — a vacuous pass').toBeGreaterThan(500);
-    const bindsAHandle = [...sources].filter(
-      ([, text]) => handleNames(ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true)).size > 0,
-    );
+    const bindsAHandle = [...parsed.values()].filter((sf) => handleNames(sf).size > 0);
     expect(bindsAHandle.length, 'no file binds a BackendServerHandle').toBeGreaterThan(500);
   });
 
   it('finds no hand-released harness resource', () => {
-    const result = checkHarnessTeardown({ sources }, HAND_RELEASED_RESOURCES_TO_DRAIN);
+    const result = checkHarnessTeardown({ sources, parsed }, HAND_RELEASED_RESOURCES_TO_DRAIN);
     expect(result.violations.map((v) => `${v.file}:${v.line} ${v.receiver}.${v.method}`)).toEqual([]);
     expect(result.stale).toEqual([]);
   });
@@ -217,6 +246,8 @@ function readTree(root: string): Map<string, string> {
   const sources = new Map<string, string>();
   const walk = (dir: string, prefix: string): void => {
     for (const name of readdirSync(dir)) {
+      // Written and deleted by other test files meanwhile (issue #2839).
+      if (isTempFixtureDir(name)) continue;
       const full = join(dir, name);
       if (statSync(full).isDirectory()) {
         if (name === 'node_modules' || name === 'dist') continue;

@@ -61,6 +61,7 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({ locale: 'en-US', ctx: { salesChannelCode: 'web' }, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
 }));
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: () => undefined }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -128,7 +129,7 @@ vi.mock('../../lib/api/shopping-lists', () => ({
   updateShoppingList: async () => undefined,
 }));
 vi.mock('../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt' }),
+  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [] }),
   resolveProductKey: async () => ({ kind: 'product', productId: 'p1' }),
 }));
 
@@ -286,7 +287,7 @@ describe('CartLine — read-only for a member without `carts.create`', () => {
     saveToListLabel: 'Save to list',
     netSuffix: 'net',
     grossSuffix: 'gross',
-    unavailable: { out_of_stock: 'oos', not_purchasable: 'np', no_price_in_customer_list: 'nop' },
+    unavailable: { out_of_stock: 'oos', not_purchasable: 'np', no_price_in_customer_list: 'nop', variant_required: 'vr', variant_unavailable: 'vu', no_variants: 'nv', awaiting_seller: 'as' },
   };
   const noop = async (): Promise<void> => undefined;
   const render = (props: { editable?: boolean; canSaveToList?: boolean }): string =>

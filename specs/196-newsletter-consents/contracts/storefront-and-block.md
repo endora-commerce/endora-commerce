@@ -80,10 +80,11 @@ code `NEWSLETTER_CONSENT_REQUIRED` into a typed `NewsletterConsentRequiredError 
 `storefront/lib/api/newsletter.ts`:
 
 ```ts
-export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[]>;
+export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[] | null>;
 // GET /api/v1/newsletter/consents?language=<ctx.locale>, anonymous (channel header + Accept-Language),
-// { revalidate: 60, tags: [NEWSLETTER_STOREFRONT_CACHE_TAGS.consents] }; [] when newsletter is absent
-// or the read fails (the surface then shows no consents and the server decides).
+// { revalidate: 60, tags: [NEWSLETTER_STOREFRONT_CACHE_TAGS.consents] }; repeated with the buyer's
+// session on a channel closed to anonymous visitors. null when the read fails: the surface then says
+// that signing up is not possible, and shows no form without its consents (issue #3178).
 ```
 
 ## 5. Other first-party surfaces (FR-019)

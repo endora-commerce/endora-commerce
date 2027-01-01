@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type {
   AdminI18nTranslatePort,
   AssetReadPort,
+  CatalogStorefrontLinkPort,
   EmailBlockRendererRegistryPort,
   SettingWriteValidatorRegistryPort,
   TemplateEmailPort,
@@ -12,7 +13,6 @@ import type {
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { deferRequireAdmin, lazyPort } from '@endora-commerce/platform/kernel';
@@ -63,7 +63,6 @@ import { TransactionalEmail } from './entities/transactional-email.entity.js';
 /** What `transactional_emails` resolves from the container, and the names it owns. */
 export interface TransactionalEmailsCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
   readonly commandBus: CommandBus;
   readonly settingsReadPort: SettingsReadPort;
   readonly salesChannelResolutionPort: SalesChannelResolutionPort;
@@ -73,10 +72,7 @@ export interface TransactionalEmailsCradle {
   readonly emailMailer: NonNullable<TransactionalEmailsModuleOptions['mailer']>;
   readonly emailDeliveryRecorder: NonNullable<TransactionalEmailsModuleOptions['deliveryRecorder']>;
   readonly settingsAdminService: NonNullable<TransactionalEmailsModuleOptions['settingsAdmin']>;
-  /**
-   * Contributed: how an asset id becomes a public URL in an email. It reaches
-   * `assets_library`, which this module must not read through directly.
-   */
+  /** How an asset id becomes a URL in an e-mail; a composition may contribute its own. */
   readonly transactionalEmailAssetUrl: AssetUrlResolver;
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly emailBrandingAccessor: () => BrandingService | undefined;
@@ -118,18 +114,22 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => new EmailDefaultsRegistry())
       .singleton(),
 
-    // Contribution point: a composition that cannot resolve asset URLs sends
-    // emails without them rather than failing to send.
+    // `assets_library`'s own answer, read at every e-mail; `null` for an asset
+    // that is gone, so the e-mail goes out without the image. A composition
+    // that contributes its own resolver replaces this one. Without either, the
+    // logo was missing from every e-mail (issue #3112).
     transactionalEmailAssetUrl: ctx
-      .asFunction((): AssetUrlResolver => async () => null)
+      .asFunction(
+        (): AssetUrlResolver => async (assetId) =>
+          (await lazyPort<AssetReadPort>(ctx, 'assetReadPort').resolveUrls([assetId])).get(assetId) ?? null,
+      )
       .singleton(),
 
     transactionalEmails: ctx
       .asFunction(
-        ({ emFactory, auditLogService, commandBus, resolvedModuleRegistry }: TransactionalEmailsCradle) =>
+        ({ emFactory, commandBus, resolvedModuleRegistry }: TransactionalEmailsCradle) =>
           transactionalEmailsModule({
             emFactory,
-            auditLog: auditLogService,
             commandBus,
             manifests: resolvedModuleRegistry.map((entry) => entry.manifest),
             defaultsRegistry: cradle().emailDefaultsRegistryInstance,
@@ -176,6 +176,23 @@ export function registerModule(ctx: ModuleContext): void {
             // id asks whether the caller may see it in the library.
             // `assets_library` is non-deactivatable and a declared dependency.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            // Issue #2457 — the content languages of every sales channel, read
+            // per call, bound the tags an e-mail — and since #3776 a block or a
+            // template — may be edited in. Every channel,
+            // not only the active ones: switching a channel off does not take
+            // away the bodies an operator wrote for it.
+            salesChannels: () => cradle().salesChannelResolutionPort.listAll(),
+            // Issue #3269 — the pages of the products and categories an e-mail shows, on
+            // the message's channel. `catalog` is non-deactivatable and a declared dependency.
+            catalogLinks: (input) =>
+              lazyPort<CatalogStorefrontLinkPort>(ctx, 'catalogStorefrontLinkPort').links(input),
+            onCatalogLinksFailure: (error) =>
+              ctx.log.warn(
+                { err: error },
+                'the product and category links of an e-mail could not be looked up; the message was rendered without them',
+              ),
+            // Issue #3776 — an embed rendered in its own first language, or not at all.
+            log: ctx.log,
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             resolveAdminUserId: (req: FastifyRequest) =>
               cradle().adminContextResolver(req).adminUserId,

@@ -4,7 +4,9 @@ import {
   cmsPageUrl,
   type ChannelUrlFacts,
   type CmsAssetEmbedResolution,
+  type CmsFooterPageLink,
   type CmsPageIndexEntry,
+  type CmsPageIndexResponse,
   type CmsPageTranslations,
   type CmsResolvedBlock,
   type CmsResolvedBlockByCode,
@@ -21,6 +23,7 @@ import {
   type ChannelPageNode,
 } from './page-paths.js';
 import { CmsCache } from './cms-cache.js';
+import { loadFooterPageIds } from './footer-pages-service.js';
 
 /**
  * The embed details of these asset ids, in one call per tree rather than one per
@@ -245,7 +248,12 @@ export class StorefrontResolver {
     const page = rows[0];
     if (!page) return null;
 
-    const language = this.resolveLanguage(page, input.language, channel.default_language);
+    const language = this.resolveLanguage(
+      page,
+      input.language,
+      channel.default_language,
+      channelUrlFactsOf(input.resolvedChannel).languages,
+    );
     if (!language) return null;
 
     // R24: the tree of the served language — its slugs, and so its paths. The
@@ -419,16 +427,65 @@ export class StorefrontResolver {
    * survive every invalidation the module performs and go stale on the first
    * publish. The read is one indexed join per sitemap build, which Next's own
    * route cache already sits in front of.
+   *
+   * With `slugs`, only the pages that have one of them on the channel or in one of their languages
+   * (R24). They are picked from the channel's tree, which every address is computed from anyway, and
+   * their rows, which carry the page documents, are then read by primary key.
    */
   async listPublishedPages(input: {
     resolvedChannel: ResolvedChannel;
-  }): Promise<CmsPageIndexEntry[]> {
+    slugs?: readonly string[] | undefined;
+    /** Adds the pages the operator chose for the footer (issue #3044). */
+    footer?: boolean | undefined;
+  }): Promise<CmsPageIndexResponse> {
     const em = this.emFactory();
     const channel = input.resolvedChannel;
+    // R19D (T282): the address a crawler is given is the page's public path —
+    // R24: in each language the page is served in, its default first.
+    const nodes = await loadChannelPageNodes(em, [channel.id]);
+    const wanted = input.slugs && new Set(input.slugs);
+    const listed = wanted && new Set(
+      nodes
+        .filter((node) => wanted.has(node.slug) || node.languages.some((language) => wanted.has(languageSlug(node, language))))
+        .map((node) => node.id),
+    );
+    const chosen = input.footer ? await loadFooterPageIds(em, channel.id) : null;
+    const rows = await this.publishedRows(
+      em,
+      channel,
+      nodes,
+      listed && new Set([...listed, ...(chosen?.support ?? []), ...(chosen?.legal ?? [])]),
+    );
+
+    // Only a page this channel serves is among the rows, so a chosen page it does not serve is left out.
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const links = (ids: readonly string[]): CmsFooterPageLink[] =>
+      ids.flatMap((id) => {
+        const row = byId.get(id);
+        return row?.entry.alternates
+          ? [{ links: row.entry.alternates.map(({ language, url }) => ({ language, name: row.nameIn(language), url })) }]
+          : [];
+      });
+    return {
+      pages: rows.filter((row) => !listed || listed.has(row.id)).map((row) => row.entry),
+      ...(input.footer
+        ? { footer: { support: chosen?.support ? links(chosen.support) : null, legal: links(chosen?.legal ?? []) } }
+        : {}),
+    };
+  }
+
+  /** The channel's published pages, or those of them in `ids`, each as the index names it. */
+  private async publishedRows(
+    em: EntityManager,
+    channel: ResolvedChannel,
+    nodes: ChannelPageNode[],
+    ids: ReadonlySet<string> | undefined,
+  ): Promise<Array<{ id: string; entry: CmsPageIndexEntry; nameIn: (language: string) => string }>> {
+    if (ids?.size === 0) return [];
     // R24: the languages each page can be served in — declared and carrying
     // content, as `servableLanguages` reads them — so every one gets its URL.
     const rows = (await em.execute(
-      `select p.id::text as id, cpsc.slug as slug, p.updated_at as updated_at,
+      `select p.id::text as id, p.name, p.languages, p.translations, cpsc.slug as slug, p.updated_at as updated_at,
               coalesce(
                 (select jsonb_agg(l.value) from jsonb_array_elements_text(p.languages) as l(value)
                  where jsonb_exists(coalesce(p.content -> 'languages', '{}'::jsonb), l.value)),
@@ -439,14 +496,20 @@ export class StorefrontResolver {
        where cpsc.sales_channel_id = ?
          and p.status = 'published'
          and p.active = true
+         ${ids ? `and p.id in (${[...ids].map(() => '?').join(', ')})` : ''}
        order by cpsc.slug asc
        limit ${PAGE_INDEX_LIMIT}`,
-      [channel.id],
-    )) as Array<{ id: string; slug: string; updated_at: Date | string; servable_languages: string[] | null }>;
+      [channel.id, ...(ids ?? [])],
+    )) as Array<{
+      id: string;
+      name: string;
+      languages: string[] | null;
+      translations: CmsPageTranslations | null;
+      slug: string;
+      updated_at: Date | string;
+      servable_languages: string[] | null;
+    }>;
 
-    // R19D (T282): the address a crawler is given is the page's public path —
-    // R24: in each language the page is served in, its default first.
-    const nodes = await loadChannelPageNodes(em, [channel.id]);
     const pathsByLanguage = new Map<string | undefined, Map<string, string>>();
     const pathIn = (pageId: string, language: string | undefined): string | undefined => {
       let paths = pathsByLanguage.get(language);
@@ -467,7 +530,7 @@ export class StorefrontResolver {
           languageCode: language,
           channel: urlFacts,
         });
-      return {
+      const entry: CmsPageIndexEntry = {
         slug: row.slug,
         path: (primary !== undefined ? pathIn(row.id, primary) : pathIn(row.id, undefined)) ?? row.slug,
         ...(primary !== undefined
@@ -481,6 +544,8 @@ export class StorefrontResolver {
           : {}),
         updatedAt: new Date(row.updated_at).toISOString(),
       };
+      const page = { name: row.name, slug: row.slug, languages: row.languages ?? [], translations: row.translations ?? {} };
+      return { id: row.id, entry, nameIn: (language) => cmsLocalizedPage(page, language).name };
     });
   }
 
@@ -723,6 +788,8 @@ export class StorefrontResolver {
     page: Pick<PageRow, 'content' | 'languages'>,
     requested: string | undefined,
     channelDefault: string,
+    /** The channel's languages in its own order; a version in one of them has an address here. */
+    channelLanguageOrder: readonly string[] = [],
   ): string | null {
     const available = page.content.languages ?? {};
     const hasContent = (lang: string): boolean =>
@@ -732,6 +799,10 @@ export class StorefrontResolver {
     }
     if (hasContent(channelDefault)) {
       return channelDefault;
+    }
+    const inChannelOrder = channelLanguageOrder.find(hasContent);
+    if (inChannelOrder) {
+      return inChannelOrder;
     }
     // Final fallback: render in whatever language actually carries content so a
     // published, channel-assigned page still resolves instead of 404-ing. This

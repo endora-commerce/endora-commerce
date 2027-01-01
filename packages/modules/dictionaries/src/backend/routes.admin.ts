@@ -26,6 +26,7 @@ import {
   type DictionaryOrphanRow,
   type DictionaryReferenceRegistryPort,
   type DictionaryTranslation as DictionaryTranslationView,
+  type DictionaryTranslatedLanguagesResponse,
   type DictionaryTranslationListResponse,
   type LanguageAdminPort,
   type LanguageCountry as LanguageCountryView,
@@ -47,7 +48,7 @@ import type { Country } from './entities/country.entity.js';
 import type { DictionaryTranslation } from './entities/dictionary-translation.entity.js';
 import type { LanguageCountry } from './entities/language-country.entity.js';
 import type { TranslationService } from './services/translation-service.js';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 /**
@@ -70,6 +71,8 @@ export interface DictionaryAdminRoutesDeps {
   translationService: TranslationService;
   invalidateDictionaryState: () => Promise<void>;
   requireAdmin: RequireAdminFactory;
+  /** Issue #3238 — the guard every `GET` takes: `dictionary.read` or `dictionary.write`. */
+  requireAdminAny: RequireAdminAnyFactory;
   /**
    * One reference registry per dictionary, each owned by the module that owns
    * the table being pointed at (feature 077, D-87). The orphan report is the
@@ -92,9 +95,12 @@ export async function registerDictionaryAdminRoutes(
   app: FastifyInstance,
   deps: DictionaryAdminRoutesDeps,
 ): Promise<void> {
+  // Issue #3238 — every write, the cache invalidation included, takes `gate`;
+  // every `GET` takes `readGate`, so a read-only role opens the registry.
   const gate = deps.requireAdmin(DICTIONARY_PERMISSIONS.WRITE);
+  const readGate = deps.requireAdminAny(['dictionary.read', 'dictionary.write']);
 
-  app.get('/api/v1/admin/dictionary/audit/orphans', { preHandler: gate }, async (): Promise<DictionaryOrphanReportResponse> => {
+  app.get('/api/v1/admin/dictionary/audit/orphans', { preHandler: readGate }, async (): Promise<DictionaryOrphanReportResponse> => {
     const rows = await scanDictionaryOrphans(deps);
     return {
       data: rows,
@@ -110,7 +116,7 @@ export async function registerDictionaryAdminRoutes(
     return { data: { invalidated: true, invalidatedAt: new Date().toISOString() } };
   });
 
-  app.get('/api/v1/admin/dictionary/countries', { preHandler: gate }, async (request): Promise<DictionaryCountriesPageResponse> => {
+  app.get('/api/v1/admin/dictionary/countries', { preHandler: readGate }, async (request): Promise<DictionaryCountriesPageResponse> => {
     const query = pageQuerySchema.parse(request.query);
     const rows = pageAndFilter(
       (await deps.countryService.list()).map(serializeCountry),
@@ -162,7 +168,7 @@ export async function registerDictionaryAdminRoutes(
     },
   );
 
-  app.get('/api/v1/admin/dictionary/currencies', { preHandler: gate }, async (request): Promise<DictionaryCurrenciesPageResponse> => {
+  app.get('/api/v1/admin/dictionary/currencies', { preHandler: readGate }, async (request): Promise<DictionaryCurrenciesPageResponse> => {
     const query = pageQuerySchema.parse(request.query);
     return pageAndFilter(
       (await deps.currencyRead.list()).map(serializeCurrency),
@@ -210,7 +216,7 @@ export async function registerDictionaryAdminRoutes(
     },
   );
 
-  app.get('/api/v1/admin/dictionary/languages', { preHandler: gate }, async (request): Promise<DictionaryLanguagesPageResponse> => {
+  app.get('/api/v1/admin/dictionary/languages', { preHandler: readGate }, async (request): Promise<DictionaryLanguagesPageResponse> => {
     const query = pageQuerySchema.parse(request.query);
     const rows = await withLanguageCountries(
       deps.languageRead,
@@ -266,9 +272,18 @@ export async function registerDictionaryAdminRoutes(
     },
   );
 
+  app.get<{ Params: { entryType: string } }>(
+    '/api/v1/admin/dictionary/translations/:entryType',
+    { preHandler: readGate },
+    async (request): Promise<DictionaryTranslatedLanguagesResponse> => {
+      const entryType = dictionaryEntryTypeSchema.parse(request.params.entryType);
+      return { data: await deps.translationService.listLanguagesByEntry(entryType) };
+    },
+  );
+
   app.get<{ Params: { entryType: string; entryCode: string } }>(
     '/api/v1/admin/dictionary/translations/:entryType/:entryCode',
-    { preHandler: gate },
+    { preHandler: readGate },
     async (request): Promise<DictionaryTranslationListResponse> => {
       const entryType = dictionaryEntryTypeSchema.parse(request.params.entryType);
       const rows = await deps.translationService.listForEntry(

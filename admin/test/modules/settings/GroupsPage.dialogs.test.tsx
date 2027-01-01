@@ -35,6 +35,7 @@ vi.mock('../../../../packages/modules/settings/src/admin/api/settings-client', (
 }));
 
 const { GroupsPage } = await import('../../../../packages/modules/settings/src/admin/pages/GroupsPage');
+const { adminSession, withSession } = await import('../../helpers/render-with-session');
 
 const BUNDLE = {
   ...passthroughBundle('settings', [
@@ -69,8 +70,15 @@ beforeEach(() => {
   });
 });
 
+const WRITER = ['settings:read', 'settings:write'];
+
+/** Creating, renaming and deleting a group take `settings:write` (issue #3238). */
+function mount(permissions: readonly string[] = WRITER): void {
+  renderWithI18n(withSession(<GroupsPage />, { session: adminSession({ permissions }) }), BUNDLE);
+}
+
 async function renderPage(): Promise<void> {
-  renderWithI18n(<GroupsPage />, BUNDLE);
+  mount();
   await screen.findByText('SEO');
 }
 
@@ -82,6 +90,9 @@ async function rowAction(item: string): Promise<void> {
 
 describe('GroupsPage — dialogs instead of native prompts (#313)', () => {
   it('renames in a dialog prefilled with the current name, refusing a blank one', async () => {
+    listSpy.mockResolvedValue({
+      groups: [{ code: 'seo', name: 'SEO', ownerModule: 'manual', settingCount: 2, isSystemProtected: false }],
+    });
     const prompt = vi.spyOn(window, 'prompt');
     updateSpy.mockResolvedValue({});
     await renderPage();
@@ -170,7 +181,7 @@ describe('GroupsPage — the list comes first (issue #1501, SHELL-14)', () => {
     listSpy.mockResolvedValue({
       groups: [{ code: 'general', name: 'General', ownerModule: 'settings', settingCount: 9, isSystemProtected: true }],
     });
-    renderWithI18n(<GroupsPage />, BUNDLE);
+    mount();
     await screen.findByText('General');
     const trigger = screen.getByRole('button', { name: 'groups.rowActions' });
     expect(trigger).toBeDisabled();
@@ -179,8 +190,60 @@ describe('GroupsPage — the list comes first (issue #1501, SHELL-14)', () => {
 
   it('offers the create action from the empty state', async () => {
     listSpy.mockResolvedValue({ groups: [] });
-    renderWithI18n(<GroupsPage />, BUNDLE);
+    mount();
     expect(await screen.findByText('groups.list.empty')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'groups.newGroup.action' })).toHaveLength(2);
+  });
+});
+
+describe('GroupsPage — a role without settings:write (issue #3238)', () => {
+  const READER = ['settings:read'];
+
+  it('lists the groups and offers no New group and no row actions', async () => {
+    mount(READER);
+    await screen.findByText('SEO');
+    expect(screen.queryByRole('button', { name: 'groups.newGroup.action' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'groups.rowActions' })).toBeNull();
+  });
+
+  it('offers no create action from the empty state either', async () => {
+    listSpy.mockResolvedValue({ groups: [] });
+    mount(READER);
+    expect(await screen.findByText('groups.list.empty')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'groups.newGroup.action' })).toBeNull();
+  });
+});
+
+/** Issue #3869 — the list and the Settings page call a module's group the same. */
+describe('GroupsPage — the names the Settings page uses (#3869)', () => {
+  const module = { ...BUNDLE, seo: { 'settingGroups.seo.name': 'Pozycjonowanie' } };
+  const row = { code: 'seo', name: 'SEO', ownerModule: 'seo', settingCount: 2, isSystemProtected: false };
+  const renameTo = async (typed: string): Promise<void> => {
+    await rowAction('groups.action.rename');
+    const field = within(await screen.findByRole('dialog')).getByRole('textbox');
+    await userEvent.clear(field);
+    await userEvent.type(field, typed);
+    await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
+  };
+
+  it("lists a module's group by its translated name, and saves an operator's name", async () => {
+    updateSpy.mockResolvedValue({});
+    renderWithI18n(withSession(<GroupsPage />, { session: adminSession({ permissions: WRITER }) }), module);
+    await screen.findByText('Pozycjonowanie');
+    await renameTo('Nasza wyszukiwarka');
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith('seo', { name: 'Nasza wyszukiwarka' }));
+  });
+
+  it("shows a renamed group's own name, and clearing it or typing the module's name brings the module's names back", async () => {
+    updateSpy.mockResolvedValue({});
+    listSpy.mockResolvedValue({ groups: [{ ...row, name: 'Nasza wyszukiwarka', declaredName: 'SEO' }] });
+    renderWithI18n(withSession(<GroupsPage />, { session: adminSession({ permissions: WRITER }) }), module);
+    await screen.findByText('Nasza wyszukiwarka');
+    await renameTo('Pozycjonowanie');
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith('seo', { name: '' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await renameTo(' ');
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2));
+    expect(updateSpy).toHaveBeenLastCalledWith('seo', { name: '' });
   });
 });

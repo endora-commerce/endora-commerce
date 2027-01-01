@@ -24,7 +24,8 @@ zamiast być wyłączane jako przypadek szczególny.
   konto jest automatycznie logowane. Gdy
   ustawienie jest wyłączone, strona `/register-customer` w sklepie zamiast formularza pokazuje
   komunikat z linkiem do rejestracji organizacji, więc odwiedzający nie wypełnia formularza, który
-  zostałby odrzucony.
+  zostałby odrzucony. Nowe konto jest proszone o zweryfikowanie adresu e-mail; do tego czasu może
+  zamawiać i korzystać z konta (zob. *Weryfikacja adresu e-mail klienta* w module `organizations`).
 - Pierwsze logowanie przez zewnętrznego dostawcę tożsamości (np. Google) zakłada konto według tego
   samego ustawienia, odczytanego dla kanału sprzedaży, w którym logowanie rozpoczęto. Gdy w tym
   kanale ustawienie jest wyłączone, konto nie powstaje, a odwiedzający wraca na stronę logowania z
@@ -72,19 +73,34 @@ zamiast być wyłączane jako przypadek szczególny.
   w organizacji. Na ekranie klienta *Zaloguj jako klient* najpierw pyta o opcjonalny powód (na
   przykład numer zgłoszenia), zapisywany przy sesji, a nie w dzienniku audytu. Po rozpoczęciu sesji
   wsparcia ekran podaje link do sklepu, w którym działasz jako klient w tej samej przeglądarce, oraz
-  przycisk *Zakończ sesję wsparcia*; sesję kończy też pasek w sklepie. Dopóki ta sesja trwa, ekran
+  przycisk *Zakończ sesję wsparcia*; sesję kończy też pasek w sklepie. Link otwiera sklep kanału
+  sprzedaży, w którym rozpocząłeś sesję, także gdy sklep działa na innym hoście niż API. Loguje
+  sklep raz, w ciągu dwóch minut; otwarty ponownie, gdy sklep ma sesję wsparcia dla tego klienta,
+  otwiera konto. Przeglądarka bez tej sesji, także z sesją wsparcia innego klienta, wymaga ponownego
+  rozpoczęcia. Dopóki ta sesja trwa, ekran
   nie proponuje kolejnego rozpoczęcia. Odmowa rozpoczęcia jest pokazywana w oknie dialogowym.
+  Gdy moduł `product_visibility_rules` jest włączony, administrator, którego rola ma ograniczoną
+  widoczność produktów, nie może go rozpocząć: *Zaloguj jako klient* zostaje w menu jako nieaktywne,
+  z krótkim powodem w drugim wierszu, a `POST /api/v1/admin/customers/:id/impersonate` odpowiada
+  `403 FORBIDDEN` z `details.reason: "product_visibility_restricted"` po sprawdzeniu
+  `customers:impersonate` i przed sprawdzeniem lub wyszukaniem identyfikatora klienta, więc
+  odpowiedź jest taka sama niezależnie od tego, czy klient istnieje. Gdy moduł jest nieobecny lub
+  wyłączony, akcja działa jak dotąd. Zasadę opisuje strona *Reguły widoczności produktów*.
 - Reset hasła z poziomu panelu (e-mail z linkiem do ustawienia hasła). Wiadomość to e-mail
   transakcyjny `customer_password_reset_by_admin`, który sklep edytuje w ekranie **Maile
-  transakcyjne** jak każdy inny; jest wysyłana w języku domyślnego kanału sprzedaży, a link
-  otwiera stronę resetu pod prefiksem tego języka. Nie można jej wyłączyć, bo to dzięki niej klient
+  transakcyjne** jak każdy inny; powstaje dla kanału sprzedaży, w którym zarejestrowała się
+  organizacja klienta, jeśli nadal jest z nim połączona, w przeciwnym razie dla jedynego
+  aktywnego kanału, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, dla domyślnego. Jest
+  wysyłana w języku wiadomości e-mail klienta, o ile ten kanał go oferuje, a w przeciwnym razie w
+  domyślnym języku kanału, a link otwiera stronę resetu w tym samym języku w sklepie tego kanału (ustawienie **Adres sklepu**, a bez niego
+  `STOREFRONT_BASE_URL`). Nie można jej wyłączyć, bo to dzięki niej klient
   odzyskuje dostęp do konta.
 - Walidacja NIP/VAT (VIES, port Białej listy).
 - Przypisanie do organizacji i odłączenie od organizacji, które przenosi klienta do jego własnej
   organizacji osobistej, zamiast zostawiać go bez organizacji. Bezpośrednie przypisanie grupy
   klientów (zastępuje grupę organizacji przy wyznaczaniu cen i promocji).
-- Zamówienia, zapytania ofertowe i koszyki (bieżące i porzucone), tylko do odczytu, na karcie
-  **Aktywność** ekranu klienta.
+- Zamówienia, zapytania ofertowe, koszyki (bieżące i porzucone) i zgody na e-maile, tylko do odczytu,
+  na karcie **Aktywność** ekranu klienta.
 - Widok „klienci online” oparty na ostatniej aktywności sesji.
 
 **Jeden przycisk Zapisz na ekranie klienta.** Ekran klienta (`/customers/:id`) ma jeden przycisk
@@ -108,16 +124,59 @@ zmiany”.
 
 Zapisz widzi operator z `customers:manage` albo taki, który może zmienić któryś z paneli.
 
-**Dwie zakładki.** Ekran to jedna karta z dwiema zakładkami. **Profil** zawiera informacje o koncie z
-polami **Organizacja** i **Grupa klientów**, adresy, panele dodawane przez inne moduły i pola
-niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe i koszyki. Link może otworzyć
-od razu Aktywność (`/customers/:id?tab=activity`). Gdy coś na Profilu czeka na zapis, zakładka to
-pokazuje, a przejście do Aktywności zachowuje zmianę.
+**Trzy zakładki.** Ekran to jedna karta z trzema zakładkami. **Profil** zawiera informacje o koncie z
+polami **Organizacja** i **Grupa klientów**, adresy (tutaj tylko do odczytu, z linkiem do
+organizacji, w której się je edytuje), panele dodawane przez inne moduły i pola
+niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe, koszyki i zgody
+na e-maile; **Historia** pokazuje, co zmieniono na koncie (zob. *Historia zmian* niżej). Link może otworzyć
+od razu wybraną zakładkę (`/customers/:id?tab=activity`, `?tab=history`). Gdy coś na Profilu czeka na zapis, zakładka to
+pokazuje, a przejście do innej zakładki zachowuje zmianę.
+
+**Zgody na e-maile**, w *Aktywności*, to lista wszystkich zgód klienta na e-maile, także wycofanych, bo są
+dowodem: kiedy zgoda została udzielona, przy składaniu zamówienia czy na koncie, dla którego sklepu
+i w jakim języku, nadawca, dokładna treść, kiedy i jak została wycofana oraz kiedy wyszedł ostatni e-mail na jej
+podstawie. Lista jest tylko do odczytu. Aby wycofać zgodę za klienta, zaloguj się jako klient i otwórz
+*Zgody na e-maile* na jego koncie; nikt nie może udzielić zgody za niego. Zgoda, o którą prosi wyłączony moduł,
+ma w nagłówku swój kod. *Niewycofana* nie znaczy, że e-maile teraz wychodzą: ustają, gdy pełna nazwa nadawcy
+jest inna niż pokazana. Zgody na newsletter są w module *Newsletter*.
 
 Dla autorów modułów: inne moduły mogą dodawać karty do tego ekranu, między **Profilem** a
 **Aktywnością**, przez strefę zakładek rekordu `customer.detail.tabs`, która przekazuje wkładowi
 `{ customerId, saveSession }`: dodana karta albo od razu zapisuje własne dane, albo dołącza do
 jednego przycisku Zapisz ekranu. Ten moduł nie wymienia żadnego wkładu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
+
+### Historia zmian {#change-history}
+
+Zakładka **Historia** pokazuje, co zrobiono z kontem, od najnowszych: czynność, kto ją wykonał i
+kiedy. Historia sięga 499 wpisów wstecz; gdy są wcześniejsze, zakładka o tym mówi.
+
+Dla **imienia**, **nazwiska** i **pól niestandardowych** pokazuje wartość przed zmianą i po niej,
+niezależnie od tego, kto zmienił: operator, integracja czy klient. Inne zmiany są tylko nazwane, bez
+wartości:
+
+- adres e-mail: historia mówi, że się zmienił, a poprzedni adres nie jest w niej zapisany;
+- organizacja, rola i język e-maili; historia nie podaje nazwy drugiej organizacji;
+- przy blokadzie widać, czy zablokował sklep, czy organizacja klienta, i czy podano powód, ale nie
+  sam powód;
+- zmiana hasła, weryfikacja dwuetapowa i sesja wsparcia (logowanie jako klient) bez szczegółów,
+  a więc bez powodu podanego przy sesji;
+- pole niestandardowe typu *kreator stron*;
+- zmiana zapisana przed 0.118.0 podaje nazwy zmienionych pól.
+
+Tekst dłuższy niż 500 znaków jest zapisywany w skrócie, lista do 50 pozycji, a zakładka dodaje
+*(skrócone)*. Utworzenie konta nie pokazuje wartości: są na stronie, dopóki ktoś ich nie zmieni.
+
+Zakładka wymaga tego samego co strona: `customers:read` i klienta w zasięgu czytającego. Pola
+niestandardowe wymagają też `custom_fields:read`; bez niego historia nie pokazuje ani ich wartości,
+ani nazw. Gdy klient przejdzie do innej organizacji, operator, który nie ma dostępu do wszystkich
+organizacji (przedstawiciel handlowy), widzi zmiany sprzed ostatniego przejścia bez wartości: tylko
+pole, datę i autora. Operator bez tego ograniczenia widzi wartości.
+
+**Co jest zapisywane i jak długo.** Wartości to dane osobowe: imię, nazwisko i pola niestandardowe.
+Są wierszami tabeli `customer_account_value_changes`, która należy do modułu *Konta klientów* i którą
+czyta tylko ta historia; nigdy nie trafiają do dziennika audytu platformy, jego eksportu ani do webhooków. Nie
+mają własnego terminu: są przechowywane tak długo jak konto i **usuwane przy jego anonimizacji**, w tej
+samej transakcji. Dodaj to do swojego rejestru czynności przetwarzania.
 
 Akcje konta — blokada, reset hasła, reset weryfikacji dwuetapowej, logowanie jako klient i
 usunięcie — są w menu **Więcej** w nagłówku, a usunięcie jest ostatnie i oddzielone. Przy
@@ -144,6 +203,32 @@ usunięcia), każdy z wpisem audytu `address.anonymized`. Dzieje się tak równi
 operator usunął już tę organizację. Złożone zamówienia zachowują swoje kopie adresów. Wpisy audytu
 anonimizacji odnotowują, że dane usunięto, ale nie przechowują samych danych.
 
+Okno usuwania pyta też, co jeszcze ma się zakończyć razem z kontem. Gdy moduł Newsletter jest włączony, a konto
+ma aktywny lub oczekujący zapis, okno proponuje **Wypisz też z newslettera**, od razu zaznaczone; zobacz
+dokumentację modułu Newsletter. Jeśli konto zostanie usunięte, a wypisanie się nie uda, okno zostaje otwarte,
+mówi o tym i pozwala spróbować ponownie. Jeśli nie uda się wczytać samego pytania, okno o tym mówi i usuwa konto
+dopiero po ponownym potwierdzeniu.
+
+Gdy moduł Zwroty jest włączony, a klientowi należy się jeszcze zwrot pieniędzy, okno prosi też, żeby powiedzieć
+klientowi, że numer rachunku bankowego podany do tego zwrotu przechowujemy do 30 dni po jego wypłacie. Sprawa, w
+której nic nie jest należne, bo do zamówienia nie zarejestrowano płatności, nie zachowuje numeru. Reszta jego
+danych w zwrotach znika przy anonimizacji konta; zobacz *Rachunek do zwrotu pieniędzy* w dokumentacji modułu
+Zwroty. Tę informację widzą tylko operatorzy, którzy mogą przeglądać zwroty. Jeśli nie da się tego sprawdzić, okno o
+tym mówi i nadal usuwa konto; jeśli potwierdzisz, zanim sprawdzenie się skończy, okno na nie czeka i mówi, co
+znalazło, zanim potwierdzisz ponownie, tak jak przy newsletterze.
+
+Moduł dodaje takie pytanie przez strefę panelu `customer.delete.choices`, która przekazuje mu
+`{ customerId, saveSession }`. `saveSession` należy do samego okna: wybór zgłoszony przez `useSaveParticipant`
+jest zapisywany po usunięciu, przez własną trasę modułu, a gdy usunięcie zostanie odrzucone, nie jest zapisywany
+wcale. `DELETE /api/v1/admin/customers/:id` nic o tych wyborach nie wie, więc integracja, która go wywołuje,
+usuwa konto i nie zmienia żadnego zapisu na newsletter.
+
+Zgody klienta na e-maile są po anonimizacji przechowywane jako dowód, przez sześć lat od końca roku, w którym się
+skończyły lub ostatnio z nich korzystano. Gdy skonfigurowano klucz szyfrowania, dowód zawiera zaszyfrowany adres
+e-mail klienta, więc to nadal dane osobowe: zob. *Zgody na e-maile* w module `customer_accounts`. Okno usuwania
+mówi o tym przy kliencie, który wyraził jakąkolwiek zgodę, podając okres i to, czy adres jest przechowywany,
+tak jak podaje je `customer_accounts`.
+
 Usuwane są też uzasadnienia, które operatorzy zapisali o kliencie: powód zablokowania konta, a w
 przypadku klienta indywidualnego także powody zablokowania i odrzucenia jego organizacji
 osobistej. Organizacja firmowa zachowuje swoje powody. Sama blokada lub odrzucenie zostaje, więc
@@ -152,18 +237,28 @@ odnotowują jedynie, że powód istniał.
 
 Wcześniejsza historia audytu dotycząca klienta również jest usuwana w miejscu. Obejmuje to wpis
 samej blokady wraz z powodem, zmiany profilu i zmiany adresów. Dotyczy to wpisów o koncie, a w
-przypadku klienta indywidualnego także o jego organizacji osobistej, adresach tej organizacji (w
-tym tych, które klient wcześniej usunął) oraz o jego wycofanych adresach osobistych. Każdy wpis
+przypadku klienta indywidualnego także o jego organizacji osobistej i adresach tej organizacji (w
+tym tych, które klient wcześniej usunął). Każdy wpis
 zachowuje akcję, wykonawców, czas i obiekt, a każde zapisane pole zachowuje swoją nazwę. Imiona i
 nazwiska, adresy e-mail, adresy, dowolny tekst i każda wartość pola niestandardowego zmieniają się
 w `[erased]`, co przeglądarka audytu pokazuje jako *Usunięto*. We wpisach, które klient zapisał
 sam, usuwane są też adres IP i identyfikator przeglądarki (user agent). Wpisy o innych rekordach,
-na przykład o zamówieniach klienta, zachowują własną historię. Każdy zanonimizowany klient
+na przykład o zamówieniach klienta, zachowują stan, akcję, obiekt i czas, ale adres IP i
+przeglądarka klienta są usuwane niezależnie od tego, jakiego rekordu dotyczy wpis. Obejmuje to
+wpisy zapisane przed wersją 0.110.0, które nie wskazują klienta jako wykonawcy. Wpis zapisany
+przez operatora zachowuje adres operatora. Każdy zanonimizowany klient
 otrzymuje jeden wpis `audit.redacted`, zapisany przez system, zawierający wyłącznie liczby i
-identyfikatory. Samą regułę opisuje
+identyfikatory. Usuwanie zmienia wyłącznie wpisy audytu: zgody i oświadczenia o ich wycofaniu
+pozostają we własnych magazynach. Samą regułę opisuje
 dokumentacja modułu dziennika audytu, w sekcji *Usuwanie danych przy anonimizacji*. Historia jest usuwana przed
 samym kontem, więc konto uznaje się za zanonimizowane dopiero wtedy, gdy jego historia też została
 usunięta.
+
+Gdy reguły usuwania się zmieniają, zadanie ponownie usuwa dane z historii kont zanonimizowanych
+wcześniej, według obecnych reguł, w ograniczonych codziennych partiach, aż nie zostanie żadne takie
+konto. Konto zapisuje, która wersja reguł ostatnio usunęła dane z jego historii. Ponownie usuwana
+jest tylko historia: nic innego w koncie się nie zmienia, a zdarzenie anonimizacji nie jest
+wysyłane drugi raz.
 
 Zadanie usuwa też uzasadnienia, które operatorzy i osoby akceptujące podali, odrzucając koszyki tego
 konta; każdy koszyk zachowuje swój status. Co jest usuwane, a co zostaje, opisuje moduł koszyków
@@ -201,33 +296,33 @@ pierwotną datę anonimizacji i nie ogłasza anonimizacji ponownie, więc to, co
 anonimizacji, na przykład usuwanie zgłoszeń klienta przez moduł Formularze, nie jest wykonywane
 drugi raz.
 
-## Wycofanie osobistej książki adresowej
+## Usunięcie osobistej książki adresowej
 
-Do pierwszego wydania tej zmiany moduł prowadził drugą, *osobistą* książkę adresową
-(`customer_addresses`). Na żaden jej adres nie dało się złożyć zamówienia. Zostaje wycofana dla
-wszystkich, w dwóch wydaniach:
+Moduł prowadził kiedyś drugą, *osobistą* książkę adresową (`customer_addresses`), a na żaden jej
+adres nie dało się złożyć zamówienia. Została usunięta w dwóch wydaniach. Wydanie 1 (0.110.0) ją
+wycofało: jej punkty końcowe odpowiadały `410 Gone`, a jednorazowe zadanie w tle przeniosło wiersze
+klienta indywidualnego do książki jego organizacji osobistej i wyczyściło każdy inny wiersz. Wydanie 2
+(0.118.0) usunęło tabelę i resztę kodu:
 
-- **Wydanie 1 (to).** Każdy dawny punkt końcowy osobistej książki odpowiada `410 Gone` z kodem
-  `CUSTOMER_ADDRESS_BOOK_RETIRED`, po polsku lub po angielsku. Jednorazowe zadanie w tle,
-  uruchamiane przez proces workera, gdy ten moduł jest włączony, przetwarza pozostałe wiersze:
-  - wiersze klienta indywidualnego są **przenoszone** do książki jego organizacji osobistej. Adres,
-    który już w niej jest, nie jest kopiowany drugi raz, a istniejący adres domyślny pozostaje
-    domyślny. Każdy wiersz ma wpis audytu `customer_address.merge`;
-  - każdy inny wiersz (członka firmy, klienta indywidualnego, którego organizacja osobista została już
-    zanonimizowana, albo konta, którego organizacji nie da się znaleźć) jest **usuwany**: czyszczony, miękko usuwany i audytowany jako `customer_address.erased`;
-  - wiersz, którego książka adresowa nie przyjmuje — na przykład z krajem, który nie jest już
-    aktywny — zostaje, oznaczony powodem (`customer_address.merge_refused`). Widzi go tylko
-    operator, w sekcji *Adresy* klienta.
-- **Wydanie 2.** Tabela i pozostały kod są usuwane. Aktualizacja odmawia, dopóki zostaje choćby
-  jeden wiersz.
+- Dawne punkty końcowe `GET` i `POST /api/v1/me/customer/addresses`,
+  `PATCH` i `DELETE /api/v1/me/customer/addresses/:addressId`,
+  `PUT /api/v1/me/customer/addresses/:addressId/default` oraz
+  `POST /api/v1/admin/customers/:id/addresses` odpowiadają `404`, jak każda nieznana ścieżka. Kod
+  błędu `CUSTOMER_ADDRESS_BOOK_RETIRED` zniknął.
+- `PUT /api/v1/me/customer/defaults` przyjmuje tylko metodę płatności i metodę dostawy. Treść
+  podająca `billingAddressId`, `shippingAddressId` lub jakiekolwiek inne pole dostaje odpowiedź
+  `400 VALIDATION_FAILED` i niczego nie zmienia.
+- Sekcja *Adresy* klienta w panelu administracyjnym pokazuje tylko książkę organizacji, a
+  `GET /api/v1/admin/customers/:id/addresses` odpowiada `{ organization }`.
+- Aktualizacja do 0.118.0 odmawia, dopóki w tabeli zostaje jakikolwiek żywy wiersz, także wiersz,
+  którego zadanie nie przeniosło, i niczego nie zmienia. Podaje obie liczby oraz uwagę do
+  aktualizacji *Personal address book removed (release 2 of 2)*, która mówi, jak je wyzerować.
+- Przy każdym starcie procesu, który uruchamia workery, kolejka zadania
+  (`customers.address-book-retirement`) jest usuwana z Redis razem z tym, co zostawił w niej proces
+  wydania 1.
 
-Stronę operatora opisuje uwaga do aktualizacji *Wycofanie osobistej książki adresowej (wydanie 1 z
-2)*.
-
-Gdy zadanie anonimizacji anonimizuje konto, w ten sam sposób czyści też każdy wiersz tego konta w tej
-książce, niezależnie od tego, czy wiersz został przeniesiony, usunięty przez zadanie, usunięty przez
-klienta czy odrzucony, z jednym wpisem audytu `customer_address.anonymized` na wiersz. Dotyczy to
-każdego konta, także członka firmy.
+Wpisy audytu o wierszach tabeli (`customer_address.*`) zostają, a dziennik audytu nadal je pokazuje.
+Zapisane w nich wartości to identyfikatory, kody, daty i flagi, nigdy adres.
 
 ## API publiczne
 
@@ -240,10 +335,9 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | `GET /api/v1/storefront/settings/customer-registration` | anonimowy | Czy samodzielna rejestracja jest dostępna (`allowRegistrationWithoutOrganization`) |
 | `GET /api/v1/me/customer` | klient | Własny profil z `organizationRole`, faktycznymi uprawnieniami `permissions` i `preferredLanguage` (`null`, dopóki nieznany) |
 | `PATCH /api/v1/me/customer/preferred-language` | klient | Treść `{ preferredLanguage }`: język wiadomości e-mail klienta. Język oferowany przez kanał sprzedaży żądania, dopasowany bez względu na wielkość liter i zapisany tak, jak zapisuje go kanał; odpowiedź `{ data: { preferredLanguage } }`. W przeciwnym razie `422 PREFERRED_LANGUAGE_NOT_OFFERED`. Audytowane jako `customer_account.set_preferred_language`, bez języka |
-| `POST /api/v1/me/customer/change-password` | klient | Zmiana hasła. Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
-| `GET/POST /api/v1/me/customer/addresses` · `PATCH/DELETE .../:id` · `PUT .../:id/default` | klient | Wycofane: `410 CUSTOMER_ADDRESS_BOOK_RETIRED`. Używaj `/api/v1/organizations/mine/addresses` |
+| `POST /api/v1/me/customer/change-password` | klient | Zmiana hasła. Odrzucana w sesji otwartej przez administratora w imieniu klienta (`403 IMPERSONATION_NOT_PERMITTED`), zanim zostanie sprawdzone bieżące hasło. Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `GET /api/v1/me/customer/defaults` | klient | Domyślna metoda płatności i dostawy oraz adresy domyślne z książki organizacji |
-| `PUT /api/v1/me/customer/defaults` | klient | Ustawienie domyślnej metody płatności i dostawy. Treść podająca `billingAddressId` lub `shippingAddressId` dostaje odpowiedź `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
+| `PUT /api/v1/me/customer/defaults` | klient | Ustawienie domyślnej metody płatności i dostawy. Treść podająca jakiekolwiek inne pole, w tym `billingAddressId` lub `shippingAddressId`, dostaje odpowiedź `400 VALIDATION_FAILED` |
 | `GET /api/v1/me/customer/orders` | klient | Własna historia zamówień |
 | `GET /api/v1/me/customer/quote-requests` | klient | Własna historia zapytań ofertowych |
 | `GET /api/v1/admin/customers` | administrator | Lista (ograniczona uprawnieniami). `customFieldFilters` — pola niestandardowe klienta oznaczone jako filtry listy, jako JSON, w kształcie przyjmowanym przez listy zamówień i projektów; pole, którego lista nie oferuje, daje `400 CUSTOM_FIELD_FILTER_UNAVAILABLE` z jego nazwą. Filtr zawęża to, do czego wywołujący ma dostęp, nigdy tego nie poszerza |
@@ -256,10 +350,11 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | `POST/DELETE /api/v1/admin/customers/:id/organization` | administrator | Przypisanie do organizacji / odłączenie. Przypisanie klienta do organizacji osobistej innego klienta zwraca `422 ORGANIZATION_PERSONAL` (token `assign_member`) i niczego nie zapisuje; właściciela można przypisać z powrotem do jego własnej |
 | `PUT /api/v1/admin/customers/:id/customer-group` | administrator | Ustawienie / usunięcie grupy klientów |
 | `PATCH /api/v1/admin/customers/:id/custom-fields` | administrator | Scalenie wartości pól niestandardowych klienta (`customers:manage`); odrzucona wartość daje `422 CUSTOM_FIELD_VALUE_INVALID` i nic nie zapisuje. Klucz treści `extensions` niesie wartości pól dodawanych przez moduły na stronie klienta, według identyfikatora modułu, przekazywane do `customer.custom_fields.update`; klucz, którego nie przejmuje żaden obecny moduł, daje `422 COMMAND_EXTENSION_UNCLAIMED`. Gdy żadne pole klienta nie ma klucza `extensions`, wartość, która nie jest takim obiektem, daje `422 VALIDATION_FAILED`. Gdy pole klienta ma klucz `extensions` (utworzone przed zarezerwowaniem klucza), klucz oznacza to pole, a wysłane pod nim wartości modułów dają `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. Przy żadnej odmowie nic nie jest zapisywane |
-| `GET /api/v1/admin/customers/:id/addresses` | administrator | Tylko do odczytu: `{ organization, personal }` — książka organizacji oraz wiersze osobistej książki, których zadanie nie przeniosło, każdy z `mergeRefusal` |
-| `POST /api/v1/admin/customers/:id/addresses` | administrator | Wycofane: `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
+| `GET /api/v1/admin/customers/:id/addresses` | administrator | Tylko do odczytu: `{ organization }` — książka organizacji klienta |
 | `POST /api/v1/admin/customers/:id/vat-validate` | administrator | Walidacja numeru NIP/VAT |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | administrator | Panele historii tylko do odczytu |
+| `GET /api/v1/admin/customers/:id/communication-consents` | administrator | Tylko do odczytu: zgody klienta na e-maile, także wycofane, oraz `proofKeeping`: przez ile lat ich dowód jest przechowywany po usunięciu i czy z adresem (`customers:read`) |
+| `GET /api/v1/admin/customers/:id/history` | administrator (`customers:read`) | Historia zmian klienta, od najnowszych (`?limit&cursor`), z wartościami (zob. *Historia zmian*). `404` poza zasięgiem przedstawiciela handlowego, tak samo jak dla klienta, który nie istnieje |
 | `GET /api/v1/admin/customers/online` | administrator | Klienci obecnie online |
 
 ## Ustawienia
@@ -276,10 +371,14 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
   stan blokady (`blocked_at`, `block_reason`, `block_source`, `blocked_by_*`) oraz stan usunięcia i
   anonimizacji (`deletion_requested_by_admin_user_id`, `anonymized_at`).
 - `20260611T140404_customers_customer_addresses_init.ts` — tabela `customer_addresses` (jeden adres domyślny dla każdej pary
-  `(customer, kind)`), czyli wycofana osobista książka adresowa.
-- `20261105T180317_customers_address_book_retirement.ts` — kolumny pochodzenia, które zapisuje zadanie wycofania
-  (`merged_into_address_id`, `merged_at`, `merge_refusal`), oraz indeks wierszy, które zadanie ma jeszcze przetworzyć.
-  Wydanie 2 usuwa tabelę.
+  `(customer, kind)`), czyli osobista książka adresowa.
+- `20261105T180317_customers_address_book_retirement.ts` — kolumny pochodzenia, które zapisywało zadanie wycofania
+  (`merged_into_address_id`, `merged_at`, `merge_refusal`), oraz indeks wierszy, które zadanie miało jeszcze przetworzyć.
+- `20261227T163343_customers_drop_customer_addresses.ts` — usuwa `customer_addresses`. Odmawia, niczego nie zmieniając,
+  dopóki zostaje jakikolwiek żywy wiersz, i podaje, ilu zadanie jeszcze nie przetworzyło, a ilu nie przeniosło. Jego
+  `down()` odtwarza pustą tabelę.
+
+Od tej migracji moduł nie ma żadnej własnej tabeli.
 
 Domyślne preferencje płatności i dostawy korzystają z istniejącej tabeli
 `quick_order_default_preferences`; nowa tabela nie jest tworzona.

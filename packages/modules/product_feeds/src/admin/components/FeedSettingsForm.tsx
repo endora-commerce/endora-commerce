@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { ProductSelectionRule } from '@endora-commerce/contracts';
 import {
   Button,
@@ -11,7 +11,7 @@ import {
   Select,
 } from '@endora-commerce/admin-kit/ui';
 import { StickyFormActions } from '@endora-commerce/admin-kit/components';
-import { useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { productFeedsClient, type ProductFeedDto } from '../api.js';
 import { FeedCriteriaPanel } from './FeedCriteriaPanel.js';
@@ -34,6 +34,11 @@ import { SchedulePresetField, type FeedScheduleValue } from './SchedulePresetFie
  * carries the price book the feed is pinned to (issue #414), sent only when
  * the operator changed it — a pin to a book that no longer exists would
  * otherwise refuse every save of the other fields.
+ *
+ * The schedule is sent only when the operator changed it too (issue #3271): a
+ * feed stored with a schedule that can never run keeps it until the operator
+ * corrects it, and saving a rename is not refused for it. A refusal of the
+ * schedule is shown on the schedule field rather than in the save bar.
  */
 
 export interface FeedSettingsFormProps {
@@ -56,38 +61,69 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
   const [selectionRule, setSelectionRule] = useState<ProductSelectionRule>(
     feed.selectionRule ?? { kind: 'all' },
   );
+  const [earlyRun, setEarlyRun] = useState(feed.earlyRunOnChange);
   const [schedule, setSchedule] = useState<FeedScheduleValue | null>(feed.schedule);
   const [error, setError] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  /** Issue #3808 — a condition holds values that must not be saved. */
+  const ruleInvalid = useRef(false);
+  const { containerRef, refuse } = useFocusFirstInvalid<HTMLDivElement>();
+  const tCore = useTranslation('core');
 
   const grossWithoutCountry = presentation === 'gross' && taxCountry.trim() === '';
 
   const save = async (): Promise<void> => {
+    const ruleChanged = JSON.stringify(selectionRule) !== JSON.stringify(feed.selectionRule ?? { kind: 'all' });
+    // The rest of a feed can be saved around a stored rule that needs a decision; switching the feed on cannot.
+    if (ruleInvalid.current && (ruleChanged || (enabled && !feed.enabled))) {
+      setSavedMessage(null);
+      setError(tCore('ruleBuilder.values.invalid'));
+      refuse();
+      return;
+    }
     setBusy(true);
     setError(null);
+    setScheduleError(null);
     setSavedMessage(null);
+    // Spec 202 FR-110 — what the file selects or prices is sent only when the operator changed it, so
+    // a rename or a schedule change carries none of it (an administrator with restricted product
+    // visibility may save those, and is refused a change to the rest). The presentation and the tax
+    // country travel together: a gross price needs its country.
+    const nextTaxCountry = presentation === 'gross' ? taxCountry.trim().toUpperCase() : null;
+    const pricesChanged =
+      presentation !== feed.pricePresentation ||
+      (presentation === 'gross' && nextTaxCountry !== (feed.taxCountry ?? null));
+    const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(feed.schedule);
     try {
       const result = await productFeedsClient.update(feed.id, {
         name: name.trim(),
         enabled,
-        pricePresentation: presentation,
-        taxCountry: presentation === 'gross' ? taxCountry.trim().toUpperCase() : null,
+        ...(pricesChanged ? { pricePresentation: presentation, taxCountry: nextTaxCountry } : {}),
         ...(priceListId !== feed.priceListId ? { priceListId } : {}),
-        selectionRule,
-        schedule,
+        ...(ruleChanged ? { selectionRule } : {}),
+        ...(scheduleChanged ? { schedule } : {}),
+        ...(earlyRun !== feed.earlyRunOnChange ? { earlyRunOnChange: earlyRun } : {}),
       });
       onSaved(result.data);
       setSavedMessage(t('feeds.settings.saved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // A refusal is shown in its own words (the server's translated sentence), without its code;
+      // one about the schedule under the schedule, where the operator corrects it.
+      if (err instanceof ApiError && isScheduleRefusal(err)) {
+        setScheduleError(err.envelope.error.message);
+        return;
+      }
+      setError(err instanceof ApiError ? err.envelope.error.message : err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={containerRef} className="flex flex-col gap-4">
       <Card>
         <CardContent className="space-y-(--section-gap)">
           <EditorSection title={t('feeds.settings.binding')} contentClassName="flex flex-col gap-4">
@@ -181,20 +217,42 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
               salesChannelId={feed.salesChannelId}
               value={selectionRule}
               onChange={setSelectionRule}
+              onInvalidChange={(invalid) => {
+                ruleInvalid.current = invalid;
+              }}
               disabled={!canWrite}
               disabledTitle={writeTitle}
             />
           </EditorSection>
 
-          <EditorSection title={t('feeds.settings.schedule')}>
+          <EditorSection title={t('feeds.settings.schedule')} contentClassName="flex flex-col gap-4">
             <SchedulePresetField
               value={schedule}
-              onChange={setSchedule}
+              onChange={(next): void => {
+                setSchedule(next);
+                setScheduleError(null);
+              }}
+              serverError={scheduleError}
               nextRunAt={feed.nextRunAt}
               tooTight={feed.scheduleTooTightWarning}
               disabled={!canWrite}
               disabledTitle={writeTitle}
             />
+            <div className="flex flex-col gap-1.5">
+              <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+                <Checkbox
+                  checked={earlyRun}
+                  onChange={(e) => setEarlyRun(e.target.checked)}
+                  disabled={!canWrite}
+                  title={writeTitle}
+                  aria-describedby="feed-early-run-hint"
+                />
+                {t('feeds.settings.earlyRun')}
+              </label>
+              <p id="feed-early-run-hint" className="max-w-prose text-xs text-muted-foreground">
+                {t('feeds.settings.earlyRun.hint')}
+              </p>
+            </div>
           </EditorSection>
         </CardContent>
       </Card>
@@ -216,4 +274,12 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
       />
     </div>
   );
+}
+
+/** A refusal whose `details.field` is the schedule or inside it (`schedule.cron`). */
+function isScheduleRefusal(error: ApiError): boolean {
+  const details = error.envelope.error.details;
+  if (details === null || typeof details !== 'object' || Array.isArray(details)) return false;
+  const field = (details as { field?: unknown }).field;
+  return typeof field === 'string' && (field === 'schedule' || field.startsWith('schedule.'));
 }

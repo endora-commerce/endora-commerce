@@ -32,7 +32,11 @@ export type ProductSelectabilityReason =
   | 'limitReached';
 
 export type ProductSelectability =
-  | { selectable: true }
+  /**
+   * `alreadyAdded: true` only under `alreadyAddedSelectable`, for a row in `alreadyAddedIds`
+   * that every other rule allows: the host shows its marker and lets it be picked again.
+   */
+  | { selectable: true; alreadyAdded?: true }
   | { selectable: false; reason: ProductSelectabilityReason };
 
 /** An empty id set, for a context with nothing already added or selected. */
@@ -42,12 +46,18 @@ export interface ProductSelectabilityContext {
   alreadyAddedIds: ReadonlySet<string>;
   selectedIds: ReadonlySet<string>;
   max: number;
+  /**
+   * `specs/208-quote-line-editing/` (FR-016) — an already-added row is not refused: it keeps
+   * its marker (`alreadyAdded: true` on the verdict) and stays selectable, so confirming it
+   * adds a further line. Every other rule still applies. Off by default.
+   */
+  alreadyAddedSelectable?: boolean | undefined;
 }
 
 /**
  * Whether one row may be ticked, and if not, why.
  *
- * First match wins: `alreadyAdded` → `typeBlocked` → `archived` → `statusBlocked`
+ * First match wins (`alreadyAdded` is skipped under `alreadyAddedSelectable`): `alreadyAdded` → `typeBlocked` → `archived` → `statusBlocked`
  * → `limitReached`. `archived` precedes the status: an archived `active` product
  * is refused for being archived, and an archived `inactive` one is named by the
  * stronger of its two reasons. The cap applies only to a row that is not already selected, so a
@@ -58,7 +68,8 @@ export function productSelectability(
   rules: ProductBrowserRules,
   ctx: ProductSelectabilityContext,
 ): ProductSelectability {
-  if (ctx.alreadyAddedIds.has(row.id)) return { selectable: false, reason: 'alreadyAdded' };
+  const alreadyAdded = ctx.alreadyAddedIds.has(row.id);
+  if (alreadyAdded && ctx.alreadyAddedSelectable !== true) return { selectable: false, reason: 'alreadyAdded' };
   if (rules.blockedTypes?.includes(row.type)) return { selectable: false, reason: 'typeBlocked' };
   if (rules.blockArchived && isProductArchived(row)) return { selectable: false, reason: 'archived' };
   if (rules.blockedStatuses?.includes(row.status)) {
@@ -67,7 +78,7 @@ export function productSelectability(
   if (!ctx.selectedIds.has(row.id) && ctx.selectedIds.size >= ctx.max) {
     return { selectable: false, reason: 'limitReached' };
   }
-  return { selectable: true };
+  return alreadyAdded ? { selectable: true, alreadyAdded: true } : { selectable: true };
 }
 
 /** The `core` key that names a refusal on screen. */

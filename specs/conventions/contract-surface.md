@@ -184,6 +184,12 @@ A deprecated stable entry carries a `@deprecated` tag in exactly one of two form
 - **Removal in the same release as the deprecation is refused by construction**: the release the
   change is measured against did not carry the marker yet.
 - **Removing a marker** (un-deprecating) is compatible.
+- **A parameter of a port method** is retired by a marker on the parameter itself, in the same two
+  forms (issue #2539). It licenses that parameter alone: a later release may take it out or change its
+  type, while every other parameter, the return type and the method are held as before. A marker on
+  the method would tell every caller to leave the method. A parameter a caller could leave out stays
+  one it can leave out. A method with a rest parameter gets no such licence, and a marker on a
+  *property* of a record or input type is not read: that property is retired through a ruled break.
 - **On a frozen or additive-only entry** a marker informs the reader and licenses nothing.
 - A deprecation is consumer-facing: its changeset names the old call and the new one
   (`release-intent.md`), and the instance overlay build (`specs/190-overlay-full-modules/`) shows
@@ -208,6 +214,14 @@ a forced dependency change — ships without one when, **in the same merge reque
    keyed by the entry id: the base release it breaks against, the one finding kind it licenses, the
    D-number, the anchor and why it cannot wait.
 
+**Breaking changes while adoption is low (owner ruling D-307, 2026-12-18; in force until
+2027-01-31).** The owner's policy of 2026-11-26, numbered D-307: while few deployments consume the
+contract surface, a break that would otherwise take a deprecation release is made now, in one step,
+as a ruled break — the three items above, citing `D-307`, with a **Breaking** paragraph in the
+changeset and the upgrade note. On 2027-01-31 the owner decides whether to extend or change it;
+until a ruling extends it, a break after that date needs its own D-number or the deprecation
+release. The first use is `specs/214-category-url-keys/` (the import report warnings).
+
 The ledger is two-way like every ledger in the estate: an entry with no announced upgrade note
 fails, an entry matching no break fails, and an entry whose base release has shipped is deleted by
 the **next release pull request** — not by whichever unrelated pull request happens to be first
@@ -222,7 +236,7 @@ upgrade note still describes what the entry now does.
 
 `check:release-intent --since` (its row in `check-inventory.md`): the surface at `HEAD` against
 the nearest `v*` release tag reachable from it (`git describe`) — run in the `release-changeset` job — with the
-deprecation-release rule, the grammar, the extensible-set licence and the sanctioned-break ledger
+deprecation-release rule for entries and for the parameters of a port method, the grammar, the extensible-set licence and the sanctioned-break ledger
 above, derived for the rows
 `specs/186-aggregate-ports/` owns (ports, their interfaces and methods, hookable action ids, their
 phases, hook and outbox data, the 186 manifest fields, the extensible host table) and the five admin

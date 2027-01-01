@@ -25,6 +25,7 @@ import {
 } from './services/field-source-catalogue.js';
 import type { TemplatePreviewService } from './services/template-preview.service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { ProductFeedViewer } from './product-visibility-refusal.js';
 
 /**
  * Feed template admin surface — feature 067 (contracts/admin-templates.md §1).
@@ -54,6 +55,12 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 export interface ProductFeedsTemplateRoutesDeps {
   requireAdmin: RequireAdminFactory;
+  /**
+   * Spec 202 FR-106 (D29, TM-22) — the acting administrator's narrower for the template preview: a
+   * product or variant they cannot see answers as one that does not exist. Asked first in the
+   * handler; a failure is not caught.
+   */
+  viewer: Pick<ProductFeedViewer, 'narrowerFor'>;
   templates: FeedTemplateService;
   /** Export/import of the portability document (FR-012 – FR-018). */
   io: FeedTemplateIoService;
@@ -255,8 +262,10 @@ export async function registerProductFeedsTemplateRoutes(
       ],
     },
     async (request, reply) => {
+      // Spec 202 FR-106 — first, before the body and any read: a failure is a 5xx (TM-22).
+      const narrower = await deps.viewer.narrowerFor(request);
       const body = parseOrThrow(feedTemplatePreviewRequestSchema, request.body ?? {});
-      const result = await deps.preview.preview(body);
+      const result = await deps.preview.preview(body, narrower);
       return reply.header('Cache-Control', 'private, no-store').send({ data: result });
     },
   );

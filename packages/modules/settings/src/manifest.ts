@@ -397,7 +397,9 @@ export const manifest = defineModuleManifest({
   docs: { dir: 'docs' },
   permissions: [
     { code: 'settings:read', label: 'View settings' },
-    { code: 'settings:write', label: 'Edit settings' },
+    // Issue #177 (advisory, D-175) — an asset-valued setting (`*_asset_id`)
+    // is chosen with the assets library picker.
+    { code: 'settings:write', label: 'Edit settings', requires: ['assets.read'] },
   ],
   actions: [
     {
@@ -468,7 +470,7 @@ export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
   },
   {
     name: 'reencrypt-secrets',
-    summary: 'Re-encrypt stored secret setting values into the current format under the current key.',
+    summary: 'Re-encrypt every value stored under SETTINGS_SECRET_ENCRYPTION_KEY into the current format under the current key.',
     help: `usage: settings reencrypt-secrets [--dry-run] [--batch-size=<n>]
 
 Re-encrypts every stored secret setting value under the current SETTINGS_SECRET_ENCRYPTION_KEY,
@@ -476,6 +478,11 @@ reading values written under a key listed in SETTINGS_SECRET_ENCRYPTION_KEY_PREV
 writes each in the current format, bound to where it is stored. A value in an earlier format is
 re-encrypted even under the current key. Idempotent: a value already in the current format
 under the current key is left alone.
+
+Covers every value stored under that key: after the settings come the values other modules keep,
+such as the fields of credential configurations and the tokens of product feeds, each with a
+report of its own. Values of a module that is off are named and left as they are, and the command
+exits 1.
 
   --dry-run         count what would be re-encrypted and write nothing
   --batch-size=<n>  rows per batch (default 500)

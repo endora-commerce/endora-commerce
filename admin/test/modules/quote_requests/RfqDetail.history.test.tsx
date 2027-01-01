@@ -2,7 +2,8 @@ import { StrictMode, type ReactElement, type ReactNode } from 'react';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import {
   QUOTE_REQUEST_HISTORY_EVENT_WINDOW,
   customFieldCarrySkipReasonSchema,
@@ -93,11 +94,9 @@ function tr(language: Language, key: string, params: Record<string, string | num
   return template.replace(/\{(\w+)\}/g, (_m, name: string) => String(params[name]));
 }
 
-function amount(language: Language, n: number): string {
-  return new Intl.NumberFormat(LOCALE[language], {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n);
+/** A price as the kit writes it in this language, with plain spaces as the queries read them. */
+function money(language: Language, n: number): string {
+  return language === 'en' ? `PLN ${n}.00` : `${n},00 zł`;
 }
 
 function dateTime(language: Language, iso: string): string {
@@ -207,6 +206,10 @@ const FULL: QuoteRequestHistory = {
     // detail lines are T036's).
     entry('parties_changed', REP),
     entry('parties_filled', REP),
+    // `specs/219-quote-base-document/` T012 — the projected derivation and the closure.
+    entry('derived_quote_created', REP),
+    entry('variant_completed', REP, { note: 'Shirt' }),
+    entry('superseded', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
     entry('pdf_sent', REP, {
       delivery: { recipients: ['buyer@example.com', 'two@example.com'], templateName: 'With discounts', language: 'pl-PL', message: XSS },
@@ -237,11 +240,12 @@ function answerHistory(history: QuoteRequestHistory): void {
   });
 }
 
-function renderHistory(language: Language): ReturnType<typeof render> {
-  const bundle: Bundle = { core: ENTRIES[language], quote_requests: MODULE_ENTRIES[language] };
+function renderHistory(language: Language, overrides: Record<string, string> = {}): ReturnType<typeof render> {
+  const bundle: Bundle = { core: { ...ENTRIES[language], ...overrides }, quote_requests: MODULE_ENTRIES[language] };
   const wrapper = ({ children }: { children: ReactNode }): ReactElement => (
     <TranslationProvider language={language} initialBundle={bundle}>
-      <>{children}</>
+      {/* The entries link the related quote by its number (spec 219): a router, as on the screen. */}
+      <MemoryRouter>{children}</MemoryRouter>
     </TranslationProvider>
   );
   return render(
@@ -444,6 +448,15 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(container.querySelector('script, img')).toBeNull();
   });
 
+  it('names no recipient of a PDF once the contact was anonymised (#3914)', async () => {
+    const sent = FULL.entries.find((each) => each.kind === 'pdf_sent')!;
+    answerHistory({ ...FULL, entries: [{ ...sent, delivery: { ...sent.delivery!, recipients: [] } }] });
+    renderHistory(language);
+    await screen.findAllByText(tr(language, 'entry.pdf_sent'));
+    expect(screen.queryByText(tr(language, 'pdfSent.recipients', { recipients: '' }).trim())).toBeNull();
+    expect(screen.getByText(tr(language, 'pdfSent.template', { name: 'With discounts' }))).toBeTruthy();
+  });
+
   it('lists every change kind as a sentence, variants kept apart (FR-012, FR-015)', async () => {
     answerHistory(FULL);
     renderHistory(language);
@@ -454,21 +467,19 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
       tr(language, 'change.line_added', {
         line: line(plain),
         quantity: 3,
-        price: `${amount(language, 50)} PLN`,
+        price: money(language, 50),
       }),
       tr(language, 'change.line_quantity', { line: line(blue), before: 10, after: 12 }),
       tr(language, 'change.line_quantity', { line: line(red), before: 4, after: 5 }),
       tr(language, 'change.line_agreed_unit_price', {
         line: line(blue),
-        before: amount(language, 110),
-        after: amount(language, 105),
-        currency: 'PLN',
+        before: money(language, 110),
+        after: money(language, 105),
       }),
       tr(language, 'change.line_proposed_unit_price', {
         line: line(blue),
-        before: amount(language, 100),
-        after: amount(language, 95),
-        currency: 'PLN',
+        before: money(language, 100),
+        after: money(language, 95),
       }),
       tr(language, 'change.line_note', { line: line(blue), before: 'old', after: XSS }),
       tr(language, 'change.line_removed', { line: line(red) }),
@@ -487,7 +498,13 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     answerHistory(FULL);
     renderHistory(language);
     expect(await screen.findByText('Widget (colour=Blue): quantity 10 → 12')).toBeInTheDocument();
-    expect(screen.getByText('Widget (colour=Blue): agreed price 110.00 → 105.00 PLN')).toBeInTheDocument();
+    expect(screen.getByText('Widget (colour=Blue): agreed price PLN 110.00 → PLN 105.00')).toBeInTheDocument();
+  });
+
+  it('says the currency once where an override of the sentence still names it (#3882)', async () => {
+    answerHistory(FULL);
+    renderHistory('en', { 'rfq.detail.history.change.line_agreed_unit_price': '{line}: price {before} → {after} {currency}' });
+    expect(await screen.findByText('Widget (colour=Blue): price PLN 110.00 → PLN 105.00')).toBeInTheDocument();
   });
 
   it('says "set" and "removed" for a validity date with no other side (US2 #4)', async () => {
@@ -696,6 +713,28 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  // `specs/219-quote-base-document/` T043 (FR-013, FR-058) — the other quote of the chain by its full
+  // number, as a link; out of the reader's reach, the sentence alone, no number. A derivation and a
+  // closure say the sentence in their title, so their body is the link alone (final review, note 10).
+  it.each([
+    ['derived_quote_created', null, 'relatedOutOfReach'],
+    ['superseded', null, null],
+    ['created_by_admin', 'createdBasedOn', 'relatedOutOfReach'],
+    ['resubmitted', 'relatedRequest', 'relatedOutOfReach'],
+  ] as const)('a %s entry links the related quote by its number, or says it is out of reach without one (spec 219)', async (kind, linked, unlinked) => {
+    const related = { id: '00000000-0000-4000-8000-0000000000d7', businessId: 'QR-000777', status: 'Pending' as const };
+    answerHistory({ truncated: false, entries: [entry(kind, REP, { relatedQuote: related }), entry(kind, REP, { relatedQuote: null })] });
+    renderHistory(language);
+    const link = await screen.findByRole('link', { name: 'QR-000777' });
+    expect(link).toHaveAttribute('href', `/quote-requests/${related.id}`);
+    expect(link.closest('p')!.textContent).toBe(linked === null ? 'QR-000777' : tr(language, linked, { id: 'QR-000777' }));
+    const items = screen.getAllByRole('listitem');
+    expect(within(items[1]!).queryByRole('link')).toBeNull();
+    // Only the title, once: the body adds nothing for a closure out of reach.
+    if (unlinked === null) expect(within(items[1]!).getAllByText(tr(language, `entry.${kind}`))).toHaveLength(1);
+    else expect(items[1]).toHaveTextContent(tr(language, unlinked));
   });
 
   it('renders an empty history as the empty state', async () => {

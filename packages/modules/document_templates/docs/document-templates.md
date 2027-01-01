@@ -79,25 +79,41 @@ shows it in the browser's own viewer.
 
 **Page settings** (the root of the tree) set the page size (A4 or Letter),
 orientation (automatic — landscape from three compared products — portrait or
-landscape), margins, base font size, an optional repeating header and footer
-text, and page numbers.
+landscape), margins (0 to 144 pt each), base font size (6 to 18), an optional
+repeating header and footer text, and page numbers. The editor shows the values a
+number may take beside its name; a save with any other value is refused and the
+message names the field and those values.
 
 **Merge fields** are placeholders typed into a text, such as `{{date}}` or
 `{{customerName}}`, replaced when the PDF is produced. The editor lists the
 merge fields of the document type; `{{page}}` and `{{pages}}` work in the
 header, footer and page-number format only. A merge field without a value prints
-empty; a misspelled one prints as typed.
+empty; a misspelled one prints as typed. `{{date}}` is the day the PDF is
+produced, in the time zone of the document's sales channel.
 
 **Languages.** A template holds one layout per language. The product comparison
 may hold every active content language: a buyer gets the layout in the language
 the storefront is shown in, else one with the same base language, else English,
 else the first the template has; product and attribute names, dates and prices
 are printed in that language. Choosing a language the template does not hold
-offers to start it from the language being edited. Invoices are printed in
-Polish only, so the invoice editor offers no language choice. An invoice
-block's label left empty is printed in Polish, and so is the footer when its
-text is empty; the built-in layout leaves all of them empty. A label you type is
-printed exactly as typed, in whatever language you typed it.
+offers to start it from the language being edited. An invoice is printed in the
+languages it was issued in, from one layout, so the invoice editor offers no
+language choice. An invoice block's label left empty is printed in those
+languages, and so is the footer when its text is empty; the built-in layout and
+a new block leave all of them empty. A label you type is printed exactly as
+typed, once, in whatever language you typed it. A quote request's
+own words — a block's label left empty, the status, the column and total names,
+yes and no — follow any language enabled on the Languages screen: the wording
+you set for the quote requests module on the Translations screen applies, at the
+quote's sales channel, and English fills what you have not translated.
+
+**English texts of an earlier version.** Up to version 0.117.0 the editor filled
+the label fields and the footer of a new invoice block with English texts, and a
+filled field prints as it is. When the open template holds such texts, a notice
+above the canvas says how many. **Clear the English texts** empties exactly
+those: a field whose text differs from the former one in any way stays as it is.
+The change shows on the canvas, one step of undo takes it back, and nothing is
+stored until you save.
 
 **Saving** is refused when someone else saved the template after you opened it;
 reload to see their changes. A block whose module is switched off is kept in the
@@ -124,6 +140,12 @@ that declares lines — the quote request in this release.
   (for a quote: the product name and the product page URL). Ticked, each
   line's value is printed as a link to that line's page; a line without one
   prints plain text. Off by default, so existing templates print unchanged.
+- **Under the value** — up to 8 further fields printed in the same cell, below
+  the column's value and in smaller type, as "label: value" on one line. Use it
+  for short facts about the line (for a quote: the variant, the SKU, the
+  packaging unit) instead of a column each, so a long name keeps its room. An
+  entry is printed *Only if it has a value* by default. It never parts from the
+  value at a page break, as a detail row can. Empty by default.
 - Fields marked **Internal** — for a quote: list price and the discounts —
   are values customers do not otherwise see. They may be printed; the badge is
   the warning.
@@ -160,7 +182,10 @@ sample is drawn faded.
   printed right-aligned without emphasis (none when the table has no totals).
   The lines without a group follow under the **Other items heading** — empty
   prints *Other items* / *Pozostałe pozycje* in the layout's language; it may
-  hold merge fields. Positions run 1…n across the groups, and the document's
+  hold merge fields. The heading, the item count and the *No.* column's label
+  follow any language enabled on the Languages screen: the wording you set for
+  the document templates module on the Translations screen applies, and English
+  fills what you have not translated. Positions run 1…n across the groups, and the document's
   totals follow as usual. A document with no group — or a document type that
   has none, for which the editor says *This document type has no groups.* —
   prints the table flat, exactly as before.
@@ -261,3 +286,11 @@ list the table cannot use is logged once and the table prints flat, never
 failing the document); a type with
 per-document selection asks the port's `listChoices` for the templates a
 person may pick for one document.
+
+A block's fields are named in the administrator's language from the bundle of the
+module that owns the block. With the block's `labelKey` `blocks.note.label`, the
+field `align` reads `blocks.note.fields.align.label` and its choices
+`blocks.note.fields.align.options.<value>`. A text several blocks of the module share
+goes under `blocks.fields.` (`blocks.fields.align.label`), and the two words of a yes/no
+field are `blocks.fields.yes` and `blocks.fields.no`. A field with no text keeps the label
+it was declared with.

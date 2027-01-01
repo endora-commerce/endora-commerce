@@ -68,11 +68,12 @@ const NOT_A_LIST: Record<string, string> = {
   'packages/modules/cms/src/admin/pages/HooksPage.tsx':
     "a master-detail screen: the hook list beside the selected hook's attached blocks, already on the kit states",
   'packages/modules/comparisons/src/admin/pages/ComparisonDetailPage.tsx': "one comparison's detail; the table is its products",
-  'packages/modules/import_export/src/admin/pages/ImportExportPage.tsx': 'the import/export centre: forms beside a job history',
   'packages/modules/inventory/src/admin/pages/StockImportWizard.tsx': 'a stock-import wizard; the table previews the file',
   'packages/modules/invoices/src/admin/pages/InvoiceDetail.tsx': "one invoice's detail; the table is its lines",
   'packages/modules/newsletter/src/admin/pages/CampaignStats.tsx': "one campaign's statistics",
   'packages/modules/orders/src/admin/pages/OrderDetail.tsx': "one order's detail; the table is its lines",
+  'packages/modules/orders/src/admin/pages/StockSettlementPage.tsx':
+    "one stock settlement's preview, apply and result (#3898); its tables are the settlement's products and lines",
   'packages/modules/orders/src/admin/pages/OrderStatusConfigPage.tsx':
     'a workflow editor: the statuses, edited in their rows, above the transition graph',
   'packages/modules/price_lists/src/admin/pages/DisplayModeOverridesPage.tsx':
@@ -87,6 +88,10 @@ const NOT_A_LIST: Record<string, string> = {
   'packages/modules/returns/src/admin/pages/ReturnStatusesConfigPage.tsx':
     'a workflow editor: the statuses and their e-mail settings above the transition graph',
   'packages/modules/seo/src/admin/pages/SeoPage.tsx': 'two tool panels: the sitemap status and the meta editor',
+  'packages/modules/url_redirects/src/admin/pages/Tester.tsx':
+    "the redirect tester (213 T106): a form that runs one test; its table is that run's report",
+  'packages/modules/staff_announcements/src/admin/pages/StaffAnnouncementReportPage.tsx':
+    "one announcement's read report (212 US3): totals tiles above its recipients' table, not a list of records",
 };
 
 const HEADER = /<PageHeader\b/;

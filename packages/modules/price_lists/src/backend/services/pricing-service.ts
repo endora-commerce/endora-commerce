@@ -131,8 +131,9 @@ export class PricingService implements PricingServiceContract {
       productsByIds: (ids) => this.#productRead().findPricingRefsByIds(ids),
       categories: {
         listProductIdsInCategory: (id) => this.#categoryRead().listProductIdsInCategory(id),
-        listProductIdsInSubtree: (id) => this.#categoryRead().listProductIdsInSubtree(id),
+        listProductIdsInSubtrees: (ids) => this.#categoryRead().listProductIdsInSubtrees(ids),
         listAssignmentsForProducts: (ids) => this.#categoryRead().listAssignmentsForProducts(ids),
+        ancestorsOf: (id) => this.#categoryRead().ancestorsOf(id),
       },
       bookChannels: async (bookId) => {
         if (!this.options.bookChannels) {
@@ -406,6 +407,14 @@ export class PricingService implements PricingServiceContract {
     );
   }
 
+  /** Whether a product is priced in a range for this viewer, as a condition over the stored prices (issue #3437). */
+  async productPricedWithinCondition(input: {
+    context: ListingPriceViewerContext;
+    amountRange: { min?: string; max?: string; grossAtRate?: number };
+  }): Promise<{ sql: (productId: string) => string; params: string[] } | null> {
+    return this.priceSurface.pricedWithinCondition(input.amountRange, this.#engineViewer(await this.#viewer(input.context)));
+  }
+
   /**
    * Which of `productIds` the viewer's books price at quantity 1 — a set
    * membership answer, not a price: `catalog` composes the unpriced tail out of
@@ -443,6 +452,8 @@ export class PricingService implements PricingServiceContract {
     priceListId: string;
     currencyCode: string;
     productIds: readonly string[];
+    /** Issue #3571 — variants of those products to price as well, each under its own id. */
+    variantIds?: readonly string[];
     /** The feed's channel, whose catalogue price the book's rows are taken off. */
     salesChannelId?: string;
   }): Promise<Map<string, string>> {
@@ -456,6 +467,7 @@ export class PricingService implements PricingServiceContract {
       salesChannelId: input.salesChannelId,
       currencyCode: input.currencyCode,
       products,
+      variantIds: input.variantIds ?? [],
     });
   }
 

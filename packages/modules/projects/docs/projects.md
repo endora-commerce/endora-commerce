@@ -36,9 +36,10 @@ client*, *No decision* and *Other* — are a list the operator keeps the same wa
 Projects are in the sidebar under **Projects & tasks → Projects** (`/projects`),
 for administrators who may view projects. Their configuration is one entry of
 the same section, **Project configuration**, for administrators who may
-configure projects: three tabs, **Templates** (`/projects/settings`), **Roles**
-(`/projects/settings/roles`) and **Loss reasons**
-(`/projects/settings/loss-reasons`). The addresses used before,
+configure projects: four tabs, **Templates** (`/projects/settings`), **Project
+roles** (`/projects/settings/roles`), **Loss reasons**
+(`/projects/settings/loss-reasons`) and **Organization roles**
+(`/projects/settings/organization-roles`). The addresses used before,
 `/projects/templates`, `/projects/roles` and `/projects/loss-reasons`, still
 open the same tabs. **Analytics** (`/projects/analytics`) is
 there too, for administrators who may view project analytics (see
@@ -110,6 +111,22 @@ Its tabs:
   the tab shows the project as it is now, keeps what you typed and says so, and
   **Save** again stores your value over theirs — no reload needed. A field
   another module adds to the *Overview* is changed the same way.
+  The **Organizations** section lists the project's Organizations, each with
+  the role it holds — or *No role*, unless no Organization role exists at all —
+  and says when that role is archived. An
+  administrator who may create and run projects changes them in place: the
+  pencil opens the whole set, where you add an Organization through the search,
+  which offers only Organizations you reach, choose a role or none beside each,
+  and remove one; **Save** sends the set at once. As soon as an Organization is
+  added, the section says that administrators who do not reach it will not see
+  the project. A refusal — an Organization a linked record still belongs to —
+  keeps your changes and says why; a role archived meanwhile is no longer
+  offered. When somebody else changed the project first, the section reads it
+  again and puts only your own changes — what you added, removed or gave
+  another role — onto their set: what they added stays, what they removed is
+  not brought back unless you added it, and where you both changed the same
+  Organization's role yours is shown and named, for you to decide. Check it and
+  **Save** again.
 - **Stages** — one row per stage, with its planned duration, responsible roles
   and deadline. *Edit* opens one stage at a time: its name, colour, planned
   duration, responsible roles, alert days, completion gate, whether the project
@@ -142,7 +159,8 @@ Its tabs:
   changes*. A note or a message is recorded by its length, never by what it
   says. A change of the title, the value or a custom field shows it before and
   after — the project keeps those itself; the platform's audit log, which is
-  not kept per Organization, names only *which* fields changed. A stage's
+  not kept per Organization, names only *which* fields changed. A change made by
+  a customer in the storefront says *Customer*, without naming the person. A stage's
   name, the titles of a stage's tasks and an attachment's file name are kept
   the same way: the audit log names a stage and a file by identifier and a
   stage task by its place, and the change history shows their names. Entries
@@ -150,7 +168,9 @@ Its tabs:
   Organization outside your reach that the project once had is not named in
   it. People, Organizations, Stages and Roles are named, never shown as
   identifiers: a change of the members lists who was added, who was removed and
-  whose roles changed; a change of the workflow lists the moves it allowed and
+  whose roles changed; a change of an Organization's role names the
+  Organization and the role before and after, by the names the role had at that
+  moment, so renaming a role later does not change the history; a change of the workflow lists the moves it allowed and
   withdrew; a change of a stage's tasks lists the tasks added, changed and
   removed. Someone no longer on the project, or a stage it no longer has, is
   said to be so.
@@ -162,10 +182,17 @@ its number, a link to it, its title, its state and its current stage with the
 stage's deadline. A record in no project, or in a project you may not see,
 shows no panel at all.
 
+**On the create screen of a quote request opened from a project** (*New quote
+request* on the project's **Linked records** tab) a line above the form names
+the project by its number and title, and says the request is linked to it when
+its branch is one of the project's organizations (*When the link is made*
+below). The line is not shown when the project cannot be read.
+
 **On an Organization's screen** a **Projects** section on the **Sales** tab lists the projects of that
 Organization you may see, newest first — the ten newest, saying how many there
 are and linking *All projects* to the projects list, filtered to that Organization, when there are more — each with
-its number, a link to it, its title, its state and its current stage.
+its number, a link to it, its title, the role the Organization holds in it (or
+*No role*), its state and its current stage.
 Administrators who may create projects get *New project* there, which opens the
 form with the Organization already chosen.
 
@@ -190,7 +217,10 @@ the template out of the choices of *New project*, and *Restore* puts it back.
 
 **Creating a project.** A project is created with a title and its stages, in
 order; optionally a description, a value with its currency, a start date (today
-if left out), its Organizations, its members with their roles, and who sees it.
+if left out), its Organizations — each with a role, chosen beside it while at
+least one Organization role is offered — its members with their roles, and who
+sees it. Once an Organization is chosen, the form says that administrators who
+do not reach it will not see the project.
 It gets its number, is **open**, and starts in its **first stage**. Every
 Organization named must be one the person creating the project can reach, and
 every member and listed person an active administrator. A member may hold any
@@ -344,16 +374,21 @@ decided by their administrator role and its permissions alone, and by the
 rules of *Who sees a project*. Being a member of a project, whatever the role,
 is one of the ways to *see* it, never a way to change it.
 
-**Roles** (`/projects/settings/roles`) lists every role with its name in each
-language of the Admin UI. *Sales Rep* and *Project Manager* are there from the
-start, marked **Built-in**.
+**Project roles** (`/projects/settings/roles`) lists every role with its name in each
+language enabled on the Languages screen. *Sales Rep* and *Project Manager* are
+there from the start, marked **Built-in**.
 
-- **Add role** asks for the name in each language. The English name is
-  required: it is the name shown in any language that has none of its own.
+- **Add role** asks for the name in each language enabled on the Languages
+  screen, one field per language. The English name is required: it is the name
+  shown in any language that has none of its own. Everyone reads a role in
+  their own language, then in a name stored for the same primary language
+  (*de* for *de-AT*), then in the English name.
   Two roles cannot have the same English name, whatever its case — archived
   roles included; restore an archived role rather than adding it again.
 - **Rename** changes the names; the role stays the same role everywhere it is
-  used. Built-in roles can be renamed too.
+  used. Built-in roles can be renamed too. A name stored in a language that is
+  no longer enabled is still shown, and saving keeps it; clearing a field
+  removes that language's name.
 - **Archive** takes a role out of the choices — for a member, a stage or a
   template — but leaves it on every project and template that uses it, marked
   as archived. **Restore** offers it again. Tick *Show archived roles* to see
@@ -372,6 +407,27 @@ there from the start, marked **Built-in**. The screen works exactly as
 and restore it, and delete one no project was lost for. An archived reason is
 no longer offered when a project is closed, and stays on the projects lost for
 it.
+
+## Organization roles
+
+An **Organization role** says what an Organization does in one project —
+*Designer*, *Installer*, *General contractor*. Each Organization of a project
+holds at most one role, and a role is always optional. The list starts empty:
+none is shipped, and until the first is added *New project* and the
+*Organizations* section offer no role at all.
+
+**Organization roles are labels only.** They grant and withdraw no
+permission, and every Organization of a project, with a role or without,
+counts for who sees it exactly as before (see *Who sees a project*).
+
+**Organization roles** (`/projects/settings/organization-roles`) works exactly
+as *Project roles*: add a role with its name in each language, rename, archive
+and restore it, and delete one no project uses. An archived role is no longer
+offered; an Organization that already holds it keeps it, shown as archived,
+until somebody chooses another. Every change of an Organization's role is in
+the project's *Change history*, with the role's name at that moment. When two
+projects or two Organizations are merged, the roles are carried as *Merging
+duplicate projects* and *When organizations are merged* say.
 
 ## Who sees a project
 
@@ -429,8 +485,8 @@ off, and back on, on the **Modules** screen of the Admin UI
 
 While it is off:
 
-- the *Projects*, *Analytics*, *Templates*, *Project roles* and *Loss reasons*
-  entries and every one of their screens are gone from the Admin UI, and so are
+- the *Projects*, *Analytics*, *Templates*, *Project roles*, *Loss reasons* and
+  *Organization roles* entries and every one of their screens are gone from the Admin UI, and so are
   the *Project* panel on Order, Quote Request, Opportunity and Task screens, the
   *Projects* panel on the Organization screen, the command-palette actions and
   projects in the global search;
@@ -439,6 +495,8 @@ While it is off:
 - its permissions can no longer be granted to a role, and its settings cannot be
   changed — except the switch itself;
 - no deadline alert is sent;
+- no order joins a project by itself, and an order placed meanwhile does not
+  join once the module is back — it is linked by hand;
 - *Project* is not offered on the custom-fields screen, and its fields cannot be
   added, changed or deleted there.
 
@@ -461,7 +519,7 @@ on again.
 | `projects:read` | View projects — the list, a single project and its stage history — subject to the two rules of *Who sees a project*; also the names the list's filters and the forms' pickers choose from (Organizations within your reach, administrators). |
 | `projects:write` | Create, edit and delete projects; set their Organizations, members, stages and workflow; move, close and reopen them; link and unlink records — a record of a kind also needs the permission to view that kind (see *Linking records*); with `tasks:write`, add a task to a project, take one out of it or delete one of its tasks. Requires `projects:read`. |
 | `projects:see_all` | See every project within your reach, whatever the module setting and each project's own choice (see *Who sees a project*). Requires `projects:read`; it never widens Organization reach. |
-| `projects:configure` | Create, edit, duplicate, archive and restore templates; add, rename, archive, restore and delete project roles and loss reasons. Requires `projects:read`; anybody who may view projects can read the templates, roles and loss reasons, to use them on a project. |
+| `projects:configure` | Create, edit, duplicate, archive and restore templates; add, rename, archive, restore and delete project roles, loss reasons and Organization roles. Requires `projects:read`; anybody who may view projects can read the templates, roles and loss reasons, to use them on a project. |
 | `projects:analytics` | View project analytics (see *Analytics*) — every figure over the projects you may see. Requires `projects:read`. |
 | `projects:merge` | Merge a duplicate project into another one, and resume or cancel such a merge (see *Merging duplicate projects*). You must also see both projects and hold `projects:write`. Requires `projects:write`; no predefined role holds it. |
 
@@ -520,7 +578,7 @@ opens the Quote Requests module's create screen with:
   with several, you pick the branch on the form;
 - the way back to this project's **Linked records** tab.
 
-The create screen itself is unchanged. Once the quote request is saved you are
+Above the form the create screen names this project. Once the quote request is saved you are
 back on the project, and the group says it is being linked, then that the quote
 request — by its number — was created and linked to this project; or that it was
 created but is not linked to this project, perhaps because it belongs to an
@@ -551,9 +609,9 @@ off the origin is ignored, and nothing is linked when it is back on.
 
 **What is recorded.** The link is made by the same action as a link added by
 hand: one `projects.project.link_add` entry in the audit trail with the creating
-administrator as actor and `source: "quote_request_origin"` in its after-state,
-the record-linked event, and one entry in the project's history, *linked by*
-that administrator. Only the audit entry's `source` tells it apart from a
+administrator as actor and `callerSource: "quote_request_origin"`, the
+record-linked event, and one entry in the project's history, *linked by* that
+administrator. Only the audit entry's `callerSource` tells it apart from a
 manual link.
 
 **When it is not made**, the operator's log has one warning,
@@ -564,6 +622,58 @@ with the project, quote request, Organization and administrator ids and a
 `link-refused` with the refusal's code, status and details in full. An
 unexpected failure is logged as an error instead, and the quote request still
 stands.
+
+**A quote request based on another one.** A quote request created based on
+another (see the Quote Requests module's page) that names no origin of its own
+joins the project its base quote is in. The rule is the one above: checked once
+the quote request exists, as the administrator who created it, linked by the
+same action and recorded the same way, and the warning of a refusal also names
+`baseQuoteRequestId`. An origin the create names wins over the base quote's
+project, and a base quote in no project links nothing. While Projects is
+switched off nothing is linked, and nothing is linked when it is back on.
+
+### An order placed from a linked quote {#an-order-placed-from-a-linked-quote}
+
+An order placed from a quote request that is linked to a project **joins that
+project by itself**, shortly after it is placed — normally within about 20
+seconds — whatever the project's state, a closed project included. Nothing has
+to be switched on. It joins when:
+
+- the order is one the platform itself placed from the quote: the customer
+  converted the quote request and checked out, directly or after purchase
+  approval. The platform gives that reference to **one** order per quote
+  request, and only while the quote is approved and at least one line is still
+  as agreed;
+- the **order's** Organization is one of the project's — even if the quote
+  request has since been moved to another Organization;
+- the order is in no other project.
+
+The customer cannot choose the project: only the quote request the platform
+recorded on the order counts.
+
+**These orders do not join by themselves** and are linked by hand: a second
+order from the same quote request; an order entered by an administrator, sent
+through the API, reordered or placed with one click; an order placed before
+the quote request was linked, before this behaviour existed, or while Projects
+was switched off; and an order of an Organization the project does not have.
+
+**An order joins once.** Unlinked by hand, it does not come back. Linked or
+unlinked by hand before it joined, it is left as you left it. Placing an
+order never waits for this and never fails because of it: if the platform
+cannot note the order at the moment it is placed, the operator's log has the
+error with the order's id, and the order is linked by hand.
+
+**What is recorded.** The link is made by the system with the same action as a
+link added by hand: one `projects.project.link_add` audit entry, the
+record-linked event, and one entry in the project's history, which says the
+link came from the quote request the order was placed from (`joinedFrom:
+"quote_request"` in the entry).
+
+**When it cannot be made yet** — a project being merged, or any failure — it is
+tried again after 1, 5 and 15 minutes, then every hour. After 7 days it is given
+up, the operator's log has one error,
+`projects: an order could not join the project of its quote for 7 days; link it by hand`,
+and the order is linked by hand. Every outcome is logged with the order's id.
 
 ## Notes, messages and references
 
@@ -798,7 +908,7 @@ What happens to the duplicate's records:
 | Comments (notes and messages) and their references | Move to the project that stays and appear in its thread in the order they were written. Messages you had read stay read. |
 | Attachments | Move; a file the project that stays already holds is not attached twice. |
 | Linked Orders, Quote requests and Opportunities | Move — a record stays in one project. |
-| Organizations, members and listed people | Added to the project that stays where missing; a person who is a member of both keeps their role on the project that stays. |
+| Organizations, members and listed people | Added to the project that stays where missing, an Organization with the role it held; a person who is a member of both keeps their role on the project that stays. An Organization of both keeps its role on the project that stays, or takes the duplicate's when it has none. |
 | Tasks | Move to the project that stays, into its stage of the same name; a task whose stage has no namesake there goes to its current stage. |
 | References to the duplicate in other projects', tasks' and opportunities' texts | Lead to the project that stays. The texts themselves are not rewritten: a mention of the duplicate is shown as the project that stays. |
 | Stages, stage history, moves, value changes and deadline alerts | Stay with the duplicate. |
@@ -844,7 +954,7 @@ project `version`. Re-read the project after a `409`.
 | `GET /api/v1/admin/projects/lookups/organizations` | `projects:read` | `{ data: { id, name }[] }` — the Organizations the caller can reach, by name (`q`), or one by `id`; at most `limit` (50). |
 | `GET /api/v1/admin/projects/lookups/admin-users` | `projects:read` | `{ data: { id, name, email }[] }` — active administrators by name or e-mail (`q`), or one by `id`; at most `limit` (50). |
 | `GET /api/v1/admin/projects/visibility-setting` | `projects:read` | `{ data: { setting } }` — the module setting `projects.visibility` as it stands. |
-| `PUT /api/v1/admin/projects/:id/organizations` | `projects:write` | The whole set, with an optional `configurationVersion`, in one transaction → the project's detail, or `{ data: { id, outOfReach: true } }` when a caller confined to some Organizations removed them all — the project is internal and out of their reach; `422` `PROJECT_ORGANIZATION_OUT_OF_SCOPE`; `409` `PROJECT_ORGANIZATION_IN_USE` for removing an Organization a linked record belongs to. The trail still names each Organization added or removed (`projects.project.organization_add`, `projects.project.organization_remove`); a failure part-way leaves the set as it was. |
+| `PUT /api/v1/admin/projects/:id/organizations` | `projects:write` | The whole set, with an optional `configurationVersion`, in one transaction → the project's detail, or `{ data: { id, outOfReach: true } }` when a caller confined to some Organizations removed them all — the project is internal and out of their reach; `422` `PROJECT_ORGANIZATION_OUT_OF_SCOPE`; `409` `PROJECT_ORGANIZATION_IN_USE` for removing an Organization a linked record belongs to. `roles` (`{ organizationId, roleId }[]`, each Organization one of `organizationIds`) sets the role each holds, `roleId: null` taking it away; an Organization `roles` does not name, or a request without `roles`, keeps the role it holds. A role given must be offered — an archived one only where it is already held — else `422` `PROJECT_ORGANIZATION_ROLE_INVALID`; a change of roles alone is held to `configurationVersion` and moves it. The trail still names each Organization added or removed (`projects.project.organization_add`, `projects.project.organization_remove`) and each change of role (`projects.project.organization_role_set`); a failure part-way leaves the set as it was. `POST /api/v1/admin/projects` takes the same `roles`. |
 | `PUT /api/v1/admin/projects/:id/members` | `projects:write` | The whole set of members and their roles, with an optional `configurationVersion`; `422` `PROJECT_MEMBER_INVALID`. |
 | `POST /api/v1/admin/projects/:id/stages` | `projects:write` | With an optional `configurationVersion` → `201` `{ data: ProjectStage }`, added at the end. A project that already has 50 stages is `422` `PROJECT_STAGE_LIMIT` (`details`: `projectId`, `maximum`); it was `422` `VALIDATION_FAILED` until issue #634. |
 | `PATCH /api/v1/admin/projects/:id/stages/:stageId` | `projects:write` | Any attribute, with the stage's optional `version`; `deadlineOn` sets the deadline by hand, `null` returns it to start + duration. |
@@ -858,10 +968,10 @@ project `version`. Re-read the project after a `409`.
 | `PUT /api/v1/admin/projects/:id/stages/:stageId/tasks` | `projects:write` | `{ tasks: StageTaskDefinition[], version? }` (at most 100; `version` is the stage's), replacing the stage's stage tasks → `{ data: ProjectStage }`; `422` for an unknown responsible role. |
 | `POST /api/v1/admin/projects/:id/stages/:stageId/materialize-tasks` | `projects:write` | Creates the stage's tasks again after a recorded failure — the stage's `tasksMaterializeFailed` — → `{ data: { created } }`; `409` `PROJECT_STAGE_TASKS_NOT_RETRYABLE` otherwise, `503` `MODULE_DISABLED` while Tasks is off. |
 | `GET /api/v1/admin/projects/:id/tasks` | `projects:read` | `{ data: { tasksAvailable, stages: [{ stageId, tasks: TaskSummary[] }] } }`, in stage order; `tasksAvailable: false` and no stages while Tasks is off or for a reader without `tasks:read`. |
-| `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, oldest first: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` is the owner's code and `statusName` its name for it in the response language. The record's fields are present only when `available` — the reader holds its owner's read code (`orders:read`, `rfqs:handle`, `crm:read`), its module is on and it still exists. |
-| `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED` while the kind's module is off; `403` without its owner's read code; `404` `PROJECT_RECORD_NOT_FOUND` for a record that does not exist or is out of the caller's reach; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` for a record of an Organization the project does not have; `409` `PROJECT_RECORD_ALREADY_LINKED`, whose `details.project` (`{ id, number, title }`) names the project holding it only to a caller who may see that project. |
+| `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, oldest first: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` is the owner's code and `statusName` its name for it in the response language. The record's fields are present only when `available` — the reader holds its owner's read code (`orders:read`, `rfqs:read` or `rfqs:handle`, `crm:read`), its module is on and it still exists. |
+| `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED` while the kind's module is off; `403` without its owner's read code (for a quote request `rfqs:handle`: `rfqs:read` reads one and does not link it); `404` `PROJECT_RECORD_NOT_FOUND` for a record that does not exist or is out of the caller's reach; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` for a record of an Organization the project does not have; `409` `PROJECT_RECORD_ALREADY_LINKED`, whose `details.project` (`{ id, number, title }`) names the project holding it only to a caller who may see that project. |
 | `DELETE /api/v1/admin/projects/:id/links/:linkId` | `projects:write` | `204`; `404` for a link of another project or one that does not exist. |
-| `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary }` — the project an `order`, `quote_request`, `opportunity` or `task` (through its context) belongs to; `404` `PROJECT_NOT_FOUND` alike for a record in no project and one in a project the caller may not see. Needs the kind's read code as well (`403`), and its module on (`503`). |
+| `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary \| null }` — the project an `order`, `quote_request`, `opportunity` or `task` (through its context) belongs to; `null` alike for a record in no project and one in a project the caller may not see. Needs the kind's read code as well (`403`), and its module on (`503`). |
 | `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, oldest first, deleted notes left out; each with `references` — what its tokens name for the reader — and `customFieldValues` (`{}` on a message). |
 | `POST /api/v1/admin/projects/:id/comments` | `projects:write` | `{ kind, body, customFieldValues? }` → `201` `{ data: ProjectComment }`; the values for a note only. A message notifies every member who may see the project except its author; a newly mentioned person who may see it is notified once. |
 | `PATCH /api/v1/admin/projects/:id/comments/:commentId`, `DELETE …` | `projects:write` | `PATCH` takes `{ body, customFieldValues? }`, the values merged key by key. A note, by its author only — `403` `PROJECT_NOTE_NOT_AUTHOR` for anybody else; a message never — `409` `PROJECT_MESSAGE_IMMUTABLE`. `DELETE` keeps the row, marked. |
@@ -873,11 +983,11 @@ project `version`. Re-read the project after a `409`.
 | `GET /api/v1/admin/projects/:id/history` | `projects:read` | `RecordHistoryPage` — the audit trail of the project, newest first, `limit` and an opaque `cursor`, reaching back 499 entries (`truncated` on the last page past that). A write that changed the title, the value or custom fields is served with them before and after — `title`, `valueAmount` (two places, as the project stores it) / `valueCurrency` and `customFieldValues` of the changed fields, from the project's own `project_value_changes` — while its audit entry names them only (`changedFields` / `changedCustomFields`, and `valueChangeId`, which the response leaves out). The same store keeps what the audit entries of a project's children name by id or position only: a stage's `name` (served on `projects.project.stage_create`, `stage_update` — when it changed — and `stage_delete`), a stage's task titles (served as `title` on each of `tasks`, by position, when they changed) and an attachment's `fileName` (`projects.project.attachment_add`). Custom fields, by value or by name, only for a holder of `custom_fields:read`; no Organization out of the reader's reach, nor the record of a link that named one. |
 | `GET /api/v1/admin/projects/lookups/mentionable` | `projects:write` | `?projectId=&q=` → `{ data: { id, name, email }[] }` — active administrators holding `projects:read` who may see the project (without `projectId`, every holder of `projects:read`); at most 20. |
 | `GET /api/v1/admin/projects/lookups/documents` | `projects:write` | `?projectId=&q=` → `RecordDocumentLookupResponse` (`{ groups: { kind, items }[] }`, not wrapped in `data`) — the `@@` list, the schema CRM's `GET /crm/lookups/documents` answers; a group only with its read code and its module on, at most 10 per group. Before a project exists, `organizationIds` (repeatable) names the Organizations whose Orders and Quote Requests are offered — only those within the caller's reach count, an Organization out of reach is left out without a word; beside a `projectId` it is ignored. |
-| `GET /api/v1/admin/projects/roles`, `…/loss-reasons` | `projects:read` | The dictionaries, with `label` in the reader's language; `active=true` leaves archived rows out. |
-| `POST /api/v1/admin/projects/roles`, `…/loss-reasons` | `projects:configure` | `{ defaultName, name }` (`name`: a name per language) → `201` `{ data }`. The `code` is derived from `defaultName` — `_`-separated, with `_2`, `_3`… when another row holds it — and never changes. `409` `PROJECT_DICTIONARY_NAME_TAKEN` for a default name another row of the same dictionary has, whatever its case — also when two such creates arrive at the same moment: one is added, the other gets the `409`, never a second row. |
-| `PATCH /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id` | `projects:configure` | `defaultName` and/or `name`, which replaces the names per language → `{ data }`; `404` `PROJECT_DICTIONARY_ENTRY_NOT_FOUND`, `409` `PROJECT_DICTIONARY_NAME_TAKEN`. |
-| `POST …/roles/:id/archive`, `…/restore` (and the same under `loss-reasons`) | `projects:configure` | `{ data }`. |
-| `DELETE /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id` | `projects:configure` | `204`; `409` `PROJECT_DICTIONARY_ENTRY_SYSTEM` for a built-in row, `409` `PROJECT_DICTIONARY_ENTRY_IN_USE` for one a project or a template uses. A role delete and a write that names the role (a stage, a stage's tasks, a template, a new project or a project's members) never both go through: whichever comes second waits for the first, so either the write lands and the delete answers `409` `PROJECT_DICTIONARY_ENTRY_IN_USE`, or the delete lands and the write answers `422` — `PROJECT_MEMBER_INVALID` for a member's role, `VALIDATION_FAILED` otherwise. |
+| `GET /api/v1/admin/projects/roles`, `…/loss-reasons`, `…/organization-roles` | `projects:read` | The dictionaries, with `label` in the reader's language; `active=true` leaves archived rows out. |
+| `POST /api/v1/admin/projects/roles`, `…/loss-reasons`, `…/organization-roles` | `projects:configure` | `{ defaultName, name }` (`name`: a name per language) → `201` `{ data }`. The `code` is derived from `defaultName` — `_`-separated, with `_2`, `_3`… when another row holds it — and never changes. `409` `PROJECT_DICTIONARY_NAME_TAKEN` for a default name another row of the same dictionary has, whatever its case — also when two such creates arrive at the same moment: one is added, the other gets the `409`, never a second row. |
+| `PATCH /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id`, `…/organization-roles/:id` | `projects:configure` | `defaultName` and/or `name`, which replaces the names per language → `{ data }`; `404` `PROJECT_DICTIONARY_ENTRY_NOT_FOUND`, `409` `PROJECT_DICTIONARY_NAME_TAKEN`. |
+| `POST …/roles/:id/archive`, `…/restore` (and the same under `loss-reasons` and `organization-roles`) | `projects:configure` | `{ data }`. |
+| `DELETE /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id`, `…/organization-roles/:id` | `projects:configure` | `204`; `409` `PROJECT_DICTIONARY_ENTRY_SYSTEM` for a built-in row, `409` `PROJECT_DICTIONARY_ENTRY_IN_USE` for one a project or a template uses. A role delete and a write that names the role (a stage, a stage's tasks, a template, a new project or a project's members) never both go through: whichever comes second waits for the first, so either the write lands and the delete answers `409` `PROJECT_DICTIONARY_ENTRY_IN_USE`, or the delete lands and the write answers `422` — `PROJECT_MEMBER_INVALID` for a member's role, `VALIDATION_FAILED` otherwise. |
 | `GET /api/v1/admin/projects/templates` | `projects:read` | `{ data: ProjectTemplateSummary[] }` by name; `active=true` leaves archived templates out. |
 | `GET /api/v1/admin/projects/templates/:id` | `projects:read` | `{ data: ProjectTemplateDetail }`, or `404` `PROJECT_TEMPLATE_NOT_FOUND`. |
 | `POST /api/v1/admin/projects/templates`, `PUT …/templates/:id` | `projects:configure` | The whole template in one body (`ProjectTemplateBody`: name, description, `roleIds`, `stages` each with a `key` and its `tasks`, `moves` naming stages by key — left out, each stage moves to the next) → `201` / `200` `{ data: ProjectTemplateDetail }`. A key that is the id of one of the template's stages keeps that stage's id. An archived role the template does not already hold is `422` `PROJECT_TEMPLATE_ROLE_ARCHIVED` (`details`: `roleId`; `VALIDATION_FAILED` until issue #634). |
@@ -976,7 +1086,8 @@ Three things to know when you hook these writes:
   removes, inside one command, so a veto on any of them leaves the whole set as
   it was. The Organization is named `targetOrganizationId`. `changed` is
   `false` when somebody else's write had already made the change and nothing
-  was written.
+  was written; an `afterCommit` handler is told about that only when a
+  `beforeCommit` hook noted a write of its own.
 - **Outbox rows are not pinned to an Organization.** A project has no single
   owning Organization, and seeing it takes all of its Organizations, so a
   handler pinned to one of them could not read the project back. Every project
@@ -1138,6 +1249,30 @@ on `claimed_at` where `outcome is null` keeps that question a lookup. A pass
 that outlives the bound still records what it delivered, over the presumption.
 The claim, expire and settle statements run through the Command Bus with no
 audit entry: they are bookkeeping, not a change to a project.
+
+### Orders joining a project
+
+`order.created.v1`'s subscriber runs one insert into `project_order_joins`
+(the order's id only, `on conflict do nothing`), and only when the event's
+Organization is on a project with a linked quote request. It reads nothing
+back, opens no scope, does not touch Redis and logs and swallows its own
+failure, so it cannot hold the subscribers after it or the order. One BullMQ
+Job Scheduler, `projects-order-join`, every 20 seconds, attached through
+`ctx.worker` (`workers/order-join-worker.ts`), decides presence, asks its
+one-bit probe outside any scope, and only then enters the system scope: it
+reads the due rows' orders through `orderReadPort.findByIds`, asks
+`LinkService.holderOf('quote_request', order.sourceQuoteRequestId)` and links
+through `LinkService.link`, whose checks are unchanged. Outcomes are the
+table's `outcome`: `linked`, `no_source`, `no_project`,
+`organization_mismatch`, `already_linked`, `by_hand` and `given_up`.
+
+A row is settled once. The join settles its row inside the link's own
+transaction and rolls the link back if the row was settled first;
+`link_add` and `link_remove` of an order by any other caller settle it as
+`by_hand` in their transaction. Every other settling and every put-off is
+`where "settled_at" is null` and, for a put-off, at the attempt count it read,
+so two passes on one row make one link and one result. Rows are kept; the
+table holds no Organization, number or amount.
 
 ### Linked records and their owners
 
@@ -1357,7 +1492,7 @@ change of the values registers once.
 **Options**, the last argument of every method:
 
 - `source` — a code naming your integration (`^[a-z][a-z0-9_.-]{0,63}$`),
-  recorded on each audit entry beside the actor. Anything else is refused
+  recorded as each audit entry's own `callerSource`, beside the actor. Anything else is refused
   `422` `VALIDATION_FAILED` before anything is read.
 - `expectedVersion` — the token you read: `version` of the record on `update`,
   `setCustomFieldValues`, `moveToStage`, `close` and `reopen`, and
@@ -1398,4 +1533,6 @@ Code added to this module reads projects through it.
 
 Projects the duplicate takes part in list the organization that stays instead, without
 duplicates, and links to the duplicate's orders, quote requests and opportunities move with it.
+Where the organization that stays has no role in such a project it takes the duplicate's; a
+role it has is kept. A role it comes to hold this way is in the project's change history.
 See *Merging duplicate organizations* in the Organizations documentation.

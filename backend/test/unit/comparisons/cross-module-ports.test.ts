@@ -178,14 +178,17 @@ describe('comparisons — catalog rows arrive over catalogProductReadPort', () =
       listPricingRefs: async () => [],
       findPricingRefsByIds: async () => [],
       listVariantsByProductIds: async () => [],
+      describeVariants: async () => [],
       findVariantsBySkus: async () => [],
       findVariantInProduct: async () => null,
       findPackagingUnitInProduct: async () => null,
       listPackagingUnitsByProductIds: async () => [],
       listLinksBySourceIds: async () => [],
+      listAccessoryLinksBySourceIds: async () => [],
       listValueOverridesByProductIds: async () => [],
       listProductIdsByAttributeValue: async () => [],
       pageProductsByAdminName: async () => ({ ids: [], total: 0 }),
+      listChannelStatuses: async () => new Map(),
     };
 
     const service = new ComparisonService(
@@ -220,14 +223,17 @@ describe('comparisons — catalog rows arrive over catalogProductReadPort', () =
       listPricingRefs: async () => [],
       findPricingRefsByIds: async () => [],
       listVariantsByProductIds: async () => [],
+      describeVariants: async () => [],
       findVariantsBySkus: async () => [],
       findVariantInProduct: async () => null,
       findPackagingUnitInProduct: async () => null,
       listPackagingUnitsByProductIds: async () => [],
       listLinksBySourceIds: async () => [],
+      listAccessoryLinksBySourceIds: async () => [],
       listValueOverridesByProductIds: async () => [],
       listProductIdsByAttributeValue: async () => [],
       pageProductsByAdminName: async () => ({ ids: [], total: 0 }),
+      listChannelStatuses: async () => new Map(),
     };
 
     const service = new ComparisonService(
@@ -244,7 +250,7 @@ describe('comparisons — catalog rows arrive over catalogProductReadPort', () =
       imagelessGallery,
       settingsStub,
       attributePortStub,
-      { resolveListingPrices: async () => new Map() },
+      { resolveListingPriceDetails: async () => new Map() },
     );
 
     const view = await service.buildOwnerView(
@@ -341,7 +347,7 @@ describe('comparisons — a column carries the product’s values in the reader�
       imagelessGallery,
       settingsStub,
       attributePortStub,
-      { resolveListingPrices: async () => new Map() },
+      { resolveListingPriceDetails: async () => new Map() },
       undefined,
       undefined,
       {

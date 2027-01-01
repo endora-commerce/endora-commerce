@@ -24,9 +24,10 @@ import { ProductChannelLanguageScope } from '../entities/product-channel-languag
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { ProductPackagingUnitScopeOverride } from '../entities/product-packaging-unit-scope-override.entity.js';
-import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
 import { attributeSetDefinitionIds } from './scope-completeness.js';
+import { governedPendingOf, pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
+import { findProductUrlKeys, type ProductUrlKeyRow } from './product-url-key-rows.js';
 
 /**
  * Feature 174 (`contracts/scoped-values-api.md` §1–§3) — everything the scoped-values read and
@@ -44,6 +45,12 @@ export interface ScopedProductState {
   version: string;
   categoryIds: string[];
   members: MemberChannel[];
+  /**
+   * Spec 202 T070 (FR-093) — governed channels the product is not a member of yet: a scope there
+   * resolves (values pending admission), but it is **not** membership — the completeness gate,
+   * the snapshot and `validScopes` read `members` only. `[]` while `product_visibility_rules` is off.
+   */
+  pendingChannels: MemberChannel[];
   channelRows: ProductChannelScope[];
   languageRows: ProductChannelLanguageScope[];
   valueOverrides: ProductValueOverride[];
@@ -55,7 +62,7 @@ export interface ScopedProductState {
   attachmentOverrides: ProductAttachmentScopeOverride[];
   packagingUnits: ProductPackagingUnit[];
   packagingOverrides: ProductPackagingUnitScopeOverride[];
-  urlKeys: ProductUrlKey[];
+  urlKeys: ProductUrlKeyRow[];
   /**
    * The user attributes of the product's attribute set that hold scoped values, by key. A Page
    * Builder content attribute (`specs/172-product-content-attributes/`) is left out: its document
@@ -99,7 +106,10 @@ export async function loadScopedState(
   deps: {
     membership: Pick<SalesChannelMembershipPort, 'listChannelsForEntity'>;
     listAttributes: () => Promise<CatalogAttributeView[]>;
+    governedChannels?: GovernedChannelsSource;
   },
+  /** `subjects: false` leaves out the gallery, attachments and packaging units, for a write that names none. */
+  { subjects = true }: { subjects?: boolean } = {},
 ): Promise<ScopedProductState> {
   assertProductId(productId);
   const product = await em.findOne(Product, { id: productId, deletedAt: null });
@@ -117,15 +127,15 @@ export async function loadScopedState(
   const channelRows = await em.find(ProductChannelScope, { productId });
   const languageRows = await em.find(ProductChannelLanguageScope, { productId });
   const valueOverrides = await em.find(ProductValueOverride, { productId });
-  const galleryItems = await em.find(GalleryItem, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
-  const galleryLabels = await em.find(GalleryItemLabel, { productId });
-  const galleryOverrides = await em.find(GalleryItemScopeOverride, { productId });
-  const roleOverrides = await em.find(GalleryRoleScopeOverride, { productId });
-  const attachments = await em.find(ProductAttachment, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
-  const attachmentOverrides = await em.find(ProductAttachmentScopeOverride, { productId });
-  const packagingUnits = await em.find(ProductPackagingUnit, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
-  const packagingOverrides = await em.find(ProductPackagingUnitScopeOverride, { productId });
-  const urlKeys = await em.find(ProductUrlKey, { productId });
+  const galleryItems = subjects ? await em.find(GalleryItem, { productId }, { orderBy: { position: 'asc', id: 'asc' } }) : [];
+  const galleryLabels = subjects ? await em.find(GalleryItemLabel, { productId }) : [];
+  const galleryOverrides = subjects ? await em.find(GalleryItemScopeOverride, { productId }) : [];
+  const roleOverrides = subjects ? await em.find(GalleryRoleScopeOverride, { productId }) : [];
+  const attachments = subjects ? await em.find(ProductAttachment, { productId }, { orderBy: { position: 'asc', id: 'asc' } }) : [];
+  const attachmentOverrides = subjects ? await em.find(ProductAttachmentScopeOverride, { productId }) : [];
+  const packagingUnits = subjects ? await em.find(ProductPackagingUnit, { productId }, { orderBy: { position: 'asc', id: 'asc' } }) : [];
+  const packagingOverrides = subjects ? await em.find(ProductPackagingUnitScopeOverride, { productId }) : [];
+  const urlKeys = await findProductUrlKeys(em, { productId });
   const views = await deps.listAttributes();
   const setDefinitions = await attributeSetDefinitionIds(em, product.attributeSetId);
   return {
@@ -152,7 +162,15 @@ export async function loadScopedState(
     packagingOverrides,
     urlKeys,
     attributes: scopedAttributesOf(views, setDefinitions),
+    pendingChannels: await pendingChannelsFor(deps.governedChannels, members),
   };
+}
+
+/** `resolveRequestScope`'s `governedPending` option for a loaded state (spec 202 T070, FR-093). */
+export function pendingScopeOptions(state: Pick<ScopedProductState, 'pendingChannels'>): {
+  governedPending: ReadonlyMap<string, readonly string[]>;
+} {
+  return { governedPending: governedPendingOf(state.pendingChannels) };
 }
 
 /**
@@ -170,8 +188,14 @@ export function resolveRequestScope(
    * an orphaned scope — a channel the product left, a language the channel dropped — is
    * accepted as named, so the overview's orphan deletion keeps working. A value there is still
    * `SCOPE_INVALID`.
+   *
+   * Spec 202 T070 (FR-093, I-4) — `governedPending`: the governed channels the product is not a
+   * member of yet (channel id → the channel's own languages), built by the caller from
+   * `productRuleGovernancePort` (`governed-pending.ts`). Such a channel resolves as if it were a
+   * member — the value is stored pending admission, the write adds no membership. Absent or empty
+   * (module off) ⇒ `not_a_member`, as before.
    */
-  options: { removalOnly?: boolean } = {},
+  options: { removalOnly?: boolean; governedPending?: ReadonlyMap<string, readonly string[]> } = {},
 ): ScopeRef {
   const parsed = scopeFromRequest(request);
   if (!parsed.ok) {
@@ -179,7 +203,10 @@ export function resolveRequestScope(
   }
   const scope = parsed.scope;
   if (scope.level === 'global') return scope;
-  const channel = members.find((member) => member.id === scope.channelId);
+  const pendingLanguages = options.governedPending?.get(scope.channelId);
+  const channel =
+    members.find((member) => member.id === scope.channelId) ??
+    (pendingLanguages === undefined ? undefined : { id: scope.channelId, languages: [...pendingLanguages] });
   if (options.removalOnly === true) {
     const spelling = channel?.languages.find((language) => scope.level === 'channel_language' && sameLanguage(language, scope.languageCode));
     if (!channel || (scope.level === 'channel_language' && spelling === undefined)) return scope;
@@ -218,6 +245,7 @@ export function atValidScopes<T>(rows: readonly ScopedRow<T>[], members: readonl
  * `409 VERSION_CONFLICT`; an unknown or deleted product `404 PRODUCT_NOT_FOUND`.
  */
 export async function bumpScopeVersion(em: EntityManager, productId: string, expected?: string): Promise<string> {
+  if (!isUuidShape(productId)) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
   const rows = await em.execute<Array<{ v: string }>>(
     expected === undefined
       ? `update products set scope_version = scope_version + 1 where id = ? and deleted_at is null returning scope_version::text as v`

@@ -1,13 +1,14 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { AuditPort } from '../kernel/ports/audit.js';
-import { currentRequestMeta, currentRequestSession } from '../kernel/scope.js';
+import { currentRequestIdentifiesNobody, currentRequestMeta, currentRequestSession } from '../kernel/scope.js';
 import { refuseWriteInPolicyParticipant } from '../kernel/policies/frame.js';
 import { forkScopedEm } from '../tenancy/scoped-em.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { EventBus } from '../events/bus.js';
-import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
-import { recordsNetworkDetails, resolveCommandActor } from './actor.js';
+import { aggregateCommandSourceSchema, COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
+import { NO_KEPT_NETWORK_DETAILS, recordsNetworkDetails, resolveCommandActor } from './actor.js';
+import { invalidCallerSource } from './caller-options.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
 import { buyerSelfServiceUnbound, type BuyerSelfServiceGrant, type BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
 import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
@@ -111,6 +112,13 @@ import type { OutboxWakePort } from './outbox/wake.js';
  * outbox rows and the hook-cycle bound — is keyed on the Command's hook key,
  * `hookAction ?? action`. The audit entry, the domain event and middleware
  * keep the audit `action`.
+ *
+ * **The caller's code** (issue #2672). A Command an aggregate port runs
+ * carries the code its caller named itself with as `callerSource`; the bus
+ * refuses a malformed one `422 VALIDATION_FAILED` at `execute` entry, before
+ * anything is captured or run, and records it as the entry's own
+ * `callerSource`, beside the actor — never inside the after-state. Children do
+ * not inherit it.
  */
 
 /**
@@ -191,6 +199,15 @@ export interface CommandBusOptions {
    * claim: every `buyerSelfService` is refused.
    */
   buyerSelfServiceGrants?: BuyerSelfServiceGrantRegistry;
+  /**
+   * The audit object types whose entries keep the request's IP address and
+   * user agent when written in a request that identifies nobody, or outside
+   * one (issue #2574). Both composition roots pass the composed manifests'
+   * `keepNetworkDetailsObjectTypes` (`keepNetworkDetailsObjectTypesFrom`). A bus
+   * without it keeps them for no object type: every such entry leaves both
+   * columns empty.
+   */
+  keepNetworkDetailsObjectTypes?: ReadonlySet<string>;
 }
 
 /**
@@ -552,6 +569,12 @@ export class CommandBus {
     lineage: Lineage = ROOT_LINEAGE,
     isRoot = false,
   ): Promise<TResult> {
+    // Issue #2672 — the caller's code is a code, whoever built the Command: a
+    // port checked it already, a Command built by hand is checked here, before
+    // anything else, so a refused one is not admitted, captured or run.
+    if (command.callerSource !== undefined && !aggregateCommandSourceSchema.safeParse(command.callerSource).success) {
+      throw invalidCallerSource();
+    }
     const hooks = this.options.hooks;
     // Issue #1887 — before the key is used for anything, so a refused
     // hookAction is not admitted, captured or run.
@@ -611,10 +634,18 @@ export class CommandBus {
     // decided its own part was a no-op (`skipAudit`): then the entry is the
     // hooks' alone — no owner state, only `{ extensions }`, names only.
     const anyNotes = [...(noted?.values() ?? [])].some((fields) => fields.size > 0);
-    if (!skipAudit || anyNotes) {
-      // Issue #2502 — a customer-caused entry keeps the request id and
-      // neither the IP nor the user agent (`audit-state.md` §7).
-      const network = recordsNetworkDetails(actor, currentRequestSession());
+    const wrote = !skipAudit || anyNotes;
+    if (wrote) {
+      // Issues #2502, #2574 — a customer-caused entry, and one written in a
+      // request that identifies nobody about an object type no composed module
+      // keeps, records the request id and neither the IP nor the user agent
+      // (`audit-state.md` §7).
+      const network = recordsNetworkDetails(
+        actor,
+        command.objectType,
+        this.options.keepNetworkDetailsObjectTypes ?? NO_KEPT_NETWORK_DETAILS,
+        { session: currentRequestSession(), identifiesNobody: currentRequestIdentifiesNobody() },
+      );
       this.audit.recordWithin(em, {
         action: command.action,
         objectType: command.objectType,
@@ -622,6 +653,8 @@ export class CommandBus {
         actorAdminUserId: actor.actorAdminUserId,
         impersonatedCustomerAccountId: actor.impersonatedCustomerAccountId,
         actorCustomerAccountId: actor.actorCustomerAccountId ?? null,
+        // Issue #2672 — its own column, on every entry this Command writes.
+        callerSource: command.callerSource ?? null,
         stateBefore: skipAudit ? null : (before ?? captured ?? null),
         stateAfter: withNotedChanges(skipAudit ? null : (after ?? null), noted),
         ipAddress: network ? (meta.ipAddress ?? null) : null,
@@ -635,13 +668,15 @@ export class CommandBus {
     const evt = command.event?.(result);
     if (evt) this.events.emit(evt.eventName, evt.payload);
 
-    if (hooks) state.outboxRows += this.writeOutboxRows(hooks, command, result, em, actor, meta);
+    // Issue #2252 — a row announces a write; when there was none, no handler is told.
+    if (hooks && wrote) state.outboxRows += this.writeOutboxRows(hooks, command, result, em, actor, meta);
 
     return result;
   }
 
   /**
-   * One `command_outbox` row per present `afterCommit` handler of `command`'s
+   * For a Command that wrote something, or whose hook noted a write: one
+   * `command_outbox` row per present `afterCommit` handler of `command`'s
    * action, persisted on the Command's `em` (FR-030). The data is the owner's
    * `outboxData`, refused unless it is `audit-state.md` list 1 (FR-031) — the
    * refusal names the keys and never their values, and rolls the Command back.

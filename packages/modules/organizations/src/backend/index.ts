@@ -3,10 +3,11 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  salesChannelTimeZoneFor,
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
   LANGUAGE_FALLBACK,
-  supportedLanguageOf,
   type ChannelMemberEntityType,
   isUuidShape,
   type WebhookEventRegistryPort,
@@ -30,18 +31,22 @@ import type {
   MembershipPort,
   CustomerAccountRoleCommandPort,
   CustomerAuthPort,
+  CustomerEmailVerificationPort,
   CustomerPasswordResetPort,
   CustomerRolePort,
   CustomerSignInCompletionPort,
   DictionaryValidator,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
+  NewsletterAccountSubscriptionPort,
   OrganizationDetailsPort,
+  PersonalOrganizationReadPort,
   OrganizationCommandPort,
   OrganizationInheritancePort,
   OrganizationPermissionPort,
   OrganizationRestrictionPort,
   OrganizationRoleReadPort,
+  OrganizationMailChannelPort,
   OrganizationTaxProfilePort,
   PermissionReadPort,
   PersonalOrganizationPort,
@@ -61,11 +66,13 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { FieldWritePermissionReader, ModuleContext } from '@endora-commerce/platform/kernel';
 import {
+  configuredAdminBaseUrl,
   effectiveState,
   lazyEntityExtensionReads,
   lazyPort,
   deferRequireAdmin,
   deferRequireAdminAny,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type {
@@ -90,7 +97,12 @@ import {
   registryLookupPlSourcesSchema,
 } from './schemas/settings.js';
 import { createAdminTenantScopePort } from './services/admin-tenant-scope.js';
-import { completeCustomerSignIn } from './routes.public.js';
+import {
+  completeCustomerSignInOf,
+  type CustomerSignInSteps,
+  type OrganizationsLoginHook,
+} from './complete-customer-sign-in.js';
+import { CustomerSignInStepRegistry } from './services/customer-sign-in-step-registry.js';
 import { createOrganizationAdminSearchProvider } from './admin-search-provider.js';
 import { OrganizationAdminSearchService } from './services/organization-admin-search.service.js';
 import { assignedOrganizationIdsForRanking, withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -99,6 +111,7 @@ import {
   OrganizationDetailsService,
   toOrganizationRecord,
 } from './services/organization-details-port.js';
+import { PersonalOrganizationReadService } from './services/personal-organization-read-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
 import { ORGANIZATION_ANONYMIZED_ACTION } from './commands/anonymize-personal-organization.command.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
@@ -111,6 +124,7 @@ import { OrganizationMergeHost } from './merge/organization-merge-host.js';
 import { OrganizationMergeService } from './merge/organization-merge-service.js';
 import { createOrganizationMergeNotifier } from './merge/organization-merge-notifier.js';
 import { adminDisplayNames, organizationNames } from './merge/organization-merge-names.js';
+import { registerOrganizationHistoryRoutes } from './routes.history.js';
 import { registerOrganizationMergeRoutes } from './routes.merge.js';
 import { probeTaxIdScope } from './services/tax-id-scope-probe.js';
 import { OrganizationInheritanceService } from './services/organization-inheritance-service.js';
@@ -122,6 +136,28 @@ import { OrganizationEffectivePriceListsService } from './services/organization-
 import { PasswordResetDelivery } from './services/password-reset-delivery.js';
 import { PasswordResetThrottleNotices, type ThrottleNoticeStore } from './services/password-reset-throttle-notices.js';
 import { InvitationCreateLimit, type InvitationCreateLimitStore } from './services/invitation-create-limit.js';
+import { EmailVerificationDelivery } from './services/email-verification-delivery.js';
+import { ownMailChannelId } from './services/mail-channel.js';
+import { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
+import {
+  createEmailVerificationRequestProducer,
+  emailVerificationProcessor,
+  startEmailVerificationRequests,
+  type EmailVerificationJobLike,
+  type EmailVerificationRequestProducer,
+} from './workers/email-verification-request-worker.js';
+import {
+  CUSTOMER_EMAIL_VERIFICATION_DEFAULT,
+  CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE,
+} from './email-templates/customer-verification.js';
+import {
+  createMemberRemovedProducer,
+  memberRemovedProcessor,
+  startMemberRemoved,
+  type MemberRemovedProducer,
+} from './workers/member-removed-worker.js';
+import { MemberRemovedDelivery, type MemberRemovedJob } from './services/member-removed-delivery.js';
+import { MEMBER_REMOVED_DEFAULT, MEMBER_REMOVED_EMAIL_CODE } from './email-templates/member-removed-defaults.js';
 import {
   createPasswordResetRequestProducer,
   passwordResetRequestProcessor,
@@ -136,6 +172,7 @@ import {
 } from './services/sales-rep-assignment-service.js';
 import { OrgRegistrationNotifier } from './services/org-registration-notifier.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
+import { registrationEmailLanguage } from './services/registration-email-language.js';
 import { Organization } from './entities/organization.entity.js';
 import { OrganizationRole } from './entities/organization-role.entity.js';
 import {
@@ -157,12 +194,19 @@ import {
 } from './services/organization-role-service.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import { personalOrganizationProvisionApi } from './services/personal-organization-provision-api.js';
-import { ViesClient } from './integrations/vies-client.js';
+import { ViesClient, type ViesAvailability } from './integrations/vies-client.js';
 import { MinisterstwoFinansowClient } from './integrations/ministerstwo-finansow-client.js';
 import { GusBirClient } from './integrations/gus-bir-client.js';
-import type { GusCredential, OrganizationsRegistryClients } from './registry-lookup/company-registry-port.js';
+import {
+  parsePlSources,
+  type GusCredential,
+  type OrganizationsRegistryClients,
+  type RegistryPlSources,
+} from './registry-lookup/company-registry-port.js';
 import { MfRegistryAdapter, ViesRegistryAdapter } from './registry-lookup/registry-adapters.js';
 import { RegistryLookupStore, type RegistryLookupRedis } from './registry-lookup/registry-lookup-store.js';
+import { TaxIdRetryService } from './services/tax-id-retry-service.js';
+import { startTaxIdRetries } from './workers/tax-id-retry-worker.js';
 import { RegistryLookupService } from './registry-lookup/registry-lookup-service.js';
 import {
   ORGANIZATIONS_GUS_CREDENTIAL_TYPE,
@@ -173,6 +217,7 @@ import { organizationsModule, type OrganizationsModuleOptions } from './plugin.j
 import { organizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import { registerOrganizationsSalesRepRoutes } from './routes.sales-reps.js';
 import { registerRegistryLookupRoutes } from './routes.registry-lookup.js';
+import { registerAdminRegistryLookupRoutes } from './routes.admin-registry-lookup.js';
 import { registrationOptionsRevalidation } from './registry-lookup/registration-options-revalidation.js';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import {
@@ -210,6 +255,7 @@ import { OrganizationTaxIdValidation } from './entities/organization-tax-id-vali
 import { OrganizationJoinRequest } from './entities/organization-join-request.entity.js';
 import { joinRequestRoutingReads, registerJoinRequests, type JoinRequestsComposition } from './join-requests.js';
 import { OrganizationModerationEvaluation } from './entities/organization-moderation-evaluation.entity.js';
+import { OrganizationValueChange } from './entities/organization-value-change.entity.js';
 import { OrganizationTaxIdPolicy } from './entities/organization-tax-id-policy.entity.js';
 import { OrganizationWarehouseLink } from './entities/organization-warehouse-link.entity.js';
 
@@ -367,12 +413,13 @@ export interface OrganizationsCradle {
   readonly storefrontBaseUrl: string;
   readonly organizationsExposeTestProbe: boolean;
   /**
-   * Contribution point: what else a login must do. `carts` merges the anonymous
-   * cart, `comparisons` adopts the anonymous comparison. Points *outward* from
-   * this module to two that depend on it, so it cannot be a port; defaulted to
-   * doing nothing, which is a coherent login.
+   * Contribution point: a sign-in hook of the composition; `null` when it contributes none.
+   *
+   * A contributed hook still runs, before the steps (issue #3096).
+   *
+   * @deprecated since 0.117.0; use a step registered in `customerSignInStepRegistry` instead.
    */
-  readonly organizationsLoginHook: NonNullable<OrganizationsModuleOptions['onLogin']>;
+  readonly organizationsLoginHook: OrganizationsLoginHook | null;
   /**
    * Contribution point: the VAT-ID clients. Production contributes nothing and
    * this module talks to VIES and Ministerstwo Finansów; the harness scripts
@@ -386,7 +433,8 @@ export interface OrganizationsCradle {
    * `undefined` for a state no composition can produce (feature 076, D-86).
    */
   readonly organizationsTaxIdClients: {
-    readonly vies: VatValidator;
+    /** Without `unavailableCountries`, every country is asked (issue #1878). */
+    readonly vies: VatValidator & Partial<ViesAvailability>;
     readonly mfPl: VatValidator;
   };
   /**
@@ -401,6 +449,7 @@ export interface OrganizationsCradle {
   /** Feature 173 — the lookup's Redis store (answer cache, tickets, budgets) and its service. */
   readonly organizationsRegistryLookupStore: RegistryLookupStore;
   readonly organizationsRegistryLookupService: RegistryLookupService;
+  readonly organizationsTaxIdRetryService: TaxIdRetryService;
   readonly organizationReadPort: OrganizationReadPort;
   readonly organizationRestrictionPort: OrganizationRestrictionService;
   readonly organizationTreeService: OrganizationTreeService;
@@ -448,6 +497,13 @@ export interface OrganizationsCradle {
   /** The storefront invitation limit, on the composition's Redis: one budget per Organization across processes. */
   readonly organizationsInvitationCreateLimit: InvitationCreateLimit;
   readonly organizationsPasswordResetProcessor: (job: PasswordResetRequestJobLike) => Promise<unknown>;
+  /** Issue #3174 — the verification e-mails' queue, its consumer's body, and *Send again*'s budgets. */
+  readonly organizationsEmailVerificationProducer: EmailVerificationRequestProducer;
+  readonly organizationsEmailVerificationProcessor: (job: EmailVerificationJobLike) => Promise<void>;
+  /** The queued e-mail to a removed member (issue #3115). */
+  readonly organizationsMemberRemovedProducer: MemberRemovedProducer;
+  readonly organizationsMemberRemovedProcessor: (job: { readonly data: MemberRemovedJob }) => Promise<void>;
+  readonly organizationsEmailVerificationResendLimit: EmailVerificationResendLimit;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -538,6 +594,23 @@ export function registerModule(ctx: ModuleContext): void {
    * contribute rules beside it; `OrganizationModerationService.evaluateModeration`
    * evaluates them all and records the decision.
    */
+  /** The sales channels an Organization is connected to, through the kernel's membership reader, read per call. */
+  const connectedChannels = (organizationId: string) =>
+    lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity('organization', organizationId);
+
+  /** The channel an e-mail to a customer of the Organization is written on when no request names one. */
+  const mailChannelIdFor = async (organizationId: string): Promise<string> => {
+    const organization = isUuidShape(organizationId)
+      ? await cradle().emFactory().findOne(Organization, { id: organizationId })
+      : null;
+    const own = organization ? ownMailChannelId(organization, await connectedChannels(organizationId)) : null;
+    return own ?? (await cradle().salesChannelResolutionPort.getSystemDefault()).id;
+  };
+  ctx.di.providePort(
+    'organizationMailChannelPort',
+    ctx.asFunction((): OrganizationMailChannelPort => ({ mailChannelIdFor })).singleton(),
+  );
+
   const moderationPolicy = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
     default: moderationDefaultRule(
       async () =>
@@ -695,12 +768,22 @@ export function registerModule(ctx: ModuleContext): void {
     'organizationRoleReadPort',
     ctx.asFunction(permissionService).singleton(),
   );
+  // Issue #3096 — what a sign-in does beyond issuing the session belongs to the modules that depend on this
+  // one, so they push it here; nothing in this module names them.
+  ctx.di.providePort(
+    'customerSignInStepRegistry',
+    ctx.asFunction(() => new CustomerSignInStepRegistry((id) => effectiveState.isPresent(id))).singleton(),
+  );
+  const signInSteps: CustomerSignInSteps = {
+    steps: () => lazyPort<CustomerSignInStepRegistry>(ctx, 'customerSignInStepRegistry').present(),
+    contributedHook: () => cradle().organizationsLoginHook,
+  };
   /**
    * Issue #368 — the post-sign-in step for a route that establishes a customer
    * session itself: `mfa`'s second-step verify and enforced-enrolment
    * completion, and (issue #1188) its federated callback, which also names the
    * channel the sign-in was started on. The same function the password sign-in
-   * runs, over the same contributed hook, read at call time; the account's
+   * runs, over the same registered steps, read at call time; the account's
    * organization is looked up here because those routes know only the account.
    */
   ctx.di.providePort<CustomerSignInCompletionPort>(
@@ -708,19 +791,31 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(
         (): CustomerSignInCompletionPort => ({
-          complete: async ({ customerAccountId, cookies, log, salesChannelId }) => {
-            const account = await lazyPort<CustomerAccountReadPort>(
-              ctx,
-              'customerAccountReadPort',
-            ).findById(customerAccountId);
-            if (!account) return { cartMerge: null, clearAnonymousCartCookie: false };
-            return completeCustomerSignIn((input) => cradle().organizationsLoginHook(input), {
-              customerAccountId,
-              organizationId: account.organizationId ?? null,
-              cookies,
-              log,
-              salesChannelId: salesChannelId ?? null,
-            });
+          complete: (input) =>
+            completeCustomerSignInOf(
+              signInSteps,
+              (id) => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort').findById(id),
+              input,
+            ),
+        }),
+      )
+      .singleton(),
+  );
+
+  /**
+   * Issue #3174 — an account is asked to prove its address: `customers`' private
+   * registration, *Send again* and an address an administrator changed. The
+   * message is composed and sent by the queue's consumer below.
+   */
+  ctx.di.providePort<CustomerEmailVerificationPort>(
+    'customerEmailVerificationPort',
+    ctx
+      .asFunction(
+        ({ organizationsEmailVerificationProducer }: OrganizationsCradle): CustomerEmailVerificationPort => ({
+          request: async (input) => {
+            if (!(await organizationsEmailVerificationProducer.enqueue(input))) {
+              ctx.log.warn({}, '[organizations] no queue is composed; the e-mail verification request was not queued');
+            }
           },
         }),
       )
@@ -800,6 +895,12 @@ export function registerModule(ctx: ModuleContext): void {
   const readRegistryLookupEnabled = (): Promise<boolean> =>
     readSetting<boolean>(ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_ENABLED, registryLookupEnabledSchema, false);
 
+  /** Which registries answer for a Polish number; `gus_mf` on any error. */
+  const readRegistryLookupPlSources = async (): Promise<RegistryPlSources> =>
+    parsePlSources(
+      await readSetting<string>(ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_PL_SOURCES, registryLookupPlSourcesSchema, 'gus_mf'),
+    );
+
   ctx.di.register({
     // Production contributes nothing and reaches the real registries.
     organizationsTaxIdClients: ctx
@@ -825,6 +926,22 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ redis }: OrganizationsCradle) => new RegistryLookupStore(redis))
       .singleton(),
 
+    // Issue #1878 — repeats the lookups a registry did not answer.
+    organizationsTaxIdRetryService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, eventBus, organizationsRegistryLookupStore }: OrganizationsCradle) =>
+          new TaxIdRetryService({
+            emFactory,
+            commandBus,
+            clients: () => cradle().organizationsTaxIdClients,
+            budgets: organizationsRegistryLookupStore,
+            readPlSources: readRegistryLookupPlSources,
+            events: eventBus,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
     organizationsRegistryLookupService: ctx
       .asFunction(
         ({ organizationsRegistryLookupStore }: OrganizationsCradle) =>
@@ -832,21 +949,16 @@ export function registerModule(ctx: ModuleContext): void {
             // Read per lookup, so a composition's contribution is what runs.
             clients: () => cradle().organizationsRegistryClients,
             store: organizationsRegistryLookupStore,
-            readPlSources: () =>
-              readSetting<string>(
-                ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_PL_SOURCES,
-                registryLookupPlSourcesSchema,
-                'gus_mf',
-              ),
+            readPlSources: readRegistryLookupPlSources,
             resolveGusCredential,
             logger: delegatingLogger,
           }),
       )
       .singleton(),
 
-    // Default: a login does nothing beyond logging in.
+    // Default: no hook beside the registered steps.
     organizationsLoginHook: ctx
-      .asFunction((): OrganizationsCradle['organizationsLoginHook'] => async () => ({}))
+      .asFunction((): OrganizationsCradle['organizationsLoginHook'] => null)
       .singleton(),
 
     organizationModerationService: ctx
@@ -876,20 +988,17 @@ export function registerModule(ctx: ModuleContext): void {
             {
               policy: () => moderationPolicy,
               registrationChannelIds: async (organizationId) =>
-                (
-                  await lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity(
-                    'organization',
-                    organizationId,
-                  )
-                ).map((channel) => channel.id),
+                (await connectedChannels(organizationId)).map((channel) => channel.id),
               log: ctx.log,
             },
-            // Where the approval and rejection messages get their language
-            // (`specs/093-backend-delivered-prose/` § the seam-B carve-out).
-            // Until this argument existed both were composed as hard-coded
-            // Polish prose and handed to `emailMailer` directly, so a buyer on
-            // an English sales channel received Polish unconditionally.
+            // The approval and rejection e-mails' templates, and the channel
+            // whose template they use (issue #3107).
             lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+            connectedChannels,
+            (salesChannelId) => {
+              const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
+              return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
+            },
           ),
       )
       .singleton(),
@@ -914,10 +1023,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #94 — the fallback e-mail is written in the language the
             // template path sends in: the system-default channel's.
             translate: organizationsTranslate,
-            resolveLanguage: async () =>
-              supportedLanguageOf(
-                (await cradle().salesChannelResolutionPort.getSystemDefault()).defaultLanguage,
-              ),
+            resolveLanguage: () => registrationEmailLanguage(cradle().salesChannelResolutionPort),
+            adminBaseUrl: () => configuredAdminBaseUrl(),
           }),
       )
       .singleton(),
@@ -933,7 +1040,6 @@ export function registerModule(ctx: ModuleContext): void {
             translateModule: (moduleId, key, language) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
             emFactory,
-            eventBus,
             commandBus,
             auditLogService,
             // Feature 075, Phase C (issue #195) — the record-mapping adapter,
@@ -1001,6 +1107,12 @@ export function registerModule(ctx: ModuleContext): void {
             // above is used.
             readChannelStorefrontUrl: (salesChannelId) =>
               cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            // Issue #2991 — the zone an invitation names its last day in.
+            channelTimeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             // Issue #1422 — resolved per call, so the registration the
             // container holds when a request arrives is the one used.
             passwordResetRequests: {
@@ -1013,6 +1125,11 @@ export function registerModule(ctx: ModuleContext): void {
             },
             invitationCreateLimit: {
               take: (organizationId) => cradle().organizationsInvitationCreateLimit.take(organizationId),
+            },
+            emailVerification: lazyPort<CustomerEmailVerificationPort>(ctx, 'customerEmailVerificationPort'),
+            memberRemoved: { enqueue: (job) => cradle().organizationsMemberRemovedProducer.enqueue(job) },
+            emailVerificationResendLimit: {
+              admits: (account) => cradle().organizationsEmailVerificationResendLimit.admits(account),
             },
             exposeTestProbe: cradle().organizationsExposeTestProbe,
             // `specs/191-membership-join-requests/` WP-3 — the conflict policy,
@@ -1034,7 +1151,7 @@ export function registerModule(ctx: ModuleContext): void {
             requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
             resolveCustomerContext: (req: FastifyRequest) =>
               cradle().customerContextResolver(req),
-            onLogin: (input) => cradle().organizationsLoginHook(input),
+            signInSteps,
             roleService: cradle().organizationRoleService,
             roleCache: cradle().organizationRoleCache,
             organizationPermissions: () =>
@@ -1043,12 +1160,8 @@ export function registerModule(ctx: ModuleContext): void {
             // role Command `customer_accounts` publishes (research R-22).
             organizationRoles: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
             customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
-            // #667 — the invitation e-mail's role label is written in the
-            // language the template path sends in: the system-default channel's.
-            resolveEmailLanguage: async () =>
-              supportedLanguageOf(
-                (await cradle().salesChannelResolutionPort.getSystemDefault()).defaultLanguage,
-              ),
+            companyChannel: async (organizationId) =>
+              cradle().salesChannelResolutionPort.getById(await mailChannelIdFor(organizationId)),
             // Registered unconditionally. Before T138 each of these four was an
             // optional argument, and an omitted one silently removed a route
             // surface: no `restrictionService` meant no storefront preflight,
@@ -1081,6 +1194,7 @@ export function registerModule(ctx: ModuleContext): void {
               // `specs/188-policy-points/` FR-036 — a resolved deferred lookup
               // re-evaluates the moderation policy (the subscriber below).
               events: eventBus,
+              readPlSources: readRegistryLookupPlSources,
             }),
           }),
       )
@@ -1138,6 +1252,12 @@ export function registerModule(ctx: ModuleContext): void {
           ),
       )
       .singleton(),
+  );
+
+  // Issue #905 — whether the shop has a private customer at all.
+  ctx.di.providePort<PersonalOrganizationReadPort>(
+    'personalOrganizationReadPort',
+    ctx.asFunction(({ emFactory }: OrganizationsCradle) => new PersonalOrganizationReadService(emFactory)).singleton(),
   );
 
   // --- Organization merge (`specs/192-organization-merge/`) -----------------
@@ -1229,6 +1349,18 @@ export function registerModule(ctx: ModuleContext): void {
         const registry = ctx.cradle<{ formRegistry?: FieldWritePermissionReader }>();
         return 'formRegistry' in registry ? registry.formRegistry : undefined;
       },
+    });
+  });
+  // Issue #1031 — the Organization's own change history: the platform's audit
+  // log for what happened, this module's value store for the values.
+  ctx.routes(async (app) => {
+    await registerOrganizationHistoryRoutes(app, {
+      emFactory: cradle().emFactory,
+      requireAdminAny: deferRequireAdminAny(() => cradle().requireAdminAny),
+      salesRepScope: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
+      auditLog: cradle().auditLogService,
+      adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+      permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
     });
   });
   /**
@@ -1564,6 +1696,84 @@ export function registerModule(ctx: ModuleContext): void {
     });
   });
 
+  /** Issue #3174 — the verification e-mails, served from a queue as the password reset's are. */
+  ctx.di.register({
+    organizationsEmailVerificationProducer: ctx
+      .asFunction(({ moduleQueueRedis }: OrganizationsCradle) => createEmailVerificationRequestProducer(moduleQueueRedis))
+      .singleton(),
+    organizationsEmailVerificationResendLimit: ctx
+      .asFunction(({ redis }: OrganizationsCradle) => new EmailVerificationResendLimit({ redis, log: ctx.log }))
+      .singleton(),
+    organizationsEmailVerificationProcessor: ctx
+      .asFunction(({ emFactory, storefrontBaseUrl }: OrganizationsCradle) =>
+        emailVerificationProcessor(
+          new EmailVerificationDelivery({
+            emFactory,
+            accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            accountChannelId: mailChannelIdFor,
+            channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
+            originFor: createStorefrontAddressResolver(
+              (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+              storefrontBaseUrl,
+            ),
+            templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+            mailer: lazyPort<EmailMailerPort>(ctx, 'emailMailer'),
+            log: ctx.log,
+          }),
+        ),
+      )
+      .singleton(),
+  });
+  ctx.routes(async (app) => {
+    const queues = cradle();
+    app.addHook('onClose', () => queues.organizationsEmailVerificationProducer.close());
+    startEmailVerificationRequests({
+      process: queues.organizationsEmailVerificationProcessor,
+      processRunsWorkers: queues.processRunsWorkers,
+      moduleQueueRedis: queues.moduleQueueRedis,
+      // The job names an account, so the drain never logs its data.
+      attach: (worker) => ctx.worker(worker, { logJobData: false, logger: app.log }),
+    });
+  });
+
+  /** Issue #3115 — the e-mail that tells a removed member so, served from a queue too. */
+  ctx.di.register({
+    organizationsMemberRemovedProducer: ctx
+      .asFunction(({ moduleQueueRedis }: OrganizationsCradle) => createMemberRemovedProducer(moduleQueueRedis))
+      .singleton(),
+    organizationsMemberRemovedProcessor: ctx
+      .asFunction(({ emFactory }: OrganizationsCradle) =>
+        memberRemovedProcessor(
+          new MemberRemovedDelivery({
+            emFactory,
+            accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            organizationChannelId: mailChannelIdFor,
+            channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
+            // Asked per job: with the newsletter off the e-mail says nothing about it.
+            newsletterOf: async (account, language) =>
+              effectiveState.isPresent('newsletter')
+                ? lazyPort<NewsletterAccountSubscriptionPort>(ctx, 'newsletterAccountSubscriptionPort').runningSubscriptionOf(
+                    { id: account.id, email: account.email },
+                    language,
+                  )
+                : null,
+            templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+          }),
+        ),
+      )
+      .singleton(),
+  });
+  ctx.routes(async (app) => {
+    const queues = cradle();
+    app.addHook('onClose', () => queues.organizationsMemberRemovedProducer.close());
+    startMemberRemoved({
+      process: queues.organizationsMemberRemovedProcessor,
+      processRunsWorkers: queues.processRunsWorkers,
+      moduleQueueRedis: queues.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logJobData: false, logger: app.log }),
+    });
+  });
+
   /**
    * Feature 173 — the registration company lookup's two anonymous endpoints,
    * always registered; the switch is read per request (research R-16).
@@ -1588,6 +1798,12 @@ export function registerModule(ctx: ModuleContext): void {
       isEnabled: readRegistryLookupEnabled,
       lookupService: () => cradle().organizationsRegistryLookupService,
       joinRequestsOffered: () => composedJoinRequests().offered(),
+    });
+    // *Fetch company data* on the admin *New organization* form: the same
+    // lookup behind the create's own code, whatever the storefront switch says.
+    await registerAdminRegistryLookupRoutes(app, {
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+      lookupService: () => cradle().organizationsRegistryLookupService,
     });
   });
 
@@ -1686,6 +1902,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('new_org_registration', NEW_ORG_REGISTRATION_DEFAULT, 'organizations');
     defaults.register('organization_approved', ORGANIZATION_APPROVED_DEFAULT, 'organizations');
     defaults.register('organization_rejected', ORGANIZATION_REJECTED_DEFAULT, 'organizations');
+    defaults.register(CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE, CUSTOMER_EMAIL_VERIFICATION_DEFAULT, 'organizations');
+    defaults.register(MEMBER_REMOVED_EMAIL_CODE, MEMBER_REMOVED_DEFAULT, 'organizations');
     defaults.register(PASSWORD_RESET_EMAIL_CODE, PASSWORD_RESET_DEFAULT, 'organizations');
     // `specs/191-membership-join-requests/` `contracts/join-requests.md` §4.
     defaults.register(JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT, 'organizations');
@@ -1737,6 +1955,23 @@ export function registerModule(ctx: ModuleContext): void {
         translate: (key, language) => i18n.translate('organizations', key, language),
       }),
     );
+  });
+
+  // Issue #1878 — the clock of the automatic tax-ID lookups, attached through `ctx.worker` so it
+  // stops with the module and only where this process consumes queues.
+  ctx.routes(async (app) => {
+    const cradle = () => ctx.cradle<OrganizationsCradle>();
+    await startTaxIdRetries({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      retries: cradle().organizationsTaxIdRetryService,
+      isPresent: () => effectiveState.isPresent('organizations'),
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
   });
 
   // `specs/191-membership-join-requests/` WP-2 — the join requests' port,
@@ -1835,6 +2070,8 @@ export const entities = [
   OrganizationJoinRequest,
   // `specs/188-policy-points/` WP-B — one row per applied moderation evaluation.
   OrganizationModerationEvaluation,
+  // Issue #1031 — the values one write changed, for the Organization's own history.
+  OrganizationValueChange,
 ];
 
 /**

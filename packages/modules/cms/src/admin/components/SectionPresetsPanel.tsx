@@ -8,10 +8,13 @@ import {
   presetBlockNames,
   type SectionPreset,
 } from '@endora-commerce/cms-components/editor/section-presets';
-import { SECTION_PRESET_COPY } from '@endora-commerce/cms-components/editor/section-preset-copy';
+import {
+  SECTION_PRESET_COPY,
+  sectionPresetCopyFromBundle,
+} from '@endora-commerce/cms-components/editor/section-preset-copy';
 import { contentDefaultsIn, isTopLevelParent, useContentLocale } from '@endora-commerce/page-builder-core';
 import { usePageBuilderPuck } from '@endora-commerce/page-builder-core/editor';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 
 const ROOT_ZONE = 'root:default-zone';
 
@@ -50,13 +53,16 @@ function insertionPoint(puck: PuckApi): { zone: string; index: number } {
  * `insert` action at the top level and then filled with the preset's tree, so
  * the page around them is kept and one undo removes the whole section. The
  * panel's own copy is in the admin's language; the placeholder copy a preset
- * inserts is content, in the content language being edited (issue #1684). A
+ * inserts is content, in the content language being edited (issue #1684),
+ * read from the `core` bundle in that language once it has been read, and
+ * from the built-in en/pl table until then (issue #2557). A
  * preset whose blocks this editor does not offer (another context) is not
  * listed; with none left, the panel is not rendered.
  */
 export function SectionPresetsPanel(): ReactElement | null {
   const t = useTranslation('cms');
   const contentLocale = useContentLocale();
+  const contentIn = useTranslationIn('core', contentLocale);
   const getPuck = useGetPuck();
   const components = usePageBuilderPuck((s) => s.config.components);
   const [status, setStatus] = useState('');
@@ -74,7 +80,10 @@ export function SectionPresetsPanel(): ReactElement | null {
 
   const insert = (preset: SectionPreset): void => {
     const puck = getPuck();
-    const tree: ComponentData = preset.build(contentDefaultsIn(SECTION_PRESET_COPY, contentLocale));
+    const copy = contentIn.ready
+      ? sectionPresetCopyFromBundle(contentIn, contentLocale)
+      : contentDefaultsIn(SECTION_PRESET_COPY, contentLocale);
+    const tree: ComponentData = preset.build(copy);
     const { zone: destinationZone, index: destinationIndex } = insertionPoint(puck);
     puck.dispatch({
       type: 'insert',

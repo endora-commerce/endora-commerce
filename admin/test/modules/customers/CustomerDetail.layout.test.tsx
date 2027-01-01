@@ -124,7 +124,7 @@ function renderDetail(initialEntry = `/customers/${CUSTOMER_ID}`): void {
     </MemoryRouter>,
     {
       session: adminSession({ permissions: ['*'] }),
-      presence: modulePresence({ present: ['customers', 'test_defaults'] }),
+      presence: modulePresence({ present: ['customers', 'mfa', 'quote_requests', 'test_defaults'] }),
       contributions: [{ moduleId: 'test_defaults', contributions: { zones: [DEFAULTS] } }],
       bundle,
     },
@@ -150,7 +150,7 @@ beforeEach(() => {
   state = { blocked: false, deleted: false };
   getSpy.mockReset().mockImplementation(async (url: string) => {
     if (url === DETAIL_URL) return { data: customer() };
-    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [] } };
     if (url === `${DETAIL_URL}/carts`) return { data: { current: null, abandoned: [] } };
     // Custom-field definitions, the pickers' options, the history lists.
     return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
@@ -160,11 +160,12 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('customer detail — two tabs instead of eleven cards (#1517)', () => {
+describe('customer detail — tabs instead of eleven cards (#1517)', () => {
   it('opens on Profile: the account, its organization and group as fields, the zone panels', async () => {
     renderDetail();
-    const [profile, activity, ...rest] = await tabs();
+    const [profile, activity, history, ...rest] = await tabs();
     expect(rest).toEqual([]);
+    expect(history).toHaveTextContent(T('detail.tabs.history'));
     expect(profile).toHaveTextContent(T('detail.tabs.profile'));
     expect(activity).toHaveTextContent(T('detail.tabs.activity'));
     expect(profile).toHaveAttribute('aria-selected', 'true');
@@ -206,6 +207,22 @@ describe('customer detail — two tabs instead of eleven cards (#1517)', () => {
       expect(within(panel).getByRole('heading', { name: T(key) })).toBeInTheDocument();
     }
     expect(within(panel).queryByRole('heading', { name: new RegExp(T('detail.info.title')) })).toBeNull();
+  });
+
+  it('History is read only once it is opened, and says so when it is empty (#3627)', async () => {
+    const user = userEvent.setup();
+    const answer = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((url: string, ...rest: unknown[]) =>
+      url.includes('/history?') ? Promise.resolve({ data: [], pagination: { hasMore: false, limit: 20 }, truncated: false }) : answer(url, ...rest),
+    );
+    renderDetail();
+    const [, , history] = await tabs();
+    const asked = () => getSpy.mock.calls.filter(([url]) => String(url).includes('/history')).length;
+    expect(asked()).toBe(0);
+    await user.click(history!);
+    expect(await screen.findByText(T('history.empty'))).toBeInTheDocument();
+    expect(asked()).toBe(1);
+    expect(screen.queryByRole('heading', { name: T('detail.orders.title') })).toBeNull();
   });
 
   it('opens on Activity from ?tab=activity', async () => {
@@ -293,6 +310,7 @@ describe('customer detail — strings (#1517)', () => {
       'detail.tabs.label',
       'detail.tabs.profile',
       'detail.tabs.activity',
+      'detail.tabs.history',
       'detail.tabs.unsaved',
       'detail.done.passwordReset',
       'detail.done.block',

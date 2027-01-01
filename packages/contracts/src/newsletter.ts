@@ -37,7 +37,7 @@ export type CampaignTargetType = z.infer<typeof campaignTargetTypeSchema>;
 
 /**
  * A campaign's lifecycle. A dispatched campaign ends, once no send record is
- * left queued, in `sent` (every recipient was handed to the provider),
+ * left queued, in `sent` (every e-mail was handed to the provider, or skipped),
  * `partially_failed` (some sends failed) or `failed` (every send failed) —
  * issue #1394.
  */
@@ -67,6 +67,8 @@ export const sendRecordStatusSchema = z.enum([
   'failed',
   'bounced',
   'complained',
+  // Not sent: the subscriber had left the newsletter by its turn (issue #3436).
+  'skipped',
 ]);
 export type SendRecordStatus = z.infer<typeof sendRecordStatusSchema>;
 
@@ -182,6 +184,8 @@ export const subscriberConsentRecordSchema = z.object({
   /** The text exactly as shown (FR-010). */
   text: newsletterConsentTextSchema,
   language: newsletterConsentLanguageSchema,
+  /** The sales channel whose consents were asked; `null` when it was not recorded. */
+  salesChannelId: z.string().uuid().nullable(),
   grantedAt: z.string().datetime(),
   source: newsletterConsentSourceSchema,
   withdrawnAt: z.string().datetime().nullable(),
@@ -190,7 +194,15 @@ export type SubscriberConsentRecord = z.infer<typeof subscriberConsentRecordSche
 
 export const subscriberDetailSchema = subscriberSummarySchema.extend({
   customerAccountId: z.string().uuid().nullable(),
+  /**
+   * Another account has verified the address, and the subscriber is still to be
+   * given to it; `null` when none has. Its id is `null` for a reader who does
+   * not reach that account.
+   */
+  verifiedBy: z.object({ customerAccountId: z.string().uuid().nullable() }).nullable(),
   customFields: z.record(z.string(), customFieldValueSchema),
+  /** The language the subscriber signed up in; `null` when it is not known. */
+  language: newsletterConsentLanguageSchema.nullable(),
   confirmedAt: z.string().datetime().nullable(),
   unsubscribedAt: z.string().datetime().nullable(),
   unsubscribeReason: z.string().nullable(),
@@ -207,6 +219,20 @@ export const subscriberDetailSchema = subscriberSummarySchema.extend({
 });
 export type SubscriberDetail = z.infer<typeof subscriberDetailSchema>;
 
+/**
+ * Issue #3755 — what deleting one subscriber now keeps of their consents, asked by the delete dialog before
+ * the operator confirms:
+ *
+ * - `none` — the subscriber has no consent record: nothing is kept, and no e-mail is sent;
+ * - `kept` — each record is kept in the archive of e-mail consents, and the address gets one e-mail;
+ * - `kept_without_email` — kept, and no e-mail: the sign-up was never confirmed, or the address hard-bounced;
+ * - `not_kept` — no usable encryption key is set for the archive: nothing is kept, and no e-mail is sent.
+ */
+export const subscriberDeletionProofSchema = z.object({
+  proof: z.enum(['none', 'kept', 'kept_without_email', 'not_kept']),
+});
+export type SubscriberDeletionProof = z.infer<typeof subscriberDeletionProofSchema>;
+
 export const subscriberListResponseSchema = z.object({
   items: z.array(subscriberSummarySchema),
   page: z.number().int(),
@@ -215,12 +241,30 @@ export const subscriberListResponseSchema = z.object({
 });
 export type SubscriberListResponse = z.infer<typeof subscriberListResponseSchema>;
 
+/**
+ * `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` —
+ * what still receives, or waits to receive, the newsletter for one customer account.
+ */
+export const customerNewsletterSubscriptionsSchema = z.object({
+  /** The subscribers the account owns, with the one of an address it has verified that is still to be given to it. */
+  owned: z.array(subscriberSummarySchema),
+  /**
+   * A subscriber with the account's e-mail address that no account owns, as the
+   * account has not verified the address: whether it is the customer's is not known.
+   */
+  sameAddress: subscriberSummarySchema.nullable(),
+});
+export type CustomerNewsletterSubscriptions = z.infer<typeof customerNewsletterSubscriptionsSchema>;
+
 export const createSubscriberRequestSchema = z.object({
   email: emailSchema,
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
   source: z.string().max(64).optional(),
+  /** Also the channel the attested consents are recorded for; without it their channel stays unknown. */
   salesChannelId: z.string().uuid().optional(),
+  /** The subscriber's language, one of the platform's. Absent, it stays as it is. */
+  language: newsletterConsentLanguageSchema.optional(),
   /**
    * Feature 196 — the codes the operator attests (FR-023): recorded with source
    * `admin` or `api` in the platform default language, never enforced.
@@ -249,6 +293,8 @@ export const subscriberListQuerySchema = z.object({
   q: z.string().optional(),
   /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
   missingConsent: newsletterConsentCodeSchema.optional(),
+  /** Subscribers owned by this customer account; never matched by address. */
+  customerAccountId: z.string().uuid().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(200).default(50),
 });
@@ -273,6 +319,8 @@ export const campaignStatsSchema = z.object({
   sent: z.number().int(),
   delivered: z.number().int(),
   failed: z.number().int(),
+  /** Not sent, because the subscriber had left the newsletter by then. */
+  skipped: z.number().int(),
   opened: z.number().int(),
   clicked: z.number().int(),
   openRate: z.number(),
@@ -281,13 +329,42 @@ export const campaignStatsSchema = z.object({
 });
 export type CampaignStats = z.infer<typeof campaignStatsSchema>;
 
+/** Subscribers in the chosen audience who do not get the campaign; each is counted once, under the first reason that applies. */
+export const campaignAudienceLeftOutSchema = z.object({
+  /** Marketing consents given only in other sales channels than the campaign's (the default one when it has none); counted with the filter off too. */
+  otherChannel: z.number().int(),
+  /** A marketing consent, but no record of the sales channel it was given in; `0` while the channel filter is off. */
+  channelUnknown: z.number().int(),
+  /** No active marketing consent is recorded; `0` while the channel filter is off. */
+  consentMissing: z.number().int(),
+  /** No language; `0` while the language filter is off. */
+  languageUnknown: z.number().int(),
+});
+export type CampaignAudienceLeftOut = z.infer<typeof campaignAudienceLeftOutSchema>;
+
+/**
+ * Why a campaign was not sent, or not to everybody, apart from failures of
+ * single e-mails: its sales channel was deleted or switched off by the time it
+ * was due, or it could not be queued within a day of it. A campaign that found
+ * nobody in its audience by then ends `sent`, and carries `audience_empty`.
+ */
+export const campaignFailureReasonSchema = z.enum(['channel_unavailable', 'too_late', 'audience_empty']);
+export type CampaignFailureReason = z.infer<typeof campaignFailureReasonSchema>;
+
 export const campaignDetailSchema = campaignSummarySchema.extend({
   content: puckDataTreeSchema,
   salesChannelId: z.string().uuid().nullable(),
   language: z.string(),
   targetTagIds: z.array(z.string().uuid()),
+  /** Only subscribers with an active marketing consent given in `salesChannelId`. */
+  audienceByChannel: z.boolean(),
+  /** Only subscribers whose own language is `language`. */
+  audienceByLanguage: z.boolean(),
   trackingEnabled: z.boolean(),
   audienceEstimate: z.number().int().nullable(),
+  /** `null` when `audienceEstimate` is. */
+  audienceLeftOut: campaignAudienceLeftOutSchema.nullable(),
+  failureReason: campaignFailureReasonSchema.nullable(),
   stats: campaignStatsSchema.nullable(),
   version: z.number().int(),
   updatedAt: z.string().datetime(),
@@ -302,14 +379,39 @@ export const createCampaignRequestSchema = z.object({
   content: puckDataTreeSchema,
   targetType: campaignTargetTypeSchema,
   targetTagIds: z.array(z.string().uuid()).optional(),
+  /** Needs `salesChannelId`. */
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
   trackingEnabled: z.boolean().optional(),
 });
 export type CreateCampaignRequest = z.infer<typeof createCampaignRequestSchema>;
 
 export const updateCampaignRequestSchema = createCampaignRequestSchema.partial().extend({
+  /** `null` takes the sales channel off the campaign. */
+  salesChannelId: z.string().uuid().nullable().optional(),
   expectedVersion: z.number().int(),
 });
 export type UpdateCampaignRequest = z.infer<typeof updateCampaignRequestSchema>;
+
+/** The audience of a campaign as the editor holds it, saved or not. */
+export const estimateCampaignAudienceRequestSchema = z.object({
+  targetType: campaignTargetTypeSchema,
+  targetTagIds: z.array(z.string().uuid()).optional(),
+  /** The members of the manual group, for `targetType: 'group'`. */
+  subscriberIds: z.array(z.string().uuid()).optional(),
+  salesChannelId: z.string().uuid().nullable().optional(),
+  language: z.string().min(2).max(12),
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
+});
+export type EstimateCampaignAudienceRequest = z.infer<typeof estimateCampaignAudienceRequestSchema>;
+
+/** Who a send would reach now. */
+export const campaignAudienceEstimateSchema = z.object({
+  count: z.number().int(),
+  leftOut: campaignAudienceLeftOutSchema,
+});
+export type CampaignAudienceEstimate = z.infer<typeof campaignAudienceEstimateSchema>;
 
 export const setCampaignGroupRequestSchema = z.object({
   subscriberIds: z.array(z.string().uuid()),
@@ -354,12 +456,22 @@ export type RenderedEmail = z.infer<typeof renderedEmailSchema>;
 // (5) Automations
 // ---------------------------------------------------------------------------
 
+/**
+ * What tells a step from the others when the list is edited: a subscriber
+ * waiting in a paused automation goes on from the step with this id. Always
+ * present in an answer. In a request, a step without one is new; when no step
+ * of the list has one, the steps are matched with the stored ones instead.
+ */
+const automationStepIdSchema = z.string().uuid().optional();
+
 export const automationSendStepSchema = z.object({
+  id: automationStepIdSchema,
   type: z.literal('send'),
   subject: z.string().min(1),
   content: puckDataTreeSchema,
 });
 export const automationWaitStepSchema = z.object({
+  id: automationStepIdSchema,
   type: z.literal('wait'),
   days: z.number().int().positive().max(365),
 });
@@ -374,17 +486,33 @@ export const automationSummarySchema = z.object({
   name: z.string(),
   status: automationStatusSchema,
   triggerType: automationTriggerTypeSchema,
+  /** `null`: none was chosen, and the automation goes by the default one. */
+  salesChannelId: z.string().uuid().nullable(),
   stepCount: z.number().int(),
+  /** The subscribers who are sent their next e-mail as soon as a paused automation is activated; 0 for any other. */
+  sendsOnActivation: z.number().int(),
   createdAt: z.string().datetime(),
 });
 export type AutomationSummary = z.infer<typeof automationSummarySchema>;
 
+/** How many subscribers' runs of an automation stand where. */
+export const automationRunCountsSchema = z.object({
+  /** Waiting for a step. */
+  active: z.number().int(),
+  completed: z.number().int(),
+  /** Ended because the subscriber left the newsletter, or their marketing consents are for other sales channels alone. */
+  cancelled: z.number().int(),
+  /** Ended because a step was more than seven days late (issue #3185). */
+  expired: z.number().int(),
+});
+export type AutomationRunCounts = z.infer<typeof automationRunCountsSchema>;
+
 export const automationDetailSchema = automationSummarySchema.extend({
   triggerTagIds: z.array(z.string().uuid()),
-  salesChannelId: z.string().uuid().nullable(),
   language: z.string(),
   reentryPolicy: reentryPolicySchema,
   steps: z.array(automationStepSchema),
+  runs: automationRunCountsSchema,
   version: z.number().int(),
   updatedAt: z.string().datetime(),
 });
@@ -397,11 +525,19 @@ export const createAutomationRequestSchema = z.object({
   salesChannelId: z.string().uuid().optional(),
   language: z.string().min(2).max(12),
   reentryPolicy: reentryPolicySchema.default('once'),
-  steps: z.array(automationStepSchema),
+  steps: z.array(automationStepSchema).refine(
+    (steps) => {
+      const ids = steps.flatMap((step) => (step.id ? [step.id] : []));
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'Two steps have the same id.' },
+  ),
 });
 export type CreateAutomationRequest = z.infer<typeof createAutomationRequestSchema>;
 
 export const updateAutomationRequestSchema = createAutomationRequestSchema.partial().extend({
+  /** `null` takes the sales channel off the automation. */
+  salesChannelId: z.string().uuid().nullable().optional(),
   expectedVersion: z.number().int(),
 });
 export type UpdateAutomationRequest = z.infer<typeof updateAutomationRequestSchema>;
@@ -496,7 +632,12 @@ export type TestProviderRequest = z.infer<typeof testProviderRequestSchema>;
 
 export const testProviderResponseSchema = z.union([
   z.object({ ok: z.literal(true) }),
-  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    /** `not_configured`: no usable e-mail credential is chosen, so there was nothing to test. */
+    reason: z.literal('not_configured').optional(),
+  }),
 ]);
 export type TestProviderResponse = z.infer<typeof testProviderResponseSchema>;
 
@@ -534,11 +675,34 @@ export const publicUnsubscribeRequestSchema = z.object({
 });
 export type PublicUnsubscribeRequest = z.infer<typeof publicUnsubscribeRequestSchema>;
 
+/**
+ * `ok: false` — the link is no longer valid and ended nothing. It does not say
+ * whether the address is subscribed: a subscriber deleted and signed up again has
+ * a link of its own.
+ */
+export const publicUnsubscribeResponseSchema = z.object({ ok: z.boolean() });
+export type PublicUnsubscribeResponse = z.infer<typeof publicUnsubscribeResponseSchema>;
+
 export const selfNewsletterStatusSchema = z.object({
   subscribed: z.boolean(),
   status: subscriberStatusSchema.nullable(),
   tags: z.array(z.object({ code: z.string(), name: z.string() })),
-  canManage: z.literal(true),
+  /**
+   * `false` until the account has verified its e-mail address: the answer then
+   * says nothing about the address (`subscribed: false`, `status: null`, no tags),
+   * except what `unverifiedAddress` does.
+   */
+  canManage: z.boolean(),
+  /**
+   * The account owns an active subscription of another address than the one it
+   * has now: one it used before. Which one is not said.
+   */
+  earlierAddress: z.boolean(),
+  /**
+   * The account owns an active subscription of the address it has now, which it
+   * has not verified. The unsubscribe request without `earlierAddress` ends it.
+   */
+  unverifiedAddress: z.boolean(),
 });
 export type SelfNewsletterStatus = z.infer<typeof selfNewsletterStatusSchema>;
 
@@ -554,6 +718,8 @@ export type SelfSubscribeRequest = z.infer<typeof selfSubscribeRequestSchema>;
 
 export const selfUnsubscribeRequestSchema = z.object({
   reason: z.string().max(2000).optional(),
+  /** Ends what still goes to an address the account used before, and nothing else. */
+  earlierAddress: z.literal(true).optional(),
 });
 export type SelfUnsubscribeRequest = z.infer<typeof selfUnsubscribeRequestSchema>;
 
@@ -574,6 +740,11 @@ export interface NewsletterSendMessage {
 }
 
 export interface NewsletterSendProvider {
+  /**
+   * Has to end or time out well within 15 minutes. That is how long one run
+   * keeps a recipient to itself; after it another run sends the e-mail again,
+   * and the result of this one is not written.
+   */
   send(msg: NewsletterSendMessage): Promise<{ providerMessageId?: string }>;
   verify(): Promise<{ ok: true } | { ok: false; error: string }>;
 }
@@ -716,7 +887,7 @@ export type MoveNewsletterConsentDefinitionRequest = z.infer<typeof moveNewslett
 
 /**
  * The subscriber export's columns, in order. The first eight are unchanged in
- * name and order (FR-022).
+ * name and order (FR-022), and a new column goes to the end.
  */
 export const NEWSLETTER_SUBSCRIBER_CSV_COLUMNS = [
   'email',
@@ -728,6 +899,7 @@ export const NEWSLETTER_SUBSCRIBER_CSV_COLUMNS = [
   'unsubscribeReason',
   'customFields',
   'consents',
+  'language',
 ] as const;
 
 /** One element of the export's `consents` cell, newest first. No text (FR-022). */
@@ -736,8 +908,55 @@ export const subscriberConsentCsvEntrySchema = z
     code: newsletterConsentCodeSchema,
     type: newsletterConsentTypeSchema,
     language: newsletterConsentLanguageSchema,
+    salesChannelId: z.string().uuid().nullable(),
     grantedAt: z.string().datetime(),
     withdrawnAt: z.string().datetime().nullable(),
   })
   .strict();
 export type SubscriberConsentCsvEntry = z.infer<typeof subscriberConsentCsvEntrySchema>;
+
+/** The events the subscriber service emits after its write has committed. */
+export const NEWSLETTER_EVENTS = {
+  /** Somebody signed up; `status` says whether the address is subscribed or still waits for its link. */
+  SUBSCRIBED: 'newsletter.subscribed.v1',
+  /** A `pending` subscriber followed the double opt-in link and is now `active` (issue #1898). */
+  SUBSCRIBER_CONFIRMED: 'newsletter.subscriber_confirmed.v1',
+  UNSUBSCRIBED: 'newsletter.unsubscribed.v1',
+} as const;
+
+/** Payload of {@link NEWSLETTER_EVENTS.SUBSCRIBER_CONFIRMED}. */
+export interface NewsletterSubscriberConfirmedEventV1 {
+  readonly subscriberId: string;
+  readonly email: string;
+  /** The channel the subscriber came from; `null` when none was recorded. */
+  readonly salesChannelId: string | null;
+}
+
+/** The running newsletter subscription of a customer account. */
+export interface RunningNewsletterSubscription {
+  /** The address the newsletter goes to: not always the account's current one. */
+  readonly email: string;
+  /** Ends this subscription and nothing else, without signing in. */
+  readonly unsubscribeUrl: string;
+}
+
+/**
+ * For a message to the owner of an account that has to say whether the newsletter goes on
+ * (issue #3115).
+ *
+ * Container name: `newsletterAccountSubscriptionPort`. Owner: `newsletter`.
+ *
+ * **Owner off:** the seam fails closed. Resolving this port throws `ModuleDisabledError`, so a
+ * consumer asks `effectiveState.isPresent('newsletter')` first and leaves its sentence out.
+ */
+export interface NewsletterAccountSubscriptionPort {
+  /**
+   * The active or pending subscription the account owns, the one of its current address first;
+   * `null`: none. One that has only the account's address is not the account's, so it is not
+   * answered. `language` is the one of the message: the unsubscribe page opens in it.
+   */
+  runningSubscriptionOf(
+    account: { readonly id: string; readonly email: string },
+    language: string,
+  ): Promise<RunningNewsletterSubscription | null>;
+}

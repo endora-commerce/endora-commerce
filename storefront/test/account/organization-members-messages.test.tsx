@@ -87,6 +87,11 @@ async function text(searchParams: Record<string, string>): Promise<string> {
   return visibleText(renderToString(<>{tree as ReactNode}</>));
 }
 
+async function html(searchParams: Record<string, string>): Promise<string> {
+  const tree = await MembersPage({ searchParams: Promise.resolve(searchParams) });
+  return renderToString(<>{tree as ReactNode}</>);
+}
+
 async function redirectOf(action: (data: FormData) => Promise<void>, data: FormData): Promise<string> {
   try {
     await action(data);
@@ -275,7 +280,7 @@ describe('revoking a pending invitation asks first (issue #1214)', () => {
     expect(out).not.toMatch(/<button type="submit"[^>]*>Revoke<\/button>/);
     expect(out).not.toContain('name="invitationId"');
     expect(out).toMatch(
-      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-11 border-bad text-bad"[^>]*>Revoke<\/button>/,
+      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-touch border-bad text-bad"[^>]*>Revoke<\/button>/,
     );
     const dialog = /<dialog\b[^>]*role="alertdialog"[\s\S]*?<\/dialog>/.exec(out)?.[0] ?? '';
     expect(dialog).toContain('Revoke this invitation?');
@@ -288,5 +293,24 @@ describe('revoking a pending invitation asks first (issue #1214)', () => {
     const out = await html();
     expect(out).toContain('Cofnąć to zaproszenie?');
     expect(out).toMatch(/>Cofnij zaproszenie<\/button>/);
+  });
+});
+
+// Issue #3384 (7) — saving a member's new role showed no confirmation.
+describe('a changed role is confirmed on the page', () => {
+  it('redirects with ?status=role_changed', async () => {
+    expect(await redirectOf(changeRoleAction, form([['memberId', 'acc-2'], ['roleId', R_MEMBER]]))).toBe(
+      '/organization/members?status=role_changed',
+    );
+  });
+
+  it('announces it as a status', async () => {
+    expect(await html({ status: 'role_changed' })).toMatch(/<p[^>]*role="status"[^>]*>Role changed\.<\/p>/);
+  });
+
+  it('reads ?status=role_changed in English and Polish', async () => {
+    expect(await text({ status: 'role_changed' })).toContain('Role changed.');
+    locale = 'pl-PL';
+    expect(await text({ status: 'role_changed' })).toContain('Rola została zmieniona.');
   });
 });

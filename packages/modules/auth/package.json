@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-auth",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Authentication primitives — session cookies, bearer-token resolution, and request actor binding.",
@@ -51,19 +51,19 @@
     "@mikro-orm/postgresql": "^7.2.11",
     "fastify": "^5.11.0",
     "fastify-plugin": "^6",
-    "ioredis": "^5"
+    "ioredis": "^6"
   },
   "devDependencies": {
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@endora-commerce/test-kit": "workspace:*",
-    "@mikro-orm/core": "^7.2.13",
-    "@mikro-orm/decorators": "^7.2.13",
-    "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.20.7",
-    "fastify": "^5.12.8",
+    "@mikro-orm/core": "^7.2.16",
+    "@mikro-orm/decorators": "^7.2.16",
+    "@mikro-orm/postgresql": "^7.2.16",
+    "@types/node": "^22.20.8",
+    "fastify": "^5.12.10",
     "fastify-plugin": "^6.0.1",
-    "ioredis": "^5.10.1",
+    "ioredis": "^6.2.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }

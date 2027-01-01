@@ -1,5 +1,6 @@
 import type {
   BulkImportReport,
+  BulkImportWarning,
   CatalogAttributeReadPort,
   CatalogBulkImportPort,
   CatalogCategoryReadPort,
@@ -7,12 +8,21 @@ import type {
   CatalogProductReadPort,
   CustomerAccountReadPort,
   ErrorCode,
+  FilterLandingPageCommandPort,
+  FilterLandingPageReadPort,
   ImportProfile,
   InventoryStockImportPort,
   InventoryStockReadPort,
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  ProductReviewImportPort,
+  SeoMetaImportOutcomes,
+  SeoMetaOverrideCommandPort,
+  SeoMetaOverrideReadPort,
+  TranslationLanguage,
+  UrlRedirectRuleCommandPort,
+  UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 
@@ -45,15 +55,104 @@ export interface ImportExportPorts {
   readonly salesChannels: SalesChannelResolutionPort;
   /** The role each account holds, named on the customers sheet (`specs/170-organization-roles/`). */
   readonly organizationRoles: Pick<OrganizationRoleReadPort, 'roleRef'>;
+  /** Spec 213 — the URL redirects export, paged in the owner's order. */
+  readonly urlRedirectRules: UrlRedirectRuleReadPort;
+  /** Spec 213 — the URL redirects import: one `url_redirect.import` Command per apply. */
+  readonly urlRedirectRuleCommands: UrlRedirectRuleCommandPort;
+  /** Spec 215 — the product reviews file, exported and imported by its owner. */
+  readonly productReviews: ProductReviewImportPort;
+  /** Spec 218 — the filter landing pages file, exported and imported by its owner. */
+  readonly filterLandingPages: FilterLandingPageReadPort;
+  readonly filterLandingPageCommands: FilterLandingPageCommandPort;
+  /** Spec 216 — the SEO metadata sheet's export. */
+  readonly seoMetaOverrides: Pick<SeoMetaOverrideReadPort, 'exportSheetRows'>;
+  /** Spec 216 — the SEO metadata sheet's import: one `seo_meta_override.import` Command per apply. */
+  readonly seoMetaOverrideCommands: SeoMetaOverrideCommandPort;
 }
 
-/** Feature 174 — what a run hands an adapter besides its records. */
+/**
+ * A file refused as a whole before any row reaches its owner — a header outside the file's grammar,
+ * an unknown channel or language, a column named twice. The service answers it `400
+ * VALIDATION_FAILED` with one `header` issue per entry; no row is imported.
+ */
+/**
+ * Spec 216 (coordinator ruling on T032) — what a screen needs to word a file issue itself: a machine
+ * `code` and the `column` it is about. The centre's `400 VALIDATION_FAILED` carries them beside
+ * `path` and `issue`; the message and `issue` stay English, as for every header issue.
+ */
+export interface ImportFileIssueDetail {
+  readonly code: string;
+  readonly column?: string;
+  /** `too_many_rows` — how many rows the file has, and how many it may have. */
+  readonly rows?: number;
+  readonly max?: number;
+}
+
+/** The issue of a file with more rows than its format takes (issue #3130). */
+export function tooManyRows(rows: number, max: number): { path: string; issue: string } & ImportFileIssueDetail {
+  return { path: 'rows', issue: `the file has ${rows} rows`, code: 'too_many_rows', rows, max };
+}
+
+export class ImportFileError extends Error {
+  constructor(
+    entity: string,
+    readonly fileErrors: readonly string[],
+    /** Parallel to {@link fileErrors}: an entry's code and column, `undefined` where it has none. */
+    readonly issueDetails: ReadonlyArray<ImportFileIssueDetail | undefined> = [],
+  ) {
+    super(`The ${entity} file is not valid: ${fileErrors.slice(0, 5).join('; ')}`);
+    this.name = 'ImportFileError';
+  }
+}
+
+/**
+ * Spec 216 (`contracts/ports.md` §5) — a warning an adapter answers: the owner's
+ * ({@link BulkImportWarning}), one of the products file's own two, which no owner port answers, or the
+ * SEO metadata sheet's.
+ * Positions are 0-based over the records (`firstIndexes`); the service turns them into spreadsheet
+ * rows, in one place.
+ */
+export type AdapterImportWarning =
+  | BulkImportWarning
+  | { kind: 'seo_columns_ignored'; columns: string[]; cells: number; profileSetting: 'allowSeoColumns' }
+  | { kind: 'seo_display_length'; column: string; limit: number; rows: number; firstIndexes: number[] }
+  | { kind: 'language_not_offered'; language: string; rows: number }
+  | { kind: 'key_differs'; index: number };
+
 /**
  * What an adapter's import answers: the owner's report, plus — when the report would list more
  * refusals than it may — how many there were (`truncated`; products only, C2/C3 security review).
+ * Its warnings may be the adapter's own (spec 216), which is why they are not the owner's type.
  */
-export interface AdapterImportReport extends BulkImportReport {
+export interface AdapterImportReport extends Omit<BulkImportReport, 'warnings'> {
+  warnings?: AdapterImportWarning[];
   truncated?: { errors: number; fieldErrors: number };
+  /**
+   * Spec 213 — an entity whose refused rows do not stop the run (URL redirects) answers what
+   * happened to each row instead of `errors`: the counts, the rows worth listing, and the applied
+   * run's id, for its undo.
+   */
+  summary?: { created: number; updated: number; unchanged: number; deleted: number; skipped: number; refused: number };
+  rows?: AdapterReportRow[];
+  /** Listed rows the owner left out after its cap. */
+  rowsTruncated?: number;
+  /** `null` — the SEO sheet: a dry run, or a file that changed nothing. */
+  importId?: string | null;
+  /** Spec 216 — what became of every row of the SEO metadata sheet; a refused row does not stop the run. */
+  outcomes?: SeoMetaImportOutcomes;
+}
+
+/** One listed row of {@link AdapterImportReport.rows}; `index` is 0-based over the records, as `errors`' is. */
+export interface AdapterReportRow {
+  index: number;
+  outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' | 'skipped_read_only';
+  code?: string;
+  details?: Readonly<Record<string, unknown>>;
+  /** The owner's sentence for `code`, in the request's language; `code` stays beside it. */
+  message?: string;
+  warnings?: string[];
+  /** Spec 213 (T081a) — each warning's code and the owner's sentence for it, in the request's language. */
+  warningMessages?: Array<{ code: string; message: string }>;
 }
 
 export interface ImportRowsOptions {
@@ -63,6 +162,15 @@ export interface ImportRowsOptions {
   readonly dryRun?: boolean;
   /** The header row as the file spells it, duplicates included. */
   readonly header?: readonly string[];
+  /** Spec 213 — point a chain's head at its final target instead of refusing it (URL redirects). */
+  readonly flattenChains?: boolean;
+  /** Spec 213 — the uploaded file's name, recorded with an applied import (URL redirects). */
+  readonly fileName?: string;
+  /**
+   * Spec 213 (T081a) — the language the request is answered in, as the error envelope resolves it;
+   * the URL redirects owner words its report's sentences in it.
+   */
+  readonly language?: TranslationLanguage;
 }
 
 export interface ImportExportAdapter {
@@ -99,8 +207,18 @@ export interface ImportExportAdapter {
    * data — the products file's `status@<channel>` columns (feature 163, FR-092).
    * When present the export uses it instead of {@link exportHeader} and
    * {@link exportRows}; `exportHeader` stays the fixed part the screen lists.
+   *
+   * `query` is the export request's query string, for an entity that takes filters (URL
+   * redirects: the rule list's); `omittedNotVisible` counts rows left out because the caller may
+   * not see what they point at (spec 213, review 11).
    */
-  exportTable?(): Promise<{ header: string[]; rows: string[][] }>;
+  exportTable?(
+    query?: Readonly<Record<string, unknown>>,
+  ): Promise<{
+    header: string[];
+    rows: string[][];
+    omittedNotVisible?: number;
+  }>;
   /**
    * The adapter writes its cells with a spreadsheet guard of its own grammar, which its import
    * undoes — the products file's text columns (FR-118). The export then only quotes them;
@@ -112,15 +230,32 @@ export interface ImportExportAdapter {
    * (`422 IMPORT_PROFILE_REQUIRED` without one).
    */
   requiresProfile?: boolean;
+  /**
+   * Spec 202 (FR-085) — the entity is a whole-catalogue product read or write (products; stock,
+   * keyed by product SKU): refused `403` to an administrator whose product visibility is narrowed
+   * (a restricted or no-category role).
+   */
+  refusedToNarrowedProductScopes?: boolean;
   /** Header columns the import expects. Undefined when import is unsupported. */
   importHeader?: readonly string[];
+  /**
+   * Spec 216 — the adapter checks the whole header itself, {@link importHeader}'s columns included, and
+   * refuses it with one issue per column (`ImportFileError`); `importHeader` stays what the screen lists.
+   */
+  checksOwnHeader?: true;
+  /**
+   * Feature 214 — other spellings a required column of {@link importHeader} may take: a header
+   * carrying one of them satisfies the requirement (the categories file's `urlKey` for `slug`). The
+   * adapter refuses a file carrying a column and its alias together.
+   */
+  importHeaderAliases?: Readonly<Record<string, readonly string[]>>;
   /**
    * Header columns the import **refuses**, with the refusal: a column that
    * once carried data the owner no longer accepts from a file (feature 160 —
    * a product's price, which is set in price books). Ignoring it would apply
    * the rest of the row and drop the value without a word.
    */
-  refusedHeader?: ReadonlyArray<{ readonly column: string; readonly code: ErrorCode; readonly message: string }>;
+  refusedHeader?: ReadonlyArray<{ readonly column: string; readonly code: ErrorCode; readonly message: string; /** The issue's own code, for a screen to word it by. */ readonly issueCode?: string }>;
   /**
    * Map the parsed CSV records onto the owner's import port and return its
    * report.

@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { Secret, TOTP } from 'otpauth';
 import { MfaEnrolment } from '../entities/mfa-enrolment.entity.js';
 import { MfaEnrolmentService } from './mfa-enrolment-service.js';
@@ -35,6 +36,15 @@ function fakeEm() {
   return { em: em as unknown as EntityManager, rows };
 }
 
+/** Runs a Command's write on `em`; what it records is `mfa-enrolment-commands.test.ts`'s subject. */
+function busOver(em: EntityManager): CommandBus {
+  return {
+    run: async <T>(command: Command<T>) =>
+      (await command.run({ em, actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' } }))
+        .result,
+  } as unknown as CommandBus;
+}
+
 function codeFor(secret: string): string {
   return new TOTP({ algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(secret) })
     .generate();
@@ -44,7 +54,7 @@ describe('MfaEnrolmentService — the stored secret is bound to its enrolment', 
   it('setup stores a secret that opens with the row id only, and activation reads it', async () => {
     const { em, rows } = fakeEm();
     const cipher = new SecretCipher(KEY);
-    const service = new MfaEnrolmentService(() => em, cipher);
+    const service = new MfaEnrolmentService(() => em, cipher, busOver(em));
 
     const { secret } = await service.setup(SUBJECT, 'admin@example.com');
     expect(rows).toHaveLength(1);

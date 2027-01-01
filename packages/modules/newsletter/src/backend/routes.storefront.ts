@@ -4,12 +4,13 @@ import {
   type NewsletterConsentSource,
   publicNewsletterConsentsQuerySchema,
   publicUnsubscribeRequestSchema,
+  type PublicUnsubscribeResponse,
   ERROR_CODES,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
-import type { NewsletterSubscriberService } from './services/subscriber.service.js';
+import { inSystemScope, type NewsletterSubscriberService } from './services/subscriber.service.js';
 import type { NewsletterOptInService } from './services/opt-in.service.js';
 import { matchesClickDestination, type NewsletterTokenHelper } from './services/token.helper.js';
 import type { NewsletterTrackingService } from './services/tracking.service.js';
@@ -19,6 +20,20 @@ const TRACKING_PIXEL = Buffer.from(
   'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
   'base64',
 );
+
+/** The two bodies RFC 8058 (§3.2) lets a mail program send its one-click unsubscribe in. */
+const ONE_CLICK_BODY_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data'] as const;
+
+/**
+ * The unsubscribe route's own ceiling, in place of the shared one: a mail provider
+ * sends the clicks of all its users from a few addresses. A value rather than an
+ * inline literal: `rateLimit` is an augmentation of `@fastify/rate-limit`, which
+ * the host registers and this package does not depend on.
+ */
+const UNSUBSCRIBE_CONFIG = {
+  salesChannelAccess: 'open' as const,
+  rateLimit: { max: 6000, timeWindow: '1 minute' },
+};
 
 export interface NewsletterStorefrontDeps {
   subscribers: NewsletterSubscriberService;
@@ -31,14 +46,13 @@ export interface NewsletterStorefrontDeps {
   resolveChannelIdByCode: (code: string) => Promise<string | null>;
   /** The channel a request with no `?channel=` belongs to; null = none. */
   resolveDefaultChannelId: () => Promise<string | null>;
-  /** Storefront base used for post-confirm/unsubscribe redirects. */
-  storefrontBaseUrl: string;
   /**
-   * Feature 167 (FR-034) — a storefront page path under the language prefix of the
-   * subscriber's channel (its default language: a subscriber records none). Absent,
-   * or for no subscriber: the logical path.
+   * The address of a page in the shop of the subscriber's channel (issue #3206), under its
+   * language prefix (feature 167, FR-034): `language` where the link carries one, else the
+   * channel's default (a subscriber records none). For no subscriber: the page on the
+   * deployment's storefront, without a prefix. Never anything the request names.
    */
-  subscriberPagePath?: (subscriberId: string | null, path: string) => Promise<string>;
+  subscriberPageUrl: (subscriberId: string | null, path: string, language?: string) => Promise<string>;
 }
 
 /**
@@ -50,9 +64,6 @@ export async function registerNewsletterStorefrontRoutes(
   app: FastifyInstance,
   deps: NewsletterStorefrontDeps,
 ): Promise<void> {
-  const pagePath = (subscriberId: string | null, path: string): Promise<string> =>
-    deps.subscriberPagePath ? deps.subscriberPagePath(subscriberId, path) : Promise.resolve(path);
-
   app.get('/api/v1/newsletter/status', async (request, reply) => {
     const { channel } = request.query as { channel?: string };
     const channelId = channel ? await deps.resolveChannelIdByCode(channel) : null;
@@ -83,7 +94,7 @@ export async function registerNewsletterStorefrontRoutes(
         code: 'unknown_channel',
       });
     }
-    const result = await deps.subscribers.subscribe({
+    const result = await deps.subscribers.signUp({
       email: body.email,
       salesChannelId: channelId,
       source: body.source ?? 'storefront',
@@ -102,33 +113,56 @@ export async function registerNewsletterStorefrontRoutes(
 
   // Feature 154 — the confirmation, unsubscribe and tracking links below are
   // opened from an e-mail, with no storefront channel signal, so they are
-  // reachable whatever the sales-channel access rule decides.
+  // reachable whatever the sales-channel access rule decides. The signed token
+  // is what authorizes them, not who is signed in: a customer's session reaches
+  // only the customer's own subscribers, so they run in the system scope.
   app.get('/api/v1/newsletter/confirm', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = token ? deps.tokens.verify(token, 'confirm') : null;
-    if (claims) await deps.subscribers.confirm(claims.id);
-    const status = claims ? 'ok' : 'invalid';
-    const path = await pagePath(claims?.id ?? null, `/newsletter/confirm?status=${status}`);
-    return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
+    const confirmed = claims !== null && (await followLink(() => deps.subscribers.confirm(claims.id, claims.signupId ?? null))).ok;
+    const status = confirmed ? 'ok' : 'invalid';
+    return reply.redirect(
+      await followLink(() => deps.subscriberPageUrl(claims?.id ?? null, `/newsletter/confirm?status=${status}`, claims?.language)),
+    );
   });
 
   app.get('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = token ? deps.tokens.verify(token, 'unsubscribe') : null;
     const valid = claims !== null;
-    const path = await pagePath(
-      claims?.id ?? null,
-      `/newsletter/unsubscribe?token=${encodeURIComponent(token ?? '')}&valid=${valid}`,
+    const page = await followLink(() =>
+      deps.subscriberPageUrl(
+        claims?.id ?? null,
+        `/newsletter/unsubscribe?token=${encodeURIComponent(token ?? '')}&valid=${valid}`,
+        claims?.language,
+      ),
     );
-    return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
+    return reply.redirect(page);
   });
 
-  app.post('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
-    const body = publicUnsubscribeRequestSchema.parse(request.body);
-    const claims = deps.tokens.verify(body.token, 'unsubscribe');
-    if (claims) await deps.subscribers.unsubscribe(claims.id, body.reason);
-    // Always neutral — invalid tokens look the same as success.
-    return reply.send({ data: { ok: true } });
+  // In a scope of its own, for the form bodies only this route reads.
+  await app.register(async (scope) => {
+    for (const type of ONE_CLICK_BODY_TYPES) {
+      if (scope.hasContentTypeParser(type)) scope.removeContentTypeParser(type);
+      scope.addContentTypeParser(type, { parseAs: 'buffer' }, (_request, _body, done) => done(null, undefined));
+    }
+    scope.post('/api/v1/newsletter/unsubscribe', { bodyLimit: 16 * 1024, config: UNSUBSCRIBE_CONFIG }, async (request, reply) => {
+      const { token } = request.query as { token?: string | string[] };
+      if (token !== undefined) {
+        // The mail program's own button (RFC 8058, issue #3175): the token is in the
+        // address, and the body says nothing more. Nobody reads the answer, so it is
+        // the same for a link that ended something and for one that did not.
+        const claims = typeof token === 'string' ? deps.tokens.verify(token, 'unsubscribe') : null;
+        if (claims) await followLink(() => deps.subscribers.unsubscribe(claims.id));
+        return reply.header('cache-control', 'no-store').code(200).send();
+      }
+      const body = publicUnsubscribeRequestSchema.parse(request.body);
+      const claims = deps.tokens.verify(body.token, 'unsubscribe');
+      const ended = claims !== null && (await followLink(() => deps.subscribers.unsubscribe(claims.id, body.reason))).ok;
+      // `false` says that the link ends nothing: its token is not valid, or its
+      // subscriber was deleted. It is the same whether or not the address signed up again.
+      return reply.send({ data: { ok: ended } satisfies PublicUnsubscribeResponse });
+    });
   });
 
   // --- Engagement tracking (US6) -----------------------------------------
@@ -139,7 +173,7 @@ export async function registerNewsletterStorefrontRoutes(
   app.get('/api/v1/newsletter/open.gif', { config: { streamingResponse: true, salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = typeof token === 'string' && token ? deps.tokens.verify(token, 'open') : null;
-    if (claims) await deps.tracking.recordOpen(claims.id);
+    if (claims) await followLink(() => deps.tracking.recordOpen(claims.id));
     reply.header('content-type', 'image/gif');
     reply.header('cache-control', 'no-store, no-cache, must-revalidate, private');
     return reply.send(TRACKING_PIXEL);
@@ -162,9 +196,17 @@ export async function registerNewsletterStorefrontRoutes(
       matchesClickDestination(u, claims.urlHash)
         ? u
         : null;
-    await deps.tracking.recordClick(claims.id, claims.linkId ?? null, dest);
-    return reply.redirect(dest ?? `${deps.storefrontBaseUrl}/`);
+    const page = await followLink(async () => {
+      const subscriberId = await deps.tracking.recordClick(claims.id, claims.linkId ?? null, dest);
+      return dest ?? deps.subscriberPageUrl(subscriberId, '/');
+    });
+    return reply.redirect(page);
   });
+}
+
+/** Runs what a link in an e-mail asks for, whoever is signed in where it is opened. */
+function followLink<T>(fn: () => Promise<T>): Promise<T> {
+  return inSystemScope('newsletter: a signed link in an e-mail', fn);
 }
 
 /** The first-party surfaces a public signup's consent record may name; anything else is `storefront` (research R-7). */

@@ -132,7 +132,7 @@ export function CompareToggle(props: {
         </button>
         <span
           role="tooltip"
-          className="pointer-events-none absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[11px] text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover/tip:opacity-100 group-hover/tip:delay-1000 group-focus-within/tip:opacity-100"
+          className="pointer-events-none absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[11px] text-surface opacity-0 shadow-sm transition-opacity duration-150 group-hover/tip:opacity-100 group-hover/tip:delay-1000 group-focus-within/tip:opacity-100"
         >
           {compareLabel}
         </span>
@@ -175,7 +175,9 @@ function CompareIcon(): ReactNode {
  * Header icon-button linking to `/compare` with a numeric badge showing
  * the current Comparison size. Always rendered (matches the Industria
  * design's icon-row); the badge appears only when size > 0. Refreshes
- * on mount and on the `b2b:compare:changed` event the toggle dispatches.
+ * on mount and on the `b2b:compare:changed` event the toggle dispatches —
+ * except while the visitor has to sign in first: the channel refuses that read,
+ * and the browser prints a refused request as an error (issue #3270).
  *
  * `label` and `ariaLabel` come in as already-translated strings so this
  * client component stays free of i18n boundaries.
@@ -187,10 +189,16 @@ export function CompareCounterLink(props: {
   icon: ReactNode;
   /** The active sales channel, sent on the browser-side calls. Supplied by the layout. */
   salesChannelCode: string | undefined;
+  /** The channel is closed to anonymous visitors and this one is signed out. */
+  signInRequired?: boolean;
 }): ReactNode {
   const [size, setSize] = useState(0);
 
   useEffect(() => {
+    if (props.signInRequired) {
+      setSize(0);
+      return undefined;
+    }
     let cancelled = false;
     const refresh = async (): Promise<void> => {
       try {
@@ -207,7 +215,7 @@ export function CompareCounterLink(props: {
       cancelled = true;
       window.removeEventListener('b2b:compare:changed', onChange);
     };
-  }, [props.salesChannelCode]);
+  }, [props.salesChannelCode, props.signInRequired]);
 
   const label = size > 0 ? `${props.ariaLabel} · ${size}` : props.ariaLabel;
   return (

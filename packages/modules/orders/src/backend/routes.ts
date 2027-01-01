@@ -1,6 +1,17 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { DEFAULT_ORDER_STOCK_SETTINGS, type OrderStockSettings } from './services/order-stock-settings.js';
+import { stockOnCancelOf } from './services/order-stock-on-cancel.js';
+import { shownPendingEffects } from './domain/pending-effects.js';
+
+/** Issue #3841 — what an admin order read needs to know of the stock: the settings, and whether `inventory` is present. */
+interface OrderStockView {
+  readonly settings: OrderStockSettings;
+  readonly inventoryPresent: () => boolean;
+}
+const DEFAULT_ORDER_STOCK_VIEW: OrderStockView = { settings: DEFAULT_ORDER_STOCK_SETTINGS, inventoryPresent: () => true };
 import {
   lineAmountHalfUp,
+  recordOverpaymentReturnRequestSchema,
   adminAddOrderCommentRequestSchema,
   adminCreateOrderRequestSchema,
   adminOrderPaymentStatusTransitionSchema,
@@ -20,7 +31,7 @@ import {
   organizationPermissionPreHandler,
   OrganizationCannotTransactError,
   orderPreviewTotalRequestSchema,
-  placeOrderRequestSchema,
+  placeOrderRouteRequestSchema,
   requestScopeLanguage,
   setOrderTransitionsRequestSchema,
   updateOrderSavedViewRequestSchema,
@@ -28,6 +39,7 @@ import {
   unitPriceHalfUp,
   withChannelOrderRules,
   isUuidShape,
+  taxRatesByProductType,
 } from '@endora-commerce/contracts';
 import type {
   AdminOrderDetail,
@@ -35,6 +47,7 @@ import type {
   OrderPendingEffect,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CustomerAccountReadPort,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
@@ -48,13 +61,13 @@ import type {
   PaymentMethodReadPort,
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { getResolvedChannel, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { orderTotalsMoney } from './services/order-money.js';
-import type { OrderService } from './services/order-service.js';
+import { orderSummaryNumbers, orderTotalsMoney } from './services/order-money.js';
+import { assertDeliveryCurrency, assertLineCurrencies, assertPaymentSurchargeCurrency, type OrderService } from './services/order-service.js';
 import { assertMethodsOfferedInChannel } from './services/method-channel-gate.js';
 import {
   customerAudience,
@@ -72,13 +85,20 @@ import type { OrderCommentService } from './services/order-comment-service.js';
 import type { OrderComment } from './entities/order-comment.entity.js';
 import type { OrderComment as OrderCommentView } from '@endora-commerce/contracts';
 import type { OrderReorderService } from './services/order-reorder-service.js';
+import type { OrderAmountDueService } from './services/order-amount-due-service.js';
+import type { OrderOverpaymentReturnService } from './services/order-overpayment-return-service.js';
+import type { OrderRefundMarkService } from './services/order-refund-mark-service.js';
 import type { OrderCloneToQuoteService } from './services/order-clone-to-quote-service.js';
 import type { OrderCreationAdminService } from './services/order-creation-admin-service.js';
+import { orderLineRefs, type OrderLineVisibility } from './services/admin-product-visibility.js';
+import { operatorAdminUserIdOf, resolveAdminUserId } from './admin-operator.js';
 import { assertChannelAllowedForOrganization } from './services/organization-channel-gate.js';
 import type { CustomerOrderCancellationService } from './services/order-cancellation-service.js';
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { Order } from './entities/order.entity.js';
 import { orderCustomFieldsUpdateCommand } from './services/order-audit-state.js';
+import { withProductSlugs } from './services/order-line-links.js';
+import { withCurrentVariants } from './services/order-line-variants.js';
 import { replyAfterCommittedWrite } from './services/committed-write-reply.js';
 import {
   listExternalReferenceRows,
@@ -102,10 +122,25 @@ export interface OrdersDeps {
   orderCommentService: OrderCommentService;
   /** Feature 038 US6 — reorder. */
   orderReorderService: OrderReorderService;
+  orderRefundMarkService: OrderRefundMarkService;
+  /** Issue #3757 — what settled returns left to pay. */
+  orderAmountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>;
+  /** Issue #3765 — what an operator gave back of a payment above the lowered amount. */
+  orderOverpaymentReturns: Pick<OrderOverpaymentReturnService, 'record' | 'withdraw'>;
+  /** Issue #3841 — which statuses count as sent, and whether sent pieces leave the stock. */
+  orderStockSettings?: OrderStockSettings;
+  /**
+   * Issue #3841 — whether `inventory` is present, asked per read of an admin order: while it is
+   * off, a waiting consume is no outstanding work and the cancel dialog names no stock. Absent,
+   * the module counts as present.
+   */
+  inventoryPresent?: () => boolean;
   /** Feature 038 US7 — clone an order into a Quote Request. */
   orderCloneToQuoteService: OrderCloneToQuoteService;
   /** Feature 038 US3 — create an order on behalf of a customer. */
   orderCreationAdminService: OrderCreationAdminService;
+  /** Spec 202 (FR-039) — the preview's line check against the administrator's visibility category. */
+  productVisibility: OrderLineVisibility;
   /**
    * Feature 085 (US3) — the buyer cancelling an order they placed, and the
    * capability the buyer's surface renders that control from.
@@ -167,10 +202,13 @@ export interface OrdersDeps {
    * returning rows from tables deactivation does not drop.
    */
   catalogProductRead: CatalogProductReadPort;
+  /** The URL keys the buyer's order detail links its lines by. */
+  catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /** Feature 163 — the admin preview reports a line no longer available in the channel. */
   catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   customerAccountRead: CustomerAccountReadPort;
   organizationDetails: OrganizationDetailsPort;
@@ -233,6 +271,10 @@ export async function registerOrderRoutes(
   const { assertOrganizationCanTransact } = deps;
   const customFieldValues = deps.customFieldValues;
   const commandBus = deps.commandBus;
+  const orderStockView: OrderStockView = {
+    settings: deps.orderStockSettings ?? DEFAULT_ORDER_STOCK_SETTINGS,
+    inventoryPresent: deps.inventoryPresent ?? (() => true),
+  };
 
   /**
    * An order as the buyer who is reading it sees it (feature 085, FR-018).
@@ -252,7 +294,7 @@ export async function registerOrderRoutes(
         order,
         customerAccountId,
       ),
-    });
+    }, await deps.orderAmountDue.of(order));
 
   // --- Custom fields (feature 055) -------------------------------------
   // Narrow admin write for Order custom-field values. The write runs through
@@ -296,9 +338,15 @@ export async function registerOrderRoutes(
   // --- Customer surface -------------------------------------------------
   app.post(
     '/api/v1/orders',
-    { preHandler: requireCustomer, schema: { body: placeOrderRequestSchema } },
+    { preHandler: requireCustomer, schema: { body: placeOrderRouteRequestSchema } },
     async (request, reply) => {
-      const body = placeOrderRequestSchema.parse(request.body);
+      // Issue #2681 — `extensions` is the input of the storefront checkout's sections, handed to
+      // the `order.place` Command's extension input and nothing else: each present hook module
+      // receives its own slice, a key none claims is refused before anything is written, and the
+      // placement request itself is the body without it. Additive: a body without it is placed
+      // exactly as before. Who placed the order (`origin`) is decided from the request's actor in
+      // `placeOrder`, never from the body; `extensions` is neither logged nor recorded here.
+      const { extensions, ...body } = placeOrderRouteRequestSchema.parse(request.body);
       const ctx = resolveCustomerContext(request);
       if (assertOrganizationCanTransact) {
         try {
@@ -385,7 +433,11 @@ export async function registerOrderRoutes(
       const order = await orderService.placeOrder(
         ctx,
         { ...body, salesChannelId: requestChannel.id },
-        { language: await request.responseLanguage(), ...(languageTag ? { languageTag } : {}) },
+        {
+          language: await request.responseLanguage(),
+          ...(languageTag ? { languageTag } : {}),
+          ...(extensions !== undefined ? { caller: { extensions } } : {}),
+        },
       );
       reply.status(201);
       return { data: await serializeForBuyer(order, ctx.customerAccountId) };
@@ -447,7 +499,20 @@ export async function registerOrderRoutes(
     async (request) => {
       const ctx = resolveCustomerContext(request);
       const order = await orderService.getById(request.params.id, ctx);
-      return { data: await serializeForBuyer(order, ctx.customerAccountId) };
+      const detail = await serializeForBuyer(order, ctx.customerAccountId);
+      // On the channel the page is read on, not the order's: that is where a link is opened.
+      const channel = getResolvedChannel(request);
+      const languageCode = requestScopeLanguage(channel, request.headers['accept-language']);
+      const items = await withProductSlugs(
+        { availability: deps.catalogProductAvailability, urlKeys: deps.catalogUrlKeys },
+        detail.items,
+        {
+          channelId: channel.id,
+          languageCode,
+          audience: productAudienceOf(request),
+        },
+      );
+      return { data: await withCurrentVariants(deps.catalogProductRead, { ...detail, items }, languageCode) };
     },
   );
 
@@ -675,7 +740,9 @@ export async function registerOrderRoutes(
     async (request) => {
       const query = adminOrdersListQuerySchema.parse(request.query);
       const scope = await resolveListScope(request);
-      const result = await deps.orderListService.list(query, scope).catch(refuseUnavailableCustomFieldFilter);
+      const result = await deps.orderListService
+        .list(query, scope, await request.responseLanguage())
+        .catch(refuseUnavailableCustomFieldFilter);
       return {
         data: result.rows,
         pagination: { page: query.page, pageSize: query.pageSize, total: result.total },
@@ -861,7 +928,7 @@ export async function registerOrderRoutes(
       // to read: the row this route writes carries its organization inward, and
       // an INSERT passes through no filter on the way.
       await assertCustomerInScope(request, body.customerAccountId);
-      const order = await deps.orderCreationAdminService.create(resolveAdminUserId(request), body, {
+      const order = await deps.orderCreationAdminService.create(operatorAdminUserIdOf(request), body, {
         language: await request.responseLanguage(),
       });
       reply.code(201);
@@ -884,6 +951,12 @@ export async function registerOrderRoutes(
       // negotiated terms and persists nothing, which makes it the cheapest read
       // of a price list the caller may not read.
       await assertCustomerInScope(request, body.customerAccountId);
+      // Spec 202 (FR-039, research R-23 decision 3) — the refusal create answers, not a per-line
+      // message, before any price or membership is read.
+      await deps.productVisibility.assertLinesInCategory(
+        { kind: 'admin', adminUserId: operatorAdminUserIdOf(request) },
+        orderLineRefs(body.items),
+      );
       const em = emFactory();
 
       const customer = await deps.customerAccountRead.findById(body.customerAccountId);
@@ -946,7 +1019,7 @@ export async function registerOrderRoutes(
         paymentMethodId: paymentMethod?.id,
       });
 
-      const currency = deliveryMethod?.currency ?? salesChannel.defaultCurrency;
+      const currency = salesChannel.defaultCurrency;
       const customerGroupId = customer.customerGroupId ?? organization?.customerGroupId ?? null;
 
       const lines: Array<{
@@ -961,7 +1034,7 @@ export async function registerOrderRoutes(
         unavailable?: boolean;
       }> = [];
       /** Each priced line with its product tax class (VAT resolves the way `placeOrder` resolves it). */
-      const pricedLines: Array<{ line: { quantity: number; taxRate?: number }; productType: string; unitPrice: string }> =
+      const pricedLines: Array<{ line: (typeof lines)[number]; productType: string; unitPrice: string }> =
         [];
       const messages: Array<{ productId: string; code: string; minimum?: number }> = [];
 
@@ -1008,7 +1081,25 @@ export async function registerOrderRoutes(
               audience: customerAudience(organizationId),
             })
           : new Set<string>();
-      const inChannel = new Set(members.filter((id) => availableHere.has(id)));
+      // Spec 202 FR-091 (Q3 a) — a product absent from the channel only because its website rule
+      // leaves it out is offered here, as admin order create accepts it: judged as if it were a
+      // member (window, audience and channel status still apply). Every other non-member is
+      // reported as not offered, as today.
+      const memberSet = new Set(members);
+      const nonMembers = idsToCheck.filter((id) => !memberSet.has(id));
+      const admittedHere =
+        nonMembers.length > 0
+          ? await deps.catalogProductAvailability.filterAvailable(nonMembers, {
+              channelId: body.salesChannelId,
+              languageCode: null,
+              audience: customerAudience(organizationId),
+              admitRuleExcluded: true,
+            })
+          : new Set<string>();
+      const inChannel = new Set([
+        ...members.filter((id) => availableHere.has(id)),
+        ...nonMembers.filter((id) => admittedHere.has(id)),
+      ]);
 
       // Steps 1–4 per line, first match wins; an orderable line keeps its price.
       type EvaluatedLine =
@@ -1048,7 +1139,6 @@ export async function registerOrderRoutes(
                 organization: organization ?? null,
                 customerGroupId,
                 salesChannel,
-                currencyCode: currency,
               },
             })
           : new Map();
@@ -1093,6 +1183,11 @@ export async function registerOrderRoutes(
         });
       }
 
+      // There is no stored basket in admin preview: these are the prices the
+      // working basket would carry. Check both before totaling any amounts.
+      const priced = evaluated.filter((entry) => entry.code === null);
+      if (deliveryMethod) assertDeliveryCurrency(currency, deliveryMethod.currency, priced);
+      assertLineCurrencies(currency, priced);
       // Step 5 (feature 155, FR-009, FR-035): the minimum, judged only over the
       // lines that passed steps 1–4 — a line with an earlier code counts toward
       // no total and never carries a minimum. Creating the order would refuse
@@ -1146,6 +1241,10 @@ export async function registerOrderRoutes(
         pricedLines.push({ line: priced, productType: product.type, unitPrice });
       }
 
+      // Keep unavailable-line diagnostics ahead of surcharge validation: a
+      // working basket with no orderable lines cannot reach monetary totals.
+      if (paymentMethod && pricedLines.length > 0) assertPaymentSurchargeCurrency(paymentMethod, currency, priced);
+
       // VAT from the same authority `placeOrder` uses, per product tax class —
       // not the flat 23% this endpoint used to apply (issue #124). That constant
       // was the preview's own invention: it disagreed with the order it claims
@@ -1154,14 +1253,11 @@ export async function registerOrderRoutes(
       // when nobody could tell it was wrong.
       const vatStatus = organization?.vatStatus ?? 'vat_payer';
       const taxCountry = organization?.registeredAddress?.country ?? null;
-      const rateByProductType = new Map<string, number>();
-      for (const productType of new Set(pricedLines.map((p) => p.productType))) {
-        const rate =
-          vatStatus === 'vat_payer'
-            ? await deps.resolveTaxRate({ country: taxCountry, productType, vatStatus })
-            : 0;
-        rateByProductType.set(productType, rate);
-      }
+      const rateByProductType = await taxRatesByProductType(
+        { vatStatus, country: taxCountry },
+        pricedLines.map((p) => p.productType),
+        deps.resolveTaxRate,
+      );
       // Feature 159 (FR-060) — the create screen sums a group's VAT from these.
       for (const { line, productType } of pricedLines) line.taxRate = rateByProductType.get(productType) ?? 0;
       // The totals placement computes, with the same function (issue #417): VAT
@@ -1174,7 +1270,7 @@ export async function registerOrderRoutes(
           taxRate: rateByProductType.get(productType) ?? 0,
         })),
         deliveryTotal: deliveryMethod ? deliveryMethod.cost : 0,
-        paymentSurcharge: paymentMethod ? (paymentMethod.additionalPrice ?? '0') : 0,
+        paymentSurcharge: pricedLines.length > 0 ? (paymentMethod?.additionalPrice ?? '0') : 0,
         discountTotal: 0,
       });
 
@@ -1182,12 +1278,7 @@ export async function registerOrderRoutes(
         data: {
           lines,
           summary: {
-            subtotal: Number(money.subtotal),
-            taxTotal: Number(money.taxTotal),
-            deliveryTotal: Number(money.deliveryTotal),
-            paymentSurcharge: Number(money.paymentSurcharge),
-            discountTotal: Number(money.discountTotal),
-            total: Number(money.total),
+            ...orderSummaryNumbers(money),
             currency,
           },
           messages,
@@ -1215,7 +1306,11 @@ export async function registerOrderRoutes(
         deps.customerAccountRead.findById(order.placedByCustomerAccountId),
       ]);
       const data: AdminOrderDetail = {
-        ...(await serializeAdminOrder(em, order)),
+        ...(await withCurrentVariants(
+          deps.catalogProductRead,
+          await serializeAdminOrder(em, order, deps.orderAmountDue, orderStockView),
+          await request.responseLanguage(),
+        )),
         organization: organization
           ? {
               id: organization.id,
@@ -1281,7 +1376,7 @@ export async function registerOrderRoutes(
       // Committed by now — see `replyAfterCommittedWrite`.
       return replyAfterCommittedWrite(
         order,
-        () => serializeAdminOrder(emFactory(), order),
+        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView),
         deps.log,
       );
     },
@@ -1368,9 +1463,47 @@ export async function registerOrderRoutes(
       const order = await orderService.transitionPaymentStatus(request.params.id, body.to);
       return replyAfterCommittedWrite(
         order,
-        () => serializeAdminOrder(emFactory(), order),
+        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView),
         deps.log,
       );
+    },
+  );
+
+  // --- The refunded mark (issue #2904) ----------------------------------
+  // Both for whoever may set the mark: the figures are what is read before it.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/refund-mark',
+    { preHandler: requireAdmin('orders:write') },
+    async (request) => ({ data: await deps.orderRefundMarkService.figures(request.params.id) }),
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/refund-mark',
+    { preHandler: requireAdmin('orders:write') },
+    async (request) => {
+      const order = await deps.orderRefundMarkService.withdraw(request.params.id);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
+    },
+  );
+
+  // --- A returned overpayment (issue #3765) -----------------------------
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/overpayment-returns',
+    { preHandler: requireAdmin('orders:write'), schema: { body: recordOverpaymentReturnRequestSchema } },
+    async (request) => {
+      const order = await loadScopedAdminOrder(request.params.id);
+      await deps.orderOverpaymentReturns.record(order, recordOverpaymentReturnRequestSchema.parse(request.body));
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
+    },
+  );
+
+  app.delete<{ Params: { id: string; returnId: string } }>(
+    '/api/v1/admin/orders/:id/overpayment-returns/:returnId',
+    { preHandler: requireAdmin('orders:write') },
+    async (request) => {
+      const order = await loadScopedAdminOrder(request.params.id);
+      await deps.orderOverpaymentReturns.withdraw(order, request.params.returnId);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
     },
   );
 
@@ -1470,12 +1603,17 @@ export async function registerOrderRoutes(
       const ctx = resolveCustomerContext(request);
       // Issue #665 — the service resolves the order through the read scope and
       // answers 404 for one outside it.
-      const result = await deps.orderReorderService.reorder(request.params.id, {
-        customerAccountId: ctx.customerAccountId,
-        organizationId: ctx.organizationId,
-        // The basket of the storefront the buyer reorders on.
-        salesChannelId: getResolvedChannel(request).id,
-      });
+      const result = await deps.orderReorderService.reorder(
+        request.params.id,
+        {
+          customerAccountId: ctx.customerAccountId,
+          organizationId: ctx.organizationId,
+          // The basket of the storefront the buyer reorders on.
+          salesChannelId: getResolvedChannel(request).id,
+        },
+        // Spec 202 — the buyer's own lines: no visibility category narrows them.
+        { lineCheck: { kind: 'buyer' } },
+      );
       return { data: result };
     },
   );
@@ -1497,7 +1635,8 @@ export async function registerOrderRoutes(
           // customer the e-mail invites back will find it.
           salesChannelId: order.salesChannelId,
         },
-        { notifyCustomer: true },
+        // Spec 202 (FR-039) — the operator's lines are checked against their visibility category.
+        { notifyCustomer: true, lineCheck: { kind: 'admin', adminUserId: operatorAdminUserIdOf(request) } },
       );
       return { data: { cartId: result.cartId, unavailableItems: result.unavailableItems } };
     },
@@ -1515,7 +1654,7 @@ export async function registerOrderRoutes(
       const result = await deps.orderCloneToQuoteService.clone(
         request.params.id,
         { customerAccountId: order.placedByCustomerAccountId, organizationId: order.organizationId },
-        { actor: 'operator' },
+        { actor: 'operator', lineCheck: { kind: 'admin', adminUserId: operatorAdminUserIdOf(request) } },
       );
       return { data: result };
     },
@@ -1544,6 +1683,8 @@ export async function registerOrderRoutes(
         request.params.id,
         { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
         {
+          // Spec 202 — the buyer's own lines: no visibility category narrows them.
+          lineCheck: { kind: 'buyer' },
           language: await request.responseLanguage(),
           ...(languageTag ? { languageTag } : {}),
           salesChannelId: getResolvedChannel(request).id,
@@ -1567,14 +1708,6 @@ function serializeCommentForCustomer(c: OrderComment): OrderCommentView {
   return serialized;
 }
 
-/** Resolve the acting admin user id from the production or test actor. */
-function resolveAdminUserId(req: FastifyRequest): string | null {
-  const prodActor = (req as { actor?: { kind?: string; adminUserId?: string } }).actor;
-  if (prodActor?.kind === 'admin' && prodActor.adminUserId) return prodActor.adminUserId;
-  const testActor = (req as { testActor?: { kind?: string; adminUserId?: string } }).testActor;
-  if (testActor?.kind === 'admin' && testActor.adminUserId) return testActor.adminUserId;
-  return null;
-}
 
 /**
  * The admin order response: the order, plus the follow-ups it still owes
@@ -1583,20 +1716,32 @@ function resolveAdminUserId(req: FastifyRequest): string | null {
  * `pendingEffects` is carried **only when something is outstanding** — a stock
  * or credit release that has not completed, because it failed and is being
  * retried or because the module that owns it is switched off. An order that
- * owes nothing carries no field at all.
+ * owes nothing carries no field at all. `stockOnCancel` likewise, only for a sent order whose
+ * cancellation gives nothing back to the stock (issue #3841).
  *
  * A function of its own rather than a flag on the buyer's serialiser, so that the
  * buyer-facing reads cannot acquire the field by passing an argument: a
  * release the platform is still retrying is an operator's concern and changes
  * nothing a buyer can do.
  */
-async function serializeAdminOrder(em: EntityManager, order: Order): Promise<OrderResponse> {
+async function serializeAdminOrder(
+  em: EntityManager,
+  order: Order,
+  amountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>,
+  stock: OrderStockView = DEFAULT_ORDER_STOCK_VIEW,
+): Promise<OrderResponse> {
+  const inventoryPresent = stock.inventoryPresent();
+  // Issue #3757 — what settled returns left to pay.
+  const due = await amountDue.of(order);
+  const unmatchedPayments = await amountDue.unmatchedPayments(order);
   const outstanding = await em.find(
     OrderTransitionEffect,
     { orderId: order.id, completedAt: null },
     { orderBy: { effect: 'asc', createdAt: 'asc' } },
   );
-  const pendingEffects: OrderPendingEffect[] = outstanding.map((row) => ({
+  // Issue #3841 — what the cancel dialog of a sent order lists to add back by hand.
+  const stockOnCancel = await stockOnCancelOf(em, order, stock.settings, inventoryPresent);
+  const pendingEffects: OrderPendingEffect[] = shownPendingEffects(outstanding, { inventoryPresent }).map((row) => ({
     effect: row.effect,
     blockedOn: row.blockedOn ?? null,
     attempts: row.attempts,
@@ -1604,6 +1749,9 @@ async function serializeAdminOrder(em: EntityManager, order: Order): Promise<Ord
   }));
   return {
     ...(await serializeOrderForAdmin(em, order)),
+    ...(due ? { amountDue: due } : {}),
+    ...(unmatchedPayments.length > 0 ? { unmatchedPayments } : {}),
     ...(pendingEffects.length > 0 ? { pendingEffects } : {}),
+    ...(stockOnCancel ? { stockOnCancel } : {}),
   };
 }

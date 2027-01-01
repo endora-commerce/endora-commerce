@@ -34,11 +34,30 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'lineCount',
   'attachmentCount',
   'clauseCount',
+  // Also `return_case.consumer_withdrawal.classify` (issue #905), `.mark` and `.unmark` (issue #3722):
+  // a boolean before and after.
   'consumerWithdrawal',
-  // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id.
+  // Issue #905, `return_case.goods_not_expected.set`: a boolean before and after, with `hasReason`.
+  'goodsNotExpected',
+  // `.mark`: whether it states another day than before — never the day, which goes with the customer's data.
+  'receivedOnChanged',
+  // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,
+  // and whether it came within the statutory period — never the name, the address or a product.
+  'withdrawalStatementId',
+  'withdrawalChannel',
+  'withdrawalScope',
+  'withinStatutoryPeriod',
+  // Issue #905, `return_case.refund_account.*`: whether there is a number, whether it is another one,
+  // and when and through whom the consumer consented — never the number or the note.
+  'hasRefundAccount',
+  'refundAccountReplaced',
+  'refundMethodConsentAt',
+  'refundMethodConsentSource',
+  // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id;
+  // `'customer'` when they filed in a system scope (issue #905).
   'by',
   'guestSessionId',
-  // `return.status_changed`: that a reason was given, never the reason.
+  // `return.status_changed`, `return_case.consumer_withdrawal.mark`: that a reason was given, never the reason.
   'hasReason',
   // `return.settled`: codes, booleans and line ids — never an amount or the note.
   'resolutionType',
@@ -50,6 +69,23 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'ceilingBoundItemIds',
   'refundedCharges',
   'hasNote',
+  // Issue #2787 (PR 3): the kind of what was withheld, by line id — never the amount or the reason.
+  'deductions',
+  // Issue #2787 (PR 3), `return.settled` and `return_case.debit_note.record`: the
+  // debit note's outcome code and the note by id — never its number.
+  'debitNote',
+  'debitNoteId',
+  // Issue #2903, `return.settled`: the settlement finished an attempt an older version left
+  // unfinished, and whether the operator, not a record, said what that attempt was.
+  'earlierAttempt',
+  'resolutionStatedByOperator',
+  // Issue #2903: what the operator stated they checked — the switched-off modules by id, and
+  // that the gateway's unconfirmed refund was not made.
+  'nothingEarlierStatedFor',
+  'refundStatedNotMade',
+  'refundStatedMade',
+  // Issue #2903, `return.settlement_decision_dropped`: why, by code.
+  'cause',
   // `return_case.attachment.add`: the file by id and its type code, never its name.
   'attachmentId',
   'type',
@@ -61,14 +97,21 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'direction',
   'status',
   // `return_case.alternative_consent.record` / `.revoke`: the resolution code, when, and its source code.
+  // `return_case.withdrawal_received_at.set`: when the withdrawal was received, never the note.
   'resolution',
   'at',
   'source',
+  // `return_case.reimbursement_exclusion.set` (issue #905): whether the case is outside the deadline, never why.
+  'excluded',
+  // `return_case.delivery_refused.set` (issue #2787): the refused-parcel mark, a boolean.
+  'deliveryRefused',
   // `return_case.erase_personal_data` / `.guest_data.erase`: counts, the trigger code and the
-  // names of the fields cleared.
+  // names of the fields cleared; those also of `return_case.consumer_withdrawal.unmark`.
   'caseCount',
   'trigger',
   'fields',
+  // Issue #905 — how many of them kept the refund account number for a payout: a count, never the number.
+  'refundAccountsKept',
   // `return_case.tracking_link.reissue`: version numbers.
   'trackingVersion',
   // `return_case.comment.add_by_guest`: the comment by id and its length, never its text.
@@ -79,6 +122,26 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'loserId',
   'moved',
   'ids',
+  // `return_case.corrective_invoice.record` (issue #2754): the refund and the correction by id,
+  // the outcome code (`correctiveInvoice`) and the trigger code.
+  'refundId',
+  'correctiveInvoiceId',
+  // Issue #2787 (Q-B): the return cases whose corrections carry a complaint's money, by id.
+  'includedInReturnCaseIds',
+  // Issue #3412: a settlement finished without its corrective invoice — the code it was refused
+  // with, that the operator stated they paid the refund by hand, and the number and date of the
+  // document that replaces the correction, which the entry has to name (owner decision).
+  'correctionRefusedWith',
+  'refundStatedPaidByHand',
+  // Issue #905, `return_case.refund_payout.record`: whether the payout is confirmed, a boolean.
+  'paidOut',
+  'replacedByNumber',
+  'replacedByDate',
+  // Issue #905, `return_case.withdrawal_acknowledgement.send`: whether the acknowledgement was out before
+  // and after, how many passes of the retry had failed, and the sender's answer by code — never the address.
+  'acknowledged',
+  'acknowledgementAttempts',
+  'acknowledgementOutcome',
 ]);
 
 /**

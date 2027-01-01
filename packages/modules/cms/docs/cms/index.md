@@ -56,13 +56,13 @@ When the delete is refused, the dialog stays open, says why and tells you what t
 
 | Refusal | What the dialog says | What to do |
 | --- | --- | --- |
-| `409 CMS_REFERENCED` | The record is still used on a page, in a block or in a menu. | Remove it from the page, block or menu that uses it, then delete it again. |
+| `409 CMS_REFERENCED` | The record is still used on a page, in a block, in a menu or in the footer. | Remove it from the page, block, menu or footer list that uses it, then delete it again. |
 | `409 CMS_HOOK_SYSTEM_PROTECTED` | A system hook cannot be deleted. | Nothing. System hooks have no **Delete** in their menu. |
 | Any other failure | The delete did not go through. | Check the connection and choose **Delete** again, or *Cancel*. |
 
 On the page list the menu also holds **Archive**, or **Unarchive** for an archived page, before **Delete**. Neither asks for confirmation, as in the page editor: archiving takes the page off the storefront and can be undone. **Unarchive** makes the page a draft, so it comes back to the storefront only when you publish it again. The row's status badge changes in place, the result is shown next to **New page**, and focus stays on the row's menu. When the list is filtered by a status the page no longer has, the page leaves the list and focus moves to the next row. If the change does not go through, the list says so and the page keeps its status.
 
-Without `cms.write` the lists are read-only: no row menu and no **New** button. A list with no records shows what it is for and, for an administrator who may create one, the **New** button.
+Without `cms.write` the lists are read-only: no row menu and no **New** button. A page, a block and a template open read-only too: the editor says why, every field and block is locked, and neither **Save** nor **Publish** is offered. A list with no records shows what it is for and, for an administrator who may create one, the **New** button.
 
 ### Duplicating a page, block or template
 
@@ -189,7 +189,7 @@ The **Section** block (`cms.Section`) carries the section settings — anchor,
 colour scheme, background, spacing, width, content position and an entrance
 reveal — and a slot that holds any other blocks. Each setting is a field of
 its own. Width, Space above, Space below, Content position and Overlap with the
-previous section are set per breakpoint on the editor's **Responsive** tab: choose Base (mobile), Tablet or Desktop in
+previous section are set per breakpoint on the editor's **Responsive** tab: choose Mobile, Tablet or Desktop in
 its **Scope settings** and edit the value for that breakpoint, as on a Row. The
 other settings are on the **General** tab, with the anchor and the entrance
 reveal last. No other block carries section settings; a block outside a
@@ -319,16 +319,19 @@ call-to-action card, downloads, feature grid and statement — assembled from
 the blocks above with neutral placeholder copy. The drawer names the presets
 in your admin language, but the copy a preset inserts is page content, so it is
 written in the content language you are editing: a Polish page gets Polish
-copy in an English admin. A content language with no copy of its own gets
-the English.
+copy in an English admin. Any language enabled on the Languages screen gets
+the copy saved for it on the Translations screen, and English fills any text
+not translated there.
 Each preset is a Section holding its block. Inserting one adds it at the top
 level, after the selected block's top-level Section or at the end of the page,
 without replacing the canvas; when the selected block is in a Section of a
 Section group, the preset goes into that group, after its Section; everything in it is then edited like any other block. The presets
 are code (`packages/cms-components/src/editor/section-presets.ts`), versioned
-with the blocks they build. Their placeholder copy is a per-language table
-beside them (`section-preset-copy.ts`); only their names and descriptions are
-in the `cms` bundle under `presets.*`.
+with the blocks they build. Their placeholder copy is in the `core` bundle
+under `pageBuilder.contentDefaults.sectionPresets.*`, with a built-in English
+and Polish table beside them (`section-preset-copy.ts`) used until the editor
+has loaded that bundle; their names and descriptions are in the `cms` bundle
+under `presets.*`.
 
 ### Parent page and breadcrumbs
 
@@ -379,8 +382,12 @@ page's path in the address** is on (`parentPathInUrl`, stored as
 slug. The path is computed when the page is read, per sales channel, from the
 slug each channel serves a page under; it is never stored. So:
 
-- **Renaming or moving a parent moves every nested page below it.** The old
-  address stops answering; there is no automatic redirect from it.
+- **Renaming or moving a parent moves every nested page below it.** While
+  *URL redirects* (`url_redirects`) is on, the old address
+  of the page and of every nested page that moved with it gets an automatic
+  permanent (308) redirect to the page, in every sales channel and language it
+  was served in, within seconds; a renamed page's own slug gets one too.
+  Without it, the old address stops answering.
 - **The page's own slug keeps answering**, with a permanent (308) redirect to
   its path, so links made before the option was switched on keep working.
 - **A parent the channel does not serve** leaves the page at its own slug in
@@ -396,6 +403,19 @@ The page editor shows the resulting address under **Public address**. The
 storefront's breadcrumb links, canonical link, `og:url` and sitemap use the
 path, and a Page Builder link to a page is rendered at the page's path in the
 request's channel.
+
+### The canvas per language
+
+A page, a block and a template hold one canvas per language, switched by the
+language tabs above it. Changes belong to the language they were made in.
+**Save** stores every changed language that is ticked in *Languages*. If you
+untick a language with unsaved changes, they are not saved and not moved to
+another language. They wait until you leave the editor, and are there again
+if you tick the language back.
+
+Until the page, block or template has been read, the canvas shows that it
+loads, and nothing can be edited or saved. If reading fails, the reason is
+shown, with **Retry** in place of the canvas.
 
 ### Name, slug and description per language
 
@@ -436,6 +456,16 @@ On the storefront:
   and served in the visitor's language. When the address asked for is not the
   page's address in that language — a visitor switched language on the page —
   the storefront answers a permanent (308) redirect to the right one.
+- **A page asked for in a language it does not have leads to the version it
+  has**, with a temporary (307) redirect: `/en/o-nas` to `/pl/o-nas` while there
+  is no English version. The version in the channel's default language comes
+  first, then the channel's other languages in their order. A page that has none
+  of the channel's languages is served as it is, without `hreflang` links. So is
+  one whose existing version is behind a redirect rule that always applies, because
+  the rule may lead straight back.
+- **The language switcher leads to the home page** in a language the page does
+  not have. So it does on a product, a category or a blog entry that is not
+  shown in that language.
 - **Two pages cannot share an address in one channel and one language.** The
   same slug may be one page's in Polish and another page's in English. A save
   that breaks this is refused with `409 CMS_SLUG_CONFLICT` (`details.language`
@@ -445,8 +475,12 @@ On the storefront:
   page's address in the served language.
 - The canonical link is the served language's address; every language is a
   `hreflang` alternate, and the sitemap lists every language's address with
-  the others as alternates. The reserved-segment rule checks every language's
-  slug.
+  the others as alternates. A page in one language names no alternates, on the
+  page and in the sitemap alike. The reserved-segment rule checks every
+  language's slug.
+- While the CMS module is switched off, the SEO module stays on and the sitemap
+  is still served, without CMS pages. Their files are kept and are served
+  again when CMS is switched back on.
 
 The description is the page's internal note and is not shown on the storefront.
 The page list's search finds a page by its name or slug in any language.
@@ -463,12 +497,13 @@ published. An asset used as a sharing image cannot be deleted
 The storefront then emits, for a CMS page and for a CMS-backed home page:
 
 - `og:image` and `twitter:card` `summary_large_image` when an image exists
-  (`summary` otherwise);
+  and its address is an `http(s)` address (`summary`, and no image, otherwise:
+  a link preview cannot fetch a `data:` image);
 - `og:locale` for the served language and `og:locale:alternate` for the
-  page's other languages that have content. A CMS page also has `hreflang`
-  links, one per language, because each language has its own address (see
-  *Name, slug and description per language*). The CMS-backed home page has
-  none: `/` serves every language;
+  page's other languages that have content. A CMS page in two languages or
+  more also has `hreflang` links, one per language, because each language has
+  its own address (see *Name, slug and description per language*). The
+  CMS-backed home page has none: `/` serves every language;
 - `Organization` structured data with the shop logo and social profiles from
   the Settings module (`shop.logo_asset_id`, `shop.social_profiles`).
 
@@ -1182,8 +1217,8 @@ pointing on.
 ### Box margins and padding per breakpoint
 
 **Outer spacing** (margin) and **Inner spacing** (padding) of every block that
-has them are set per breakpoint on the **Responsive** tab: choose Base
-(mobile), Tablet or Desktop in its **Scope settings** and enter the values for
+has them are set per breakpoint on the **Responsive** tab: choose Mobile,
+Tablet or Desktop in its **Scope settings** and enter the values for
 that breakpoint, for example 16 px below a heading on phones and 32 px on the
 desktop. A breakpoint without its own value takes the one below it.
 
@@ -1506,6 +1541,49 @@ renders every active attached Block in `position` order. Empty
 attachments + failed fetches both render nothing — Hooks must not break a
 page render.
 
+## Pages the footer links to {#footer-pages}
+
+The reference storefront's footer links the information pages of a shop when they exist. It looks for
+seven slugs among the published pages of the sales channel:
+
+| Slug | Link in the footer |
+| --- | --- |
+| `reklamacje` | Returns and complaints |
+| `dostawa` | Delivery and payment |
+| `certyfikaty` | Certificates and compliance |
+| `pomoc` | Help center |
+| `regulamin` | Terms and conditions |
+| `polityka-prywatnosci` | Privacy policy |
+| `cookies` | Cookies |
+
+To add a link, publish a page with that slug on the channel. The slug may be the page's own or the one
+it has in any of its languages, and the page may stand under another page. The link leads to the page's address in the language the visitor
+reads, so a page with the slug `terms` in English is linked as `/en/terms` there. A page that has no
+version in a language has no link in that language, and a slug with no published page has no link at
+all.
+
+### Choose the pages yourself
+
+**Content → Footer pages** (`/cms/footer`) sets the links per sales channel. The screen opens with
+`cms.read`; saving needs `cms.write`.
+
+- **Support**: *Default links* are the first four slugs above. *Chosen pages* replaces them with your
+  list, in your order. An empty list links no support page. Choose *Default links* to go back.
+- **Legal**: the pages with the slugs `regulamin`, `polityka-prywatnosci` and `cookies` are always linked
+  while they are published. Pages you add stand before them. Add one of the three to set its place and to show
+  it under its own name.
+
+A group holds up to 10 pages, and a page stands on one list. A page of the legal list has no default
+support link; one of the three legal pages chosen for support is linked in both groups. A chosen page is linked under its own name in
+the visitor's language. A page that is not published on the channel is marked *Not in the footer*, and
+a page without a version in a language has no link in that language, without a mark, even if it has a version
+in no language of the channel. A page on either list cannot be
+deleted (`409 CMS_REFERENCED`): remove it from the list first.
+
+The contact link and the withdrawal link of a shop that sells to consumers are the shop's own and are not
+on the screen. While nothing is saved for a channel, its footer is the default one. Anything else goes into
+the footer through the `footer.*` hooks above.
+
 ## HTTP surface
 
 ### Admin (`/api/v1/admin/cms`)
@@ -1530,6 +1608,8 @@ page render.
 | GET     | `/page-builder/config?salesChannelId=`              | Merged Page Builder descriptor (metadata only), with `brandTokens`: the effective brand set of the named channel, or the global set. |
 | GET     | `/brand-tokens?salesChannelId=`                     | The global set, the named channel's override, the effective set and its contrast warnings. `cms.read`. See [Brand](./brand.md). |
 | PUT     | `/brand-tokens`                                     | Save the global set or one channel's override (`tokens: null` resets it). `cms.brand`. |
+| GET     | `/footer-pages/:salesChannelId`                     | The pages chosen for a channel's footer. `support: null` is the default links. `cms.read`. |
+| PUT     | `/footer-pages/:salesChannelId`                     | Save both groups (`support`, `legal`, `expectedVersion`). `cms.write`. |
 | GET     | `/page-builder/translation`                         | Translation capability: `ready` (provider, model), `disabled`, `not_configured` or `unavailable`, plus the size limit. `cms.translate`. |
 | POST    | `/page-builder/translate`                           | Translate a canvas (optionally one component or a selected text) into a language; nothing is stored. `cms.translate`. |
 
@@ -1538,6 +1618,7 @@ page render.
 | Method | Path                              | Returns                                                        |
 | ------ | --------------------------------- | -------------------------------------------------------------- |
 | GET    | `/pages/by-slug?slug=…&language=…`| Resolved Page with `embeds.blocks`, `embeds.templates`, assets. `slug` takes the page's whole public path in any of its languages; a nested page's own slug also resolves.|
+| GET    | `/pages/by-channel?slugs=…`       | The channel's published pages, each with its address in every language. `slugs` (optional, comma-separated, at most 20) keeps the pages that have one of them on the channel or in one of their languages. `footer=1` adds the pages chosen for the footer, with their name and address in every language. |
 | GET    | `/blocks/by-code?code=…&language=…`| Resolved Block (single, channel-filtered, active-only), with the assets its tree embeds. |
 | GET    | `/hooks/by-code?code=…&language=…`| Ordered active Block list for the named Hook, with the assets its blocks embed. |
 

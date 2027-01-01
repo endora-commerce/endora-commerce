@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderDirectives } from './directive-engine.js';
+import { renderDirectives, strayDirectives } from './directive-engine.js';
 
 describe('renderDirectives', () => {
   it('substitutes nested var paths', () => {
@@ -23,6 +23,17 @@ describe('renderDirectives', () => {
     expect(renderDirectives('{{if list}}has{{/if}}', { list: [1] })).toBe('has');
   });
 
+  it('takes the else of an if that does not hold (issue #3670)', () => {
+    const tpl = '{{if a}}A{{if b}}B{{else}}b{{/if}}{{else}}{{for i in list}}{{var i}}{{/for}}{{/if}}!';
+    expect(renderDirectives(tpl, { a: true, b: true, list: ['x'] })).toBe('AB!');
+    expect(renderDirectives(tpl, { a: true, list: ['x'] })).toBe('Ab!');
+    expect(renderDirectives(tpl, { list: ['x', 'y'] })).toBe('xy!');
+  });
+
+  it('leaves an else outside an if as it is written', () => {
+    expect(renderDirectives('{{else}} {{for i in list}}{{else}}{{/for}}', { list: [1] })).toBe('{{else}} {{else}}');
+  });
+
   it('iterates for loops binding the alias', () => {
     const out = renderDirectives('{{for item in order.items}}[{{var item.sku}}]{{/for}}', {
       order: { items: [{ sku: 'A' }, { sku: 'B' }] },
@@ -43,5 +54,23 @@ describe('renderDirectives', () => {
 
   it('skips a for over a non-array', () => {
     expect(renderDirectives('{{for x in y}}Z{{/for}}', { y: 'nope' })).toBe('');
+  });
+});
+
+describe('strayDirectives (issue #3179)', () => {
+  it('names what is sent as it stands, once, and none of the directives', () => {
+    expect(
+      strayDirectives([
+        'Hello {{subscriber.email}} and {{var subscriber.email}}',
+        {
+          root: { props: {} },
+          content: [
+            { type: 'transactional_emails.EmailText', props: { text: '{{if a}}{{ subscriber.email }}{{/if}} {{subscriber.email}}' } },
+            { type: 'transactional_emails.EmailRichText', props: { html: '<p>{{name}}</p>', content: { type: 'doc', text: '{{old}}' } } },
+          ],
+        },
+      ]),
+    ).toEqual(['{{subscriber.email}}', '{{ subscriber.email }}', '{{name}}']);
+    expect(strayDirectives({ content: '{{for item in items}}{{var item.name}}{{/for}} {single}' })).toEqual([]);
   });
 });

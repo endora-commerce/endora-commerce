@@ -54,8 +54,28 @@ export interface PriceCellContext {
   readonly selection: PriceBookSelection;
 }
 
-/** The admin languages a cell is formatted for; any other reads as English. */
-export type PriceCellLanguage = 'en' | 'pl';
+/**
+ * The admin language a cell is formatted for: any BCP 47 tag (`en`, `pl`,
+ * `de-AT`). Its decimal separator is the one `Intl.NumberFormat` writes for it
+ * (issue #2598: until then every language but Polish read as English).
+ */
+export type PriceCellLanguage = string;
+
+const separators = new Map<string, string>();
+
+/** The decimal separator `language` writes (`,` for `pl`, `de`, `fr`; `.` for `en`), `.` for a tag `Intl` cannot read. */
+export function decimalSeparatorOf(language: PriceCellLanguage): string {
+  const known = separators.get(language);
+  if (known !== undefined) return known;
+  let separator = '.';
+  try {
+    separator = new Intl.NumberFormat(language).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.';
+  } catch {
+    // Not a language tag: the point.
+  }
+  separators.set(language, separator);
+  return separator;
+}
 
 /** Integer digits an amount may carry (`PRICE_BOOK_AMOUNT`: up to ten). */
 const MAX_INTEGER_DIGITS = 10;
@@ -123,13 +143,13 @@ export function parsePriceCell(input: string, context: PriceCellContext): PriceC
 }
 
 /**
- * The text a stored price is edited and copied as: a decimal comma in Polish,
- * a point otherwise; amounts with at least two places and no trailing zeros
+ * The text a stored price is edited and copied as, in the admin language's
+ * decimal separator (`decimalSeparatorOf`); amounts with at least two places and no trailing zeros
  * past them; a percentage and an adjustment always signed (a zero adjustment
  * too, so it reads back as an adjustment and not as a fixed zero).
  */
 export function formatPriceCell(price: PriceBookRowPrice, language: PriceCellLanguage): string {
-  const separator = language === 'pl' ? ',' : '.';
+  const separator = decimalSeparatorOf(language);
   switch (price.type) {
     case 'fixed':
       return decimal(price.amount, 2, separator);

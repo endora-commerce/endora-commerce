@@ -71,9 +71,9 @@ existing members.
   is looked at.
 - **Saving a cart line to a list** (`POST /api/v1/cart/items/:itemId/save-to-shopping-list`)
   is a `carts` route; it needs `shopping_lists.create` too.
-- **The default list is still provisioned** for every new member of an
-  Organization, whatever their role: it is the platform's, not a write of the
-  member's.
+- **The default list is still provisioned** for every new customer account,
+  a private customer's included, whatever its role: it is the platform's, not a
+  write of the member's.
 - **Switched off**, the module takes both permissions off the role editor and
   off every member's effective permissions; the grants stay stored and apply
   again once it is switched back on.
@@ -100,10 +100,18 @@ product's status:
   reported in `skipped[]` with one of:
   - `product_archived`
   - `product_not_found`
-  - `variant_unavailable`
+  - `variant_unavailable` — the variant was deleted.
+  - `variant_required` — the row was saved without a variant of a product sold in
+    variants: the buyer chooses one on the product page. A new row without one is
+    refused with `422 PRODUCT_VARIANT_REQUIRED`.
   - `below_minimum` (cart only) — the product's total in the cart after the
     conversion would stay below a minimum order quantity; the skip carries the
     `minimum` the line missed.
+  - `composite_product` (cart only) — a bundle or a grouped product, which is
+    added from its product page.
+
+Each entry also has an optional `message`: the reason as a sentence in the
+language of the response.
 
 A product the buyer may no longer see, or that the channel does not publish,
 is skipped as `product_not_found` — exactly like a deleted product, with no
@@ -138,6 +146,17 @@ surfaces them in the skip report instead.
 - **Convert-to-quote-only-mode** — the converter already returns an RFQ
   id; the storefront can deep-link the buyer into the draft to add a
   requester note before submission.
+
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, the customer's shopping lists are deleted, the default one too,
+with their names, items and notes. A daily pass (queue `shopping_lists.customer-erasure`) does the
+same for accounts anonymised earlier and for accounts that no longer exist. The audit history gets
+one entry per account, with the number of lists only.
+
+An account that is only deleted can still be restored, so its lists stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

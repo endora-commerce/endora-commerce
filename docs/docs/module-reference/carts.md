@@ -41,12 +41,14 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `promotions` | gating only | resolves `promotionCodePort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `promotions` | gating only | resolves `promotionService`; withheld from `dependencies` because the install order cannot carry the edge |
+| `inventory` | no | degrades-without `inventoryOrderabilityPort` — no basket line is reported as sold out, and orders are placed without a stock check |
 | `related_payers` | no | degrades-without `relatedPayerPolicyPort` — no payer can be chosen on the cart, and a cart bought for a payer returns to the buyer's own prices on its next read |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `carts:approval_limit:write` | Set the amount up to which an organization's carts need no approval | `customers:read` |
 | `carts:read` | View customer carts | — |
 | `carts:reject` | Reject a cart pending organization approval | — |
 
@@ -55,6 +57,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Action | Opens | Permission |
 | --- | --- | --- |
 | `open-carts` | `/carts` | `carts:read` |
+| `set-cart-approval-limit` | `/organizations` | `carts:approval_limit:write` |
 
 ## Settings
 

@@ -251,6 +251,11 @@ function LatestPostsBody({
   );
   const posts = data ?? [];
   // #1684 — a stored block with no label gets the content default of the page's language.
+  // #2557 — this one stays on the built-in en/pl table, not the `core` bundle:
+  // it runs at render time, on the storefront too, where no admin bundle (nor
+  // its overrides) can be read synchronously. A block dropped in the editor
+  // already stores its label from the bundle (`withContentDefaultProps`), so the
+  // table answers only for a block saved without one.
   const { language } = useBlockRenderEnvironment();
   const readMoreLabel = props.readMoreLabel ?? contentDefaultFor(language, 'latestPosts.readMoreLabel');
 

@@ -1,6 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 import { rederiveTaskDueCommand } from './task-commands.js';
 
@@ -39,8 +38,6 @@ export const REDERIVE_BATCH = 500;
 export interface TaskTimeZoneRederiveServiceDeps {
   emFactory: () => EntityManager;
   commandBus: CommandBus;
-  /** The kernel's audit port — handed to {@link rederiveTaskDueCommand} with the reminders. */
-  auditLog: AuditPort;
   /** `tasks.time_zone`, read per pass. */
   timeZone: () => Promise<string>;
 }
@@ -103,15 +100,11 @@ export class TaskTimeZoneRederiveService {
       after = rows[rows.length - 1]!.id;
       for (const row of rows) {
         const changed = await this.deps.commandBus.run(
-          rederiveTaskDueCommand(
-            row.id,
-            {
-              seen: { dueOn: row.due_on, dueAt: row.due_at === null ? null : new Date(row.due_at).toISOString() },
-              dueOn: row.derived_due_on,
-              moment: row.moment === null ? null : new Date(row.moment),
-            },
-            this.deps.auditLog,
-          ),
+          rederiveTaskDueCommand(row.id, {
+            seen: { dueOn: row.due_on, dueAt: row.due_at === null ? null : new Date(row.due_at).toISOString() },
+            dueOn: row.derived_due_on,
+            moment: row.moment === null ? null : new Date(row.moment),
+          }),
         );
         if (changed) summary.rederived += 1;
       }

@@ -118,7 +118,7 @@ describe('AssetByteFetcher — remote images', () => {
       createdAt: '2026-05-01T12:00:00.000Z',
       updatedAt: '2026-05-01T12:00:00.000Z',
     };
-    const renderer = new ComparisonPdfRenderer();
+    const renderer = new ComparisonPdfRenderer({ translate: async () => 'Test PDF' });
     const definition = JSON.stringify(await renderer.buildDocumentDefinition(view, new AssetByteFetcher()));
     expect(definition).toContain(IMAGE_FALLBACK_BYTES.toString('base64'));
     expect(definition).not.toContain(served.toString('base64'));
@@ -254,7 +254,7 @@ describe('AssetByteFetcher — library images and the size limit', () => {
       updatedAt: '2026-05-01T12:00:00.000Z',
     };
     const definition = JSON.stringify(
-      await new ComparisonPdfRenderer().buildDocumentDefinition(view, new AssetByteFetcher({ assets: library })),
+      await new ComparisonPdfRenderer({ translate: async () => 'Test PDF' }).buildDocumentDefinition(view, new AssetByteFetcher({ assets: library })),
     );
     expect(definition).toContain(libraryBytes.toString('base64'));
     expect(requests).toBe(0);

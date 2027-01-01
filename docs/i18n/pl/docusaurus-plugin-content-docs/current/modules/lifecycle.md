@@ -178,7 +178,7 @@ Pola manifestu:
 
 Miękkie odinstalowanie zachowuje dane: wiersze ustawień są usuwane, wiersz rejestru zostaje ze stanem `state = 'uninstalled'`, a schemat i tabele z danymi pozostają nietknięte. Ponowna instalacja tego samego modułu korzysta z już wykonanych migracji i trwa kilka sekund — ale **nie** przywraca konfiguracji: usunięte ustawienia są tworzone na nowo z wartości domyślnych z manifestu, łącznie z decyzją o aktywacji modułu. Do wstrzymania modułu bez utraty konfiguracji służy `module:disable`.
 
-Twarde odinstalowanie (`--hard`, które poza terminalem wymaga też `--force`) dodatkowo cofa migracje modułu i usuwa wiersz rejestru. W instancji migracje do cofnięcia są odczytywane z rejestru migracji zainstalowanych pakietów — tego samego, z którego budowany jest `mikro-orm.config` instancji — a moduł nakładkowy nie ma żadnych migracji; `pnpm run migrate`, a potem `pnpm run module:install <id>` przywracają twardo odinstalowany moduł, z pustymi tabelami. W tym repozytorium migracje do cofnięcia są wybierane z `MIGRATION_REGISTRY` (`backend/src/db/migrations-registry.generated.ts`) według zadeklarowanego `moduleId`, sortowane rosnąco i cofane w odwrotnej kolejności — zobacz [Migracje bazy danych](../architecture/migrations.md#module-uninstall-migration-revert). Moduł, który nie ma żadnej zarejestrowanej migracji, zapisuje w logu ostrzeżenie i niczego nie cofa; twarde odinstalowanie polega wtedy na jego `uninstallHook`.
+Twarde odinstalowanie (`--hard`, które poza terminalem wymaga też `--force`) dodatkowo cofa migracje modułu i usuwa wiersz rejestru. W instancji migracje do cofnięcia są odczytywane z rejestru migracji zainstalowanych pakietów — tego samego, z którego budowany jest `mikro-orm.config` instancji — a moduł nakładkowy nie ma żadnych migracji; `pnpm run migrate`, a potem `pnpm run module:install <id>` przywracają twardo odinstalowany moduł, z pustymi tabelami. **Nigdy nie używaj `--hard` na `payments`, `invoices` ani `credit_limits`, gdy rozliczenie jakiegoś zwrotu jest rozpoczęte**: zapis o tym, co wypłacono, zostaje usunięty i nie da się go przywrócić. Najpierw dokończ rozliczenie; po zwykłym odinstalowaniu zainstaluj moduł ponownie i je dokończ. W tym repozytorium migracje do cofnięcia są wybierane z `MIGRATION_REGISTRY` (`backend/src/db/migrations-registry.generated.ts`) według zadeklarowanego `moduleId`, sortowane rosnąco i cofane w odwrotnej kolejności — zobacz [Migracje bazy danych](../architecture/migrations.md#module-uninstall-migration-revert). Moduł, który nie ma żadnej zarejestrowanej migracji, zapisuje w logu ostrzeżenie i niczego nie cofa; twarde odinstalowanie polega wtedy na jego `uninstallHook`.
 
 ## Jak działa wyłączanie (blokowanie funkcji bez restartu)
 
@@ -191,6 +191,20 @@ Gdy moduł jest wyłączony, platforma wyłącza trzy warstwy za pomocą wrapper
 Wyłączony moduł, z powodu którego odrzucono żądanie, jest podawany w `details.module` w **każdej** odpowiedzi `MODULE_DISABLED`, a nie tylko w blokadzie tras: identyfikator jest częścią samego `ModuleDisabledError`, więc rozwiązanie portu i wywołanie `requireModuleEnabled` zwracają odpowiedź tej samej postaci. Musi to być `details`, a nie pole obok `code`, ponieważ obsługa błędów zastępuje komunikat widoczny dla operatora zdaniem zarejestrowanym dla **kodu** błędu, a `MODULE_DISABLED` to jeden kod dla wszystkich blokowanych portów w platformie — to identyfikator modułu zamienia „Module Disabled.” w zdanie, na podstawie którego operator może coś zrobić, a `errors.MODULE_DISABLED` wstawia `{module}` właśnie z tego pola.
 
 Zbiór włączonych modułów jest przechowywany w pamięci każdego procesu i odświeżany przez Redis pub/sub na kanale `b2b:module:state-changed`; odczyt to operacja O(1) w pamięci (~50 µs).
+
+## Dane osobowe w wyłączonym module {#personal-data-while-off}
+
+**Wyłączony moduł odkłada obowiązek usunięcia danych do ponownego włączenia.** Jego usuwanie danych zatrzymuje się razem ze wszystkim, co moduł wykonuje: nie dowiaduje się, że konto klienta zostało zanonimizowane, a jego przebiegi usuwania danych czekają. Dane osobowe klienta, który w tym czasie usunął konto, zostają więc w tym module. Póki moduł jest wyłączony, nic ich nie pokazuje. Usuwa je **najbliższy przebieg usuwania danych po ponownym włączeniu modułu**, bo ten przebieg szuka wszystkich zanonimizowanych kont, a nie tylko tych, o których moduł został powiadomiony.
+
+Aby szybko zrealizować żądanie usunięcia danych w takim module, włącz go i poczekaj na jego najbliższy przebieg usuwania danych. Gdy wyłączasz moduł, który przechowuje dane osobowe, mówi o tym potwierdzenie na ekranie **Platforma → Moduły**.
+
+Moduł deklaruje to w swoim manifeście, obok kontrolki aktywacji:
+
+```typescript
+activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
+```
+
+Zadeklaruj to, gdy moduł przechowuje dane osobowe klientów i usuwa je po anonimizacji lub po upływie okresu przechowywania. Pole jest opcjonalne i nic nie znaczy w module `nonDeactivatable`, który nigdy nie jest wyłączony; `defineModuleManifest` odrzuca je w takim module. Przewodnik samego modułu podaje nazwę tej sekcji zamiast powtarzać regułę.
 
 ## Dodawanie nowego modułu krok po kroku
 

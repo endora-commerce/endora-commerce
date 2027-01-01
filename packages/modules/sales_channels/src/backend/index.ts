@@ -4,10 +4,10 @@ import type {
   AssetReadPort,
   DictionaryValidator,
   SalesChannelAttributionRegistryPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -25,6 +25,7 @@ import type {
 import { SalesChannelAttributionRegistry } from './services/sales-channel-attribution-registry.js';
 import { SalesChannelsService } from './services/sales-channels.service.js';
 import type { AdminAuditContext, ChannelBridgeRead } from './services/sales-channels.service.js';
+import { createSalesChannelTimeZoneValidator } from './services/time-zone-validator.js';
 import { registerSalesChannelsAdminRoutes } from './routes.admin.js';
 import { registerSalesChannelsStorefrontRoutes } from './routes.storefront.js';
 
@@ -54,8 +55,7 @@ import { registerSalesChannelsStorefrontRoutes } from './routes.storefront.js';
 export interface SalesChannelsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
-  /** D-51 — moving the system-default flag is a Command (Principle XIII). */
+  /** Every channel write is a Command (Principle XIII): D-51, #467, #2474. */
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly adminAuditActorResolver: (req: FastifyRequest) => AdminAuditContext;
@@ -99,7 +99,6 @@ export function registerModule(ctx: ModuleContext): void {
         ({
           emFactory,
           eventBus,
-          auditLogService,
           commandBus,
           salesChannelAttributionRegistry,
         }: SalesChannelsCradle) =>
@@ -121,10 +120,9 @@ export function registerModule(ctx: ModuleContext): void {
             // captured while this module registers would be the empty one.
             lazyPort<ChannelBridgeRead>(ctx, 'salesChannelBridgeRegistry'),
             // A deployment input, like `emFactory` and `eventBus` — not a port,
-            // so it is captured with them. Required: identity writes and
-            // `setDefault` are Commands.
+            // so it is captured with them. Required: every write the service
+            // makes is a Command, and it writes no audit row by hand (#2474).
             commandBus,
-            auditLogService,
             // Resolved per call rather than captured: the cache is composed by a
             // root. Narrowed to the invalidating half (D-93): this service drops
             // the cache at its write seam and must not be able to seed it, which
@@ -136,6 +134,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #544 — a newly set logo must be a file the administrator
             // may see in the library. Another module's port, resolved per call.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            // The kernel's membership port, asked whether the system default is
+            // governed before a delete rebinds product orphans there. Resolved per call.
+            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
           ),
       )
       .singleton(),
@@ -165,6 +166,13 @@ export function registerModule(ctx: ModuleContext): void {
       resolution: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
       settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     });
+  });
+
+  // Issue #2991 — a contribution into `settings`' validator registry, so it carries no probe.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createSalesChannelTimeZoneValidator(),
+    );
   });
 }
 

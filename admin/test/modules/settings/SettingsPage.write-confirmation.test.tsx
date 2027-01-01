@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
@@ -85,6 +85,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 const { adminSession, modulePresence, withSession } = await import(
   '../../helpers/render-with-session'
 );
+const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 const { SettingsPage } = await import(
   '../../../../packages/modules/settings/src/admin/pages/SettingsPage'
 );
@@ -106,7 +107,8 @@ const bundle = {
     'actions.resetToDefault',
     'actions.discard',
     'actions.saveAll',
-    'actions.saveChanges',
+    'actions.saveChanges.one',
+  'actions.saveChanges.other',
     'editor.globalPrefix',
     'editor.savedNotice',
   ]),
@@ -145,10 +147,25 @@ async function switchOnAndSave(): Promise<void> {
   const toggle = await screen.findByRole('switch', { name: 'Enforced' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(toggle);
-  fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges.one' }));
 }
 
+// A saved write re-reads the presence payload (R-11); every case answers it, and the last
+// describe counts the reads.
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      new Response(JSON.stringify({ modules: [], degraded: false, surfaceFlags: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  );
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   listSpy.mockReset();
   getByCodeSpy.mockReset();
@@ -199,5 +216,79 @@ describe('SettingsPage — a write the owning module asks to confirm', () => {
     await waitFor(() => expect(setValueSpy).toHaveBeenCalled());
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(getByCodeSpy).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `specs/209-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the presence
+ * payload, so a saved write re-reads that payload and the sidebar and palette follow it without a
+ * reload. A declined write reads nothing.
+ */
+describe('SettingsPage — the presence payload is re-read after a write', () => {
+  const presenceReads = (spy: ReturnType<typeof vi.fn>): number =>
+    spy.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/admin/module-presence')).length;
+
+  function stubFetch(): ReturnType<typeof vi.fn> {
+    const spy = vi.fn(async () =>
+      new Response(JSON.stringify({ modules: [], degraded: false, surfaceFlags: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', spy);
+    return spy;
+  }
+
+  it('re-reads it once the save lands', async () => {
+    const fetchSpy = stubFetch();
+    listSpy.mockResolvedValue(listOf(flag()));
+    renderPage();
+    await switchOnAndSave();
+    await waitFor(() => expect(setValueSpy).toHaveBeenCalled());
+    await waitFor(() => expect(presenceReads(fetchSpy)).toBe(1));
+  });
+
+  it('reads nothing when the operator declines', async () => {
+    const fetchSpy = stubFetch();
+    listSpy.mockResolvedValue(listOf(flag(CONFIRMATION)));
+    getByCodeSpy.mockResolvedValue(flag(CONFIRMATION));
+    renderPage();
+    await switchOnAndSave();
+    await answerConfirm(false);
+    expect(presenceReads(fetchSpy)).toBe(0);
+  });
+});
+
+describe('SettingsPage — two settings judged together (#3920)', () => {
+  const two = (): { groups: SettingGroupDto[] } => {
+    const list = listOf(flag());
+    const second = { ...flag(), id: '00000000-0000-4000-8000-000000000351', code: 'fixture_mod.list', name: 'List' } as SettingDto;
+    list.groups[0]!.settings.push(second);
+    return list;
+  };
+  const refusal = () =>
+    new ApiError(422, { error: { code: 'FULFILMENT_WAREHOUSE_ORDER_REQUIRED', message: 'A list is needed.', requestId: 'r' } } as never);
+  const saveBoth = async () => {
+    listSpy.mockResolvedValue(two());
+    renderPage();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enforced' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'List' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges.other' }));
+  };
+  const saved = () => (setValueSpy.mock.calls as unknown[][]).map(([code]) => code);
+
+  it('tries a refused setting once more after the other one is saved', async () => {
+    setValueSpy.mockRejectedValueOnce(refusal());
+    await saveBoth();
+    await waitFor(() => expect(saved()).toEqual(['fixture_mod.enforced', 'fixture_mod.list', 'fixture_mod.enforced']));
+    await waitFor(() => expect(listSpy.mock.calls.length).toBeGreaterThan(1));
+    expect(screen.queryByText('A list is needed.')).toBeNull();
+  });
+
+  it('shows the refusal, and tries nothing again, when no other setting was saved', async () => {
+    setValueSpy.mockRejectedValueOnce(refusal()).mockRejectedValueOnce(refusal());
+    await saveBoth();
+    expect((await screen.findAllByText('A list is needed.')).length).toBeGreaterThan(0);
+    expect(saved()).toHaveLength(2);
   });
 });

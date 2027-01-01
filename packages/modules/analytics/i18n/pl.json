@@ -22,5 +22,6 @@
   "actions.openAnalytics.keywords": "analityka, zdarzenia, raport",
   "settingLabels.analytics.enabled.name": "Analityka włączona",
   "module.name": "Analityka",
-  "module.description": "Agregowanie danych analitycznych po stronie serwera i źródła danych dla pulpitu."
+  "module.description": "Agregowanie danych analitycznych po stronie serwera i źródła danych dla pulpitu.",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw, albo UTC."
 }

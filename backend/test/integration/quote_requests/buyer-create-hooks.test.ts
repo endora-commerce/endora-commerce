@@ -15,6 +15,8 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { AdminRole, AdminUser, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import {
@@ -44,6 +46,14 @@ import { manifest } from '../../../../packages/modules/quote_requests/src/manife
  */
 
 const HOOK_MODULE = 'acme_routing';
+/**
+ * PR #2717 review — a hook module whose id is not a valid caller code: it
+ * starts with `_` and is longer than 64 characters. Its `assign` records the
+ * id mapped to a code the Command Bus admits, rather than a 422 that rolls the
+ * buyer's submission back.
+ */
+const INTERNAL_HOOK_MODULE = `_acme_internal_${'routing_'.repeat(8)}`;
+const INTERNAL_HOOK_CALLER_SOURCE = INTERNAL_HOOK_MODULE.slice(1, 65);
 /** The hook module's own veto code, as a deployment's module would declare it. */
 const ACME = defineModuleErrorCodes(['ACME_ROUTING_REFUSED']);
 const REFUSED = ACME.ACME_ROUTING_REFUSED;
@@ -63,6 +73,8 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
 
   /** What the hook does on the next submission, and whether its module is on. */
   let behaviour: (data: QuoteRequestCreateHookData) => Promise<void> = async () => undefined;
+  /** What the internal hook module does on the next submission. */
+  let internalBehaviour: (data: QuoteRequestCreateHookData) => Promise<void> = async () => undefined;
   let hookModulePresent = true;
   const seen: Array<Omit<QuoteRequestCreateHookData, 'assign'>> = [];
   /** What the hook does on the next *Submit again*, and what it was handed. */
@@ -125,7 +137,8 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     org = await seedNotificationOrganization(h, '1906');
     const registry = sealedCommandHookRegistry({
       hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'quote_requests', ...declaration })),
-      moduleDependencies: { [HOOK_MODULE]: ['quote_requests'] },
+      moduleDependencies: { [HOOK_MODULE]: ['quote_requests'], [INTERNAL_HOOK_MODULE]: ['quote_requests'] },
+      commandHookOrder: { [QR.create.action]: [HOOK_MODULE, INTERNAL_HOOK_MODULE] },
       hooks: [
         {
           moduleId: HOOK_MODULE,
@@ -148,6 +161,19 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
                 const { assign: _assign, ...ids } = data;
                 resubmitted.push(ids);
                 await resubmitBehaviour(data);
+              },
+            },
+          ],
+        },
+        {
+          moduleId: INTERNAL_HOOK_MODULE,
+          entries: [
+            {
+              id: 'route-internally',
+              on: QR.create,
+              phase: 'beforeCommit',
+              handler: async ({ data }) => {
+                await internalBehaviour(data);
               },
             },
           ],
@@ -175,6 +201,7 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
 
   beforeEach(() => {
     behaviour = async () => undefined;
+    internalBehaviour = async () => undefined;
     resubmitBehaviour = async () => undefined;
     hookModulePresent = true;
     seen.length = 0;
@@ -207,9 +234,9 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(stored!.assigned_admin_user_id).toBe(TEST_ADMIN_ID);
 
     const entries = await auditOf(rfq.id);
-    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID, source: HOOK_MODULE }],
-      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }],
+    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID }, HOOK_MODULE],
+      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }, null],
     ]);
     // The buyer is the actor of both: the hook acted inside their write.
     for (const entry of entries) {
@@ -229,6 +256,25 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(announced.filter((id) => id === rfq.id)).toHaveLength(1);
   });
 
+  it('a hook module whose id is no valid caller code assigns all the same, recorded under the id mapped to one', async () => {
+    expect(INTERNAL_HOOK_CALLER_SOURCE).toHaveLength(64);
+    internalBehaviour = (data) => data.assign(TEST_ADMIN_ID);
+    const res = await submit(`2717-internal-${randomUUID()}`);
+    expect(res.statusCode, res.body).toBe(201);
+    const rfq = (res.json() as { data: { id: string } }).data;
+
+    const [stored] = await sql<{ assigned_admin_user_id: string | null }>(
+      `select "assigned_admin_user_id" from "quote_requests" where "id" = ?`,
+      [rfq.id],
+    );
+    expect(stored!.assigned_admin_user_id).toBe(TEST_ADMIN_ID);
+    const entries = await auditOf(rfq.id);
+    expect(entries.map((entry) => [entry.action, entry.callerSource ?? null])).toEqual([
+      ['quote_request.assign', INTERNAL_HOOK_CALLER_SOURCE],
+      ['quote_request.create', null],
+    ]);
+  });
+
   it('without an assignment the operator side is the representative alone, as before', async () => {
     const res = await submit(`1906-none-${randomUUID()}`);
     expect(res.statusCode, res.body).toBe(201);
@@ -237,8 +283,8 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(await operatorRecipients(rfq.id)).toEqual([`admin_email:${org.rep.id}`, `admin_in_app:${org.rep.id}`]);
     // The entry the hand audit recorded, byte for byte, with the buyer as its actor.
     const entries = await auditOf(rfq.id);
-    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }],
+    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }, null],
     ]);
     expect(entries[0]!.actorCustomerAccountId).toBe(org.requester.id);
     expect(announced.filter((id) => id === rfq.id)).toHaveLength(1);
@@ -330,9 +376,9 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
         }),
       ]);
       const entries = await auditOf(rfq.id);
-      expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-        ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID, source: HOOK_MODULE }],
-        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }],
+      expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+        ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID }, HOOK_MODULE],
+        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId, baseQuoteRequestId: sourceId }, null],
       ]);
       for (const entry of entries) expect(entry.actorCustomerAccountId).toBe(org.requester.id);
       expect(await operatorRecipients(rfq.id)).toEqual(
@@ -360,9 +406,76 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
       expect(res.statusCode, res.body).toBe(201);
       const rfq = (res.json() as { data: { id: string } }).data;
       expect((await auditOf(rfq.id)).map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }],
+        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId, baseQuoteRequestId: sourceId }],
       ]);
       expect(await operatorRecipients(rfq.id)).toEqual([`admin_email:${org.rep.id}`, `admin_in_app:${org.rep.id}`]);
+    });
+
+    /** An operator of the source: `handles` says whether they may be assigned a quote request. */
+    async function operator(handles: boolean): Promise<string> {
+      const id = randomUUID();
+      const roleId = randomUUID();
+      const stamp = id.slice(0, 8);
+      await withSystemScope('resubmit representative: seed an operator', async () => {
+        const em = h.orm.em.fork();
+        em.create(AdminRole, { id: roleId, code: `resubmit_${stamp}`, name: `Resubmit ${stamp}`, permissions: [handles ? '*' : 'orders:read'] });
+        await em.flush();
+        em.create(AdminUser, { id, email: `resubmit-${stamp}@matrix.local`, passwordHash: 'x'.repeat(60), adminRoleId: roleId, firstName: 'Olga', lastName: stamp });
+        await em.flush();
+      });
+      return id;
+    }
+
+    /** `source()` handled by `adminUserId`, in an Organization whose representatives are `representatives`. */
+    async function handledSource(adminUserId: string, representatives: readonly string[]): Promise<string> {
+      const sourceId = await source();
+      await sql(`update "quote_requests" set "assigned_admin_user_id" = ? where "id" = ?`, [adminUserId, sourceId]);
+      await withSystemScope("resubmit representative: the Organization's representatives", async () => {
+        const em = h.orm.em.fork();
+        await em.nativeDelete(OrganizationSalesRepAssignment, { organizationId: org.organizationId });
+        for (const id of representatives) em.create(OrganizationSalesRepAssignment, { organizationId: org.organizationId, adminUserId: id });
+        await em.flush();
+      });
+      return sourceId;
+    }
+
+    const assigneeOf = async (rfqId: string) =>
+      (await sql<{ assignee: string | null }>(`select "assigned_admin_user_id" as "assignee" from "quote_requests" where "id" = ?`, [rfqId]))[0]!.assignee;
+
+    async function submittedAgain(sourceId: string): Promise<string> {
+      const res = await resubmit(sourceId, `resubmit-kept-${randomUUID()}`);
+      expect(res.statusCode, res.body).toBe(201);
+      return (res.json() as { data: { id: string } }).data.id;
+    }
+
+    describe("keeps the source's representative when the Organization names none", () => {
+      afterAll(() => handledSource(org.rep.id, [org.rep.id, org.noHandle.id]));
+
+      it('assigns them in the write: audited, and they alone are told', async () => {
+        const previous = await operator(true);
+        const rfqId = await submittedAgain(await handledSource(previous, [org.noHandle.id]));
+        expect(await assigneeOf(rfqId)).toBe(previous);
+        expect((await auditOf(rfqId)).map((entry) => [entry.action, entry.stateAfter])).toEqual([
+          ['quote_request.resubmit', expect.objectContaining({ assignedAdminUserId: previous })],
+        ]);
+        expect(await operatorRecipients(rfqId)).toEqual([`admin_email:${previous}`, `admin_in_app:${previous}`]);
+        // A hook that routes by a rule of its own sees them, and may choose another.
+        expect(resubmitted.at(-1)).toMatchObject({ quoteRequestId: rfqId, assignedAdminUserId: previous });
+      });
+
+      it("the hook's choice replaces them, on the request and among those told", async () => {
+        const previous = await operator(true);
+        const sourceId = await handledSource(previous, []);
+        resubmitBehaviour = (data) => data.assign(TEST_ADMIN_ID);
+        const rfqId = await submittedAgain(sourceId);
+        expect(await assigneeOf(rfqId)).toBe(TEST_ADMIN_ID);
+        expect(await operatorRecipients(rfqId)).toEqual([`admin_email:${TEST_ADMIN_ID}`, `admin_in_app:${TEST_ADMIN_ID}`]);
+      });
+
+      it("the Organization's own representative comes first, and an operator who may not handle quotes is not kept", async () => {
+        expect(await assigneeOf(await submittedAgain(await handledSource(await operator(true), [org.rep.id])))).toBeNull();
+        expect(await assigneeOf(await submittedAgain(await handledSource(await operator(false), [])))).toBeNull();
+      });
     });
 
     it('an ineligible assignee and a veto abort the resubmit, with nothing left behind', async () => {

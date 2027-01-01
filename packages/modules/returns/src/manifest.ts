@@ -1,7 +1,9 @@
 import {
   defineModuleManifest,
   defineModuleSettingsManifest,
+  type ModuleUninstallHook,
 } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
 
 /**
  * Returns module — manifest (feature 046, Zwroty / Refunds / RMA).
@@ -25,8 +27,16 @@ export const RETURNS_SETTING_CODES = {
   RMA_NUMBER_PREFIX: 'returns.rma_number_prefix',
   /** Text appended to the generated RMA number. */
   RMA_NUMBER_SUFFIX: 'returns.rma_number_suffix',
-  /** Who bears the return cost once the free-return window has passed. */
-  DEFAULT_COST_BEARER_OUTSIDE_WINDOW: 'returns.default_cost_bearer_outside_window',
+  /**
+   * Issue #3777 — where customers send the goods back to: a `returnAddressSnapshotSchema` value, or
+   * `{}` (the default) or `null` for none. Validated when it is saved (`services/return-shipping.ts`).
+   */
+  RETURN_ADDRESS: 'returns.return_address',
+  /**
+   * Issue #3896 — who pays for sending the goods back, as the shop tells its customers:
+   * `unstated`, `customer` or `shop`. It replaced `returns.default_cost_bearer_outside_window`.
+   */
+  RETURN_SHIPPING_COST_BEARER: 'returns.return_shipping_cost_bearer',
   /** The IANA zone the free-return window and the withdrawal period count calendar days in (issue #905). */
   TIME_ZONE: 'returns.time_zone',
   /**
@@ -47,9 +57,6 @@ export const RETURNS_SETTING_CODES = {
   GUEST_DATA_RETENTION_DAYS: 'returns.guest_data_retention_days',
 } as const;
 
-/** `returns.time_zone`'s default, and what a value the runtime does not know falls back to. */
-export const RETURNS_DEFAULT_TIME_ZONE = 'Europe/Warsaw';
-
 const settings = defineModuleSettingsManifest({
   moduleCode: 'returns',
   groups: [{ code: 'returns', name: 'Returns' }],
@@ -59,7 +66,7 @@ const settings = defineModuleSettingsManifest({
       code: 'returns.enabled',
       name: 'Returns enabled',
       description:
-        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were.',
+        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were. While it is off the storefront has no function to withdraw from a contract, which the law requires of a shop that sells to consumers online: provide it another way.',
       groupCode: 'returns',
       valueType: 'boolean',
       defaultValue: true,
@@ -90,25 +97,42 @@ const settings = defineModuleSettingsManifest({
       defaultValue: '',
     },
     {
-      code: RETURNS_SETTING_CODES.DEFAULT_COST_BEARER_OUTSIDE_WINDOW,
-      name: 'Return cost bearer outside the free-return window',
+      // Issue #3777. Read when it is shown, so a change reaches every open case. Empty is `{}`, not
+      // `null`: a `null` default does not survive the reconciler's round trip (it reads back as
+      // `undefined` and is refused as a changed default on the next boot).
+      code: RETURNS_SETTING_CODES.RETURN_ADDRESS,
+      name: 'Return address',
       description:
-        'Who bears the return shipping cost when a return is opened after the free-return window has passed.',
+        'Where customers send the goods back to: name, company, street, postal code, city, two-letter country code and telephone. Shown in the confirmation of a withdrawal, the e-mail about an authorised return or complaint and the page of the case. Empty: no address is shown.',
       groupCode: 'returns',
-      valueType: 'string',
-      defaultValue: 'customer',
-      enumOptions: ['customer', 'shop'],
+      valueType: 'json',
+      defaultValue: {},
     },
     {
-      // Issue #905 (design D3.4). A module setting of its own, as
-      // `tasks.time_zone` is: there is no platform-wide shop time zone.
+      // Issue #3896 — `domain/return-cost.ts`. A case keeps what it stated when it was filed.
+      code: RETURNS_SETTING_CODES.RETURN_SHIPPING_COST_BEARER,
+      name: 'Who pays for sending the goods back',
+      description:
+        "For a consumer's withdrawal this setting decides who pays for sending the goods back; for ordinary returns the free-return window still applies.",
+      groupCode: 'returns',
+      valueType: 'string',
+      defaultValue: 'unstated',
+      enumOptions: ['unstated', 'customer', 'shop'],
+    },
+    {
+      // Issue #905 (design D3.4); issue #2991 — an override. Empty, the
+      // periods count in the sales channel's zone, `sales_channels.time_zone`.
       code: RETURNS_SETTING_CODES.TIME_ZONE,
       name: 'Time zone of the return windows',
       description:
-        'The IANA time zone (e.g. Europe/Warsaw) in which return and withdrawal periods count calendar days.',
+        "The IANA time zone in which return periods count days. Empty: the sales channel's time zone.",
       groupCode: 'returns',
       valueType: 'string',
-      defaultValue: RETURNS_DEFAULT_TIME_ZONE,
+      defaultValue: '',
+      // A shop installed before #2991 has the former default stored; naming it lets the
+      // reconciler move that row instead of refusing to boot. `sales_channels.time_zone`
+      // has the same default, so the periods count as before.
+      previousDefaultValues: ['Europe/Warsaw'],
     },
     {
       // `specs/180-off-platform-complaints/` FR-A01, research R-4. The shape of
@@ -209,7 +233,9 @@ export const manifest = defineModuleManifest({
   // `specs/180-off-platform-complaints/` phase B adds `assets_library`, whose
   // `objectStoragePort` holds the attachments' bytes (research R-12), and `catalog`,
   // whose `catalogProductAvailabilityPort` judges a no-order line's product (R-17).
-  // Both declare `nonDeactivatable`, so neither bind costs an operator a control.
+  // Both declare `nonDeactivatable`, so neither bind costs an operator a control. So does
+  // `email`, whose `emailDeliveryAnonymizationPort` forgets the address a withdrawal
+  // statement gave (issue #905).
   dependencies: [
     '_i18n',
     'admin_users',
@@ -217,6 +243,7 @@ export const manifest = defineModuleManifest({
     'auth',
     'catalog',
     'customer_accounts',
+    'email',
     'orders',
     'organizations',
     'settings',
@@ -247,16 +274,29 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'shipments',
+      name: 'shipmentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'whether the goods of a consumer’s withdrawal had left the shop is judged by the order’s status alone; ' +
+        'an operator can correct it on the case',
+      reason:
+        'Issue #905 — a consumer who withdrew has goods to send back unless they never left the shop, and an order ' +
+        "with a shipment has. Asked when a withdrawal is filed or marked, after `effectiveState.isPresent('shipments')`. " +
+        'A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
       // `specs/180-off-platform-complaints/` FR-A03, FR-A04, research R-3.
       moduleId: 'admin_notifications',
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected',
+        'no bell entry is recorded for a new return or complaint, nor for a refund due to a consumer until the module is back; the case, its deadline and the e-mails are unaffected',
       reason:
-        'The one call into this owner records the new-case bell entries, inside the ' +
-        '`returns-notifications` job after the case committed. The job asks ' +
-        "`effectiveState.isPresent('admin_notifications')` first and records `not_present` " +
+        'Two jobs call into this owner: `returns-notifications` records the new-case bell ' +
+        'entries after the case committed, and `returns-housekeeping` those about a refund due ' +
+        'to a consumer (issue #905), in the transaction that marks the case as told. Each asks ' +
+        "`effectiveState.isPresent('admin_notifications')` first; the first records `not_present` " +
         'rather than catching a refusal, so an operator who switches the bell off loses ' +
         'nothing else of the notification. No table of that owner is referenced.',
     },
@@ -277,6 +317,72 @@ export const manifest = defineModuleManifest({
         'automatically, not about an owner that is not there.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentRefundRouteReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the withdrawal form asks every consumer for a bank account number and for the consent to a ' +
+        'refund by transfer; both are optional, and the withdrawal goes through without them',
+      reason:
+        'Issue #905 — the form asks for them only where the payment cannot be given back the way it ' +
+        "came. Asked only while `effectiveState.isPresent('payments')`; a failed read is logged and " +
+        'answers as an absent owner does, because nothing about the refund may hold a withdrawal ' +
+        'back. The settlement asks it too, whether the order was paid by bank transfer, and refuses ' +
+        'without this owner as every refund does. A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
+      moduleId: 'payment_methods',
+      name: 'paymentMethodReadPort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'a return cannot be settled as a refund by another payment method than the order’s own; ' +
+        'every other resolution, and the rest of the returns flow, is unaffected',
+      reason:
+        'Issue #905 — the method a refund goes by has to exist, and a consumer’s refund by another ' +
+        'means than the order was paid with needs their consent; what a method is, is this owner’s ' +
+        'to say. A `lazyPort` forward, asked while the settlement is decided, before anything is ' +
+        "written; the settlement form asks `effectiveState.isPresent('payment_methods')` first. No " +
+        'table of that owner is referenced.',
+    },
+    {
+      moduleId: 'payments',
+      name: 'paymentRefundRecordReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the case of an unfinished settlement cannot say whether its refund went out; settling ' +
+        'as a refund refuses while payments is off, and every other resolution is unaffected',
+      reason:
+        'Issue #2903 — a settlement left unfinished asks what became of the refund it made, and a ' +
+        'case an older version left unfinished is recognised by it. Asked only while ' +
+        "`effectiveState.isPresent('payments')`. A `lazyPort` forward; no table of that owner is " +
+        'referenced.',
+    },
+    {
+      moduleId: 'payments',
+      name: 'paymentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a consumer’s withdrawal settled with nothing paid out is not listed again when a later payment ' +
+        'leaves a difference owed; the order still says what is owed',
+      reason:
+        'Issue #3887 — the deadline for such a difference runs from the day the payment was received, which ' +
+        "this owner knows. Asked only while `effectiveState.isPresent('payments')`, by the case page and the " +
+        'hourly `returns-housekeeping` pass. A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
+      moduleId: 'invoices',
+      name: 'issuedCorrectionReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a case whose settlement an older version left unfinished is not recognised by its ' +
+        'corrective invoice; nothing else about the settlement changes',
+      reason:
+        'Issue #2903 — a case left unfinished before the settlement stored its decision is ' +
+        'finished with the figures of the correction it issued. Asked only while ' +
+        "`effectiveState.isPresent('invoices')`. A `lazyPort` forward; no table of that owner is " +
+        'referenced.',
+    },
+    {
       moduleId: 'invoices',
       name: 'correctiveInvoicePort',
       kind: 'refuses-without',
@@ -293,14 +399,60 @@ export const manifest = defineModuleManifest({
         'classification — the operator`s control does.',
     },
     {
+      moduleId: 'invoices',
+      name: 'invoiceReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a complaint settled with money before the order’s first VAT invoice may skip its ' +
+        'corrective invoice like any other case; nothing else about the settlement changes',
+      reason:
+        'Issue #2754 — the settlement and its form ask whether the order has its VAT invoice, ' +
+        'because a complaint settled before it must have its correction, issued straight after ' +
+        'that invoice. The read is the published `listForOrder`, never the table, and it is ' +
+        'asked only while `effectiveState.isPresent(\'invoices\')`: with the owner off the ' +
+        'answer is "not invoiced, not required", so the operator`s choice stands. ' +
+        '`invoices` declares `orders` and not this module, so no cycle forces this ' +
+        'classification.',
+    },
+    {
+      moduleId: 'invoices',
+      name: 'debitNotePort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'damages withheld on a return are settled without their debit note, which the case ' +
+        'records as not issued and an operator issues once invoices is back; a fee, and every ' +
+        'other resolution, is unaffected',
+      reason:
+        'Issue #2787 (PR 3) — damages withheld on a return line are documented by a debit note ' +
+        '`invoices` issues. The settlement asks `effectiveState.isPresent(\'invoices\')` first: ' +
+        'present, the note is validated before any money moves and issued after the refund and ' +
+        'the correction; absent, nothing is asked and the case records `unavailable`. The retry ' +
+        'route answers `MODULE_DISABLED` while the owner is off. A `lazyPort` forward; no table ' +
+        'of that owner is referenced.',
+    },
+    {
+      moduleId: 'credit_limits',
+      name: 'creditTopupReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'an unfinished settlement cannot say whether its credit was given, nor a form what is owed on ' +
+        'a credit limit; a credit, and a refund of an order so owed, refuse; the rest is unaffected',
+      reason:
+        'Issue #2903 — the credit half of what `paymentRefundRecordReadPort` answers for a refund. ' +
+        "Asked only while `effectiveState.isPresent('credit_limits')`: a shop that grants no " +
+        'credit has it off for good and must go on refunding. A `lazyPort` forward; no table of ' +
+        'that owner is referenced.',
+    },
+    {
       moduleId: 'credit_limits',
       name: 'creditTopupPort',
       kind: 'refuses-without',
       whenAbsent:
-        'a return cannot be settled as store credit — the credit resolution refuses; refunds, ' +
-        'replacements and repairs are unaffected',
+        'a return cannot be settled as store credit, nor refunded while its order is owed on a credit ' +
+        'limit — both refuse; other refunds, replacements and repairs are unaffected',
       reason:
-        'Only the `credit` resolution reaches this port, and only for a case that carries an ' +
+        'Only the `credit` resolution, and a refund of an order still owed on a credit limit ' +
+        '(issues #3377, #3395), reach this port, and only for a case that carries an ' +
         'organisation — a case without one already answers `applied: false` without asking. A ' +
         '`lazyPort` forward with no fallback. Binding it would be the sharpest of the three ' +
         'false couplings: a shop that grants no deferred-payment credit has every reason to ' +
@@ -346,20 +498,29 @@ export const manifest = defineModuleManifest({
   transactionalEmails: [
     {
       code: 'return_authorized',
-      name: 'Return authorized',
+      name: 'Return or complaint authorized (to the customer)',
       group: 'returns',
       variables: [
         { key: 'rmaNumber', label: 'RMA number', sampleValue: 'RMA-1042' },
         { key: 'returnCaseId', label: 'Return case ID', sampleValue: '…' },
+        variable('isReturn', 'The case is a return ("yes" or empty)', 'yes'),
+        variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
+        variable('goodsExpected', 'The goods are to be sent back ("yes" or empty)', 'yes'),
+        variable('goodsNotExpected', 'The customer has nothing to send back ("yes" or empty)', ''),
+        variable('returnAddress', 'Where to send the goods back, on one line; empty when no address is set, no goods come back or a return delivery method fetches them', 'Returns desk, Magazynowa 1, 00-001 Warszawa, Poland'),
+        variable('costByShop', 'The shop pays for sending the goods back ("yes" or empty)', ''),
+        variable('costByCustomer', 'The customer pays for sending the goods back ("yes" or empty)', 'yes'),
       ],
     },
     {
       code: 'return_rejected',
-      name: 'Return rejected',
+      name: 'Return or complaint rejected (to the customer)',
       group: 'returns',
       variables: [
         { key: 'reason', label: 'Rejection reason', sampleValue: 'Item used beyond inspection' },
         { key: 'returnCaseId', label: 'Return case ID', sampleValue: '…' },
+        variable('isReturn', 'The case is a return ("yes" or empty)', 'yes'),
+        variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
       ],
     },
     // `specs/180-off-platform-complaints/` phase A (contracts/settings-emails-events.md
@@ -391,6 +552,46 @@ export const manifest = defineModuleManifest({
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
       ],
     },
+    // Issue #905 — in place of `return_submitted` for a consumer's withdrawal. It cannot be
+    // switched off: its default declares `nonDeactivatable`.
+    {
+      code: 'return_withdrawal_acknowledgement',
+      name: 'Withdrawal from the contract received (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('consumerName', 'Name on the statement', 'Ewa Nowak'),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('wholeOrder', 'The whole order ("yes" or empty)', 'yes'),
+        variable('partOfOrder', 'A part of the order ("yes" or empty)', ''),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('notIncludedItems', 'Products of the order that cannot be returned; empty when there are none', '1 × Gift card'),
+        variable('refundAccountRejected', 'The bank account number sent was not valid and was not kept ("yes" or empty)', ''),
+        variable('goodsExpected', 'The goods are expected back, so the refund may wait for them ("yes" or empty)', 'yes'),
+        variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
+        variable('caseReference', 'Case reference', '#3F9A21C0'),
+        variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+        variable('shopContact', 'The shop’s e-mail address and telephone for customers (Settings → Shop); empty when not set', 'help@example.com, +48 22 000 00 00'),
+        variable('returnAddress', 'Where to send the goods back, on one line; empty when no address is set, no goods come back or a return delivery method fetches them', 'Returns desk, Magazynowa 1, 00-001 Warszawa, Poland'),
+        variable('costByShop', 'The shop pays for sending the goods back ("yes" or empty)', ''),
+        variable('costByCustomer', 'The customer pays for sending the goods back ("yes" or empty)', 'yes'),
+      ],
+    },
+    {
+      code: 'return_withdrawal_cancelled',
+      name: 'Withdrawal from the contract cancelled (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('byCustomer', 'The customer cancelled it ("yes" or empty)', 'yes'),
+        variable('byShop', 'The shop cancelled it ("yes" or empty)', ''),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('withdrawUntil', 'Last day to withdraw again (or empty)', '27 Nov 2026'),
+        variable('orderUrl', 'Link to the order in the customer account', 'https://shop.example.com/orders/…'),
+        variable('shopContact', 'The shop’s e-mail address and telephone for customers (Settings → Shop); empty when not set', 'help@example.com, +48 22 000 00 00'),
+      ],
+    },
     {
       code: 'return_comment_added',
       name: 'Message on a return or complaint (to the customer)',
@@ -411,6 +612,27 @@ export const manifest = defineModuleManifest({
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
       ],
     },
+    // Issue #3284 — sent once, when the case is settled, instead of the status e-mail.
+    {
+      code: 'return_settled',
+      name: 'Return or complaint settled (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('caseReference', 'Case reference', 'RMA-1042'),
+        variable('refundAmount', 'Refund, when nothing of it lowered a debt', 'PLN 12.13'),
+        variable('creditAmount', 'Credit, when nothing of it lowered a debt', ''),
+        variable('debtLowered', 'What lowered the debt of the order on a credit limit', ''),
+        variable('amountDueLowered', 'What lowered the amount to pay for an order that is not paid', ''),
+        variable('payoutAmount', 'What is left of the refund to pay out', ''),
+        variable('remainingCredit', 'What is left of the credit for future orders', ''),
+        variable('outstandingCredit', 'Credit no limit was raised by, which the shop settles by hand', ''),
+        variable('withheldAmount', 'What was withheld in total', 'PLN 2.00'),
+        variable('isReplacement', 'Settled with a replacement ("yes" or empty)', ''),
+        variable('isRepair', 'Settled with a repair ("yes" or empty)', ''),
+        variable('isSettledOutside', 'Settled outside the shop ("yes" or empty)', ''),
+        variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+      ],
+    },
     // `specs/181-guest-complaints/` (contracts/settings-emails-events.md §2). It cannot
     // be switched off: its default declares `nonDeactivatable` (the only way in, FR-025).
     {
@@ -422,6 +644,7 @@ export const manifest = defineModuleManifest({
         variable('linkValidMinutes', 'Minutes the link stays valid', '60'),
         variable('hasAccount', 'The address belongs to a customer account ("yes" or empty)', ''),
         variable('signInUrl', 'Sign-in page', 'https://shop.example.com/login'),
+        variable('accountSignInUrl', 'Sign-in page, only when the address belongs to a customer account', ''),
       ],
     },
     // The guest twins of the account e-mails (research R-7): each carries the private
@@ -459,6 +682,18 @@ export const manifest = defineModuleManifest({
       ],
     },
     {
+      code: 'return_guest_settled',
+      name: 'Complaint settled (to a guest)',
+      group: 'returns',
+      variables: [
+        variable('caseReference', 'Case reference', '#3F9A21C0'),
+        variable('isReplacement', 'Settled with a replacement ("yes" or empty)', ''),
+        variable('isRepair', 'Settled with a repair ("yes" or empty)', 'yes'),
+        variable('isSettledOutside', 'Settled outside the shop ("yes" or empty)', ''),
+        variable('trackingUrl', 'Private link to follow the case', 'https://shop.example.com/returns/track/…'),
+      ],
+    },
+    {
       code: 'return_guest_authorized',
       name: 'Complaint authorized (to a guest)',
       group: 'returns',
@@ -466,6 +701,7 @@ export const manifest = defineModuleManifest({
         variable('caseReference', 'Case reference', 'RMA-1042'),
         variable('rmaNumber', 'RMA number', 'RMA-1042'),
         variable('trackingUrl', 'Private link to follow the case', 'https://shop.example.com/returns/track/…'),
+        variable('returnAddress', 'Where to send the goods back, on one line; empty when no address is set', 'Returns desk, Magazynowa 1, 00-001 Warszawa, Poland'),
       ],
     },
     {
@@ -512,6 +748,32 @@ export const manifest = defineModuleManifest({
       weight: 230,
     },
     {
+      // Issue #3412 — the settled cases whose corrective invoice was refused.
+      id: 'corrections-to-issue',
+      labelKey: 'actions.correctionsToIssue.label',
+      descriptionKey: 'actions.correctionsToIssue.description',
+      icon: 'Receipt',
+      // A `targetRoute` takes no query string: this route opens the list on the filter.
+      targetRoute: '/returns/corrections-to-issue',
+      requiredPermission: 'returns:read',
+      keywords: ['corrective invoice', 'correction', 'returns'],
+      keywordsKey: 'actions.correctionsToIssue.keywords',
+      weight: 229,
+    },
+    {
+      // Issue #905 — the consumer withdrawals whose refund an operator has to see to.
+      id: 'returns-refund-due',
+      labelKey: 'actions.returnsRefundDue.label',
+      descriptionKey: 'actions.returnsRefundDue.description',
+      icon: 'CalendarDays',
+      // A `targetRoute` takes no query string: this route opens the list on the filter.
+      targetRoute: '/returns/refund-due',
+      requiredPermission: 'returns:read',
+      keywords: ['refund deadline', 'withdrawal', 'overdue'],
+      keywordsKey: 'actions.returnsRefundDue.keywords',
+      weight: 228,
+    },
+    {
       id: 'return-statuses',
       labelKey: 'actions.returnStatusConfig.label',
       descriptionKey: 'actions.returnStatusConfig.description',
@@ -539,7 +801,15 @@ export const manifest = defineModuleManifest({
       weight: 236,
     },
   ],
-  activation: { settingCode: 'returns.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily `returns-maintenance` pass are gated by presence, so an erasure
+  // that falls due while this module is off waits for its next pass after it is switched on
+  // again, and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'returns.enabled',
+    default: true,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `specs/189-command-middleware/` D-296.13 (T102) — the erasure of an anonymised account's
    * return-case data (`specs/180-off-platform-complaints/` FR-B43), run from
@@ -571,8 +841,18 @@ export const manifest = defineModuleManifest({
    */
   errorCodes: [
     { code: 'RETURN_LINE_NOT_RETURNABLE' },
+    // Issue #905 — `details.reason` says why; the sentence is one.
+    { code: 'RETURN_WITHDRAWAL_UNAVAILABLE' },
+    { code: 'RETURN_WITHDRAWAL_CANCELLED' },
+    { code: 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED' },
+    { code: 'RETURN_WITHDRAWAL_CUSTOMER_ONLY' },
+    { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
+    // Issue #905 — the payment method of a refund; `refund-method-consent.ts` raises all three.
+    { code: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED' },
+    { code: 'RETURN_REFUND_METHOD_UNKNOWN' },
+    { code: 'RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
     // A token picks the sentence where one code has several raise sites: a
     // charge's refund (`delivery`, `surcharge`; a line's has none) and the two
@@ -584,6 +864,38 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_CASE_CLOSED' },
     { code: 'RETURN_DELIVERY_METHOD_UNAVAILABLE' },
     { code: 'RETURN_SETTLEMENT_IN_PROGRESS' },
+    // Issue #2903 — a settlement decided and not finished.
+    { code: 'RETURN_SETTLEMENT_DECIDED', tokens: ['refund', 'credit', 'correction'] },
+    { code: 'RETURN_SETTLEMENT_UNFINISHED' },
+    { code: 'RETURN_SETTLEMENT_DECISION_UNREADABLE' },
+    { code: 'RETURN_EARLIER_ATTEMPT_UNKNOWN', tokens: ['payments', 'credit_limits', 'invoices'] },
+    {
+      code: 'RETURN_REFUND_STATEMENT_REFUSED',
+      tokens: [
+        'partly_reported',
+        'corrected',
+        'invoices_off',
+        'none_unconfirmed',
+        'future_date',
+        'case_open',
+        'before_request',
+        'already_stated',
+        'no_payout_due',
+        'gateway_asked',
+        'reported_after_statement',
+      ],
+    },
+    {
+      code: 'RETURN_CORRECTION_WAIVER_REFUSED',
+      tokens: ['not_started', 'correction_possible', 'money_not_moved', 'future_date', 'not_to_issue'],
+    },
+    { code: 'RETURN_PAYOUT_MISMATCH' },
+    { code: 'RETURN_PAYMENT_NOT_RECORDED', tokens: ['refund', 'credit'] },
+    { code: 'RETURN_PAYMENT_RECORDED' },
+    { code: 'RETURN_PAYMENT_STATED_RECEIVED' },
+    { code: 'RETURN_DAMAGES_WITHOUT_PAYOUT' },
+    { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
+    { code: 'RETURN_CORRECTION_NO_LINES' },
     { code: 'RETURN_REFUND_EXCEEDS_PAID', tokens: ['delivery', 'surcharge'] },
     { code: 'RETURN_REFUND_GATEWAY_FAILED' },
     { code: 'RETURN_STATUS_CODE_TAKEN' },
@@ -628,3 +940,68 @@ export const manifest = defineModuleManifest({
     ],
   },
 });
+
+/** How many keys of each backend the hard-uninstall report quotes. */
+const UNINSTALL_REPORT_SAMPLE_SIZE = 3;
+
+interface LeftFilesRow {
+  backend: string;
+  files: number;
+  unclaimed: number;
+  sample: string[];
+}
+
+/**
+ * Hard-uninstall report of the attachment files left in object storage (issue #2701).
+ *
+ * The files of `return_case_attachments` live in the deployment's object store under
+ * `returns/<organizationId>/<attachmentId>` and `returns/guest/<attachmentId>`, written
+ * through `assets_library`'s `objectStoragePort`. A hard uninstall reverts this module's
+ * migrations, which drops the table, and nothing then refers to those files.
+ *
+ * **It reports and deletes nothing.** The hook context is `{ em, redis, log, module, hard }`
+ * and carries no services (`specs/conventions/module-composition.md` item 9), so the object
+ * store is out of its reach; the operator removes the files by hand, as the module's
+ * documentation describes. The orchestrator runs this before the migrations' `down()`, so the
+ * rows are still there to count. A soft uninstall keeps the rows and their files, and reports
+ * nothing. Pending (unclaimed) uploads are counted with the rest: they have files of their own.
+ */
+export const uninstallHook: ModuleUninstallHook = async (ctx) => {
+  if (!ctx.hard) return;
+  const em = ctx.em as EntityManager;
+  // A registration whose migrations never created the table has nothing to report, and a
+  // failing hook would refuse the whole uninstall.
+  const table = await em.execute<{ present: boolean }[]>(
+    `select to_regclass('return_case_attachments') is not null as "present"`,
+  );
+  if (table[0]?.present !== true) return;
+
+  const rows = await em.execute<LeftFilesRow[]>(
+    `select "storage_backend" as "backend",
+            count(*)::int as "files",
+            (count(*) filter (where "return_case_id" is null))::int as "unclaimed",
+            (array_agg("storage_locator" order by "storage_locator"))[1:${UNINSTALL_REPORT_SAMPLE_SIZE}] as "sample"
+       from "return_case_attachments"
+      where "storage_backend" is not null and "storage_locator" is not null
+      group by "storage_backend"
+      order by "storage_backend"`,
+  );
+  if (rows.length === 0) {
+    ctx.log.info('returns: hard uninstall — no attachment files are stored, nothing is left in object storage.');
+    return;
+  }
+
+  const total = rows.reduce((sum, row) => sum + row.files, 0);
+  ctx.log.warn(
+    `returns: hard uninstall leaves ${total} attachment file(s) in object storage. Nothing refers to them ` +
+      `once the returns tables are dropped, and this uninstall deletes none of them. Remove them by hand ` +
+      `as the returns module documentation describes (Uninstalling).`,
+  );
+  for (const row of rows) {
+    ctx.log.warn(
+      `returns: storage backend '${row.backend}', key prefix 'returns/': ${row.files} file(s), ` +
+        `${row.unclaimed} unclaimed upload(s) among them, stored as returns/<organizationId>/<attachmentId> ` +
+        `and returns/guest/<attachmentId>; for example ${row.sample.join(', ')}`,
+    );
+  }
+};

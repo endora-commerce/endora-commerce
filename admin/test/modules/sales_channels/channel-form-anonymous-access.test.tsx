@@ -261,7 +261,7 @@ describe('SalesChannelEditPage — saving', () => {
       },
     );
     fireEvent.change(document.getElementById('sc-code')!, { target: { value: 'b2b' } });
-    fireEvent.change(document.getElementById('sc-name')!, { target: { value: 'B2B' } });
+    fireEvent.change(document.getElementById('sc-name-en-US')!, { target: { value: 'B2B' } });
     fireEvent.click(anonymousSwitch());
     fireEvent.submit(anonymousSwitch().closest('form')!);
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));

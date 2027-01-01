@@ -182,8 +182,8 @@ export interface BlogUrlKeyServiceDeps {
   channelById: (salesChannelId: string) => Promise<(ChannelUrlFacts & { id: string }) | null>;
   /** The blog prefix of a channel in a language. */
   prefixFor: (salesChannelId: string, languageCode: string) => Promise<string>;
-  /** Drop every cached storefront answer after a write. */
-  invalidate: () => Promise<void>;
+  /** Drop every cached storefront answer after a write, and report the entry's channels. */
+  invalidate: (channelIds: readonly string[]) => Promise<void>;
 }
 
 /** The admin surface of the keys: read, write (one Command), forget a redirect (one Command). */
@@ -224,6 +224,7 @@ export class BlogUrlKeyService {
   }
 
   async update(kind: BlogUrlKeyEntityKind, id: string, input: PutBlogUrlKeysRequest): Promise<BlogUrlKeysResponse> {
+    let channelIds: string[] = [];
     await this.deps.commandBus.run<void>({
       action: 'blog.url_keys.update',
       objectType: KIND[kind].auditObjectType,
@@ -235,7 +236,7 @@ export class BlogUrlKeyService {
           throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `The blog ${kind} was updated concurrently.`);
         }
         const before = await this.#keys(tx, kind, id);
-        const channelIds = await this.#channelIds(tx, kind, id);
+        channelIds = await this.#channelIds(tx, kind, id);
         const confirmed = new Set((input.confirmTakeover ?? []).map((t) => `${t.languageCode.toLowerCase()}|${t.key}`));
         for (const change of input.keys) {
           await this.#apply(tx, { kind, id }, entity.slug, channelIds, change, confirmed);
@@ -244,7 +245,7 @@ export class BlogUrlKeyService {
         return { result: undefined, before: { keys: before }, after: { keys: await this.#keys(tx, kind, id) } };
       },
     });
-    await this.deps.invalidate();
+    await this.deps.invalidate(channelIds);
     return this.read(kind, id);
   }
 
@@ -253,6 +254,7 @@ export class BlogUrlKeyService {
     if (!isUuidShape(id) || !isUuidShape(redirectId)) {
       throw new HttpError(404, ERROR_CODES.BLOG_URL_REDIRECT_NOT_FOUND, 'No such redirect of this blog entry.');
     }
+    let channelIds: string[] = [];
     await this.deps.commandBus.run<void>({
       action: 'blog.url_redirect.delete',
       objectType: KIND[kind].auditObjectType,
@@ -266,11 +268,12 @@ export class BlogUrlKeyService {
         if (!rows[0]) {
           throw new HttpError(404, ERROR_CODES.BLOG_URL_REDIRECT_NOT_FOUND, 'No such redirect of this blog entry.');
         }
+        channelIds = await this.#channelIds(tx, kind, id);
         await tx.execute('delete from blog_url_redirects where id = ?', [redirectId]);
         return { result: undefined, before: { redirect: rows[0] }, after: null };
       },
     });
-    await this.deps.invalidate();
+    await this.deps.invalidate(channelIds);
   }
 
   async #apply(

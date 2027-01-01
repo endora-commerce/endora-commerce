@@ -1,9 +1,9 @@
-# Admin surfaces a module owns — permissions, the command palette, zone-panel saves, record-tab hosts and form extensions
+# Admin surfaces a module owns — permissions, the command palette, zone-panel saves, record-tab hosts, form extensions and breadcrumbs
 
 **Open this before adding or changing an admin permission code, a route gated by
 `requireAdmin(...)`, a command-palette action, an AppShell nav entry, a zone host or zone
-panel that writes, a tabbed record screen or a tab contributed to one, or a core admin form
-that adopts a declared form.** One of the bodies
+panel that writes, a tabbed record screen or a tab contributed to one, a core admin form
+that adopts a declared form, or a screen's own breadcrumb crumbs.** One of the bodies
 `AGENTS.md` routes to; it is the single home for these rules, so never restate them in
 `AGENTS.md` or in a tool-specific pointer file.
 
@@ -18,6 +18,9 @@ so they appear on `/admin-roles` and pass the CI inventory.
    upsert is refused, and it is **not** a lifecycle edge — it puts no module in your
    `dependencies` and does not stand in the way of an operator switching that owner off. The
    role editor renders the shortfall for the codes currently ticked, with a one-click add.
+   `requires` is all-of; where any one of several codes will do, declare `requiresAnyOf`,
+   groups of which a role needs one code each, advised through a group's first offered code
+   (issue #3238: `rfqs:see_all` beside `rfqs:read` or `rfqs:handle`).
    **Do not write a fact the platform already derives.** *A module enforcing a code another
    module owns* is a different question, it is derived from the gates and the manifests
    (`backend/test/helpers/foreign-gates.ts`, D-173), and declaring it here as well would be two
@@ -119,7 +122,10 @@ is not enough.
    requiredPermission, keywords, keywordsKey, weight }]` for the module's landing surface plus its few
    highest-value operator actions. Curate — this is a discovery surface, not a route dump.
 2. **`requiredPermission`** — the code gating the target surface, so the palette never
-   advertises a 403. Where the screen's API is not the one its SPA path names (a tab served
+   advertises a 403. A screen that either of several codes opens alone takes a list, any one
+   code of which offers the action (issue #3451) — one action, never one per code, which would
+   show a role holding both the entry twice; every code in it must open the target on its
+   own, and an empty list is refused. Where the screen's API is not the one its SPA path names (a tab served
    by another endpoint), add the optional **`entryApiRoute`** — the `/api/v1/admin/…` route
    the screen opens on — so `check:action-route-permissions` compares against it instead of a
    guess (issue #1088). Do not ledger a disagreement that a declaration would answer.
@@ -208,7 +214,9 @@ read-only lists) needs no session, and a zone of such a host carries no handle.
    no participant; a participant that fails stays staged and the next Save writes only it. The
    count is the host's changes plus `session.dirtyCount`. A host with no Save of its own uses the
    kit's `SaveSessionActions`; every host shows `SaveSessionSummary` for a refusal or a partial
-   save. Save is shown when the operator may write the host record **or** any participant.
+   save — except a confirm dialog that is itself the session, such as the one that deletes a
+   customer, which words the refusal and the partial result as its own message. Such a dialog
+   waits for `AdminZone`'s `onSettled` before it acts, so no question is skipped while it loads. Save is shown when the operator may write the host record **or** any participant.
 3. **A panel joins through `useSaveParticipant`.** The contribution passes its `saveSession` prop,
    a module-local `key`, a translated `label` (its own module's catalogue), `writable` (its own
    write permission — a non-writable part never becomes dirty) and `loaded`, with `changeCount`,
@@ -436,6 +444,40 @@ any field accepts one.
    `manifests:generate` with no diff, the permission inventory for any owner-declared
    `writePermission` code, and the owner's module page saying which fields accept what. For the
    product editor, `scripts/check-paid-admin-layers.sh` as `check-inventory.md` describes it.
+
+## Breadcrumbs — a screen names its record
+
+**The shell derives a screen's breadcrumb trail from the route, and a screen that shows one record
+appends that record's name with `useBreadcrumbTrail` (`@endora-commerce/admin-kit/components`).**
+Provenance: issue #2629. The derived trail comes from the host crumb table in `AppShell.tsx`, then
+from the longest nav entry whose `to` prefixes the path (`registryCrumbs`), then from the URL
+segments. None of those knows a record's name, and the last one shows its id.
+
+1. **Call it on every render, before any early return**, with the label empty until the record
+   has loaded: `useBreadcrumbTrail([{ label: record?.name ?? '' }])`. The shell renders an empty
+   label as "…", never as the id. The label is already translated: a crumb is a literal, not a key.
+2. **A screen nested under a record** links the record and names itself as the leaf:
+   `` [{ label: record?.name ?? '', href: `/organizations/${id}` }, { label: t('…') }] ``. The last
+   crumb is the current screen and renders unlinked whatever its `href`.
+3. **Put the route under its parent's path** (`/organizations/:id/relations`, not
+   `/relations/:id`). The derived part of the trail then comes from the parent's nav entry. A path
+   no route derives a trail for gets the screen's crumbs alone, in place of the URL segments.
+4. **Nothing to clean up.** The crumbs go when the screen unmounts, and the shell ignores a trail
+   set on another path, so a screen that stays mounted from one record to the next never shows
+   the previous name. Outside the shell (a screen rendered alone in a test) the hook does nothing.
+5. **A screen no sidebar row covers names itself**, with its own title:
+   `useBreadcrumbTrail([{ label: t('…page.title') }])`. Without it the operator reads the words of
+   the address, in every language (issue #3882). A parent crumb is the screen the operator comes
+   from, by its menu title; where there is none, leave it out. The routes are held to this by
+   `admin/test/components/AppShell.breadcrumb-coverage.test.ts`.
+6. **"Page not found" has its own trail.** A route whose module is off, or whose permission the
+   administrator lacks, still has the nav entry a trail is derived from. The shell's not-found page
+   reports its path and the shell shows one crumb in place of the derived trail
+   (`admin/test/components/App.not-found-breadcrumb.test.tsx`); a module does nothing for it.
+7. **Tests.** The shell's rendering is held by
+   `admin/test/components/AppShell.breadcrumb-trail.test.tsx`. A screen's own test provides
+   `BreadcrumbTrailContext` with a recording setter and asserts the crumbs it sets, as
+   `admin/test/modules/organizations/organization-detail-breadcrumb.test.tsx` does.
 
 ## The generated admin registry conflicts, and is regenerated rather than merged
 

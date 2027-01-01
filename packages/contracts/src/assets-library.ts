@@ -49,7 +49,14 @@ export const assetReferenceKindSchema = z.enum([
   'admin_user_avatar',
   // `specs/172-product-content-attributes/` FR-063: an asset embedded in a product's content attribute.
   'product_content',
+  // `specs/218-filter-landing-pages/`: an asset embedded in a landing page's introduction or footer.
+  'filter_landing_page_content',
 ]);
+/**
+ * What an {@link AssetReference} points from. A module that stores files gains a kind here.
+ *
+ * @extensible unknown values: show the reference by its label, without a kind.
+ */
 export type AssetReferenceKind = z.infer<typeof assetReferenceKindSchema>;
 
 export const assetReferenceSchema = z.object({
@@ -307,6 +314,122 @@ export const restorePreviousAssetVersionRequestSchema = z.object({
 export type RestorePreviousAssetVersionRequest = z.infer<
   typeof restorePreviousAssetVersionRequestSchema
 >;
+
+// — A QR code for an asset's link, and access counts (`specs/225-asset-qr-codes/`) ———————————
+
+/**
+ * The characters of a printed code: digits and lower-case letters without `0`, `1`, `i`, `l` and
+ * `o`, which are read as one another, and `u`. Thirty, so twelve of them are about 59 random bits.
+ */
+export const ASSET_QR_CODE_ALPHABET = '23456789abcdefghjkmnpqrstvwxyz';
+export const ASSET_QR_CODE_LENGTH = 12;
+const ASSET_QR_CODE_RE = new RegExp(`^[${ASSET_QR_CODE_ALPHABET}]{${ASSET_QR_CODE_LENGTH}}$`);
+
+/** Whether `value` can be a code at all; nothing else is looked up. */
+export function isAssetQrCodeShaped(value: string): boolean {
+  return ASSET_QR_CODE_RE.test(value);
+}
+
+/** The storefront's path of a code; outside every language prefix. */
+export const ASSET_QR_CODE_PATH_PREFIX = '/q/';
+
+/**
+ * The header the storefront puts on every answer of `/q/<code>`, naming the code when it leads to
+ * a file. The check before a download recognises a storefront that serves codes by it.
+ */
+export const ASSET_QR_CODE_HEADER = 'x-endora-asset-code';
+
+/** One active sales channel whose domain a code can be printed with. */
+export const assetQrCodeAddressSchema = z.object({
+  channelId: uuidSchema,
+  channelCode: z.string(),
+  /** The channel's name per language. */
+  channelName: z.record(z.string(), z.string()),
+  systemDefault: z.boolean(),
+  /** The address the code holds; `null` when the channel has no shop address to print. */
+  url: z.string().nullable(),
+});
+export type AssetQrCodeAddress = z.infer<typeof assetQrCodeAddressSchema>;
+
+/** `GET /api/v1/admin/assets/:id/qr-code`; `POST` makes the code and answers the same. */
+export const assetQrCodeStateSchema = z.object({
+  /** `null` until somebody makes one. */
+  code: z.string().nullable(),
+  createdAt: isoDateTimeSchema.nullable(),
+  /** Without a code each `url` is the shop's address alone, so the panel can offer the channels. */
+  addresses: z.array(assetQrCodeAddressSchema),
+});
+export type AssetQrCodeState = z.infer<typeof assetQrCodeStateSchema>;
+
+export const assetQrCodeFormatSchema = z.enum(['svg', 'png']);
+export type AssetQrCodeFormat = z.infer<typeof assetQrCodeFormatSchema>;
+
+/** `GET /api/v1/admin/assets/:id/qr-code/image` */
+export const assetQrCodeImageQuerySchema = z.object({
+  channelId: uuidSchema,
+  format: assetQrCodeFormatSchema,
+});
+
+/** `POST /api/v1/admin/assets/:id/qr-code/check` */
+export const checkAssetQrCodeRequestSchema = z.object({ channelId: uuidSchema }).strict();
+
+/**
+ * `GET /api/v1/storefront/asset-codes/:code`. It refuses nothing: any value but `0`, a repeated one
+ * included, counts the opening, and a scan never fails for its query.
+ */
+export const resolveAssetCodeQuerySchema = z.object({
+  count: z.string().optional().catch(undefined).describe('`0` asks where the code leads without counting an opening.'),
+});
+
+/**
+ * What the shop answered when the server opened the code's address once:
+ *
+ * - `opens` — our own answer, leading to a file;
+ * - `not_available` — our own answer, saying the document is not available;
+ * - `not_served` — something answered, but not a storefront that serves codes;
+ * - `unreachable` — no answer in time.
+ */
+export const assetQrCodeCheckResultSchema = z.enum(['opens', 'not_available', 'not_served', 'unreachable']);
+/** @extensible unknown values: treat as `unreachable`. */
+export type AssetQrCodeCheckResult = z.infer<typeof assetQrCodeCheckResultSchema>;
+
+/**
+ * How much of the direct link's use the platform sees:
+ *
+ * - `all` — every opening of the link reaches it;
+ * - `front_address` — the files have a public address of their own, and a CDN there may answer alone;
+ * - `permalink_only` — the file is in a bucket: its permalink is counted, the bucket's address is not;
+ * - `none` — the link leads past the platform.
+ */
+export const assetDirectCountCoverageSchema = z.enum(['all', 'front_address', 'permalink_only', 'none']);
+/** @extensible unknown values: show the figures without a note. */
+export type AssetDirectCountCoverage = z.infer<typeof assetDirectCountCoverageSchema>;
+
+export const assetAccessDaySchema = z.object({
+  /** `YYYY-MM-DD` in the reporting time zone. */
+  day: z.string(),
+  qr: z.number().int().nonnegative(),
+  direct: z.number().int().nonnegative(),
+});
+
+/** `GET /api/v1/admin/assets/:id/access-counts` — openings, never people. */
+export const assetAccessCountsSchema = z.object({
+  timeZone: z.string(),
+  /** The first day with an opening; `null` when there was none. */
+  firstDay: z.string().nullable(),
+  totals: z.object({
+    qr: z.number().int().nonnegative(),
+    direct: z.number().int().nonnegative(),
+  }),
+  /** The last 30 days, oldest first, a day without openings included. */
+  days: z.array(assetAccessDaySchema),
+  directCoverage: assetDirectCountCoverageSchema,
+});
+export type AssetAccessCounts = z.infer<typeof assetAccessCountsSchema>;
+
+/** `GET /api/v1/storefront/asset-codes/:code` — where a scanned code leads now. */
+export const resolveAssetQrCodeResponseSchema = z.object({ data: z.object({ url: z.string() }) });
+export type ResolveAssetQrCodeResponse = z.infer<typeof resolveAssetQrCodeResponseSchema>;
 
 // ────────────────────────────────────────────────────────────────────────────
 // (2) HTTP — storage administration
@@ -650,7 +773,23 @@ export interface AssetBytes {
  * `AssetDetail.references` carries {@link AssetReference}, and the library
  * strips the field.
  */
-export type AssetReferenceHit = AssetReference & { readonly assetId?: string };
+export type AssetReferenceHit = AssetReference & {
+  readonly assetId?: string;
+  /**
+   * Issue #2730 — the reference in the reader's language. Set, the library writes the sentence from
+   * the owner's bundle; absent, or in a language with no wording, it answers {@link AssetReference}'s
+   * English `label`. Never sent to a client, as `assetId`.
+   */
+  readonly message?: AssetReferenceMessage;
+};
+
+/** One sentence of the contributing module's own bundle (`descriptor.ownerModuleId`). */
+export interface AssetReferenceMessage {
+  /** The key inside that bundle, without the module id. */
+  readonly key: string;
+  /** What fills its placeholders. A per-language record is read in the language of the sentence. */
+  readonly params?: Readonly<Record<string, string | number | Readonly<Record<string, string>>>>;
+}
 
 /**
  * The reader-restriction half of a descriptor (feature 166, FR-002/FR-003):

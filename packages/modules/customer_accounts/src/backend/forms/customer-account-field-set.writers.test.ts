@@ -31,8 +31,8 @@
  * argument of the audited-write helpers listed below. Not collected:
  * `recordAuditFromContext` and `auditEmit` records, which are audit rows with
  * no bus run (they carry no `run`). Port methods: every method of a published
- * port under `src/ports/` whose first parameter is an `EntityManager`; this
- * module publishes none there, and the walk says so.
+ * port under `src/ports/` whose first parameter is an `EntityManager`, each
+ * ledgered with a reason (since issue #3755, `consentProofArchivePort.archive`).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -54,9 +54,9 @@ const PORTS = resolve(BACKEND, '../ports');
  * `customer_accounts` has none since `specs/191-membership-join-requests/`
  * T026 deleted `#writeOrganization`: the lifecycle port's two Organization
  * moves now run the membership Command `customer_account.organization.change`
- * (list 3). The off-bus audit calls left — `recordAuditFromContext` for the
- * password change, the reset and `attach_organization` — write credentials or
- * the membership, no field of the set, and are excluded as R-27.8 excludes them.
+ * (list 3), and since issue #2474 the password change, the reset and
+ * `attach_organization` are Commands too (list 3). No off-bus audit call is
+ * left.
  */
 const AUDITED_WRITE_HELPERS: readonly string[] = [];
 
@@ -89,12 +89,26 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.group_assigned': 'writes customerGroupId',
   'customer_account.email_verified': 'writes emailVerifiedAt',
   'customer_account.set_preferred_language': 'writes preferredLanguage',
+  'customer_account.history_redaction_recorded':
+    'writes historyRedactionVersion, the redaction rules version; an erasure of the manifest’s `erasureActions` (issue #3585)',
   'customer_account.set_subtree_rollup': 'writes subtreeRollupEnabled',
   'customer_account.change_role': 'writes organizationRoleId',
   'customer_account.promote_organization_admin': 'writes organizationRoleId',
   'customer_account.remove_member': 'soft-deletes the membership (deletedAt)',
   'customer_account.organization.change': 'writes organizationId and organizationRoleId (the membership move)',
+  'communication_consent.grant': 'writes a communication consent, not the account (specs/215-product-reviews)',
+  'communication_consent.withdraw': 'ends a communication consent, not the account (specs/215-product-reviews)',
+  'communication_consent.email_sent': 'dates the last e-mail sent under a consent, not the account (specs/215-product-reviews)',
+  'communication_consent_proof.lookup': 'records a search of the proof archive and writes nothing (issue #3020)',
+  'communication_consent_proof.expired': 'deletes a proof of an anonymised account, not an account (issue #3020)',
   'customer_account.password_reset_requested': 'writes a password-reset token, not the account (issue #2474)',
+  'customer_account.change_password': 'writes passwordHash and passwordSetAt, and retires reset tokens (issue #2474)',
+  'customer_account.password_reset': 'writes passwordHash and passwordSetAt, and consumes reset tokens (issue #2474)',
+  'customer_account.attach_organization': 'writes organizationId and organizationRoleId (the deprecated attach, issue #2474)',
+  'customer_account.register_standalone':
+    'writes no account row; its child `customer_account.create`, a registered writer, writes the set (D-300.96)',
+  'customer_account.register_social':
+    'writes no account row; its child `customer_account.create`, a registered writer, writes the set (D-300.96)',
   'customer_group.upsert': 'a customer group, not an account',
   'customer_group.delete': 'a customer group, not an account',
 };
@@ -283,6 +297,13 @@ function portMethodsOnEntityManager(): string[] {
   return out;
 }
 
+/** Published-port methods on the caller's `EntityManager`, none of which writes the field set. */
+const PORT_METHODS_NOT_A_FIELD_SET_WRITE: Record<string, string> = {
+  archive:
+    'Issue #3755 — `consentProofArchivePort.archive` writes `customer_communication_consent_proofs`, another ' +
+    'module’s consents handed over for proof; no field of a customer account.',
+};
+
 const walked = walk(sourcesUnder(BACKEND).map((path) => parse(path, readFileSync(path, 'utf8'))));
 
 // ---------------------------------------------------------------------------
@@ -396,9 +417,10 @@ describe('every Command customer_accounts runs is classified against the custome
     expect(keys.size).toBeGreaterThan(0);
   });
 
-  it('ledgers every port method that writes on the caller’s EntityManager (none here)', () => {
-    // Not "none found": this module publishes no `src/ports/` at all, which is what makes it none.
-    expect(existsSync(PORTS)).toBe(false);
-    expect(portMethodsOnEntityManager()).toEqual([]);
+  it('ledgers every port method that writes on the caller’s EntityManager', () => {
+    expect(existsSync(PORTS)).toBe(true);
+    const found = portMethodsOnEntityManager().map((method) => method.replace(/ \(.*\)$/, ''));
+    expect(found.sort()).toEqual(Object.keys(PORT_METHODS_NOT_A_FIELD_SET_WRITE).sort());
+    for (const [method, reason] of Object.entries(PORT_METHODS_NOT_A_FIELD_SET_WRITE)) expect(reason.trim(), method).not.toBe('');
   });
 });

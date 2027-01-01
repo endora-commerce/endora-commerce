@@ -37,6 +37,7 @@ export const cartAuditActionLabels = defineEnumLabels({
   approval_approved: 'carts.audit.actionLabel.approval_approved',
   approval_rejected: 'carts.audit.actionLabel.approval_rejected',
   approval_policy_reset: 'carts.audit.actionLabel.approval_policy_reset',
+  approval_auto_granted: 'carts.audit.actionLabel.approval_auto_granted',
   approval_resubmission_required: 'carts.audit.actionLabel.approval_resubmission_required',
   coupon_applied: 'carts.audit.actionLabel.coupon_applied',
   coupon_dropped: 'carts.audit.actionLabel.coupon_dropped',
@@ -51,6 +52,8 @@ export const cartAuditActionLabels = defineEnumLabels({
   line_qty_changed: 'carts.audit.actionLabel.line_qty_changed',
   cart_merged_from_anon: 'carts.audit.actionLabel.cart_merged_from_anon',
   lines_restored_from_rejection: 'carts.audit.actionLabel.lines_restored_from_rejection',
+  closed_organization_changed: 'carts.audit.actionLabel.closed_organization_changed',
+  lines_carried_over: 'carts.audit.actionLabel.lines_carried_over',
 });
 
 /**

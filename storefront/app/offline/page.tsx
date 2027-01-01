@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { getServerContext } from '../../lib/server-context';
 import { tForLocale } from '../../lib/i18n/messages';
+import { pageTitle } from '../../lib/seo/page-title';
 
 /**
  * Offline fallback (T236 / FR-104). Pre-cached by the service worker on
@@ -25,9 +26,8 @@ export const dynamic = 'force-dynamic';
  * indexed it would rank the shop for its own failure state.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
   return {
-    title: tForLocale(locale)('chrome.offline.title'),
+    title: await pageTitle('chrome.offline.title'),
     robots: { index: false, follow: false },
   };
 }
@@ -36,9 +36,9 @@ export default async function OfflinePage(): Promise<ReactNode> {
   const { locale } = await getServerContext();
   const t = tForLocale(locale);
   return (
-    <section>
-      <h1>{t('chrome.offline.heading')}</h1>
-      <p>{t('chrome.offline.body')}</p>
+    <section className="mx-auto max-w-[1360px] px-[24px] pb-[96px] pt-[64px]">
+      <h1 className="mb-[12px] text-[clamp(28px,4vw,40px)] leading-[1.15] tracking-[-0.02em]">{t('chrome.offline.heading')}</h1>
+      <p className="m-0 max-w-[62ch] text-[15px] leading-[1.55] text-muted">{t('chrome.offline.body')}</p>
     </section>
   );
 }

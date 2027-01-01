@@ -1,5 +1,289 @@
 # @endora-commerce/mod-search
 
+## 0.117.0
+
+### Minor Changes
+
+- 4974914: **Breaking.** `SeoProductMetaWritePort` gains a required method, `checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>`. A caller of the port is unaffected. A class that implements the port outside `@endora-commerce/mod-seo`, such as an overlay's or a test double, no longer compiles until it adds the method. An implementation with no checks to make answers `{ ok: true, op: cell.op }` for each cell, in order. Ruled under D-307.
+
+  The seams for SEO columns in the products file (`specs/216-seo-metadata-import-export/`, PR-1 step A). Products only. No import or export adapter turns them on yet, so an import or an export behaves exactly as before.
+
+  - `@endora-commerce/contracts`: `SEO_PRODUCT_FILE_COLUMNS` lists the products file's SEO value columns as `SeoFileColumn` rows (`field`, `column`, `position`, `displayLength`, `nullCell`): `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl`. `SEO_TITLE_DISPLAY_LENGTH` (60) and `SEO_DESCRIPTION_DISPLAY_LENGTH` (160) are the lengths a title and a description are displayed at. `SeoColumnFamily` is the open `seo:${string}` family. `SeoProductCellCheck` and `SeoCellCheckAnswer` are the input and the answer of `checkCells`.
+  - `@endora-commerce/contracts`: `ProductImportCell.field` accepts `FieldPath | SeoColumnFamily`. It only widens what a caller may pass. `FieldPath` is unchanged. An implementation of `CatalogBulkImportPort.importProducts` that switches exhaustively on `cell.field` needs a branch for the other `seo:` names.
+  - `@endora-commerce/mod-seo`: `checkCells` answers a refusal code for each cell before anything is written, with the same codes a product save refuses with (`too_long`, `unsafe_url`, `inherit_at_global`, `invalid`) and `not_supported` for a field it does not know. It looks up whether each page exists once per page type per call, reading at most 1 000 ids at a time, and a page whose owning module (`catalog`, `cms`) is off counts as not existing. If `checkCells` itself throws, the products import call fails before anything is written. No code a product save already returns changes.
+  - `@endora-commerce/mod-catalog`: the composed products import service takes `importProducts(rows, { dryRun, writeSeo })`. With `writeSeo` set and `seo` present, a row's SEO cells are checked once per call and written in the row's own `product.scoped_values.import` Command, beside its other cells and in the same audit entry (`seo:<field>@<scope>` before and after). A refused cell becomes a field error for that cell, and the rest of the row applies. A cell equal to what is stored writes nothing. Without `writeSeo`, or with `seo` off, every SEO cell is still refused `not_supported`. `CatalogBulkImportPort` itself is unchanged.
+  - `@endora-commerce/mod-seo`: `readWithin` and `applyWithin` of `seoProductMetaWritePort` throw a plain `Error` for a field outside `title`, `description`, `ogTitle`, `ogDescription` and `ogImageUrl`, instead of answering it as inherited or dropping it. `applyWithin` refuses an op other than `set`, `empty` or `inherit` as `invalid` (422) instead of clearing the stored value. A caller that sends only those five fields and those three ops sees no change.
+  - `@endora-commerce/mod-catalog`: `product.updated.v1`, the product Commands' audit `changedFields` and their hook data now also list `seo:<field>` for each SEO field written, beside `seo` (for example `['name', 'seo', 'seo:title']`). This applies to the editor's save and to the products import. External webhook receivers of `product.updated.v1` get the same entries. A reader that looks for `seo` keeps working. A reader that compares the whole list exactly sees the extra entries.
+  - `@endora-commerce/mod-catalog`: the `seoProductMetaWritePort` absence sentence in the manifest now covers the products import.
+  - `@endora-commerce/mod-search`: a `product.updated.v1` whose every changed field is `seo` or `seo:<field>` no longer re-indexes the product, because search indexes no SEO field. An event without `changedFields`, or naming any other field, re-indexes as before.
+
+- e36b1ea: Navigation menus and search follow the categories a sales channel shows (issue #2680): on a channel with category assignments, a category is shown when it and every ancestor are assigned there.
+
+  - `@endora-commerce/mod-megamenu`: a menu's category links and category-tree panels resolve only categories the request's channel shows, so a link to a category the channel does not show is left out. A change to a category's channel assignment drops the cached menus.
+  - `@endora-commerce/mod-search`: a product's indexed category slugs on a channel are the categories that channel shows. A change to a category's channel assignment re-projects that category's products on the channel. Every product on the channel is re-projected instead when the channel went from no category assignment to some, or from some to none. That is told from the state recorded for the channel's documents, kept beside the index marks, so several categories changing at once are handled. A full reindex records that state for every channel. `SearchIndexSync` gains `categoryScope(channelId)` and `recordCategoryScope(channelId, restricted)`: a deployment that substitutes the `searchIndexSync` registration must implement both.
+
+- 0163748: **Breaking.** `CatalogCategoryReadPort` gains the required method `channelRestrictsCategories(channelId)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  The category editor's _Sales channels_ section sits after the editor's Save row and says more about what a channel shows, and an assignment of a deleted category no longer counts towards a channel's category assignments (issue #2680).
+
+  - `@endora-commerce/contracts`: a new admin zone, `category.editor.immediate`, for the category editor's sections that write at once, after its Save row. Its props are `CategoryEditorImmediateZoneProps`: the category editor's props without `saveSession`, which such a section never joins. `categoryChannelVisibilityEntrySchema` gains `assignedCategoryCount`, the number of live categories assigned to the channel. `CatalogCategoryReadPort.channelRestrictsCategories(channelId)` answers whether a channel has any assignment of a live category, that is whether it shows only its assigned categories.
+  - `@endora-commerce/mod-catalog`: the category editor renders `category.editor.immediate` after the main image, outside what Save covers, with `openCategory`. Which categories a channel shows now counts only assignments of live categories: deleting a category leaves its channel assignments in place, but they no longer count, so deleting a channel's last assigned category makes that channel show every category again, and a channel with one live and one deleted assignment shows only the live one's subtree. `GET /api/v1/admin/catalog/categories/:id/channel-visibility` answers `assignedCategoryCount` for every channel, counting live categories only and reading every channel's count in one statement; `channelHasCategoryAssignments` is `false` on a channel whose only assigned categories are deleted.
+  - `@endora-commerce/mod-search`: `category.deleted.v1` also compares the category scope of each channel the deleted category was assigned to, as a category leaving the channel does: a channel whose scope flips, because its last live assignment was deleted, has every product re-projected, any other channel the deleted category's subtree, and the new scope is recorded only once the marks are stored. Whether a channel has category assignments is asked of `catalog` (`channelRestrictsCategories`) instead of read from the membership rows.
+  - `@endora-commerce/mod-sales-channels`: the category editor's channel membership is contributed to `category.editor.immediate` instead of `category.editor.after`, under an `h3`. Removing a channel's only assigned category asks first, naming the channel, because the channel then shows every category again; the question also opens when that count is unknown. The section's description adds that removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned category, and a line names the channels the category is not assigned on ("Not assigned on: …", in Polish "Nieprzypisana w kanałach: …") among those with category assignments. Each _Remove_ button is named by its channel ("Remove from retail", in Polish "Usuń z kanału retail"), on the product editor too. `EntityChannelMembership` gains the optional `confirmRemove` and `headingLevel` props.
+
+### Patch Changes
+
+- a0e2094: Searches made by signed-in customers on a sales channel closed to anonymous visitors are counted in the search statistics (issue #3146).
+- 738cd2a: **Breaking.** `CatalogCategoryReadPort` gains the required method `listProductIdsInSubtrees(categoryIds)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  A write that assigns many categories to sales channels at once, such as a categories bulk import, no longer does a separate step for each category (issue #2680).
+
+  - `@endora-commerce/mod-search` collects the category channel changes of one commit and handles each channel once: one read of whether the channel shows only its assigned categories, then one read of the products under all the changed categories, or of the channel's products when that answer changed. A category deletion takes the same path.
+  - `@endora-commerce/mod-catalog` posts the storefront's category tag once per commit for such changes, not once per category.
+  - `@endora-commerce/contracts`: `CatalogCategoryReadPort` gains `listProductIdsInSubtrees(categoryIds)`, which is `listProductIdsInSubtree` over a set in one read. `catalog` implements it.
+
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: Storefront search index updates are queued (`specs/202-product-visibility-rules/`). `@endora-commerce/mod-search`: where the composition has a queue connection (`moduleQueueRedis`), every per-product index update — `product.created.v1`, `product.updated.v1`, `product.archived.v1`, `product.deleted.v1`, a `category.updated.v1` subtree, `sales_channels.membership_changed` and `SearchReindexPort.reindexProducts` — marks the product in a Redis sorted set (`search:index_sync:pending`) and returns; the BullMQ queue `search.index_sync` drains it in batches of 500 under a lease, writing each channel index with one add and one delete task per batch. **A search worker process must run** (a process in the worker role): an API-only process with a queue connection marks and never drains, and logs one `warn` at boot with `searchIndexSyncNoWorker: true`. `reindexProducts` now queues and returns once the products are marked. Every full reindex (the admin _Reindex products_ action, the CLI, the `search_reindex` bulk operation, the periodic sweep) and the attribute-settings rewrite take the drain's lease: the admin action waits 30 s then answers `503`, the CLI waits 10 min then exits 1, the bulk operation waits 5 min then fails, the sweep retries in 60 s, the settings rewrite is deferred to the next pass; a reindex that loses the lease part-way stops writing and fails. A document Meilisearch refuses on its own is quarantined in `search:index_sync:poison` and logged with the full Meilisearch error. Requires one standalone Redis ≥ 6.2 database per deployment (no Cluster). New peer dependencies `bullmq` and `ioredis` `^5`. Without a queue connection the index is written at once, as before. `@endora-commerce/contracts`: the event `search.index.products_synced` (`SEARCH_INDEX_PRODUCTS_SYNCED_EVENT`, `SearchIndexProductsSyncedEventSchema`: `channelIds`, `productCount`), announced by the drain for the channels a membership change named once their products are indexed — a hint only. `@endora-commerce/mod-catalog`: on `search.index.products_synced` naming a channel a website rule governs, the storefront revalidation drops the listing and search reads (`catalog:products`) again, so a search answer cached before the index caught up is not kept; an unparsable announcement is logged (bounded to 8 KB and redacted) and counts as every channel; channel ids match whatever their case. The event is dispatched in the draining process, so **the worker process needs `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET`** as the API process does; a process without them logs one `warn` ("search.index.products_synced received but storefront revalidation is not configured in this process") and drops nothing. `STOREFRONT_BASE_URL` must not embed credentials (`https://user:password@…`); the shared secret is `REVALIDATE_SECRET`.
+
+### Patch Changes
+
+- 838c498: `GET /api/v1/catalog/filters` counts the facets of the listing it sits beside. It accepts the listing's own `filter[category]=<slug>` and repeated `filter[attr.<key>]=<value>`, read by the same parser as `GET /api/v1/catalog/products`: the category narrows the counts to its active subtree on the PostgreSQL path (an unknown or inactive category leaves no product facet), and a key that is not filterable is refused `400 FILTER_NOT_ALLOWED`, as the listing refuses it. Each facet is counted under every selected filter except its own — OR within a facet, AND across facets — so an option's count is the number of products that carry it among those matching every other facet's selection: what the listing shows with that option as its facet's only selected value. A selected option that no product carries any more is still returned, with `count: 0`, when it is a value the attribute can take — one of its defined options, or `true` / `false` for a boolean; for an attribute with no option list, at most 50 such values of at most 200 characters are returned. Options are listed by value, numbers in numeric order. The price range does not narrow the counts. A request with none of these parameters is answered as before; a client that already sent one of them, ignored until now, gets narrowed counts, or the `400` for a key that is not filterable.
+
+  `SearchMatchingIdsParams` (`@endora-commerce/contracts`) gains an optional `categorySlug`, and `search`'s `matchingProductIds` applies it, so a search page's ids are the category's. An implementation that ignores it stays correct: `catalog` narrows the ids to the category itself. `matchingProductIds` never applies attribute filters.
+
+  Two differences remain where the search index answers, tracked separately: the index records only a product's direct categories, so with `q` and a category the counts (like the listing) cover the category's direct products only, and with `CATALOG_SEARCH_BACKEND=meilisearch` a category listing without `q` covers direct products while its counts cover the active subtree; and the index's attribute filter matches base attribute values while the counts apply the selection to channel-effective values, so a product with a channel override of a filterable attribute can be counted under a value the listing does not return it for.
+
+- 555c5f6: Describing an error for the search log costs the same however long its strings are: the URL scheme the pattern matches is at most 32 characters, and the string patterns read only the first 8 KB and the 1 KB after it before the string is cut. A 200,000-character message no longer takes most of a minute to log. What a log line holds is unchanged: the same values are redacted, a value straddling the cut is still matched, and `…[truncated N chars]` still counts the characters cut.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

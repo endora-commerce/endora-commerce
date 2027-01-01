@@ -160,4 +160,42 @@ describe('174 — import profiles [contract]', () => {
     const still = await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: ADMIN });
     expect(still.statusCode).toBe(200);
   });
+  /**
+   * Spec 216 (FR-010, FR-012; T015) — **Allow SEO metadata columns**: `false` unless a create asks for
+   * it, answered on every read, and settable alone; toggling it is one `import_profile.update` audit
+   * entry whose before and after differ in `allowSeoColumns` and nothing else.
+   */
+  it('carries allowSeoColumns: default false, patched alone, audited as the only change (216)', async () => {
+    const created = await h.app.inject({ method: 'POST', url: BASE, cookies: ADMIN, payload: body(`Seo ${run}`) });
+    expect(created.statusCode, created.body).toBe(201);
+    const profile = importProfileSchema.parse((created.json() as { data: unknown }).data);
+    expect(profile.allowSeoColumns).toBe(false);
+
+    const optedIn = await h.app.inject({ method: 'POST', url: BASE, cookies: ADMIN, payload: { ...body(`SeoOn ${run}`), allowSeoColumns: true } });
+    expect(optedIn.statusCode, optedIn.body).toBe(201);
+    expect(importProfileSchema.parse((optedIn.json() as { data: unknown }).data).allowSeoColumns).toBe(true);
+
+    const patched = await h.app.inject({ method: 'PATCH', url: `${BASE}/${profile.id}`, cookies: ADMIN, payload: { allowSeoColumns: true } });
+    expect(patched.statusCode, patched.body).toBe(200);
+    const one = await h.app.inject({ method: 'GET', url: `${BASE}/${profile.id}`, cookies: ADMIN });
+    expect(importProfileSchema.parse((one.json() as { data: unknown }).data).allowSeoColumns).toBe(true);
+    const renamed = await h.app.inject({ method: 'PATCH', url: `${BASE}/${profile.id}`, cookies: ADMIN, payload: { name: `Seo2 ${run}` } });
+    expect((renamed.json() as { data: { allowSeoColumns: boolean } }).data.allowSeoColumns).toBe(true);
+
+    const entries = await h
+      .em()
+      .getConnection()
+      .execute<Array<{ state_before: Record<string, unknown>; state_after: Record<string, unknown> }>>(
+        `select state_before, state_after from audit_log_entries where action = 'import_profile.update' and object_id = ? order by acted_at`,
+        [profile.id],
+      );
+    expect(entries).toHaveLength(2);
+    const toggle = entries.find((entry) => entry.state_before['name'] === entry.state_after['name']);
+    expect(toggle!.state_before['allowSeoColumns']).toBe(false);
+    expect(toggle!.state_after['allowSeoColumns']).toBe(true);
+    const changed = Object.keys(toggle!.state_after).filter(
+      (key) => JSON.stringify(toggle!.state_after[key]) !== JSON.stringify(toggle!.state_before[key]),
+    );
+    expect(changed).toEqual(['allowSeoColumns']);
+  });
 });

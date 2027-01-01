@@ -10,9 +10,18 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  SeoMetaOverrideCommandPort,
+  SeoMetaOverrideReadPort,
+  FilterLandingPageCommandPort,
+  FilterLandingPageReadPort,
+  ProductReviewImportPort,
+  UrlRedirectRuleCommandPort,
+  UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import type { AdminProductVisibilityPort } from '@endora-commerce/contracts';
+import type { FastifyRequest } from 'fastify';
 import type {
   RequireAdminAnyFactory,
   RequireAdminFactory,
@@ -23,7 +32,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ImportExportService } from './services/import-export-service.js';
 import { ImportProfileService } from './services/import-profile.service.js';
 import { ImportProfile } from './entities/import-profile.entity.js';
-import { registerImportExportRoutes } from './routes.js';
+import { registerCsvBodyParser, registerImportExportRoutes } from './routes.js';
 
 /**
  * `import_export` — the shortest conversion in the wave (feature 072, wave 2,
@@ -53,6 +62,7 @@ export interface ImportExportCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  const productVisibilityPort = lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort');
   ctx.di.register({
     /**
      * D-74 — the seven edges, all of them ports now.
@@ -83,6 +93,17 @@ export function registerModule(ctx: ModuleContext): void {
             // A kernel registration: no module edge, nothing to switch off.
             salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
             organizationRoles: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
+            // Spec 213 — the URL redirects file, read and written through `url_redirects`' ports.
+            urlRedirectRules: lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
+            urlRedirectRuleCommands: lazyPort<UrlRedirectRuleCommandPort>(ctx, 'urlRedirectRuleCommandPort'),
+            // Spec 215 — the product reviews file.
+            productReviews: lazyPort<ProductReviewImportPort>(ctx, 'productReviewImportPort'),
+            // Spec 218 — the filter landing pages file.
+            filterLandingPages: lazyPort<FilterLandingPageReadPort>(ctx, 'filterLandingPageReadPort'),
+            filterLandingPageCommands: lazyPort<FilterLandingPageCommandPort>(ctx, 'filterLandingPageCommandPort'),
+            // Spec 216 — the SEO metadata sheet, read and written through `seo`'s ports.
+            seoMetaOverrides: lazyPort<SeoMetaOverrideReadPort>(ctx, 'seoMetaOverrideReadPort'),
+            seoMetaOverrideCommands: lazyPort<SeoMetaOverrideCommandPort>(ctx, 'seoMetaOverrideCommandPort'),
           }),
       )
       .singleton(),
@@ -99,17 +120,22 @@ export function registerModule(ctx: ModuleContext): void {
     const { importExportService, importProfileService, requireAdmin, requireAdminAny } =
       ctx.cradle<ImportExportCradle>();
     // A raw `text/csv` body, so `POST /admin/import/:entity` needs no multipart
-    // machinery. Scoped to this module's context by `ctx.routes`.
-    if (!app.hasContentTypeParser('text/csv')) {
-      app.addContentTypeParser('text/csv', { parseAs: 'string' }, (_req, body, done) => {
-        done(null, body);
-      });
-    }
+    // machinery. Scoped to this module's context by `ctx.routes`; bytes, decoded by the route as
+    // UTF-8 or refused (spec 216, FR-027).
+    registerCsvBodyParser(app);
     await registerImportExportRoutes(app, {
       service: importExportService,
       profiles: importProfileService,
       requireAdmin,
       requireAdminAny,
+      // Spec 202 (FR-085) — `degrades-without`: presence decided here, in front of the port; a
+      // call made while present is not caught.
+      productScopeNarrowed: async (request) => {
+        if (!effectiveState.isPresent('product_visibility_rules')) return false;
+        const adminUserId = ctx.cradle<{ adminContextResolver: (r: FastifyRequest) => { adminUserId: string } }>().adminContextResolver(request).adminUserId;
+        const scope = await productVisibilityPort.resolveScope(adminUserId);
+        return scope.kind === 'restricted' || scope.kind === 'no_category';
+      },
     });
   });
 }

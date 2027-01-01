@@ -133,7 +133,7 @@ export function TaskDetail(): ReactNode {
   /** The *Move to…* menu's wrapper: its trigger takes focus back after a move (the chosen target unmounts). */
   const moveMenuRef = useRef<HTMLDivElement>(null);
   const detailsHeadingRef = useRef<HTMLHeadingElement>(null);
-  const refocusMove = useRef(false);
+  const [moved, setMoved] = useState<object | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [historyVersion, setHistoryVersion] = useState(0);
   const sequence = useRef(0);
@@ -172,12 +172,11 @@ export function TaskDetail(): ReactNode {
   // After a move from the menu: back to its trigger once it is enabled again, or
   // to the Details heading when no move is left from the new status (WCAG 2.4.3).
   useEffect(() => {
-    if (!refocusMove.current || busy) return;
-    refocusMove.current = false;
+    if (moved === null) return;
     const trigger = moveMenuRef.current?.querySelector('button');
     if (trigger) trigger.focus();
     else detailsHeadingRef.current?.focus();
-  });
+  }, [moved]);
 
   // The statuses and moves of the workflow, for the status control and the history.
   useEffect(() => {
@@ -454,8 +453,8 @@ export function TaskDetail(): ReactNode {
                       targets={moveTargets}
                       busy={busy}
                       onMove={(code): void => {
-                        refocusMove.current = true;
-                        void changeStatus(code);
+                        // Once the answer is in and the menu is enabled again.
+                        void changeStatus(code).then(() => setMoved({}));
                       }}
                     />
                   </div>
@@ -673,6 +672,8 @@ const SHOWN_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'priorityCode',
   'contextNote',
   'completedAt',
+  // A reminder's moment: a reminder entry the reader is shown (#2535).
+  'remindAt',
 ]);
 
 const emptyValue = (value: unknown): boolean => value === null || value === undefined || value === '';
@@ -718,7 +719,9 @@ function TaskHistory(props: {
     if (field === 'status') return props.statusName(String(raw));
     if (field === 'priorityCode') return props.priorityName(String(raw));
     if ((field === 'dueOn' || field === 'startOn') && typeof raw === 'string') return calendarDateLabel(raw, language);
-    if ((field === 'completedAt' || field === 'dueAt') && typeof raw === 'string') return momentLabel(raw, language);
+    if ((field === 'completedAt' || field === 'dueAt' || field === 'remindAt') && typeof raw === 'string') {
+      return momentLabel(raw, language);
+    }
     return String(raw);
   };
 

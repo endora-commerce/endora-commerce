@@ -83,10 +83,10 @@ const order = {
   organizationId: 'org-1',
   status: 'completed',
   paymentStatus: 'paid',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'bank_transfer', name: {}, kind: 'bank_transfer' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'bank_transfer', name: 'Payment', kind: 'bank_transfer' },
   items: [],
   subtotal: 100,
   taxTotal: 23,
@@ -104,6 +104,14 @@ vi.mock('../../lib/api/orders', async () => {
   return { ...actual, getMyOrder: async () => order, listOrderComments: async () => [] };
 });
 vi.mock('../../lib/api/returns', () => ({
+  getWithdrawalAvailability: async () => {
+    returnableCalls += 1;
+    return {
+      available: true,
+      periodEndsAt: '2999-01-15T22:59:59.999Z',
+      timeZone: 'Europe/Warsaw',
+    };
+  },
   getReturnable: async () => {
     returnableCalls += 1;
     return { eligible: true, freeReturnEligible: false, lines: [] };
@@ -138,6 +146,8 @@ vi.mock('../../lib/api/pricing', () => ({
 
 vi.mock('../../lib/api/catalog', () => ({ getCategoryTree: async () => [] }));
 vi.mock('../../lib/api/shop', () => ({ getShopInfo: async () => ({ supportEmail: '', contactEmail: '', phone: '' }) }));
+// Spec 213 — the not-found page reads the request headers for the not-found log; none is stamped here.
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 
 const { default: OrderPage } = await import('../../app/(account)/orders/[id]/page');
 const { default: CartPage } = await import('../../app/(commerce)/cart/page');
@@ -187,12 +197,16 @@ describe('order detail — module presence of its actions (issue #672)', () => {
     expect(out).toContain(RETURN);
     expect(out).toContain(CLONE_TO_QUOTE);
     expect(out).toContain(REORDER);
+    // Issue #905 — the consumer's withdrawal, with its deadline in the shop's zone.
+    expect(out).toContain(`href="/orders/${order.id}/withdraw"`);
+    expect(out).toContain('until January 15, 2999, counted from the day we completed the order. If you received the goods later, you have longer: contact us.');
   });
 
   it('drops the return, and does not ask returns about the order, while returns is off', async () => {
     modules = presenceWithout('returns');
     const out = await page();
     expect(out).not.toContain(RETURN);
+    expect(out).not.toContain('/withdraw');
     expect(returnableCalls).toBe(0);
     expect(out).toContain(CLONE_TO_QUOTE);
     expect(out).toContain(REORDER);

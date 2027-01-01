@@ -3,10 +3,12 @@ import { ListChecks, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import {
   ListPage,
+  LocalizedTextFields,
   ModalDialog,
   ResponsiveTable,
   useConfirmDialog,
   useRemovalFocus,
+  useTranslationLanguageOffer,
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
 import {
@@ -26,7 +28,7 @@ import { returnsClient } from '../api/returns-client.js';
 import { MissingNames } from '../components/MissingNames.js';
 import { localizedText, mergeNames, nameDraft, primaryName, type NameDraft } from '../labels.js';
 
-import { SUPPORTED_LANGUAGES, type ReturnReasonDto } from '@endora-commerce/contracts';
+import type { ReturnReasonDto } from '@endora-commerce/contracts';
 
 const APPLIES_TO = ['both', 'return', 'complaint'] as const;
 
@@ -91,6 +93,9 @@ export function ReturnReasonsPage(): ReactNode {
   );
 
   const nameOf = (r: ReturnReasonDto): string => localizedText(r.label, language, '—');
+  // The "missing" badge counts the enabled translation languages, once they are known (#2713).
+  const enabledLanguages = useTranslationLanguageOffer([]);
+  const nameLanguages = enabledLanguages.degraded === null ? enabledLanguages.editable : [];
 
   const describeError = (err: unknown): string =>
     err instanceof ApiError ? err.envelope.error.message : tr('admin.actionFailed');
@@ -181,7 +186,7 @@ export function ReturnReasonsPage(): ReactNode {
               render: (r) => (
                 <span className="flex flex-wrap items-center gap-2">
                   <span>{nameOf(r)}</span>
-                  <MissingNames names={r.label} />
+                  <MissingNames names={r.label} languages={nameLanguages} />
                 </span>
               ),
             },
@@ -274,17 +279,17 @@ function ReasonDialog({ reason, finalFocusRef, onClose, onSaved }: ReasonDialogP
   const tr = useTranslation('returns');
   const formId = useId();
   const [label, setLabel] = useState<NameDraft>(() => nameDraft(reason?.label));
+  const labelOffer = useTranslationLanguageOffer(Object.keys(reason?.label ?? {}));
   const [appliesTo, setAppliesTo] = useState<string>(reason?.appliesTo ?? 'both');
   const [weight, setWeight] = useState(reason?.weight ?? 100);
   const [labelError, setLabelError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const fieldLabel: NameDraft = { en: tr('reasons.field.labelEn'), pl: tr('reasons.field.labelPl') };
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     setFailure(null);
-    if (!primaryName(label)) {
+    if (!primaryName(label, labelOffer.editable)) {
       setLabelError(tr('reasons.validation.labelRequired'));
       return;
     }
@@ -321,26 +326,21 @@ function ReasonDialog({ reason, finalFocusRef, onClose, onSaved }: ReasonDialogP
       }
     >
       <form id={formId} noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
-        {SUPPORTED_LANGUAGES.map((lang, index) => (
-          <FormField
-            key={lang}
-            label={fieldLabel[lang]}
-            // The pair is required, not each field: the refusal is said at the first one.
-            error={index === 0 ? labelError : null}
-            {...(index === SUPPORTED_LANGUAGES.length - 1 ? { hint: tr('reasons.field.labelHint') } : {})}
-          >
-            <Input
-              lang={lang}
-              value={label[lang]}
-              maxLength={200}
-              onChange={(e) => {
-                const value = e.target.value;
-                setLabel((prev) => ({ ...prev, [lang]: value }));
-                if (labelError) setLabelError(null);
-              }}
-            />
-          </FormField>
-        ))}
+        <LocalizedTextFields
+          idBase={`${formId}-label`}
+          source="translationLanguages"
+          offer={labelOffer}
+          values={label}
+          maxLength={200}
+          // The set is required, not each field: the refusal is said at the first one.
+          error={labelError}
+          hint={tr('reasons.field.labelHint')}
+          fieldLabel={(language): string => tr('reasons.field.labelIn', { language })}
+          onChange={(lang, value): void => {
+            setLabel((prev) => ({ ...prev, [lang]: value }));
+            if (labelError) setLabelError(null);
+          }}
+        />
         <FormField label={tr('reasons.field.appliesTo')}>
           <Select value={appliesTo} onChange={(e) => setAppliesTo(e.target.value)}>
             {APPLIES_TO.map((value) => (

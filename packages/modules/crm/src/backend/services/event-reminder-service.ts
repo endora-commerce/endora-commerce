@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { OpportunityLinkTargetOf, OpportunityQuoteTarget } from './opportunity-link-target.js';
 import type {
   AdminUserReadPort,
   AdminUserRecord,
@@ -6,12 +7,12 @@ import type {
   PermissionReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { eventWhen } from '../domain/event-time.js';
 import type { CrmEventReminderOutcome } from '../entities/crm-opportunity-event.entity.js';
 import type { AdminReach } from './admin-reach.js';
 import { crmNotificationText, type CrmNotifier } from './crm-notifier.js';
-import { reminderEmailLanguage, type EventReminderEmail } from './event-reminder-email.js';
+import type { EventReminderEmail } from './event-reminder-email.js';
 import { isActiveAdministrator } from './opportunity-assignment-service.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 
@@ -77,6 +78,8 @@ export interface EventReminderServiceDeps {
   sessions: Pick<AuthSessionReadPort, 'lastSeenByAdminUser'>;
   notifier: CrmNotifier;
   email: EventReminderEmail;
+  /** `specs/209-quote-led-crm/` R-13 — where the e-mail's link leads for the recipient; absent, the CRM's page. */
+  linkTarget?: OpportunityLinkTargetOf;
   /** Where a delivery that had to be given back is reported. */
   log: (message: string, context: Record<string, unknown>) => void;
 }
@@ -307,7 +310,7 @@ export class EventReminderService {
     let outcome: ReminderDeliveryOutcome | null = null;
     // A claim that is no longer this pass's is neither delivered nor settled.
     let withdrawn = false;
-    const name = reminderEventName(claim.name);
+    let name = '';
     try {
       if (!(await this.#stillHeld(claim, now))) {
         withdrawn = true;
@@ -320,15 +323,34 @@ export class EventReminderService {
         return;
       }
 
-      // Worded for the one person who is told, in the language of their Admin UI.
-      const when = eventWhen(claim, reminderEmailLanguage(recipient.preferredLanguage));
-      const bell = await this.deps.notifier.notify({
-        kind: 'crm.opportunity.event_reminder',
-        targetAdminUserId: recipient.id,
-        opportunityId: claim.opportunityId,
-        eventId: claim.id,
-        ...crmNotificationText.eventReminder({ name, when, number: claim.number, allDay: claim.allDay }),
+      // Worded for the one person who is told, in the language of their Admin
+      // UI while it is enabled, else English — the language the e-mail is sent
+      // in. The bell param stays a pre-worded string (issue #2457).
+      const when = eventWhen(claim, messageLanguageOf(recipient.preferredLanguage));
+      // The Opportunity's row is held while the bell is written, and the name read under the lock: an
+      // erasure of the texts (issue #3914) finds the entry, or has already taken the name. Not the
+      // Event's row — another tick may mark this claim meanwhile.
+      const bell = await this.deps.emFactory().transactional(async (tx) => {
+        await tx.execute(`select 1 from "crm_opportunities" where "id" = ? for share`, [claim.opportunityId]);
+        const [held] = await tx.execute<Array<{ name: string }>>(
+          `select "name" from "crm_opportunity_events" where "id" = ? and "reminder_handled_at" = ?`,
+          [claim.id, now],
+        );
+        if (held === undefined) return null;
+        name = reminderEventName(held.name);
+        return this.deps.notifier.notify({
+          kind: 'crm.opportunity.event_reminder',
+          targetAdminUserId: recipient.id,
+          opportunityId: claim.opportunityId,
+          eventId: claim.id,
+          ...crmNotificationText.eventReminder({ name, when, number: claim.number, allDay: claim.allDay }),
+        }, tx);
       });
+      if (bell === null) {
+        withdrawn = true;
+        summary.withdrawn += 1;
+        return;
+      }
       const inBell = bell === 'recorded';
       // From here on the reminder is delivered as far as the bell goes, and
       // that is what is recorded whatever becomes of the e-mail.
@@ -337,9 +359,11 @@ export class EventReminderService {
       // With no bell entry to find, whether they are online decides nothing.
       const there = inBell && (await this.#seenLately(recipient.id, now));
       if (!there) {
+        const quote = await this.#linkTarget(claim, recipient.id);
         const mail = await this.deps.email.send({
           eventId: claim.id,
           opportunityId: claim.opportunityId,
+          ...(quote ? { quote } : {}),
           remindAt: claim.remindAt,
           to: recipient.email,
           preferredLanguage: recipient.preferredLanguage,
@@ -355,6 +379,29 @@ export class EventReminderService {
         if (outcome === null) summary.released += 1;
         else summary.outcomes[outcome] += 1;
       }
+    }
+  }
+
+  /**
+   * Where the e-mail's link leads for the recipient (`specs/209-quote-led-crm/` R-13). The bell is
+   * already written, so a failure here must not cost the e-mail: it is logged in full and the
+   * link is the CRM's own, as before the mode. Except `quote_requests` switched off in that very
+   * moment: that refusal is passed on, as everywhere, and the reminder ends with the bell.
+   */
+  async #linkTarget(claim: ClaimedReminder, recipientId: string): Promise<OpportunityQuoteTarget | null> {
+    if (!this.deps.linkTarget) return null;
+    try {
+      return await this.deps.linkTarget(claim.opportunityId, recipientId);
+    } catch (error) {
+      // The quote's owner switched off since its presence was asked: a presence answer is never swallowed.
+      rethrowIfModuleDisabled(error);
+      this.deps.log('crm: the reminder e-mail’s link target could not be resolved; it links to the opportunity', {
+        err: error,
+        eventId: claim.id,
+        opportunityId: claim.opportunityId,
+        recipientId,
+      });
+      return null;
     }
   }
 

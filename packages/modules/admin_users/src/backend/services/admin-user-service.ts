@@ -19,13 +19,12 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword, verifyPassword } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'node:crypto';
 import { AdminUser } from '../entities/admin-user.entity.js';
-import {
-  recordAuditFromContext,
-  type Command,
-  type CommandActor,
-  type CommandBus,
+import type {
+  Command,
+  CommandActor,
+  CommandBus,
+  CommandContext,
 } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 
 /**
  * AdminUserService (T193 / FR-080..FR-083). Backs the admin panel's
@@ -271,7 +270,6 @@ export class AdminUserService {
      * belong to `auth`.
      */
     private readonly sessions: AuthSessionPort,
-    private readonly auditLog?: AuditPort,
     /**
      * `mfa`'s login port, resolved lazily and absent while `mfa` is — the same
      * accessor `AdminAuthService` signs in through. A login begun with a
@@ -292,9 +290,10 @@ export class AdminUserService {
      */
     private readonly getMfaAdminEnforcementPort?: () => MfaAdminEnforcementPort | undefined,
     /**
-     * The Command Bus an account's create and update run through, so the
-     * role assigned is recorded before and after (Constitution XIII). Absent
-     * only in a unit test that composes nothing, where the Command runs on the
+     * The Command Bus every write to an account runs through — its create,
+     * update, password writes and deletion — so each is recorded by the bus,
+     * on the account's own transaction (Constitution XIII). Absent only in a
+     * unit test that composes nothing, where the Command runs on the
      * factory's EntityManager and records no history entry.
      */
     private readonly commandBus?: Pick<CommandBus, 'run'>,
@@ -302,8 +301,45 @@ export class AdminUserService {
 
   async #run<T>(command: Command<T>): Promise<T> {
     if (this.commandBus) return this.commandBus.run(command);
-    const outcome = await command.run({ em: this.emFactory(), actor: NO_BUS_ACTOR });
-    return outcome.result;
+    return AdminUserService.#runWithoutBus(command, this.emFactory());
+  }
+
+  /** The no-bus path: the Command and its children on one EntityManager, recording nothing. */
+  static async #runWithoutBus<T>(command: Command<T>, em: EntityManager): Promise<T> {
+    const context: CommandContext = {
+      em,
+      actor: NO_BUS_ACTOR,
+      run: (child) => AdminUserService.#runWithoutBus(child, em),
+    };
+    return (await command.run(context)).result;
+  }
+
+  /**
+   * `admin_user.change_password` — the one password write, whoever makes it.
+   * The entry records the account's e-mail and the route taken (`via`), never
+   * the password or its hash. `prepare` runs on the Command's transaction
+   * before the hash is set: the reach check of a peer reset, the rest of the
+   * restore. Not reversible, as the write it replaced was not.
+   */
+  #passwordChange(
+    id: string,
+    passwordHash: string,
+    via: 'self_service' | 'peer_reset' | 'cli',
+    load: (em: EntityManager) => Promise<AdminUser>,
+    prepare: (user: AdminUser) => Promise<void> | void = () => undefined,
+  ): Command<AdminUser> {
+    return {
+      action: 'admin_user.change_password',
+      objectType: 'admin_user',
+      objectId: id,
+      run: async ({ em }) => {
+        const user = await load(em);
+        await prepare(user);
+        user.passwordHash = passwordHash;
+        await em.flush();
+        return { result: user, before: null, after: { email: user.email, via } };
+      },
+    };
   }
 
   /**
@@ -410,12 +446,6 @@ export class AdminUserService {
       subjectType: 'admin',
       subjectId: adminUserId,
     });
-  }
-
-  #audit(em: EntityManager, action: string, objectId: string, stateBefore: Record<string, unknown> | null, stateAfter: Record<string, unknown> | null): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, { action, objectType: 'admin_user', objectId, stateBefore, stateAfter });
-    }
   }
 
   /**
@@ -646,16 +676,17 @@ export class AdminUserService {
    * The audit trail tells the two halves apart. A password change is an
    * `admin_user.change_password` entry marked `via: 'self_service'` (a peer
    * reset is `via: 'peer_reset'`), and it carries neither password nor hash; a
-   * name change is the `admin_user.update` entry it always was. A request that
-   * does both records both.
+   * name change is the `admin_user.update` entry it always was. Each is a
+   * Command (issue #2474). A request that does both records both: the update
+   * runs the password change as its child, so the two entries and the write
+   * commit in one transaction.
    */
   async updateSelf(
     id: string,
     input: UpdateOwnAdminUserInput,
     context: UpdateOwnAdminUserContext,
   ): Promise<AdminUser> {
-    const em = this.emFactory();
-    const user = await this.#getByIdOn(em, id);
+    const user = await this.#getByIdOn(this.emFactory(), id);
     let passwordHash: string | undefined;
     if (input.password !== undefined) {
       const currentPassword = input.currentPassword;
@@ -678,32 +709,44 @@ export class AdminUserService {
       if (input.password === currentPassword) throw newPasswordUnchangedRefusal();
       passwordHash = await hashPassword(input.password);
     }
-    const editsAuthorProfile = await this.#applyAuthorProfile(user, input);
-    const editsProfile = input.firstName !== undefined || input.lastName !== undefined || editsAuthorProfile;
+    const editsProfile =
+      input.firstName !== undefined ||
+      input.lastName !== undefined ||
+      input.avatarAssetId !== undefined ||
+      input.bio !== undefined;
     const keep =
       passwordHash === undefined
         ? undefined
         : await this.#ownSessionId(user.id, context.sessionCookieValue);
-    if (input.firstName !== undefined) user.firstName = input.firstName;
-    if (input.lastName !== undefined) user.lastName = input.lastName;
-    if (passwordHash !== undefined) {
-      user.passwordHash = passwordHash;
-      this.#audit(em, 'admin_user.change_password', user.id, null, {
-        email: user.email,
-        via: 'self_service',
-      });
-    }
-    if (editsProfile || passwordHash === undefined) {
-      this.#audit(em, 'admin_user.update', user.id, null, {
-        email: user.email,
-        status: user.status,
-        avatarAssetId: user.avatarAssetId ?? null,
-        bio: user.bio ?? null,
-      });
-    }
-    await em.flush();
-    if (passwordHash !== undefined) await this.#withdrawCredentials(user.id, keep);
-    return user;
+    const load = (em: EntityManager) => this.#getByIdOn(em, id);
+    const passwordChange =
+      passwordHash === undefined ? null : this.#passwordChange(id, passwordHash, 'self_service', load);
+    const updated =
+      passwordChange !== null && !editsProfile
+        ? await this.#run(passwordChange)
+        : await this.#run<AdminUser>({
+            action: 'admin_user.update',
+            objectType: 'admin_user',
+            objectId: id,
+            run: async (ctx) => {
+              if (passwordChange !== null) {
+                // A child Command: its own entry, on this transaction. The bus
+                // always provides `run`; a context without it is refused rather
+                // than leaving the password unchanged.
+                if (!ctx.run) throw new Error('admin_user.update: a password change needs the Command Bus to run it.');
+                await ctx.run(passwordChange);
+              }
+              const row = await load(ctx.em);
+              const before = adminUserHistoryState(row);
+              if (input.firstName !== undefined) row.firstName = input.firstName;
+              if (input.lastName !== undefined) row.lastName = input.lastName;
+              await this.#applyAuthorProfile(row, input);
+              await ctx.em.flush();
+              return { result: row, before, after: adminUserHistoryState(row) };
+            },
+          });
+    if (passwordHash !== undefined) await this.#withdrawCredentials(updated.id, keep);
+    return updated;
   }
 
   /**
@@ -733,9 +776,9 @@ export class AdminUserService {
    *
    * Two things happen, in this order:
    *
-   *  1. the new hash is persisted with an `admin_user.change_password` audit
-   *     row that records the target and the route taken — never the password
-   *     and never its hash, and
+   *  1. the new hash is persisted by the `admin_user.change_password`
+   *     Command, whose audit entry records the target and the route taken —
+   *     never the password and never its hash, and
    *  2. every session the target holds is revoked — including, when an
    *     operator resets their own password here, the one making the request —
    *     and so is every login the target had begun and not finished.
@@ -748,15 +791,19 @@ export class AdminUserService {
     newPassword: string,
     actor: AdminActorAuthority,
   ): Promise<AdminUser> {
-    const em = this.emFactory();
-    const user = await this.#getByIdOn(em, id);
-    await this.#assertWithinReach(user, actor);
-    user.passwordHash = await hashPassword(newPassword);
-    this.#audit(em, 'admin_user.change_password', user.id, null, {
-      email: user.email,
-      via: 'peer_reset',
-    });
-    await em.flush();
+    // Refused before the hash is computed, and again on the Command's
+    // transaction, where the write is decided.
+    await this.#assertWithinReach(await this.#getByIdOn(this.emFactory(), id), actor);
+    const passwordHash = await hashPassword(newPassword);
+    const user = await this.#run(
+      this.#passwordChange(
+        id,
+        passwordHash,
+        'peer_reset',
+        (em) => this.#getByIdOn(em, id),
+        (row) => this.#assertWithinReach(row, actor),
+      ),
+    );
     await this.#withdrawCredentials(user.id);
     return user;
   }
@@ -767,32 +814,40 @@ export class AdminUserService {
    * account back in service — a deactivated or deleted one included.
    *
    * That is a credential change made on somebody else's authority, so it does
-   * what `resetPassword` does: the write carries an
-   * `admin_user.change_password` audit row, marked `via: 'cli'`, and once it
-   * is committed every session the account holds and every login it had begun
-   * is withdrawn. The row has no acting administrator: the command runs from a
-   * shell on the host, outside any request, and no other operator command
-   * records one either.
+   * what `resetPassword` does: the write runs as the
+   * `admin_user.change_password` Command, marked `via: 'cli'`, and once it is
+   * committed every session the account holds and every login it had begun is
+   * withdrawn. The entry has no acting administrator: the host's CLI
+   * dispatcher runs every module command inside a system scope, outside any
+   * request, so the bus records the system actor — as it does for
+   * `orders transition-effects-repair --apply` (issue #2474).
    */
   async restoreFromCli(
     id: string,
     input: { password: string; firstName: string; lastName: string; adminRoleId: string },
   ): Promise<AdminUser> {
-    const em = this.emFactory();
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Admin user not found.');
-    const user = await em.findOne(AdminUser, { id });
-    if (!user) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Admin user not found.');
-    user.passwordHash = await hashPassword(input.password);
-    user.firstName = input.firstName;
-    user.lastName = input.lastName;
-    user.adminRoleId = input.adminRoleId;
-    user.status = 'active';
-    user.deletedAt = null;
-    this.#audit(em, 'admin_user.change_password', user.id, null, {
-      email: user.email,
-      via: 'cli',
-    });
-    await em.flush();
+    const passwordHash = await hashPassword(input.password);
+    const user = await this.#run(
+      this.#passwordChange(
+        id,
+        passwordHash,
+        'cli',
+        // A deactivated or deleted account included: putting it back is the point.
+        async (em) => {
+          const row = await em.findOne(AdminUser, { id });
+          if (!row) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Admin user not found.');
+          return row;
+        },
+        (row) => {
+          row.firstName = input.firstName;
+          row.lastName = input.lastName;
+          row.adminRoleId = input.adminRoleId;
+          row.status = 'active';
+          row.deletedAt = null;
+        },
+      ),
+    );
     await this.#withdrawCredentials(user.id);
     return user;
   }
@@ -802,14 +857,24 @@ export class AdminUserService {
     return this.emFactory().count(AdminUser, { adminRoleId: null, deletedAt: null });
   }
 
+  /**
+   * `admin_user.delete` (issue #2474): the entry's `before` names the account
+   * by its e-mail. Not reversible, as the write it replaced was not.
+   */
   async softDelete(id: string, actor: AdminActorAuthority): Promise<void> {
-    const em = this.emFactory();
-    const user = await this.#getByIdOn(em, id);
-    await this.#assertWithinReach(user, actor);
-    user.deletedAt = new Date();
-    user.status = 'inactive';
-    this.#audit(em, 'admin_user.delete', user.id, { email: user.email }, null);
-    await em.flush();
+    const user = await this.#run<AdminUser>({
+      action: 'admin_user.delete',
+      objectType: 'admin_user',
+      objectId: id,
+      run: async ({ em }) => {
+        const row = await this.#getByIdOn(em, id);
+        await this.#assertWithinReach(row, actor);
+        row.deletedAt = new Date();
+        row.status = 'inactive';
+        await em.flush();
+        return { result: row, before: { email: row.email }, after: null };
+      },
+    });
     // A deleted account's sessions, and any login it had begun, go with it.
     await this.#withdrawCredentials(user.id);
   }

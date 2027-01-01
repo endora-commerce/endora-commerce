@@ -78,7 +78,7 @@ describe('catalog public filters — counted over the text query’s result set'
       );
     });
     await registerCatalogPublicRoutes(app, {
-      queryService: { getFilterDefinitions } as unknown as CatalogQueryService,
+      queryService: { getFilterDefinitions, currentCategorySlug: async (slug: string) => slug } as unknown as CatalogQueryService,
       searchQueryService: {
         listProducts: vi.fn(),
         matchingProductIds,
@@ -164,5 +164,90 @@ describe('catalog public filters — counted over the text query’s result set'
 
     expect(matchingProductIds).not.toHaveBeenCalled();
     expect(narrowingOf(0)).toEqual({ q: 'helmets' });
+  });
+
+  /**
+   * Issue #1380 — the counts are the listing's own: a category page and the
+   * filters selected on it narrow the counts as they narrow the list, through
+   * the parser `GET /catalog/products` reads them with.
+   */
+  describe('narrowed by the listing’s category and attribute filters', () => {
+    const NARROWED = 'filter%5Bcategory%5D=bearings&filter%5Battr.color%5D=red&filter%5Battr.color%5D=blue&filter%5Battr.size%5D=M';
+
+    it('R1 — hands the category and every selection to the counting', async () => {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/catalog/filters?${NARROWED}` });
+
+      expect(res.statusCode).toBe(200);
+      expect(matchingProductIds).not.toHaveBeenCalled();
+      expect(narrowingOf(0)).toEqual({
+        categorySlug: 'bearings',
+        attributeFilters: { color: ['red', 'blue'], size: ['M'] },
+      });
+    });
+
+    // Replaces the former decision Q1, that the counts leave the price range out: the
+    // coordinator's ruling in issue #3437 is that they agree with the list.
+    it('R1b — counts within the price range, as the list shows it (issue #3437)', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/v1/catalog/filters?${NARROWED}&minPrice=10&maxPrice=500`,
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(narrowingOf(0)).toEqual({
+        categorySlug: 'bearings',
+        attributeFilters: { color: ['red', 'blue'], size: ['M'] },
+        minPrice: 10,
+        maxPrice: 500,
+      });
+    });
+
+    it('R2 — asks the index for the category’s matches, and never for the selections', async () => {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/catalog/filters?q=helmest&${NARROWED}` });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['x-search-backend']).toBe('meilisearch');
+      expect(matchingProductIds.mock.calls[0]?.[0]).toEqual({ q: 'helmest', categorySlug: 'bearings' });
+      expect(narrowingOf(0)).toEqual({
+        ids: MATCHED,
+        categorySlug: 'bearings',
+        attributeFilters: { color: ['red', 'blue'], size: ['M'] },
+      });
+    });
+
+    it('R3 — narrows the Postgres text match the same way when the index is unreachable', async () => {
+      matchingProductIds.mockResolvedValueOnce({
+        status: 'index-unavailable',
+        reason: 'connect ECONNREFUSED 127.0.0.1:7700',
+      } satisfies SearchMatchingIdsOutcome);
+
+      const res = await app.inject({ method: 'GET', url: `/api/v1/catalog/filters?q=helmets&${NARROWED}` });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['x-search-backend']).toBe('postgres');
+      expect(narrowingOf(0)).toEqual({
+        q: 'helmets',
+        categorySlug: 'bearings',
+        attributeFilters: { color: ['red', 'blue'], size: ['M'] },
+      });
+    });
+
+    it('R4 — refuses a key no attribute could have, before anything is counted', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/v1/catalog/filters?q=helmest&${encodeURIComponent('filter[attr.x = 1 OR categorySlugs]')}=y`,
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(matchingProductIds).not.toHaveBeenCalled();
+      expect(getFilterDefinitions).not.toHaveBeenCalled();
+    });
+
+    it('R5 — with no parameter at all, counts as it always did', async () => {
+      await app.inject({ method: 'GET', url: '/api/v1/catalog/filters' });
+
+      expect(getFilterDefinitions).toHaveBeenCalledTimes(1);
+      expect(getFilterDefinitions.mock.calls[0]).toHaveLength(1);
+    });
   });
 });

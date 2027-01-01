@@ -1,10 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  MERGE_UNATTRIBUTED_MODULE,
   analyseMergeCoverage,
   type MergeCoverageResult,
   type MergePopulationEntity,
+  type MergeSideTable,
 } from '@endora-commerce/contracts';
+import type { EntityExtensionTableFacts } from '../entity-extensions/context.js';
 import type { MergeParticipationOwnership } from './declarations.js';
 
 /**
@@ -43,6 +46,38 @@ export const KERNEL_MERGE_PARTICIPATIONS: readonly MergeParticipationOwnership[]
         polymorphic: { discriminator: 'objectType', value: 'organization' },
         disposition: 'kept',
       },
+      // The outbox row names the committed Command's object; its delivery is
+      // history like the audit entry (issue #2136).
+      {
+        entity: 'CommandOutboxEntry',
+        property: 'objectId',
+        polymorphic: { discriminator: 'objectType', value: 'organization' },
+        disposition: 'kept',
+      },
+    ],
+  },
+  {
+    // The same two logs for a Project merge: Commands on a Project record
+    // `objectType = 'project'`, and neither log is rewritten (issue #2136).
+    moduleId: 'core',
+    host: 'project',
+    key: 'kernel-logs',
+    phase: undefined,
+    trailing: false,
+    batchSize: undefined,
+    references: [
+      {
+        entity: 'AuditLogEntry',
+        property: 'objectId',
+        polymorphic: { discriminator: 'objectType', value: 'project' },
+        disposition: 'kept',
+      },
+      {
+        entity: 'CommandOutboxEntry',
+        property: 'objectId',
+        polymorphic: { discriminator: 'objectType', value: 'project' },
+        disposition: 'kept',
+      },
     ],
   },
 ];
@@ -53,35 +88,66 @@ export interface EntityMetadataLike {
   readonly properties: Readonly<Record<string, unknown>>;
   /** Where the class was declared, when the ORM recorded it. */
   readonly path?: string | undefined;
+  readonly tableName?: string | undefined;
+  readonly primaryKeys?: readonly string[] | undefined;
 }
 
-/** The persisted entity classes, each attributed to its module; an unattributable one is left out. */
+/**
+ * The persisted entity classes, each attributed to its module. One nobody can
+ * attribute stays in, as {@link MERGE_UNATTRIBUTED_MODULE}: a reference to a
+ * host that is left out is a row left on the archived loser (issue #1984).
+ */
 export function populationFromMetadata(
   metadata: Iterable<EntityMetadataLike>,
-  ownerOf: (className: string, path: string | undefined) => string | undefined,
+  ownerOf: (meta: EntityMetadataLike) => string | null | undefined,
 ): MergePopulationEntity[] {
   const population: MergePopulationEntity[] = [];
   for (const meta of metadata) {
-    const moduleId = ownerOf(meta.className, meta.path);
-    if (moduleId === undefined) continue;
-    population.push({ moduleId, entity: meta.className, properties: Object.keys(meta.properties) });
+    const moduleId = ownerOf(meta);
+    if (moduleId === null) continue;
+    population.push({
+      moduleId: moduleId ?? MERGE_UNATTRIBUTED_MODULE,
+      entity: meta.className,
+      properties: Object.keys(meta.properties),
+      table: meta.tableName,
+      primaryKeys: meta.primaryKeys,
+    });
   }
   return population;
+}
+
+/**
+ * The module that registered the entity with the ORM configuration, and by its
+ * path only where the configuration did not say. An overlay module is not a
+ * package, so its path answers nothing (issue #1984). `null` is a second class
+ * over a table another entity owns, a projection: that entity's owner moves the
+ * rows, and is held to them there. `undefined` is nobody's.
+ */
+export function entityOwner(meta: EntityMetadataLike, tables: EntityExtensionTableFacts | null): string | null | undefined {
+  const registered = meta.tableName === undefined ? undefined : tables?.get(meta.tableName);
+  if (registered?.className === meta.className && registered.moduleId !== null) return registered.moduleId;
+  const byPath = entityOwnerFromPath(meta.path);
+  if (byPath !== undefined) return byPath;
+  return registered !== undefined && registered.className !== meta.className ? null : undefined;
 }
 
 export function runtimeMergeCoverage(input: {
   readonly population: readonly MergePopulationEntity[];
   readonly declarations: readonly MergeParticipationOwnership[];
+  readonly sideTables?: readonly MergeSideTable[];
 }): MergeCoverageResult {
   return analyseMergeCoverage({
     population: input.population,
+    sideTables: input.sideTables ?? [],
     declarations: [...input.declarations, ...KERNEL_MERGE_PARTICIPATIONS],
   });
 }
 
 /** The modules a merge start is refused for: holding an undeclared reference, and effectively present. */
 export function incompleteModules(result: MergeCoverageResult, isPresent: (moduleId: string) => boolean): string[] {
-  return result.uncoveredModules.filter((moduleId) => moduleId === 'core' || isPresent(moduleId));
+  return result.uncoveredModules.filter(
+    (moduleId) => moduleId === 'core' || moduleId === MERGE_UNATTRIBUTED_MODULE || isPresent(moduleId),
+  );
 }
 
 const owners = new Map<string, string | undefined>();

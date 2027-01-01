@@ -35,14 +35,22 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `customer_accounts` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `email` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `orders` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
-| `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — przy nowym zwrocie lub reklamacji nie powstaje wpis w dzwonku; sprawa, wiadomość do sklepu i wiadomości do klienta działają bez zmian |
-| `credit_limits` | nie | refuses-without `creditTopupPort` — zwrotu nie można rozliczyć jako środków na koncie w sklepie — takie rozliczenie jest odrzucane; zwroty pieniędzy, wymiany i naprawy działają bez zmian |
+| `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — wpis w dzwonku nie powstaje przy nowym zwrocie lub reklamacji ani, dopóki moduł nie wróci, o terminie zwrotu pieniędzy konsumentowi; sprawa, jej termin i e-maile działają bez zmian |
+| `credit_limits` | nie | refuses-without `creditTopupPort` — zwrotu nie można rozliczyć jako środków na koncie w sklepie ani zwrócić na limit kredytowy, którym kupiono jego nieopłacone zamówienie — oba rozliczenia są odrzucane; inne zwroty pieniędzy, wymiany i naprawy działają bez zmian |
+| `credit_limits` | nie | degrades-without `creditTopupReadPort` — sprawa z niedokończonym rozliczeniem nie może powiedzieć, czy środki przyznano; rozliczenie środkami jest odrzucane, gdy limity kredytowe są wyłączone, a każde inne rozstrzygnięcie działa bez zmian |
 | `invoices` | nie | refuses-without `correctiveInvoicePort` — nie można rozliczyć żadnego zwrotu z przepływem pieniędzy, gdy wymagana jest faktura korygująca — odznaczenie tego pola w rozliczeniu pozwala zamknąć sprawę, a wymiana i naprawa działają bez zmian |
+| `invoices` | nie | degrades-without `debitNotePort` — odszkodowanie potrącone przy zwrocie jest rozliczane bez noty księgowej, którą sprawa zapisuje jako niewystawioną, a operator wystawia ją po ponownym włączeniu faktur; opłata i każde inne rozstrzygnięcie działają bez zmian |
+| `invoices` | nie | degrades-without `invoiceReadPort` — reklamacja rozliczona pieniędzmi przed pierwszą fakturą VAT zamówienia może, jak każda inna sprawa, nie dostać faktury korygującej; poza tym rozliczenie działa bez zmian |
+| `invoices` | nie | degrades-without `issuedCorrectionReadPort` — sprawa, której rozliczenia nie dokończyła starsza wersja, nie jest rozpoznawana po fakturze korygującej; poza tym rozliczenie się nie zmienia |
+| `payments` | nie | degrades-without `paymentReadPort` — odstąpienie konsumenta rozliczone bez wypłaty nie wraca na listę, gdy późniejsza wpłata pozostawi należną różnicę; zamówienie nadal podaje, ile jest należne |
 | `payments` | nie | refuses-without `paymentRefundPort` — zwrotu nie można rozliczyć jako zwrotu pieniędzy — takie rozliczenie jest odrzucane, a sprawa zostaje w dotychczasowym stanie i można spróbować ponownie; pozostałe rodzaje rozliczeń i reszta obsługi zwrotów działają bez zmian |
+| `payments` | nie | degrades-without `paymentRefundRecordReadPort` — sprawa z niedokończonym rozliczeniem nie może powiedzieć, czy zwrot pieniędzy został wysłany; rozliczenie zwrotem pieniędzy jest odrzucane, gdy płatności są wyłączone, a każde inne rozstrzygnięcie działa bez zmian |
+| `payments` | nie | degrades-without `paymentRefundRouteReadPort` — formularz odstąpienia prosi każdego konsumenta o numer rachunku bankowego i o zgodę na zwrot przelewem; oba pola są nieobowiązkowe, a odstąpienie przechodzi bez nich |
 
 ## Uprawnienia
 
@@ -56,6 +64,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
+| `corrections-to-issue` | `/returns/corrections-to-issue` | `returns:read` |
 | `open-returns` | `/returns` | `returns:read` |
 | `return-clauses` | `/returns/clauses` | `returns:read` |
 | `return-statuses` | `/returns/statuses` | `returns:read` |
@@ -64,7 +73,6 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Nazwa | Typ |
 | --- | --- | --- |
-| `returns.default_cost_bearer_outside_window` | Return cost bearer outside the free-return window | `string` |
 | `returns.enabled` | Returns enabled | `boolean` |
 | `returns.free_return_days` | Free-return window (days) | `number` |
 | `returns.guest_complaints_enabled` | Complaints from guests | `boolean` |
@@ -72,6 +80,8 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `returns.new_case_recipients` | New-case recipients | `string_list` |
 | `returns.off_platform_complaints_enabled` | Complaints without a platform order | `boolean` |
 | `returns.proof_of_purchase_required` | Proof of purchase required | `boolean` |
+| `returns.return_address` | Return address | `json` |
+| `returns.return_shipping_cost_bearer` | Who pays for sending the goods back | `string` |
 | `returns.rma_number_prefix` | RMA number prefix | `string` |
 | `returns.rma_number_suffix` | RMA number suffix | `string` |
 | `returns.time_zone` | Time zone of the return windows | `string` |

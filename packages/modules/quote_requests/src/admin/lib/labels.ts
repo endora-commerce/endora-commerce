@@ -6,6 +6,7 @@ import type {
   QuoteRequestContactStatus,
   QuoteRequestHistoryPartyChange,
   QuoteRequestPartyPayerKind,
+  QuoteRequestSource,
   RfqStatus,
 } from '@endora-commerce/contracts';
 
@@ -24,6 +25,7 @@ export const rfqStatusLabels = defineEnumLabels<RfqStatus>({
   Approved: 'rfq.status.approved',
   Completed: 'rfq.status.completed',
   Expired: 'rfq.status.expired',
+  Superseded: 'rfq.status.superseded',
 });
 
 /**
@@ -34,6 +36,16 @@ export const rfqStatusLabels = defineEnumLabels<RfqStatus>({
 export const rfqSharingLabels = defineEnumLabels<NonNullable<AdminQuoteRequestListQuery['sharing']>>({
   unshared: 'list.sharing.unshared',
   shared: 'list.sharing.shared',
+});
+
+/**
+ * Who made a quote request — the list's Origin column and filter, the values
+ * `adminQuoteRequestListQuerySchema.source` takes. The keys are this module's own bundle: read
+ * with `useTranslation('quote_requests')`.
+ */
+export const rfqSourceLabels = defineEnumLabels<QuoteRequestSource>({
+  admin: 'list.source.admin',
+  customer: 'list.source.customer',
 });
 
 /**

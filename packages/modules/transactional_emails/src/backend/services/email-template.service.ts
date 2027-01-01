@@ -1,8 +1,12 @@
 /**
  * EmailTemplateService — feature 047 (US3). CRUD for reusable email-safe
  * templates. Same surface as EmailBlockService without an `active` flag.
+ *
+ * Every write runs as a Command (issue #2474, `../commands/email-template.commands.ts`);
+ * the Command Bus records the write's one audit entry.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -14,18 +18,28 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
-import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import {
   FIRST_PARTY_EMAIL_NAMES,
   unknownEmailComponents,
   type EmailSafeNames,
 } from './email-safe-components.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
-import { assertEmailAssetsLinkable, type EmailAssetVisibility } from './linkable-assets.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { EmailAssetVisibility } from './linkable-assets.js';
+import {
+  channelsInUse,
+  editableContentLanguages,
+  initialContentLanguages,
+  type ChannelContentLanguages,
+} from './content-language.js';
 import { EmailTemplate } from '../entities/email-template.entity.js';
 import { EmailTemplateSalesChannel } from '../entities/email-template-sales-channel.entity.js';
+import {
+  makeCreateEmailTemplateCommand,
+  makeDeleteEmailTemplateCommand,
+  makePatchEmailTemplateCommand,
+  makeSetEmailTemplateContentCommand,
+} from '../commands/email-template.commands.js';
 
 function validateTree(content: unknown, names: ReadonlySet<string>): void {
   const unknown = unknownEmailComponents(content, names);
@@ -37,29 +51,26 @@ function validateTree(content: unknown, names: ReadonlySet<string>): void {
 export class EmailTemplateService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly auditLog?: AuditPort,
+    /** Issue #2474 — runs the `email_template.*` Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     /** The block names saved content may hold; the first-party set when not composed. */
     private readonly emailSafeNames: EmailSafeNames = FIRST_PARTY_EMAIL_NAMES,
     /** Issue #1354 — asked before a save stores an asset id the template did not already hold. */
     private readonly assets?: EmailAssetVisibility,
+    /**
+     * Issue #3776 — every sales channel's content languages, read per call, as the e-mails read
+     * them (#2457): the languages a template starts in and may be written in. None when not composed.
+     */
+    private readonly salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>,
   ) {}
 
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'email_template',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
+  private async channels(): Promise<ReadonlyArray<ChannelContentLanguages>> {
+    return this.salesChannels ? this.salesChannels() : [];
+  }
+
+  /** The tags a template holding `stored` and linked to `salesChannelIds` may be written in. */
+  private async editableLanguages(stored: readonly string[], salesChannelIds: readonly string[]): Promise<string[]> {
+    return editableContentLanguages(stored, channelsInUse(await this.channels(), salesChannelIds));
   }
 
   private async channelIds(em: EntityManager, templateId: string): Promise<string[]> {
@@ -111,85 +122,41 @@ export class EmailTemplateService {
       description: t.description,
       content: (t.content as { languages?: Record<string, PuckDataTree> }).languages ?? {},
       salesChannelIds: ids,
+      editableLanguages: await this.editableLanguages(t.languages, ids),
     };
   }
 
+  /** Runs `email_template.create`; a code already in use is refused and records nothing. */
   async create(req: CreateEmailTemplateRequest): Promise<EmailTemplateDetail> {
-    const em = this.emFactory();
-    const existing = await em.findOne(EmailTemplate, { code: req.code });
-    if (existing) throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `Template code "${req.code}" already exists.`);
-    const tpl = em.create(EmailTemplate, {
-      code: req.code,
-      name: req.name,
-      description: req.description ?? null,
-      content: { schema_version: 1, languages: {} },
-      languages: req.languages,
-      isSystem: false,
-      version: 1,
-    });
-    await em.persist(tpl).flush();
-    for (const scId of req.salesChannelIds ?? []) {
-      em.persist(em.create(EmailTemplateSalesChannel, { templateId: tpl.id, salesChannelId: scId, code: tpl.code }));
-    }
-    this.#audit(em, 'email_template.create', tpl.id, null, { code: tpl.code, name: tpl.name });
-    await em.flush();
-    return this.get(tpl.id);
-  }
-
-  async patch(id: string, req: PatchEmailTemplateRequest): Promise<EmailTemplateDetail> {
-    const em = this.emFactory();
-    const t = await this.loadOrThrow(em, id);
-    if (req.expectedVersion !== undefined && req.expectedVersion !== t.version) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Template was modified by someone else.');
-    }
-    if (req.name !== undefined) t.name = req.name;
-    if (req.description !== undefined) t.description = req.description;
-    if (req.salesChannelIds !== undefined && !t.isSystem) {
-      const current = await em.find(EmailTemplateSalesChannel, { templateId: t.id });
-      await em.remove(current).flush();
-      for (const scId of req.salesChannelIds) {
-        em.persist(em.create(EmailTemplateSalesChannel, { templateId: t.id, salesChannelId: scId, code: t.code }));
-      }
-    }
-    this.#audit(em, 'email_template.update', t.id, null, { code: t.code, name: t.name });
-    await em.flush();
+    // Issue #3776 — left out, the languages of the channels it can be used in.
+    const channels = await this.channels();
+    const languages = req.languages ?? initialContentLanguages(channelsInUse(channels, req.salesChannelIds ?? []), channels);
+    const id = await this.commandBus.run(makeCreateEmailTemplateCommand({ ...req, languages }, randomUUID()));
     return this.get(id);
   }
 
+  /** Runs `email_template.update`; a stale version is refused and records nothing. */
+  async patch(id: string, req: PatchEmailTemplateRequest): Promise<EmailTemplateDetail> {
+    await this.commandBus.run(makePatchEmailTemplateCommand(id, req));
+    return this.get(id);
+  }
+
+  /**
+   * Runs `email_template.set_content`. A tree holding a non-email-safe
+   * component is refused before the Command opens a transaction.
+   */
   async setContent(id: string, language: string, req: PutEmailBlockContentRequest): Promise<EmailTemplateDetail> {
     validateTree(req.content, this.emailSafeNames());
-    const em = this.emFactory();
-    const t = await this.loadOrThrow(em, id);
-    if (req.expectedVersion !== t.version) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Template was modified by someone else.');
-    }
-    await assertEmailAssetsLinkable(this.assets, req.content, [t.content]);
-    const env = (t.content as { schema_version?: number; languages?: Record<string, unknown> }) ?? {};
-    // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
-    const languages = { ...(env.languages ?? {}), [language]: cleanEmailBuilderContent(req.content) };
-    t.content = { schema_version: env.schema_version ?? 1, languages };
-    if (!t.languages.includes(language)) t.languages = [...t.languages, language];
-    t.version += 1;
-    this.#audit(em, 'email_template.set_content', t.id, null, { language, version: t.version });
-    await em.flush();
+    await this.commandBus.run(
+      makeSetEmailTemplateContentCommand(id, language, req, this.assets, (stored, linked) =>
+        this.editableLanguages(stored, linked),
+      ),
+    );
     return this.get(id);
   }
 
+  /** Runs `email_template.delete`; a system template is refused and records nothing. */
   async delete(id: string): Promise<void> {
-    const em = this.emFactory();
-    const t = await this.loadOrThrow(em, id);
-    // `templateCode`, not `code`: the error envelope reads `details.code` as
-    // the refusal token that picks the sentence (issue #638).
-    if (t.isSystem) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.TRANSACTIONAL_EMAIL_SYSTEM_TEMPLATE,
-        'System templates cannot be deleted.',
-        { templateId: t.id, templateCode: t.code },
-      );
-    }
-    const bridges = await em.find(EmailTemplateSalesChannel, { templateId: t.id });
-    this.#audit(em, 'email_template.delete', t.id, { code: t.code }, null);
-    await em.remove([...bridges, t]).flush();
+    await this.commandBus.run(makeDeleteEmailTemplateCommand(id));
   }
 }

@@ -10,13 +10,13 @@ const NO_VALUE = '—';
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const formats = new Map<string, Intl.DateTimeFormat>();
 
-function dateFormat(language: string | undefined, withTime: boolean): Intl.DateTimeFormat {
-  const key = `${language ?? ''}|${withTime ? 'moment' : 'date'}`;
+function dateFormat(language: string | undefined, withTime: boolean, timeZone?: string): Intl.DateTimeFormat {
+  const key = `${language ?? ''}|${withTime ? 'moment' : 'date'}|${timeZone ?? ''}`;
   let format = formats.get(key);
   if (!format) {
     format = new Intl.DateTimeFormat(
       language,
-      withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' },
+      withTime ? { dateStyle: 'medium', timeStyle: 'short', timeZone } : { dateStyle: 'medium' },
     );
     formats.set(key, format);
   }
@@ -53,17 +53,23 @@ export function formatDateTime(iso: string | null | undefined): string;
  * short time, never seconds. The dash for nothing; what is not a date is given
  * back as it came.
  *
+ * `timeZone` (an IANA name) shows the moment in that zone instead of the
+ * browser's, and names it after the time: use it for a date another zone
+ * decides, such as a deadline of a sales channel.
+ *
  * Always pass `language`. Calling it without one is **deprecated**: it falls
  * back to the browser's own `toLocaleString()`, which will be removed in a later
  * release (#1776). Inside this repository a one-argument call fails
  * `admin/test/unit/no-browser-locale-dates.test.ts`.
  */
-export function formatDateTime(iso: string | null | undefined, language: string | undefined): string;
-export function formatDateTime(iso: string | null | undefined, language?: string): string {
+export function formatDateTime(iso: string | null | undefined, language: string | undefined, timeZone?: string): string;
+export function formatDateTime(iso: string | null | undefined, language?: string, timeZone?: string): string {
   if (!iso) return NO_VALUE;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   // NUMBER_LEDGER in no-browser-locale-dates.test.ts lists this one call: the
   // deprecated fallback, kept for consumers outside this repository.
-  return language === undefined ? d.toLocaleString() : dateFormat(language, true).format(d);
+  if (language === undefined) return d.toLocaleString();
+  const moment = dateFormat(language, true, timeZone).format(d);
+  return timeZone === undefined ? moment : `${moment} (${timeZone})`;
 }

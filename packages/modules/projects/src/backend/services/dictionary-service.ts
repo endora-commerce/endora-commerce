@@ -1,8 +1,8 @@
-import { LockMode } from '@mikro-orm/core';
+import { ForeignKeyConstraintViolationException, LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  pickLocalized,
+  pickOperatorText,
   slugify,
   type CreateProjectRoleBody,
   type ProjectRole,
@@ -12,15 +12,18 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { randomUUID } from 'crypto';
 import type { ProjectLossReason } from '../entities/project-loss-reason.entity.js';
+import type { ProjectOrganizationRole } from '../entities/project-organization-role.entity.js';
 import type { ProjectRole as ProjectRoleEntity } from '../entities/project-role.entity.js';
 import { isUuid } from './project-access.js';
 
 /**
- * The two configuration dictionaries of `projects` — Project Roles and loss
+ * The configuration dictionaries of `projects` — Project Roles and loss
  * reasons (`specs/163-projects-and-tasks/`, User Story 4; `data-model.md`
- * §2.1; `contracts/admin-api.md` §2.5). One shape, one set of writes, so one
- * implementation; `role-service.ts` and `loss-reason-service.ts` say which
- * table it writes and what "in use" means for it.
+ * §2.1; `contracts/admin-api.md` §2.5), and Organization roles
+ * (`specs/223-project-value-and-parties/` FR-026). One shape, one set of
+ * writes, so one implementation; `role-service.ts`, `loss-reason-service.ts`
+ * and `organization-role-service.ts` say which table it writes and what
+ * "in use" means for it.
  *
  * Every write is one Command (Constitution XIII) with `objectType`
  * `project_role` or `project_loss_reason` and the actions `<prefix>.create`,
@@ -52,13 +55,13 @@ import { isUuid } from './project-access.js';
  * applies. Nothing here grants or withdraws a permission (FR-009).
  */
 
-type DictionaryEntity = typeof ProjectRoleEntity | typeof ProjectLossReason;
+type DictionaryEntity = typeof ProjectRoleEntity | typeof ProjectLossReason | typeof ProjectOrganizationRole;
 
 export interface DictionaryDefinition {
   entity: DictionaryEntity;
-  table: 'project_roles' | 'project_loss_reasons';
-  objectType: 'project_role' | 'project_loss_reason';
-  actionPrefix: 'projects.role' | 'projects.loss_reason';
+  table: 'project_roles' | 'project_loss_reasons' | 'project_organization_roles';
+  objectType: 'project_role' | 'project_loss_reason' | 'project_organization_role';
+  actionPrefix: 'projects.role' | 'projects.loss_reason' | 'projects.organization_role';
   /** The code an empty slug falls back to. */
   fallbackCode: string;
   /** Whether a Project or a Template uses row `id` — read on the Command's `em`. */
@@ -109,7 +112,7 @@ export class DictionaryService {
     private readonly definition: DictionaryDefinition,
   ) {}
 
-  /** One row as the read routes answer it, its label in `language`. */
+  /** One row as the read routes answer it, its label in `language` (`pickOperatorText`, issue #2583). */
   async get(id: string, language: string): Promise<DictionaryEntry> {
     const row = await this.#find(this.deps.emFactory(), id);
     if (!row) throw notFound();
@@ -148,7 +151,13 @@ export class DictionaryService {
     return this.get(id, language);
   }
 
-  /** `PATCH /:id` — renaming; the code never changes. `name` replaces the names per language. */
+  /**
+   * `PATCH /:id` — renaming; the code never changes. `name` replaces the names
+   * per language with every language it carries, any translation language
+   * (issue #2583); the editor sends the stored map back with its changes, so a
+   * language switched off since is kept, and a language it leaves out is
+   * cleared. Without `name` the names stay as they are.
+   */
   async update(id: string, patch: DictionaryPatch, language: string): Promise<DictionaryEntry> {
     if (!(await this.#find(this.deps.emFactory(), id))) throw notFound();
     const { objectType, actionPrefix } = this.definition;
@@ -207,7 +216,14 @@ export class DictionaryService {
         this.#assertDeletable(locked, await this.definition.inUse(scoped, id));
         const before = snapshot(locked);
         scoped.remove(locked);
-        await scoped.flush();
+        try {
+          await scoped.flush();
+        } catch (error) {
+          // A row that names it through a foreign key the question above did
+          // not see: the schema's refusal is the same answer.
+          if (error instanceof ForeignKeyConstraintViolationException) this.#assertDeletable(locked, true);
+          throw error;
+        }
         return { result: null, before, after: null };
       },
     });
@@ -298,7 +314,7 @@ export class DictionaryService {
       code: row.code,
       name: row.name,
       defaultName: row.defaultName,
-      label: pickLocalized(row.name, language) || row.defaultName,
+      label: pickOperatorText(row.name, language, row.defaultName) || row.defaultName,
       isSystem: row.isSystem,
       archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
       position: row.position,

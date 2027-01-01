@@ -22,8 +22,10 @@ import {
   FormExtensionsModuleSchema,
   FormExtensionsOverrideSchema,
   FormExtensionsResponseSchema,
+  FieldDeclarationSchema,
   FieldSetDeclarationSchema,
   FieldWriteForbiddenDetailSchema,
+  FormLayoutDetailSchema,
   FieldValidationTighteningSchema,
   InputControlDeclarationSchema,
   OPERATOR_KINDS,
@@ -216,6 +218,13 @@ describe('FieldSetDeclarationSchema (193 T011, form-field-declaration.md §1, §
   it('refuses control accepted on a composite field (accepts-control-on-composite)', () => {
     expect(refusal(set([{ ...field, type: 'composite', accepts: ['control'] }]))).toMatch(/accepts-control-on-composite/);
   });
+
+  it('accepts a host labelKey and refuses one that is not a translation key (issue #2463)', () => {
+    expect(FieldSetDeclarationSchema.safeParse(set([{ ...field, labelKey: 'create.field.name' }])).success).toBe(true);
+    expect(FieldDeclarationSchema.safeParse({ ...field, labelKey: 'create.field.name' }).success).toBe(true);
+    expect(FieldSetDeclarationSchema.safeParse(set([{ ...field, labelKey: 'Name' }])).success).toBe(false);
+    expect(FieldSetDeclarationSchema.safeParse(set([{ ...field, labelKey: '' }])).success).toBe(false);
+  });
 });
 
 describe('AdminFormDeclarationSchema (193 T011, form-field-declaration.md §1, §3)', () => {
@@ -248,6 +257,52 @@ describe('AdminFormDeclarationSchema (193 T011, form-field-declaration.md §1, �
     expect(
       refusal({ ...form, sections: [{ key: 'main', keys: ['a'] }, { key: 'main', keys: ['b'] }] }),
     ).toMatch(/duplicate-section/);
+  });
+
+  it('accepts a section labelKey and refuses one that is not a translation key (issue #2463)', () => {
+    expect(AdminFormDeclarationSchema.safeParse({ ...form, sections: [{ key: 'main', keys: ['name'], labelKey: 'forms.section.main' }] }).success).toBe(true);
+    expect(AdminFormDeclarationSchema.safeParse({ ...form, sections: [{ key: 'main', keys: ['name'], labelKey: 'Main' }] }).success).toBe(false);
+  });
+});
+
+describe('FormLayoutDetailSchema host labels (issue #2463)', () => {
+  const label = { source: 'code' as const, module: 'organizations', key: 'create.field.name' };
+  const detail = {
+    id: 'organization.create',
+    fieldSet: 'organization',
+    mode: 'create' as const,
+    ownerPresent: true,
+    sections: [{ key: 'identity', keys: ['name'] }],
+    fields: [
+      {
+        key: 'name',
+        core: { section: 'identity', required: true },
+        code: [],
+        operator: null,
+        accepts: [],
+        locks: [],
+        status: 'active' as const,
+        notices: [],
+      },
+    ],
+    slots: [],
+  };
+
+  it('carries an optional host label on a section and on core, and still accepts a detail without one', () => {
+    const labeled = {
+      ...detail,
+      sections: [{ key: 'identity', keys: ['name'], label }],
+      fields: [{ ...detail.fields[0]!, core: { section: 'identity', required: true, label } }],
+    };
+    expect(FormLayoutDetailSchema.safeParse(labeled).success).toBe(true);
+    const parsed = FormLayoutDetailSchema.parse(labeled);
+    expect(parsed.sections[0]?.label).toEqual(label);
+    expect(parsed.fields[0]?.core?.label).toEqual(label);
+
+    const plain = FormLayoutDetailSchema.parse(detail);
+    expect(plain.sections[0]?.label).toBeUndefined();
+    expect(plain.fields[0]?.core?.label).toBeUndefined();
+    expect(FormLayoutDetailSchema.safeParse({ ...detail, sections: [{ key: 'identity', keys: ['name'], label: 'Identity' }] }).success).toBe(false);
   });
 });
 

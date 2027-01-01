@@ -15,6 +15,9 @@ import { tForLocale } from '../../lib/i18n/messages';
  */
 export function QuoteRequestCta(props: {
   productId: string;
+  /** Issue #3558 — the chosen variant of a configurable product (PDP variant). */
+  variantId?: string | undefined;
+  variantSku?: string | undefined;
   productSlug: string;
   /** Display name carried into the quote-request draft (PDP variant). */
   productName?: string;
@@ -40,7 +43,7 @@ export function QuoteRequestCta(props: {
     return (
       <LocalizedAnchor
         href={`/p/${encodeURIComponent(productSlug)}#quote`}
-        className="inline-block font-mono text-[12px] text-accent underline"
+        className="inline-block font-mono text-[12px] text-accent-text underline"
         data-product-id={productId}
       >
         {label ?? t('commerce.common.priceOnRequest')}
@@ -57,6 +60,8 @@ export function QuoteRequestCta(props: {
       ) : null}
       <AddToRfqButton
         productId={productId}
+        variantId={props.variantId}
+        variantSku={props.variantSku}
         productSlug={productSlug}
         productName={productName ?? productSlug}
         unitPrice={unitPrice ?? null}

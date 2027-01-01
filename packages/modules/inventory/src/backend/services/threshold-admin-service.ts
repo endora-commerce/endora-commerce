@@ -3,11 +3,13 @@ import type {
   CatalogCategoryCommandPort,
   CatalogCategoryReadPort,
   CatalogProductReadPort,
+  VisibilityPredicate,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { InventoryThreshold } from '../entities/inventory-threshold.entity.js';
 import { makeLowStockThresholdUpdateCommand } from '../commands/low-stock-threshold-update.command.js';
+import { productClause } from './admin-product-visibility.js';
 
 export interface ThresholdTriple {
   high: number | null;
@@ -67,7 +69,12 @@ export class ThresholdAdminService {
     private readonly commandBus: CommandBus,
   ) {}
 
-  async read(): Promise<ThresholdsView> {
+  /**
+   * Spec 202 (FR-083) — `perProduct` lists the products `visible` lets through only (a predicate
+   * over `"t"."scope_id"`; `none` for a caller that narrows nothing, `deny` for none at all). The
+   * global and per-category thresholds are no product's.
+   */
+  async read(visible: VisibilityPredicate): Promise<ThresholdsView> {
     const em = this.emFactory();
 
     const globalRow = await em.findOne(InventoryThreshold, {
@@ -88,8 +95,21 @@ export class ThresholdAdminService {
       low: c.inventoryThresholdLow,
     }));
 
-    const perProductRows = await em.find(InventoryThreshold, { scopeKind: 'product' });
-    const perProduct = perProductRows.map((r) => ({
+    const clause = productClause(visible);
+    const visibleIds =
+      clause === null || clause === false
+        ? null
+        : new Set(
+            (
+              await em.execute<Array<{ id: string }>>(
+                `select "t"."scope_id" as "id" from "inventory_thresholds" "t" where "t"."scope_kind" = 'product' and ${clause.sql}`,
+                [...clause.params],
+              )
+            ).map((r) => r.id),
+          );
+    const perProductRows =
+      clause === false ? [] : await em.find(InventoryThreshold, { scopeKind: 'product' });
+    const perProduct = perProductRows.filter((r) => visibleIds === null || visibleIds.has(r.scopeId!)).map((r) => ({
       productId: r.scopeId!,
       high: r.thresholdHigh ?? null,
       medium: r.thresholdMedium ?? null,
@@ -99,7 +119,8 @@ export class ThresholdAdminService {
     return { global, perCategory, perProduct };
   }
 
-  async patch(input: ThresholdsPatch): Promise<ThresholdsView> {
+  /** The answer is {@link read} for the caller's `visible` products. */
+  async patch(input: ThresholdsPatch, visible: VisibilityPredicate): Promise<ThresholdsView> {
     // Validate every scope before applying any of it (feature 075, Phase C).
     // The category half is `catalog`'s write now, so it no longer shares this
     // module's flush: an unknown product id used to roll the whole patch back
@@ -144,6 +165,6 @@ export class ThresholdAdminService {
         });
       }
     }
-    return this.read();
+    return this.read(visible);
   }
 }

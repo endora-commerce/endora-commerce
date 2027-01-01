@@ -20,13 +20,16 @@ import { RolePermissionsFields } from '../../../../../components/account/RolePer
 import { RoleEditorForm } from '../../../../../components/account/RoleEditorForm';
 import { CartSubmitButton } from '../../../../../components/CartSubmitButton';
 import { deleteRoleAction, updateRoleAction } from '../actions';
+import { pageTitle } from '../../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.roles.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * One role (`specs/170-organization-roles/`, FR-004, FR-024, FR-025; US 6).
@@ -69,7 +72,7 @@ export default async function OrganizationRolePage({
   if (access === 'refused') {
     return (
       <>
-        <h2>{t('account.roles.heading')}</h2>
+        <h1>{t('account.roles.heading')}</h1>
         <p className="b2b-auth__error">{t('account.roles.adminRequired')}</p>
       </>
     );
@@ -83,7 +86,7 @@ export default async function OrganizationRolePage({
     return (
       <>
         {back}
-        <h2>{t('account.roles.heading')}</h2>
+        <h1>{t('account.roles.heading')}</h1>
         <p className="b2b-auth__error" role="alert">
           {t('account.roles.loadFailed')}{' '}
           <LocalizedLink href={`/organization/roles/${encodeURIComponent(id)}`} className="b2b-account__link">{t('account.roles.retry')}</LocalizedLink>
@@ -95,7 +98,7 @@ export default async function OrganizationRolePage({
     return (
       <>
         {back}
-        <h2>{t('account.roles.heading')}</h2>
+        <h1>{t('account.roles.heading')}</h1>
         <p className="b2b-auth__error" role="alert">
           {t('account.roles.notFound')}
         </p>
@@ -115,7 +118,7 @@ export default async function OrganizationRolePage({
 
   const heading = (
     <div className="flex flex-wrap items-center gap-3">
-      <h2 className="m-0">{role.name}</h2>
+      <h1 className="m-0">{role.name}</h1>
       <span className="industria-status industria-status--draft">
         {custom ? t('account.roles.kind.custom') : t('account.roles.kind.builtIn')}
       </span>
@@ -158,7 +161,7 @@ export default async function OrganizationRolePage({
           open={error === 'ORGANIZATION_ROLE_REPLACEMENT_REQUIRED'}
           className="mt-8 max-w-[720px] rounded-md border border-line p-[14px]"
         >
-          <summary className="min-h-11 cursor-pointer content-center text-[13px] font-medium">
+          <summary className="min-h-touch cursor-pointer content-center text-[13px] font-medium">
             {t('account.roles.delete.toggle')}
           </summary>
           <form action={deleteRoleAction} className="b2b-auth__form mt-3">
@@ -189,7 +192,7 @@ export default async function OrganizationRolePage({
             <p className="m-0 text-[12px] text-muted">{t('account.roles.delete.irreversible')}</p>
             <div>
               <CartSubmitButton
-                className="btn btn--outline min-h-11 border-bad text-bad"
+                className="btn btn--outline min-h-touch border-bad text-bad"
                 label={t('account.roles.delete.confirm')}
                 pendingLabel={t('account.roles.delete.deleting')}
               />

@@ -14,6 +14,19 @@ export const content = defineMessages({
   'en-US': {
     /** The `<title>` of a blog or CMS address that does not resolve (the page answers 404). */
     'content.notFound.title': 'Not found',
+    // Spec 213 — `/gone`, the page a URL redirect rule answering 410 renders.
+    'content.gone.documentTitle': 'This page no longer exists',
+    'content.gone.status': 'Removed',
+    'content.gone.heading': 'This page no longer exists',
+    'content.gone.body': 'The address you followed was removed for good. What it showed may still be in the shop under another address.',
+    'content.gone.home': 'Go to the home page',
+    'content.gone.search': 'Search the shop',
+    // Spec 225 — `/q/<code>`, a printed QR code whose file cannot be opened.
+    'content.assetCode.documentTitle': 'This document is not available',
+    'content.assetCode.status': 'Not available',
+    'content.assetCode.heading': 'This document is not available',
+    'content.assetCode.body': 'The code you scanned does not open a document at the moment. Contact the seller if you need it.',
+    'content.assetCode.home': 'Go to the home page',
 
     // Blog (`app/blog/`).
     'content.blog.title': 'Blog',
@@ -59,7 +72,8 @@ export const content = defineMessages({
     'content.newsletter.unsubscribe.reasonPlaceholder': 'Reason (optional)',
     'content.newsletter.unsubscribe.submit': 'Unsubscribe',
     'content.newsletter.unsubscribe.done': 'You have been unsubscribed. We are sorry to see you go.',
-    'content.newsletter.unsubscribe.invalid': 'This unsubscribe link is invalid or has expired.',
+    'content.newsletter.unsubscribe.invalid':
+      'This unsubscribe link is no longer valid. If you still receive our newsletter, use the unsubscribe link in the latest email.',
     'content.newsletter.signup.title': 'Subscribe to our newsletter',
     'content.newsletter.signup.emailLabel': 'Email',
     'content.newsletter.signup.emailPlaceholder': 'you@example.com',
@@ -69,6 +83,17 @@ export const content = defineMessages({
   },
   'pl-PL': {
     'content.notFound.title': 'Nie znaleziono',
+    'content.gone.documentTitle': 'Ta strona już nie istnieje',
+    'content.gone.status': 'Usunięta',
+    'content.gone.heading': 'Ta strona już nie istnieje',
+    'content.gone.body': 'Adres, pod który prowadził ten link, został usunięty na stałe. To, co się pod nim znajdowało, może być w sklepie pod innym adresem.',
+    'content.gone.home': 'Przejdź do strony głównej',
+    'content.gone.search': 'Szukaj w sklepie',
+    'content.assetCode.documentTitle': 'Dokument jest niedostępny',
+    'content.assetCode.status': 'Niedostępny',
+    'content.assetCode.heading': 'Dokument jest niedostępny',
+    'content.assetCode.body': 'Zeskanowany kod nie otwiera obecnie żadnego dokumentu. Jeśli go potrzebujesz, skontaktuj się ze sprzedawcą.',
+    'content.assetCode.home': 'Przejdź do strony głównej',
 
     'content.blog.title': 'Blog',
     'content.blog.categoryTitle': '{category} — Blog',
@@ -108,7 +133,8 @@ export const content = defineMessages({
     'content.newsletter.unsubscribe.reasonPlaceholder': 'Powód (opcjonalnie)',
     'content.newsletter.unsubscribe.submit': 'Wypisz się',
     'content.newsletter.unsubscribe.done': 'Wypisano Cię z newslettera. Szkoda, że nas opuszczasz.',
-    'content.newsletter.unsubscribe.invalid': 'Ten link do rezygnacji jest nieprawidłowy lub wygasł.',
+    'content.newsletter.unsubscribe.invalid':
+      'Ten link do rezygnacji nie jest już ważny. Jeśli nadal otrzymujesz newsletter, użyj linku do rezygnacji z najnowszego e-maila.',
     'content.newsletter.signup.title': 'Zapisz się do naszego newslettera',
     'content.newsletter.signup.emailLabel': 'Adres e-mail',
     'content.newsletter.signup.emailPlaceholder': 'adres@firma.pl',

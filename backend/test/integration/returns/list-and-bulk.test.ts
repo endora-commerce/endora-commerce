@@ -8,6 +8,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { csvLines } from '../../helpers/csv-lines.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import { allowOffPlatform, complaintReasonId, file, noOrderBody } from './off-platform-fixtures.js';
 import { allowGuests, fileGuestCase, type FiledGuestCase } from './guest-fixtures.js';
@@ -334,7 +335,7 @@ describe('returns — admin list, bulk, saved views (US8)', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.body.split('\r\n')[0]).toBe(
       // 181 (admin-api.md A1) appends `guest`.
-      'rmaNumber,reference,kind,orderId,statusCode,totalRefundAmount,currency,submittedAt,authorizedBy,offPlatform,guest',
+      '\uFEFFrmaNumber,reference,kind,orderId,statusCode,totalRefundAmount,currency,submittedAt,authorizedBy,offPlatform,guest',
     );
     expect(Number(res.headers['x-export-row-count'])).toBeGreaterThanOrEqual(1);
   });
@@ -493,7 +494,7 @@ describe('returns — admin list, bulk, saved views (US8)', () => {
 
     it('marks the export', async () => {
       const csv = await h.app.inject({ method: 'GET', url: '/api/v1/admin/returns/export?pageSize=200', cookies: ADMIN_COOKIE });
-      const [header, ...lines] = csv.body.split('\r\n');
+      const [header, ...lines] = csvLines(csv.body);
       const columns = header!.split(',');
       expect(columns).toContain('offPlatform');
       const reference = `#${offPlatformId.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
@@ -567,10 +568,10 @@ describe('returns — admin list, bulk, saved views (US8)', () => {
       expect(all).toEqual(expect.arrayContaining([orderCaseId, customerOffId, guestCase.caseId]));
     });
 
-    it('marks the guest row and names the guest in the customer column, never a customer’s', async () => {
+    it('marks the guest row and names the guest in the customer column, and a customer by their account', async () => {
       const byId = new Map((await rows('')).map((r) => [r.id, r]));
       expect(byId.get(guestCase.caseId)).toMatchObject({ guest: true, customerAccountId: null, customerName: 'Gość Kowalski' });
-      expect(byId.get(customerOffId)).toMatchObject({ guest: false, customerName: null });
+      expect(byId.get(customerOffId)).toMatchObject({ guest: false, customerName: expect.stringMatching(/\S/) });
       expect(byId.get(orderCaseId)).toMatchObject({ guest: false, offPlatform: false });
     });
 
@@ -589,7 +590,7 @@ describe('returns — admin list, bulk, saved views (US8)', () => {
 
     it('exports a guest column', async () => {
       const csv = await h.app.inject({ method: 'GET', url: '/api/v1/admin/returns/export?pageSize=200', cookies: ADMIN_COOKIE });
-      const [header, ...lines] = csv.body.split('\r\n');
+      const [header, ...lines] = csvLines(csv.body);
       const columns = header!.split(',');
       expect(columns[columns.length - 1]).toBe('guest');
       const cell = (reference: string) =>

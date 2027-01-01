@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { insertCompanyOrganization, mergeSql, seedRows } from '../../helpers/organization-merge-conformance.js';
-import { expectComposedProjectParticipant } from '../../helpers/project-merge-participants.js';
+import type { MergeStepInput } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { expectComposedProjectParticipant, mergeProject, organizationRoleHistory } from '../../helpers/project-merge-participants.js';
+import { makeProjectMergeStructureCommand } from '../../../../packages/modules/projects/src/backend/commands/project-merge-structure.command.js';
 
 /**
  * `specs/192-organization-merge/` US6, T081 — the Project host's own records
@@ -119,5 +123,70 @@ describe('Project merge — the projects records step', () => {
     expect(read!.caught_up).toBe(true);
     await mergeSql(h, `delete from "project_links" where "project_id" in (?, ?)`, [outcome.survivorId, outcome.loserId]);
     await mergeSql(h, `delete from "projects" where "id" in (?, ?)`, [outcome.survivorId, outcome.loserId]);
+  });
+  /**
+   * `specs/223-project-value-and-parties/` FR-035 — the host's structure step
+   * (`projects.project.merge.structure`): an Organization both Projects name keeps
+   * the survivor's role, and an empty one is filled from the duplicate's; one only
+   * the duplicate names joins with its role. Batches of one, until a batch moves
+   * nothing; a run after that changes nothing. Each role the survivor comes to
+   * hold is one entry in its history with the role's name (FR-034). The Stage map is handed in as
+   * written already, so the step does its sets only.
+   */
+  it('the structure step carries the duplicate’s roles without replacing the survivor’s (FR-035)', async () => {
+    const survivorId = await mergeProject(h, 'Role survivor');
+    const loserId = await mergeProject(h, 'Role loser');
+    const [both, filled, joined] = (await Promise.all(
+      ['Both', 'Filled', 'Joined'].map((name) => insertCompanyOrganization(h, `Role ${name}`)),
+    )) as [string, string, string];
+    const [kept, carried] = [randomUUID(), randomUUID()];
+    await mergeSql(
+      h,
+      `insert into "project_organization_roles" ("id","code","default_name","position") values (?, ?, ?, 10), (?, ?, ?, 20)`,
+      [kept, `kept_${kept.slice(0, 8)}`, `Kept ${kept.slice(0, 8)}`, carried, `carried_${carried.slice(0, 8)}`, `Carried ${carried.slice(0, 8)}`],
+    );
+    await mergeSql(
+      h,
+      `insert into "project_organizations" ("project_id","organization_id","role_id") values
+         (?, ?, ?), (?, ?, null),
+         (?, ?, ?), (?, ?, ?), (?, ?, ?)`,
+      [survivorId, both, kept, survivorId, filled, loserId, both, carried, loserId, filled, carried, loserId, joined, carried],
+    );
+    const recordMerge = (() => ({
+      hostContextWithin: async () => ({ stageMap: {} }),
+      setHostContext: async () => undefined,
+    })) as unknown as Parameters<typeof makeProjectMergeStructureCommand>[0]['recordMerge'];
+    const bus = (h.container.cradle as unknown as { commandBus: CommandBus }).commandBus;
+    const batch = () =>
+      withSystemScope('test: project merge structure', () =>
+        bus.run(makeProjectMergeStructureCommand({ recordMerge }, { survivorId, loserId, mergeId: randomUUID(), batchSize: 1 } as MergeStepInput)),
+      );
+    const moved: number[] = [];
+    for (let run = 0; run < 10; run += 1) {
+      const { moved: count } = await batch();
+      moved.push(count);
+      if (count === 0) break;
+    }
+    // The Organization that joins, then the role filled: one each.
+    expect(moved).toEqual([1, 1, 0]);
+    const roles = await mergeSql<Array<{ organization_id: string; role_id: string | null }>>(
+      h,
+      `select "organization_id","role_id" from "project_organizations" where "project_id" = ?`,
+      [survivorId],
+    );
+    expect(Object.fromEntries(roles.map((row) => [row.organization_id, row.role_id]))).toEqual({
+      [both]: kept,
+      [filled]: carried,
+      [joined]: carried,
+    });
+    expect((await batch()).moved).toBe(0);
+    // FR-034: each role the survivor's Organizations came to hold is in its history once, named as
+    // it was then; the role the survivor kept is not, and the batch that found nothing added nothing.
+    const carriedName = `Carried ${carried.slice(0, 8)}`;
+    expect(await organizationRoleHistory(h, survivorId)).toEqual(
+      [filled, joined].sort().map((organizationId) => ({ organizationId, before: null, after: carried, name: carriedName })),
+    );
+    await mergeSql(h, `delete from "projects" where "id" in (?, ?)`, [survivorId, loserId]);
+    await mergeSql(h, `delete from "project_organization_roles" where "id" in (?, ?)`, [kept, carried]);
   });
 });

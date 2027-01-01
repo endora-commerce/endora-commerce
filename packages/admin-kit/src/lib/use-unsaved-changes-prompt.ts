@@ -21,10 +21,11 @@ import { useTranslation } from '../i18n/useTranslation.js';
  *      the query stays on the screen and is the screen's to handle (the
  *      product editor's scope switch asks about it itself).
  *
- * Programmatic `navigate()` calls (e.g. right after an explicit Save) are not
- * intercepted; callers should make sure `when` is false by the time they
- * navigate themselves (typically by reloading/snapshotting after a save), or
- * ask first through `useUnsavedChangesGuard().confirm`.
+ * A screen's own `navigate()` calls (e.g. right after an explicit Save) are not
+ * intercepted; a screen that leaves with changes it has not saved asks first
+ * through `useUnsavedChangesGuard().confirm`. A navigation that comes from
+ * outside the screen — the command palette, a notification — goes through
+ * {@link confirmLeaveScreen}, which asks every armed guard first (issue #3152).
  *
  * This is the minimal form — the browser's own `confirm()`, leave or stay. A
  * screen with a Save button uses `useUnsavedChangesGuard` from
@@ -57,6 +58,29 @@ export type LeaveAsker = (replay: () => void, cancel: () => void) => boolean;
 
 const noop = (): void => {};
 
+/** The guards that hold unsaved changes right now, in the order they were armed. */
+const armedAskers: Array<(replay: () => void) => boolean> = [];
+
+/**
+ * Runs `action` — a navigation made from code outside the current screen, such
+ * as the command palette's or a notification's — once every screen holding
+ * unsaved changes has let it go, asking each with its own question, the same
+ * one a link gets. With nothing unsaved it runs at once. A screen's own
+ * navigation uses its guard's `confirm` instead.
+ */
+export function confirmLeaveScreen(action: () => void): void {
+  const pending = [...armedAskers];
+  const next = (): void => {
+    const ask = pending.pop();
+    if (!ask) {
+      action();
+      return;
+    }
+    if (ask(next)) next();
+  };
+  next();
+}
+
 /**
  * The interception both unsaved-changes primitives share — one implementation
  * for `useUnsavedChangesPrompt` (asks with `window.confirm`) and the kit's
@@ -79,6 +103,17 @@ export function useLeaveInterception(when: boolean, ask: LeaveAsker, options: Un
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return (): void => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [when]);
+
+  // 1b. A navigation from code outside the screen, through `confirmLeaveScreen`.
+  useEffect(() => {
+    if (!when) return undefined;
+    const asker = (replay: () => void): boolean => askRef.current(replay, noop);
+    armedAskers.push(asker);
+    return (): void => {
+      const at = armedAskers.indexOf(asker);
+      if (at >= 0) armedAskers.splice(at, 1);
+    };
   }, [when]);
 
   // 2. In-app link clicks (capture phase, before React Router).

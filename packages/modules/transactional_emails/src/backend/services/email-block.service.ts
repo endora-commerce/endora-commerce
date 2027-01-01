@@ -3,8 +3,12 @@
  * including per-channel scoping via the bridge table, optimistic concurrency,
  * email-safe validation, system-block protection, and a reference check on
  * delete (a block embedded by any email/block/template cannot be removed).
+ *
+ * Every write runs as a Command (issue #2474, `../commands/email-block.commands.ts`);
+ * the Command Bus records the write's one audit entry.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -16,18 +20,28 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
-import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import {
   FIRST_PARTY_EMAIL_NAMES,
   unknownEmailComponents,
   type EmailSafeNames,
 } from './email-safe-components.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
-import { assertEmailAssetsLinkable, type EmailAssetVisibility } from './linkable-assets.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { EmailAssetVisibility } from './linkable-assets.js';
+import {
+  channelsInUse,
+  editableContentLanguages,
+  initialContentLanguages,
+  type ChannelContentLanguages,
+} from './content-language.js';
 import { EmailBlock } from '../entities/email-block.entity.js';
 import { EmailBlockSalesChannel } from '../entities/email-block-sales-channel.entity.js';
+import {
+  makeCreateEmailBlockCommand,
+  makeDeleteEmailBlockCommand,
+  makePatchEmailBlockCommand,
+  makeSetEmailBlockContentCommand,
+} from '../commands/email-block.commands.js';
 
 function validateTree(content: unknown, names: ReadonlySet<string>): void {
   const unknown = unknownEmailComponents(content, names);
@@ -39,29 +53,26 @@ function validateTree(content: unknown, names: ReadonlySet<string>): void {
 export class EmailBlockService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly auditLog?: AuditPort,
+    /** Issue #2474 — runs the `email_block.*` Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     /** The block names saved content may hold; the first-party set when not composed. */
     private readonly emailSafeNames: EmailSafeNames = FIRST_PARTY_EMAIL_NAMES,
     /** Issue #1354 — asked before a save stores an asset id the block did not already hold. */
     private readonly assets?: EmailAssetVisibility,
+    /**
+     * Issue #3776 — every sales channel's content languages, read per call, as the e-mails read
+     * them (#2457): the languages a block starts in and may be written in. None when not composed.
+     */
+    private readonly salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>,
   ) {}
 
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'email_block',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
+  private async channels(): Promise<ReadonlyArray<ChannelContentLanguages>> {
+    return this.salesChannels ? this.salesChannels() : [];
+  }
+
+  /** The tags a block holding `stored` and linked to `salesChannelIds` may be written in. */
+  private async editableLanguages(stored: readonly string[], salesChannelIds: readonly string[]): Promise<string[]> {
+    return editableContentLanguages(stored, channelsInUse(await this.channels(), salesChannelIds));
   }
 
   private async channelIds(em: EntityManager, blockId: string): Promise<string[]> {
@@ -114,86 +125,41 @@ export class EmailBlockService {
       description: b.description,
       content: (b.content as { languages?: Record<string, PuckDataTree> }).languages ?? {},
       salesChannelIds: ids,
+      editableLanguages: await this.editableLanguages(b.languages, ids),
     };
   }
 
-  async create(req: CreateEmailBlockRequest, actor?: unknown): Promise<EmailBlockDetail> {
-    void actor;
-    const em = this.emFactory();
-    const existing = await em.findOne(EmailBlock, { code: req.code });
-    if (existing) throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `Block code "${req.code}" already exists.`);
-    const block = em.create(EmailBlock, {
-      code: req.code,
-      name: req.name,
-      description: req.description ?? null,
-      active: req.active ?? true,
-      content: { schema_version: 1, languages: {} },
-      languages: req.languages,
-      isSystem: false,
-      version: 1,
-    });
-    await em.persist(block).flush();
-    for (const scId of req.salesChannelIds ?? []) {
-      em.persist(em.create(EmailBlockSalesChannel, { blockId: block.id, salesChannelId: scId, code: block.code }));
-    }
-    this.#audit(em, 'email_block.create', block.id, null, { code: block.code, name: block.name });
-    await em.flush();
-    return this.get(block.id);
-  }
-
-  async patch(id: string, req: PatchEmailBlockRequest): Promise<EmailBlockDetail> {
-    const em = this.emFactory();
-    const b = await this.loadOrThrow(em, id);
-    if (req.expectedVersion !== undefined && req.expectedVersion !== b.version) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Block was modified by someone else.');
-    }
-    if (req.name !== undefined) b.name = req.name;
-    if (req.description !== undefined) b.description = req.description;
-    if (req.active !== undefined && !b.isSystem) b.active = req.active;
-    if (req.salesChannelIds !== undefined && !b.isSystem) {
-      const current = await em.find(EmailBlockSalesChannel, { blockId: b.id });
-      await em.remove(current).flush();
-      for (const scId of req.salesChannelIds) {
-        em.persist(em.create(EmailBlockSalesChannel, { blockId: b.id, salesChannelId: scId, code: b.code }));
-      }
-    }
-    this.#audit(em, 'email_block.update', b.id, null, { code: b.code, name: b.name });
-    await em.flush();
+  /** Runs `email_block.create`; a code already in use is refused and records nothing. */
+  async create(req: CreateEmailBlockRequest): Promise<EmailBlockDetail> {
+    // Issue #3776 — left out, the languages of the channels it can be used in.
+    const channels = await this.channels();
+    const languages = req.languages ?? initialContentLanguages(channelsInUse(channels, req.salesChannelIds ?? []), channels);
+    const id = await this.commandBus.run(makeCreateEmailBlockCommand({ ...req, languages }, randomUUID()));
     return this.get(id);
   }
 
+  /** Runs `email_block.update`; a stale version is refused and records nothing. */
+  async patch(id: string, req: PatchEmailBlockRequest): Promise<EmailBlockDetail> {
+    await this.commandBus.run(makePatchEmailBlockCommand(id, req));
+    return this.get(id);
+  }
+
+  /**
+   * Runs `email_block.set_content`. A tree holding a non-email-safe component
+   * is refused before the Command opens a transaction.
+   */
   async setContent(id: string, language: string, req: PutEmailBlockContentRequest): Promise<EmailBlockDetail> {
     validateTree(req.content, this.emailSafeNames());
-    const em = this.emFactory();
-    const b = await this.loadOrThrow(em, id);
-    if (req.expectedVersion !== b.version) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Block was modified by someone else.');
-    }
-    await assertEmailAssetsLinkable(this.assets, req.content, [b.content]);
-    const env = (b.content as { schema_version?: number; languages?: Record<string, unknown> }) ?? {};
-    // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
-    const languages = { ...(env.languages ?? {}), [language]: cleanEmailBuilderContent(req.content) };
-    b.content = { schema_version: env.schema_version ?? 1, languages };
-    if (!b.languages.includes(language)) b.languages = [...b.languages, language];
-    b.version += 1;
-    this.#audit(em, 'email_block.set_content', b.id, null, { language, version: b.version });
-    await em.flush();
+    await this.commandBus.run(
+      makeSetEmailBlockContentCommand(id, language, req, this.assets, (stored, linked) =>
+        this.editableLanguages(stored, linked),
+      ),
+    );
     return this.get(id);
   }
 
+  /** Runs `email_block.delete`; a system block is refused and records nothing. */
   async delete(id: string): Promise<void> {
-    const em = this.emFactory();
-    const b = await this.loadOrThrow(em, id);
-    // `blockCode`, not `code`: the error envelope reads `details.code` as the
-    // refusal token that picks the sentence (issue #638).
-    if (b.isSystem) {
-      throw new HttpError(409, ERROR_CODES.TRANSACTIONAL_EMAIL_SYSTEM_BLOCK, 'System blocks cannot be deleted.', {
-        blockId: b.id,
-        blockCode: b.code,
-      });
-    }
-    const bridges = await em.find(EmailBlockSalesChannel, { blockId: b.id });
-    this.#audit(em, 'email_block.delete', b.id, { code: b.code }, null);
-    await em.remove([...bridges, b]).flush();
+    await this.commandBus.run(makeDeleteEmailBlockCommand(id));
   }
 }

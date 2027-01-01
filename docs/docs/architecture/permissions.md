@@ -119,6 +119,16 @@ refused, and it is not a lifecycle edge — it puts no module in anybody's
 role editor shows the shortfall for the codes currently ticked, with a one-click
 add, and a role saved without them is saved.
 
+`requires` means *all of these*. Where any one of several codes will do, declare
+`requiresAnyOf`, a list of groups of which the role needs one code each:
+
+```ts
+{ code: 'rfqs:see_all', label: '…', requiresAnyOf: [['rfqs:read', 'rfqs:handle']] },
+```
+
+A role holding none of a group is advised its first code the role editor offers,
+so put the smallest grant first.
+
 The example above is real. `RfqCreatePage` prefills an agreed price from a
 `price_lists` route deliberately gated with `price_lists:read`, so a
 role holding only `rfqs:handle` loses the prefill and falls back to manual entry.
@@ -199,6 +209,32 @@ grantable code is enforced — plus label coverage and the `requires` declaratio
 The second answers a question the two-direction sweep structurally cannot:
 whether the code a palette action declares is the one enforced on that action's
 own route.
+
+## Notifying the administrators who hold a code
+
+An entry in the admin's notification bell can be for the administrators who hold a permission, for
+example everyone who may open returns:
+
+```ts
+await notifications.record({
+  audience: 'all_admins',
+  requiredPermission: 'returns:read',
+  sourceModuleId: 'returns',
+  kind: 'returns.refund_due',
+  title: 'A refund is due',
+  linkPath: '/returns',
+});
+```
+
+Who sees it is decided each time the bell is read, not when the entry is written. An administrator who
+is given the permission later sees the entry, and one who loses it does not any more; the unread count
+and *Mark all read* follow the same rule. A role with every permission (`*`) sees it too.
+`sourceModuleId` is required, so a module that is switched off notifies nobody.
+
+Name the code that opens the screen in `linkPath`. It is not compared with the declared permissions: a
+code nobody declares reaches only the roles with every permission. An `all_admins` entry without
+`requiredPermission` is shown to whoever holds `admin:read`, and an `admin_user` entry to the one
+administrator it names.
 
 ## Organization permissions
 

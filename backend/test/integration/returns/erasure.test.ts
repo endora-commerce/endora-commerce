@@ -18,6 +18,9 @@ import { makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember
 import { SMALL_PDF, allowOffPlatform, complaintReasonId, file, noOrderBody, upload } from './off-platform-fixtures.js';
 import { allowGuests, fileGuestCase } from './guest-fixtures.js';
 
+const STATED_AT = new Date('2026-10-02T10:00:00.000Z');
+const STATED_BY = randomUUID();
+
 /**
  * `specs/180-off-platform-complaints/` T085 (FR-B43, D-8, research R-15): anonymising a
  * customer erases the contact data, the return address and the files of their cases —
@@ -59,7 +62,32 @@ describe('returns — erasing a customer’s personal data', () => {
     });
     expect(res.statusCode, res.body).toBe(201);
     const pendingId = ((await upload(h, pdf, { cookies })).json() as { data: { uploadId: string } }).data.uploadId;
-    return { member, caseId: (res.json() as { data: { id: string } }).data.id, pendingId };
+    const caseId = (res.json() as { data: { id: string } }).data.id;
+    // Issue #2787 (PR 3, ruling Q-7) — what the operator wrote of a withheld amount may name the customer.
+    await h.em().fork().nativeUpdate(ReturnCaseItem, { returnCaseId: caseId }, { deductionReason: 'Ewa kept the charger' }, { filters: false });
+    // Issue #905 — so may the three notes about a withdrawal.
+    await h.em().fork().nativeUpdate(
+      ReturnCase,
+      { id: caseId },
+      {
+        withdrawalReceivedAt: STATED_AT,
+        withdrawalReceivedNote: "Ewa's e-mail",
+        reimbursementExcludedAt: STATED_AT,
+        reimbursementExcludedReason: 'Ewa runs a shop',
+        goodsNotExpected: true,
+        goodsStatedAt: STATED_AT,
+        goodsStatedByAdminUserId: STATED_BY,
+        goodsNotExpectedReason: 'Ewa kept the parcel',
+        reimbursementExcludedByAdminUserId: STATED_BY,
+        alternativeConsentResolution: 'credit',
+        alternativeConsentAt: STATED_AT,
+        alternativeConsentNote: 'Ewa agreed by telephone',
+        alternativeConsentByAdminUserId: STATED_BY,
+        alternativeConsentSource: 'operator_recorded',
+      },
+      { filters: false },
+    );
+    return { member, caseId, pendingId };
   }
 
   async function expectErased(caseId: string, customerAccountId: string): Promise<void> {
@@ -68,9 +96,23 @@ describe('returns — erasing a customer’s personal data', () => {
     expect(rc.contact ?? null).toBeNull();
     expect(rc.returnAddress ?? null).toBeNull();
     expect(rc.personalDataErasedAt).toBeInstanceOf(Date);
+    // Issue #905 — what the operator wrote goes; when, who and what was agreed stay.
+    for (const note of [rc.withdrawalReceivedNote, rc.reimbursementExcludedReason, rc.goodsNotExpectedReason, rc.alternativeConsentNote]) expect(note ?? null).toBeNull();
+    expect(rc).toMatchObject({
+      withdrawalReceivedAt: STATED_AT,
+      reimbursementExcludedAt: STATED_AT,
+      reimbursementExcludedByAdminUserId: STATED_BY,
+      goodsStatedAt: STATED_AT,
+      goodsStatedByAdminUserId: STATED_BY,
+      alternativeConsentResolution: 'credit',
+      alternativeConsentAt: STATED_AT,
+      alternativeConsentByAdminUserId: STATED_BY,
+    });
     // Lines, purchase data and comments stay: the case remains workable.
     expect(rc.purchaseDate).toBe('2026-10-01');
     expect(await em.count(ReturnCaseItem, { returnCaseId: caseId })).toBe(1);
+    // Issue #2787 (PR 3, ruling Q-7) — the operator's reason for a withheld amount goes.
+    expect((await em.findOneOrFail(ReturnCaseItem, { returnCaseId: caseId }, { filters: false })).deductionReason ?? null).toBeNull();
     expect(await em.count(ReturnCaseComment, { returnCaseId: caseId })).toBe(1);
     expect(await em.count(ReturnCaseAttachment, { customerAccountId }, { filters: false })).toBe(0);
   }
@@ -89,7 +131,7 @@ describe('returns — erasing a customer’s personal data', () => {
     await vi.waitFor(async () => expect(await auditOf(member.id)).toHaveLength(1), { timeout: 5000 });
     await expectErased(caseId, member.id);
     const entry = (await auditOf(member.id))[0]!;
-    expect(entry.stateAfter).toEqual({ caseCount: 1, attachmentCount: 2, fields: ['contact', 'returnAddress'] });
+    expect(entry.stateAfter).toEqual({ caseCount: 1, attachmentCount: 2, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'goodsNotExpectedReason', 'alternativeConsentNote', 'withdrawalComment'], refundAccountsKept: 0 });
     expect(JSON.stringify(entry)).not.toMatch(/Ewa|Prosta|ewa@example/);
   });
 

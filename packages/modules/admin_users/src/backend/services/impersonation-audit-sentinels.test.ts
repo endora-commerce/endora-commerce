@@ -76,6 +76,9 @@ function harness(options: { failAudit?: boolean } = {}) {
     { createSession } as unknown as AuthSessionPort,
     accounts,
     audit,
+    // Spec 202 — an unrestricted administrator: the audit state is what this file measures.
+    { isRestricted: async () => false },
+    { warn: () => undefined },
   );
   const start = (input: { organizationId?: string | null; reason?: string }) =>
     service.start({ adminUserId: ADMIN, adminSessionCookieValue: 'admin.raw', customerAccountId: CUSTOMER, ...input });

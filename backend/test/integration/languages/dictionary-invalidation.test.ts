@@ -8,6 +8,7 @@ import {
 } from '../../helpers/test-server.js';
 import { Language } from '../../helpers/package-entities.js';
 import type { LanguagesCradle } from '@endora-commerce/mod-languages/backend';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 
 /**
  * Feature 072 wave 2 (T105) — a deactivated language stops validating at once.
@@ -50,7 +51,11 @@ describe('languages — deactivation invalidates the dictionary validator [integ
     // Warms the validator's in-process entry — the thing that used to go stale.
     await expect(validator.validateLanguageCode(code, 'create-or-change')).resolves.toBeUndefined();
 
-    await languageService.update(code, { isActive: false });
+    // The write is the `language.update` Command (issue #2474), and a Command
+    // needs a scope to run in; there is no request around this call.
+    await withSystemScope('languages test: deactivate the probe language', () =>
+      languageService.update(code, { isActive: false }),
+    );
 
     await expect(validator.validateLanguageCode(code, 'create-or-change')).rejects.toBeInstanceOf(
       DictionaryReferenceError,

@@ -137,7 +137,7 @@ describe('customer_accounts — passwordSetAt (issue #222)', () => {
     // The route that mints the token e-mails it and returns nothing, so the
     // raw value is taken from the port the route calls. The write under test is
     // the confirm below, which does go through the route.
-    const { rawToken } = await passwordReset().requestReset(email);
+    const { rawToken } = await passwordReset().issueResetToken(email);
     expect(rawToken, 'the request minted a token').toBeTruthy();
 
     const confirmed = await h.app.inject({

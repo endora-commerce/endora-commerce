@@ -136,7 +136,7 @@ beforeEach(() => {
   navigateSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
     if (path.includes('/addresses')) {
-      return Promise.resolve({ data: { personal: [], organization: [ORG_ADDRESS] } });
+      return Promise.resolve({ data: { organization: [ORG_ADDRESS] } });
     }
     if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
@@ -503,7 +503,7 @@ describe('OrderCreatePage — the sticky save bar (#1449)', () => {
     const submit = screen.getByText('orderCreate.submit');
     await waitFor(() => expect(submit).not.toBeDisabled());
     await userEvent.click(submit);
-    expect(await within(bar()).findByRole('alert')).toHaveTextContent('Refused by the server.');
+    await waitFor(() => expect(within(bar()).getByRole('alert')).toHaveTextContent('Refused by the server.'));
     expect(screen.getAllByText('Refused by the server.')).toHaveLength(1);
     expect(navigateSpy).not.toHaveBeenCalled();
   });

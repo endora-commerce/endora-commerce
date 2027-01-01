@@ -44,6 +44,9 @@ const CUSTOMER_GREETING: Record<Language, string> = {
   'pl-PL': 'Dzień dobry {{var customer.name}},',
 };
 
+/** Issue #3822 — for a text that opens with who acted, mostly the reader: the name is said once. */
+const PLAIN_GREETING: Record<Language, string> = { 'en-US': 'Hello,', 'pl-PL': 'Dzień dobry,' };
+
 const CUSTOMER_FOOTER: Record<Language, string[]> = {
   'en-US': ['Organization: {{var organization.name}}', '{{if channel.name}}Store: {{var channel.name}}{{/if}}'],
   'pl-PL': ['Firma: {{var organization.name}}', '{{if channel.name}}Sklep: {{var channel.name}}{{/if}}'],
@@ -61,7 +64,11 @@ function customerEmail(code: string, copy: Record<Language, Copy>): EmailDefault
       simpleEmailBodyTree({
         idPrefix: code.replace(/_/g, '-'),
         heading: copy[language].heading,
-        text: [CUSTOMER_GREETING[language], ...copy[language].lines, ...CUSTOMER_FOOTER[language]].join('\n'),
+        text: [
+          (copy[language].lines[0]?.includes('actor.name') ? PLAIN_GREETING : CUSTOMER_GREETING)[language],
+          ...copy[language].lines,
+          ...CUSTOMER_FOOTER[language],
+        ].join('\n'),
         ctaLabel: copy[language].cta ?? CUSTOMER_CTA[language],
         ctaHref: '{{var quote.url}}',
       }),
@@ -267,6 +274,29 @@ export const QUOTE_NOTIFICATION_EMAIL_DEFAULTS = {
       subject: 'Zapytanie ofertowe {{var quote.number}} zostało anulowane',
       heading: 'Zapytanie ofertowe {{var quote.number}} anulowane',
       lines: ['Anulowaliśmy zapytanie ofertowe {{var quote.number}}.', '{{if reason}}Powód: {{var reason}}{{/if}}'],
+    },
+  }),
+  // Issue #3558 — read by a customer who was told to wait for the seller, before or after accepting.
+  quote_request_customer_variant_completed: customerEmail('quote_request_customer_variant_completed', {
+    'en-US': {
+      subject: 'Quote request {{var quote.number}} has been completed by the seller',
+      heading: 'Your quote is complete',
+      lines: [
+        'We have completed quote {{var quote.number}}. The prices have not changed and you do not have to wait any longer.',
+        '{{if quote.validUntil}}It is valid until {{var quote.validUntil}}.{{/if}}',
+        'Continue with it in your account.',
+      ],
+      cta: 'Open the quote',
+    },
+    'pl-PL': {
+      subject: 'Sprzedawca uzupełnił ofertę {{var quote.number}}',
+      heading: 'Twoja oferta jest kompletna',
+      lines: [
+        'Uzupełniliśmy ofertę {{var quote.number}}. Ceny się nie zmieniły i nie musisz już czekać.',
+        '{{if quote.validUntil}}Oferta jest ważna do {{var quote.validUntil}}.{{/if}}',
+        'Możesz kontynuować na swoim koncie.',
+      ],
+      cta: 'Zobacz ofertę',
     },
   }),
   quote_request_operator_submitted: operatorEmail('quote_request_operator_submitted', {

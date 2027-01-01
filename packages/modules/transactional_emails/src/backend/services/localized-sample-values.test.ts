@@ -78,6 +78,8 @@ function serviceOver(
       version: null,
       language: opts.language,
     }),
+    // Issue #3779 — the detail lists the languages with text at the scope.
+    storedLanguages: async () => ['en-US', 'pl-PL'],
   } as unknown as ContentResolver;
   return new TransactionalEmailService({
     emFactory: () => em,
@@ -85,6 +87,8 @@ function serviceOver(
     branding: { resolve: async () => ({ logoUrl: '', accentColor: '#000000' }) } as unknown as BrandingService,
     embeds: { resolve: async () => ({ blocks: {}, templates: {} }) } as unknown as EmbedResolver,
     defaults: new EmailDefaultsRegistry(),
+    // Issue #2474 — this suite writes nothing, so a Command reaching the bus is a defect.
+    commandBus: { run: () => Promise.reject(new Error('no write in this suite')) },
     ...(i18n ? { translator: i18n } : {}),
   });
 }

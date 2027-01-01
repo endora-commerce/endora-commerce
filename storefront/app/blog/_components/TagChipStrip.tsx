@@ -13,7 +13,7 @@ export function TagChipStrip({ tags }: { tags: BlogResolvedTagRef[] }): ReactNod
         <LocalizedLink
           key={tag.id}
           href={tag.url ?? `/blog/tag/${tag.code}`}
-          className="inline-flex items-center rounded-full border border-[--line] bg-[--surface-alt] px-3 py-1 text-xs font-medium text-[--ink-700] transition hover:bg-[--surface]"
+          className="inline-flex items-center rounded-full border border-line bg-surface-alt px-3 py-1 text-xs font-medium text-fg-soft transition hover:bg-surface"
         >
           #{tag.name}
         </LocalizedLink>

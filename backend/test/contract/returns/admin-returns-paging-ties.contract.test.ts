@@ -5,6 +5,7 @@ import { ReturnCase } from '../../helpers/package-entities.js';
 import { collectTiedPages, expectTiesInIdOrder, placeholders, TIE_PAGE_SIZE, TIE_ROW_COUNT } from '../../helpers/paging-ties.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { insertOrderRow } from '../../helpers/order-rows.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -35,11 +36,13 @@ describe('GET /api/v1/admin/returns — paging through equal sort keys (issue #1
     const em = h.em();
     const salesChannelId = await systemDefaultSalesChannelId(em);
     const submittedAt = new Date('2001-02-03T04:05:06.000Z');
+    // `return_cases.order_id` references `orders(id)` (#2695); the cases share one order.
+    const orderId = await insertOrderRow(em);
     const cases = Array.from({ length: TIE_ROW_COUNT }, (_, i) =>
       em.create(ReturnCase, {
         kind: 'return',
         rmaNumber: `${marker}-${i}`,
-        orderId: randomUUID(),
+        orderId,
         salesChannelId,
         customerAccountId: TEST_CUSTOMER_ID,
         organizationId: TEST_ORGANIZATION_ID,

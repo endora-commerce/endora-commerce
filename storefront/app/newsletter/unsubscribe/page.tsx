@@ -4,18 +4,22 @@ import type { Metadata } from 'next';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { getServerContext } from '../../../lib/server-context';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('content.newsletter.unsubscribe.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Unsubscribe landing (feature 048, US1/US9). The email link points at the
  * backend unsubscribe route, which redirects here with `?token=&valid=`. This
- * page renders an optional-reason form that POSTs the unsubscribe.
+ * page renders an optional-reason form that POSTs the unsubscribe. A link that
+ * ended nothing is answered as an invalid one: the latest e-mail has the right one.
  */
 export default async function NewsletterUnsubscribePage({
   searchParams,
@@ -28,31 +32,31 @@ export default async function NewsletterUnsubscribePage({
 
   if (done === '1') {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 text-center">
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold">{t('content.newsletter.heading')}</h1>
         <p className="mt-4 text-muted-foreground">{t('content.newsletter.unsubscribe.done')}</p>
-      </main>
+      </div>
     );
   }
 
   if (!token || valid === 'false') {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 text-center">
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold">{t('content.newsletter.heading')}</h1>
         <p className="mt-4 text-muted-foreground">{t('content.newsletter.unsubscribe.invalid')}</p>
-      </main>
+      </div>
     );
   }
 
   async function action(formData: FormData): Promise<void> {
     'use server';
     const reason = String(formData.get('reason') ?? '').trim();
-    await publicUnsubscribe(token!, reason || undefined);
-    return await localeRedirect('/newsletter/unsubscribe?done=1');
+    const ended = await publicUnsubscribe(token!, reason || undefined);
+    return await localeRedirect(`/newsletter/unsubscribe?${ended ? 'done=1' : 'valid=false'}`);
   }
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-16">
+    <div className="mx-auto max-w-lg px-4 py-16">
       <h1 className="text-center text-2xl font-semibold">{t('content.newsletter.unsubscribe.heading')}</h1>
       <p className="mt-4 text-center text-muted-foreground">{t('content.newsletter.unsubscribe.intro')}</p>
       <form action={action} className="mt-6 flex flex-col gap-3">
@@ -66,6 +70,6 @@ export default async function NewsletterUnsubscribePage({
           {t('content.newsletter.unsubscribe.submit')}
         </button>
       </form>
-    </main>
+    </div>
   );
 }

@@ -110,13 +110,13 @@ describe('organizations — an unreadable stored path fails closed [real DB]', (
   it('answers an empty-path organization alone as its subtree', async () => {
     expect(await tree.subtreeIds(ids.empty)).toEqual([ids.empty]);
     expect(await tree.descendantIds(ids.empty)).toEqual([]);
-    expect((await tree.subtreeNodes(ids.empty)).map((n) => n.id)).toEqual([ids.empty]);
+    expect((await tree.subtreeNodes(ids.empty, () => true)).map((n) => n.id)).toEqual([ids.empty]);
     expect(await tree.ancestorIds(ids.empty)).toEqual([]);
   });
 
   it('answers a malformed-path organization alone as its subtree', async () => {
     expect(await tree.subtreeIds(ids.malformed)).toEqual([ids.malformed]);
-    expect((await tree.subtreeNodes(ids.malformed)).map((n) => n.id)).toEqual([ids.malformed]);
+    expect((await tree.subtreeNodes(ids.malformed, () => true)).map((n) => n.id)).toEqual([ids.malformed]);
     expect(await tree.ancestorIds(ids.malformed)).toEqual([]);
   });
 

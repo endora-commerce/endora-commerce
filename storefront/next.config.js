@@ -6,10 +6,19 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import htmlBots from 'next/dist/shared/lib/router/utils/html-bots.js';
+
 import { PUBLIC_API_BASE_URL_VAR, absoluteHttpUrlProblem, environmentRefusal } from './lib/env.mjs';
 import { ENFORCED_CONTENT_POLICY, reportOnlyContentPolicy } from './lib/content-policy.mjs';
+import { GENERATOR_MARKER_VAR, generatorMarker } from './lib/generator-marker.mjs';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * The channel's language prefix in a header rule's `source`, by its form (`URL_LANGUAGE_PREFIX_PATTERN`):
+ * any one segment would take in a category, `/c/<address>`, as well.
+ */
+const LANGUAGE = '/:lang([a-z]{2,3}(?:-[a-z0-9]{1,8})*)';
 
 /**
  * The build refuses a storefront that does not know where its backend is.
@@ -64,6 +73,17 @@ function requireBuildEnvironment() {
 }
 
 requireBuildEnvironment();
+
+/**
+ * `X-Powered-By: Endora Commerce`, with no version, unless the deployment
+ * switched the marker off (`./lib/generator-marker.mjs`).
+ *
+ * @returns {Array<{ key: string, value: string }>}
+ */
+function poweredBy() {
+  const name = generatorMarker(process.env[GENERATOR_MARKER_VAR]);
+  return name === null ? [] : [{ key: 'X-Powered-By', value: name }];
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -143,10 +163,34 @@ const nextConfig = {
    */
   experimental: { cpus: 2, webpackBuildWorker: true },
   reactStrictMode: true,
+  // Next's own `X-Powered-By: Next.js` stays off; the storefront sends its own,
+  // naming the platform (`./lib/generator-marker.mjs`, issue #2623).
   poweredByHeader: false,
+  // Spec 213 (`specs/213-url-redirects/` research R-21) — Next's own `/:path+/` →
+  // `/:path+` 308 is answered before the middleware, so a URL redirect rule on `/x`
+  // reached as `/x/` would cost two hops. With this, a trailing slash reaches the
+  // middleware, which matches the path without it and, when no rule answers,
+  // sends exactly the 308 Next sent (`trailingSlashRedirect`). Paths outside the
+  // middleware matcher (`/_next/static/…`) no longer get that redirect; nothing
+  // addresses them with a trailing slash.
+  skipTrailingSlashRedirect: true,
+  // The marker switch, as this build saw it, for the root layout's generator
+  // tag: Next inlines it, so the tag follows the same build-time value as the
+  // header below and the two cannot disagree on a running shop.
+  env: { [GENERATOR_MARKER_VAR]: process.env[GENERATOR_MARKER_VAR] ?? '' },
   // Self-contained production server (`.next/standalone/storefront/server.js`)
   // for a slim Docker runtime image — no full node_modules at runtime.
   output: 'standalone',
+  /**
+   * Who gets the page's metadata inside `<head>`, with the first byte held back until it is known.
+   *
+   * Next streams `generateMetadata` to everyone else: when a read behind it is not cached yet, the
+   * title, the canonical and the `hreflang` links arrive after `</head>`, in the body. A browser does
+   * not care, but Google ignores a canonical and `hreflang` found there. Next leaves Googlebot out of
+   * its own list because Googlebot runs scripts; what it indexes before it has rendered the page is
+   * still the HTML. The option replaces Next's list, so that list is read from Next and extended.
+   */
+  htmlLimitedBots: new RegExp(`${htmlBots.HTML_LIMITED_BOT_UA_RE.source}|Googlebot`, 'i'),
   // The app lives in a pnpm monorepo; trace from the repo root so the workspace
   // packages (@endora-commerce/*) are bundled into the standalone output.
   outputFileTracingRoot: path.join(dirname, '..'),
@@ -187,7 +231,28 @@ const nextConfig = {
    * row.
    */
   async redirects() {
-    return [{ source: '/cms/:path*', destination: '/:path*', permanent: true }];
+    return [
+      // Spec 213 (research R-21) — the slash removal Next answered for this family
+      // before `skipTrailingSlashRedirect`, reproduced ahead of the entry below so
+      // that `/cms/`, `/cms/x/` and `/cms/x/y/` answer the same first hop as before,
+      // still without reaching the middleware.
+      { source: '/cms/', destination: '/cms', permanent: true },
+      { source: '/cms/:path+/', destination: '/cms/:path+', permanent: true },
+      { source: '/cms/:path*', destination: '/:path*', permanent: true },
+    ];
+  },
+  /**
+   * The sitemap's files answer at the host root, where the index names them
+   * (`specs/217-sitemap-index/contracts/storefront-sitemap-api.md` §5): every name
+   * `SITEMAP_FILE_NAME_RE` accepts goes to `app/seo-sitemaps/[file]/route.ts`.
+   * `beforeFiles`, so it wins over the CMS catch-all.
+   */
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: '/:file(sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\\.xml)', destination: '/seo-sitemaps/:file' },
+      ],
+    };
   },
   async headers() {
     return [
@@ -197,6 +262,7 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
+          ...poweredBy(),
           // `lib/content-policy.mjs` says why one policy is enforced and the full one only reported.
           { key: 'Content-Security-Policy', value: ENFORCED_CONTENT_POLICY },
           {
@@ -212,7 +278,11 @@ const nextConfig = {
       // page and the verification page carry a bearer token in their address. No referrer
       // leaves them and no crawler indexes them. After the catch-all, so these win; with and
       // without the channel's language prefix.
-      ...['/returns/track/:path*', '/:lang/returns/track/:path*', '/returns/guest/verify', '/:lang/returns/guest/verify'].map(
+      ...['/returns/track/:path*', `${LANGUAGE}/returns/track/:path*`, '/returns/guest/verify', `${LANGUAGE}/returns/guest/verify`,
+        // Issue #3174 — the page that verifies an e-mail address.
+        '/verify', `${LANGUAGE}/verify`,
+        // Spec 215 — the withdrawal link of an e-mail and the pages it leads to.
+        '/consent/withdraw/:path*', `${LANGUAGE}/consent/withdraw/:path*`].map(
         (source) => ({
           source,
           headers: [
@@ -221,6 +291,19 @@ const nextConfig = {
           ],
         }),
       ),
+      // The other pages an e-mail links to (`lib/analytics/secret-paths.ts`).
+      ...['/password-reset/confirm', '/invitations/:path*', '/newsletter/unsubscribe', '/auth/email-verification']
+        .flatMap((path) => [{ source: path }, { source: `${LANGUAGE}${path}` }])
+        .concat(
+          ['/register', `${LANGUAGE}/register`].map((source) => ({ source, has: [{ type: 'query', key: 'payerInvitation' }] })),
+        )
+        .map((page) => ({
+          ...page,
+          headers: [
+            { key: 'Referrer-Policy', value: 'no-referrer' },
+            { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          ],
+        })),
     ];
   },
 };

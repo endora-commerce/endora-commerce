@@ -46,6 +46,7 @@ import {
   setCrmMappings,
   setCrmSetting,
   submitCrmQuoteRequest,
+  transitionCrmOpportunity,
   whenCrmEventSettled,
   writeCrmSetting,
 } from '../../helpers/seed-crm.js';
@@ -96,6 +97,10 @@ describe('crm off-state (Constitution XVII)', () => {
     { method: 'GET', route: `${API}/analytics/rep-effectiveness` },
     { method: 'GET', route: `${API}/analytics/top-opportunities` },
     { method: 'GET', route: `${API}/analytics/average-value` },
+    // `specs/224-crm-stalled-opportunities/` T108 — the three stall figures.
+    { method: 'GET', route: `${API}/analytics/stalled-now` },
+    { method: 'GET', route: `${API}/analytics/stall-trend` },
+    { method: 'GET', route: `${API}/analytics/stall-outcomes` },
     { method: 'GET', route: `${API}/lookups/organizations` },
     { method: 'GET', route: `${API}/lookups/sales-channels` },
     { method: 'GET', route: `${API}/lookups/assignees` },
@@ -110,6 +115,10 @@ describe('crm off-state (Constitution XVII)', () => {
     { method: 'PUT', route: `${API}/transitions`, payload: { add: [] } },
     { method: 'PUT', route: `${API}/order-status-mappings`, payload: { mappings: [] } },
     { method: 'PUT', route: `${API}/value-counting-statuses`, payload: { order: [], quoteRequest: [] } },
+    // `specs/209-quote-led-crm/` T033 — the quote trigger mapping.
+    { method: 'GET', route: `${API}/quote-requests/:quoteRequestId/pairing` },
+    { method: 'GET', route: `${API}/quote-trigger-mappings` },
+    { method: 'PUT', route: `${API}/quote-trigger-mappings`, payload: { mappings: [] } },
     { method: 'PUT', route: `${API}/statuses/order`, payload: { orderedCodes: ['new'] } },
     { method: 'GET', route: `${API}/opportunities` },
     // `specs/157-custom-fields-list-filters/` — the list's offered custom-field filters.
@@ -239,6 +248,8 @@ describe('crm off-state (Constitution XVII)', () => {
         'open-crm-workflow',
         'open-opportunities',
         'open-opportunity-board',
+        // `specs/224-crm-stalled-opportunities/` T030.
+        'open-stalled-opportunities',
       ];
       expect(await paletteActionIds()).toEqual(declared);
       await withModuleOff('crm', axis, async () => {
@@ -371,6 +382,83 @@ describe('crm off-state (Constitution XVII)', () => {
         await tick();
         expect(await remindersAbout(opportunityId)).toBe(1);
         expect((await crmEventReminderRow(h.em(), eventId))?.outcome).toMatch(/^bell/);
+      },
+    );
+  });
+
+  describe('the stall job\'s tick (`specs/224-crm-stalled-opportunities/` T030)', () => {
+    // As the reminder tick above: the consumer of `crm-opportunity-stalls` is attached through
+    // `ctx.worker`, which this harness cannot show; what is driven is the function it runs on
+    // every tick, which decides the module's presence before it reads a row.
+    const tick = () =>
+      enterSystemScope('test: crm stall tick', () =>
+        (h.container.resolve('crmOpportunityStallTick') as () => Promise<void>)(),
+      );
+    const factsOf = (opportunityId: string) =>
+      h
+        .em()
+        .getConnection()
+        .execute<Array<{ origin: string; alert_state: string }>>(
+          `select "origin", "alert_state" from "crm_opportunity_stalls" where "opportunity_id" = ?`,
+          [opportunityId],
+        );
+    /** An Opportunity assigned to the administrator, in `qualified` (threshold 7) since `daysAgo` days. */
+    const stalledFor = async (daysAgo: number) => {
+      const opportunity = await createCrmOpportunity(h, { assignedAdminUserId: TEST_ADMIN_ID });
+      const moved = await transitionCrmOpportunity(h, opportunity.id, 'qualified');
+      expect(moved.statusCode, moved.body).toBe(200);
+      const connection = h.em().getConnection();
+      await connection.execute(
+        `update "crm_opportunity_status_history" set "changed_at" = ? where "opportunity_id" = ? and "to_status_code" = 'qualified'`,
+        [new Date(Date.now() - daysAgo * 86_400_000), opportunity.id],
+      );
+      await connection.execute(
+        `update "crm_opportunity_status_history" set "changed_at" = ? where "opportunity_id" = ? and "to_status_code" <> 'qualified'`,
+        [new Date(Date.now() - daysAgo * 86_400_000 - 3_600_000), opportunity.id],
+      );
+      return opportunity.id;
+    };
+
+    beforeAll(async () => {
+      await restoreDefaultCrmWorkflow(h.em());
+      await h
+        .em()
+        .getConnection()
+        .execute(
+          `update "crm_opportunity_statuses" set "stall_threshold_days" = 7, "stall_threshold_set_at" = '2000-01-01T00:00:00Z' where "code" = 'qualified'`,
+        );
+    });
+    afterAll(async () => {
+      await restoreDefaultCrmWorkflow(h.em());
+    });
+
+    it('records and announces a stall while on — the positive control', async () => {
+      const id = await stalledFor(7.05);
+      await tick();
+      expect(await factsOf(id)).toMatchObject([{ origin: 'crossed', alert_state: 'bell' }]);
+    });
+
+    it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+      'records nothing while %s; back on, a crossing within 24 hours is told and an older one recorded silently',
+      async (axis) => {
+        const recent = await stalledFor(7.05);
+        const old = await stalledFor(9);
+        await withModuleOff('crm', axis, async () => {
+          await tick();
+          expect(await factsOf(recent)).toEqual([]);
+          expect(await factsOf(old)).toEqual([]);
+        });
+        // The threshold survived the switch.
+        const [status] = await h
+          .em()
+          .getConnection()
+          .execute<Array<{ stall_threshold_days: number }>>(
+            `select "stall_threshold_days" from "crm_opportunity_statuses" where "code" = 'qualified'`,
+          );
+        expect(status?.stall_threshold_days).toBe(7);
+        await tick();
+        expect(await factsOf(recent)).toMatchObject([{ origin: 'crossed', alert_state: 'bell' }]);
+        expect(await factsOf(old)).toMatchObject([{ origin: 'late', alert_state: 'silent' }]);
       },
     );
   });
@@ -893,6 +981,87 @@ describe('crm off-state (Constitution XVII)', () => {
         expect(await opportunityLinkOf(orderId)).toBeNull();
         expect(await valuesOf('orders', orderId)).toEqual(during);
         expect((await carryTargets()).get('order')).toContain('opportunity');
+      },
+    );
+  });
+
+  // `specs/209-quote-led-crm/` T074 (FR-004, US5 2) — quote-led mode switched on has no effect
+  // while CRM is off: no opportunity, no pairing, and nothing made afterwards for the quotes
+  // created meanwhile — neither by the events, which are gone, nor by the sweep's next tick.
+  describe('quote-led mode on while crm is off (FR-004)', () => {
+    const sql = <T>(statement: string, params: unknown[] = []) =>
+      h.em().fork().getConnection().execute(statement, params) as Promise<T[]>;
+    const opportunityCount = () => h.em().count(CrmOpportunity, {}, { filters: false });
+    const pairingOf = async (quoteRequestId: string) =>
+      (
+        await sql<{ state: string }>(`select "state" from "crm_quote_opportunities" where "quote_request_id" = ?`, [
+          quoteRequestId,
+        ])
+      )[0]?.state;
+    const submitQuoteRequest = async () =>
+      (await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h))).id;
+    const adminQuoteRequest = () =>
+      whenCrmEventSettled(h, 'rfq.created_by_admin.v1', () => true, async () => {
+        const res = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/quote-requests',
+          cookies: admin,
+          payload: {
+            organizationId: TEST_ORGANIZATION_ID,
+            customerAccountId: TEST_CUSTOMER_ID,
+            items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
+          },
+        });
+        expect(res.statusCode, res.body).toBe(201);
+        return (res.json() as { data: { id: string } }).data.id;
+      });
+    const sweepTick = () => (h.container.resolve('crmQuoteLedSweepTick') as () => Promise<void>)();
+
+    beforeAll(async () => {
+      await restoreDefaultCrmWorkflow(h.em());
+      await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+    });
+
+    afterAll(async () => {
+      await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
+      await restoreDefaultCrmWorkflow(h.em());
+    });
+
+    it('pairs each new quote with an opportunity while crm is on — the positive control', async () => {
+      const before = await opportunityCount();
+      const submitted = await submitQuoteRequest();
+      const drafted = await adminQuoteRequest();
+      expect(await pairingOf(submitted)).toBe('created');
+      expect(await pairingOf(drafted)).toBe('created');
+      expect(await opportunityCount()).toBe(before + 2);
+    });
+
+    it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+      'creates and pairs nothing while %s, and nothing retroactively once crm is back',
+      async (axis) => {
+        const before = await opportunityCount();
+        const during: string[] = [];
+        await withModuleOff('crm', axis, async () => {
+          during.push(await submitQuoteRequest(), await adminQuoteRequest());
+          expect(await opportunityCount()).toBe(before);
+          // The quote page asks the pairing route first; it is CRM's, so it is gone with CRM.
+          const pairing = await h.app.inject({
+            method: 'GET',
+            url: `${API}/quote-requests/${during[0]}/pairing`,
+            cookies: admin,
+          });
+          expect(pairing.statusCode, pairing.body).not.toBe(200);
+        });
+        // Back on: the sweep's tick runs, and the quotes created meanwhile stay unpaired.
+        await sweepTick();
+        await crmPlacedDocumentsHandled(h);
+        expect(await opportunityCount()).toBe(before);
+        for (const id of during) {
+          expect(await pairingOf(id), `quote ${id} was paired afterwards`).toBeUndefined();
+          expect(await h.em().count(CrmOpportunityLink, { documentId: id }, { filters: false })).toBe(0);
+        }
+        // And the next quote is paired again.
+        expect(await pairingOf(await submitQuoteRequest())).toBe('created');
       },
     );
   });

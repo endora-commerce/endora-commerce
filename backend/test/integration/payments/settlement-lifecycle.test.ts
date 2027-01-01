@@ -190,7 +190,9 @@ describe('payment settlement moves the order through the lifecycle (085 Phase D)
     const entries = await transitionEntries(orderId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.stateBefore).toEqual({ status: 'new' });
-    expect(entries[0]?.stateAfter).toEqual({ status: 'on_hold', source: 'payment' });
+    // Issue #2672 — the ingress's code is the entry's own column, not a key of the state.
+    expect(entries[0]?.stateAfter).toEqual({ status: 'on_hold' });
+    expect(entries[0]?.callerSource).toBe('payment');
   });
 
   /**
@@ -291,5 +293,27 @@ describe('payment settlement moves the order through the lifecycle (085 Phase D)
     expect(res.statusCode).toBe(200);
     expect((await orderNow(orderId)).status).toBe('on_hold');
     expect(await transitionEntries(orderId)).toHaveLength(1);
+  });
+
+  it('retries the placed amount and currency after the live surcharge changes (#2467)', async () => {
+    const method = await methodWith({ statusOnFailure: 'on_hold' });
+    await h.em().getConnection().execute('update payment_methods set additional_price = ?, currency = ? where id = ?',
+      ['2.50', 'PLN', method.id]);
+    const { orderId, paymentId } = await place(method);
+    const original = await h.em().findOneOrFail(Payment, { id: paymentId }, { refresh: true });
+    const placedOrder = await orderNow(orderId);
+    expect(placedOrder.paymentMethodSnapshot).toMatchObject({ code: method.code, adapter: 'bank_transfer', additionalPrice: 2.5 });
+    expect(original).toMatchObject({ paymentMethodId: method.id, amount: placedOrder.total, currency: 'PLN' });
+
+    expect((await settle(paymentId, 'failure', 'declined')).statusCode).toBe(200);
+    await h.em().getConnection().execute('update payment_methods set additional_price = ?, currency = ?, code = ?, adapter = ? where id = ?',
+      ['9.00', 'EUR', `live_${randomUUID().slice(0, 8)}`, 'unregistered-history-probe', method.id]);
+    const retry = await h.app.inject({ method: 'POST', url: `/api/v1/orders/${orderId}/payments/retry`, ...BUYER });
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.json().data).toMatchObject({ opened: true, attemptNo: 2 });
+    const attempted = await h.em().findOneOrFail(Payment, { id: retry.json().data.paymentId }, { refresh: true });
+    expect(attempted).toMatchObject({ orderId, paymentMethodId: method.id, amount: original.amount, currency: original.currency, attemptNo: 2 });
+    expect((await orderNow(orderId)).paymentMethodSnapshot).toEqual(placedOrder.paymentMethodSnapshot);
+    expect((await orderNow(orderId)).total).toBe(placedOrder.total);
   });
 });

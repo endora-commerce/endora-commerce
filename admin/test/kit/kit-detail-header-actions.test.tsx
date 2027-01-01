@@ -120,7 +120,7 @@ describe('DetailHeaderActions — the menu', () => {
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(trigger).toHaveFocus());
 
     await user.click(trigger);
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));

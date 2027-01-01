@@ -28,6 +28,7 @@ import { AssetVisibility } from '../../../../packages/modules/assets_library/src
 import { LanguageReferenceRegistry } from '../../../../packages/modules/languages/src/backend/services/language-reference-registry.js';
 
 import { CmsPage } from '../../helpers/package-entities.js';
+import { assetsLibraryTransactionBoundCommandBus } from '../../helpers/assets-library-command-bus.js';
 
 
 /**
@@ -114,6 +115,8 @@ describe('an asset a deactivated cms still references cannot be deleted (D-68)',
         tenantContext: () => ({ actor: { kind: 'system' } }),
       }),
       loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+      // Issue #2474 — the library's writes are Commands; this suite calls it with no request around it.
+      commandBus: assetsLibraryTransactionBoundCommandBus(() => h.em()),
     });
   }
 

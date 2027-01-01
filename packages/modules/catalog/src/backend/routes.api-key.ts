@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { createProductRequestSchema } from '@endora-commerce/contracts';
+import { createProductRequestSchema, upsertProductRequestSchema } from '@endora-commerce/contracts';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { CatalogAdminService } from './services/catalog-admin.service.js';
 import type { AttributeSetService } from './services/attribute-set.service.js';
+import { noteSentBody, refuseNotedFieldsWrittenElsewhere } from './services/product-request-fields.js';
 import { Product } from './entities/product.entity.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
 
@@ -50,15 +51,17 @@ export async function registerCatalogApiKeyRoutes(
   app.put<{ Params: { sku: string } }>(
     '/api/v1/catalog/products/by-sku/:sku',
     {
+      preValidation: noteSentBody,
       preHandler: requireApiKey('catalog:write'),
-      schema: { body: createProductRequestSchema },
+      schema: { body: upsertProductRequestSchema },
     },
     async (request, reply) => {
+      refuseNotedFieldsWrittenElsewhere(request);
       const sku = request.params.sku;
       // `extensions` (`specs/193-admin-form-extensions/` FR-127) is the admin form's slot
       // values; this integration upsert is no admin form, so it hands no module a slice — the
       // member is dropped, as it was stripped before the body schema had it.
-      const { extensions: _formSlots, ...body } = createProductRequestSchema.parse(request.body);
+      const { extensions: _formSlots, ...body } = upsertProductRequestSchema.parse(request.body);
       // The path SKU wins over body SKU (path is the resource identifier).
       const payload = { ...body, sku };
 
@@ -68,13 +71,22 @@ export async function registerCatalogApiKeyRoutes(
       if (existing) {
         // Feature 163 (S-W3, Constitution XIII) — the audited Command, naming the key
         // in its entry. No completeness mode is passed: an integration is never gated (A-6).
-        const updated = await deps.adminService.updateProductAudited(existing.id, payload, {
+        // Issue #3600 — a virtual product's body names exactly one of file and address, or neither:
+        // with one, the other is none, so a switch is one call; with neither, what is stored stays.
+        const namesDownload = payload.downloadAssetId !== undefined || payload.downloadUrl !== undefined;
+        const update =
+          payload.type === 'virtual' && namesDownload
+            ? { ...payload, downloadAssetId: payload.downloadAssetId ?? null, downloadUrl: payload.downloadUrl ?? null }
+            : payload;
+        const updated = await deps.adminService.updateProductAudited(existing.id, update, {
           apiKeyId: apiKeyIdOf(request),
         });
         reply.status(200);
         return { data: updated };
       }
-      const created = await deps.adminService.createProduct(payload);
+      const created = await deps.adminService.createProduct(
+        createProductRequestSchema.parse({ ...payload, description: payload.description || null }),
+      );
       reply.status(201);
       return { data: created };
     },
@@ -91,7 +103,8 @@ export async function registerCatalogApiKeyRoutes(
       '/api/v1/catalog/attribute-sets',
       { preHandler: requireApiKey('catalog:read') },
       async () => {
-        const sets = await attrSetService.listSets();
+        // Spec 202 — a connector holds no admin scope: every product counts.
+        const sets = await attrSetService.listSets(null);
         return { data: sets };
       },
     );
@@ -101,7 +114,7 @@ export async function registerCatalogApiKeyRoutes(
       { preHandler: requireApiKey('catalog:read') },
       async (request) => {
         // Feature 172 (FR-042) — content attributes are not offered for mapping.
-        const detail = await attrSetService.getSetDetail(request.params.id, { includeContent: false });
+        const detail = await attrSetService.getSetDetail(request.params.id, null, { includeContent: false });
         return { data: detail };
       },
     );

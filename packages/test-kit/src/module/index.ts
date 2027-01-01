@@ -35,6 +35,7 @@ import {
   BuyerSelfServiceGrantRegistry,
   ErasureGrantRegistry,
   FormRegistry,
+  containerPermissionChecker,
   createModuleContext,
   createModuleRegistrationSink,
   createRootContainer,
@@ -159,9 +160,6 @@ const SILENT_LOG = { info: () => {}, warn: () => {}, error: () => {} };
  */
 export function composeModuleForTest(options: ComposeModuleForTestOptions): ComposedModule {
   const { module, values = {} } = options;
-  // Both real roots mount one, so a module that registers its field set's
-  // writers composes here as it does there (D-300.30).
-  const formRegistry = options.formRegistry ?? new FormRegistry();
   // Both real roots mount one too, so a module that asks for an erasure grant composes here.
   const erasureGrantRegistry = options.erasureGrantRegistry ?? new ErasureGrantRegistry();
   // And the buyer-self-service one, sealed before the module registers, as `composeModules` seals it.
@@ -179,6 +177,9 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
   }
   const eventBus = new EventBus();
   const container = createRootContainer();
+  // Both real roots mount one, so a module that registers its field set's
+  // writers composes here as it does there (D-300.30).
+  const formRegistry = options.formRegistry ?? new FormRegistry({ permissionChecker: containerPermissionChecker(container) });
   registerValues(container, { eventBus, ...values });
   const registrations = createModuleRegistrationSink();
   const context = createModuleContext({

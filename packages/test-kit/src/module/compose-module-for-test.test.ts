@@ -132,7 +132,7 @@ describe('composeModuleForTest — the form registry (193 D-300.30)', () => {
   });
 
   it('uses the registry it is given', () => {
-    const given = new FormRegistry();
+    const given = new FormRegistry({ permissionChecker: () => undefined });
     expect(composed(composeModuleForTest({ module: { id: 'widgets', registerModule }, formRegistry: given })).formRegistry).toBe(given);
   });
 });

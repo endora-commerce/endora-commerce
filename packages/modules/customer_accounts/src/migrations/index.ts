@@ -35,6 +35,13 @@ import { Migration20260912T094701CustomerAccountsSalesChannelCustomerAccounts } 
 import { Migration20261103T190132CustomerAccountsOrganizationRoleAssignment } from './20261103T190132_customer_accounts_organization_role_assignment.js';
 import { Migration20261104T094540CustomerAccountsDropLegacyRoleColumn } from './20261104T094540_customer_accounts_drop_legacy_role_column.js';
 import { Migration20261115T145934CustomerAccountsPreferredLanguage } from './20261115T145934_customer_accounts_preferred_language.js';
+import { Migration20261223T131723CustomerAccountsCommunicationConsents } from './20261223T131723_customer_accounts_communication_consents.js';
+import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from './20261223T211958_customer_accounts_consents_per_channel.js';
+import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from './20261225T024500_customer_accounts_reset_token_recipient.js';
+import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from './20261228T081830_customer_accounts_history_redaction_version.js';
+import { Migration20261228T140500CustomerAccountsValueChanges } from './20261228T140500_customer_accounts_value_changes.js';
+import { Migration20261228T181831CustomerAccountsCommunicationConsentProofs } from './20261228T181831_customer_accounts_communication_consent_proofs.js';
+import { Migration20261231T162507CustomerAccountsConsentProofKinds } from './20261231T162507_customer_accounts_consent_proof_kinds.js';
 
 export const migrations = [
   Migration20260425T055041CustomerAccountsPasswordResetTokens,
@@ -50,6 +57,13 @@ export const migrations = [
   Migration20261103T190132CustomerAccountsOrganizationRoleAssignment,
   Migration20261104T094540CustomerAccountsDropLegacyRoleColumn,
   Migration20261115T145934CustomerAccountsPreferredLanguage,
+  Migration20261223T131723CustomerAccountsCommunicationConsents,
+  Migration20261223T211958CustomerAccountsConsentsPerChannel,
+  Migration20261225T024500CustomerAccountsResetTokenRecipient,
+  Migration20261228T081830CustomerAccountsHistoryRedactionVersion,
+  Migration20261228T140500CustomerAccountsValueChanges,
+  Migration20261228T181831CustomerAccountsCommunicationConsentProofs,
+  Migration20261231T162507CustomerAccountsConsentProofKinds,
 ];
 
 export {
@@ -66,4 +80,11 @@ export {
   Migration20261103T190132CustomerAccountsOrganizationRoleAssignment,
   Migration20261104T094540CustomerAccountsDropLegacyRoleColumn,
   Migration20261115T145934CustomerAccountsPreferredLanguage,
+  Migration20261223T131723CustomerAccountsCommunicationConsents,
+  Migration20261223T211958CustomerAccountsConsentsPerChannel,
+  Migration20261225T024500CustomerAccountsResetTokenRecipient,
+  Migration20261228T081830CustomerAccountsHistoryRedactionVersion,
+  Migration20261228T140500CustomerAccountsValueChanges,
+  Migration20261228T181831CustomerAccountsCommunicationConsentProofs,
+  Migration20261231T162507CustomerAccountsConsentProofKinds,
 };

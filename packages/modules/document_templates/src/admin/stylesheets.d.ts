@@ -11,4 +11,4 @@
  *
  * `tsc` emits no declaration for a `.d.ts` input, so nothing in `dist` carries it.
  */
-declare module '@puckeditor/core/puck.css';
+declare module '@puckeditor/core/no-external.css';

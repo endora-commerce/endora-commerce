@@ -10,6 +10,7 @@ import { branchSearchAnswer, partyCandidatesAnswer } from '../../helpers/party-c
 import { answerConfirm } from '../../helpers/confirm-dialog';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * `specs/192-quote-request-draft-share/` T041, T042 (US2, US3; FR-013, FR-020,
@@ -113,11 +114,9 @@ beforeEach(() => {
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) => {
+  postSpy.mockImplementation((path: string, body?: unknown) => {
     if (path === '/api/v1/admin/price-books/resolve') {
-      return Promise.resolve({
-        data: [{ key: 'line', price: resolvedPrice === null ? null : { amount: resolvedPrice, currency: 'PLN', source: 'base' } }],
-      });
+      return Promise.resolve(answerEveryLine(body as ResolveBody, () => resolvedPrice));
     }
     if (path === CREATE) return Promise.resolve(createAnswer);
     if (path === SHARE) return shareAnswer instanceof Error ? Promise.reject(shareAnswer) : Promise.resolve(shareAnswer);
@@ -142,7 +141,7 @@ const daysField = (): HTMLInputElement => screen.getByLabelText(quote('validity.
 const saveButton = (): HTMLElement => screen.getByRole('button', { name: core('rfqCreate.submit') });
 const shareButton = (): HTMLElement => screen.getByRole('button', { name: quote('create.share') });
 const priceInput = (): HTMLInputElement =>
-  screen.getByRole('spinbutton', { name: `${core('rfqCreate.field.agreedUnitPrice')} Widget` }) as HTMLInputElement;
+  screen.getByRole('textbox', { name: `${core('rfqCreate.field.agreedUnitPrice')} Widget` }) as HTMLInputElement;
 const creates = (): Array<Record<string, unknown>> =>
   postSpy.mock.calls.filter(([path]) => path === CREATE).map(([, body]) => body as Record<string, unknown>);
 const shares = (): unknown[][] => postSpy.mock.calls.filter(([path]) => path === SHARE);
@@ -152,7 +151,7 @@ async function addLine(): Promise<void> {
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));
   await screen.findByText('Widget', { selector: '[data-line-name]' });
-  if (resolvedPrice !== null) await waitFor(() => expect(priceInput()).toHaveValue(Number(resolvedPrice)));
+  if (resolvedPrice !== null) await waitFor(() => expect(priceInput()).toHaveValue(Number(resolvedPrice).toFixed(2)));
 }
 
 async function ready(): Promise<void> {
@@ -430,7 +429,7 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
     await addLine();
     await waitFor(() => expect(saveButton()).toBeEnabled());
 
-    expect(priceInput()).toHaveValue(null);
+    expect(priceInput()).toHaveValue('');
     expect(priceInput()).not.toHaveAttribute('aria-invalid');
     expect(shareButton()).toBeDisabled();
     expect(shareButton()).toHaveAccessibleDescription(quote('create.gate.prices'));
@@ -445,9 +444,10 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
     await ready();
     await userEvent.clear(priceInput());
     await userEvent.type(priceInput(), '-1');
+    await userEvent.tab();
 
     expect(priceInput()).toHaveAttribute('aria-invalid', 'true');
-    expect(priceInput()).toHaveAccessibleDescription(quote('create.line.priceInvalid'));
+    expect(priceInput()).toHaveAccessibleDescription('Write 0 or more.');
     expect(saveButton()).toBeDisabled();
     expect(shareButton()).toBeDisabled();
   });
@@ -463,9 +463,9 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
 
   it('both actions are disabled while one is in flight', async () => {
     let finish: (value: unknown) => void = () => undefined;
-    postSpy.mockImplementation((path: string) => {
+    postSpy.mockImplementation((path: string, body?: unknown) => {
       if (path === '/api/v1/admin/price-books/resolve') {
-        return Promise.resolve({ data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] });
+        return Promise.resolve(answerEveryLine(body as ResolveBody, () => '10.00'));
       }
       if (path === CREATE) return new Promise((done) => (finish = done));
       return Promise.resolve({ data: {} });

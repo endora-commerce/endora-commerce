@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
+import { BLOG_CONTENT_CHANGED_EVENT } from '@endora-commerce/contracts';
 import type {
   AdminRolePort,
   AssetReferenceRegistryPort,
@@ -11,8 +12,12 @@ import type {
   SettingWriteValidatorRegistryPort,
   SystemRoleCodePort,
   DictionaryReferenceRegistryPort,
+  UrlAddressSourceRegistryPort,
+  PermissionReadPort,
+  SeoSitemapSourceRegistry,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { EventBus } from '@endora-commerce/platform/events';
 import type {
   ModuleContext,
   RequireAdminFactory,
@@ -24,6 +29,7 @@ import {
 } from '@endora-commerce/platform/kernel';
 
 import { BlogCacheService } from './services/blog-cache.js';
+import { createBlogContentChanged } from './services/blog-content-events.js';
 import {
   BlogSettingsResolver,
   type SettingsServicePort,
@@ -36,6 +42,8 @@ import {
   type BlogStorefrontDeps,
 } from './services/blog-storefront-resolver.js';
 import { registerBlogAssetReferences } from './services/blog-asset-references.js';
+import { createBlogAddressSources } from './services/url-address-sources.js';
+import { createBlogSitemapSource, reportBlogSitemapChange, type BlogSitemapSource } from './services/blog-sitemap-source.js';
 import { BlogUrlPrefixService } from './services/blog-url-prefix-service.js';
 import { BlogUrlKeyService } from './services/blog-url-keys.js';
 import { BlogAuthors } from './services/blog-authors.js';
@@ -106,6 +114,8 @@ export interface BlogCradle {
   readonly dictionaryValidator: DictionaryValidator | undefined;
   /** Platform-owned: the audited write path (Constitution XIII). */
   readonly commandBus: CommandBus;
+  /** Platform-owned: where `blog.content_changed.v1` is published (spec 217). */
+  readonly eventBus: EventBus;
   /**
    * Owned by `cms`: the first segments other modules serve, which a page slug may
    * not take (feature 171). An ungated contribution registry.
@@ -123,9 +133,14 @@ export interface BlogCradle {
   readonly blogUrlPrefixService: BlogUrlPrefixService;
   readonly blogUrlKeyService: BlogUrlKeyService;
   readonly blogAuthors: BlogAuthors;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly blogSitemapSource: BlogSitemapSource;
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // Spec 217 — every committed write that changes what the storefront blog shows says so on the bus.
+  const contentChanged = createBlogContentChanged(() => ctx.cradle<BlogCradle>().eventBus);
+
   ctx.di.register({
     // Singletons, matching what the composition root constructed once at boot.
     // They take `emFactory` rather than an `EntityManager`, so a single
@@ -164,6 +179,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 166 (FR-006) — a main image the caller may not see is not linked.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
             blogAuthors,
+            contentChanged,
           ),
       )
       .singleton(),
@@ -177,6 +193,7 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<DictionaryValidator>(ctx, 'dictionaryValidator'),
             // Feature 166 (FR-006) — a main image the caller may not see is not linked.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            contentChanged,
           ),
       )
       .singleton(),
@@ -217,8 +234,9 @@ export function registerModule(ctx: ModuleContext): void {
             channelById: (id) => lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(id),
             prefixFor: async (salesChannelId, languageCode) =>
               prefixFor(await blogSettingsResolver.getResolved(salesChannelId), languageCode),
-            invalidate: async () => {
+            invalidate: async (channelIds) => {
               await blogCacheService?.invalidateAll();
+              await contentChanged(channelIds);
             },
           }),
       )
@@ -241,6 +259,12 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             seoPresent: () => effectiveState.isPresent('seo'),
           }),
+      )
+      .singleton(),
+
+    blogSitemapSource: ctx
+      .asFunction(({ emFactory, blogSettingsResolver }: BlogCradle) =>
+        createBlogSitemapSource({ emFactory, settings: blogSettingsResolver }),
       )
       .singleton(),
   });
@@ -283,6 +307,7 @@ export function registerModule(ctx: ModuleContext): void {
       else await blogUrlPrefixService.syncChannels(event?.salesChannelIds ?? []);
     }
     await blogCacheService?.invalidateAll();
+    await contentChanged(event?.globalValueUpdated ? null : (event?.salesChannelIds ?? []));
   });
 
   /**
@@ -329,6 +354,36 @@ export function registerModule(ctx: ModuleContext): void {
     const { assetReferenceRegistry, emFactory } = ctx.cradle<BlogCradle>();
     registerBlogAssetReferences(assetReferenceRegistry, emFactory);
   });
+
+  /**
+   * `specs/213-url-redirects/` T043 — the `blog_post` and `blog_category` address sources for
+   * `url_redirects`' entity targets. A **contribution** hook: it pushes two inert sources into the
+   * ungated registry and does nothing else, so it carries no presence probe; the registry
+   * enumerates only sources whose contributor is present.
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
+    for (const source of createBlogAddressSources({
+      emFactory: () => ctx.cradle<BlogCradle>().emFactory(),
+      channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+      settings: { getResolved: (channelId) => ctx.cradle<BlogCradle>().blogSettingsResolver.getResolved(channelId) },
+      permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+    })) {
+      registry.register(source, 'blog');
+    }
+  });
+
+  /**
+   * `specs/217-sitemap-index/` — the `blog` source of every channel's sitemap. A **contribution**
+   * hook: it pushes an inert source and carries no presence probe; the registry enumerates only
+   * sources whose contributor is present.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(ctx.cradle<BlogCradle>().blogSitemapSource);
+  });
+
+  /** `specs/217-sitemap-index/` (research R-4) — the blog's own changes, reported to its source. */
+  ctx.subscribe(BLOG_CONTENT_CHANGED_EVENT, (payload) => reportBlogSitemapChange(ctx.cradle<BlogCradle>().blogSitemapSource, payload));
 
   // Idempotent boot reconcilers (R11 / R8): on a rerun they preserve every
   // admin edit and only fill in what is missing.

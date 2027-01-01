@@ -142,6 +142,94 @@ describe('ListTranslationsResponseSchema', () => {
   });
 });
 
+describe('overlay module id (issue #2479, spec 206 US2/US8)', () => {
+  it('keeps moduleId on an overlay inheritance and chain step, and the writers on the row', () => {
+    const named = {
+      ...row,
+      source: 'overlay' as const,
+      overlayModuleIds: ['acme_wording', 'ovl_b'],
+      perLanguage: {
+        pl: {
+          effective: { other: 'Zlecenie' },
+          inheritedFrom: { layer: 'overlay', language: 'pl', moduleId: 'acme_wording' },
+        },
+      },
+    };
+    const listed = ListTranslationsResponseSchema.parse({ data: { items: [named], total: 1, page: 1, pageSize: 50 } });
+    expect(listed.data.items[0]!.overlayModuleIds).toEqual(['acme_wording', 'ovl_b']);
+    expect(listed.data.items[0]!.perLanguage['pl']!.inheritedFrom).toEqual({
+      layer: 'overlay',
+      language: 'pl',
+      moduleId: 'acme_wording',
+    });
+    expect(listed.data.items[0]!.source).toBe('overlay');
+
+    const entry = {
+      ...named,
+      reference: [],
+      perLanguage: {
+        pl: {
+          ...named.perLanguage.pl,
+          requiredCategories: ['other'],
+          chain: [{ layer: 'overlay', language: 'pl', forms: { other: 'Zlecenie' }, moduleId: 'acme_wording' }],
+        },
+      },
+    };
+    const read = GetTranslationEntryResponseSchema.parse({ data: entry });
+    expect(read.data.perLanguage['pl']!.chain[0]).toEqual({
+      layer: 'overlay',
+      language: 'pl',
+      forms: { other: 'Zlecenie' },
+      moduleId: 'acme_wording',
+    });
+  });
+
+  it('still accepts a row that names no overlay module', () => {
+    const listed = ListTranslationsResponseSchema.parse({ data: { items: [row], total: 1, page: 1, pageSize: 50 } });
+    expect(listed.data.items[0]!.overlayModuleIds).toBeUndefined();
+    expect(listed.data.items[0]!.perLanguage['en']!.inheritedFrom).toEqual({ layer: 'default', language: 'en' });
+  });
+
+  it('refuses an empty or overlong module id', () => {
+    const inherited = (moduleId: string) => ({
+      ...row,
+      perLanguage: {
+        pl: { effective: { other: 'x' }, inheritedFrom: { layer: 'overlay', language: 'pl', moduleId } },
+      },
+    });
+    const page = (items: unknown[]) => ({ data: { items, total: 1, page: 1, pageSize: 50 } });
+    expect(ListTranslationsResponseSchema.safeParse(page([inherited('')])).success).toBe(false);
+    expect(ListTranslationsResponseSchema.safeParse(page([inherited('x'.repeat(65))])).success).toBe(false);
+    expect(
+      ListTranslationsResponseSchema.safeParse(page([{ ...row, overlayModuleIds: [''] }])).success,
+    ).toBe(false);
+    expect(
+      GetTranslationEntryResponseSchema.safeParse({
+        data: {
+          ...row,
+          reference: [],
+          perLanguage: {
+            pl: {
+              effective: { other: 'x' },
+              inheritedFrom: { layer: 'overlay', language: 'pl' },
+              requiredCategories: ['other'],
+              chain: [{ layer: 'overlay', language: 'pl', forms: { other: 'x' }, moduleId: '' }],
+            },
+          },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('keeps source as module or overlay', () => {
+    expect(
+      ListTranslationsResponseSchema.safeParse({
+        data: { items: [{ ...row, source: 'acme_wording' }], total: 1, page: 1, pageSize: 50 },
+      }).success,
+    ).toBe(false);
+  });
+});
+
 describe('entry', () => {
   it('reads the entry query with a default scope', () => {
     expect(GetTranslationEntryQuerySchema.parse({ surface: 'platform', namespace: 'carts', key: 'a.b' })).toEqual({

@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import {
   ModuleSettingsManifestSchema,
+  SurfaceFlagsSchema,
   settingCodeRe,
   type ModuleSettingsManifest,
   type SettingManifestEntry,
@@ -381,6 +382,16 @@ export const ModuleActivationSchema = z.union([
     settingCode: z.string().regex(settingCodeRe),
     /** Applies when the operator has never chosen. Asserted, never assumed. */
     default: z.boolean(),
+    /**
+     * The module keeps customers' personal data while it is switched off: its
+     * erasure work (an anonymisation subscriber, a retention sweep) is gated by
+     * presence like everything else it runs, so an erasure that falls due while
+     * it is off waits for its next erasure pass after it is switched on again
+     * (`specs/conventions/module-activation.md`). Declared so the switch-off
+     * confirmation on `/platform/modules` can say so for this module and no
+     * other, without a list of ids in the screen. Absent means it does not.
+     */
+    keepsPersonalDataWhileOff: z.literal(true).optional(),
   }),
   z.object({
     /** The platform cannot run without this module. */
@@ -1483,6 +1494,18 @@ export const ModuleManifestSchema = z.object({
    */
   buyerSelfServiceCalls: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
+   * The audit object types whose entries keep the request's IP address and
+   * user agent when written in a request that identifies nobody — no session —
+   * or outside any request (issue #2574, `specs/conventions/audit-state.md`
+   * §7). Every other such entry leaves both columns empty. `admin_users` lists
+   * `admin_user`: an administrator's own anonymous paths, a sign-in among
+   * them, are a platform-global principal's.
+   *
+   * Read by the Command Bus from the composed manifests; absent means none.
+   * Never list a customer account, an Organization or a tenant-scoped record.
+   */
+  keepNetworkDetailsObjectTypes: z.array(z.string().min(1)).readonly().optional(),
+  /**
    * This module's rule-check-only actions (`specs/193-admin-form-extensions/`
    * `contracts/field-rules.md` §2, issue #2030): Commands it runs that are
    * never hookable and that a field set may list as a `ruleCheckOnly` writer.
@@ -1654,7 +1677,7 @@ function assertPolicyPointRules(m: ModuleManifest): void {
 }
 
 /**
- * The three cross-field activation rules (feature 073,
+ * The cross-field activation rules (feature 073,
  * `contracts/module-activation-manifest.md`). They live here rather than in
  * the schema because a Zod union of two non-strict objects accepts a value
  * carrying both forms, and because the resulting message has to name the
@@ -1699,6 +1722,15 @@ function assertActivationRules(id: string, activation: unknown): void {
           `("${id}" or "${id}.*").`,
       );
     }
+  }
+
+  // 4. Only a module that can be switched off can keep data while it is off;
+  //    on the locked form the declaration would be stripped without a word.
+  if (declaresNonDeactivatable && 'keepsPersonalDataWhileOff' in block) {
+    throw new Error(
+      `[contracts/modules] manifest "${id}" declares keepsPersonalDataWhileOff on a ` +
+        `non-deactivatable activation; a module that is never off cannot keep data while off.`,
+    );
   }
 }
 
@@ -2823,6 +2855,13 @@ export const ModuleListItemSchema = z.object({
    * be (issue #1809). Optional on the wire so an older server still parses.
    */
   nonDeactivatableReason: z.string().nullable().optional(),
+  /**
+   * The manifest's `activation.keepsPersonalDataWhileOff`, as a boolean: the
+   * switch-off confirmation says that this module's erasure duty waits until it
+   * is switched on again. Optional on the wire so an older server still parses,
+   * and absent reads as `false`.
+   */
+  keepsPersonalDataWhileOff: z.boolean().optional(),
   version: z.object({
     registered: z.string().nullable(),
     onDisk: z.string().nullable(),
@@ -2873,6 +2912,14 @@ export const ModulePresenceSchema = z.object({
   deactivatable: z.boolean(),
   /** The module's own declared reason, rendered next to the locked control. */
   nonDeactivatableReason: z.string().nullable(),
+  /**
+   * The modules that stand in the way of flipping this one now, by the rule the
+   * activation write refuses with: while it is on, the present modules that need
+   * it; while it is off, the absent modules it needs. Served to the admin only,
+   * and only when there is one, so the switch can be disabled with the reason
+   * instead of refused after the question (issue #3838).
+   */
+  activationBlockedBy: z.array(z.string().regex(moduleIdRe)).optional(),
 });
 export type ModulePresence = z.infer<typeof ModulePresenceSchema>;
 
@@ -2887,6 +2934,17 @@ export const AdminModulePresenceResponseSchema = z.object({
    * state that is no longer true.
    */
   degraded: z.boolean(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — the global value of every boolean setting a **present**
+   * module declares `surfaceFlag: true`, by code. Read by `whenSetting` on nav entries, palette
+   * actions and zone contributions; a code absent here reads as the flag's declared default,
+   * `false` (`surfaceConditionHolds`), and so does every code when the key itself is absent.
+   * Display only: the routes behind those surfaces enforce the setting themselves.
+   *
+   * Optional on the wire type so a client of an older server — and every fixture written before
+   * it existed — reads as "no flags"; this server always sends it.
+   */
+  surfaceFlags: SurfaceFlagsSchema.optional(),
 });
 export type AdminModulePresenceResponse = z.infer<
   typeof AdminModulePresenceResponseSchema

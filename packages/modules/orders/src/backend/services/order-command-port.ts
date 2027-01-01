@@ -7,6 +7,7 @@ import {
   ERROR_CODES,
   placeOrderRequestSchema,
   type AggregateCommandOptions,
+  type CartWithItems,
   type CustomFieldMerge,
   type OrderComment,
   type OrderCommandPort,
@@ -20,12 +21,13 @@ import {
   type PlacedOrderRecord,
   type PlaceOrderRequest,
   type OrderStatusTransitionInput,
+  type OrderTotalPreview,
+  type OrderTotalPreviewRequest,
   type OrderTransitionOutcome,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { assertCallerSource, withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
-import { assertCallerSource, withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { serializeComment } from '../order-response.js';
 import { makeSetOrderCustomFieldValuesCommand } from './order-audit-state.js';
 import type { OrderCommentService } from './order-comment-service.js';
@@ -61,7 +63,10 @@ export interface OrderCommandServiceDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly transitions: () => Pick<OrderTransitionService, 'apply'>;
   readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
-  readonly orders: () => Pick<OrderService, 'transitionPaymentStatus' | 'placeOrder' | 'discardRefusedWorkingBasket'>;
+  readonly orders: () => Pick<
+    OrderService,
+    'transitionPaymentStatus' | 'placeOrder' | 'previewTotal' | 'discardRefusedWorkingBasket'
+  >;
   readonly comments: () => Pick<OrderCommentService, 'addByAdmin'>;
 }
 
@@ -159,11 +164,14 @@ export class OrderCommandService implements OrderCommandPort {
    * entry point or `source`: `order.place_on_behalf` / `on_behalf` when
    * `ctx.impersonatorAdminUserId` names an administrator, else `order.place`
    * with `storefront` under a `customer` actor and `integration` under any
-   * other (`system`, or an `admin` actor without an impersonation).
+   * other.
    * `order.place_via_api_key` is the external intake's alone.
    *
-   * A request refused before the placement — a malformed `source`, a body
-   * outside the schema, `422 VALIDATION_FAILED` — removes the working basket
+   * An administrator who is not impersonating a customer is refused first
+   * (`assertMayPlace`, issue #2389).
+   *
+   * A request refused before the placement — that caller, a malformed
+   * `source`, a body outside the schema — removes the working basket
    * `options.workingBasketId` named, as a refused placement does.
    */
   async place(
@@ -174,6 +182,7 @@ export class OrderCommandService implements OrderCommandPort {
     let caller: CallerOptions;
     let req: PlaceOrderRequest;
     try {
+      assertMayPlace();
       caller = callerOf(options);
       req = parseOrRefuse(placeOrderRequestSchema, request);
     } catch (error) {
@@ -195,6 +204,39 @@ export class OrderCommandService implements OrderCommandPort {
     // the buyer by after a placement (feature 075).
     return { ...toOrderRecord(order), nextAction: order.nextAction ?? null };
   }
+
+  async previewTotal(
+    ctx: OrderCustomerContext,
+    basket: CartWithItems,
+    request: OrderTotalPreviewRequest,
+    options: Pick<OrderPlaceOptions, 'language' | 'languageTag'> = {},
+  ): Promise<OrderTotalPreview> {
+    assertMayPlace();
+    const { subtotalGross, discountTotal, deliveryTotal, paymentSurcharge, total, currency } = await this.deps
+      .orders()
+      .previewTotal(ctx, request, { ...options, basket });
+    return { subtotalGross, discountTotal, deliveryTotal, paymentSurcharge, total, currency };
+  }
+}
+
+/**
+ * Issue #2389 — who may place through the port, decided from the ambient
+ * actor before anything is read. An administrator acting as themselves is
+ * refused, a job finishing their work (`withSystemScopeActingFor`) included:
+ * the port places whatever the basket holds and checks no line against the
+ * administrator's product visibility (`specs/202-product-visibility-rules/`
+ * D18, TM-20). `ctx.impersonatorAdminUserId` is the caller's word and does not
+ * lift it; an impersonation session does. It is the port's own authorisation,
+ * so it holds whatever the state of `product_visibility_rules`.
+ */
+function assertMayPlace(): void {
+  const ctx = getTenantContext();
+  if (ctx?.actor.kind !== 'admin' || ctx.impersonation) return;
+  throw new HttpError(
+    403,
+    ERROR_CODES.FORBIDDEN,
+    'An administrator cannot place an order through orderCommandPort.place. Use POST /api/v1/admin/orders, or impersonate the customer.',
+  );
 }
 
 /**

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -16,10 +16,13 @@ import newsletterEn from '../../../../packages/modules/newsletter/i18n/en.json';
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
-  return { ...actual, useAuth: () => ({ hasPermission: () => true }) };
+  const channels = [{ id: 'channel-1', code: 'shop', name: { en: 'Shop' }, active: true, systemDefault: true }];
+  return { ...actual, useAuth: () => ({ hasPermission: () => true }), apiClient: { ...actual.apiClient, get: async () => ({ data: channels }) } };
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (): ReactNode => <div data-testid="email-canvas" />,
   EmailSubjectWithVariables: ({ id, value }: { id: string; value: string }): ReactNode => (
     <input id={id} value={value} readOnly />
@@ -37,6 +40,7 @@ const TAGS = [
 ];
 
 const getAutomation = vi.fn();
+const updateAutomation = vi.fn();
 
 vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client', () => ({
   newsletterClient: {
@@ -44,7 +48,7 @@ vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client
     listCustomFields: async () => ({ items: [] }),
     getAutomation: (...args: unknown[]) => getAutomation(...args),
     createAutomation: vi.fn(),
-    updateAutomation: vi.fn(),
+    updateAutomation: (...args: unknown[]) => updateAutomation(...args),
     activateAutomation: vi.fn(),
   },
 }));
@@ -53,6 +57,9 @@ const { AutomationBuilder } = await import('../../../../packages/modules/newslet
 
 const ID = '22222222-2222-4222-8222-222222222222';
 
+const STEP_SEND = '00000000-0000-4000-8000-0000000000b1';
+const STEP_WAIT = '00000000-0000-4000-8000-0000000000b2';
+
 const BUNDLE = {
   ...passthroughBundle('newsletter', Object.keys(newsletterEn)),
   ...passthroughBundle('core', ['common.action.save']),
@@ -60,14 +67,15 @@ const BUNDLE = {
 
 beforeEach(() => {
   getAutomation.mockReset().mockResolvedValue({
+    runs: { active: 0, completed: 0, cancelled: 0, expired: 0 },
     id: ID,
     name: 'Welcome',
     status: 'draft',
     triggerType: 'tag_list',
     triggerTagIds: [TAGS[1]!.id, TAGS[0]!.id],
     steps: [
-      { type: 'send', subject: 'Hello', content: { root: { props: {} }, content: [] } },
-      { type: 'wait', days: 2 },
+      { id: STEP_SEND, type: 'send', subject: 'Hello', content: { root: { props: {} }, content: [] } },
+      { id: STEP_WAIT, type: 'wait', days: 2 },
     ],
     version: 1,
     createdAt: '2026-11-01T00:00:00.000Z',
@@ -111,5 +119,21 @@ describe('AutomationBuilder — trigger and steps (#1533)', () => {
     const items = within(within(section).getByRole('list')).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     for (const item of items) expect(item.className).not.toMatch(/\bborder\b|\brounded\b/);
+  });
+
+  it('sends every step back with its id, and a new step with one of its own (#3169)', async () => {
+    updateAutomation.mockReset().mockRejectedValue(new Error('not under test'));
+    await renderBuilder();
+    await userEvent.click(screen.getByRole('button', { name: /automation\.addWait|automation\.steps\.addWait|addWait/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
+    await waitFor(() => expect(updateAutomation).toHaveBeenCalled());
+    const { steps } = updateAutomation.mock.calls[0]![1] as { steps: Array<{ id: string }> };
+    expect(steps.map((step) => step.id)).toEqual([STEP_SEND, STEP_WAIT, expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+  });
+
+  it('says on a paused automation what happens to the subscribers waiting in it (#3169)', async () => {
+    getAutomation.mockResolvedValue({ ...(await getAutomation()), status: 'paused' });
+    await renderBuilder();
+    expect(await screen.findByText('automation.steps.pausedHint')).toBeInTheDocument();
   });
 });

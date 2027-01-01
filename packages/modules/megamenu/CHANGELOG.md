@@ -1,5 +1,326 @@
 # @endora-commerce/mod-megamenu
 
+## 0.117.0
+
+### Minor Changes
+
+- 09527c1: **Breaking.** Issue #2670 — the storefront serves and links every category on its effective URL key at the request's sales channel and language.
+
+  - **`@endora-commerce/mod-catalog`**: new public route `GET /api/v1/catalog/categories/resolve/<key>` (optional `?channel=` and `?language=`). It answers `{ kind: 'category', categoryId, key, globalKey, paths: { canonical, alternates, xDefault } }` for the effective key; a `308` redirect for another current key of the category at that channel and language, a case variant of one, or a spelling the upgrade respelled; a `307` redirect for the effective key of another channel language; and `404 CATEGORY_NOT_FOUND` for a key of no reachable category (inactive, under an inactive ancestor, deleted or unknown). A respelled spelling whose redirect was switched off, or whose category is no longer reachable, answers that 404 too — never a redirect to another category that holds the same key in lower case. `?channel=` naming another channel than the one the request resolved answers `400 VALIDATION_FAILED`; a `?language=` the channel does not offer answers in the channel's default language. The route is the named parameter `:key`, and a key of up to 160 characters in any script reaches it. `GET /api/v1/catalog/categories` nodes and the product detail's `categories[]` carry `urlKey`, the effective key at the request's channel and language; `slug` stays the Global key, which `filter[category]` keeps narrowing by. Neither carries a path: a consumer builds the category's link with `categoryLogicalPath(urlKey)` from `@endora-commerce/contracts`.
+  - **`@endora-commerce/contracts`**: `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` gain the required `urlKey`. `categoryLogicalPath(key)` (`/c/<encoded key>`, before the language prefix) is the way to build a category's storefront link from it; the storefront localises the result.
+  - **`@endora-commerce/mod-seo`**: the sitemap lists each member category once per channel language on its effective key there, through `catalogCategoryReadPort.effectiveUrlKeys`. A member category under an inactive or deleted ancestor is no longer listed, since its key answers 404. `category.url_keys.updated.v1` and `category.updated.v1` mark every sitemap stale.
+  - **`@endora-commerce/mod-megamenu`**: category links and category trees link each category on its effective key at the menu's channel and language. `category.created.v1`, `category.updated.v1`, `category.deleted.v1` and `category.url_keys.updated.v1` drop every cached menu and post the storefront revalidation. The `categories` member of `MegamenuCrossModulePorts` now also picks `effectiveUrlKeys`.
+  - **`@endora-commerce/cms-components`**: the category list and grid blocks link each category on `categoryLogicalPath(urlKey)`, and on its Global key when the tree has no `urlKey`. `CmsCategoryNode` and `CatalogCategoryItem` gain an optional `urlKey`; `filterCategories` and `flattenCategories` carry it, and `categoryItemPath` builds the link. Selection by stored Global keys is unchanged.
+
+  **Breaking change.** `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` in `@endora-commerce/contracts` gain the required `urlKey`. An integrator that builds these values by hand — a theme's fixtures, a mock, a proxy that assembles a tree — must add it, or the value no longer type-checks or parses. One that only reads them needs nothing, and builds a category's link with `categoryLogicalPath(urlKey)`. The upgrade notes are _Category reads carry each category's URL key_ and _Categories get URL keys per sales channel and language_ on the 0.117.0 upgrade page.
+
+- e36b1ea: Navigation menus and search follow the categories a sales channel shows (issue #2680): on a channel with category assignments, a category is shown when it and every ancestor are assigned there.
+
+  - `@endora-commerce/mod-megamenu`: a menu's category links and category-tree panels resolve only categories the request's channel shows, so a link to a category the channel does not show is left out. A change to a category's channel assignment drops the cached menus.
+  - `@endora-commerce/mod-search`: a product's indexed category slugs on a channel are the categories that channel shows. A change to a category's channel assignment re-projects that category's products on the channel. Every product on the channel is re-projected instead when the channel went from no category assignment to some, or from some to none. That is told from the state recorded for the channel's documents, kept beside the index marks, so several categories changing at once are handled. A full reindex records that state for every channel. `SearchIndexSync` gains `categoryScope(channelId)` and `recordCategoryScope(channelId, restricted)`: a deployment that substitutes the `searchIndexSync` registration must implement both.
+
+### Patch Changes
+
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+
+## 0.116.0
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- e2d0873: The role editor now suggests CMS read access for CMS and megamenu editors who need to select pages. Forms offers page selection only to administrators who can view CMS content. Editing other form settings keeps an existing page confirmation intact.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

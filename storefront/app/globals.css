@@ -91,6 +91,10 @@
   /* Brand / accent */
   --color-accent: var(--brand-700);
   --color-accent-hover: var(--brand-900);
+  /* Accent as text on `bg`, `surface` or `surface-alt` → text-accent-text. On `accent-soft`,
+     which stays light in dark mode, text is `text-accent`. */
+  --color-accent-text: var(--accent-text);
+  --color-accent-text-hover: var(--accent-text-hover);
   --color-accent-soft: var(--brand-50);
 
   /* Status (foreground + soft background) */
@@ -100,6 +104,11 @@
   --color-warn-soft: var(--warn-100);
   --color-bad: var(--bad-700);
   --color-bad-soft: var(--bad-100);
+
+  /* Touch target → min-h-touch / min-w-touch / h-touch / w-touch. In pixels on
+     purpose: the root font here is 14px, so Tailwind's own `-11` (2.75rem) is
+     38.5px, not 44 (issue #2863). `touch-target-size.test.ts` refuses it. */
+  --spacing-touch: 44px;
 
   /* Radii → rounded-* (overrides Tailwind defaults with the Industria scale) */
   --radius-sm: var(--r-sm);
@@ -126,13 +135,20 @@
   --brand-700: #1d4ed8;
   --brand-900: #1e3a8a;
 
+  /* The accent as a text colour. A value of its own, because the accent that carries
+     white text is too dark to read on a dark surface (see `:root.is-dark`). */
+  --accent-text: var(--brand-700);
+  --accent-text-hover: var(--brand-900);
+
   /* Ink / neutrals */
   --ink-50:  #fafafa;
   --ink-100: #f5f5f5;
   --ink-200: #e5e7eb;
   --ink-300: #d4d4d8;
-  --ink-400: #a1a1aa;
-  --ink-500: #71717a;
+  /* `text-subtle` and `text-muted`: each at least 4.5:1 on every surface a theme
+     here sets, and subtle the lighter of the two (issue #2835). */
+  --ink-400: #6e6e77;
+  --ink-500: #636369;
   --ink-600: #52525b;
   --ink-700: #3f3f46;
   --ink-800: #27272a;
@@ -328,6 +344,8 @@
   --ink-700: #e5e7eb;
   --ink-800: #f4f4f5;
   --ink-900: #fafafa;
+  --accent-text: var(--brand-200);
+  --accent-text-hover: var(--brand-100);
 }
 
 /* Industria base reset — kept in @layer base so component (@apply) classes and
@@ -402,7 +420,9 @@
   .btn--primary { @apply border-accent bg-accent text-white; }
   .btn--primary:hover { @apply border-[color:var(--brand-600)] bg-[color:var(--brand-600)]; }
 
-  .btn--dark { @apply border-[color:var(--ink-900)] bg-[color:var(--ink-900)] text-white; }
+  /* `--ink-900` turns light in dark mode, so what sits on it is `text-surface`,
+     never `text-white` (issue #2907). */
+  .btn--dark { @apply border-[color:var(--ink-900)] bg-[color:var(--ink-900)] text-surface; }
   .btn--dark:hover { @apply border-[color:var(--ink-800)] bg-[color:var(--ink-800)]; }
 
   .btn--outline { @apply border-line-strong bg-transparent text-[color:var(--ink-900)]; }
@@ -426,7 +446,7 @@
      Colour never carries the refusal on its own — the reason is always rendered
      as text beside the control, because a `disabled` button is out of the tab
      order and announces nothing. This only stops the control from *inviting* a
-     click it cannot honour. `--ink-500` on `--surface-alt` is 5.0:1, so the
+     click it cannot honour. `--ink-500` on `--surface-alt` is at least 5.4:1, so the
      label stays readable, and both tokens follow `:root.is-dark`. */
   .btn:disabled {
     @apply cursor-not-allowed border-line bg-surface-alt text-muted shadow-none;
@@ -526,9 +546,9 @@
   .industria-header { @apply sticky top-0 z-50 border-b border-line bg-surface; }
   .industria-header__inner { @apply grid h-[72px] grid-cols-[auto_1fr_auto] items-center gap-8; }
   .industria-header__brand { @apply inline-flex items-center gap-[10px] text-[18px] font-bold tracking-[-0.01em] text-fg; }
-  .industria-header__mark { @apply inline-grid h-[32px] w-[32px] place-items-center rounded-[6px] bg-[color:var(--ink-900)] font-mono text-[14px] font-semibold tracking-[-0.04em] text-white; }
+  .industria-header__mark { @apply inline-grid h-[32px] w-[32px] place-items-center rounded-[6px] bg-[color:var(--ink-900)] font-mono text-[14px] font-semibold tracking-[-0.04em] text-surface; }
   .industria-header__brand__name { @apply flex flex-col leading-none; }
-  .industria-header__brand small { @apply mt-[3px] block text-[10px] font-medium uppercase tracking-[0.12em] text-subtle; }
+  .industria-header__brand small { @apply mt-[3px] block text-[10px] font-medium uppercase tracking-[0.12em] text-muted; }
 
   .industria-search { @apply relative flex h-[44px] w-full max-w-[720px] items-stretch rounded-md border border-line bg-surface-alt transition-[border-color,background-color,box-shadow] duration-150; }
   .industria-search:focus-within { @apply border-[color:var(--brand-600)] bg-surface shadow-[0_0_0_3px_rgba(37,99,235,0.12)]; }
@@ -566,15 +586,15 @@
   .industria-nav { @apply sticky top-[72px] z-30 border-b border-line bg-surface; }
   .industria-nav__inner { @apply flex h-[48px] items-stretch gap-1; }
   .industria-nav__btn { @apply inline-flex h-full items-center gap-2 border-0 border-b-2 border-b-transparent bg-transparent px-[14px] text-[13px] font-medium text-fg-soft transition-[color,border-color] duration-100; }
-  .industria-nav__btn:hover { @apply text-accent; }
+  .industria-nav__btn:hover { @apply text-accent-text; }
   .industria-nav__btn[aria-current="page"],
-  .industria-nav__btn.is-active { @apply border-b-accent text-accent; }
+  .industria-nav__btn.is-active { @apply border-b-accent-text text-accent-text; }
   .industria-nav__sep { @apply mx-[6px] my-3 inline-block w-px bg-line; }
   .industria-nav__right { @apply ml-auto flex items-stretch gap-1; }
   .industria-nav__pill { @apply inline-flex items-center gap-[6px] rounded-full bg-ok-soft px-[10px] py-1 font-mono text-[11px] font-medium text-ok; }
   .industria-nav__pill__dot { @apply h-[6px] w-[6px] rounded-full bg-current; }
-  .industria-nav__btn--primary { @apply ml-1 h-[32px] self-center rounded-sm border-b-0 bg-[color:var(--ink-900)] px-[14px] text-white; }
-  .industria-nav__btn--primary:hover { @apply bg-[color:var(--ink-800)] text-white; }
+  .industria-nav__btn--primary { @apply ml-1 h-[32px] self-center rounded-sm border-b-0 bg-[color:var(--ink-900)] px-[14px] text-surface; }
+  .industria-nav__btn--primary:hover { @apply bg-[color:var(--ink-800)] text-surface; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -592,13 +612,13 @@
   .industria-mega__list { @apply m-0 flex list-none flex-col gap-[2px] p-0; }
   .industria-mega__list a { @apply flex items-center justify-between rounded-[6px] px-[12px] py-[8px] text-[13px] text-fg-soft transition-[background] duration-100; }
   .industria-mega__list a:hover,
-  .industria-mega__list a[aria-current="true"] { @apply bg-surface-alt text-accent; }
+  .industria-mega__list a[aria-current="true"] { @apply bg-surface-alt text-accent-text; }
   .industria-mega__heading { @apply mx-[12px] mb-[10px] block text-[11px] font-semibold uppercase tracking-[0.12em] text-muted; }
   .industria-mega__cols { @apply grid grid-cols-3 gap-6; }
   .industria-mega__promo { @apply flex flex-col gap-[10px] rounded-md border border-line bg-surface-alt p-[18px]; }
   .industria-mega__promo h4 { @apply m-0 text-[14px]; }
   .industria-mega__promo p { @apply m-0 text-[12px] text-muted; }
-  .industria-mega__promo__cta { @apply inline-flex items-center gap-[6px] text-[12px] font-medium text-accent; }
+  .industria-mega__promo__cta { @apply inline-flex items-center gap-[6px] text-[12px] font-medium text-accent-text; }
   /* Feature 168 — a `dropdown` tab's narrow list, anchored under its tab. */
   .industria-dropdown { @apply absolute left-0 top-full z-40 hidden min-w-[240px] rounded-b-md border border-line bg-surface p-[8px] shadow-lg; }
   .industria-dropdown.is-open { @apply block; }
@@ -655,6 +675,7 @@
 @layer components{
   .b2b-pricing-block { @apply flex flex-col gap-1; }
   .b2b-pricing-block--card { @apply text-[13px]; }
+  .b2b-pricing-block--listing { @apply text-[16px]; }
   .b2b-pricing-block--pdp { @apply text-[18px]; }
   .b2b-pricing-block__base { @apply flex items-baseline gap-[6px] text-[11px] text-muted; }
   .b2b-pricing-block__base--struck .b2b-pricing-block__amount,
@@ -672,7 +693,6 @@
   .b2b-pricing-block__amount--sale { @apply text-[#b91c1c]; }
   .b2b-pricing-block__amount-alt { @apply font-mono text-[0.85em] font-normal text-muted; }
   .b2b-pricing-block__suffix { @apply font-mono text-[10px] uppercase tracking-[0.04em] text-subtle; }
-  .b2b-pricing-block__suffix--alt { @apply text-line-strong; }
 }
 
 /* .industria-stock* (inline dot variant, reused across card/PDP) → @apply (feature 041) */
@@ -760,7 +780,7 @@
   .industria-cmp-card__placeholder { @apply h-[60%] w-[60%]; }
   .industria-cmp-card__sku { @apply font-mono text-[11px] text-subtle; }
   .industria-cmp-card__name { @apply text-[13px] font-semibold text-fg no-underline; }
-  .industria-cmp-card__name:hover { @apply text-accent; }
+  .industria-cmp-card__name:hover { @apply text-accent-text; }
   .industria-cmp-card__price { @apply font-mono text-[13px] text-fg; }
   .industria-cmp-card__remove { @apply absolute right-0 top-0 grid h-[24px] w-[24px] cursor-pointer place-items-center rounded border border-line bg-surface text-subtle transition-[background-color,color,border-color] duration-100; }
   .industria-cmp-card__remove:hover { @apply border-[color:var(--bad-700)] bg-bad-soft text-bad; }
@@ -864,13 +884,17 @@
   .b2b-auth__field textarea::placeholder { @apply text-transparent transition-[color] duration-150; }
   .b2b-auth__field input:focus::placeholder,
   .b2b-auth__field textarea:focus::placeholder { @apply text-subtle; }
+  /* Issue #3706 — `translate` moves with `top`: a floating label drops the resting
+     `-translate-y-1/2`, and untransitioned that drop came at once while `top` still glided, so for
+     150ms the label sat over the text in the field. */
   .b2b-auth__field label {
-    @apply pointer-events-none absolute left-[12px] top-1/2 origin-top-left -translate-y-1/2 text-[14px] font-medium text-muted transition-[top,transform,color] duration-150;
+    @apply pointer-events-none absolute left-[12px] top-1/2 origin-top-left -translate-y-1/2 text-[14px] font-medium text-muted transition-[top,transform,translate,color] duration-150;
   }
   .b2b-auth__row { @apply grid grid-cols-2 gap-3 max-[480px]:grid-cols-1; }
   .b2b-auth__actions { @apply mt-2 flex gap-2; }
-  .b2b-auth__actions button { @apply rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-white; }
+  .b2b-auth__actions button { @apply inline-flex items-center justify-center gap-2 rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-surface; }
   .b2b-auth__actions button:hover { @apply bg-[color:var(--ink-800)]; }
+  .b2b-auth__actions button[aria-busy='true'] { @apply cursor-progress opacity-80; }
   /* Issue #193 — federated sign-in block. Rendered only when at least one
      provider can actually complete a sign-in, so the rule below never
      introduces an empty region. The block's top margin is larger than the
@@ -882,7 +906,7 @@
     /* 44px minimum target, full width — the thumb arc on mobile (Fitts's Law).
        Bordered, never filled: the password submit is the one primary CTA on
        this screen (Von Restorff). */
-    @apply inline-flex min-h-11 w-full items-center justify-center rounded-sm border border-line bg-surface px-[16px] py-[10px] text-[14px] font-medium text-fg no-underline transition-[background-color,border-color] duration-150;
+    @apply inline-flex min-h-touch w-full items-center justify-center rounded-sm border border-line bg-surface px-[16px] py-[10px] text-[14px] font-medium text-fg no-underline transition-[background-color,border-color] duration-150;
   }
   .b2b-auth__social-btn:hover { @apply border-line-strong bg-surface-alt; }
   .b2b-auth__social-btn:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
@@ -900,6 +924,7 @@
   /* Why the visitor is on the sign-in page — information, not an error. */
   .b2b-auth__notice { @apply m-0 rounded-sm border border-line bg-surface-alt px-[12px] py-[10px] text-[13px] text-fg-soft; }
   .b2b-auth__hint { @apply mt-4 text-[12px] text-muted; }
+  .b2b-auth__field-error { @apply mt-4 text-[12px] text-bad; }
   .b2b-auth p.b2b-auth__hint { @apply mt-4; }
   .b2b-auth .b2b-auth__form + p.b2b-auth__hint { @apply mt-8; }
   /* Feature 173 — the registry lookup beside the tax ID. The button is
@@ -908,7 +933,7 @@
   .b2b-auth__lookup { @apply flex items-stretch gap-2 max-[480px]:flex-col; }
   .b2b-auth__lookup > .b2b-auth__field { @apply flex-1; }
   .b2b-auth__secondary {
-    @apply inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-sm border border-line bg-surface px-[14px] py-[8px] text-[14px] font-medium text-fg transition-[background-color,border-color] duration-150;
+    @apply inline-flex min-h-touch shrink-0 items-center justify-center gap-2 rounded-sm border border-line bg-surface px-[14px] py-[8px] text-[14px] font-medium text-fg transition-[background-color,border-color] duration-150;
   }
   .b2b-auth__secondary:hover { @apply border-line-strong bg-surface-alt; }
   .b2b-auth__secondary:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
@@ -927,15 +952,94 @@
   .b2b-account__nav { @apply flex flex-col gap-[2px]; }
   .b2b-account__nav a { @apply rounded-sm px-[12px] py-[8px] text-[13px] text-fg-soft; }
   .b2b-account__nav a:hover { @apply bg-surface-alt; }
+  .b2b-account__nav a[aria-current] { @apply bg-surface-alt font-semibold text-fg; }
+  /* Issue #3224 — on a phone, where the menu stands above the page, its links are
+     folded behind this button; the same width at which `.b2b-account` is one column. */
+  .b2b-account__menu { @apply flex flex-col gap-[2px] max-[720px]:hidden; }
+  .b2b-account__menu[data-open='true'] { @apply max-[720px]:flex; }
+  .b2b-account__menu a { @apply max-[720px]:flex max-[720px]:min-h-touch max-[720px]:items-center max-[720px]:text-[14px]; }
+  .b2b-account__menu .b2b-account__logout { @apply max-[720px]:min-h-touch; }
+  .b2b-account__menu-toggle { @apply mt-2 hidden min-h-touch w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-line-strong bg-surface px-[12px] py-[8px] text-left text-[14px] font-medium text-fg max-[720px]:flex; }
+  .b2b-account__menu-toggle:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
+  /* The button needs script; without it the links stay in view. */
+  @media (scripting: none) {
+    .b2b-account__menu { @apply max-[720px]:flex; }
+    .b2b-account__menu-toggle { @apply max-[720px]:hidden; }
+  }
+  .b2b-account__menu-current { @apply block text-[13px] font-normal text-muted [overflow-wrap:anywhere]; }
   .b2b-account__logout { @apply mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-line bg-surface-alt px-[12px] py-[8px] text-center text-[13px] font-medium text-fg-soft transition-[background-color,border-color,color] duration-150; }
   .b2b-account__logout:hover { @apply border-line-strong bg-surface text-[color:var(--ink-900)]; }
   .b2b-account__logout:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
   .b2b-account__panel { @apply rounded-lg border border-line bg-surface p-[22px]; }
-  .b2b-account__panel h2 { @apply mt-0; }
+  /* Issue #3224 — a page's own heading, then its sections: each level a step smaller. */
+  .b2b-account__panel h1 { @apply text-[24px] break-words; }
+  .b2b-account__panel h2 { @apply text-[18px]; }
+  .b2b-account__panel h3 { @apply text-[15px]; }
+  /* Issue #3706 — a page that is a `.b2b-auth` card (orders, an order, paid orders, returns) sits in
+     the panel, which is already a card: inside it the page keeps the class's heading and muted
+     paragraphs but not the card, whose border, padding and margins took a phone's width (Law of
+     Common Region). Outside the panel — a guest's return, sign-in — the card stays. A root without
+     a width of its own gets the account pages' 720px rather than the sign-in card's 480px. */
+  .b2b-account__panel > .b2b-auth { @apply m-0 max-w-[720px] rounded-none border-0 bg-transparent p-0; }
+  /* Issue #3386 — the base rule gives headings no margin, so a section heading touched the table
+     above it and the form below. More space above than below ties it to its own section (Law of
+     Proximity). `:where()` keeps these at one class, so the dialog title's own `m-0`, a utility
+     class and a component's own heading rule all still win. */
+  .b2b-account__panel :where(h2) { @apply mt-[32px] mb-[12px]; }
+  .b2b-account__panel :where(h3) { @apply mt-[24px] mb-[8px]; }
+  .b2b-account__panel :where(h2, h3):first-child { @apply mt-0; }
+  /* Issue #3386 — the members, roles and payers pages' tabs. A tab is a link; the one marked
+     `aria-current` is the open one and looks it — a border, a tint and the weight, never colour
+     alone — so the look cannot drift from what a screen reader is told. */
+  .b2b-account__tabs { @apply mb-[16px] flex flex-wrap gap-2; }
+  .b2b-account__tabs > [aria-current='page'] { @apply border-fg bg-surface-alt font-semibold text-fg; }
+  /* `components/TableScroll.tsx`: a table wider than the screen scrolls inside its own frame. The
+     ring is drawn inside the frame, which would clip it. */
+  .table-scroll { @apply overflow-x-auto; }
+  .table-scroll:focus-visible { @apply outline-2 -outline-offset-2 outline-[color:var(--brand-600)]; }
+  /* Issue #3386 — and it shows that it does: a soft shadow on each side where columns go on past
+     the frame. Two covers in the surface colour travel with the table (`local`) over two shadows
+     fixed to the frame (`scroll`), so a shadow shows only while there is more that way, and none
+     while the table fits. No script, so the server's markup has it too. Tokens only: it follows
+     dark mode and the theme forks. */
+  .table-scroll {
+    background-color: var(--surface);
+    background-image:
+      linear-gradient(to right, var(--surface) 30%, transparent),
+      linear-gradient(to left, var(--surface) 30%, transparent),
+      radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--color-fg) 22%, transparent), transparent),
+      radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--color-fg) 22%, transparent), transparent);
+    background-position: left center, right center, left center, right center;
+    background-size: 40px 100%, 40px 100%, 16px 100%, 16px 100%;
+    background-repeat: no-repeat;
+    background-attachment: local, local, scroll, scroll;
+  }
   .b2b-account__table { @apply w-full border-collapse; }
   .b2b-account__table th, .b2b-account__table td { @apply border-b border-line p-[10px] text-left text-[13px]; }
   .b2b-account__table th { @apply text-[11px] font-medium uppercase tracking-[0.04em] text-muted; }
   .b2b-account__table td { @apply font-mono; }
+  /* Issue #3800 — the return form's lines on a phone: one block a line, the product beside its
+     checkbox, the quantity and the reason under it with their column's name, nothing to scroll to. */
+  @media (max-width: 640px) {
+    .b2b-return-lines, .b2b-return-lines tbody { @apply block; }
+    .b2b-return-lines thead { @apply sr-only; }
+    .b2b-return-lines tr { @apply grid grid-cols-[auto_minmax(0,1fr)] gap-x-[10px] gap-y-[10px] border-b border-line py-[12px]; }
+    .b2b-return-lines td { @apply border-0 p-0; overflow-wrap: anywhere; }
+    .b2b-return-lines td[data-label] { @apply col-start-2; }
+    .b2b-return-lines td[data-label]::before { content: attr(data-label); @apply mb-1 block text-[12px] text-muted; }
+    .b2b-return-lines select { @apply w-full max-w-full; }
+    .b2b-return-lines select, .b2b-return-lines input[type='number'] { @apply min-h-touch; }
+  }
+  /* The customer's list of returns on a phone: one block a case, each value under its column's
+     name, two beside each other, the product and the refund on a line of their own. */
+  @media (max-width: 640px) {
+    .b2b-return-list, .b2b-return-list tbody { @apply block; }
+    .b2b-return-list thead { @apply sr-only; }
+    .b2b-return-list tr { @apply grid grid-cols-2 gap-x-[16px] gap-y-[10px] border-b border-line py-[12px]; }
+    .b2b-return-list td { @apply border-0 p-0; overflow-wrap: anywhere; }
+    .b2b-return-list td[data-wide] { @apply col-span-2; }
+    .b2b-return-list td[data-label]::before { content: attr(data-label); @apply mb-1 block font-sans text-[12px] text-muted; }
+  }
   /* Issue #1178 — a link in an account table. The base reset gives every <a>
      the inherited colour and no underline, so a link there read as the cell's
      text. This is the one class such a link carries: underlined (never colour
@@ -950,12 +1054,12 @@
   .b2b-account__link:focus-visible { @apply rounded-sm outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
   /* In a cell: the 44px touch floor, pulled into the cell's own 10px padding
      so the row does not grow (Fitts's Law, WCAG 2.5.8). */
-  .b2b-account__table .b2b-account__link { @apply -my-[10px] inline-flex min-h-11 min-w-11 items-center; }
+  .b2b-account__table .b2b-account__link { @apply -my-[10px] inline-flex min-h-touch min-w-touch items-center; }
   /* Issue #1214 — the same class outside the tables. In a sentence it stays
      inline: WCAG 2.5.8 exempts an inline target, and growing it would break
      the line spacing. A link on a line of its own (a back link, "View order")
      takes `--standalone`, the 44px floor (Fitts's Law). */
-  .b2b-account__link--standalone { @apply inline-flex min-h-11 items-center; }
+  .b2b-account__link--standalone { @apply inline-flex min-h-touch items-center; }
   /* Inside a success or error notice the link takes the notice's own colour,
      contrast-checked against that background; the accent, and in dark mode the
      light brand tint, are not — the notice backgrounds stay light in dark
@@ -966,13 +1070,13 @@
      only the name — its first child — is underlined, so the SKU does not read
      as a second link. After the table rule, whose `inline-flex items-center`
      it overrides at the same specificity. */
-  .b2b-account__link.b2b-account__link--stacked { @apply flex min-h-11 flex-col items-start justify-center no-underline; }
+  .b2b-account__link.b2b-account__link--stacked { @apply flex min-h-touch flex-col items-start justify-center no-underline; }
   .b2b-account__link--stacked > :first-child { @apply underline underline-offset-2; }
   .b2b-account__link--stacked:hover > :first-child { @apply decoration-2; }
   .b2b-account__comments { @apply m-0 flex list-none flex-col gap-[10px] p-0; }
   .b2b-account__comments li { @apply rounded-md border border-line bg-surface-alt px-[14px] py-[10px]; }
   .b2b-account__comments li small { @apply block text-[11px] text-subtle; }
-  .b2b-account__comments li p { @apply mb-0 mt-[4px] text-[13px] leading-[1.5] text-fg; }
+  .b2b-account__comments li p { @apply mb-0 mt-[4px] text-[13px] leading-[1.5] text-fg whitespace-pre-line; }
   /* Modal dialog primitive (`components/ModalDialog.tsx`, issue #801) — a
      native <dialog> in the top layer. Never set `display` on `.b2b-dialog`
      itself: it would override the closed dialog's UA `display: none`. A 16px
@@ -984,16 +1088,19 @@
   .b2b-dialog__head { @apply flex items-center justify-between gap-3 border-b border-line py-[6px] pl-[16px] pr-[6px]; }
   .b2b-dialog__title { @apply m-0 text-[15px] font-semibold text-fg; }
   .b2b-dialog__body { @apply min-h-0 flex-1 overflow-y-auto p-[16px]; }
+  /* Issue #3386 — two fields in a dialog body (the join request's *Place in* and *Role*) stood
+     edge to edge, the second's label against the first's hint: the form's own row gap. */
+  .b2b-dialog__body > .b2b-auth__field + .b2b-auth__field { @apply mt-[14px]; }
   /* Issue #804 — the action row of a confirmation or a form: pinned under the
      scrolling body, primary action last (rightmost), each target at the 44px
      touch floor (Fitts). Wraps rather than overflows on a narrow phone. */
   .b2b-dialog__foot { @apply flex flex-wrap items-center justify-end gap-2 border-t border-line px-[16px] py-[12px]; }
-  .b2b-dialog__foot > .btn { @apply min-h-11 justify-center; }
+  .b2b-dialog__foot > .btn { @apply min-h-touch justify-center; }
   /* The default trigger reads as an inline link: it carries `.b2b-account__link`
      too (issue #1178), which paints it; this is the button reset and the 44px
      touch floor, pulled into the table cell's own padding so the row does not
      grow (Fitts). */
-  .b2b-dialog__trigger { @apply -my-[10px] inline-flex min-h-11 cursor-pointer items-center border-0 bg-transparent p-0 font-sans text-[13px]; }
+  .b2b-dialog__trigger { @apply -my-[10px] inline-flex min-h-touch cursor-pointer items-center border-0 bg-transparent p-0 font-sans text-[13px]; }
   /* Issue #1220 — a shared link inside `.b2b-auth__warning` takes the warning
      ink, not the accent: in dark mode the accent is the light brand tint,
      unreadable on the pale amber. The underline still marks it as a link (never
@@ -1017,16 +1124,24 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
   background: var(--line);
 }
 
+/* The checkout header stays at the top of the screen, so a field the browser scrolls to — the first
+   empty one after a refused submit — stops below it instead of behind it. */
+html:has(.b2b-checkout-header) { scroll-padding-top: 88px; }
+
 /* Floating-label state selectors (R5 residual — :has()/:placeholder-shown). */
-.b2b-auth__field:has(textarea) label { top: 18px; transform: translateY(0); }
+/* Issue #3386 — `transform` here leaves alone the `-translate-y-1/2` that centres a resting label,
+   which Tailwind 4 writes as `translate` from `--tw-translate-y`: a label at the top of its field was
+   lifted by half its height through the field's top edge — always beside a select, on focus in a
+   text box. Undone through the variable, as #3364 does, which the production build keeps. */
+.b2b-auth__field:has(textarea) label { top: 18px; transform: translateY(0); --tw-translate-y: 0px; }
 .b2b-auth__field:has(input:focus) label,
 .b2b-auth__field:has(textarea:focus) label,
 .b2b-auth__field:has(input:not(:placeholder-shown)) label,
 .b2b-auth__field:has(textarea:not(:placeholder-shown)) label,
-.b2b-auth__field:has(select) label { top: 6px; transform: translateY(0) scale(0.82); }
+.b2b-auth__field:has(select) label { top: 6px; transform: translateY(0) scale(0.82); --tw-translate-y: 0px; }
 .b2b-auth__field:has(input:focus) label,
 .b2b-auth__field:has(textarea:focus) label,
-.b2b-auth__field:has(select:focus) label { color: var(--brand-700); }
+.b2b-auth__field:has(select:focus) label { color: var(--accent-text); }
 /* A checkbox or a radio inside a field is not a text box: it keeps its own size instead of the
    full-width bordered input above, and its label sits beside it in the line instead of floating
    over a box that is not there — the custom fields' yes/no and choice controls on registration
@@ -1055,8 +1170,9 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
   position: static;
   top: auto;
   transform: none;
-  /* Tailwind 4's `-translate-y-1/2` is the `translate` property, not `transform`. */
-  translate: none;
+  /* Undoes `-translate-y-1/2`, which Tailwind 4 writes as `translate` from this variable. Not
+     `translate: none`: the production build folds it into `transform` and loses it (#3364). */
+  --tw-translate-y: 0px;
   pointer-events: auto;
   font-size: 14px;
   font-weight: 400;
@@ -1083,9 +1199,10 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 .b2b-stacked.b2b-stacked .b2b-auth__field label,
 .b2b-stacked.b2b-stacked .b2b-auth__field .b2b-stacked__label {
   position: static;
-  /* Tailwind 4's `-translate-y-1/2` is the `translate` property, not `transform`. */
   transform: none;
-  translate: none;
+  /* Undoes `-translate-y-1/2`, which Tailwind 4 writes as `translate` from this variable. Not
+     `translate: none`: the production build folds it into `transform` and loses it (#3364). */
+  --tw-translate-y: 0px;
   pointer-events: auto;
   font-size: 13px;
   font-weight: 500;
@@ -1130,7 +1247,7 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 .b2b-stacked summary { cursor: pointer; list-style: none; }
 .b2b-stacked summary::-webkit-details-marker { display: none; }
 .b2b-stacked__add {
-  display: inline-flex; min-height: 44px; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--color-accent);
+  display: inline-flex; min-height: 44px; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--accent-text);
 }
 .b2b-stacked__add:hover { text-decoration: underline; }
 button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor: pointer; font-family: inherit; }
@@ -1169,6 +1286,20 @@ button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor
   line-height: 1.5;
   white-space: nowrap;
 }
+/* The withdrawal from a contract (issue #905): the products are listed only once "some" is chosen,
+   without JavaScript; a line's name is its checkbox's label, 44px tall. */
+.b2b-withdraw__choice { display: flex; min-height: 44px; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; color: var(--color-fg); }
+.b2b-withdraw__choice input { width: 18px; height: 18px; flex: none; margin: 0; }
+.b2b-withdraw__scope > .b2b-withdraw__choice + .b2b-withdraw__choice { margin-top: 0; }
+.b2b-withdraw__scope:has(input[value='whole_order']:checked) .b2b-withdraw__lines { display: none; }
+.b2b-withdraw__lines { margin: 0; padding: 0; list-style: none; }
+.b2b-withdraw__lines li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; border-top: 1px solid var(--line); padding: 6px 0; }
+.b2b-withdraw__lines .b2b-withdraw__choice { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.b2b-withdraw__lines li:has(input[type='checkbox']:not(:checked)) .b2b-withdraw__qty { display: none; }
+.b2b-withdraw__qty { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.b2b-withdraw__qty input { width: 72px; min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 10px; font-size: 14px; color: var(--color-fg); }
+@media (max-width: 480px) { .b2b-withdraw__qty { margin-left: 28px; } }
+.b2b-withdraw__chosen { margin: 0; padding: 0; list-style: none; }
 .b2b-stacked__card { border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 16px; }
 @media (max-width: 480px) { .b2b-stacked__card { padding: 16px; } }
 .b2b-stacked__card > * + * { margin-top: 12px; }
@@ -1206,7 +1337,7 @@ button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor
 /* .b2b-cta — shared dark CTA atom (used in 5 files) → @apply (feature 041) */
 @layer components{
   .b2b-cta {
-    @apply inline-flex items-center gap-2 rounded-md bg-[color:var(--ink-900)] px-[16px] py-[10px] text-[13px] font-medium text-white;
+    @apply inline-flex items-center gap-2 rounded-md bg-[color:var(--ink-900)] px-[16px] py-[10px] text-[13px] font-medium text-surface;
   }
   .b2b-cta:hover { @apply bg-[color:var(--ink-800)] no-underline; }
 }
@@ -1706,7 +1837,7 @@ select:focus-visible {
     @apply relative flex min-h-[52px] flex-col items-center justify-center gap-[3px]
       px-1 pt-[6px] pb-[4px] text-[10px] font-medium text-subtle;
   }
-  .m-tabbar__item.is-active { @apply text-accent; }
+  .m-tabbar__item.is-active { @apply text-accent-text; }
   .m-tabbar__badge {
     @apply absolute right-[calc(50%-22px)] top-[5px] inline-flex h-[16px] min-w-[16px]
       items-center justify-center rounded-full border-2 border-surface bg-accent px-[4px]
@@ -1784,16 +1915,17 @@ select:focus-visible {
   .mm__row__main b { display: block; font-size: 14px; font-weight: 500; color: var(--ink-900); }
   .mm__row__main span { display: block; font-size: 11px; color: var(--ink-400); font-family: var(--font-mono); }
   .mm__row__chev { display: inline-flex; color: var(--ink-300); }
-  .mm__row.feat { background: var(--ink-900); color: #fff; border-radius: 12px; margin: 14px 16px; border: 0; padding: 16px; }
-  .mm__row.feat:hover, .mm__row.feat:active { background: var(--ink-800); }
+  /* Fixed colours: the row is a dark card in both modes, and its texts are light. */
+  .mm__row.feat { background: #18181b; color: #fff; border-radius: 12px; margin: 14px 16px; border: 0; padding: 16px; }
+  .mm__row.feat:hover, .mm__row.feat:active { background: #27272a; }
   .mm__row.feat .mm__row__ic { background: rgba(255, 255, 255, 0.12); color: #fff; }
   .mm__row.feat .mm__row__main b { color: #fff; }
   .mm__row.feat .mm__row__main span { color: #9fb4f5; }
   .mm__promo { margin: 14px 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-alt); display: flex; flex-direction: column; gap: 9px; }
-  .mm__promo__head { display: inline-flex; align-items: center; gap: 8px; color: var(--brand-700); }
+  .mm__promo__head { display: inline-flex; align-items: center; gap: 8px; color: var(--accent-text); }
   .mm__promo b { font-size: 14px; color: var(--ink-900); }
   .mm__promo p { margin: 0; font-size: 12px; color: var(--ink-500); line-height: 1.5; }
-  .mm__promo__cta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--brand-700); }
+  .mm__promo__cta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--accent-text); }
   .mm__foot { padding: 14px 16px; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
   /* Issue #2144 — language + currency when the topbar is gone. Reuse
      `.industria-topbar__switcher` so list reset, aria-current and the

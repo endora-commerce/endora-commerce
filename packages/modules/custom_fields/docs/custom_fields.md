@@ -54,16 +54,22 @@ that later edits it, with the same sections in the same order. The page has its 
      new **Order** field cannot be keyed `extensions` either, so that the order keeps the key free
      for the fields modules will add to it; an order field keyed `extensions` made before keeps
      working.
-2. **Labels** — the **default label** (required) and one label per admin language, today English and
-   Polish. A record shows the label in the reader's language and falls back to the default label.
+2. **Labels** — the **default label** (required) and one label for every
+   language enabled on the Languages screen, each optional. A record shows the label in the
+   reader's language and falls back to the default label. A label in a language that is no longer
+   enabled stays in the form and is kept on save.
 3. **Options**, for *Single choice* and *Multiple choice* — **Add option** adds a row with:
    - its **stored value**, what records hold — unique within the field;
-   - its **default label** (required) and a label per admin language;
+   - its **default label** (required) and a label for every enabled language. With more than two
+     languages they are folded under **Translations**, which says how many are filled in; **Show
+     all translations** above the options opens every option at once;
    - **Default**, the option a new record starts with. A *Single choice* field can have one default
      option at most; a *Multiple choice* field can have several. Neither needs one;
    - **Move up** / **Move down**, the order the options are offered in, and **Remove**.
    The options are saved together with the field, so nothing is written until **Add field**.
 4. **Rules**
+   - **Web address** — offered for a *Text* field. Its values are shown as links. See
+     [Web address fields](#web-address-fields).
    - **Required** — a record cannot be saved without a value.
    - **Who can see the value** — *Internal* (administrators only, the default) or *Customer* (also
      returned to the customer in the storefront and to integrations using the external API).
@@ -102,7 +108,7 @@ Click a field's label in the table, or choose **Edit** in the row's actions menu
 on its own page (`/custom-fields/<id>`), in the same form as **New field**. The record type, the key
 and the type are shown as fixed text; the rest can be changed:
 
-- **Labels** — the default label (required) and the label per admin language.
+- **Labels** — the default label (required) and the label in every enabled language.
 - **Options** of a choice field — the section is marked **Applies immediately**: each option is
   changed on its own, at once, without pressing **Save**:
   - its default label and its label per language, saved when you leave the field or press Enter;
@@ -115,6 +121,7 @@ and the type are shown as fixed text; the rest can be changed:
   - **Add option**, with its stored value — not one another option already uses — and labels.
   An option's **stored value** never changes — it is what records hold — so relabelling an option
   keeps every record and every filter on it working.
+- **Web address**, for a *Text* field. See [Web address fields](#web-address-fields).
 - **Required** — switching it on explains what follows: records that already exist keep their
   values, and a record without a value for this field is asked for one the next time its custom
   fields are edited. Nothing is filled in for you.
@@ -138,6 +145,34 @@ with a link to the screen where it is managed.
 **What cannot change.** The key, the record type and the type are fixed once the field exists. To change
 them, create a new field. An option still in use cannot be removed. No edit ever changes a value a
 record already holds.
+
+## Web address fields {#web-address-fields}
+
+Some records have a page in another system — the same customer in a CRM, a project in a document
+store. Mark a *Text* field as a **Web address**, paste the page's address into it, and the address
+opens with one click.
+
+- **Where it is a link.** In the custom-field panel of every record that shows one — projects,
+  orders, quote requests, customers, organizations, opportunities and tasks — and in a project's
+  list of fields for somebody who may only read the project. The link opens in a new tab and does
+  not give the other site access to the admin page. When the field can be edited, the box to change
+  it stays and the saved address is shown as a link beside it. Elsewhere — notes, history, cards,
+  documents, the list of an opportunity's fields for somebody who may only read the opportunity,
+  the storefront and the API — the value is shown as the text it is.
+- **What can be saved.** A whole address starting with `http://` or `https://`, of at most 2 048
+  characters: no user name or password in it, no spaces or backslashes, and no invisible
+  characters, such as one that reverses the direction of the text. Anything else is refused when it
+  is saved, at the field, on every record type — including a value a buyer enters in the
+  storefront, who is told the same rule. An empty value is allowed unless the field is required.
+- **An address with letters outside the Latin alphabet** in its domain (`bücher.example`) is
+  accepted. Such a domain can look like another one, so the link is followed by the domain as the
+  browser will visit it (`xn--bcher-kva.example`), as it is for a domain written with `%` codes.
+- **Marking a field already in use** keeps every stored value. A value that is not an address is
+  shown as plain text and does not stop anybody saving the record's other fields; it is refused
+  only when somebody changes it. A value carried from a quote request, order or opportunity that
+  is not an address is not carried, like any value the target field cannot take.
+- **Removing the mark** keeps the values; they are shown as plain text again. Changing the field's
+  type away from *Text* removes the mark.
 
 ## Admin access
 
@@ -399,9 +434,12 @@ project, customer and product forms that modules declare — without a deploy. I
 fields: that is what custom fields are for. It changes the fields a form already has, and the fields
 other modules add to it:
 
-- **Label, help and placeholder.** Each is written in every admin language (English and Polish). A
-  text filled in for one language and left empty for another cannot be saved; leave every language
-  empty to keep the deployment's text, or the core one.
+- **Label, help and placeholder.** Each can be written in every language enabled on the Languages
+  screen. English is required once any language is filled in, because a reader whose language has no
+  text sees the English one; the others are optional. Leave every language empty to keep the
+  deployment's text, or the core one. A text in a language that is no longer enabled stays in the
+  form and is kept on save. With more than two languages, English stays in view and the others are
+  folded under **Translations**; a text that is too long opens them.
 - **Position.** Move a field up or down within its section with the arrows, or choose a position:
   the end of a section, or before or after another field.
 - **Hidden** and **read-only.** These change only how the form looks. They do **not** restrict the
@@ -446,8 +484,8 @@ change with its values before and after.
 | --- | --- | --- |
 | `GET /api/v1/admin/custom-fields/entity-types` | `custom_fields:read` | The entity types offered now, each with `listFilter`: whether its fields may be list filters, `carryTargets`: the types its fields may carry to, leaving out a type whose module is switched off, and `customerInputSurfaces`: the buyer input surfaces its fields may be opened on (`organization.register` and `organization.account` for `organization`, `organization.register` for `customer`, `[]` otherwise). |
 | `GET /api/v1/admin/custom-fields/definitions?entityType=…` | `custom_fields:read` | The fields of a type, each with `listFilter` and `carryTo`, the types it carries to (a type whose module is switched off is left out). |
-| `POST /api/v1/admin/custom-fields/definitions` | `custom_fields:write` | Create a field; `listFilter` is optional and refused with `422` for a type that does not offer it; `carryTo` is optional (default `[]`); `customerInput` (the surfaces the field is open on, default `[]`) and `adminAccess` (`edit`, `read` or `hidden`, default `edit`) are optional. |
-| `PATCH /api/v1/admin/custom-fields/definitions/:id` | `custom_fields:write` | Change `labelDefault`, `label`, `required`, `audience`, `listFilter`, `carryTo` (the whole new list), `customerInput` (the whole new list) or `adminAccess`; absent members are left as they are. Only a **newly added** `carryTo` entry is judged, so re-sending a carry that has since become incompatible is accepted, and an entry naming a switched-off module is kept whatever the list sent. |
+| `POST /api/v1/admin/custom-fields/definitions` | `custom_fields:write` | Create a field; `listFilter` is optional and refused with `422` for a type that does not offer it; `carryTo` is optional (default `[]`); `customerInput` (the surfaces the field is open on, default `[]`) and `adminAccess` (`edit`, `read` or `hidden`, default `edit`) are optional; `webAddress` is optional (default `false`) and refused for a field that is not `text`. |
+| `PATCH /api/v1/admin/custom-fields/definitions/:id` | `custom_fields:write` | Change `labelDefault`, `label`, `required`, `audience`, `listFilter`, `webAddress`, `carryTo` (the whole new list), `customerInput` (the whole new list) or `adminAccess`; absent members are left as they are, and a change of `valueType` away from `text` sets `webAddress` to `false`. Only a **newly added** `carryTo` entry is judged, so re-sending a carry that has since become incompatible is accepted, and an entry naming a switched-off module is kept whatever the list sent. |
 | `POST`, `PATCH`, `DELETE …/definitions/:id/options[/:optionId]` | `custom_fields:write` | Add, change (labels, `isDefault`, `sortOrder` — never `value`) or remove an option. `409` for an option in use. |
 | `GET /api/v1/admin/custom-fields/forms`, `GET …/forms/:formId` | `custom_fields:read` | The declared forms, and one form's layers, locks and operator rows (*Form layout*); `404` for a form no module declares. |
 | `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | Set the operator layout of some fields of a form, each entry the field's whole operator state with the `version` read (`0` for none); answers the form's rows and the `operationId` to undo. `422` `FORM_LAYOUT_OVERRIDE_INVALID` with `details[].path` and `code`, `409` `FORM_LAYOUT_VERSION_CONFLICT`. |
@@ -455,7 +493,11 @@ change with its values before and after.
 | `POST …/forms/operations/:operationId/undo` | `custom_fields:forms` | Undo a set or a reset, field by field; answers `undoStatus` and the `conflicts` left alone. `409` `FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. |
 | `GET /api/v1/custom-fields/input-surfaces/:surface` | none — anonymous, also on a store closed to anonymous visitors | The fields open on a buyer input surface, per entity type in their order: `key`, `valueType`, `required`, `label` and option `label`s in the request's language (falling back to the default label), `options` and `sortOrder`. Never a stored value, the audience, the admin access or an internal field. An unknown surface answers `200` with `entities: {}`. |
 
-Every definition answers `customerInput` and `adminAccess`. `adminAccess` is read by the admin
+Every definition answers `customerInput`, `adminAccess` and `webAddress`. A record write that changes
+the value of a `webAddress` field to anything but a whole `http` or `https` address is refused with
+the host's `422` `CUSTOM_FIELD_VALUE_INVALID`, the entry naming the field with the code `wrong_type`;
+a stored value the write leaves out, or sends unchanged, is accepted. Answers carry the stored text
+as it is: `webAddress` changes no value an API client or a customer is given. `adminAccess` is read by the admin
 panels only: no endpoint accepts, answers, filters, exports or audits a value differently because of
 it.
 
@@ -464,6 +506,7 @@ The definition and option routes refuse with these codes:
 | Status | Code | When | `details` |
 | --- | --- | --- | --- |
 | `404` | `CUSTOM_FIELD_NOT_FOUND` | the field does not exist | — |
+| `400` | `VALIDATION_FAILED` | `webAddress: true` on a field that is not `text`, also when the same request changes the type | one entry with `path` `webAddress` |
 | `409` | `CUSTOM_FIELD_KEY_CONFLICT` | creating a field under a key the record type already uses | — |
 | `409` | `CUSTOM_FIELD_HOST_MANAGED` | creating, changing or deleting a field of a record type another module manages (products, on **Catalog → Attributes**), or of a type whose module is switched off | — |
 | `409` | `CUSTOM_FIELD_OPTION_IN_USE` | removing an option that a record still holds | `value`, `label` — the option's stored value and default label |

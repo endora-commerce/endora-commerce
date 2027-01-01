@@ -16,7 +16,8 @@ both render the same chronological history.
 
 ## Statuses
 
-Six values, replacing the foundation-era set:
+Seven values. The first six replaced the foundation-era set; `Superseded` came with quotes
+based on another one:
 
 - `Created from admin` — prepared by a sales rep / admin, awaiting customer acceptance. A quote
   an operator creates stays **unshared** — invisible to the customer — until it is shared; see
@@ -26,15 +27,46 @@ Six values, replacing the foundation-era set:
 - `Completed` — an order has been placed from this Quote Request.
 - `Canceled` — rejected by either party (with optional reason).
 - `Expired` — auto-flipped by the expiry worker when the configured threshold elapses.
+- `Superseded` — closed by the share of a newer quote based on this one; see
+  [Quotes based on another one](#based-on-another). Neither canceled nor expired, and never open again.
 
-`Canceled`, `Completed`, and `Expired` are terminal.
+`Canceled`, `Completed`, `Expired` and `Superseded` are terminal. Code that reads quote statuses
+must expect values it does not know yet: `QuoteRequestStatus` is marked extensible, and an
+unknown value is to be treated as closed, neither open nor orderable.
+
+## The admin list: status and origin {#admin-list-status-origin}
+
+The admin list shows one status per quote, and who made the quote in an **Origin** column of its
+own. `Created from admin` says who made a quote rather than where it stands, so the list names an
+open quote by its state instead:
+
+- **Not shared** — an operator's quote the customer cannot see yet;
+- **Awaiting customer** — the customer has the next move: a shared operator's quote, or a request
+  the operator answered with a revision the customer has not accepted yet;
+- **Pending** — a customer's request waiting for the operator's answer.
+
+A closed quote shows its status. The quote's own screen keeps showing the stored status, and the
+list's status filter still offers the stored statuses, *Created from admin* included.
+
+**Origin** is *Admin* for a quote an operator created on the *Create quote request* screen, and
+*Customer* for one raised the buyer's way: the customer's own request, *Submit again*, a basket and
+a shopping list converted to a quote. **An operator's *Clone to quote* on an order and an operator's
+quick-order build read *Customer* today too**: both take the buyer's path, which records the customer
+as the quote's creator. It does not change
+as the quote moves on, so an approved or expired operator's quote is still *Admin*. The origin
+filter beside the status filter narrows the list to either; on the API it is `source=admin` or
+`source=customer`, and each row answers `source`. The **Sharing** filter is under *More filters*.
+
+Saved views store the origin filter and the column. A view saved before the column existed keeps
+the columns it was saved with; add the column to it from the column picker and save it again.
 
 ## Public surface
 
 Customer endpoints require a customer session, and the three that create a
 quote request or fill a basket also an organization permission of the
-member's role — see *Organization permissions*; admin endpoints are
-gated by `rfqs:handle`. PATCH-shaped endpoints accept `If-Match`
+member's role — see *Organization permissions*; admin endpoints that change
+something are gated by `rfqs:handle`, and the admin reads accept `rfqs:read` or
+`rfqs:handle` — see [Read-only access](#read-only-access). PATCH-shaped endpoints accept `If-Match`
 versions for optimistic concurrency, and customer accept/reject
 revision additionally pin `expectedRevisionNumber`.
 
@@ -46,7 +78,7 @@ answered an error makes one quote request, not two.
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/quote-requests` | customer | List visible Quote Requests (the *Administrator* role expands to whole-org visibility — see *Visibility model*), newest received first: by the moment an operator shared the quote, else by its creation. Unshared quotes are never listed. |
+| `GET /api/v1/quote-requests` | customer | List visible Quote Requests (the *Administrator* role expands to whole-org visibility — see *Visibility model*), newest received first: by the moment an operator shared the quote, else by its creation. Unshared quotes are never listed. Optional `section=current\|closed` — see [Current and closed quotes](#customer-sections). |
 | `GET /api/v1/quote-requests/:id` | customer | Detail with optional `comparisonAgainstLastSeen` block while awaiting acceptance. |
 | `POST /api/v1/quote-requests` | customer | Create + submit in one call. Needs `quote_requests.create`. |
 | `PATCH /api/v1/quote-requests/:id` | customer | Edit a Pending RFQ that the internal side has not yet revised — see *Customer draft edits*. |
@@ -54,13 +86,20 @@ answered an error makes one quote request, not two.
 | `POST /api/v1/quote-requests/:id/reject-revision` | customer | Reject the latest revision with optional reason. |
 | `POST /api/v1/quote-requests/:id/resubmit` | customer | Clone an old Quote Request into a new Pending one at the customer's current prices. Needs `quote_requests.create`. |
 | `POST /api/v1/quote-requests/:id/convert-to-order` | customer | Seed the customer's cart from an Approved RFQ at the agreed unit prices and return the checkout URL. Needs `carts.create`. |
-| `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
+| `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `source` (`admin` or `customer`; absent = both — see *The admin list: status and origin*), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | admin | Detail with full actor identity in the event log, and per line the reference price and the customer's proposal — see *Reference price*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | admin | The request's history as readable entries — see *History*. |
-| `POST /api/v1/admin/quote-requests` | admin | Create on customer's behalf → status `Created from admin`, unshared. Lines may be left without a price. |
+| `GET /api/v1/admin/quote-requests/:id/line-catalog` | admin | The identification data of the quote's lines (product code, thumbnail, attribute cells, kind) — see *Line catalogue*. |
+| `POST /api/v1/admin/quote-requests/line-catalog` | admin | The same for lines not saved yet, 1–200 per request. Needs `catalog:read` as well. |
+| `POST /api/v1/admin/quote-requests/accessory-suggestions` | admin | The accessories of a batch of products, for the representative to add — see *Accessory suggestions*. Needs `catalog:read` as well. |
+| `POST /api/v1/admin/quote-requests` | admin | Create on customer's behalf → status `Created from admin`, unshared. Lines may be left without a price. With `baseQuoteRequestId`, a quote based on another one — see [Quotes based on another one](#based-on-another). |
 | `GET /api/v1/admin/quote-requests/create-defaults` | admin | `{ validityDays }` — the default validity a new quote starts with (`null` = no deadline). |
-| `POST /api/v1/admin/quote-requests/:id/share` | admin | Share an unshared quote with its customer — see *Unshared quotes and sharing*. Optional `If-Match`. |
+| `GET /api/v1/admin/quote-requests/:id/derivation-draft` | admin | The prefill of a new quote based on this one. Reads only. |
+| `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` | admin | `{ onShare }` (`close` or `keep_open`): what sharing this draft does to its base quote. Optional `If-Match`. |
+| `POST /api/v1/admin/quote-requests/:id/share` | admin | Share an unshared quote with its customer — see *Unshared quotes and sharing*. Optional `If-Match`; optional body `confirmedBaseQuoteStatus` for a quote based on another one. |
 | `PATCH /api/v1/admin/quote-requests/:id` | admin | Modify a Pending or Created from admin RFQ → triggers customer re-acceptance (an unshared quote: nobody is told). |
+| `GET /api/v1/admin/quote-requests/:id/items/:itemId/variants` | admin | The variants an operator can set on a line — see *The variant of a line*. |
+| `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant` | admin | `{ variantId, expiresInDays? }`: set the variant of a line that has none, and optionally a later validity date. Optional `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/approve` | admin | Approve a Pending RFQ whose every line has an agreed unit price. |
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | admin | Seed the basket of the customer who owns an Approved RFQ at the agreed unit prices, replacing what it held, for that customer to check out. The basket is the one of the channel the request was raised on. The same rules as the customer's own conversion; audited as `quote_request.prepare_customer_basket`. |
 | `POST /api/v1/admin/quote-requests/:id/cancel` | admin | Cancel with optional reason. |
@@ -72,8 +111,20 @@ answered an error makes one quote request, not two.
 | `GET` / `PUT /api/v1/admin/organizations/:id/quote-price-negotiation` | admin | Read / set an organization's price-negotiation value. Read needs `customers:read`, write `customers:manage`. |
 | `GET` / `PUT /api/v1/admin/customers/:id/quote-price-negotiation` | admin | Read / set a customer account's override, with the resulting effective value. Read needs `customers:read`, write `customers:manage`. |
 
-The customer create and draft-edit bodies accept at most **200 lines**; a longer
-list is refused with `400 VALIDATION_FAILED`.
+A quote request holds at most **1,000 lines**. The customer's create and draft edit and the
+operator's create and edit refuse a longer list with `400 VALIDATION_FAILED`. Those four writes
+take a request body of up to **4 MiB** (the customer's) and **8 MiB** (the operator's); an
+ordinary 1,000-line request with 200-character notes is about 0.31 MiB. A larger body is refused
+with `413 QUOTE_REQUEST_TOO_LARGE`, whose message tells the user to shorten the notes or split the
+quote into several; the admin's create and modify forms show it and keep what the user typed.
+Every other route keeps the server's default of 1 MiB.
+
+The customer's 4 MiB is the limit for the shop's own programs — integrations that call the API
+directly. The reference storefront's quote form sends a draft of up to **900 KiB** (about 0.9 MB):
+it submits through a Next.js server action, and Next refuses an action body over 1 MB before the
+API is called. A larger draft is not sent; the form shows the same sentence as
+`QUOTE_REQUEST_TOO_LARGE` and keeps the lines and the note. An ordinary 1,000-line draft with a
+2,000-character note is about 93 KB.
 
 The three endpoints that assign a sales representative *to* an organization —
 `GET`, `POST` and `DELETE` under
@@ -83,8 +134,8 @@ They used to be registered here, and the split is not cosmetic: assigning a
 representative qualifies an organization, so it must keep working when quote
 requests is switched off, and it cannot be gated by a permission code declared
 by a module that can disappear. The one endpoint left above is the one that
-reads a quote request, and it is gated `rfqs:handle` precisely so that it
-disappears with this module.
+reads a quote request, and it is gated by this module's codes (`rfqs:read` or
+`rfqs:handle`) precisely so that it disappears with this module.
 
 ## Unshared quotes and sharing {#unshared-quotes-and-sharing}
 
@@ -101,7 +152,7 @@ shared.
 The Admin UI marks an unshared quote with the **Not shared** badge on its
 screen and in the list, and its screen says under the header that only your
 team can see it and the customer is not notified until it is shared. The list's
-**Sharing** filter (`sharing=unshared` or `shared` on the API) narrows it to
+**Sharing** filter, under *More filters* (`sharing=unshared` or `shared` on the API), narrows it to
 unshared or shared quotes.
 
 ### While a quote is unshared {#while-a-quote-is-unshared}
@@ -152,10 +203,13 @@ A share is refused, with nothing written and nobody told, when:
 | --- | --- |
 | The quote is already shared — a quote a customer submitted and an operator quote from before this behaviour included | `409 RFQ_ALREADY_SHARED` |
 | The quote is no longer `Created from admin` (it was cancelled or expired) | `409 RFQ_NOT_QUOTED` |
+| The quote is `Superseded` | `409 RFQ_SUPERSEDED` |
 | `If-Match` names an older version | `409 VERSION_CONFLICT` |
 | A line has no agreed unit price | `409 QUOTE_INCOMPLETE`; `details.code` is `share` and `details.lines` names each such line (`id`, `position`, `productName`, `variantLabel`, `groupName`) in display order |
+| A line of a product sold in variants names none, or one that was deleted | `409 QUOTE_LINE_VARIANT_MISSING`; `details.lines` names each such line in the same way |
 | The customer account no longer belongs to the quote's Organization, was deleted or anonymised, or is blocked | `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE`; `details.code` is `not_member`, `inactive` or `blocked` |
 | A module's hook refuses it | the hook's own status, code and `details` — see [Hookable action](#hookable-action) |
+| The share would close the quote's base quote, which the customer accepted after the confirmation showed another status | `409 RFQ_BASE_QUOTE_ACCEPTED`; `details.status` is the base quote's status — see [Quotes based on another one](#based-on-another-share) |
 
 A quote of an Organization the caller may not see answers `404`. Two shares of
 the same quote at the same moment are serialised: the second answers
@@ -216,6 +270,185 @@ changes no line.
 
 No other write of this module is hookable.
 
+## Quotes based on another one {#based-on-another}
+
+A representative who has to change a quote the customer has already seen — other quantities,
+another product, a better price — can create a **new quote based on it** rather than revising it.
+The new quote, the *derived* quote, starts from the old one, its *base* quote: it gets its own
+number, and the two are linked both ways. When the new quote is shared, the base quote can be
+closed as `Superseded`, so the customer can no longer accept or order it at the old prices.
+
+### Creating one {#based-on-another-create}
+
+**New quote based on this one** is the first item of the **More** menu on a quote's screen, in every
+status, shared or not, and a quote can be the base of any number of quotes. It needs `rfqs:handle`
+and access to the quote's Organization; anybody else is answered as if the quote did not exist. It
+opens the *Create quote request* screen filled from the base quote. Nothing is stored until you save,
+and leaving the screen records nothing on the base quote.
+
+- **Copied**: the buyer Organization, contact, branch and payer (each while it is still eligible;
+  otherwise the picker asks), the currency, the sales channel, the header note, the custom-field
+  values, the line groups and separators, and every line with its product, variant, packaging,
+  quantity, the customer's line note, your line description, position and agreed price. A line
+  whose product you may no longer use is left out, and the screen names it.
+- **Not copied**: the customer's own remarks (the header note is copied only when an operator wrote
+  it; a note an operator changed counts as theirs), the customer's proposed prices, the validity
+  date (the new quote starts with the default validity, counted from its own share), the revision history and the reference prices. The
+  new quote captures reference prices of its own, so its shown discount can differ from the base
+  quote's for the same agreed price. A sales channel in another currency clears the copied prices,
+  and the screen says so.
+- **Assigned to you**, as the representative who created it.
+- **The base quote's project.** When the base quote is in a project, the new quote joins it if you
+  may link it there; the Projects module's page describes the rule. Otherwise the quote is created
+  without the link and the screen says so, unless you may not see that project.
+
+The link is set once, when the quote is created, and is never changed or removed. The buyer
+Organization of a quote based on another one cannot be changed, nor the buyer of a quote that has
+derived quotes: the create screen locks the branch, and the API refuses with
+`422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH` on the create and
+`409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED` on a change of parties. Contact and payer changes still pass.
+
+The customer's **Submit again** sets the same link to the quote it was submitted from, and never
+closes or asks about it. The new request keeps the earlier quote's representative, unless the
+Organization has representatives of its own who handle quotes and that person is not one of them:
+then, as for any other request, nobody is assigned until an operator or a module's routing does it. A representative who is no
+longer active, may no longer handle quotes or no longer reaches the Organization is not kept, and
+the request is unassigned. Requests submitted again before this behaviour was installed got the link
+from their recorded source, where that source still exists in the same Organization.
+
+### Sharing: close the base quote or keep it open {#based-on-another-share}
+
+While the base quote is open, the create screen and the draft's screen offer a choice, saved with
+the draft:
+
+- **Close the base quote when this quote is shared** — preselected. It becomes `Superseded`, and
+  the customer can no longer accept or order it. Until then it stays valid.
+- **Keep the base quote open** — the customer can accept and order both.
+
+Creating, editing or discarding the draft changes nothing on the base quote; only the share closes
+it. You may change the choice until the draft is shared. When the base quote is already closed, no
+choice is offered and its status does not change — also on a draft made while it was open and closed
+since, for example by the share of another quote based on it: the draft then says the base quote is
+already closed, and its share question says nothing about closing it.
+
+Once the quote is shared, *Related quotes* says what its share did: the base quote was closed as
+`Superseded`, was kept open, or was already closed.
+
+The create screen's banner says what sharing will do to the base quote, following the choice. The
+share confirmation — of **Share with customer** and of **Create and share** — names the base quote
+and says what will happen to it, in a paragraph of its own. A share that closes the base quote does both in one write:
+the new quote is shared and the base quote becomes `Superseded`, or neither happens. The customer
+is told about the new quote by the usual *quote prepared* notification and gets no separate message
+about the closure.
+
+- **Accepted in the meantime.** If the customer accepted the base quote after the confirmation
+  showed you its status, the share is refused with `409 RFQ_BASE_QUOTE_ACCEPTED` and changes
+  nothing. The question is asked again and says first that the customer accepted the base quote in
+  the meantime: confirm again to close the accepted quote, or switch the choice to keep it open.
+- **API clients send `confirmedBaseQuoteStatus`.** The body of `POST …/:id/share` takes the base
+  quote's status as your user was shown it (`baseQuote.status` of the detail). Without it, a share
+  that would close an `Approved` base quote is always refused with `RFQ_BASE_QUOTE_ACCEPTED`; read
+  `details.status`, confirm with your user, and send the share again with
+  `confirmedBaseQuoteStatus: "Approved"`.
+- **Already ordered.** A base quote an order has been placed from counts as completed, even before
+  its status says so: it is not superseded.
+- **Limit: an order that used the base quote only through basket lines.** Only an order placed from
+  the base quote itself counts. An order placed from another quote, with a basket line agreed on the
+  base quote, does not stop the base quote from becoming `Superseded`: an order line keeps no quote.
+  Placement itself stays safe: a placement and a share that closes the base quote never both go
+  through, and a basket that relies on a `Superseded` quote is refused at checkout.
+- **Changed while starting.** A choice switched to *close* while the share was starting answers
+  `409 VERSION_CONFLICT`; share again.
+- **Final.** Neither the share nor the closure can be undone, and cancelling, rejecting or the expiry
+  of the new quote does not reopen the base quote. To offer it again, create a new quote based on
+  either of them.
+
+### The Superseded status {#superseded}
+
+A `Superseded` quote is closed and final: never counted as canceled, expired or open, and left alone
+by the expiry worker. Its name is shown on both quote screens, in both lists and on the PDF, and the
+admin list, its filter and saved views offer it.
+
+| Refused with `409 RFQ_SUPERSEDED` | Still available |
+| --- | --- |
+| Admin: modify, approve, cancel, share, change of parties, sending the PDF, preparing the customer's basket. Customer: accept, reject, draft edit, converting to a basket. | Reading, PDF download, assignment, custom fields, *New quote based on this one*, and the customer's *Submit again* |
+
+A basket that relies on its prices is refused at checkout with `410 QUOTE_VALIDITY_ENDED`,
+`details.code` `superseded`. The customer reads *This quote was replaced by a newer one.*
+
+**What a reader does with it**: open the newer quote from the link on the quote's screen —
+*Replaced by* in the Admin UI's *Related quotes*, *Newer quote* in the customer's account — and work
+with that one.
+A customer who may not open the newer quote sees the status and the notice without a link, and asks
+their representative.
+
+### What each reader sees {#based-on-another-visibility}
+
+- **Admin screen.** A derived quote shows *Based on* with the base quote's number and status; a base
+  quote lists its *Derived quotes*, newest first, quotes submitted again included, and a
+  `Superseded` one names the quote that *Replaced* it, there only, not again among its derived
+  quotes. The History holds *New quote created based on
+  this quote* and *Superseded by a newer quote*, each with the other quote's number as a link, on the
+  base quote, and *Created based on quote …* on the derived one.
+- **Customer's account.** Nothing of an unshared derived quote shows anywhere: no link, number,
+  count, history entry or notification. Once it is shared, each quote links the other and both
+  history entries appear, dated at the share. Limit: under *Newer quote* the newer quote shows its
+  plain status, such as *From your account manager*, where the list and the quote's own page say
+  *Awaiting your acceptance*.
+- **A quote the reader may not open** is never named by number or link. The administrator reads one
+  sentence, *A related quote exists outside your access.*, and never a count; the customer reads
+  nothing, and a `Superseded` quote says it was replaced, without a link.
+- **With `quote_requests.visibility` set to `own`** (see
+  [Who sees a quote request](#who-sees-a-quote-request)), a related quote the setting hides from an
+  administrator without `rfqs:see_all` is one they may not open, exactly as above: not named, no
+  status, no link, in the panel, the history and the share confirmation. Sharing never closes a base
+  quote the administrator does not see, and a quote cannot be based on one: the prefill and the
+  create answer as for an unknown quote.
+
+**Ids withheld.** The replies leave out the id of a quote the reader may not open — read these
+fields as optional:
+
+| Reply | Field | Left out |
+| --- | --- | --- |
+| Admin detail, `events[].payload` | `sourceRfqId`, `newRfqId`, `baseRfqId`, `supersededByRfqId` | when the caller may not read the quote it names |
+| Admin history | `relatedQuoteRequestId` | `null` when the caller may not read the quote |
+| Customer detail, `events[].payload` | `sourceRfqId`, `newRfqId` | when the user may not open the quote it names; they used to be sent always |
+| Customer detail, `events[].payload` | `baseRfqId`, `supersededByRfqId` | always |
+
+### For integrations {#based-on-another-api}
+
+`RelatedQuote` is `{ id, businessId, status }`.
+
+| Reply or body | Field | Meaning |
+| --- | --- | --- |
+| Admin detail | `baseQuote`, `baseQuoteOutOfReach` | the base quote, or `null`; `true` when one exists the caller may not read |
+| Admin detail | `derivedQuotes`, `derivedQuotesOutOfReach` | readable derived quotes, newest first; `true` when at least one is not readable |
+| Admin detail | `baseQuoteOnShare` | before the share: `close`, `keep_open`, or `null` when the share would not close the base quote; once shared, what the share did: `close` only when it closed the base quote, `keep_open` when it left open a base quote it could have closed (open, of the same Organization, in the administrator's reach), `null` otherwise |
+| Admin detail | `supersededAt` | when the quote became `Superseded` |
+| Admin history | `relatedQuote` | the quote an entry names, or `null` |
+| Customer detail | `baseQuote`, `derivedQuotes` | only quotes this user may open; no flag tells that another exists |
+| Admin create body | `baseQuoteRequestId`, `baseQuoteOnShare`, `items[].baseLineId` | the base quote, the choice (default `close` while the base is open), and the base line a line was carried from — its variant and packaging are copied from that line |
+
+`quoteRequestCommandPort.create` accepts the same three fields and checks no reader. The choice route
+refuses with `404 NOT_FOUND` (unknown, or the base quote out of reach), `409 RFQ_ALREADY_SHARED`,
+`409 RFQ_NOT_QUOTED`, `409 RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` (no base, or it is closed) and
+`409 VERSION_CONFLICT`.
+
+**Events.** `rfq.created_by_admin.v1` carries `baseQuoteRequestId`. A closure emits
+`rfq.superseded.v1` — `rfqId` (the base quote), `supersededByRfqId`, `organizationId` — once, after
+the share commits, whether or not anyone listens. It is an in-process event, not offered to
+outbound webhooks. A subscriber that tells a customer anything checks first that both quotes are
+shared with the customer.
+
+### With modules switched off {#based-on-another-off}
+
+- **Quote Requests off**: the action, both routes, the fields and the links are gone, and no closure
+  happens. Stored links, choices and `Superseded` statuses are kept, and are back when the module is.
+- **CRM off, or its quote-led mode off**: the base quote is closed exactly the same. What the CRM
+  does about it is described under the `superseded` trigger on the CRM module's page.
+- **Projects off**: the new quote is created without the base quote's project, and is not linked
+  later.
+
 ## Parties: branch, contact and payer {#parties}
 
 `specs/199-quote-request-parties/`. Every quote names three parties:
@@ -227,15 +460,16 @@ No other write of this module is hookable.
 - the **payer** — the Organization that pays (`payerOrganizationId`).
 
 **Payer candidates and the preset.** The payer is one of the branch's candidates, in this order:
-its payer links from `related_payers` that are usable on the quote's channel now, the head office
-(when the branch is not the root itself), and the branch. One usable link presets the payer to
-it; several links leave the payer empty for the operator to pick (an operator's create then has to
-name one, `422 RFQ_PAYER_REQUIRED`); no link presets the head office (the branch, for a root).
-Organizations between the branch and the root are never candidates. With `related_payers` off,
-there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
+its payer links from `related_payers` that are usable on the quote's channel now, and the branch.
+One usable link presets the payer to it; several links leave the payer empty for the operator to
+pick (an operator's create then has to name one, `422 RFQ_PAYER_REQUIRED`); no link presets the
+branch. A head office pays for a branch only through a payer link, as on any order: without one it
+is not a candidate (issue #3309). With `related_payers` off, there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
 contacts and the preset for the create and change screens, and
 `GET /api/v1/admin/quote-requests/branch-search` finds a branch by name or tax ID across the trees
-the representative reaches. Both need `rfqs:handle`.
+the representative reaches. Each branch comes with its head office; one the representative does not
+reach is given by its name alone (`{ name, outOfReach: true }`). Searching for a head office out of
+reach still finds the branches in reach below it. Both routes need `rfqs:handle`.
 
 **When the payer is fixed.** On a draft the payer may change. It is fixed (`payerFixedAt`) by the
 seller's first response on a shared quote — the share of an operator's quote, the first modify or
@@ -243,10 +477,28 @@ approval of a customer's request — and is never changed afterwards except by a
 merge. A payer that has stopped being a candidate is refused at that moment
 (`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`) until the operator picks a current one.
 
+**Who pays for the order.** An order placed from the quote is paid by the payer the quote names. The
+checkout keeps that payer and offers no other, and an order naming another payer, or none, is
+refused (`422 QUOTE_PAYER_NOT_USABLE`, token `mismatch`). When the named payer cannot pay now, the
+order is stopped and the checkout says what to do:
+
+| Token | When | The buyer is told |
+| --- | --- | --- |
+| `not_usable` | The payer has no usable link to the buyer any more, is a head office named without a link, or `related_payers` is off. | To contact the seller. |
+| `not_permitted` | The buyer's role does not allow ordering with a payer. | To ask a person whose role does. |
+| `choose_in_cart` | The basket is bought for a different payer than the quote's, or the link is on the payer's terms and the basket is not bought for it. | To choose *Buying for* in the basket. |
+
+`POST /api/v1/orders/preview-total` answers the same beforehand as `quotePayer`. A quote that names
+no payer — one from before quotes had a payer, or with several links and none picked — leaves the
+choice to the buyer, as on any order. A payer cannot be changed once it is fixed, so for a stopped
+order add the payer link, or make a new quote from this one with the right payer.
+
 **Changing the parties.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`,
 `If-Match`) takes `customerAccountId`, `organizationId` and `payerOrganizationId`, at least one. It
 runs the hookable Command `quote_request.change_parties` and answers the admin detail. The branch
-changes only on an unshared quote and only to a branch assigned to the quote's channel; the payer
+changes only on an unshared quote and only to a branch assigned to the quote's channel, for which
+the quote's payer may pay too — so a draft whose branch pays for itself does not move to a sister
+branch, and that branch needs a new quote; the payer
 changes only while it is not fixed, or fills an empty one; the contact changes while the quote is
 open, and on an `Approved` quote only from a contact who is not a member of the branch (a
 head-office account, an account that left the branch, or a deleted one) to an eligible member of
@@ -355,6 +607,50 @@ What this means in practice:
   existed cannot be converted into an order. Its lines can no longer be
   edited, so the way forward is `resubmit`, which raises a new request for the
   seller to price.
+
+## The variant of a line {#line-variant}
+
+A product sold in variants is quoted as one of them, so that the order made from
+the quote says what to ship. The line keeps the variant's name
+(`variantLabel`, for example `Colour: Red · Size: M`), written when the variant
+is put on the line, in the language the product's name is kept in.
+
+- **A customer's request** names the variant of every such line. A line without
+  one is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was
+  deleted or belongs to another product with `422 PRODUCT_VARIANT_NOT_FOUND`.
+- **An operator's line** may be saved without a variant, as it may be saved
+  without a price. Sharing the quote, approving it and preparing the customer's
+  basket are then refused with `409 QUOTE_LINE_VARIANT_MISSING`, which names the
+  lines.
+- **The detail screen marks such a line** *No variant* and offers **Set variant**.
+  It works on a quote that is `Pending`, `Created from admin` or `Approved`, a
+  shared one included: only the variant changes. The agreed price, the quantity,
+  the status and the revision stay, and the customer is not asked to accept
+  again. The change is audited as `quote_request.complete_line_variant` and
+  appears in the History, which the customer sees too. A line whose variant can
+  still be ordered answers `409 QUOTE_LINE_HAS_VARIANT`: another variant is a
+  change of the offer and goes through *Modify*.
+- **The customer** of a quote with such a line — one shared or accepted before
+  this rule, or one whose variant was deleted since — reads that the seller has
+  to complete the quote, and cannot order it until then
+  (`409 QUOTE_AWAITING_SELLER`). When the last missing variant is set, they are
+  told once, by e-mail (`quote_request_customer_variant_completed`), in the
+  notification centre and by push. A basket already filled from the quote keeps its line without a
+  variant; the customer orders from the quote again.
+- **The validity date can move with the variant**, because the customer waited
+  for the seller. The dialog shows the date and proposes a new one when it has
+  passed or is less than a week away: the store's default validity, else 14 days
+  from today. The operator confirms, changes or clears it. In the API it is the
+  optional `expiresInDays` (1 to 3650, counted from now). The date only moves to
+  a later one (`400 VALIDATION_FAILED` otherwise), a quote without a date gets
+  none, and the customer does not accept again. It is in the audit entry, in the
+  History and in the message. A quote left past its date still cannot be
+  ordered, so nobody is told then. A quote that is already `Expired` answers
+  `410 RFQ_EXPIRED`: the customer submits it again. A PDF sent earlier keeps the
+  old date; send it again if the customer needs it.
+
+Both detail replies carry `awaitingSeller` on the quote and `needsVariant` on
+each line.
 
 ## Validity date
 
@@ -519,7 +815,10 @@ currency, agreement }`, or `null` for a request the caller cannot see.
 Each row of the admin list also answers `statusName`, the status's name in the
 response language beside its `status` code, and other modules name a status
 through `quoteRequestReadPort.statusName(status, language)` — the same wording
-global search uses, so no module keeps a copy of it.
+global search uses, so no module keeps a copy of it. (In place of *Created from
+admin*, global search shows the sharing state, and the Admin UI list the state
+described in [The admin list: status and origin](#admin-list-status-origin);
+`statusName` stays the stored status's name.)
 
 ## History
 
@@ -584,6 +883,43 @@ the basket and its size, not the customer. A carry from a sales opportunity
 names the carried fields as `changedCustomFields`, without their values. The
 values stay on the request, its revisions and this history, which is read
 under the request's own visibility.
+
+## When a customer account is anonymised {#when-a-customer-is-anonymised}
+
+The anonymisation of a customer account also removes the customer's own texts from quote requests.
+The request, its lines, prices, statuses and dates stay.
+
+**Removed:**
+
+- the note on a request and the notes on its lines, in every revision as well;
+- the reason the customer gave when declining an offer, on the request and in its history;
+- copies of those texts on requests made from the customer's: *Submit again* and quotes based on
+  another one, also when a colleague or an administrator made them;
+- a later text in the same place, the note on the request or the same line, that contains the whole
+  of the customer's as words of its own, whoever wrote it. A text rewritten in other words stays, and
+  a customer's text shorter than 5 characters goes only where it is the whole note;
+- on requests whose contact is the customer, the e-mail addresses in the *PDF sent* entries of the
+  history. An address an administrator typed goes too, because it cannot be told from the customer's.
+
+**Kept:**
+
+- what colleagues and administrators wrote, also on the same request: a text belongs to the person
+  whose revision brought it in. A text on an old request that no revision explains counts as the
+  contact's, unless an administrator created the request;
+- line descriptions, separators and group names, which administrators write;
+- that a PDF was sent, when, by whom and with what message.
+
+A removed text reads as if none had been given. An edit form an administrator had open on such a
+request is refused with `409 VERSION_CONFLICT`, so the text cannot be saved back.
+
+**E-mails and PDF files already sent cannot be taken back.** A PDF downloaded or sent later is made
+from the request as it is now, without the removed texts.
+
+It happens when the account is anonymised. A daily pass does the same for accounts anonymised before
+this existed or while the module was switched off, once for each account; for the second case see
+*Personal data in a switched-off module* in the module lifecycle documentation. The audit log
+records `quote_request.erase_customer_texts` on the account, with the number of requests, revisions
+and history entries changed and none of the texts.
 
 ## Customer draft edits
 
@@ -657,6 +993,26 @@ by the same rule the quote's own totals use, and its discount against the list
 price where the screen shows list prices. They are recomputed as lines are
 edited and moved. The create screen shows no VAT, so its sections show the
 item count and the net.
+
+**Which VAT rate.** A quote stores net prices and no VAT rate. Until it becomes
+an order, each line shows the rate an order placed now would be charged for its
+product by the tax rules, which can differ between product types. The VAT status and the country are
+those of the payer the quote shows: its VAT status, and the country of the address the quote prints
+for it, else its registered country. Where the buyer pays, or the quote shows no payer, they are the
+buyer's VAT status and registered country. A customer's request shows no payer before the first
+response, so until then its VAT is the buyer's, for the administrator too. A line added while editing has a
+rate once the change is saved; until then its section shows the net only. Once it became an order, it shows
+the rates stored on that order's lines, also when the VAT status or a tax rule
+changes later: in the buyer's and the administrator's detail and list replies
+and in the PDF. The order's own VAT follows the billing address chosen at the checkout, and its payer,
+which the customer page, the admin detail and the built-in PDF layout say under
+the totals. Where the lines have several rates, the detail prints a VAT
+row per rate. When the whole order has one rate, that rate is also shown for a
+product the order no longer holds. Where the rates cannot be read — the order's
+lines are gone, a product of the quote is not in an order with several rates, or
+the orders module is off — the quote shows its net amounts and no VAT. In the API, `taxRateStatus` says which it is: `single`
+(`taxRate` holds for every line), `mixed` (`taxRate` is `0`, each line carries
+its own) or `unknown` (every rate is `0` and none is one).
 
 **Saving.** The grouping is saved by the button that saves the lines — **Save
 revision** or **Create** — in the same write, under the same concurrency check,
@@ -750,6 +1106,71 @@ so does a `lineIndex` past its section, a `groupKey` naming no group, and an `id
 separator of this quote — each at its own `separators.<i>.<key>` path. Every reply carries per
 line `lineDescription` and the top-level `separators` (`{ id, title, groupId, lineIndex,
 ordinal }`); the customer reply leaves out the separators of a group with no line.
+
+## Line catalogue {#line-catalogue}
+
+What identifies a quote line for the representative — its **product code** (the variant's, else
+the product's), a **thumbnail** (the product's primary image: the gallery's thumbnail, else its
+base image, else its first image), the **attribute cells** chosen in
+`quote_requests.line_attribute_columns` and the line's **kind** (its option of the
+`quote_requests.kind_attribute` attribute) — is read live from the catalogue, never stored on
+the quote. Two admin routes answer it; **no admin screen uses them yet**.
+
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:read` or `rfqs:handle`) — the saved quote's lines.
+  The quote is loaded with the same reach rule as its detail, so a quote outside the
+  administrator's reach answers `404`, as an unknown one does. No catalogue permission is needed:
+  every administrator who may open the quote sees what identifies its lines.
+- `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` **and** `catalog:read`) — lines
+  not saved yet: `{ salesChannelId?, lines: [{ productId, variantId }] }`, 1 to 200 lines,
+  `variantId` `null` for a product without a variant; an unknown key answers `400`. The
+  permissions are checked before the body, so an invalid body without `catalog:read` answers
+  `403`.
+
+Both answer `{ columns, kind, entries }`. `columns` are the configured attributes that still
+exist, in the chosen order, with their labels in the admin's language. `kind` is the kind
+attribute with its options, or `null` when none is chosen, it was deleted, or it is no longer
+single-select. `entries` is keyed `<productId>:<variantId or ->` (ids in lower case) and holds
+per line `exists`, `sku`, `thumbnailUrl`, `values` (per column, the value as text in the
+admin's language: options by label, several values joined with `, `, yes/no; `null` for none)
+and `kindValue` (`null` when the line's product has no current option of the kind attribute).
+The thumbnail is resolved in the quote's sales channel (`GET`), or the body's `salesChannelId`
+(`POST`), else the default channel.
+
+**Visibility.** With *Product visibility rules* on, both routes answer only what the requesting
+administrator may see: a line the administrator could not add to a quote — a product outside
+their visibility category, a variant outside it even when the product is visible through
+another variant, and every line for a role with no category — answers the **neutral entry**
+`{ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null }`, exactly as an
+unknown, deleted or archived product does, so the reply never tells them apart. `columns` and
+`kind` are not narrowed. With the module off nothing is narrowed; while it is on and its rules
+cannot be read, both routes answer `5xx` rather than an unfiltered reply.
+
+**How many lines.** The `POST` takes at most 200 lines. The `GET` answers every line the quote
+holds — at most 1,000 through any write route — and reads the catalogue once per request whatever
+the number of lines.
+
+## Accessory suggestions {#accessory-suggestions}
+
+A product's **accessories** are curated in the catalogue (the *Accessories* list on the product
+editor's links tab; the Catalog module's *Product links* page). They are admin data: customers
+never see them. For the products a representative puts on a quote, the admin API answers their
+accessories through one route; **no admin screen uses it yet**.
+
+- `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` **and** `catalog:read`)
+  with `{ productIds }`, 1 to 200 product ids; an unknown key answers `400`. The permissions are
+  checked before the body, so an invalid body without `catalog:read` answers `403`.
+- It answers `{ suggestions: [{ product: { id, sku, name, slug }, suggestedBy }] }`: each
+  accessory once, with the requested products that link to it (`suggestedBy`, in request order),
+  ordered by the first suggesting product's place in `productIds` and then by the accessory's
+  position in that product's list. An empty list means there is nothing to suggest.
+- Inactive, archived and deleted accessories are left out. Only the requested products' own
+  accessories are listed: an accessory's accessories are not (one level).
+- Nothing is written or audited; the representative decides what to add.
+
+**Visibility.** With *Product visibility rules* on, a requested product the administrator could
+not add to a quote suggests nothing and never appears in `suggestedBy`, and an accessory they
+could not add is left out — the same check as the line catalogue. With the module off nothing is
+narrowed; while it is on and its rules cannot be read, the route answers `5xx`.
 
 ## Order minimums and packaging units
 
@@ -886,6 +1307,40 @@ administrator, the organization or account and the old and new value.
 the storefront read and the enforcement are gone; the stored values are kept
 and apply again once the module is switched back on.
 
+## Read-only access {#read-only-access}
+
+Two permission codes open quote requests in the Admin UI:
+
+- **View quote requests** (`rfqs:read`) — the quote request list, a quote request's page, its
+  history, the pending-quotes tile on the dashboard and quote requests in the global search. A role
+  holding it alone sees every quote request its organization visibility allows, and every write
+  control on those pages is hidden or disabled: no **New quote request**, no saving or deleting a
+  saved view (the shared views can be chosen and applied), no Approve, Share, Prepare basket, Cancel, Modify, PDF export or send, no changing the parties, the
+  base quote or the custom-field values, and no new deadline for a lapsed quote. The role editor
+  suggests `price_lists:read` and `customers:read` beside it: the quote request page reads current
+  prices with the first and the list filters read customers with the second. Without them those
+  parts stay empty; the rest works.
+- **Handle quote requests** (`rfqs:handle`) — everything above, plus every action that changes a
+  quote request, the **New quote request** screen and the quote PDF. A role holding it needs no
+  `rfqs:read`.
+
+The command palette's **Open RFQ inbox** entry is offered to a role holding `rfqs:read` or
+`rfqs:handle`, as the sidebar entry and the global search are.
+
+`platform_admin` holds both. **Existing roles made by an operator do not get `rfqs:read`
+automatically**: a read-only role made before this code existed still cannot open quote requests,
+and opening one by a direct link says that the role lacks the permission, naming each one that
+opens the screen, **View quote requests** among them. To give such a role read access, open
+**Access → Roles**, edit the role and tick **View quote requests**.
+
+On the API, every admin `GET` route of this module accepts either code, except four that stay on
+`rfqs:handle`: `GET /api/v1/admin/quote-requests/:id/pdf`, which hands out the quote as a file and
+remembers the template it was asked for, and the three that serve only the **New quote request**
+screen — `GET /api/v1/admin/quote-requests/create-defaults`, `…/party-candidates` and
+`…/branch-search`. Every route that changes something stays on
+`rfqs:handle`. A route that also names another module's code (`catalog:read` on the line catalogue
+for unsaved lines and on accessory suggestions) still needs that code.
+
 ## Visibility model
 
 A sales representative is a platform administrator with the
@@ -894,7 +1349,7 @@ A sales representative is a platform administrator with the
 predicate centralises the visibility rule:
 
 1. Any role other than `sales_representative` (`platform_admin`, or a custom
-   role holding `rfqs:handle`) → sees every organization (issue #957).
+   role holding `rfqs:read` or `rfqs:handle`) → sees every organization (issue #957).
 2. A `sales_representative` sees an organization iff a row in
    `organization_sales_rep_assignments` ties them together, OR the
    organization has zero rows in that table (the "unassigned-org
@@ -912,6 +1367,44 @@ not see gets the same `404` as for an id that does not exist, on every admin
 quote-request route — the detail, the history and every action. (Earlier releases answered
 `403` on some of those routes, which told the caller the request existed.)
 
+### Who sees a quote request {#who-sees-a-quote-request}
+
+The setting *Who sees a quote request* (`quote_requests.visibility`) adds a second condition for
+administrators:
+
+- **Every administrator** (`everyone`, the default) — nothing changes: the rule above is the whole
+  rule.
+- **Only their own** (`own`) — an administrator sees a quote request only when they created it, it
+  is assigned to them, or they are assigned to its organization.
+
+The permission *See every quote request regardless of visibility* (`rfqs:see_all`) lifts the
+setting for a role; `platform_admin` holds it. Neither it nor the setting ever widens a sales
+representative's organizations.
+
+A hidden quote request answers as one that does not exist: `404` on the detail, the history, the
+PDF and every action, and absent from the list and its totals, the global search, the customer's
+quote requests in the Admin UI and the open counts. Other modules read through
+`quoteRequestReadPort`, which applies the same rule to the administrator who asks: a Project, an
+Opportunity or a mention shows the linked quote request as unavailable. The computed value of an
+Opportunity still counts it, because that figure is the same for everybody. Customers, background
+jobs and API keys are not affected.
+
+While Opportunities follow quotes, an Opportunity whose quote request is hidden shows neither its
+number nor a link to it, and the link to a hidden quote request cannot be changed or removed. What
+the Opportunity itself stores stays readable to everyone who reads the Opportunity: its value, its
+custom fields, and an automatic title, which contains the quote request's number.
+
+Before you choose **Only their own**, give `rfqs:see_all` to the role that looks after new requests.
+A request a customer sends from an organization no administrator is assigned to is otherwise seen,
+and announced, only to platform administrators. An administrator who assigns a quote request to
+somebody else may no longer see it afterwards.
+
+An administrator who impersonates a customer sees what that customer sees, so also shared quote
+requests the setting hides from them. Do not give `customers:impersonate` to a role that should see
+only its own quote requests.
+
+### What members of an organization see
+
 A member holding their organization's *Administrator* role sees every Quote
 Request in the organization, not just their own — on the list, the detail and
 every action that names one. Every other member sees only their own; a
@@ -924,6 +1417,22 @@ of quote requests ships, this visibility moves to a permission of its own.)
 list and for one customer's list in the Admin UI — always answers the requests
 that account itself raised, whatever role it holds, and never an unshared
 quote.
+
+### Current and closed quotes {#customer-sections}
+
+The storefront's quote list has two sections, each with its own address and its number of quotes:
+*Current* at `/quote-requests`, where the list opens, and *Closed* at `/quote-requests/closed`.
+*Closed* holds every *Canceled*, *Expired* and *Superseded* quote the customer may see, closed
+before or after the upgrade; every other status, *Completed* included, is current. Who may open a
+closed quote and submit it again does not change, and every link to one keeps working.
+
+`GET /api/v1/quote-requests?section=current` or `?section=closed` answers that section's quotes in
+the list's order, plus `counts: { current, closed }`, counted under the same rule as the rows. Without
+`section` the answer is the same as before: every visible quote, closed ones included, no `counts`.
+Any other value is `400 VALIDATION_FAILED`.
+
+**Upgrade.** The storefront's quote list gains the *Closed* section on upgrade, and quotes closed
+earlier move there at once. Nothing to run.
 
 ## Organization permissions
 
@@ -1014,7 +1523,7 @@ If the address names a filter that is no longer available, the list says so by t
 and offers **Remove this filter**. A saved view holding such a filter drops it on load, with a
 notice naming it. API callers send the filters as `customFieldFilters` on
 `GET /api/v1/admin/quote-requests` and read the offered fields from
-`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:handle`). An inverted range (`min` above `max`, `from` after `to`) or an operator that does not apply to the field's type answers `400` `VALIDATION_FAILED`.
+`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:read` or `rfqs:handle`). An inverted range (`min` above `max`, `from` after `to`) or an operator that does not apply to the field's type answers `400` `VALIDATION_FAILED`.
 
 ## Saved views
 
@@ -1039,7 +1548,8 @@ and **Delete view**.
   results. After you load a view, the list is read with *your* permissions and
   *your* organizations, whoever saved it. *My organizations* means the
   organizations assigned to you, the admin loading the view — not to the one
-  who saved it — and *All* still shows only what you are allowed to see. The
+  who saved it — together with the quotes you raised yourself, or are
+  assigned to, for any other organization, and *All* still shows only what you are allowed to see. The
   organization is stored as an id: if it is outside your reach, its name is not
   shown and the list is simply empty.
 - **Saving.** **Save view** opens one dialog with a **Name** field and a
@@ -1092,8 +1602,10 @@ and **Delete view**.
 | `PATCH /api/v1/admin/quote-requests/list-views/:id` | `200` — the modified view; any of `name`, `shared`, `filters`, `sort`, `visibleColumns`. The Admin UI does not call it. A body that changes nothing — empty, or every value as stored — writes nothing, logs nothing and answers the current view |
 | `DELETE /api/v1/admin/quote-requests/list-views/:id` | `200` — `{ data: { deleted: <id> } }` |
 
-- **Gate.** All four routes are gated by `rfqs:handle` — the code that gates the
-  list — and registered behind the module's presence gate with the rest of its
+- **Gate.** The three routes that change a view are gated by `rfqs:handle`; the `GET` accepts
+  `rfqs:read` as well, like the list. A role holding `rfqs:read` alone is offered the selector, to
+  choose and apply the views the `GET` lists it — the shared ones — and neither **Save view** nor
+  **Delete view**. All four are registered behind the module's presence gate with the rest of its
   admin routes. There is no separate permission code. A request without an
   admin actor is refused with `401 UNAUTHORIZED`. The static `list-views`
   segment takes precedence over `quote-requests/:id`.
@@ -1178,9 +1690,15 @@ colleague's edit. **Manage PDF templates** in the dialog leads to the quote
 templates for a representative who may view document templates.
 
 **Language.** The dialog offers the languages the chosen template holds,
-preselected with the default language of the quote's sales channel (the system
-default channel's for a quote without one). Every printed text, number, amount
+preselected with the requester's language when the quote's sales channel offers
+it, else with that channel's default language (the system default channel for a
+quote without one). Every printed text, number, amount
 and date follows it, and so does the e-mail.
+
+**Date of the quote.** The PDF prints the day the current revision was made; for a
+quote without a revision, the day it was submitted, else the day it was created.
+Downloading the PDF again on another day does not change it. The date and *Valid
+until* are days in the time zone of the quote's sales channel.
 
 **What the PDF prints.** The quote's **current** lines and prices, built for
 the requesting representative: the header (number, date, validity date,
@@ -1216,9 +1734,12 @@ total gross.
 - The fields in bold are **internal**: customers do not otherwise see them. A
   template may print them, and the editor marks every column, detail entry and
   total that does.
-- **VAT** is computed from the net total at the quote's one VAT rate and
+- **VAT** is computed per rate from the sum of the nets at that rate and
   `gross = net + VAT`, as on the quote screens; a line's own VAT column is
-  rounded per line and may differ from the VAT total by a cent.
+  rounded per line and may differ from the VAT total by a cent. An open
+  quote prints each product's present rate, one that became an order the rates
+  of that order; the total's *VAT rate* has no
+  value where there are several, and no VAT is printed where they cannot be read.
 - The product name, SKU and attributes are read from the catalogue when the
   PDF is produced. The name is the product's name in the layout's language on
   the quote's sales channel (the system default channel's for a quote without
@@ -1228,18 +1749,24 @@ total gross.
   product was deleted since; a deleted product also prints no SKU or
   attributes. The variant label is printed as stored.
 - The **product page URL** is the product's page on the storefront of the
-  quote's sales channel, in the layout's language: the channel's *Storefront
+  quote's sales channel, in the layout's language when the channel offers it,
+  otherwise in the channel's default language: the channel's *Storefront
   URL* setting, else the `STOREFRONT_BASE_URL` environment variable, followed
   by the product's storefront path (`/en/p/drill`). It is empty for a product
   deleted since the quote was made or one the channel does not carry, and when
   neither address is configured.
+  It is printed only for a product the quote's organization can open on the
+  channel when the PDF is produced; for an archived product, one switched off in
+  that language, outside its publication window or outside the organization's
+  audience, the line keeps its name, SKU and attributes and prints no URL.
   Print it as a column, or tick *Print as a link* on the product name column
   to make each name a link to its page (off by default).
 
-The built-in layout prints position, product, SKU, quantity, packaging unit,
-list price and discount % (both only when a line is discounted), price after
-discount, VAT rate, net and gross, the line note under its line, and the
-totals, in English and Polish.
+The built-in layout prints position, product, quantity, list price and
+discount % (both only when a line is discounted), price after discount, VAT
+rate, net and gross, the line note under its line, and the totals, in English
+and Polish. The variant, the SKU and the packaging unit stand under the
+product's name, each when the line has it, so a long name keeps its room.
 
 **Groups on the PDF.** A grouped quote prints each group that holds a line as
 a heading row — its name and item count — then its lines, then a subtotal row
@@ -1286,7 +1813,7 @@ recorded. A send is refused, with nothing recorded, when:
 | More than 10 sends by one administrator within a minute | `429 RATE_LIMITED` |
 | The quote is not shared with the customer yet (*Send PDF to customer* is not offered on it) | `409 RFQ_NOT_SHARED` |
 
-**API** (all behind `rfqs:handle` and the quote's visibility; `503
+**API** (all behind `rfqs:handle` — the template list accepts `rfqs:read` as well — and the quote's visibility; `503
 MODULE_DISABLED` while document templates are off):
 
 | Route | Purpose |
@@ -1308,11 +1835,12 @@ group and are configured through the existing settings module.
 | --- | --- | --- | --- |
 | `quote_requests.expiry_days` | integer | `0` | Expire Pending / Created from admin requests after N days without activity, unless they carry an offer that is still valid. Per sales channel: each request is held to its own channel's value, and `0` exempts a channel. Setting it expires the existing backlog — see *Background jobs*. |
 | `quote_requests.default_validity_days` | integer | `0` | *Default validity of operator quotes (days)*: the days a quote an operator creates stays valid, counted from sharing it — see *Validity date*. `0` = no deadline. From `0` to `3650`; a stored value outside that range is read as `0` and logged as a warning. One value for the whole store, not per sales channel. Applies to quotes created after the change. |
+| `quote_requests.visibility` | `everyone` or `own` | `everyone` | *Who sees a quote request*: whether an administrator sees every quote request or only their own — see *Who sees a quote request*. One value for all sales channels; a write for one channel is refused with `400 VALIDATION_FAILED`. |
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Toggle the "Add to quote" button on storefront product cards. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Toggle the "Add to quote" button on product detail pages. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Consolidate matching lines when a quote converts to a basket*: quote lines with the same product, variant, agreed unit price and currency become one basket line with the summed quantity. Per sales channel, read for the basket's channel; applies to conversions made after the change — see [Consolidating lines of one product](#consolidating-lines). |
-| `quote_requests.line_attribute_columns` | list of attribute keys | `[]` | *Attribute columns on quote lines*: the catalogue attributes shown as columns on quote lines, in the chosen order. Chosen in the catalogue's attribute picker by label; any attribute type may be chosen. **Every administrator who handles quotes sees these attributes' values on quote lines, including administrators without catalogue access** — choose accordingly. One value for all sales channels: it is edited in the all-channels view and a per-channel write is refused. A chosen attribute that is later deleted is shown as *Unavailable attribute* until it is removed. **Hidden for now:** no admin screen reads it yet, so it is left off the Settings page and the generic settings API answers `404` for it, until the quote line table that uses it ships. |
-| `quote_requests.kind_attribute` | attribute key | `''` | *Product kind attribute for the quote summary*: one single-select attribute whose options are the kinds of the per-kind summary on the admin quote screens. Empty shows no summary. Only single-select attributes may be chosen. One value for all sales channels, edited in the all-channels view; a per-channel write is refused. **Hidden for now:** no admin screen reads it yet, so it is left off the Settings page and the generic settings API answers `404` for it, until the quote line table that uses it ships. |
+| `quote_requests.line_attribute_columns` | list of attribute keys | `[]` | *Attribute columns on quote lines*: the catalogue attributes whose values the line catalogue answers as columns (`columns`, each line's `values`), in the chosen order; any attribute type may be chosen. **The line catalogue answers these values to every administrator who may open the quote (`rfqs:read` or `rfqs:handle`), including administrators without catalogue access** — choose accordingly. One value for all sales channels: a per-channel write is refused. A chosen attribute that is later deleted is left out of `columns` until it is removed. **Hidden for now:** only the line catalogue routes read it and no admin screen shows it, so it is left off the Settings page and the generic settings API answers `404` for it; it can be set through the settings service only. |
+| `quote_requests.kind_attribute` | attribute key | `''` | *Product kind attribute for the quote summary*: one single-select attribute whose options are the line kinds the line catalogue answers (`kind`, each line's `kindValue`). Empty answers no kind. Only single-select attributes may be chosen. One value for all sales channels: a per-channel write is refused. No admin screen shows a per-kind summary yet. **Hidden for now:** only the line catalogue routes read it and no admin screen shows it, so it is left off the Settings page and the generic settings API answers `404` for it; it can be set through the settings service only. |
 
 ## Background jobs
 
@@ -1410,6 +1938,13 @@ some channel therefore sees that value take effect on the first ticks after
 upgrading — a channel with a lower value expires its backlog of quiet requests,
 and a channel set to `0` stops expiring.
 
+### Removing anonymised customers' texts {#customer-text-erasure-job}
+
+Once a day, on the queue `quote_requests.customer-text-erasure`, the module looks for anonymised
+customer accounts whose texts it has not removed yet — see
+[When a customer account is anonymised](#when-a-customer-is-anonymised). It writes a
+`tenant.escape_hatch` audit row on a day it has accounts to check.
+
 ## Data model
 
 Three tables on top of the foundation `quote_requests` and
@@ -1426,6 +1961,9 @@ Three tables on top of the foundation `quote_requests` and
   the recipient's table. It replaced `quote_request_notification_events`, which
   the migration `20261113T081826_quote_requests_notifications_redesign.ts`
   dropped with its rows — nothing had ever delivered them.
+
+One more table, `quote_request_customer_erasures`, records each anonymised account whose texts were
+removed, when, and by which version of the rules.
 
 `quote_requests.shared_with_customer` (not null, default `true`, so every
 quote that existed before sharing did is shared), `shared_at`,
@@ -1554,6 +2092,7 @@ There are two sides.
 | An operator saves a new offer (revision) | e-mail, centre entry, push | — |
 | An operator approves the request | e-mail, centre entry, push | — |
 | An operator cancels the request | e-mail, centre entry, push | — |
+| An operator sets the last missing variant of a quote the customer waits for | e-mail, centre entry, push | — |
 | An order completes the request | nothing — the order confirmation covers it | — |
 
 The buyer whose own action caused a change gets the **e-mail** as a
@@ -1570,9 +2109,10 @@ role change after the change was saved adds nobody.
 
 ### What each channel carries
 
-- **Buyer e-mail** — one of nine e-mails in the *Quote requests* group of
-  **E-mail templates**, in the default language of the request's sales channel
-  (English for a request raised with no channel). It names the request number
+- **Buyer e-mail** — one of ten e-mails in the *Quote requests* group of
+  **E-mail templates**, in the recipient's language when the request's sales
+  channel offers it, else in that channel's default language (for a request
+  raised with no channel, the language on the account, else English). It names the request number
   and links to the request on the storefront when the channel has a storefront
   address: the `sales_channels.storefront_url` setting (*Storefront URL*), or,
   when the channel leaves it empty, the `STOREFRONT_BASE_URL` environment
@@ -1583,16 +2123,18 @@ role change after the change was saved adds nobody.
   request, shown in the language the buyer is browsing in, on the request's own
   sales channel only (on every channel for a request raised with none). See the
   *Customer notifications* module's page.
-- **Push** — the same sentence, under the title *Quote request update*, written
-  in the default language of the request's sales channel (Polish or English;
-  English for any other language), opening the request. It needs push switched
+- **Push** — the same sentence, under the title *Quote request update*, written in the recipient's language by the same rule as the e-mail (for a
+  request raised with no channel, by the system default one; any language enabled
+  on the *Languages* screen; English when that language is not enabled),
+  opening the request. It needs push switched
   on for the channel, quote pushes switched on (*Notify on quote status
   changes*), the buyer's own *Quote updates* choice left on, and a device the
   buyer subscribed on that channel. See the *PWA* module's page.
 - **Bell entry** — one entry per administrator, naming the request by number
   only, linking to the request's admin screen.
 - **Operator e-mail** — for a submitted or re-submitted request only, in the
-  administrator's Admin UI language (Polish for Polish, English otherwise),
+  administrator's Admin UI language while it is enabled on the **Languages**
+  screen (English for a language that is not, or when none is saved),
   naming the request number, the organization, the buyer who acted and the
   number of lines. With `ADMIN_BASE_URL` set (the address the admin panel is
   served at), it carries an **Open the quote request** button to the request's
@@ -1606,7 +2148,7 @@ number and nothing more.
 
 ### The e-mails
 
-All eleven are switched on by default. Their subject and content are edited
+All twelve are switched on by default. Their subject and content are edited
 per language and sales channel, or each e-mail is switched off, under
 **E-mail templates**; each ships English and Polish defaults.
 
@@ -1621,6 +2163,7 @@ per language and sales channel, or each e-mail is switched off, under
 | `quote_request_customer_revised` | buyer side | an operator saves an offer awaiting the buyer |
 | `quote_request_customer_approved` | buyer side | an operator approves the request |
 | `quote_request_customer_canceled` | buyer side | an operator cancels the request |
+| `quote_request_customer_variant_completed` | buyer side | an operator sets the last missing variant of a quote the customer was waiting for |
 | `quote_request_operator_submitted` | operator side | a buyer submits a request |
 | `quote_request_operator_resubmitted` | operator side | a buyer re-submits a request |
 
@@ -1669,7 +2212,7 @@ than 24 hours, module off, switched off, no mail server configured, written to
 the log only, no address or account, turned off by the recipient, no subscribed
 device) — and the number of attempts. A failed delivery shows its last error
 behind *Show error*. A person who can no longer be read is shown as an unknown
-user. It needs `rfqs:handle`, like the rest of the History; the buyer's view of
+user. It needs `rfqs:read` or `rfqs:handle`, like the rest of the History; the buyer's view of
 the request never shows any of it.
 
 ### For developers
@@ -1863,6 +2406,7 @@ A quote request an administrator creates through
 | `organizationId` | The organization it was created for. |
 | `adminUserId` | The administrator who created it, or `null` when server code created it with no administrator present — see *Server-side writes*. |
 | `origin` | What the create request carried as `origin`, or `null`. |
+| `baseQuoteRequestId` | The base quote of a quote based on another one; absent otherwise. |
 
 It is emitted when the quote is created, while it is still unshared: it is the
 operator-side announcement and reaches no customer. Sharing emits no event on
@@ -1940,7 +2484,7 @@ never resolve it for a customer-facing route.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`erp`, `pim.sync`, at
-  most 64 characters), recorded as `source` in the audit entry beside the
+  most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. It is what tells two integrations apart when both write as the
   system. Any other value is refused with `422 VALIDATION_FAILED` before
   anything is written.
@@ -1991,7 +2535,9 @@ buyer's create **is** the submission: one write raises the request as *Pending*,
 with its lines, revision 1, the *Created* and *Submitted* history entries and
 the notifications of a new quote request. There is no draft submitted later.
 *Submit again* is the same write over an earlier request's lines: a **new**
-request, with a *Re-submitted* entry, that leaves the earlier one as it was.
+request, with a *Re-submitted* entry, that leaves the earlier one as it was. It
+keeps the earlier request's representative where it can (see *Submit again*
+above), so a hook may find `assignedAdminUserId` set; its `assign` replaces it.
 
 Register a command hook against the ref in `QUOTE_REQUEST_HOOKABLE_ACTIONS`
 (`@endora-commerce/contracts`) and list `quote_requests` in your manifest
@@ -2054,9 +2600,14 @@ ctx.commandHooks([
   the buyer reads a sentence worded for them (token `submission`).
 - **It is audited in the same write.** `assign` runs this module's own
   `quote_request.assign` command as a child of the submission: its own audit
-  entry, with the hook's module id as `source`, beside the unchanged
-  `quote_request.create` or `quote_request.resubmit` entry. Assigning the
-  current assignee again writes nothing.
+  entry, with the hook's module id as its `callerSource`, beside the unchanged
+  `quote_request.create` or `quote_request.resubmit` entry. A module id that is
+  not a valid caller code (one that starts with `_`, say, or is longer than 64
+  characters) is recorded mapped to one: lower-cased, every character outside
+  `a-z`, `0-9`, `_`, `.` and `-` replaced with `_`, anything before the first
+  letter dropped (`module` when nothing is left), and cut to 64 characters, so
+  the submission is never refused for it. Assigning the current assignee again
+  writes nothing.
 - **The notifications go to the assignee.** The operators told about a new
   request are the assignee and the Organization's representatives (see
   *Notifications*). After `assign` they are recorded again, so the assignee is
@@ -2140,7 +2691,12 @@ an editable agreed unit price and a remove action.
 
 **The agreed unit price is prefilled from the customer's current price**, through
 `POST /api/v1/admin/price-books/resolve` for the chosen customer and the
-line's quantity, with at most four requests in flight. A price is prefilled
+line's quantity. **Lines are priced in batches**: the lines added together — one
+confirm of *Browse products*, or the lines re-priced after a customer change — go
+in one request of up to 200 lines, with at most two requests in flight, so 1,000
+lines take about five requests. Each answer is matched to its line by the line's
+key, never by its position in the reply; a line the reply leaves out has no
+price. A price is prefilled
 only once a customer with an organization is chosen — lines added before that
 are prefilled then — and an answer is applied only while it still matches the
 line's product, quantity and customer. Where no price resolves the field stays
@@ -2151,6 +2707,19 @@ quantity is not a whole number of 1 or more — it no longer answers any
 quantity — then resolved again once the quantity is valid. Changing the
 customer clears every price that was not typed by hand and resolves it again
 for the new customer, so such a price may become empty.
+
+**A price that could not be fetched is not "no price".** When the server refuses
+a price request because too many requests were made (`429`), the screen waits as
+long as the answer's `Retry-After` asks — and sends no other price request in
+the meantime, since they share one budget — then asks again. A server fault or a
+lost connection is asked again after 1, 2, 4 and 8 seconds. A failed batch is
+asked again as a batch, with only those of its lines that still ask the same
+question (a line removed, repriced by hand or given a new quantity meanwhile is
+left out), at most four more times; then each of its lines says *The price could
+not be loaded.* and offers **Try again** for that line. Lines of other batches
+are not affected. Any other refusal goes straight to that state. Until the
+line has a price, **Create and share** stays disabled and says that some
+prices could not be loaded.
 
 **Two buttons create the quote**: **Save without sharing** creates it unshared, and
 **Create and share** creates it and shares it with the customer — see
@@ -2204,6 +2773,21 @@ on to it; the request cannot be sent a second time from there. The quote is
 unshared, also after **Create and share**: nothing is shared, and the screen
 offers **Share with customer** beside **Open quote**.
 
+**Product visibility rules.** While that module is on, a restricted
+administrator's line whose product they do not see is refused with
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` on this screen and, for a new line or
+a changed variant, on **Modify**: the line is marked *Outside your visibility
+category. Remove this line to continue.*, the message is shown once, and both
+create buttons (on **Modify**, **Save revision**) stay disabled, with the reason
+*Remove the marked lines to continue.* under them, while the marked line would
+still be sent; nothing is saved. A product such an administrator sees only at
+price 0 carries the marker *no fixed price* in the product picker and the
+browser, and on the line while it has no agreed price above 0 (the customer's
+desired price that **Modify**'s field opens with is not agreed — the product
+visibility rules module's page says exactly when the marker goes). The marker
+is information only: it blocks no save, share or approval and does not affect
+`QUOTE_INCOMPLETE`. The module's own page describes both.
+
 ## Panels on the quote request screen
 
 The admin zone `quote_request.detail.after` is mounted once at the end of a
@@ -2216,13 +2800,26 @@ panel's permission — the zone renders nothing and the screen is exactly the on
 without it.
 
 The admin zone `quote_request.detail.sidebar` is mounted once, in a sidebar
-card beside the tabs, and hands a contribution the same `{ quoteRequestId }`.
+card beside the tabs, and hands a contribution the same `{ quoteRequestId }`,
+with `baseQuoteRequestId` for a quote based on another one the reader may read,
+and `quoteRequestVersion`: the request's version on screen, which grows when
+the request is written, so a contribution knows to read again what follows from
+it.
 Each contribution is a section of that one card. The sidebar is drawn only
 while something fills it, so with nothing contributed the screen has one
 column, exactly as without the zone. The CRM, Projects and Tasks modules
 contribute the opportunity a quote request is linked to, its project and its
 tasks here; contributions to `quote_request.detail.after` keep working
 unchanged.
+
+The admin zone `quote_request.create.origin` is mounted at the top of the
+create screen, and only while the screen was opened from another record
+(`?originType=&originId=`). It hands a contribution
+`{ originType, originId }`, exactly as the screen was given them and as it
+sends them on the create request; there is no request id yet. This module reads
+neither value, so the module that owns the origin type names the record: the
+Projects module says which project the new request will be linked to. With
+nothing contributed the screen is the one without the zone.
 
 Other modules may also add tabs to the quote request screen, between **Modify**
 and **History** (after **Overview** on a closed request), through the
@@ -2241,7 +2838,7 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds quote reque
 | Customer name or e-mail | yes |
 | Customer's note | no |
 
-A result shows the number, the organization, the date submitted and the status, and opens the quote request. Quote requests appear for a role holding `rfqs:handle`, with the same organization visibility as the Quote Requests list.
+A result shows the number, the organization, the date submitted and the status, and opens the quote request. A quote request made in the admin shows *Shared* or *Not shared* in place of *Created from admin*. Quote requests appear for a role holding `rfqs:read` or `rfqs:handle`, with the same organization visibility as the Quote Requests list.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

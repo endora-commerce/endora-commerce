@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { BlockRenderEnvironmentProvider } from '@endora-commerce/page-builder-core/contributions';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import invoicesEn from '../../../../packages/modules/invoices/i18n/en.json';
 import invoicesPl from '../../../../packages/modules/invoices/i18n/pl.json';
+import { invoicePuckConfig } from '../../../../packages/modules/invoices/src/admin/templates/invoice-puck-config';
 
 /**
  * Issue #888 — the invoice template editor's canvas draws a label the template
@@ -16,16 +17,6 @@ import invoicesPl from '../../../../packages/modules/invoices/i18n/pl.json';
  * the document-template editor provides around its canvas. When it is not the
  * administrator's language, the canvas reads that language's bundle itself.
  */
-
-const getBundles = vi.fn();
-vi.mock('@endora-commerce/admin-kit/i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@endora-commerce/admin-kit/i18n')>()),
-  getBundles: (language: string) => getBundles(language),
-}));
-
-const { invoicePuckConfig } = await import(
-  '../../../../packages/modules/invoices/src/admin/templates/invoice-puck-config'
-);
 
 const EN = { invoices: invoicesEn as Record<string, string> };
 const PL = { invoices: invoicesPl as Record<string, string> };
@@ -52,12 +43,23 @@ const EMPTY_HEADER = { labelIssuedAt: '', labelSaleDate: '', labelPaymentDue: ''
 const EMPTY_TOTALS = { labelPaid: '', labelAmountDue: '', labelGross: '', labelInWords: '' };
 
 describe('invoice canvas labels follow the edited tree (issue #888)', () => {
+  // The admin's bundle endpoint, which the canvas reads the tree's language from.
+  let fetchSpy: ReturnType<typeof vi.fn>;
   beforeEach(() => {
-    getBundles.mockReset();
-    getBundles.mockImplementation((language: string) =>
-      Promise.resolve({ language, bundles: language === 'pl' ? PL : EN }),
-    );
+    fetchSpy = vi.fn(async (url: string) => {
+      const language = new URL(url).searchParams.get('language') ?? '';
+      return new Response(JSON.stringify({ data: { language, bundles: language === 'pl' ? PL : EN } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
   });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const requested = (): string[] =>
+    fetchSpy.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('language') ?? '');
 
   it('the Polish tree draws empty labels in Polish for a Polish administrator', () => {
     draw('invoices.InvoiceHeader', EMPTY_HEADER, { tree: 'pl-PL', admin: 'pl' });
@@ -75,7 +77,7 @@ describe('invoice canvas labels follow the edited tree (issue #888)', () => {
     expect(screen.getByText(/^Do zapłaty: /)).toBeTruthy();
     expect(screen.getByText(/^Razem: /)).toBeTruthy();
     expect(screen.getByText(/^Słownie: /)).toBeTruthy();
-    expect(getBundles).toHaveBeenCalledWith('pl');
+    expect(requested()).toContain('pl');
   });
 
   it('the parties, the tables and the footer draw the Polish tree in Polish', () => {

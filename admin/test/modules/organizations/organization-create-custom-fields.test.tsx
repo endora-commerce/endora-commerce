@@ -147,4 +147,22 @@ describe('OrganizationCreate — custom fields (feature 175)', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]?.[1]).not.toHaveProperty('customFieldValues');
   });
+  it('names a custom field the browser refuses, above the form and in the operator\'s words', async () => {
+    const seats = { ...DEFINITION, id: '00000000-0000-4000-8000-00000000d176', key: 'seats', label: { en: 'Seats' }, labelDefault: 'Seats', valueType: 'number', required: false };
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/admin/organizations/sales-channel-options') return OPTIONS;
+      if (url === DEFINITIONS_URL) return { data: [seats] };
+      throw new Error(`unexpected request: ${url}`);
+    });
+    renderCreate();
+    await fillRequired();
+    fill('Seats', '1.5');
+    // A browser refuses 1.5 in a number input with no step; jsdom does not, so the refusal is set.
+    (screen.getByLabelText('Seats') as HTMLInputElement).setCustomValidity('Please enter a valid value.');
+    fireEvent.click(screen.getByRole('button', { name: en['create.submit']! }));
+
+    const refusal = await screen.findByText(en['create.error.customField']!.replace('{field}', 'Seats'));
+    await waitFor(() => expect(refusal.closest('[tabindex="-1"]')).toBe(document.activeElement));
+    expect(postSpy).not.toHaveBeenCalled();
+  });
 });

@@ -109,7 +109,8 @@ Polish.
   (`rule`/`default` with `rate: 0`) is a different, legitimate answer. Every surface prices a
   `none` line net, so order, quote, cart, the catalogue's `vatRate` and a product feed publish the
   same amount. Order, quote, cart and catalogue carry it as rate `0` (`createProductTaxRateResolver`
-  in `packages/contracts/src/product-tax-rates.ts`, `orders`/`quote_requests` `resolveTaxRate`),
+  in `packages/contracts/src/product-tax-rates.ts`; `orders` asks the same `taxRatesByProductType`
+  with the billing country), each line at its product's rate,
   because `vatByRate` needs a number. `product_feeds` carries it as `taxRatePercent: null` — an
   internal marker that is never written to the file, which has no rate field — so a gross feed
   raises `zero_tax_rate_on_gross_feed` rather than presenting a net price as gross without a word;

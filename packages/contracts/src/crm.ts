@@ -4,7 +4,7 @@ import { collectionEnvelope, dataEnvelope } from './envelopes.js';
 import { customFieldFilterSchema, customFieldValuesSchema } from './custom-fields.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
-import type { SupportedLanguage } from './platform-language.js';
+import type { TranslationLanguage } from './platform-language.js';
 import type { QuoteRequestStatus } from './quote-requests.js';
 import { twoDecimalAmountString } from './money-input.js';
 import { EntityExtensionsInputSchema, ExtensionAttributesSchema } from './schema-extensions.js';
@@ -41,12 +41,52 @@ export const opportunityStatusCodeSchema = z
   .max(64)
   .regex(/^[a-z][a-z0-9_]*$/, 'Status code must be snake_case and start with a letter');
 
-/** What a status means for the Opportunity: still worked, or closed as won / lost. */
+/**
+ * What a status means for the Opportunity: still worked, or closed as won / lost.
+ *
+ * @deprecated since 0.116.0; use {@link OpportunityStageKind} instead.
+ */
 export const opportunityStatusKindSchema = z.enum(['open', 'won', 'lost']);
+/** @deprecated since 0.116.0; use {@link OpportunityStageKind} instead. */
 export type OpportunityStatusKind = z.infer<typeof opportunityStatusKindSchema>;
 
+/** @deprecated since 0.116.0; use {@link OpportunityStageKind} instead. */
 export const opportunityClosedKindSchema = z.enum(['won', 'lost']);
+/** @deprecated since 0.116.0; use {@link OpportunityStageKind} instead. */
 export type OpportunityClosedKind = z.infer<typeof opportunityClosedKindSchema>;
+
+/** The values of {@link OpportunityStageKind}. */
+export const opportunityStageKindSchema = z.enum(['open', 'won', 'lost', 'closed']);
+/**
+ * What a stage means for the Opportunity: still worked, or closed — won, lost, or closed
+ * neither won nor lost (`specs/209-quote-led-crm/` FR-053). The successor of
+ * {@link OpportunityStatusKind}, whose three members a pre-209 consumer reads through
+ * {@link legacyStatusKind}.
+ *
+ * @extensible unknown values: treat it as closed, neither won nor lost.
+ */
+export type OpportunityStageKind = z.infer<typeof opportunityStageKindSchema>;
+
+/** The values of {@link OpportunityStageTransitionCause}. */
+export const opportunityStageTransitionCauseSchema = z.enum(['manual', 'order_status', 'system', 'quote_trigger']);
+/**
+ * What moved an Opportunity from one stage to another. The successor of
+ * {@link OpportunityTransitionCause}; `quote_trigger` is a quote's progress in quote-led
+ * mode (`specs/209-quote-led-crm/` FR-042).
+ *
+ * @extensible unknown values: treat it as system.
+ */
+export type OpportunityStageTransitionCause = z.infer<typeof opportunityStageTransitionCauseSchema>;
+
+/** The three-member reading a pre-209 consumer understands: `closed` reads as `lost`. */
+export function legacyStatusKind(kind: OpportunityStageKind): OpportunityStatusKind {
+  return kind === 'closed' ? 'lost' : kind;
+}
+
+/** The three-member reading a pre-209 consumer understands: `quote_trigger` reads as `system`. */
+export function legacyTransitionCause(cause: OpportunityStageTransitionCause): OpportunityTransitionCause {
+  return cause === 'quote_trigger' ? 'system' : cause;
+}
 
 export const opportunityValueModeSchema = z.enum(['manual', 'computed']);
 export type OpportunityValueMode = z.infer<typeof opportunityValueModeSchema>;
@@ -103,7 +143,11 @@ export type OpportunityCommentKind = z.infer<typeof opportunityCommentKindSchema
 export const opportunityReferenceTypeSchema = recordReferenceTypeSchema;
 export type OpportunityReferenceType = RecordReferenceType;
 
-/** The six `QuoteRequestStatus` values — a fixed union, unlike Order statuses. */
+/**
+ * Every `QuoteRequestStatus` value — a fixed union, unlike Order statuses.
+ * `specs/219-quote-base-document/` (FR-034, FR-050) added `Superseded`, which
+ * counts towards an Opportunity's value only when an administrator selects it.
+ */
 export const QUOTE_REQUEST_STATUS_VALUES = [
   'Created from admin',
   'Pending',
@@ -111,6 +155,7 @@ export const QUOTE_REQUEST_STATUS_VALUES = [
   'Approved',
   'Completed',
   'Expired',
+  'Superseded',
 ] as const satisfies readonly QuoteRequestStatus[];
 const quoteRequestStatusValueSchema = z.enum(QUOTE_REQUEST_STATUS_VALUES);
 
@@ -182,7 +227,8 @@ export {
 // §1 Opportunities
 // ---------------------------------------------------------------------------
 
-export const opportunityStateSchema = opportunityStatusKindSchema;
+/** The list's `state` filter: a stage kind (`closed` since 209, FR-053). */
+export const opportunityStateSchema = opportunityStageKindSchema;
 
 export const opportunitySortSchema = z.enum([
   'createdAt',
@@ -339,6 +385,9 @@ const fieldFiltersParamSchema = z
     return result.data;
   });
 
+/** A query-string boolean: exactly `true` or `false`. */
+const booleanFlagSchema = z.enum(['true', 'false']).transform((flag) => flag === 'true');
+
 /** The filters the list and the board share. */
 const opportunityFilterShape = {
   q: z.string().trim().min(1).max(200).optional(),
@@ -347,8 +396,16 @@ const opportunityFilterShape = {
   salesChannelId: z.string().uuid().optional(),
   /** Every tag must be carried (AND). */
   tagId: repeatable(z.string().uuid()),
+  /** Calendar days of the reporting time zone (`specs/224-crm-stalled-opportunities/` FR-035). */
   createdFrom: calendarDateSchema.optional(),
   createdTo: calendarDateSchema.optional(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-032 — `true` keeps only the stalled Opportunities,
+   * `false` only the others; absent, no filter.
+   */
+  stalled: booleanFlagSchema.optional(),
+  /** FR-032 — `true` keeps only the overdue Opportunities, `false` only the others. */
+  overdue: booleanFlagSchema.optional(),
   /**
    * §12c — filters on fields, in one of two modes.
    *
@@ -444,7 +501,7 @@ export const OpportunityStatusRefSchema = z.object({
   code: z.string(),
   name: z.string(),
   color: z.string(),
-  kind: opportunityStatusKindSchema,
+  kind: opportunityStageKindSchema,
 });
 export type OpportunityStatusRef = z.infer<typeof OpportunityStatusRefSchema>;
 
@@ -454,6 +511,14 @@ export const OpportunityTagRefSchema = z.object({
   color: z.string(),
 });
 export type OpportunityTagRef = z.infer<typeof OpportunityTagRefSchema>;
+
+/** `specs/224-crm-stalled-opportunities/` §2 — the stalled mark of an Opportunity summary. */
+export const OpportunityStallMarkSchema = z.object({
+  enteredAt: isoTimestampSchema,
+  thresholdDays: z.number().int().min(1).max(365),
+  stalledSince: isoTimestampSchema,
+});
+export type OpportunityStallMark = z.infer<typeof OpportunityStallMarkSchema>;
 
 export const OpportunitySummarySchema = z.object({
   id: z.string().uuid(),
@@ -470,15 +535,37 @@ export const OpportunitySummarySchema = z.object({
   expectedCloseDate: z.string().nullable(),
   tags: z.array(OpportunityTagRefSchema),
   closedAt: isoTimestampSchema.nullable(),
-  closedKind: opportunityClosedKindSchema.nullable(),
+  /** A stage kind other than `open` (`closed` since 209, FR-053). */
+  closedKind: z.enum(['won', 'lost', 'closed']).nullable(),
   createdAt: isoTimestampSchema,
   updatedAt: isoTimestampSchema,
+  /**
+   * `specs/209-quote-led-crm/` FR-016 — the Organization that pays, for an Opportunity created
+   * in quote-led mode with a payer; omitted otherwise (FR-003).
+   */
+  payerOrganization: z.object({ id: z.string().uuid(), name: z.string() }).optional(),
+  /**
+   * `specs/209-quote-led-crm/` FR-048 — the quote this Opportunity belongs to, only while
+   * quote-led mode is on and the Opportunity was created for it; omitted otherwise. `id` only for
+   * a reader who may open quotes (`rfqs:read` or `rfqs:handle`); the number always (A-11).
+   */
+  quoteRequest: z.object({ id: z.string().uuid().optional(), businessId: z.string() }).optional(),
+  /** `specs/209-quote-led-crm/` — `true` for an active quote's Opportunity; omitted otherwise. */
+  quoteLed: z.literal(true).optional(),
   /**
    * §12c — the values of the board card's chosen fields this summary does not
    * carry as a member of its own, keyed by field reference. Present only where
    * it was asked for: the board, and the list with `cardValues=true`.
    */
   cardValues: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-030 — present only while the Opportunity is
+   * stalled: its current stay began at `enteredAt` and passed its status's threshold of
+   * `thresholdDays` 24-hour periods at `stalledSince`.
+   */
+  stall: OpportunityStallMarkSchema.optional(),
+  /** FR-030 — `true` while the Opportunity is open and its expected close date has passed; omitted otherwise. */
+  overdue: z.literal(true).optional(),
 });
 export type OpportunitySummary = z.infer<typeof OpportunitySummarySchema>;
 
@@ -620,10 +707,18 @@ export const CreateOpportunityStatusRequestSchema = z.object({
   code: opportunityStatusCodeSchema,
   name: statusNameSchema.optional(),
   defaultName: z.string().trim().min(1).max(120),
-  kind: opportunityStatusKindSchema,
+  /** `closed` is refused while quote-led mode is off (`closed_kind_not_offered`, FR-056). */
+  kind: opportunityStageKindSchema,
   isInitial: z.boolean().optional(),
   weight: z.number().int().min(0).max(100_000).optional(),
   color: colorSchema.optional(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-010 — an open status's idle threshold, in 24-hour
+   * periods; `null` clears it. Refused on a status that is not open (`stall_threshold_not_open`).
+   */
+  stallThresholdDays: z.number().int().min(1).max(365).nullable().optional(),
+  /** FR-014 — an open status's win probability, in per cent; `null` clears it. No default. */
+  winProbability: z.number().int().min(0).max(100).nullable().optional(),
 });
 export type CreateOpportunityStatusRequest = z.infer<typeof CreateOpportunityStatusRequestSchema>;
 
@@ -689,10 +784,18 @@ export const OpportunityWorkflowStatusSchema = z.object({
   code: z.string(),
   name: z.record(z.string(), z.string()),
   defaultName: z.string(),
-  kind: opportunityStatusKindSchema,
+  kind: opportunityStageKindSchema,
   isInitial: z.boolean(),
   weight: z.number().int(),
   color: z.string(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` — the idle threshold (24-hour periods), the moment it
+   * took its current value, and the win probability (per cent); `null` when unset. Optional, so
+   * an answer from before feature 224 parses.
+   */
+  stallThresholdDays: z.number().int().nullable().optional(),
+  stallThresholdSetAt: isoTimestampSchema.nullable().optional(),
+  winProbability: z.number().int().nullable().optional(),
   /** Opportunities currently in this status that the caller may see. */
   inUseCount: z.number().int().nonnegative(),
 });
@@ -715,6 +818,11 @@ export const OpportunityWorkflowSchema = z.object({
     order: z.array(z.string()),
     quoteRequest: z.array(z.string()),
   }),
+  /**
+   * The status the `shared` quote trigger sets, `null` when it is mapped to none. In quote-led mode
+   * an operator cannot move a quote's Opportunity there (`409 CRM_QUOTE_LED_MANAGED`, `shared_stage`).
+   */
+  quoteSharedStatusCode: z.string().nullable().optional(),
 });
 export type OpportunityWorkflow = z.infer<typeof OpportunityWorkflowSchema>;
 
@@ -893,6 +1001,11 @@ export const OpportunityBoardColumnSchema = z.object({
   valueTotals: z.array(OpportunityCurrencyTotalSchema),
   items: z.array(OpportunitySummarySchema),
   hasMore: z.boolean(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-033 — how many of the column's Opportunities that
+   * match the filters are stalled; present for a status with an idle threshold.
+   */
+  stalledCount: z.number().int().nonnegative().optional(),
 });
 export type OpportunityBoardColumn = z.infer<typeof OpportunityBoardColumnSchema>;
 
@@ -1069,6 +1182,12 @@ export const OpportunityHistoryEntrySchema = z.object({
     id: z.string().nullable(),
     name: z.string().nullable(),
   }),
+  /**
+   * Issue #2720 — the code the caller named itself with (an integration, `import_export`, a hook
+   * module), shown beside the actor as the audit log shows it. `null` when no caller named one.
+   * Optional so an answer of a server that predates it still parses.
+   */
+  callerSource: z.string().nullable().optional(),
   before: z.unknown().nullable(),
   after: z.unknown().nullable(),
   /**
@@ -1131,6 +1250,16 @@ export const OpportunityTimeInStatusRowSchema = z.object({
   statusCode: z.string(),
   averageSeconds: z.number().nullable(),
   sampleCount: z.number().int().nonnegative(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-053 — the status's idle threshold **now**, in
+   * 24-hour periods; `null` for a status without one. Optional: an older answer parses.
+   */
+  thresholdDays: z.number().int().nullable().optional(),
+  /**
+   * Of the `sampleCount` stays, how many lasted (or have lasted so far) longer than
+   * `thresholdDays` × 24 hours — measured against today's threshold; `null` without one.
+   */
+  overThresholdCount: z.number().int().nonnegative().nullable().optional(),
 });
 export type OpportunityTimeInStatusRow = z.infer<typeof OpportunityTimeInStatusRowSchema>;
 
@@ -1172,6 +1301,126 @@ export const TopOpportunitiesResponseSchema = opportunityAnalyticsEnvelope(z.arr
 export const OpportunityAverageValueResponseSchema = opportunityAnalyticsEnvelope(
   z.array(OpportunityAverageValueRowSchema),
 );
+
+// ---------------------------------------------------------------------------
+// §12 Analytics — stalled opportunities (`specs/224-crm-stalled-opportunities/`
+// `contracts/admin-api.md` §4, FR-050 – FR-057)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a set of Opportunities is worth in one currency. Amounts are never added across
+ * currencies. `weighted` is the sum of value × win probability ÷ 100 over the rows whose status
+ * carries a probability, and `null` when none does — never a guessed 0 (FR-054);
+ * `unweightedCount` says how many rows in this currency carry none.
+ */
+export const OpportunityStallValueSchema = z.object({
+  currency: z.string(),
+  /** `numeric(16,2)` as text: the sum of the values; an Opportunity with no value adds nothing. */
+  total: z.string(),
+  weighted: z.string().nullable(),
+  unweightedCount: z.number().int().nonnegative(),
+});
+export type OpportunityStallValue = z.infer<typeof OpportunityStallValueSchema>;
+
+/** The four dimensions a stall figure is broken down by. */
+export const stallGroupBySchema = z.enum(['status', 'assignee', 'source', 'organization']);
+export type StallGroupBy = z.infer<typeof stallGroupBySchema>;
+
+/**
+ * One row's group: a status code, an administrator id, a source or an organization id — `null`
+ * for none (unassigned) — and its name, resolved by the server. `''` when it cannot be named:
+ * a source (worded by the Admin UI) or an administrator nobody can find; a status that no
+ * longer exists is named by its code.
+ */
+export const OpportunityStallGroupKeySchema = z.object({
+  kind: stallGroupBySchema,
+  id: z.string().nullable(),
+  name: z.string(),
+});
+export type OpportunityStallGroupKey = z.infer<typeof OpportunityStallGroupKeySchema>;
+
+/** How many Opportunities, and what they are worth per currency. */
+export const OpportunityStallBucketSchema = z.object({
+  count: z.number().int().nonnegative(),
+  values: z.array(OpportunityStallValueSchema),
+});
+export type OpportunityStallBucket = z.infer<typeof OpportunityStallBucketSchema>;
+
+const stallCountSchema = z.object({ count: z.number().int().nonnegative() });
+
+/** `GET /analytics/stalled-now` — now, so no range. */
+export const OpportunityStalledNowQuerySchema = z.object({
+  groupBy: stallGroupBySchema.default('status'),
+  salesChannelId: z.string().uuid().optional(),
+  assignedAdminUserId: z.string().uuid().optional(),
+});
+export type OpportunityStalledNowQuery = z.infer<typeof OpportunityStalledNowQuerySchema>;
+
+const stalledNowFiguresShape = {
+  stalled: OpportunityStallBucketSchema,
+  overdue: OpportunityStallBucketSchema,
+  both: stallCountSchema,
+};
+
+export const OpportunityStalledNowSchema = z.object({
+  groupBy: stallGroupBySchema,
+  rows: z.array(z.object({ key: OpportunityStallGroupKeySchema, ...stalledNowFiguresShape })),
+  totals: z.object(stalledNowFiguresShape),
+  /** Whether rows were left out: the organization breakdown answers its 50 largest groups. */
+  truncated: z.boolean(),
+});
+export type OpportunityStalledNow = z.infer<typeof OpportunityStalledNowSchema>;
+export const OpportunityStalledNowResponseSchema = opportunityAnalyticsEnvelope(OpportunityStalledNowSchema);
+
+/** `GET /analytics/stall-trend` — the range selects facts by when they were recorded. */
+export const OpportunityStallTrendQuerySchema = OpportunityAnalyticsQuerySchema;
+export type OpportunityStallTrendQuery = OpportunityAnalyticsQuery;
+
+export const OpportunityStallTrendSchema = z.object({
+  /** `day` for a range of at most 62 days, else `month` — of the reporting time zone. */
+  bucket: z.enum(['day', 'month']),
+  /** The earliest fact the reader may see: nothing before it was recorded (FR-057). */
+  firstRecordedAt: isoTimestampSchema.nullable(),
+  /** The periods that hold a fact, oldest first. */
+  rows: z.array(
+    z.object({
+      /** `YYYY-MM-DD` or `YYYY-MM`. */
+      period: z.string(),
+      crossed: OpportunityStallBucketSchema,
+      /** Recorded without a notification: already over the threshold when it was set, or found late. */
+      silent: OpportunityStallBucketSchema,
+    }),
+  ),
+});
+export type OpportunityStallTrend = z.infer<typeof OpportunityStallTrendSchema>;
+export const OpportunityStallTrendResponseSchema = opportunityAnalyticsEnvelope(OpportunityStallTrendSchema);
+
+/** `GET /analytics/stall-outcomes` — each Opportunity by its first fact recorded in the range. */
+export const OpportunityStallOutcomesQuerySchema = z.object({
+  ...analyticsRangeShape,
+  groupBy: stallGroupBySchema.default('status'),
+});
+export type OpportunityStallOutcomesQuery = z.infer<typeof OpportunityStallOutcomesQuerySchema>;
+
+const stallOutcomesShape = {
+  won: OpportunityStallBucketSchema,
+  lost: OpportunityStallBucketSchema,
+  /** Closed, neither won nor lost (`specs/209-quote-led-crm/` FR-054). */
+  closed: OpportunityStallBucketSchema,
+  /** Open, and the stay that stalled has ended. */
+  movedOn: OpportunityStallBucketSchema,
+  /** Open, and still in the stay that stalled. */
+  stillStalled: OpportunityStallBucketSchema,
+};
+
+export const OpportunityStallOutcomesSchema = z.object({
+  groupBy: stallGroupBySchema,
+  rows: z.array(z.object({ key: OpportunityStallGroupKeySchema, ...stallOutcomesShape })),
+  totals: z.object(stallOutcomesShape),
+  truncated: z.boolean(),
+});
+export type OpportunityStallOutcomes = z.infer<typeof OpportunityStallOutcomesSchema>;
+export const OpportunityStallOutcomesResponseSchema = opportunityAnalyticsEnvelope(OpportunityStallOutcomesSchema);
 
 // ---------------------------------------------------------------------------
 // §12d Events on an Opportunity and the Calendar (US21, US22)
@@ -1311,7 +1560,14 @@ export type CreateOpportunityEventRequest = z.infer<typeof CreateOpportunityEven
  * reminder and a different `remindAt` arms it again.
  */
 export const UpdateOpportunityEventRequestSchema = z
-  .object(opportunityEventWriteShape)
+  .object({
+    ...opportunityEventWriteShape,
+    /**
+     * The Event's `updatedAt` as the caller read it. Sent, the edit is refused with 409
+     * `VERSION_CONFLICT` when the Event changed since; absent, nothing is checked.
+     */
+    expectedUpdatedAt: isoDateTimeSchema,
+  })
   .partial()
   .strict()
   .superRefine(refineEventSpan);
@@ -1399,6 +1655,12 @@ export const CalendarEventSchema = z.object({
     number: z.string(),
     title: z.string(),
     assignee: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+    /**
+     * `specs/209-quote-led-crm/` research R-13 — the quote an active quote's Opportunity belongs
+     * to, so the calendar leads to the quote page; omitted otherwise (FR-003).
+     */
+    /** As on the summary: `id` only for a reader who may open quotes. */
+    quoteRequest: z.object({ id: z.string().uuid().optional(), businessId: z.string() }).optional(),
   }),
 });
 export type CalendarEvent = z.infer<typeof CalendarEventSchema>;
@@ -1420,6 +1682,86 @@ export const CalendarEventsResponseSchema = z.object({
   meta: CalendarEventsMetaSchema,
 });
 export type CalendarEventsResponse = z.infer<typeof CalendarEventsResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// §14 Quote-led mode (`specs/209-quote-led-crm/` contracts/admin-api.md §2)
+// ---------------------------------------------------------------------------
+
+/**
+ * A quote trigger's code: a string, not an enum, so another module mints one without a
+ * contracts change (the capability-key precedent).
+ */
+export const quoteTriggerCodeSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,63}$/, 'Trigger code must be snake_case, start with a letter, at most 64 characters');
+
+/**
+ * Where a quote stands with its Opportunity: `off` while quote-led mode is off; `none` for a
+ * quote with no pairing (one created before the mode); otherwise the pairing's state.
+ */
+export const quoteLedPairingStateSchema = z.enum([
+  'off',
+  'none',
+  'created',
+  'pending',
+  'failed',
+  'skipped',
+  'abandoned',
+  'detached',
+]);
+export type QuoteLedPairingState = z.infer<typeof quoteLedPairingStateSchema>;
+
+/**
+ * `GET /crm/quote-requests/:quoteRequestId/pairing`. `legacy` marks a pre-mode 1:1 link
+ * (research R-14, H-10). Strict: no reply ever carries the pairing's stored error.
+ */
+export const QuoteLedPairingSchema = z
+  .object({
+    state: quoteLedPairingStateSchema,
+    opportunityId: z.string().uuid().optional(),
+    legacy: z.literal(true).optional(),
+  })
+  .strict();
+export type QuoteLedPairing = z.infer<typeof QuoteLedPairingSchema>;
+export const QuoteLedPairingResponseSchema = dataEnvelope(QuoteLedPairingSchema);
+
+/** One trigger the mapping screen offers: a built-in one, or one another module registered. */
+export const QuoteTriggerSchema = z
+  .object({
+    code: quoteTriggerCodeSchema,
+    /** In the reader's language. */
+    label: z.string(),
+    /** The module that registered it. */
+    owner: z.string(),
+    builtIn: z.boolean(),
+  })
+  .strict();
+export type QuoteTrigger = z.infer<typeof QuoteTriggerSchema>;
+
+/** One trigger → stage row. A trigger mapped to nothing has no row (FR-040). */
+export const QuoteTriggerMappingSchema = z
+  .object({
+    triggerCode: quoteTriggerCodeSchema,
+    opportunityStatusCode: opportunityStatusCodeSchema,
+  })
+  .strict();
+export type QuoteTriggerMapping = z.infer<typeof QuoteTriggerMappingSchema>;
+
+/** `GET /crm/quote-trigger-mappings` (and the `PUT`'s reply). */
+export const QuoteTriggerMappingsSchema = z
+  .object({
+    triggers: z.array(QuoteTriggerSchema),
+    mappings: z.array(QuoteTriggerMappingSchema),
+  })
+  .strict();
+export type QuoteTriggerMappings = z.infer<typeof QuoteTriggerMappingsSchema>;
+export const QuoteTriggerMappingsResponseSchema = dataEnvelope(QuoteTriggerMappingsSchema);
+
+/** `PUT /crm/quote-trigger-mappings` — replaces the whole set. */
+export const SetQuoteTriggerMappingsRequestSchema = z
+  .object({ mappings: z.array(QuoteTriggerMappingSchema).max(500) })
+  .strict();
+export type SetQuoteTriggerMappingsRequest = z.infer<typeof SetQuoteTriggerMappingsRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // Events (`contracts/events-and-ports.md` §1)
@@ -1465,6 +1807,10 @@ export const CRM_EVENTS = {
   CLOSED: 'crm.opportunity.closed.v1',
   ASSIGNED: 'crm.opportunity.assigned.v1',
   DOCUMENT_LINKED: 'crm.opportunity.document_linked.v1',
+  /** `specs/209-quote-led-crm/` (AQ-1 = A) — the true stage kind and cause, beside v1. */
+  STATUS_CHANGED_V2: 'crm.opportunity.status_changed.v2',
+  /** `specs/209-quote-led-crm/` (AQ-1 = A) — `outcome` may be `closed`, beside v1. */
+  CLOSED_V2: 'crm.opportunity.closed.v2',
 } as const;
 
 export interface OpportunityStatusActor {
@@ -1472,6 +1818,7 @@ export interface OpportunityStatusActor {
   adminUserId?: string;
 }
 
+/** @deprecated since 0.116.0; use {@link OpportunityStageTransitionCause} instead. */
 export type OpportunityTransitionCause = 'manual' | 'order_status' | 'system';
 
 /** Payload of the four templated status events, and what a guard is handed. */
@@ -1481,12 +1828,25 @@ export interface OpportunityStatusEvent extends CrmEventEnvelope {
   salesChannelId: string | null;
   from: string;
   to: string;
+  /** The legacy projection of {@link fromStageKind} (`closed` reads as `lost`). */
   fromKind: OpportunityStatusKind;
+  /** The legacy projection of {@link toStageKind} (`closed` reads as `lost`). */
   toKind: OpportunityStatusKind;
   actor: OpportunityStatusActor;
+  /** The legacy projection of {@link stageCause} (`quote_trigger` reads as `system`). */
   cause: OpportunityTransitionCause;
   causeOrderId?: string;
   reason: string | null;
+  /** `specs/209-quote-led-crm/` — the true kind of the stage left. */
+  fromStageKind: OpportunityStageKind;
+  /** `specs/209-quote-led-crm/` — the true kind of the stage entered. */
+  toStageKind: OpportunityStageKind;
+  /** `specs/209-quote-led-crm/` — the true cause. */
+  stageCause: OpportunityStageTransitionCause;
+  /** The quote whose progress moved the Opportunity, with `stageCause` `quote_trigger`. */
+  causeQuoteRequestId?: string;
+  /** The trigger code that moved it, with `stageCause` `quote_trigger`. */
+  causeTrigger?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1559,11 +1919,46 @@ export const OpportunityClosedEventV1Schema = z
   .strict();
 export type OpportunityClosedEvent = z.infer<typeof OpportunityClosedEventV1Schema>;
 
+/**
+ * Payload of `crm.opportunity.status_changed.v2` (`specs/209-quote-led-crm/` AQ-1 = A) — v1 with
+ * the true stage kinds and cause. Emitted for every transition beside v1, whatever the mode.
+ */
+export const OpportunityStatusChangedEventV2Schema = OpportunityStatusChangedEventV1Schema.omit({
+  fromKind: true,
+  toKind: true,
+  cause: true,
+})
+  .extend({
+    fromKind: opportunityStageKindSchema,
+    toKind: opportunityStageKindSchema,
+    cause: opportunityStageTransitionCauseSchema,
+    /** The quote whose progress caused the move, when `cause` is `quote_trigger`. */
+    causeQuoteRequestId: z.string().uuid().optional(),
+    /** The trigger code, when `cause` is `quote_trigger`. */
+    causeTrigger: z.string().min(1).max(64).optional(),
+    /**
+     * Set when `reason` is withheld (`specs/209-quote-led-crm/` SEC-1 = A): a customer-caused
+     * move carries `reason: null` and this code instead of the customer's text, which stays in
+     * CRM.
+     */
+    reasonKind: z.enum(['customer_rejection', 'operator_cancellation', 'trigger']).optional(),
+  })
+  .strict();
+export type OpportunityStatusChangedEventV2 = z.infer<typeof OpportunityStatusChangedEventV2Schema>;
+
+/** Payload of `crm.opportunity.closed.v2` — v1 whose `outcome` may also be `closed`. */
+export const OpportunityClosedEventV2Schema = OpportunityClosedEventV1Schema.omit({ outcome: true })
+  .extend({ outcome: z.enum(['won', 'lost', 'closed']) })
+  .strict();
+export type OpportunityClosedEventV2 = z.infer<typeof OpportunityClosedEventV2Schema>;
+
 /** The event types CRM offers to outbound webhooks, in the order they are offered. */
 export const CRM_WEBHOOK_EVENT_TYPES = [
   CRM_EVENTS.STATUS_CHANGED,
   CRM_EVENTS.CREATED,
   CRM_EVENTS.CLOSED,
+  CRM_EVENTS.STATUS_CHANGED_V2,
+  CRM_EVENTS.CLOSED_V2,
 ] as const;
 
 /** The strict schema of each offered event's payload, by event type. */
@@ -1571,6 +1966,8 @@ export const CRM_WEBHOOK_EVENT_SCHEMAS = {
   [CRM_EVENTS.STATUS_CHANGED]: OpportunityStatusChangedEventV1Schema,
   [CRM_EVENTS.CREATED]: OpportunityCreatedEventV1Schema,
   [CRM_EVENTS.CLOSED]: OpportunityClosedEventV1Schema,
+  [CRM_EVENTS.STATUS_CHANGED_V2]: OpportunityStatusChangedEventV2Schema,
+  [CRM_EVENTS.CLOSED_V2]: OpportunityClosedEventV2Schema,
 } as const;
 
 /** Payload of `crm.opportunity.assigned.v1`. */
@@ -1650,7 +2047,21 @@ export interface OpportunityRecord {
   customerAccountId: string | null;
   salesChannelId: string | null;
   statusCode: string;
+  /** The legacy projection of {@link stageKind} (`closed` reads as `lost`). */
   statusKind: OpportunityStatusKind;
+  /**
+   * `specs/209-quote-led-crm/` — the stage's true kind. Always filled by `crm`; optional on the
+   * type so a consumer's test double still compiles (the R-21.4 precedent).
+   */
+  stageKind?: OpportunityStageKind;
+  /**
+   * The quote this Opportunity belongs to in quote-led mode (`specs/209-quote-led-crm/`
+   * FR-032a): set only while the mode is on and the Opportunity was created for that quote;
+   * `null` otherwise. A consumer listing records beside the quote shows the quote only.
+   */
+  quoteRequestId?: string | null;
+  /** The payer Organization (FR-016); `null` for every Opportunity not created in quote-led mode. */
+  payerOrganizationId?: string | null;
   assignedAdminUserId: string | null;
   value: string | null;
   valueMode: OpportunityValueMode;
@@ -1712,14 +2123,17 @@ export interface OpportunityReadPort {
    */
   search(query: OpportunitySearchQuery, options?: EntityExtensionReadOptions): Promise<WithEntityExtensions<OpportunityRecord>[]>;
   /**
-   * A status's name in `language`, by this module's own rule: the operator's
-   * name in that language, else the status's default name, else the code (a
-   * status the workflow no longer holds). Published for issue #455, so that a
+   * A status's name in `language` — any enabled translation language (issue
+   * #2557; English and Polish only before 0.116.0) — by this module's own rule,
+   * the order every operator-entered name follows: the operator's name in that
+   * language, else one stored for the same primary language, else the status's
+   * default name, else its English name, else the code (a status the workflow
+   * no longer holds). Published for issue #455, so that a
    * module showing a linked Opportunity names its status as `crm` does rather
    * than showing `statusCode`. Reads no Opportunity, so it checks no
    * permission.
    */
-  statusName(code: string, language: SupportedLanguage): Promise<string>;
+  statusName(code: string, language: TranslationLanguage): Promise<string>;
   /**
    * The notes written on the Opportunities in the caller's tenant scope, one
    * page at a time, oldest first — for a cross-record notes list or an export
@@ -1857,11 +2271,10 @@ export interface OpportunityTransitionInput {
  * by `update` and `setCustomFieldValues` — both run `crm.opportunity.update`,
  * whose route checks `If-Match` — and refused `409 VERSION_CONFLICT` when the
  * Opportunity has moved on; every other method ignores it, as its route has
- * no version rule. `source` is recorded as `source` in the audit
- * entry's `stateAfter` beside the actor — **do not use `manual`, `order` or
- * `quote_request`**: they are the Opportunity's origin codes, which the create
- * entry records under the same key, and the Change history tab would read
- * such a code as the origin (research R-21.7). `extensions`: `create`,
+ * no version rule. `source` is recorded as the audit entry's `callerSource`,
+ * beside the actor; the create entry's `stateAfter.source` stays the
+ * Opportunity's origin (`manual`, `order`, `quote_request`) whatever the caller
+ * names (issue #2672 — before 0.116.0 the caller's code replaced it). `extensions`: `create`,
  * `update` and `setCustomFieldValues` run the hookable `crm.opportunity.create`
  * and `crm.opportunity.update` (`OPPORTUNITY_HOOKABLE_ACTIONS`,
  * `specs/193-admin-form-extensions/` FR-111) and forward it to the Command,
@@ -1938,4 +2351,76 @@ export interface OpportunityCommandPort {
   ): Promise<OpportunityComment>;
   /** `crm.opportunity.delete` — `DELETE /opportunities/:id`, its children with it. */
   delete(id: string, options?: AggregateCommandOptions): Promise<void>;
+  /**
+   * `specs/209-quote-led-crm/` FR-047 — fire quote trigger `trigger` for the quote's
+   * Opportunity: runs `crm.opportunity.transition` with cause `quote_trigger` when the trigger
+   * is mapped, the mode is on, the Opportunity was created for the quote and is open; otherwise
+   * records the outcome and moves nothing. Never refused for an unknown pairing: answers
+   * `{ outcome: 'no_pairing' }`. `trigger` is a code a module **registered** through
+   * `quoteTriggerRegistry`, never a stage and never one of CRM's built-ins
+   * ({@link BUILT_IN_QUOTE_TRIGGERS}, which fire only from the quote's own events): either is
+   * refused `422 VALIDATION_FAILED` before anything is read.
+   * **`reason` is stored, shown in the Opportunity's history and published** on the status
+   * events and their webhooks: a caller MUST NOT pass text a customer wrote (a rejection's or
+   * a message's words) — only its own operator-facing sentence.
+   * **Owner off:** the seam fails closed (503 `MODULE_DISABLED`).
+   */
+  applyQuoteTrigger(
+    quoteRequestId: string,
+    trigger: string,
+    options?: AggregateCommandOptions & { reason?: string | null },
+  ): Promise<QuoteTriggerOutcome>;
+}
+
+/** What became of one {@link OpportunityCommandPort.applyQuoteTrigger} call. */
+export type QuoteTriggerOutcome =
+  | { outcome: 'applied'; opportunityId: string; to: string }
+  | { outcome: 'unmapped' | 'ignored_closed' | 'mode_off' | 'no_pairing' }
+  | { outcome: 'skipped'; opportunityId: string; code: string };
+
+// ---------------------------------------------------------------------------
+// Quote triggers (`specs/209-quote-led-crm/` contracts/events-and-ports.md §8)
+// ---------------------------------------------------------------------------
+
+/** Codes: {@link quoteTriggerCodeSchema} (§14). */
+/** The triggers CRM derives from the quote's own events and record (research R-06). */
+export const BUILT_IN_QUOTE_TRIGGERS = [
+  'shared',
+  'accepted',
+  'converted',
+  'rejected',
+  'canceled',
+  'draft_discarded',
+  // `specs/219-quote-base-document/` (FR-030, research R-09) — the quote was closed as
+  // superseded by the share of a quote derived from it.
+  'superseded',
+  'expired',
+] as const;
+
+/**
+ * One trigger a module offered to the trigger mapping: its owner (a trigger whose owner is
+ * absent is not listed), its code ({@link quoteTriggerCodeSchema}) and the i18n keys of its
+ * name and description in the owner's bundle.
+ */
+export type RegisteredQuoteTrigger = Readonly<{
+  ownerModuleId: string;
+  code: string;
+  labelKey: string;
+  descriptionKey?: string;
+}>;
+
+/**
+ * Container name: `quoteTriggerRegistry`. Owner: `crm`.
+ *
+ * A **contribution seam**, registered ungated, pushed into from a contribution-only boot hook
+ * (as {@link OpportunityTransitionGuardRegistryPort}). A module fires its trigger through
+ * {@link OpportunityCommandPort.applyQuoteTrigger}.
+ *
+ * **Enumeration policy: skipped while the contributing module is absent** — its stored mapping
+ * row is kept.
+ */
+export interface QuoteTriggerRegistryPort {
+  register(trigger: { ownerModuleId: string; code: string; labelKey: string; descriptionKey?: string }): void;
+  /** The triggers whose owner is effectively present, in registration order. */
+  list(): readonly RegisteredQuoteTrigger[];
 }

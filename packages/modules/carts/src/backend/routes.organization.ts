@@ -1,26 +1,34 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   rejectOrgCartSchema,
+  setCartApprovalLimitRequestSchema,
   cartStatusSchema,
   cartApprovalStatusSchema,
   ERROR_CODES,
   organizationPermissionPreHandler,
   type CartStatus,
   type CartApprovalStatus,
+  type CartApprovalLimitView,
   type CatalogProductReadPort,
   type CustomerAccountReadPort,
   type OrganizationPermissionPort,
   type OrgCartDetailView,
+  type ProductTaxRateResolver,
 } from '@endora-commerce/contracts';
+import { lineVariantNames } from './services/cart-line-variants.js';
 import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CartService } from './services/cart-service.js';
+import type { CartApprovalLimitService } from './services/cart-approval-limit-service.js';
 import type { CartApprovalService } from './services/cart-approval-service.js';
 import type { CartOrganizationVisibilityService } from './services/cart-organization-visibility-service.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel, type RequireCustomerGuard } from '@endora-commerce/platform/kernel';
-import { cartLineAmount, cartSubtotal } from './services/cart-money.js';
+import { cartAmountsView, cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
 import { productMetaOf } from './services/cart-line-meta.js';
+import { approvalReturnOf } from './services/cart-approval-return.js';
+import { cartLineTaxRates } from './services/cart-coupon-check.js';
+import type { CartCouponService } from './services/cart-coupon-service.js';
 import { cartOwnerIdentity } from './services/cart-owner-identity.js';
 
 /**
@@ -32,6 +40,8 @@ import { cartOwnerIdentity } from './services/cart-owner-identity.js';
  *   - POST   /api/v1/cart/submit-for-approval                  any member
  *   - POST   /api/v1/organization/carts/:id/approve            carts.approve
  *   - POST   /api/v1/organization/carts/:id/reject             carts.approve
+ *   - GET    /api/v1/organization/cart-approval-limit          carts.approve
+ *   - PUT    /api/v1/organization/cart-approval-limit          carts.approve and carts.order_without_approval
  *
  * The gate is the organization permission `carts.approve` (FR-032, FR-033),
  * declared as a `preHandler` after `requireCustomer`: a member whose role lacks
@@ -39,7 +49,10 @@ import { cartOwnerIdentity } from './services/cart-owner-identity.js';
  * replaced the legacy administrator role read; *Administrator* holds every
  * code, so an administrator's reach is unchanged. The per-Organization policy
  * switch (`PATCH /api/v1/organization/policies/cart-approval`) is removed (OR-3):
- * whether a buyer needs approval is their role's `carts.order_without_approval`.
+ * whether a buyer needs approval is their role's `carts.order_without_approval`,
+ * and up to what amount nobody does is the Organization's one approval limit
+ * (`specs/225-cart-approval-limit/`). The members who approve set it, but only those
+ * who order without approval themselves: nobody frees their own carts (FR-002).
  * Anti-enumeration: a foreign organization's carts return 404, not 403.
  */
 
@@ -76,8 +89,12 @@ export interface CartsOrganizationRoutesDeps {
    */
   organizationPermissions: () => OrganizationPermissionPort;
   cartApprovalService: CartApprovalService;
+  cartApprovalLimits: Pick<CartApprovalLimitService, 'view' | 'set'>;
   /** Issue #650 — the names and SKUs of a cart's lines on the detail. */
-  catalogProducts: Pick<CatalogProductReadPort, 'findByIds'>;
+  catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'describeVariants'>;
+  /** Issue #3634 — the discount and the VAT of the cart, as its buyer's cart read computes them. */
+  cartPromotions: Pick<CartCouponService, 'computeApplication'>;
+  taxRates: ProductTaxRateResolver;
   visibilityService: CartOrganizationVisibilityService;
   emFactory: () => EntityManager;
   /** Declared on the routes that validate a body, so it runs before validation. */
@@ -100,9 +117,12 @@ export async function registerCartsOrganizationRoutes(
   const {
     cartService,
     cartApprovalService,
+    cartApprovalLimits,
     visibilityService,
     customerAccounts,
     catalogProducts,
+    cartPromotions,
+    taxRates: resolveTaxRates,
     requireCustomer,
     resolveCartActor,
     organizationPermissions,
@@ -110,6 +130,7 @@ export async function registerCartsOrganizationRoutes(
 
   /** Signed in, and the role holds `carts.approve` — judged before any handler. */
   const approver = [requireCustomer, organizationPermissionPreHandler(organizationPermissions, 'carts.approve')];
+  const limitSetter = [...approver, organizationPermissionPreHandler(organizationPermissions, 'carts.order_without_approval')];
 
   /** The approver the guards admitted, as the service takes it. */
   const approverOf = (request: FastifyRequest): { customerAccountId: string; organizationId: string } => {
@@ -164,7 +185,24 @@ export async function registerCartsOrganizationRoutes(
         items.length > 0
           ? await catalogProducts.findByIds(Array.from(new Set(items.map((it) => it.productId))))
           : [];
-      const meta = productMetaOf(products, await request.responseLanguage(), new Set());
+      const language = await request.responseLanguage();
+      const meta = productMetaOf(products, language, new Set());
+      const variantNames = await lineVariantNames(catalogProducts, items, language);
+      // Issue #3634 — what the approver decides on: the amount the buyer pays for these
+      // lines. A failure fails the view, rather than show an amount without the discount.
+      const taxRates = await cartLineTaxRates(resolveTaxRates, products, cart, items);
+      const application = items.length > 0 ? await cartPromotions.computeApplication(cart, items, taxRates) : null;
+      const amounts = cartAmountsView({
+        money: cartVatMoney(
+          items.map((it) => ({ unitPrice: it.unitPrice, quantity: it.quantity, taxRate: taxRates.get(it.id) ?? 0 })),
+          application?.discountTotal ?? 0,
+          application?.lineDiscounts,
+        ),
+        currency,
+        code: cart.appliedPromotionCode ?? null,
+        discountTotal: application?.discountTotal ?? 0,
+        vatKnown: items.length > 0,
+      });
       const data: OrgCartDetailView = {
         id: cart.id,
         ownerCustomerAccountId: cart.customerAccountId ?? null,
@@ -174,11 +212,13 @@ export async function registerCartsOrganizationRoutes(
         approvalStatus: cart.approvalStatus,
         itemCount: items.length,
         total: { amount: total, currency },
+        ...amounts,
         lastActivityAt: cart.lastActivityAt.toISOString(),
         submittedForApprovalAt: cart.submittedForApprovalAt?.toISOString() ?? null,
         approvedAt: cart.approvedAt?.toISOString() ?? null,
         rejectedAt: cart.rejectedAt?.toISOString() ?? null,
         rejectedReason: cart.rejectedReason ?? null,
+        approvalReturn: await approvalReturnOf(deps.emFactory(), cart),
         items: items.map((it) => {
           const name = meta.get(it.productId)?.name ?? null;
           return {
@@ -188,6 +228,8 @@ export async function registerCartsOrganizationRoutes(
             displayName:
               name !== null && it.packagingUnitName ? `${name} (${it.packagingUnitName})` : name,
             productSku: meta.get(it.productId)?.sku ?? null,
+            variantSku: (it.variantId && variantNames.get(it.variantId)?.sku) || null,
+            variantLabel: (it.variantId && variantNames.get(it.variantId)?.label) || null,
             quantity: it.quantity,
             unitPrice: { amount: Number(it.unitPrice), currency: it.currency },
             lineTotal: { amount: cartLineAmount(it.unitPrice, it.quantity), currency: it.currency },
@@ -195,6 +237,24 @@ export async function registerCartsOrganizationRoutes(
         }),
       };
       return { data };
+    },
+  );
+
+  app.get(
+    '/api/v1/organization/cart-approval-limit',
+    { preHandler: approver },
+    async (request): Promise<{ data: CartApprovalLimitView }> => ({
+      data: await cartApprovalLimits.view(approverOf(request).organizationId),
+    }),
+  );
+
+  app.put(
+    '/api/v1/organization/cart-approval-limit',
+    { preHandler: limitSetter, schema: { body: setCartApprovalLimitRequestSchema } },
+    async (request): Promise<{ data: CartApprovalLimitView }> => {
+      const { customerAccountId, organizationId } = approverOf(request);
+      const { limit } = setCartApprovalLimitRequestSchema.parse(request.body);
+      return { data: await cartApprovalLimits.set({ organizationId, limit, by: { customerAccountId } }) };
     },
   );
 

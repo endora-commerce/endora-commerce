@@ -64,6 +64,34 @@ endpoint generowania dodaje kolejną próbę, odmawia dopiero po sukcesie
 `mark_failed` także `status` przesyłki. Do zgłoszenia #637 obie odmowy były odpowiedzią
 `409 VALIDATION_FAILED`.
 
+## E-mail o przesyłce {#shipment-email}
+
+Kupujący dostaje e-mail, gdy dla jego zamówienia powstaje przesyłka (`shipment_created`): po
+**Wygeneruj przesyłkę**, przez API albo automatycznie po płatności, ale nie dla przesyłki otwartej
+jako `pending_manual`. Informuje, że przesyłka została przygotowana: przewoźnik niczego
+jeszcze nie potwierdził, a e-mail nie zawiera danych do śledzenia. Każde ponowne wygenerowanie
+przesyłki wysyła osobny e-mail. Przesyłki utworzone wcześniej nie wysyłają niczego później. E-mail
+używa kanału sprzedaży zamówienia i języka potwierdzenia zamówienia (`orderEmailLanguagePort`
+modułu `orders`).
+
+Wyłącza się go w panelu na ekranie **Maile transakcyjne**, w wierszu **Utworzenie przesyłki**. Wdrożenie,
+które dostarcza własny `shipmentEmailSender`, wysyła e-mail samo; platforma wtedy go nie wysyła.
+
+**Kopie dla sklepu.** Ustawienie **Odbiorcy e-maili o przesyłce** (`shipments.created_email_recipients`, dla wszystkich kanałów sprzedaży albo dla
+jednego) zawiera do 10 adresów, które dostają kopię każdego e-maila o przesyłce; własna lista kanału
+zastępuje ogólną. Dopóki jej nie wypełnisz, jest pusta.
+
+- Każdy adres dostaje osobną wiadomość w języku wiadomości klienta. Wpis, który nie jest adresem, jest
+  pomijany i trafia do logu, a kopia, której nie udało się wysłać, nie zatrzymuje pozostałych.
+- Kopie są wysyłane także wtedy, gdy klient nie ma adresu e-mail. Nikt ich nie dostaje, gdy e-mail jest
+  wyłączony, ani dla przesyłki otwartej jako `pending_manual`.
+- Te osoby widzą dane klienta zawarte w e-mailu. Nie umieszczaj w jego szablonie linków, które działają
+  bez logowania: kopia ma tę samą treść. Szablon dostarczony z platformą takich linków nie ma. Własny
+  `shipmentEmailSender` jest wywoływany także dla kopii, z `meta.copy` równym `true`; pomijaj w nich takie
+  linki.
+- Adresy do potwierdzeń zamówień — `orders.confirmation_recipients` i własna lista organizacji —
+  dostają tylko potwierdzenia, nigdy ten e-mail.
+
 ## Cykl życia
 
 | Zdarzenie | Co je wywołuje | Skutek |

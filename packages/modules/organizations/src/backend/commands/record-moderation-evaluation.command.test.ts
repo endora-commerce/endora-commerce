@@ -174,7 +174,9 @@ describe('organization.moderation.record_evaluation (188 T040)', () => {
       'organization.moderation.record_evaluation',
     ]);
     const approved = h.committedAudit.find((entry) => entry['action'] === 'organization.approved')!;
-    expect(approved).toMatchObject({ actorAdminUserId: null, stateAfter: { status: 'active', source: MODERATION_SOURCE } });
+    // Issue #2672 — the moderation's code is the entry's own column, not a key of the state.
+    expect(approved).toMatchObject({ actorAdminUserId: null, callerSource: MODERATION_SOURCE, stateAfter: { status: 'active' } });
+    expect(approved['stateAfter']).not.toHaveProperty('source');
     expect(MODERATION_SOURCE).toBe('organizations.moderation');
     const recorded = h.committedAudit.find((entry) => entry['action'] === 'organization.moderation.record_evaluation')!;
     expect(recorded['stateAfter']).toMatchObject({

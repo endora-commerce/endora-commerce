@@ -21,12 +21,25 @@ export { FileDropzone } from './FileDropzone.js';
 export { PaginationFooter } from './PaginationFooter.js';
 export type { CursorPaginationFooterProps, PaginationFooterProps } from './PaginationFooter.js';
 export { ResponsiveTable } from './ResponsiveTable.js';
-export type { ResponsiveColumn, ResponsiveTableProps } from './ResponsiveTable.js';
+export type { ResponsiveColumn, ResponsiveTableProps, TableSort } from './ResponsiveTable.js';
+export { useRowSelection } from './row-selection/use-row-selection.js';
+export type { RowSelection, UseRowSelectionOptions } from './row-selection/use-row-selection.js';
+export { SELECTION_COLUMN_ID, SelectAllCheckbox, selectionColumn } from './row-selection/selection-column.js';
+export type { SelectionColumnOptions } from './row-selection/selection-column.js';
+export { SelectionBar } from './row-selection/SelectionBar.js';
+export type { SelectionBarProps } from './row-selection/SelectionBar.js';
 export { RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from './RowActionMenu.js';
-export type { RowActionMenuItemProps, RowActionMenuProps } from './RowActionMenu.js';
+export type {
+  RowActionMenuActionItemProps,
+  RowActionMenuItemProps,
+  RowActionMenuProps,
+  RowActionMenuUnavailableItemProps,
+} from './RowActionMenu.js';
 // Issue #1441 (DS-07) — one primary action per view: a detail header's primary, secondary and "More" menu.
 export { DetailHeaderActions } from './DetailHeaderActions.js';
 export type { DetailHeaderActionsProps } from './DetailHeaderActions.js';
+export { DetailSidebarLayout } from './DetailSidebarLayout.js';
+export type { DetailSidebarLayoutProps } from './DetailSidebarLayout.js';
 // Issue #1439 (UX audit DS-05) — the list page pattern; README "List pages".
 export { ListPage } from './list-page/ListPage.js';
 export type { ListPageLoad, ListPageProps } from './list-page/ListPage.js';
@@ -112,6 +125,8 @@ export type {
 export { CustomFieldValuesPanel } from './custom-field-values/CustomFieldValuesPanel.js';
 export type { CustomFieldValuesPanelProps } from './custom-field-values/CustomFieldValuesPanel.js';
 export { customFieldErrorsOf } from './custom-field-values/custom-field-errors.js';
+export { WebAddressLink } from './custom-field-values/WebAddressLink.js';
+export type { WebAddressLinkProps } from './custom-field-values/WebAddressLink.js';
 export { CustomerGroupPicker } from './customer-group-picker/CustomerGroupPicker.js';
 export type { CustomerGroupPickerProps } from './customer-group-picker/CustomerGroupPicker.js';
 export { CustomerPicker } from './customer-picker/CustomerPicker.js';
@@ -143,6 +158,11 @@ export type {
   UseConfirmDialog,
   UseConfirmDialogOptions,
 } from './confirm-dialog/ConfirmDialog.js';
+export { ConfirmWithChoicesDialog } from './confirm-with-choices-dialog/ConfirmWithChoicesDialog.js';
+export type {
+  ConfirmWithChoicesDialogProps,
+  ConfirmWithChoicesTexts,
+} from './confirm-with-choices-dialog/ConfirmWithChoicesDialog.js';
 // Issue #1446 (DS-13) — the one unsaved-changes guard: Save / Discard / Stay before a navigation drops edits.
 export { UnsavedChangesDialog, UnsavedChangesHint, useUnsavedChangesGuard } from './unsaved-changes/UnsavedChangesGuard.js';
 export type {
@@ -158,9 +178,15 @@ export type { StatusChangeControlProps, StatusChangeOption } from './status-chan
 // Issue #1495 (CONTENT-13) — a list search that runs as the operator types, one request per pause.
 export { SEARCH_DEBOUNCE_MS, useDebouncedValue } from './hooks/useDebouncedValue.js';
 // Issue #1495 (CONTENT-13) — focus to the next row, or the create action, after a row is deleted.
+// Issue #3754 — the options of a picker whose list is longer than one page: a server search, and the chosen values by id.
+export { useLookupOptions } from './hooks/useLookupOptions.js';
+export type { LookupOptions, LookupRequest, UseLookupOptionsOptions } from './hooks/useLookupOptions.js';
 export { useRemovalFocus } from './hooks/useRemovalFocus.js';
 export type { RemovalFocus } from './hooks/useRemovalFocus.js';
 export { useViewportTier } from './hooks/useViewportTier.js';
+// Issue #2629 — a screen appends its own crumbs (e.g. the record's name) to the shell's breadcrumb trail.
+export { BreadcrumbTrailContext, useBreadcrumbTrail } from './hooks/useBreadcrumbTrail.js';
+export type { PageCrumb, PageCrumbTrail, PageCrumbTrailSetter } from './hooks/useBreadcrumbTrail.js';
 export type { ViewportTier } from './hooks/useViewportTier.js';
 export { MethodAvailabilityCaption, MethodAvailabilityCell, MethodNotOfferedNotice } from './payment-method-availability/MethodAvailabilityCell.js';
 // Feature 161 — the editable grid (`specs/161-price-book-editor/research.md` R4).
@@ -184,20 +210,25 @@ export type { GroupedHandleProps, GroupedItemContext, GroupedItemProps, GroupedR
 export type { ReorderHandleProps, ReorderItemProps, ReorderKeyboardEvent, ReorderLabelContext, ReorderLabels, ReorderListOptions, UseReorderListOptions, UseReorderListResult } from './reorder/useReorderList.js';
 export { RuleBuilder } from './rule-builder/RuleBuilder.js';
 export { ProductBrowserDialog } from './product-browser/ProductBrowserDialog.js';
-export type { ProductBrowserDialogProps } from './product-browser/ProductBrowserDialog.js';
+export type { ProductBrowserDialogProps, ProductBrowserQuantityDialogProps } from './product-browser/ProductBrowserDialog.js';
 export { ProductBrowserTrigger } from './product-browser/ProductBrowserTrigger.js';
+export { NoFixedPriceMarker } from './product-browser/NoFixedPriceMarker.js';
+export type { NoFixedPriceMarkerProps } from './product-browser/NoFixedPriceMarker.js';
 export type { ProductBrowserTriggerProps } from './product-browser/ProductBrowserTrigger.js';
 export { parsePositiveInt, productDisplayName } from './product-browser/product-line.js';
 export { isProductArchived, productSelectability, productSelectabilityReasonKey } from './product-browser/selectability.js';
 export type { ProductBrowserRules, ProductSelectability, ProductSelectabilityContext, ProductSelectabilityReason } from './product-browser/selectability.js';
-export type { ProductBrowserItem, ProductBrowserStatus, ProductBrowserType } from './product-browser/types.js';
+export type { ProductBrowserItem, ProductBrowserPick, ProductBrowserStatus, ProductBrowserType } from './product-browser/types.js';
 export { ProductPicker } from './product-picker/ProductPicker.js';
 export type { ProductPickerProps } from './product-picker/ProductPicker.js';
 export { ScopePicker } from './scope-picker/ScopePicker.js';
 export type { ScopePickerProps, ScopePickerValue } from './scope-picker/ScopePicker.js';
 export { fetchScopeSalesChannel, listScopeSalesChannels } from './scope-picker/sales-channels-api.js';
-export { contentLanguageName, loadChannelLanguages, offerContentLanguages, useChannelLanguages } from './channel-languages/channel-languages.js';
+export { contentLanguageFallback, contentLanguageName, loadChannelLanguages, localizedTextToSave, offerContentLanguages, useChannelLanguages, useContentLanguageOffer } from './channel-languages/channel-languages.js';
 export type { ChannelLanguagesState, ContentLanguageOffer, ContentLanguageOfferDegraded } from './channel-languages/channel-languages.js';
+export { LocalizedTextFields, foldsLocalizedTexts } from './channel-languages/LocalizedTextFields.js';
+export { translationLanguageOffer, useTranslationLanguageOffer } from './channel-languages/translation-language-offer.js';
+export type { LocalizedTextFieldsFold, LocalizedTextFieldsProps } from './channel-languages/LocalizedTextFields.js';
 export { SalesChannelPicker } from './sales-channel-picker/SalesChannelPicker.js';
 export type { SalesChannelPickerChannel, SalesChannelPickerProps } from './sales-channel-picker/SalesChannelPicker.js';
 export {
@@ -229,7 +260,7 @@ export type { InlineEditTitleProps } from './inline-edit/InlineEditTitle.js';
 // Issue #1558 (UX audit WORK-07) — the *List | Board* switch, moved from Tasks.
 export { ViewModeToggle } from './view-mode-toggle/ViewModeToggle.js';
 export type { ViewModeToggleProps } from './view-mode-toggle/ViewModeToggle.js';
-export type { RuleAttributeField, RuleBuilderBuiltinField, RuleBuilderLabels, RuleBuilderProps, RuleFieldOptions, StructuralRule, StructuralRuleCondition, StructuralRuleField, StructuralRuleValue } from './rule-builder/RuleBuilder.js';
+export type { RuleAttributeField, RuleBuilderBuiltinField, RuleBuilderLabels, RuleBuilderProps, RuleFieldOptions, RuleFieldSearches, StructuralRule, StructuralRuleCondition, StructuralRuleField, StructuralRuleValue } from './rule-builder/RuleBuilder.js';
 // Feature 163 — the collaboration components promoted from CRM (`specs/163-projects-and-tasks/research.md` R-17).
 export { ReferenceField } from './references/ReferenceField.js';
 export type { ReferenceFieldProps } from './references/ReferenceField.js';
@@ -265,6 +296,8 @@ export type {
   RecordHistoryProps,
   RecordHistoryState,
 } from './record-history/RecordHistory.js';
+export { isNamesOnlyHistoryField, useRecordValueHistory } from './record-history/useRecordValueHistory.js';
+export type { RecordValueHistory, RecordValueHistoryInput } from './record-history/useRecordValueHistory.js';
 export { CursorPagination } from './record-history/CursorPagination.js';
 export type { CursorPaginationProps } from './record-history/CursorPagination.js';
 export { ScopedField, ScopedFieldGrid } from './scoped-field/ScopedField.js';

@@ -15,9 +15,17 @@ import {
   RETURNS_CONFIGURATION_AUDIT_KEYS,
 } from '../../../../packages/modules/returns/src/backend/services/return-audit-state.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import {
+  runReturnsHousekeepingJob,
+  type ReturnsHousekeepingJobDeps,
+} from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
+import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
+import { setSellerSettings } from '../invoices/helpers.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { SMALL_PDF, allowOffPlatform, complaintReasonId, file, noOrderBody, upload } from './off-platform-fixtures.js';
 import { allowGuests, fileGuestCase, trackComment, trackUpload } from './guest-fixtures.js';
 import { makeMember, makeOrganization, orderPlacedBy, releaseMembers, submitCase, type ReturnsFixtureMember } from './organization-fixtures.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * The audit-state rule for `returns` (`specs/conventions/audit-state.md` §6, D-288,
@@ -44,17 +52,25 @@ const EXPECTED_ACTIONS = [
   'return_case.create',
   'return.status_changed',
   'return.settled',
+  'return.settlement_decided',
   'return_case.attachment.add',
   'return_case.select_delivery_method',
   'return_shipment.create',
   'return_shipment.receive',
   'return_case.alternative_consent.record',
   'return_case.alternative_consent.revoke',
+  'return_case.delivery_refused.set',
   'return_case.erase_personal_data',
   'return_case.guest_data.erase',
   'return_case.tracking_link.reissue',
   'return_case.comment.add_by_guest',
   'return_case.merge_reassign',
+  'return_case.debit_note.record',
+  'return_case.refund_payout.record',
+  'return_case.withdrawal_received_at.set',
+  'return_case.reimbursement_exclusion.set',
+  'return_case.consumer_withdrawal.classify',
+  'return_case.withdrawal_acknowledgement.send',
   // The platform-global workflow configuration.
   'return_case_clause.create',
   'return_case_clause.update',
@@ -97,11 +113,15 @@ const S = {
   guestFileName: 'S470-GUEST-FILE.pdf',
   mergeNote: 'S470-MERGE-NOTE',
   mergeFileName: 'S470-MERGE-FILE.pdf',
+  damagesReason: 'S470-REASON-DAMAGES',
+  feeReason: 'S470-REASON-FEE',
 } as const;
 /** The order line's price and the refund approved for it. */
 const LINE_AMOUNT = 4704.47;
 /** A return delivery method's cost: the configuration records it, a case's entry never does. */
 const RETURN_COST = 47047.47;
+/** Issue #2787 (PR 3) — what the operator withheld on a line: the case stores it, its entry never does. */
+const WITHHELD = 470470.47;
 
 type Entry = Pick<AuditLogEntry, 'action' | 'objectType' | 'objectId' | 'stateBefore' | 'stateAfter'>;
 
@@ -163,7 +183,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     undo.push(await allowOffPlatform(h));
     undo.push(await allowGuests(h));
     complaintReason = await complaintReasonId(h.em());
-    caseSentinels = [...Object.values(S), LINE_AMOUNT, RETURN_COST, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID];
+    caseSentinels = [...Object.values(S), LINE_AMOUNT, RETURN_COST, WITHHELD, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID];
   }, 5 * 60_000);
 
   afterAll(async () => {
@@ -235,7 +255,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
       admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: items[0]!.id, approvedRefundAmount: LINE_AMOUNT }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: true,
       }),
     );
@@ -249,6 +269,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
         'return_case.attachment.add',
         'return_shipment.create',
         'return_shipment.receive',
+        'return.settlement_decided',
         'return.settled',
       ]),
     );
@@ -264,6 +285,67 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     expect(of('return_case.attachment.add')[0]!.stateAfter).toEqual({ attachmentId: expect.any(String), type: 'other' });
     expect(of('return_shipment.create', shipmentId)[0]!.stateAfter).toEqual({ returnCaseId: caseId, direction: 'inbound' });
     expect(of('return.settled')[0]!.stateAfter).toMatchObject({ resolutionType: 'refund', currency: 'PLN' });
+  });
+
+  // Issue #2787 (PR 3) — the deduction a settlement stores: the entry names its
+  // kind by line, never the amount withheld or the operator's reason.
+  it('a return withholding damages and a fee — the kind by line, never the amount or the reason', async () => {
+    const lineAmount = (WITHHELD + 100).toFixed(2);
+    const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
+      lines: [
+        { quantity: 1, name: S.product },
+        { quantity: 1, name: S.product },
+      ],
+    });
+    const em = h.em().fork();
+    for (const id of itemIds) await em.nativeUpdate(OrderItem, { id }, { unitPrice: lineAmount, lineTotal: lineAmount });
+    const orderTotal = (2 * (WITHHELD + 100)).toFixed(2);
+    await em.nativeUpdate(Order, { id: orderId }, { subtotal: orderTotal, total: orderTotal });
+    const reasonId = await anyReasonId(h.em());
+    const filed = await ok(
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/returns',
+        cookies: CUSTOMER_COOKIE,
+        payload: { orderId, kind: 'return', lines: itemIds.map((orderItemId) => ({ orderItemId, quantity: 1, reasonId })) },
+      }),
+    );
+    const { id: caseId, items } = dataOf<{ id: string; items: Array<{ id: string; orderItemId: string }> }>(filed);
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/authorize`));
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/transition`, { to: 'received' }));
+    // Settled while `invoices` is off: the note is `unavailable`, and the operator
+    // issues it once `invoices` is back (`return_case.debit_note.record`). The
+    // note's seller is configured, so the note can be issued at all.
+    await setSellerSettings(h);
+    await withModuleOff('invoices', 'deactivated', async () => {
+      await ok(
+        admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
+          resolutionType: 'refund',
+          refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
+          createCorrectiveInvoice: false,
+          lines: [
+            { returnCaseItemId: items[0]!.id, approvedRefundAmount: 100, deductionKind: 'damages', deductionReason: S.damagesReason },
+            { returnCaseItemId: items[1]!.id, approvedRefundAmount: 100, deductionKind: 'fee', deductionReason: S.feeReason },
+          ],
+        }),
+      );
+    });
+    const issued = dataOf<{ outcome: string; id: string; number: string }>(await ok(admin('POST', `/api/v1/admin/returns/${caseId}/debit-note`)));
+    expect(issued.outcome).toBe('issued');
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/refund-payout`, { paidOut: true }));
+
+    const entries = await entriesOf([caseId]);
+    expectCaseEntriesClean(entries, [lineAmount]);
+    const settled = only(entries, 'return.settled').stateAfter as { deductions: unknown[]; debitNote: unknown };
+    expect(settled.deductions).toHaveLength(2);
+    expect(settled.deductions).toEqual(
+      expect.arrayContaining([
+        { itemId: items[0]!.id, kind: 'damages' },
+        { itemId: items[1]!.id, kind: 'fee' },
+      ]),
+    );
+    expect(settled.debitNote).toBe('unavailable');
+    expect(only(entries, 'return_case.debit_note.record').stateAfter).toEqual({ debitNote: 'issued', debitNoteId: issued.id });
   });
 
   it('a case without a platform order — its contact, lines, comment and proof, settled outside with a note', async () => {
@@ -320,12 +402,29 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const consentGivenAt = new Date().toISOString();
     await ok(admin('POST', `/api/v1/admin/returns/${caseId}/alternative-consent`, { resolution: 'credit', consentGivenAt, note: S.consentNote }));
     await ok(admin('DELETE', `/api/v1/admin/returns/${caseId}/alternative-consent`));
+    // Issue #905 — a return an older version left unclassified is classified by the hourly job.
+    await h
+      .em()
+      .getConnection()
+      .execute('update "return_cases" set "consumer_withdrawal" = null, "reimbursement_due_at" = null where "id" = ?', [caseId]);
+    await runWithoutTenantContext(() =>
+      runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps),
+    );
+    // Issue #905 — what an operator states about the deadline to reimburse it: the words stay on the case.
+    const receivedAt = new Date(Date.now() - 86_400_000).toISOString();
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/withdrawal-received-at`, { receivedAt, note: S.consentNote }));
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/reimbursement-exclusion`, { reason: S.consentNote }));
+    // Issue #2787 — the refused-parcel mark: a boolean before and after.
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/delivery-refused`, { deliveryRefused: true }));
     const detail = dataOf<{ items: Array<{ id: string }> }>(await ok(admin('GET', `/api/v1/admin/returns/${caseId}`)));
+    // A refused parcel is refunded in full (issue #2787, coordinator's ruling on PR 2): the
+    // settlement approves the line's default, which the line's sentinel amount gives.
+    const prefill = dataOf<{ items: Array<{ defaultRefundAmount: number }> }>(await ok(admin('GET', `/api/v1/admin/returns/${caseId}/settlement`)));
     await ok(
       admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
         resolutionType: 'refund',
-        lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: 47.47 }],
-        refundPaymentMethodId: randomUUID(),
+        lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: prefill.items[0]!.defaultRefundAmount }],
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: false,
       }),
     );
@@ -333,18 +432,66 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const entries = await entriesOf([caseId]);
     expect(actionsOf(entries)).toEqual([
       'return.settled',
+      'return.settlement_decided',
       'return.status_changed',
       'return.status_changed',
       'return.status_changed',
       'return_case.alternative_consent.record',
       'return_case.alternative_consent.revoke',
+      'return_case.consumer_withdrawal.classify',
       'return_case.create',
+      'return_case.delivery_refused.set',
+      'return_case.reimbursement_exclusion.set',
+      'return_case.withdrawal_received_at.set',
     ]);
     expectCaseEntriesClean(entries, [personalId, consumer.id, consumer.email, 47.47]);
+    expect(only(entries, 'return_case.delivery_refused.set').stateAfter).toEqual({ deliveryRefused: true });
     expect(only(entries, 'return_case.create').stateAfter).toMatchObject({ consumerWithdrawal: true });
+    expect(only(entries, 'return_case.consumer_withdrawal.classify').stateAfter).toEqual({ consumerWithdrawal: true });
     expect(only(entries, 'return_case.alternative_consent.record').stateAfter).toEqual({ resolution: 'credit', at: consentGivenAt, source: 'operator_recorded' });
     expect(only(entries, 'return_case.alternative_consent.revoke').stateAfter).toEqual({ resolution: null, at: null, source: null });
     expect(only(entries, 'return.settled').stateAfter).toMatchObject({ resolutionType: 'refund', consumerWithdrawal: true, refundMethodDiffers: expect.any(Boolean) });
+  });
+
+  it('a withdrawal’s acknowledgement sent again by an operator — whether it went out, never the address or the name', async () => {
+    const em = h.em();
+    const personalId = randomUUID();
+    em.create(Organization, {
+      id: personalId,
+      name: `S470 Ack ${personalId.slice(0, 8)}`,
+      taxId: null,
+      status: 'active',
+      vatStatus: 'vat_payer',
+      isPersonal: true,
+      registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
+    } as never);
+    await em.flush();
+    await bindOrganizationsToFixtureChannelsSql(em, [personalId]);
+    await em.nativeUpdate(Organization, { id: personalId }, { path: `/${personalId}/` } as never);
+    const consumer: ReturnsFixtureMember = await makeMember(em, personalId, 'member', { label: 'S470Ack' });
+    const order = await orderPlacedBy(em, consumer);
+    const withdrawn = await ok(
+      h.app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${order.orderId}/withdrawal`,
+        cookies: { b2b_session: consumer.cookie },
+        payload: {
+          submissionId: randomUUID(),
+          consumerName: S.contactName,
+          confirmationEmail: S.contactEmail,
+          scope: 'whole_order',
+          comment: S.comment,
+          confirm: true,
+        },
+      }),
+    );
+    const caseId = dataOf<{ returnCase: { id: string } }>(withdrawn).returnCase.id;
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/withdrawal-acknowledgement/send`));
+
+    const entries = await entriesOf([caseId], { action: 'return_case.withdrawal_acknowledgement.send' });
+    expect(entries).toHaveLength(1);
+    expectCaseEntriesClean(entries, [personalId, consumer.id, consumer.email]);
+    expect(entries[0]!.stateAfter).toMatchObject({ acknowledged: expect.any(Boolean), acknowledgementOutcome: expect.any(String) });
   });
 
   it('a guest’s case — filed, commented on and given a file through the link, the link reissued, the data erased', async () => {
@@ -400,7 +547,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const entries = await entriesOf([member.id], { action: 'return_case.erase_personal_data' });
     expect(entries).toHaveLength(1);
     expectCaseEntriesClean(entries, [organizationId, member.id, member.email]);
-    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress'] });
+    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'goodsNotExpectedReason', 'alternativeConsentNote', 'withdrawalComment'], refundAccountsKept: 0 });
   });
 
   it('an Organization merge — the cases and files moved, by id', async () => {

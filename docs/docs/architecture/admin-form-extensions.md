@@ -546,10 +546,10 @@ never refused because the operator may not set `vatStatus`.
 ### Values the system writes: `systemValues` {#system-values}
 
 A field declaration may list `systemValues`, the fixed values its owner's own paths write:
-`vat_exempt` on the organization's `vatStatus` (a personal organisation) and `computed` on the
+`vat_payer` on the organization's `vatStatus` (a personal organisation) and `computed` on the
 opportunity's `valueMode` (an automatic Opportunity). Composition refuses a tightening that would
 reject one with `rule-excludes-system-value`, naming the module, the field and the value — a
-deployment cannot narrow `vatStatus` to options without `vat_exempt`, for example. Remove the value
+deployment cannot narrow `vatStatus` to options without `vat_payer`, for example. Remove the value
 from the tightening rather than expecting the system path to fail.
 
 ### Opportunities created automatically {#automatic-opportunities}
@@ -838,10 +838,11 @@ it read-only. It covers presentation kinds only, within each field's `accepts`; 
 changes what the API accepts stays deployment code. How an operator uses it is on the
 [Custom fields](../modules/custom_fields.md#form-layout) page.
 
-- **Text is per language.** A label, help or placeholder carries text for every admin language
-  (`en` and `pl`), each at most 200 characters (help: 280). One language missing refuses the save;
-  all empty keeps the deployment's text. A language the platform adds later falls back to the code
-  value or to core, never to another language.
+- **Text is per language.** A label, help or placeholder carries text for any
+  translation language, each at most 200 characters (help: 280). `en` is required — a save without it
+  is refused with `language-missing` — and the others are optional; all empty keeps the deployment's
+  text. The API accepts any two- or three-letter language code, enabled or not, so a text in a
+  language switched off since is kept. A reader sees their own language, else English.
 - **Layers, per field and kind:** core, then deployment code (and granted packages), then the
   operator. The operator's label, help, placeholder and position win; `hidden` and `readOnly` only
   add — an operator cannot unhide or make writable what code hid or made read-only. *Reset* removes
@@ -849,8 +850,8 @@ changes what the API accepts stays deployment code. How an operator uses it is o
 - **Locks.** No *Hidden* control on a field core requires; neither *Hidden* nor *Read-only* on a field
   that must be filled in on a create form. A row that becomes unfillable later — a module that
   makes the field required is switched on — is not applied, and is listed as *No longer accepted*.
-- **Slot fields** take label, help, position and hidden from the operator, applied in the reader's
-  language only.
+- **Slot fields** take label, help, position and hidden from the operator, a text by the
+  same rule.
 - **Family members** (`attributeValues.color`) take what their family accepts, and a position only
   before or after another member of the same family ([Family members](#family-members)). A slot
   field may be placed next to a member. When the owner of the field set reads which members exist,

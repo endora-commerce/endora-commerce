@@ -19,7 +19,10 @@ describe('productListQuerySchema (feature 086)', () => {
       '-name',
       'price',
       '-price',
+      // Issue #2678 — best first only: the worst first is not an order.
+      '-rating',
     ]);
+    expect(productListQuerySchema.safeParse({ sort: 'rating' }).success).toBe(false);
     expect(productListQuerySchema.parse({ sort: 'price' }).sort).toBe('price');
     expect(productListQuerySchema.parse({ sort: '-price' }).sort).toBe('-price');
     expect(isPriceSort('price')).toBe(true);

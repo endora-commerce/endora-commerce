@@ -116,6 +116,14 @@ describe('organization cart detail — issue #650', () => {
     expect(html).toContain('href="/organization/carts"');
   });
 
+  it('keeps a long owner e-mail inside the card on a phone (issue #3386)', async () => {
+    detail = pendingCart({ ownerDisplayName: 'Ewa Example', ownerEmail: 'procurement.department.north@a-long-company-name.example' });
+    const html = await render();
+    // The value column may shrink below the address's width, and the address may break to fit it.
+    expect(html).toMatch(/<dl class="[^"]*grid-cols-\[max-content_minmax\(0,1fr\)\]/);
+    expect(html).toMatch(/<small class="[^"]*\[overflow-wrap:anywhere\][^"]*">procurement\.department\.north@/);
+  });
+
   it('offers approve and a reject form whose reason is required, for a pending cart', async () => {
     const html = await render();
     expect(html).toContain('Approve cart');
@@ -141,6 +149,29 @@ describe('organization cart detail — issue #650', () => {
       expect(html).toContain('This cart is not awaiting approval');
     },
   );
+
+  it.each([
+    ['en-US', 'The coupon SPRING on this cart stopped applying after the approval'],
+    ['pl-PL', 'Kupon SPRING w tym koszyku przestał obowiązywać po akceptacji'],
+  ])('tells the approver why an approved cart is back, in %s', async (l, sentence) => {
+    locale = l;
+    expect(await render()).not.toContain(sentence);
+    detail = pendingCart({
+      approvalReturn: { cause: 'coupon_dropped', code: 'SPRING', reason: 'expired', returnedAt: '2026-12-28T09:00:00.000Z' },
+    });
+    expect(await render()).toContain(sentence);
+  });
+
+  it.each([
+    ['en-US', 'pending', 'prices_updated', 'Prices in this cart changed after the approval.'],
+    ['pl-PL', 'pending', 'prices_updated', 'Ceny w tym koszyku zmieniły się po akceptacji.'],
+    ['en-US', 'not_required', 'cart_changed', 'The cart changed after it was approved'],
+    ['pl-PL', 'not_required', 'cart_changed', 'Koszyk zmienił się po akceptacji'],
+  ] as const)('tells them in %s of a cart now %s why (%s)', async (l, approvalStatus, cause, sentence) => {
+    locale = l;
+    detail = pendingCart({ approvalStatus, approvalReturn: { cause, returnedAt: '2026-12-28T09:00:00.000Z' } });
+    expect(await render()).toContain(sentence);
+  });
 
   it('shows the reason a rejected cart was rejected for', async () => {
     detail = pendingCart({
@@ -251,7 +282,7 @@ describe('organization cart detail — issue #751', () => {
     locale = l;
     detail = pendingCart({ ownerDisplayName: 'Jan Kowalski', ownerEmail: 'jan@acme.example' });
     const html = await render();
-    expect(html).toMatch(/<h2>[^<]*Jan Kowalski[^<]*<\/h2>/);
+    expect(html).toMatch(/<h1>[^<]*Jan Kowalski[^<]*<\/h1>/);
     expect(html).toMatch(/<dd[^>]*>Jan Kowalski<small[^>]*>jan@acme\.example<\/small><\/dd>/);
   });
 
@@ -261,7 +292,8 @@ describe('organization cart detail — issue #751', () => {
   ])('labels the total and the line prices as net (%s)', async (l, net) => {
     locale = l;
     const html = await render();
-    const labelled = html.match(new RegExp(`zł<span[^>]*>${net}</span>`, 'g')) ?? [];
+    // The amount ends in the currency (pl-PL "30,00 zł") or in its digits (en-US "PLN 30.00").
+    const labelled = html.match(new RegExp(`(?:zł|\\d)<span[^>]*>${net}</span>`, 'g')) ?? [];
     // The total, the line's unit price and its line total.
     expect(labelled).toHaveLength(3);
   });
@@ -278,6 +310,49 @@ describe('organization cart detail — issue #751', () => {
     const html = await render();
     expect(html).not.toContain('0,00');
     expect(html).toMatch(/<dd class="m-0 font-semibold">—<\/dd>/);
+  });
+});
+
+/** Issue #3634 — the approver decides on the amount the buyer pays. */
+describe('organization cart detail — the discount and the amount to pay', () => {
+  const AMOUNTS = {
+    discount: { code: 'SPRING', amount: 3.69, currency: 'PLN' },
+    grandTotal: { amount: 27, currency: 'PLN' },
+    vat: {
+      currency: 'PLN',
+      rows: [{ taxRate: 0.23, net: 30, vat: 6.9, gross: 36.9 }],
+      vatTotal: 6.9,
+      subtotalGross: 36.9,
+      discountNet: 3,
+      grandTotalGross: 33.21,
+    },
+  };
+  const text = async (): Promise<string> => (await render()).replace(/<[^>]+>/g, ' ').replace(/[\s\u00a0]+/g, ' ');
+
+  it.each([
+    ['en-US', ['Subtotal (1 item)', 'Discount (SPRING)', 'To pay', '33.21 gross', '27.00 net', 'calculated at checkout', 'Without delivery and payment charges']],
+    ['pl-PL', ['Suma (1 pozycja)', 'Rabat (SPRING)', 'Do zapłaty', '33,21 zł brutto', '27,00 zł netto', 'naliczana w kasie', 'Bez kosztów dostawy i płatności']],
+  ])('shows them under the lines, without delivery (%s)', async (l, parts) => {
+    locale = l;
+    detail = pendingCart(AMOUNTS);
+    const shown = await text();
+    for (const part of parts) expect(shown).toContain(part);
+    // The gross is what is paid, so it comes first; the discount is a deduction in both columns.
+    expect(shown.indexOf(parts[3]!)).toBeLessThan(shown.indexOf(parts[4]!));
+    expect(shown.match(/−/g)).toHaveLength(2);
+  });
+
+  it('names no discount where there is none, and still the amount to pay', async () => {
+    detail = pendingCart({ ...AMOUNTS, discount: null });
+    const shown = await text();
+    expect(shown).not.toContain('Discount');
+    expect(shown).toContain('To pay');
+  });
+
+  it('keeps the total of the lines where the answer has no amounts', async () => {
+    const shown = await text();
+    expect(shown).not.toContain('To pay');
+    expect(shown).toContain('30.00 net');
   });
 });
 
@@ -345,5 +420,20 @@ describe('organization cart detail — its links look like links (issue #1214)',
     expect(await render()).toMatch(
       /<a class="b2b-account__link b2b-account__link--standalone" href="\/orders\/00000000-0000-4000-8000-000000000751">View order<\/a>/,
     );
+  });
+});
+
+describe('organization cart detail — amounts in the page language (issue #3385)', () => {
+  it.each([
+    ['en-US', 'PLN 149.49', '149,49'],
+    ['pl-PL', '149,49 zł', 'PLN 149.49'],
+  ])('formats the unit price, the line total and the cart total in %s', async (l, shown, absent) => {
+    locale = l;
+    const cart = pendingCart();
+    const money = { amount: 149.49, currency: 'PLN' };
+    detail = { ...cart, total: money, items: cart.items.map((item) => ({ ...item, unitPrice: money, lineTotal: money })) };
+    const html = (await render()).replaceAll('\u00a0', ' ');
+    expect(html.split(shown).length - 1).toBe(3);
+    expect(html).not.toContain(absent);
   });
 });

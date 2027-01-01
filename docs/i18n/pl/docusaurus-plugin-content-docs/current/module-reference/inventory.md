@@ -29,6 +29,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Moduł | Wiążąca | Co to oznacza |
 | --- | --- | --- |
+| `_i18n` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `audit_logs` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
@@ -40,6 +41,8 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `api_keys` | nie | refuses-without `requireApiKey` — ERP nie może już wysyłać stanów: trasy synchronizacji stanów magazynowych odpowiadają 503, dopóki klucze API nie zostaną ponownie włączone |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — listy magazynowe w panelu i narzędzie asystenta do ustawiania stanu nie są zawężane według roli: każdy administrator widzi i wskazuje każdy produkt, dokładnie jak przed wprowadzeniem tej funkcji |
 | `prompt_actions` | nie | contributes-to `promptActionToolRegistry` |
 
 ## Uprawnienia

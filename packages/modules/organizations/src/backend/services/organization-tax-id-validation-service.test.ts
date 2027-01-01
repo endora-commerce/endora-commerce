@@ -159,7 +159,7 @@ describe('organization.tax_id_validation — one Command entry (#2470)', () => {
       objectType: 'organization',
       objectId: ORG,
       stateBefore: null,
-      stateAfter: { provider: 'vies', outcome: 'validated', appliedAutoFill: true },
+      stateAfter: { provider: 'vies', outcome: 'validated', appliedAutoFill: true, changedFields: ['legalName'] },
     });
     for (const key of Object.keys(entry!.stateAfter ?? {})) expect(ORGANIZATION_AUDIT_KEYS.has(key), key).toBe(true);
     const recorded = JSON.stringify([entry!.stateBefore, entry!.stateAfter]);

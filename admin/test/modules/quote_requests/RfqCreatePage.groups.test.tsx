@@ -9,6 +9,7 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
 import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Feature 159, T032 — the create-quote-request screen groups its lines
@@ -119,10 +120,10 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) =>
+  postSpy.mockImplementation((path: string, body?: unknown) =>
     Promise.resolve(
       path === '/api/v1/admin/price-books/resolve'
-        ? { data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] }
+        ? answerEveryLine(body as ResolveBody, () => '10.00')
         : { data: { id: 'new-rfq-1' } },
     ),
   );
@@ -151,7 +152,7 @@ async function quickAdd(name: string): Promise<void> {
   await userEvent.type(quick, name.slice(0, 3));
   await userEvent.click(await screen.findByRole('option', { name: new RegExp(name) }));
   await waitFor(() =>
-    expect(screen.getByRole('spinbutton', { name: `rfqCreate.field.agreedUnitPrice ${name}` })).toHaveValue(10),
+    expect(screen.getByRole('textbox', { name: `rfqCreate.field.agreedUnitPrice ${name}` })).toHaveValue('10.00'),
   );
 }
 
@@ -175,10 +176,10 @@ describe('RfqCreatePage — groups (T032)', () => {
     await waitFor(() => expect(within(rowgroup('Hall A')).getByText('Sprocket')).toBeInTheDocument());
     expect(within(rowgroup('Ungrouped')).getByText('Widget')).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Sprocket' })).toHaveValue(10),
+      expect(screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Sprocket' })).toHaveValue('10.00'),
     );
     // The section summary: two lines, 20.00 net, in the channel's currency (issue #2001).
-    expect(rowgroup('Hall A')).toHaveTextContent('2 items · Net 20.00 PLN');
+    expect(rowgroup('Hall A')).toHaveTextContent('2 items · Net PLN 20.00');
 
     const submit = screen.getByText('rfqCreate.submit');
     await waitFor(() => expect(submit).not.toBeDisabled());
@@ -206,7 +207,7 @@ describe('RfqCreatePage — groups (T032)', () => {
     expect(option).not.toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(option);
     await waitFor(() =>
-      expect(screen.getAllByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveLength(2),
+      expect(screen.getAllByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveLength(2),
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add group' }));
@@ -216,13 +217,13 @@ describe('RfqCreatePage — groups (T032)', () => {
     const hallQuantity = within(rowgroup('Hall A')).getByRole('textbox', { name: 'rfqCreate.field.quantity Widget' });
     await userEvent.clear(hallQuantity);
     await userEvent.type(hallQuantity, '5');
-    // Each line asks its own price, at its own quantity.
+    // Each line asks its own price, at its own quantity — a line of its own in the batched call.
     await waitFor(() =>
       expect(
         postSpy.mock.calls.some(
           ([url, body]) =>
             url === '/api/v1/admin/price-books/resolve' &&
-            (body as { lines: Array<{ quantity: number }> }).lines[0]?.quantity === 5,
+            (body as { lines: Array<{ quantity: number }> }).lines.some((line) => line.quantity === 5),
         ),
       ).toBe(true),
     );

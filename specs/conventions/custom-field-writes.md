@@ -119,7 +119,8 @@ value). Today the hosts that publish one are:
   administrator's rules, `required` included) and refuse a non-empty bag on a message. Editing a
   note is its author's own act and is offered by neither port.
 
-All have the same shape, and a host that adds one copies it: **the merge is the caller's**, a
+Every `setCustomFieldValues` above has the same shape — the notes, which have none and validate
+their own values, are the exception — and a host that adds one copies it: **the merge is the caller's**, a
 callback over the current bag that the owner runs between its own load and its own write, as one
 Command with one audit row; **the owner does not validate**, so the caller calls
 `CustomFieldValuePort.validateAndMerge` inside `merge` (the administrator's rules: an `internal`
@@ -150,7 +151,9 @@ by accident (OD-8). **It is a convenience of the admin panel, not access control
   **A host endpoint that receives that bag merges it** — an absent key is kept, never cleared — or
   it would erase the values the panel did not show;
 - a host create screen reads a `422` refusal into the panel's `fieldErrors` through the kit's
-  `customFieldErrorsOf`, never a copy of it.
+  `customFieldErrorsOf`, never a copy of it;
+- the catalog product editor and the products bulk edit honour a product attribute's level the
+  same way, sending only the cells the operator changed (issue #1336).
 
 **A `required` definition is `edit`** (SD-2): the administrator's validation re-checks every
 required field on every save, so a required field the panel does not let anybody fill would make

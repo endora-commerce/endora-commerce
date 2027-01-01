@@ -7,6 +7,7 @@ import type {
   AdminI18nTranslatePort,
   CustomerAccountReadPort,
   CustomerGroupReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationDetailsPort,
   CustomerPushPort,
@@ -80,15 +81,6 @@ export interface PwaModuleOptions {
    */
   assetUpload: AssetUploadPort;
   resolveAssetUrl: (assetId: string) => Promise<string | null>;
-  /**
-   * `null` = this deployment has no channel to read for, so `pwa` resolves its
-   * configuration platform-wide (feature 072, D-41). It used to fall back to the
-   * root's `'default'` sentinel — a channel *code* against a `uuid` column.
-   *
-   * `resolveChannelIdByCode` stood beside these two until T118c and was called
-   * by nothing; see the note in `routes.storefront.ts`.
-   */
-  defaultChannelId: () => Promise<string | null>;
   channelCodeForId: (channelId: string) => Promise<string | null>;
   resolveAuditContext: (request: FastifyRequest) => AdminAuditContext;
   /** mailto: subject for VAPID. */
@@ -115,6 +107,7 @@ export interface PwaModuleOptions {
    */
   statusPush: {
     orders: Pick<OrderReadPort, 'findById' | 'findStatusDefinition'>;
+    orderLanguage: OrderEmailLanguagePort;
     channels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
     translate: Pick<AdminI18nTranslatePort, 'translate'>;
   };
@@ -201,6 +194,7 @@ export function pwaModule(options: PwaModuleOptions): PwaModuleResult {
   };
   const statusPushComposer = createStatusPushComposer({
     orders: options.statusPush.orders,
+    orderLanguage: options.statusPush.orderLanguage,
     customerAccounts: options.customerAccounts,
     channels: options.statusPush.channels,
     isSettingOn,
@@ -288,8 +282,6 @@ export function pwaModule(options: PwaModuleOptions): PwaModuleResult {
       organizationDetails: options.organizationDetails,
       customerGroups: options.customerGroups,
       settingsRead: options.settings,
-      resolveScopeChannelId: async (salesChannelId) =>
-        salesChannelId ?? (await options.defaultChannelId()),
       channelCodeForId: options.channelCodeForId,
       resolveAuditContext: options.resolveAuditContext,
     });

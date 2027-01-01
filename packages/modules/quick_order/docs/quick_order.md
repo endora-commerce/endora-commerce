@@ -23,14 +23,35 @@ normalized to the same row model and validated against the catalog:
   case-insensitive). Any other column is treated as a **variant attribute
   value** and resolved against the parent product's variant-axis attributes —
   a row resolves only when exactly one purchasable variant matches.
+- Cells may be separated by commas, semicolons or tabs: the import uses the
+  separator with which the header row names both required columns, so a
+  spreadsheet saved as CSV with semicolons reads as one saved with commas.
+  Blank lines, a byte order mark and Excel's first line `sep=;` are passed over.
+- A file without a usable header row answers `summary.missingHeader: true`, and
+  each of its rows, the first one included, is rejected as `malformed_row`. The buyer's and the
+  operator's previews then ask for a first row naming `sku` and `quantity`,
+  separated the same way as the rows.
 - The response partitions rows into `recognized` + `rejected` (each with a
   per-row reason: `sku_missing`, `quantity_invalid`, `product_not_found`,
   `product_archived`, `malformed_row`, `variant_not_resolved`,
   `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) plus a `summary`.
+  A row with only the SKU of a product sold in variants takes its variant when
+  the product has exactly one, and is `variant_ambiguous` when it has several:
+  name the variant's SKU, or add its attribute columns.
   `product_archived` means the product is archived (the catalogue's Archive
   action), whatever its status; a product that is merely switched off for the
   buyer's channel answers `product_not_found`, like any product the buyer cannot
   order there.
+- A SKU is matched as written first. A SKU that matches nothing as written
+  matches a product or variant whose SKU differs only in letter case, when
+  exactly one that the buyer (or the operator) may see has it; the recognised
+  row then shows the product's real SKU. When more than one has it, the row is
+  rejected as `product_not_found` with `ambiguousLetterCase: true`, and both
+  previews say: "More than one product has this SKU in a different letter
+  case. Enter the SKU exactly as it is written." A deleted product or variant
+  holding the SKU as written does not count as a match: the row answers
+  `product_archived` only when no single live product or variant in another
+  letter case fits.
 - Duplicate SKUs are merged (quantities summed); rows beyond
   `quick_order.import_max_rows` are rejected. The setting is clamped to
   **1–10 000** whatever its stored value.
@@ -39,6 +60,12 @@ normalized to the same row model and validated against the catalog:
   sheet has more than **10 000** rows below its header:
   `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code` `file_bytes`,
   `expanded_bytes` or `rows`. A workbook row is read up to its 256th column.
+- The storefront's quick order page sends the pasted list, or the file as
+  base64, through a server action, whose body Next refuses past 1 MB. So the
+  page measures that body in the browser first and sends nothing past
+  **900 KiB**: it says how large a file (about 674 KB, as base64 is a third
+  larger) or a pasted list (about 899 KB) may be, asks the buyer to split it,
+  and keeps the file or the text.
 
 `POST /api/v1/quick-order/build` turns the confirmed recognized rows into a
 **Cart** (`CartService`) or a **Quote Request** (`RfqService`), priced at the
@@ -85,9 +112,11 @@ rejected for another reason count toward no total.
   still builds it — into a quote request as is, into a cart subject to the
   cart's check.
 
-**The build.** A build of more than **200** items is refused whole with
-`422 VALIDATION_FAILED`, `details: { code: 'too_many_items', maximum: 200 }`,
-before anything else, for both targets and for buyer and operator alike.
+**The build.** A build to the cart of more than **200** items, or to a quote
+request of more than **1,000** (issue #943), is refused whole with
+`422 VALIDATION_FAILED`, `details: { code: 'too_many_items', maximum }`, where
+`maximum` is the target's bound, before anything else, for buyer and operator
+alike. Up to 1,000 lines become one quote request.
 
 - Target `cart` adds the items as one batch judged together with the cart. It
   adds **every line it can** and reports each other line in `rejected[]`, in
@@ -105,8 +134,16 @@ before anything else, for both targets and for buyer and operator alike.
     (`specs/163-product-data-scopes/contracts/consumers.md` row 13).
   - `refused`: the product resolved but the cart would not take the line. The
     entry has `code`, the API error code: `CART_PRODUCT_QUOTE_ONLY`,
-    `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` or
+    `CART_PRODUCT_UNPRICED`, `CART_PRODUCT_COMPOSITE` (a bundle or a grouped
+    product), `PRODUCT_VARIANT_REQUIRED` or `PRODUCT_VARIANT_NOT_FOUND` (a
+    product sold in variants without one, or with a variant it does not have),
+    `CART_LINE_CAP_EXCEEDED` or
     `LINE_QUANTITY_EXCEEDED`.
+
+  Each entry can also have a `message`: the reason as a sentence in the
+  language of the response. A `refused` line is worded by the module that owns
+  its code, so a client can show a refusal whose code it does not know. A code
+  without a sentence comes without a `message`.
 
   The response also has `addedCount`, the number of lines added, so
   `addedCount + rejected.length` is the number of items sent. A build that adds
@@ -123,6 +160,49 @@ before anything else, for both targets and for buyer and operator alike.
   is written with the lines flagged for the sales team (the Quote Requests
   module's page). It is still refused as a whole, as is one-click buy (§5).
 
+**Under limited product visibility (the operator's screen).** With
+`product_visibility_rules` on, an administrator whose role is mapped to a
+visibility category, or whose role has none and so sees no products, is
+answered for that category on the two admin routes. The administrator is the
+one who makes the request; nothing is inferred from the kind of call.
+
+- The **import** (`/api/v1/admin/quick-order/import`) answers a row whose
+  product or variant the administrator cannot see — named by its SKU or by a
+  variant SKU — exactly as a row whose SKU is unknown: rejected as
+  `product_not_found`, in its place, counted as an unknown SKU is. Nothing in
+  the answer tells a hidden SKU from an unknown one. Attribute columns are
+  matched against the variants the administrator can see only: columns that
+  name a hidden variant of a visible product answer `variant_not_resolved`, as
+  a combination no variant has, and a hidden variant never makes a row
+  `variant_ambiguous`. A product whose variants are all hidden answers
+  `variant_not_resolved`. An administrator who sees no products gets every row with a SKU
+  back as unknown.
+- The **build** (`/api/v1/admin/quick-order/build`) checks every line, for both
+  targets, after the item bound and before the basket or the quote request
+  is asked. When any line is outside the category the whole build is refused
+  with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, each refused line named
+  `{ path: 'items.<i>' }` by its index in `items`, and nothing is written: the
+  customer's basket is unchanged and no quote request is created or numbered. A
+  line naming a product or variant that does not exist is refused the same way,
+  so the answer never tells a hidden product from a missing one. The refusal
+  names no category, price or product.
+- The **"Quick order on behalf" screen** shows the server's sentence once,
+  marks each refused preview row "Outside your visibility category. Remove this
+  row from the file or the pasted CSV and preview again.", with an icon, moves
+  the focus to the first marked row, and keeps **Build cart**
+  and **Build quote request** disabled — with the reason shown beside them —
+  until a new preview replaces the rows. A row the import answered as unknown
+  reads like any unknown SKU's row.
+
+An unrestricted administrator, and everyone while `product_visibility_rules`
+is absent, disabled or switched off, keeps the behaviour the paragraphs before
+this one describe, and a
+line the order's channel leaves out only because of a website rule is reported
+by the basket as before. The buyer's own import and build — also when an
+administrator impersonating the buyer uses them — check no category. The
+Product visibility rules module's page (`product_visibility_rules`) lists every
+surface it touches.
+
 **The preview between the import and the build.** The storefront keeps the
 buyer's preview here while the buyer reviews and edits it:
 `GET /api/v1/quick-order/preview` answers `{ data: preview | null }`, `PUT`
@@ -133,7 +213,11 @@ of the session. A buyer of another Organization, or the same buyer signed in
 from another session, reads nothing. All three need a signed-in buyer, and no
 preview id travels in a URL. Writing needs the import's permission
 (`carts.create` or `quote_requests.create`); reading and dropping one's own
-preview need only the session.
+preview need only the session. A line of a variant is read with
+`variantLabel`, the variant's name in the request's language, which the page
+shows in the *Variant* column. It is there only when the line's SKU stands for
+that variant and the buyer is shown its product; otherwise the page shows the
+SKU. The label is not stored, and a `PUT` that sends it has it ignored.
 
 - **The line cap is `quick_order.import_max_rows`** as it stands when the
   preview is written (clamped to 1–10 000). It counts the rows the import read,
@@ -149,17 +233,65 @@ preview need only the session.
   accepted even when the setting has been lowered below the stored preview.
 - A body over 2 MiB is refused `413`, whatever the setting. A refused write
   leaves the previous preview as it was.
-- **Building takes at most 200 lines.** When a preview has more than 200
-  recognised lines (rejected rows are not built and do not count), the
-  storefront says so above the actions and disables *Add all to cart* and *Send
-  as quote request* until lines are removed or the file is split. The build's
-  own `too_many_items` refusal stays as the guard.
+- **A cart build takes at most 200 lines, a quote request 1,000.** When a
+  preview has more than 200 recognised lines (rejected rows are not built and
+  do not count), the cart is built in steps (below), and *Send as quote
+  request* still sends every line as one quote request (issue #943). Past 1,000
+  lines the storefront says so above the actions and disables *Send as quote
+  request* until lines are removed or the file is split. The build's own
+  `too_many_items` refusal stays as the guard.
+- **Past 200 lines the cart is built in steps** (issue #943). A buyer who may
+  build a cart is offered *Add the next 200 to cart* in place of *Add all to
+  cart*, on the page and in the mobile action bar. A step sends the first 200
+  recognised lines in preview order, leaving out any line that already carries
+  a verdict (`notAdded`) from an earlier build: sending it again would only
+  repeat the verdict. Afterwards the preview holds the lines the step did not
+  add, each kept as after any partial build (below), followed by every line the
+  step did not send. The import's rejected rows stay too. A status, which takes
+  the focus, says how many lines were added and how many are still in the list,
+  and lists each line that step did not add, with why. It never lists the
+  import's rejected rows or a line an earlier step left out: the preview
+  records the file lines the step gave a verdict (`stepVerdictLines`), and any
+  other write of the preview drops them. As after the last build, the list
+  holds at most the count the address carries, and *+N more* counts the lines
+  it cannot name. Once 200 or fewer
+  lines remain, *Add all to cart* is back and builds the rest. A buyer who may
+  only request quotes sees no step, and no notice until the list is past 1,000
+  lines. The admin *Quick order on behalf* screen works the same way: past 200
+  lines *Add the next 200 to cart* replaces *Build cart*, and the screen says
+  how many lines remain and lists the lines that step did not add. *Build quote
+  request* builds up to 1,000 lines and is disabled with a notice past that.
+  When every line left is one an earlier step left out, *Build cart* is
+  disabled and the notice says to correct the file and import it again.
+- **An answer that does not come back** (issue #943). When a cart build's
+  answer does not come back (a network failure, a timeout, an answer that
+  cannot be read, or a 5xx other than `MODULE_DISABLED`), the lines may already
+  be in the cart, and the list is as it was, so trying again would add them
+  twice. The storefront says the lines may already be in the cart, with a link
+  to it, before the buyer adds them again (`problem=build_unknown`). The
+  on-behalf screen says the same in the operator's words, with a link to the
+  customer's cart an earlier build answered with, or else to the cart list, for
+  an operator who holds `carts:read`. A clean refusal reads as before. Two
+  builds sent at the same moment, from two tabs, are not held back.
+- **A full cart does not end the list** (issue #943). The cart holds at most 200
+  different products and refuses each further one with
+  `CART_LINE_CAP_EXCEEDED`. Such a line gets no verdict: it stays in the list as
+  a line not yet sent, is not listed among the lines not added, and the next
+  step or *Add all to cart* sends it again. With 50 products already in the
+  cart, a step adds 150 and the other 50 wait. A line of a product already in
+  the cart still goes in, its quantity added. The status says once that the cart
+  is full (place the order or request a quote, then add the next ones), links to
+  the cart, and says the list is kept for 60 minutes after its last change; the
+  address carries the count as `full`. The on-behalf screen says the same in the
+  operator's words, with a link to the customer's cart for an operator who holds
+  `carts:read`.
 - It expires **one hour after its last write**. A read does not extend it. An
   expired preview reads as `null`, and the storefront tells the buyer to paste or
   upload the list again.
 - After a cart build that did not add every line, the storefront keeps exactly
   the lines it did not add, matched to `rejected[]` by `index`, each where the
-  buyer can act on it. A `below_minimum` or `refused` line stays among the
+  buyer can act on it. A `below_minimum` line, or a `refused` line with a code
+  other than `CART_LINE_CAP_EXCEEDED`, stays among the
   recognised lines with its verdict (`notAdded`), so the buyer can change its
   quantity, remove it or send it as a quote request. A `product_not_found` line
   moves to the rejected rows and reads *Product not found*, as an unknown SKU
@@ -183,6 +315,14 @@ bytes each part unpacks to, and each sheet's rows.
 values of attributes flagged **`quick_searchable`** (an independent boolean on
 `product_attributes`, toggled in the admin Attributes manager). Values of
 non-flagged attributes never match. Session-gated; channel-scoped.
+A product sold in variants is found with `variantRequired: true`: the page leads
+to its product page to choose one instead of adding it. It is also found by the
+SKU of a variant, or a part of it. The result then carries `variants`: each
+variant whose SKU matched, with its `variantId`, `sku` and `label` (such as
+`Colour: Blue · Size: M`), at most 10 in SKU order. The page lists them below the
+product, each with its own quantity and **Add**. While the text is a part of the
+product's own SKU, no variant is listed, because every one of them would match;
+the full SKU of a variant always lists it.
 Availability and the hits' names follow the request's language: `Accept-Language`
 is read as a q-weighted list matched against the sales channel's languages,
 else the channel's default. The build, and one-click buy, judge their products
@@ -210,7 +350,9 @@ re-check (active / org-allowed / address exists → otherwise dropped to null).
   each field's empty choice ("Organization default: …", or "No organization
   default").
 - A default address is always one of the Organization's own addresses — the
-  only address book a customer has.
+  only address book a customer has. When that address is deleted, the default is
+  gone with it: the field reads as empty, and the organization screen says so
+  beside it if the address was deleted there.
 - Admin: `/api/v1/admin/quick-order/preferences` — a platform admin manages any
   scope; a salesperson only the organizations they reach (their assigned ones
   and every organization no other representative is assigned to) and those
@@ -253,8 +395,39 @@ refusal at placement, after the line was written (stock, the organization, a
 payment or delivery method), deletes the working basket again.
 
 Same validations as a normal order (org active, minimum value, credit limit,
-stock, minimum order quantity). For a `simple` or `configurable` product with
-a minimum order quantity, one click orders that minimum instead of 1.
+stock, minimum order quantity).
+
+**The quantity** is the one of the field on the product page, in the packaging
+unit chosen there, with the chosen variant (issue #3810). An empty quantity, or
+one that cannot be ordered, is not ordered: the page corrects the field, says so,
+and waits for another press. `POST /api/v1/quick-order/one-click` takes
+`quantity` and `packagingUnitId` as `POST /api/v1/cart/items` does. Without
+`quantity` it orders one unit, or the minimum order quantity of a `simple` or
+`configurable` product, or 1.
+
+**Private customers.** For them the button reads *Order with obligation to pay*,
+and a line under it says that it orders at once. It can be pressed only while the
+total of the order is shown.
+
+**The total before the order.** Under the button the product page shows what the
+order costs, gross: the products, a discount, the delivery, a payment surcharge
+and the total to pay (issue #3892). It is calculated for the variant, quantity and
+unit chosen, with the buyer's saved delivery and payment method, by the code that
+places the order, and again when any of them changes. While it is being
+calculated, or when it cannot be, the button of a private customer is disabled
+and the page says why; the button of a company keeps working.
+An order that would cost more than the total shown is refused with
+`409 ORDER_TOTAL_INCREASED`, as in the checkout, and the page shows the new
+total; one that costs less goes through.
+
+`GET /api/v1/quick-order/one-click/eligibility` answers it in `total` (`goods`,
+`discount`, `delivery`, `paymentSurcharge`, `total` and `currency`) when it is asked
+with `productId` and `quantity`, and `variantId` and `packagingUnitId` where they
+apply. When the total cannot be calculated, `total` is `null` and `totalRefusal`
+holds the error code. Nothing is written or reserved, and the buyer's basket is
+not read. Stock, the credit limit and the minimum order value are checked when the
+order is placed. `POST /api/v1/quick-order/one-click` takes the total shown as
+`expectedTotal`, as `POST /api/v1/orders` does; without it nothing is compared.
 
 **Who may buy in one click.** One-click purchase is an organization permission,
 `quick_order.one_click`, declared by this module and member-default. It also
@@ -307,7 +480,9 @@ Builds on `orders` (Core ordering engine), `carts`, `quote_requests`,
 `organizations`, `payment_methods`, `delivery_methods`, `catalog`, `addresses`,
 and `settings`. The `orders` module does **not** depend on `quick_order`; the
 one-click flow receives `OrderService` through a lazy getter wired in
-composition.
+composition. It reads the administrator's visibility category from
+`product_visibility_rules` (`adminProductVisibilityPort`) and degrades without
+it: absent or off, the operator's build and import narrow and refuse nothing.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

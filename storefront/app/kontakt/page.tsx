@@ -7,6 +7,8 @@ import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { tForLocale } from '../../lib/i18n/messages';
 import { seo } from './seo';
 import { localizedAlternates } from '../../lib/i18n/navigation';
+import { pageOrigin } from '../../lib/seo/page-origin';
+import { titledWithShop } from '../../lib/seo/page-title';
 
 /**
  * Indexable (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010/FR-012).
@@ -15,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const [alternates, { locale }] = await Promise.all([localizedAlternates(seo.route), getServerContext()]);
   const t = tForLocale(locale);
   return {
-    title: t('content.contact.title'),
+    title: await titledWithShop(t('content.contact.title')),
     description: t('content.contact.metaDescription'),
     // Feature 167 — canonical under the language prefix, with hreflang alternates.
     alternates: { ...alternates, canonical: alternates.canonical },
@@ -38,7 +40,7 @@ export default async function KontaktPage(): Promise<ReactNode> {
         navigation: `Breadcrumbs` renders the JSON-LD itself, so declaring the
         type in `seo.ts` and rendering the component are one change, not two.
       */}
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={(await pageOrigin()).toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/kontakt', label: t('content.contact.title') },

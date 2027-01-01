@@ -300,15 +300,32 @@ function MultiLookup(props: MultiLookupProps & { remote: RemoteOptions }): React
   const { remote, value } = props;
   const chosen = new Set(value.map((row) => row.id));
   const max = props.max ?? 200;
+  const search = useRef<HTMLInputElement>(null);
+  // Choosing blurs the field and a removed chip takes its button with it: either
+  // way the focus goes back to the search field once the list is drawn again,
+  // so Tab carries on from the field and Escape still reaches the form (WCAG 2.4.3).
+  // The field does not open on focus, so the focus given back opens no list over
+  // the form (at 320 px it would cover it) and the first Escape cancels the edit;
+  // a click, typing and the arrow keys still open it.
+  const [refocus, setRefocus] = useState(0);
+  useEffect(() => {
+    if (refocus > 0) search.current?.focus();
+  }, [refocus]);
+  const change = (next: LookupChoice[]): void => {
+    props.onChange(next);
+    setRefocus((count) => count + 1);
+  };
   const choose = (id: string | null): void => {
     if (!id || chosen.has(id) || value.length >= max) return;
-    props.onChange([...value, { id, name: remote.labelOf(id) || id }]);
+    change([...value, { id, name: remote.labelOf(id) || id }]);
   };
   return (
     <div className="space-y-2">
       <Combobox<string>
+        ref={search}
         id={props.id ?? ''}
         ariaLabel={props.ariaLabel}
+        openOnFocus={false}
         options={remote.options.map((option) => ({ ...option, disabled: chosen.has(option.value) }))}
         value={null}
         onChange={choose}
@@ -330,15 +347,15 @@ function MultiLookup(props: MultiLookupProps & { remote: RemoteOptions }): React
           {value.map((row) => (
             <li
               key={row.id}
-              className="inline-flex min-h-9 items-center gap-1 rounded-full border bg-muted/40 py-1 pl-3 pr-1 text-sm"
+              className="inline-flex min-h-9 min-w-0 max-w-full items-center gap-1 rounded-full border bg-muted/40 py-1 pl-3 pr-1 text-sm"
             >
-              <span className="max-w-[16rem] truncate">{row.name}</span>
+              <span className="min-w-0 max-w-[16rem] truncate">{row.name}</span>
               <button
                 type="button"
-                className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full sm:min-h-8 sm:min-w-8 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={props.removeLabel(row.name)}
                 disabled={props.disabled ?? false}
-                onClick={(): void => props.onChange(value.filter((other) => other.id !== row.id))}
+                onClick={(): void => change(value.filter((other) => other.id !== row.id))}
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>

@@ -1,10 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import {
-  ADMIN_PERMISSION_WILDCARD,
-  type AdminNotificationRecordPort,
-  type PermissionReadPort,
-} from '@endora-commerce/contracts';
-import { lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AdminNotificationRecordPort, PermissionReadPort } from '@endora-commerce/contracts';
+import { effectiveState, lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerAdminNotificationsRoutes } from './routes.admin.js';
 import { AdminNotificationService } from './services/admin-notification-service.js';
@@ -59,6 +55,16 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  // `specs/212-staff-announcements/` R-7 — an entry a module wrote is shown
+  // only while that module is effectively present (both axes), asked per
+  // request so switching a module takes effect on the next call. The unread
+  // cap asks the same, so a hidden entry neither counts nor is archived.
+  const presentModuleIds = (): readonly string[] =>
+    effectiveState
+      .all()
+      .filter((p) => p.platformAvailable && p.operatorActivated)
+      .map((p) => p.moduleId);
+
   ctx.di.providePort(
     'adminNotificationService',
     ctx
@@ -66,6 +72,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory }: AdminNotificationsCradle) =>
           new AdminNotificationService(emFactory, {
             maxUnreadPerAudience: MAX_UNREAD_PER_AUDIENCE,
+            presentModuleIds,
           }),
       )
       .singleton(),
@@ -84,16 +91,13 @@ export function registerModule(ctx: ModuleContext): void {
       ),
       requireAdmin,
       // Which audiences a reader sees is decided per request (issue #518):
-      // `admin:read` admits the broadcasts, and every admin reads their own.
-      // `listPermissions` rather than `hasPermission`, because the latter
+      // what the role holds admits the shared entries, and every admin reads
+      // their own. `listPermissions` rather than `hasPermission`, because the latter
       // refuses an admin without a role with a 403 — and that admin still
-      // reads their own notifications; they simply hold no `admin:read`.
-      hasPermission: async (adminUserId, code) => {
-        const held = await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(
-          adminUserId,
-        );
-        return held.includes(ADMIN_PERMISSION_WILDCARD) || held.includes(code);
-      },
+      // reads their own notifications; they simply hold no permission.
+      listPermissions: (adminUserId) =>
+        lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(adminUserId),
+      presentModuleIds,
     });
   });
 }

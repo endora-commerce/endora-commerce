@@ -101,6 +101,7 @@ export function toCustomFieldDefinitionRecord(
     sortOrder: definition.sortOrder,
     config: definition.config ?? {},
     listFilter: definition.listFilter,
+    webAddress: definition.webAddress ?? false,
     carryTo: [...(definition.carryTo ?? [])],
     customerInput: [...(definition.customerInput ?? [])],
     adminAccess: definition.adminAccess ?? 'edit',

@@ -228,7 +228,9 @@ export function OrganizationMergePage(): ReactNode {
                             ) : null}
                           </span>
                           <span className="flex items-center gap-3">
-                            <span className="tabular-nums text-muted-foreground">{own('merge.step.moved', { count: step.movedCount })}</span>
+                            {step.movedCount !== undefined ? (
+                              <span className="tabular-nums text-muted-foreground">{own('merge.step.moved', { count: step.movedCount })}</span>
+                            ) : null}
                             <MergeStepStateBadge state={step.state} />
                           </span>
                         </li>

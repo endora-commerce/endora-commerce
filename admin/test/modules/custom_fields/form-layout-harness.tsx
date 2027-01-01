@@ -3,6 +3,7 @@ import { screen } from '@testing-library/react';
 import { createMemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom';
 import {
   type AdminFieldContribution,
+  type EffectiveText,
   type FieldSlotProps,
   type FormLayoutDetail,
   type FormLayoutOverrideRowDto,
@@ -39,6 +40,12 @@ export function tr(key: string, params: Record<string, string | number> = {}): s
 export const BUNDLE: Bundle = {
   custom_fields: EN,
   core: CORE_EN,
+  organizations: {
+    'forms.section.identity': 'Identity',
+    'create.field.name': 'Name',
+    'create.field.taxId': 'Tax ID',
+    'create.field.parent': 'Parent organization (optional)',
+  },
   acme_overlay: { 'labels.nip': 'NIP' },
   acme_erp: { 'slot.code': 'ERP code', 'slot.secret': 'Secret code' },
   acme_off: { 'slot.flag': 'Flag' },
@@ -66,6 +73,10 @@ export function row(fieldKey: string, patch: Partial<FormLayoutOverrideRowDto> =
 type Field = FormLayoutDetail['fields'][number];
 const ALL = ['label', 'help', 'placeholder', 'position', 'hidden', 'readOnly'] as const;
 
+function hostLabel(key: string): EffectiveText {
+  return { source: 'code', module: 'organizations', key };
+}
+
 function field(key: string, section: string, patch: Partial<Field> = {}): Field {
   return { key, core: { section, required: false }, code: [], operator: null, accepts: [...ALL], locks: [], status: 'active', notices: [], ...patch };
 }
@@ -78,12 +89,12 @@ export function detail(patch: Partial<FormLayoutDetail> = {}): FormLayoutDetail 
     mode: 'edit',
     ownerPresent: true,
     sections: [
-      { key: 'identity', keys: ['name', 'taxId', 'phone'] },
+      { key: 'identity', keys: ['name', 'taxId', 'phone'], label: hostLabel('forms.section.identity') },
       { key: 'extra', keys: ['parentId'] },
     ],
     fields: [
       field('name', 'identity', {
-        core: { section: 'identity', required: true },
+        core: { section: 'identity', required: true, label: hostLabel('create.field.name') },
         accepts: ['label', 'help', 'position', 'readOnly'],
         locks: [
           { kind: 'placeholder', reason: 'not-accepted' },
@@ -91,6 +102,7 @@ export function detail(patch: Partial<FormLayoutDetail> = {}): FormLayoutDetail 
         ],
       }),
       field('taxId', 'identity', {
+        core: { section: 'identity', required: false, label: hostLabel('create.field.taxId') },
         code: [{ module: 'acme_overlay', origin: 'deployment', kinds: ['label'], values: { label: { source: 'code', module: 'acme_overlay', key: 'labels.nip' } } }],
         operator: row('taxId', { labels: { en: 'VAT number', pl: 'Numer VAT' } }),
       }),
@@ -98,7 +110,10 @@ export function detail(patch: Partial<FormLayoutDetail> = {}): FormLayoutDetail 
         code: [{ module: 'acme_overlay', origin: 'deployment', kinds: ['readOnly'], values: { readOnly: true } }],
         locks: [{ kind: 'readOnly', reason: 'code-read-only' }],
       }),
-      field('parentId', 'extra', { operator: row('parentId', { labels: { en: 'Parent', pl: 'Nadrzędna' } }) }),
+      field('parentId', 'extra', {
+        core: { section: 'extra', required: false, label: hostLabel('create.field.parent') },
+        operator: row('parentId', { labels: { en: 'Parent', pl: 'Nadrzędna' } }),
+      }),
       field('legacyCode', 'identity', { core: null, accepts: [], status: 'orphaned', operator: row('legacyCode', { hidden: true }) }),
     ],
     slots: [],

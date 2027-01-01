@@ -20,7 +20,10 @@ the four-place unit-price ruling: §1.2's consumers paragraph; and on
 `fix/497-price-cursor-leak` (from `857092eab`) on 2026-10-28 for issue #497 (sealed price-walk
 cursors): §1.3's paragraph on the walk; and on
 `fix/492-retire-ispublic` on 2026-10-28 for issue #492 (the sales channel's `isPublic` retired into
-the display-mode chain): §1.2's display-mode paragraphs. The old model — the Application rule, the per-list
+the display-mode chain): §1.2's display-mode paragraphs; and on `feat/193-product-visibility-rules` (from
+`c3e8a8755`) on 2026-11-25 for spec 202's catalogue reference price: §1.2's consumers paragraph; and on
+`fix/3437-price-range-full-pages` on 2026-12-27 for issue #3437 (a price range in another order):
+§1.3. The old model — the Application rule, the per-list
 product roster and brackets, the `Default` list, the product *default price* and the variant price
 override — is gone from the code and, after the conversion migration, from the database. How it
 worked is recorded in this file's history (`git log -- specs/pricing/current-model.md`); the
@@ -179,7 +182,17 @@ the book applies to an anonymous buyer on the feed's channel now — `active` or
 its window, bound to the channel, audience everyone; `namedListPublishability` says why not) —
 every one through the batched entry
 points; `backend/test/integration/price_lists/pricing-surfaces-agree.test.ts` holds them to the same
-amount, currency and source.
+amount, currency and source. **One consumer reads a catalogue reference price instead of a
+viewer's**: `product_visibility_rules` (`specs/202-product-visibility-rules/`) through
+`catalogueReferencePricePort` (`PL/backend/services/catalogue-reference-price.ts` over
+`BookPricing.catalogueReference`): the resolver over the fixed profile `[base book, designated
+book]` — quantity 1, no buyer, now, no sale or other everyone book, uncached, no display mode —
+with the designated book's in-force state answered separately at read time
+(`BookPricing.designationStatuses`). Every pricing-generation bump that moves something is also
+announced, names only, as `price_lists.catalogue_prices_changed` by the writer after commit, and
+moves the sequence `price_lists_catalogue_change_seq` (`changeWatermark()`); `catalogue-reference-identity.test.ts`
+holds the resolution equal to `resolveLinePrices` for a guest on a channel whose only everyone book
+is the designated one (`worked-examples.md` §10.21).
 
 **How a consumer carries the amount** (owner ruling of 2026-10-25, `worked-examples.md` §10.18). The
 resolver answers a four-place decimal string, and a consumer that stores a unit price keeps all
@@ -239,7 +252,39 @@ not open — altered, of the unsealed format, or sealed before the session key c
 walk again, as an unreadable cursor always has. **No request builds a
 surface**: the order may lag a change by the worker's turnaround (SC-005: ≤ 60 s for a targeted
 change, ≤ 150 s at 200 profiles for a catalogue-wide one), a displayed
-price never — cards are always resolved live. Measured in
+price never — cards are always resolved live.
+
+**A price range in another order** (issue #3437), the product total and the facet counts under it
+read the same rows through `productPricedWithinCondition`: a condition on one product that the
+catalogue places in its own statement, beside availability, category and attribute filters. The
+buyer's own row wins over the everyone row. The listing still checks each card's live price, so a
+product repriced out of the range is dropped at once; one repriced **into** it is missing, and the
+total and the counts can differ from the list, until the worker has refreshed the row. A product
+withheld from every viewer since its row was written is left out of the condition itself, while its
+profile waits for the worker, because a total and a count read no live price. While the buyer's
+profile is not built the answer is `null`: the listing is walked over live prices, the total is
+unknown and the counts leave the range out. A page whose first chunk came out short looks through
+at most `STORED_PRICE_READ_AHEAD` (2 000) further matches and then answers short, possibly with no
+card, with a cursor. Held for every buyer under every preset by `price-surface-identity.test.ts`.
+
+**A range over the displayed prices** (issue #3340, `priceBasis=displayed`) compares gross amounts on
+a page whose display mode for the viewer is `gross_only`, and net ones otherwise. The surface stays
+net. Each VAT rate among the product types becomes one condition with `amountRange.grossAtRate`: the
+net bounds that hold every such gross (`netRangeOfGrossUnitRange`) narrow the read through the index,
+and the gross, rounded as `grossUnitPriceHalfUp` rounds it for the card, decides. Held against the cards
+by `price-range-displayed.test.ts`.
+
+**A sort over the displayed prices** (issue #3438) orders by gross on the same terms, when the product
+types have more than one rate; with one rate the net order is the gross order. `price_profile_prices`
+stores the product's type. One rate keeps the net order, so a page reads each type by itself at its
+rate, each with its own bounds of the range, and merges by the exact `net × (1 + rate)`, then the product id
+(`gross-order.ts`). The cursor carries that gross; a cursor without it goes on in net order to the
+end of its walk. Net order also stands in while a served surface has rows without a type
+(`price_profiles.product_types_stored`), as after the upgrade until the worker has rebuilt it. Net
+bounds that hold the matches of every rate are read only then, so only then can a range page be short.
+Held against the cards by `price-sort-displayed.test.ts`.
+
+Measured in
 `backend/test/perf/price_lists/price-surface.bench.ts` and `read-paths-and-performance.md` §7.
 
 ### 1.4 What is still open

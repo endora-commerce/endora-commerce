@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { MergeStepInput } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
+import { recordOrganizationRoleChanges, type OrganizationRoleChange } from '../services/organization-role-history.js';
 
 /**
  * `projects.project.merge.structure` (`specs/192-organization-merge/` US6,
@@ -12,7 +13,11 @@ import type { RecordMergeService } from '@endora-commerce/platform/kernel';
  *  1. **Organizations** first: a linked record moves in the `records` phase
  *     after this one, and its foreign key needs its Organization on the
  *     survivor (FR-091 — "Organizations a linked record needs are added before
- *     the link moves").
+ *     the link moves"). An Organization joins with the role it holds on the
+ *     loser; one both hold keeps the survivor's role, and a survivor's empty
+ *     role is filled from the loser's (`specs/223-project-value-and-parties/`
+ *     FR-035) — a statement of its own, as the row is there and would not be
+ *     counted missing.
  *  2. **Members**: a person who is a Member of both keeps the survivor's Roles
  *     (the survivor's role on conflict); one who is not gets a Member row on the
  *     survivor with the loser's Roles.
@@ -33,7 +38,9 @@ import type { RecordMergeService } from '@endora-commerce/platform/kernel';
  *
  * Audit: `objectType` = `project`, `objectId` = the survivor,
  * `stateAfter = { mergeId, loserId, moved, ids }` — Organization and
- * administrator ids, never a name.
+ * administrator ids, never a name. Each role the survivor's Organizations come
+ * to hold is also one `projects.project.organization_role_set` child entry with
+ * the role's name of the time (FR-034), as an ordinary role change records it.
  */
 export async function projectStructureCounts(em: EntityManager, survivorId: string, loserId: string): Promise<Record<string, number>> {
   const [row] = await em.execute<Array<{ organizations: number; members: number; viewers: number }>>(
@@ -101,7 +108,8 @@ export function makeProjectMergeStructureCommand(
     action: 'projects.project.merge.structure',
     objectType: 'project',
     objectId: input.survivorId,
-    run: async ({ em }) => {
+    run: async (ctx) => {
+      const em = ctx.em as EntityManager;
       const { survivorId, loserId } = input;
       let budget = Math.max(1, input.batchSize);
       const ids: string[] = [];
@@ -119,17 +127,46 @@ export function makeProjectMergeStructureCommand(
       }
 
       // 1. Organizations (union).
-      const organizations = await em.execute<Array<{ organization_id: string }>>(
-        `insert into "project_organizations" ("project_id", "organization_id")
-           select ?, l."organization_id" from "project_organizations" l
+      const organizations = await em.execute<Array<{ organization_id: string; role_id: string | null }>>(
+        `insert into "project_organizations" ("project_id", "organization_id", "role_id")
+           select ?, l."organization_id", l."role_id" from "project_organizations" l
             where l."project_id" = ? and not exists (
               select 1 from "project_organizations" s where s."project_id" = ? and s."organization_id" = l."organization_id")
             order by l."organization_id" limit ?
-         on conflict do nothing returning "organization_id"`,
+         on conflict do nothing returning "organization_id", "role_id"`,
         [survivorId, loserId, survivorId, budget],
       );
+      // FR-034: an Organization that joins with a role, and a role filled below, is a change of
+      // the role it holds on the survivor, recorded as an ordinary one is.
+      const roleChanges: OrganizationRoleChange[] = organizations.map((row) => ({
+        organizationId: row.organization_id,
+        before: null,
+        after: row.role_id,
+      }));
       for (const row of organizations) ids.push(row.organization_id);
       budget -= organizations.length;
+
+      // 1b. Roles the survivor lacks on an Organization both hold (FR-035).
+      if (budget > 0) {
+        const filled = await em.execute<Array<{ organization_id: string; role_id: string }>>(
+          `update "project_organizations" s set "role_id" = l."role_id"
+             from "project_organizations" l
+            where s."project_id" = ? and l."project_id" = ? and l."organization_id" = s."organization_id"
+              and s."role_id" is null and l."role_id" is not null
+              and s."organization_id" = any(array(
+                select s2."organization_id" from "project_organizations" s2
+                  join "project_organizations" l2 on l2."project_id" = ? and l2."organization_id" = s2."organization_id"
+                 where s2."project_id" = ? and s2."role_id" is null and l2."role_id" is not null
+                 order by s2."organization_id" limit ?))
+           returning s."organization_id", s."role_id"`,
+          [survivorId, loserId, loserId, survivorId, budget],
+        );
+        for (const row of filled) {
+          ids.push(row.organization_id);
+          roleChanges.push({ organizationId: row.organization_id, before: null, after: row.role_id });
+        }
+        budget -= filled.length;
+      }
 
       // 2. Members (union; the survivor's Roles on conflict).
       if (budget > 0) {
@@ -174,6 +211,7 @@ export function makeProjectMergeStructureCommand(
 
       // The map counts as a batch's work, so the runner calls again for the sets.
       if (ids.length === 0) return { result: { moved: stageMapWritten ? 1 : 0 }, skipAudit: true };
+      await recordOrganizationRoleChanges(ctx, survivorId, roleChanges);
       await em.execute('update "projects" set "configuration_version" = "configuration_version" + 1 where "id" = ?', [survivorId]);
       return {
         result: { moved: ids.length },

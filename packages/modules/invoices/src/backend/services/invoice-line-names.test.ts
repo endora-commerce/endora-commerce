@@ -42,7 +42,7 @@ function recordingEm(): { emFactory: () => EntityManager; lines: Array<Record<st
     invoice = { id: '00000000-0000-4000-8000-781000000009', ...data };
     return invoice;
   };
-  const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {} };
+  const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {}, nativeDelete: async () => 0 };
   const em = {
     create,
     findOne: async (_entity: unknown, where: Record<string, unknown>) =>
@@ -120,6 +120,7 @@ const readPort = {
 async function issuedLines(
   prose: ConstructorParameters<typeof InvoiceService>[10],
   returnRefunds?: ConstructorParameters<typeof InvoiceService>[9],
+  kind: 'invoice' | 'proforma' = 'invoice',
 ) {
   const { emFactory, lines } = recordingEm();
   const service = new InvoiceService(
@@ -145,7 +146,7 @@ async function issuedLines(
     returnRefunds,
     prose,
   );
-  await withSystemScope('invoices line-name unit test', () => service.issue('ord-1', 'invoice'));
+  await withSystemScope('invoices line-name unit test', () => service.issue('ord-1', kind));
   return lines.map((line) => [line['name'], line['unit']]);
 }
 
@@ -161,7 +162,10 @@ describe('invoices — the names of the lines beside the products', () => {
       refundsFor: async () => [],
       returnedQuantitiesFor: async () => [{ orderItemId: item.id, quantity: 1, discount: '0.00', retained: '6.15' }],
       refundedChargesFor: async () => ({ delivery: '0.00', surcharge: '0.00' }),
-    });
+      priceReductionsFor: async () => [],
+      unfinishedSettlementFor: async () => null,
+      issuePendingCorrections: async () => ({ issued: [], failed: [] }),
+    }, 'proforma');
     expect(lines).toContainEqual(['Channel retained: Widget', 'svc']);
   });
 

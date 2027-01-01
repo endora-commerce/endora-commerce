@@ -16,6 +16,7 @@ import { ApiError, apiClient, useAuth } from '../../lib/index.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { Badge } from '../../ui/badge.js';
 import { Combobox, type ComboboxOption } from '../../ui/combobox.js';
+import { NoFixedPriceMarker } from '../product-browser/NoFixedPriceMarker.js';
 import { productDisplayName } from '../product-browser/product-line.js';
 import {
   NO_PRODUCT_IDS,
@@ -66,6 +67,19 @@ import type { ProductBrowserItem } from '../product-browser/types.js';
  * that code. A consumer passing none of these renders exactly as before and reads
  * no session at all — which is why the gate is a separate component rather than a
  * conditional hook.
+ *
+ * **`specs/202-product-visibility-rules/` adds three more, all additive.** With
+ * `showNoFixedPriceMarker` an option whose row the list answered with `noFixedPrice: true`
+ * carries the kit's "no fixed price" marker under its SKU — only the quote screens ask for it
+ * (FR-043, RQ-2: never order create), and without the prop the options render as before.
+ * `invalid` and `ariaDescribedBy` let a host tie a mark on the line the picker belongs to (a
+ * refused quote line) to the field, as `aria-invalid` and `aria-describedby`.
+ *
+ * **Issue #943 adds `knownLabels`, optional and additive.** The labels the host already holds, by
+ * product id: a selected id named there is shown with that label and never looked up, so a screen
+ * with a picker per line (a quote's edit form, 1,000 lines) does not ask the catalogue once per
+ * line for names it read with the record. A product the picker has seen in a search wins over it;
+ * a selected id it does not name is looked up exactly as before. Without the prop nothing changes.
  */
 
 type AdminProductSummary = ProductBrowserItem;
@@ -96,6 +110,17 @@ interface CommonProductPickerProps {
   id?: string | undefined;
   ariaLabel?: string | undefined;
   pageSize?: number | undefined;
+  /** Show the "no fixed price" marker on an option whose row carries `noFixedPrice` (FR-043). */
+  showNoFixedPriceMarker?: boolean | undefined;
+  /** The field fails the host's check: `aria-invalid` on it. The message is the host's. */
+  invalid?: boolean | undefined;
+  /** Ids of the elements describing the field (the host's message), as `aria-describedby`. */
+  ariaDescribedBy?: string | undefined;
+  /**
+   * Labels the host already holds, by product id (issue #943). A selected id named here is shown
+   * with its label and not looked up; one the picker has seen in a search shows that product's.
+   */
+  knownLabels?: Readonly<Record<string, string>> | undefined;
 }
 
 export type ProductPickerProps =
@@ -118,6 +143,11 @@ const STATUS_LABEL_KEY: Record<AdminProductSummary['status'], string> = {
 const DEFAULT_PAGE_SIZE = 20;
 const UUID_PREFIX_LENGTH = 8;
 
+/** The host's label for `id`, if it names one (an own key only, never an inherited one). */
+function labelOf(labels: Readonly<Record<string, string>> | undefined, id: string): string | undefined {
+  return labels !== undefined && Object.prototype.hasOwnProperty.call(labels, id) ? labels[id] : undefined;
+}
+
 export function ProductPicker(props: ProductPickerProps): ReactNode {
   return props.rules !== undefined ? (
     <PermissionGatedProductPicker {...props} />
@@ -134,7 +164,11 @@ function PermissionGatedProductPicker(props: ProductPickerProps): ReactNode {
   if (hasPermission('catalog:read')) return <ProductPickerBody {...props} />;
   return (
     <div className="space-y-1">
-      <ProductPickerBody {...props} disabled ariaDescribedBy={hintId} />
+      <ProductPickerBody
+        {...props}
+        disabled
+        ariaDescribedBy={props.ariaDescribedBy ? `${props.ariaDescribedBy} ${hintId}` : hintId}
+      />
       <p id={hintId} className="text-xs text-muted-foreground">
         {t('productBrowser.trigger.noPermission')}
       </p>
@@ -142,9 +176,7 @@ function PermissionGatedProductPicker(props: ProductPickerProps): ReactNode {
   );
 }
 
-function ProductPickerBody(
-  props: ProductPickerProps & { ariaDescribedBy?: string | undefined },
-): ReactNode {
+function ProductPickerBody(props: ProductPickerProps): ReactNode {
   const {
     excludeIds,
     includeArchived = false,
@@ -157,6 +189,9 @@ function ProductPickerBody(
     alreadyAddedIds,
     onPickProduct,
     ariaDescribedBy,
+    showNoFixedPriceMarker = false,
+    invalid = false,
+    knownLabels,
   } = props;
 
   const t = useTranslation('core');
@@ -249,7 +284,7 @@ function ProductPickerBody(
     const valueIds =
       props.mode === 'select' ? (props.value ? [props.value] : []) : props.value;
     const missing = valueIds.filter(
-      (vid) => !productCache.has(vid) && !failedRef.current.has(vid),
+      (vid) => !productCache.has(vid) && !failedRef.current.has(vid) && labelOf(knownLabels, vid) === undefined,
     );
     if (missing.length === 0) return;
     const lookups = missing.map((vid) => {
@@ -284,7 +319,7 @@ function ProductPickerBody(
     return (): void => {
       alive = false;
     };
-  }, [valueKey, props.mode, productCache]);
+  }, [valueKey, props.mode, productCache, knownLabels]);
 
   const alreadyAddedSet = useMemo(
     () => (alreadyAddedIds ? new Set<string>(alreadyAddedIds) : NO_PRODUCT_IDS),
@@ -328,11 +363,30 @@ function ProductPickerBody(
   const emptyMessage =
     error ?? (searching ? t('productPicker.searching') : t('productPicker.empty'));
 
+  // Only a host that asks gets a custom option: every other picker keeps the Combobox's own.
+  const renderOption = useMemo(
+    () =>
+      showNoFixedPriceMarker
+        ? (option: ComboboxOption<string>): ReactNode => (
+            <div className="min-w-0 flex-1">
+              <div className="truncate">{option.label}</div>
+              {option.description ? (
+                <div className="truncate text-xs text-muted-foreground">{option.description}</div>
+              ) : null}
+              {productCache.get(option.value)?.noFixedPrice === true ? <NoFixedPriceMarker className="mt-1" /> : null}
+            </div>
+          )
+        : undefined,
+    [showNoFixedPriceMarker, productCache],
+  );
+
   // exactOptionalPropertyTypes: only forward `id`/`ariaLabel` when defined.
   const optionalProps = {
     ...(id !== undefined ? { id } : {}),
     ...(ariaLabel !== undefined ? { ariaLabel } : {}),
     ...(ariaDescribedBy !== undefined ? { ariaDescribedBy } : {}),
+    ...(renderOption !== undefined ? { renderOption } : {}),
+    ...(invalid ? { invalid } : {}),
   };
 
   if (props.mode === 'select') {
@@ -343,7 +397,9 @@ function ProductPickerBody(
         options={visibleOptions}
         value={props.value}
         selectedLabel={
-          selectedProduct ? productDisplayName(selectedProduct) : ''
+          selectedProduct
+            ? productDisplayName(selectedProduct)
+            : (props.value ? labelOf(knownLabels, props.value) : undefined) ?? ''
         }
         onChange={(next): void => {
           props.onChange(next);
@@ -366,7 +422,9 @@ function ProductPickerBody(
         <div className="flex flex-wrap gap-1.5" role="list">
           {selectedIds.map((sid) => {
             const p = productCache.get(sid);
-            const label = p ? productDisplayName(p) : `${sid.slice(0, UUID_PREFIX_LENGTH)}…`;
+            const label = p
+              ? productDisplayName(p)
+              : labelOf(knownLabels, sid) ?? `${sid.slice(0, UUID_PREFIX_LENGTH)}…`;
             return (
               <Badge
                 key={sid}

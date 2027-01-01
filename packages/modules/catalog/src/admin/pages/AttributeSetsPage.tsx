@@ -4,12 +4,15 @@ import type { AttributeSet, AttributeSetDetail } from '@endora-commerce/contract
 import {
   ImmediateBadge,
   ListPage,
+  LocalizedTextFields,
   ModalDialog,
   ResponsiveTable,
   RowActionMenu,
   RowActionMenuItem,
   RowActionMenuSeparator,
+  localizedTextToSave,
   useConfirmDialog,
+  useContentLanguageOffer,
   useRemovalFocus,
   type ListPageLoad,
   type ResponsiveColumn,
@@ -283,17 +286,15 @@ function CreateAttributeSetDialog({
   const tc = useTranslation('core');
   const formId = useId();
   const [code, setCode] = useState('');
-  const [labelEn, setLabelEn] = useState('');
-  const [labelPl, setLabelPl] = useState('');
+  const [names, setNames] = useState<Record<string, string>>({});
+  const nameOffer = useContentLanguageOffer([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
     if (submitting) return;
-    const name: Record<string, string> = {};
-    if (labelEn) name['en-US'] = labelEn;
-    if (labelPl) name['pl-PL'] = labelPl;
+    const name = localizedTextToSave(names);
     if (!code || Object.keys(name).length === 0) {
       setError(t('attributeSets.create.validationError'));
       return;
@@ -348,14 +349,13 @@ function CreateAttributeSetDialog({
             required
           />
         </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${formId}-name-en`}>{t('attributeSets.field.nameEn')}</Label>
-          <Input id={`${formId}-name-en`} value={labelEn} onChange={(e): void => setLabelEn(e.target.value)} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${formId}-name-pl`}>{t('attributeSets.field.namePl')}</Label>
-          <Input id={`${formId}-name-pl`} value={labelPl} onChange={(e): void => setLabelPl(e.target.value)} />
-        </div>
+        <LocalizedTextFields
+          idBase={`${formId}-name`}
+          offer={nameOffer}
+          values={names}
+          onChange={(language, value): void => setNames((previous) => ({ ...previous, [language]: value }))}
+          fieldLabel={(language): string => tc('localizedTextFields.nameIn', { language })}
+        />
       </form>
     </ModalDialog>
   );

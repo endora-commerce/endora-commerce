@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { Refund, ReturnCase, ReturnShipment } from '../../helpers/package-entities.js';
-import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, settleAsPreviewed } from './helpers.js';
 import { complaintReasonId } from './off-platform-fixtures.js';
 import { captureReturnsNotificationJobs, type CapturedReturnsJob } from './notification-jobs.js';
 import { allowGuests, fileGuestCase } from './guest-fixtures.js';
@@ -40,7 +40,7 @@ describe('returns — settling a guest’s case', () => {
     if (to === 'received') expect((await admin('POST', `/api/v1/admin/returns/${caseId}/transition`, { to: 'received' })).statusCode).toBe(200);
     return caseId;
   }
-  const settle = (id: string, body: Record<string, unknown>) => admin('POST', `/api/v1/admin/returns/${id}/settlement`, { lines: [], ...body });
+  const settle = (id: string, body: Record<string, unknown>) => settleAsPreviewed(h, id, { lines: [], ...body });
   const stored = (id: string) => h.em().fork().findOneOrFail(ReturnCase, { id }, { filters: false });
 
   it('offers only the off-platform resolutions', async () => {

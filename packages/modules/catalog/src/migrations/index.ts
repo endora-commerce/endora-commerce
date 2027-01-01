@@ -70,6 +70,17 @@ import { Migration20261104T121504CatalogProductContentValues } from './20261104T
 import { Migration20261107T093126CatalogSkuUniqueAmongLive } from './20261107T093126_catalog_sku_unique_among_live.js';
 import { Migration20261107T120008CatalogProductCreatedAtMilliseconds } from './20261107T120008_catalog_product_created_at_milliseconds.js';
 import { Migration20261114T000706CatalogCategoryMainImage } from './20261114T000706_catalog_category_main_image.js';
+import { Migration20261216T101034CatalogProductLinkAccessoryKind } from './20261216T101034_catalog_product_link_accessory_kind.js';
+import { Migration20261216T101038CatalogProductsAttributeValuesGin } from './20261216T101038_catalog_products_attribute_values_gin.js';
+import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from './20261216T101042_catalog_product_variants_attribute_values_gin.js';
+import { Migration20261217T205641CatalogCategoryUrlKeys } from './20261217T205641_catalog_category_url_keys.js';
+import { Migration20261222T201644CatalogCategoryDefaultChannelBackfill } from './20261222T201644_catalog_category_default_channel_backfill.js';
+import { Migration20261224T034322CatalogAdminNameKeyRestorable } from './20261224T034322_catalog_admin_name_key_restorable.js';
+import { Migration20261226T135650CatalogCategoryFormerSlugs } from './20261226T135650_catalog_category_former_slugs.js';
+import { Migration20261226T152659CatalogProductFormerSlugs } from './20261226T152659_catalog_product_former_slugs.js';
+import { Migration20261226T204257CatalogSkuLowerLiveIndex } from './20261226T204257_catalog_sku_lower_live_index.js';
+import { Migration20261227T122100CatalogDeletedProductUrlKeys } from './20261227T122100_catalog_deleted_product_url_keys.js';
+import { Migration20261228T122843CatalogVariantGalleryItems } from './20261228T122843_catalog_variant_gallery_items.js';
 
 export const migrations = [
   Migration20260429T064146CatalogAttributeSetsInit,
@@ -115,6 +126,17 @@ export const migrations = [
   Migration20261107T093126CatalogSkuUniqueAmongLive,
   Migration20261107T120008CatalogProductCreatedAtMilliseconds,
   Migration20261114T000706CatalogCategoryMainImage,
+  Migration20261216T101034CatalogProductLinkAccessoryKind,
+  Migration20261216T101038CatalogProductsAttributeValuesGin,
+  Migration20261216T101042CatalogProductVariantsAttributeValuesGin,
+  Migration20261217T205641CatalogCategoryUrlKeys,
+  Migration20261222T201644CatalogCategoryDefaultChannelBackfill,
+  Migration20261224T034322CatalogAdminNameKeyRestorable,
+  Migration20261226T135650CatalogCategoryFormerSlugs,
+  Migration20261226T152659CatalogProductFormerSlugs,
+  Migration20261226T204257CatalogSkuLowerLiveIndex,
+  Migration20261227T122100CatalogDeletedProductUrlKeys,
+  Migration20261228T122843CatalogVariantGalleryItems,
 ];
 
 export {
@@ -161,4 +183,15 @@ export {
   Migration20261107T093126CatalogSkuUniqueAmongLive,
   Migration20261107T120008CatalogProductCreatedAtMilliseconds,
   Migration20261114T000706CatalogCategoryMainImage,
+  Migration20261216T101034CatalogProductLinkAccessoryKind,
+  Migration20261216T101038CatalogProductsAttributeValuesGin,
+  Migration20261216T101042CatalogProductVariantsAttributeValuesGin,
+  Migration20261217T205641CatalogCategoryUrlKeys,
+  Migration20261222T201644CatalogCategoryDefaultChannelBackfill,
+  Migration20261224T034322CatalogAdminNameKeyRestorable,
+  Migration20261226T135650CatalogCategoryFormerSlugs,
+  Migration20261226T152659CatalogProductFormerSlugs,
+  Migration20261226T204257CatalogSkuLowerLiveIndex,
+  Migration20261227T122100CatalogDeletedProductUrlKeys,
+  Migration20261228T122843CatalogVariantGalleryItems,
 };

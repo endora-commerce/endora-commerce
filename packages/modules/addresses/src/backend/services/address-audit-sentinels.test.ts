@@ -8,14 +8,17 @@
  * tenant anchor). No address screen reads values back out of the audit log, so there is
  * no value store: the address row holds the current values.
  *
- * Every write records through `recordAuditFromContext` / `recordWithin` on the caller's
- * transaction; the EntityManager is an in-memory stand-in and the audit port records
- * what it is handed.
+ * The create, update and delete run as Commands through the real `CommandBus` (issue
+ * #2474), which records their entries; the anonymization records its own through
+ * `recordWithin`. The EntityManager is an in-memory stand-in and the audit port records
+ * what it is handed, from either.
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort, RecordAuditInput } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { Address } from '../entities/address.entity.js';
 import { ADDRESS_AUDIT_KEYS } from './address-audit-state.js';
@@ -51,6 +54,7 @@ function harness(stored: Address[] = []) {
     persist: () => undefined,
     flush: async () => undefined,
     transactional: async <T>(fn: (tx: EntityManager) => Promise<T>) => fn(em as unknown as EntityManager),
+    fork: () => em,
   };
   const audit = {
     recordWithin: (_em: EntityManager, input: RecordAuditInput) => {
@@ -58,7 +62,13 @@ function harness(stored: Address[] = []) {
       return {} as never;
     },
   } as unknown as AuditPort;
-  const service = new AddressService(() => em as unknown as EntityManager, undefined, audit);
+  const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: () => undefined };
+  const bus = new CommandBus({ em } as never, audit, events as never);
+  // The writes run in a system scope: the bus refuses a Command with no ambient context.
+  const commandBus = {
+    run: (command: Parameters<CommandBus['run']>[0]) => withSystemScope('addresses sentinel test', () => bus.run(command)),
+  };
+  const service = new AddressService(() => em as unknown as EntityManager, undefined, commandBus as never, audit);
   return { service, entries };
 }
 

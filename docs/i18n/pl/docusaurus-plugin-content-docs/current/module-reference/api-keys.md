@@ -34,12 +34,13 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `customer_accounts` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — klucze API są tworzone jak dotąd; żaden administrator nie dostaje odmowy z powodu swojej widoczności produktów |
 
 ## Uprawnienia
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `integrations:manage` | Manage API keys + webhooks | — |
+| `integrations:manage` | Manage API keys + webhooks | `customers:read` |
 
 ## Paleta poleceń
 

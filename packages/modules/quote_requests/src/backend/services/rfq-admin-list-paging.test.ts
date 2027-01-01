@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { singleRateVat } from './quote-vat.js';
 import { RfqAdminService, type AdminContext } from './rfq-admin-service.js';
 
 /**
@@ -45,19 +46,20 @@ function rig(page: ReturnType<typeof request>[] = [request(1, ORG_A)], total = 1
     findByIds: vi.fn(async () => []),
     searchIdsByName: vi.fn(async () => [id(299)]),
   };
-  const taxRateForOrganization = vi.fn(async () => 0.23);
+  const vatOfQuotes = vi.fn(async (quotes: ReadonlyArray<{ id: string }>) => new Map(quotes.map((q) => [q.id, singleRateVat(0.23)])));
   const partyCandidates = {
     organizationNames: vi.fn(async (ids: readonly string[]) => new Map(ids.map((i) => [i, `Payer ${i.slice(-3)}`]))),
   };
   const service = new RfqAdminService({
     emFactory: () => ({ findAndCount, find }),
+    quoteVisibility: { current: async () => null, sees: async () => true },
     salesRepAssignment,
     organizations,
     customerAccounts,
-    rfqService: { taxRateForOrganization },
+    rfqService: { vatOfQuotes },
     partyCandidates,
   } as never);
-  return { service, findAndCount, find, salesRepAssignment, organizations, customerAccounts, taxRateForOrganization, partyCandidates };
+  return { service, findAndCount, find, salesRepAssignment, organizations, customerAccounts, vatOfQuotes, partyCandidates };
 }
 
 type Call = [unknown, Record<string, unknown>, { limit: number; offset: number; orderBy: unknown[] }];
@@ -84,7 +86,7 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect([options.limit, options.offset]).toEqual([25, 0]);
   });
 
-  it('"mine" is one assignment read and an organization condition of the query', async () => {
+  it('"mine" is one assignment read and one condition: an assigned organization, or raised by or assigned to the administrator', async () => {
     const { service, findAndCount, salesRepAssignment } = rig();
     await service.listAll(REP, { scope: 'mine' });
     expect(salesRepAssignment.listAssignedOrganizationIds).toHaveBeenCalledTimes(1);
@@ -92,14 +94,23 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect(salesRepAssignment.canSeeOrganization).not.toHaveBeenCalled();
     expect(salesRepAssignment.listForOrganization).not.toHaveBeenCalled();
     const [, where] = listCall(findAndCount);
-    expect(where['$and']).toContainEqual({ organizationId: { $in: [ORG_A] } });
+    expect(where['$and']).toContainEqual({
+      $or: [
+        { createdByAdminUserId: REP.adminUserId },
+        { assignedAdminUserId: REP.adminUserId },
+        { organizationId: { $in: [ORG_A] } },
+      ],
+    });
   });
 
-  it('"mine" with nothing assigned reads nothing', async () => {
+  it('"mine" with no organization is only the quotes the administrator raised or is assigned to', async () => {
     const { service, findAndCount, salesRepAssignment } = rig();
     salesRepAssignment.listAssignedOrganizationIds.mockResolvedValueOnce([]);
-    expect(await service.listAll(REP, { scope: 'mine' })).toEqual({ rows: [], total: 0 });
-    expect(findAndCount).not.toHaveBeenCalled();
+    await service.listAll(REP, { scope: 'mine' });
+    const [, where] = listCall(findAndCount);
+    expect(where['$and']).toContainEqual({
+      $or: [{ createdByAdminUserId: REP.adminUserId }, { assignedAdminUserId: REP.adminUserId }],
+    });
   });
 
   it('"unassigned" is one read of the assigned organizations, excluded in the query', async () => {
@@ -181,13 +192,14 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect(tieBreak).toEqual({ id: 'asc' });
   });
 
-  it('enriches only the page it read: one tax-rate read per organization on it', async () => {
-    const { service, taxRateForOrganization, organizations } = rig(
+  it('enriches only the page it read: one VAT read for all of it', async () => {
+    const { service, vatOfQuotes, organizations } = rig(
       [request(1, ORG_A), request(2, ORG_A), request(3, ORG_B)],
       3_000,
     );
     await service.listAll(REP, { pageSize: 3 });
-    expect(taxRateForOrganization).toHaveBeenCalledTimes(2);
+    expect(vatOfQuotes).toHaveBeenCalledTimes(1);
+    expect(vatOfQuotes.mock.calls[0]![0]).toHaveLength(3);
     expect(organizations.findByIds).toHaveBeenCalledTimes(1);
   });
 });

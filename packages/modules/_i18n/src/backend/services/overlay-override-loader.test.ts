@@ -160,6 +160,7 @@ describe('mergeOverlayOverrides — two overlays, one key', () => {
       source('ovl_b', [], { orders: { pl: { 'detail.status': 'B' } } }),
     ]);
     expect(merged.entries.get('pl')?.get('orders')).toEqual({ 'detail.title': 'A', 'detail.status': 'B' });
+    expect(merged.owners.get('pl')?.get('orders')).toEqual({ 'detail.title': 'ovl_a', 'detail.status': 'ovl_b' });
     expect(merged.collisions).toEqual([]);
   });
 
@@ -169,6 +170,7 @@ describe('mergeOverlayOverrides — two overlays, one key', () => {
       source('ovl_a', [], { orders: { pl: { 'detail.title': 'A' } } }),
     ]);
     expect(merged.entries.get('pl')?.get('orders')?.['detail.title']).toBe('B');
+    expect(merged.owners.get('pl')?.get('orders')).toEqual({ 'detail.title': 'ovl_b' });
     expect(merged.collisions).toEqual([
       { namespace: 'orders', language: 'pl', key: 'detail.title', overlays: ['ovl_a', 'ovl_b'], winner: 'ovl_b' },
     ]);
@@ -182,6 +184,7 @@ describe('mergeOverlayOverrides — two overlays, one key', () => {
       source('ovl_z', [], { orders: { pl: { 'detail.title': 'Z' } } }),
     ]);
     expect(merged.entries.get('pl')?.get('orders')?.['detail.title']).toBe('A');
+    expect(merged.owners.get('pl')?.get('orders')).toEqual({ 'detail.title': 'ovl_a' });
     expect(merged.collisions).toEqual([
       { namespace: 'orders', language: 'pl', key: 'detail.title', overlays: ['ovl_z', 'ovl_a'], winner: 'ovl_a' },
     ]);
@@ -194,11 +197,14 @@ describe('mergeOverlayOverrides — two overlays, one key', () => {
     ]);
     expect(merged.collisions).toEqual([]);
     expect(merged.entries.get('de')?.get('orders')?.['detail.title']).toBe('B');
+    expect(merged.owners.get('pl')?.get('orders')).toEqual({ 'detail.title': 'ovl_a' });
+    expect(merged.owners.get('de')?.get('orders')).toEqual({ 'detail.title': 'ovl_b' });
   });
 
   it('answers an empty merge for no overlays', () => {
     const merged = mergeOverlayOverrides([]);
     expect(merged.entries.size).toBe(0);
+    expect(merged.owners.size).toBe(0);
     expect(merged.collisions).toEqual([]);
   });
 });

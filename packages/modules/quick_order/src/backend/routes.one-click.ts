@@ -8,9 +8,16 @@ import { currentSalesChannel, getResolvedChannel } from '@endora-commerce/platfo
 import type { OneClickContext, OneClickService } from './services/one-click-service.js';
 import { channelLanguageOf } from './routes.js';
 
+const purchaseSchema = quickOrderOneClickRequestSchema.pick({
+  productId: true,
+  variantId: true,
+  quantity: true,
+  packagingUnitId: true,
+});
+
 /**
  * One-click buy routes (feature 039, US5).
- *   - GET  /quick-order/one-click/eligibility  should the PDP button show?
+ *   - GET  /quick-order/one-click/eligibility  should the PDP button show, and what would the order cost?
  *   - POST /quick-order/one-click              place the order from defaults
  *
  * Both read the channel the canonical resolver already put on the request scope
@@ -56,9 +63,26 @@ export async function registerQuickOrderOneClickRoutes(
   app.get(
     '/api/v1/quick-order/one-click/eligibility',
     { preHandler: requireCustomer },
-    async (request) => ({
-      data: await service.eligibility(buyerOf(request, deps), currentSalesChannel()?.id ?? null),
-    }),
+    async (request) => {
+      const channel = currentSalesChannel();
+      const query = request.query as Record<string, unknown>;
+      const languageTag = channelLanguageOf(request);
+      const parsed = purchaseSchema.safeParse({
+        ...query,
+        quantity: typeof query.quantity === 'string' ? Number(query.quantity) : query.quantity,
+      });
+      return { data: await service.eligibility(
+        buyerOf(request, deps),
+        channel?.id ?? null,
+        parsed.success ? {
+          productId: parsed.data.productId,
+          variantId: parsed.data.variantId ?? null,
+          ...(parsed.data.quantity !== undefined ? { quantity: parsed.data.quantity } : {}),
+          ...(parsed.data.packagingUnitId ? { packagingUnitId: parsed.data.packagingUnitId } : {}),
+        } : undefined,
+        { language: await request.responseLanguage(), ...(languageTag !== undefined ? { languageTag } : {}) },
+      ) };
+    },
   );
 
   app.post(
@@ -80,7 +104,9 @@ export async function registerQuickOrderOneClickRoutes(
           productId: body.productId,
           variantId: body.variantId ?? null,
           ...(body.quantity ? { quantity: body.quantity } : {}),
+          ...(body.packagingUnitId ? { packagingUnitId: body.packagingUnitId } : {}),
           ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
+          ...(body.expectedTotal ? { expectedTotal: body.expectedTotal } : {}),
         },
         getResolvedChannel(request).id,
         {

@@ -6,11 +6,20 @@ import { randomUUID } from 'crypto';
 export type ProductLinkKind = 'related' | 'up_sell' | 'cross_sell';
 
 /**
+ * `specs/208-quote-line-editing/` R-5 — every kind a row may hold: the three public kinds and the
+ * admin-only `accessory`. Only the admin HTTP surface reads or writes `accessory`; every other reader
+ * filters through `PUBLIC_LINK_KINDS` (`services/public-link-kinds.ts`).
+ */
+export type StoredProductLinkKind = ProductLinkKind | 'accessory';
+
+/**
  * ProductLink — directed link between two Products (feature 002 US4,
  * data-model.md §2.7). The link `kind` determines where it surfaces:
  *   - `related`  : "Related products" section on PDP
- *   - `up_sell`  : "You might also like" on PDP
- *   - `cross_sell`: "You may also need" on cart
+ *   - `up_sell`  : "You might also like" on PDP, and the cart up-sell strip
+ *   - `cross_sell`: "You may also need" on PDP
+ *   - `accessory`: admin-only, drives quote accessory suggestions; never on a
+ *     storefront read (spec 208, FR-035)
  *
  * DB-level guarantees (migration 022): self-link rejected by CHECK
  * constraint; duplicate (source, target, kind) rejected by UNIQUE; both
@@ -34,7 +43,7 @@ export class ProductLink {
   targetProductId!: string;
 
   @Property({ type: 'string', length: 16 })
-  kind!: ProductLinkKind;
+  kind!: StoredProductLinkKind;
 
   @Property({ type: 'integer' })
   position: number = 0;

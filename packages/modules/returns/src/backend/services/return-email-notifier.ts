@@ -1,11 +1,14 @@
-import type { EmailMailerPort, TransactionalEmailSender } from '@endora-commerce/contracts';
+import type { EmailMailerPort, ReturnAddressSnapshot, TransactionalEmailSender } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { ReturnCase } from '../entities/return-case.entity.js';
 import type { ReturnNotifier } from './return-transition-service.js';
 import { buildReturnAuthorizedEmail } from '../email-templates/return-authorized.js';
 import { buildReturnRejectedEmail } from '../email-templates/return-rejected.js';
+import { nothingComesBack } from '../domain/reimbursement-deadline.js';
 import { caseReference } from '../domain/case-reference.js';
+import type { CaseLanguageResolver } from './notification-context.js';
 import { customerMessageFor, type AccountMessageCode } from './notifications/customer-message.js';
+import { returnShippingVariables } from './return-shipping.js';
 
 /** Resolves a customer account's email address (injected to avoid importing
  *  the customer_accounts module's internals into returns). */
@@ -53,17 +56,25 @@ export type ReturnEmailLog = (message: string, context: Record<string, unknown>)
 /** Feature 047 — optional transactional-email wiring (admin-editable templates). */
 export interface ReturnNotifierEmailOptions {
   getTransactionalEmailSender?: () => TransactionalEmailSender | undefined;
-  resolveLanguage?: (salesChannelId: string) => Promise<string>;
+  resolveLanguage?: CaseLanguageResolver;
   log?: ReturnEmailLog;
   /**
-   * `specs/181-guest-complaints/` FR-044 — a guest case's current tracking link,
-   * `<storefront>/returns/track/<token>`, re-derived at send time; `''` without a base.
+   * `specs/181-guest-complaints/` FR-044 — a guest case's current tracking link on the
+   * case's channel, `<storefront>/returns/track/<token>`, re-derived at send time; `''` without a base.
    */
-  guestTrackingUrl?: (returnCaseId: string, trackingVersion: number) => string;
+  guestTrackingUrl?: (rc: { id: string; salesChannelId: string }, trackingVersion: number, language: string) => Promise<string>;
+  /** Issue #3777 — `returns.return_address` of the case's channel, `null` while none is set. Absent: none. */
+  returnAddress?: (salesChannelId: string) => Promise<ReturnAddressSnapshot | null>;
 }
 
 /** Where one of the two e-mails goes: the account's address, or a guest's (181 research R-7). */
 type Recipient = { readonly to: string; readonly guest: null } | { readonly to: string; readonly guest: { code: string; trackingUrl: string } };
+
+/** What the templates tell a return from a complaint by (#3347): "yes" or empty, as `offPlatform` is. */
+function kindVariables(rc: ReturnCase): { isReturn: string; isComplaint: string } {
+  const complaint = rc.kind === 'complaint';
+  return { isReturn: complaint ? '' : 'yes', isComplaint: complaint ? 'yes' : '' };
+}
 
 /**
  * ReturnEmailNotifier — feature 046 (US2, FR-017).
@@ -93,10 +104,10 @@ export class ReturnEmailNotifier implements ReturnNotifier {
     this.log = emailOptions.log ?? ((message, context): void => console.warn(message, context));
   }
 
-  private async language(salesChannelId: string): Promise<string> {
+  private async language(rc: ReturnCase): Promise<string> {
     if (!this.emailOptions.resolveLanguage) return 'en-US';
     try {
-      return await this.emailOptions.resolveLanguage(salesChannelId);
+      return await this.emailOptions.resolveLanguage(rc);
     } catch {
       return 'en-US';
     }
@@ -111,35 +122,66 @@ export class ReturnEmailNotifier implements ReturnNotifier {
     const rmaNumber = rc.rmaNumber;
     const sender = this.emailOptions.getTransactionalEmailSender?.();
     try {
+      // Issues #3777, #3896 — where the goods go back to, and who pays for it as stated at filing.
+      const language = await this.language(rc);
+      const shipping = returnShippingVariables(rc, await this.returnAddress(rc), language);
       if (recipient.guest) {
-        // A guest has only the template sender: the legacy builder links an account.
+        // A guest has only the template sender: the legacy builder links an account. A guest's
+        // complaint is told where to send the goods, never who pays (issue #3777).
         if (!sender) return this.notSent(rc, recipient.guest.code, 'no_transport');
         return await this.sendGuest(sender, rc, recipient.guest.code, to, `${recipient.guest.code}:${rc.id}:${rmaNumber}`, {
           caseReference: caseReference(rc),
           rmaNumber,
           trackingUrl: recipient.guest.trackingUrl,
+          returnAddress: shipping.returnAddress,
         });
       }
       if (sender) {
         const outcome = await sender.send({
           code: kind,
           salesChannelId: rc.salesChannelId,
-          language: await this.language(rc.salesChannelId),
+          language,
           to,
           messageId: `${kind}:${rc.id}`,
-          variables: { rmaNumber, returnCaseId: rc.id },
+          variables: {
+            rmaNumber,
+            returnCaseId: rc.id,
+            ...kindVariables(rc),
+            goodsExpected: nothingComesBack(rc) ? '' : 'yes',
+            goodsNotExpected: nothingComesBack(rc) ? 'yes' : '',
+            ...shipping,
+          },
           meta: { returnCaseId: rc.id, kind },
         });
         if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
         return { sent: true };
       }
       const outcome = await this.mailer.send(
-        buildReturnAuthorizedEmail({ to, rmaNumber, returnCaseId: rc.id }),
+        buildReturnAuthorizedEmail({
+          to,
+          rmaNumber,
+          returnCaseId: rc.id,
+          kind: rc.kind,
+          goodsNotExpected: nothingComesBack(rc),
+          returnAddress: shipping.returnAddress,
+          costBearer: shipping.costByShop ? 'shop' : shipping.costByCustomer ? 'customer' : null,
+        }),
       );
       if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
       return { sent: true };
     } catch (error) {
       return this.contained(rc, kind, error);
+    }
+  }
+
+  /** The case channel's return address; a failing reader names none rather than holding the e-mail back. */
+  private async returnAddress(rc: ReturnCase): Promise<ReturnAddressSnapshot | null> {
+    if (!this.emailOptions.returnAddress) return null;
+    try {
+      return await this.emailOptions.returnAddress(rc.salesChannelId);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      return null;
     }
   }
 
@@ -163,17 +205,17 @@ export class ReturnEmailNotifier implements ReturnNotifier {
         const outcome = await sender.send({
           code: kind,
           salesChannelId: rc.salesChannelId,
-          language: await this.language(rc.salesChannelId),
+          language: await this.language(rc),
           to,
           messageId: `${kind}:${rc.id}`,
-          variables: { reason, returnCaseId: rc.id },
+          variables: { reason, returnCaseId: rc.id, ...kindVariables(rc) },
           meta: { returnCaseId: rc.id, kind },
         });
         if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
         return { sent: true };
       }
       const outcome = await this.mailer.send(
-        buildReturnRejectedEmail({ to, reason, returnCaseId: rc.id }),
+        buildReturnRejectedEmail({ to, reason, returnCaseId: rc.id, kind: rc.kind }),
       );
       if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
       return { sent: true };
@@ -195,7 +237,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
       return to ? { to, guest: null } : null;
     }
     const trackingUrl =
-      rc.trackingVersion != null ? (this.emailOptions.guestTrackingUrl?.(rc.id, rc.trackingVersion) ?? '') : '';
+      rc.trackingVersion != null ? ((await this.emailOptions.guestTrackingUrl?.(rc, rc.trackingVersion, await this.language(rc))) ?? '') : '';
     if (trackingUrl === '') return null;
     return { to: message.to, guest: { code: message.code, trackingUrl } };
   }
@@ -211,7 +253,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
     const outcome = await sender.send({
       code,
       salesChannelId: rc.salesChannelId,
-      language: await this.language(rc.salesChannelId),
+      language: await this.language(rc),
       to,
       messageId,
       variables,

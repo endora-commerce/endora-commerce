@@ -10,14 +10,13 @@ import {
   type ProjectNotePage,
   type ProjectNoteQuery,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { mergeWriteRefusal } from '@endora-commerce/platform/tenancy';
 import { isDeepStrictEqual } from 'util';
 import { NOTE_CURSOR_INSTANT_SQL, encodeNoteCursor, noteListBounds } from '../domain/note-page.js';
 import { ProjectComment } from '../entities/project-comment.entity.js';
 import { ProjectReference } from '../entities/project-reference.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { newlyMentioned, type ProjectMentionService, type SavedProjectMentions } from './mention-service.js';
 import { actingAdminUserId, isUuid, type ProjectAccess } from './project-access.js';
 import { changedCustomFieldKeys, lockProject } from './project-service.js';

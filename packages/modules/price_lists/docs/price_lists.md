@@ -283,6 +283,23 @@ and so does product visibility. The pricing context names the payer's Organizati
 pricing profile and cache keys as the payer's own sign-in; nothing new is cached, and a buyer with no
 such link costs no extra query.
 
+## The catalogue reference price {#catalogue-reference-price}
+
+The *Product visibility rules* module asks one more price question: what does a product cost **in a
+currency's catalogue**, whoever is looking? Per currency, an administrator of that module may
+designate one regular price book for everyone, bound to a sales channel. The catalogue reference
+price of a product is then the price that book gives it at quantity 1, and the base price where the
+book has no line for the product — one price per variant for a product with variants. No buyer's
+price book, no sale and no other price book for everyone takes part, and the display mode does not
+withhold it. Without a designation the base price alone is the catalogue reference price. It is
+computed by the same price engine as every other price (it equals the price an anonymous visitor
+pays on a channel whose only price book for everyone is the designated one), and while the
+designated book is not in force — a draft, out of its dates, deleted, moved to another channel or
+audience — the currency has no catalogue reference price.
+
+The platform announces every price change, without amounts, as the event
+`price_lists.catalogue_prices_changed`, so the module can refresh what it derived from these prices.
+
 ## Worked examples — the demo shop
 
 The demo shop (`pnpm run cli demo seed`) carries the three scenarios the model was designed
@@ -338,7 +355,7 @@ price and the runner-ups.
 
 | Permission | Grants |
 | --- | --- |
-| `price_lists:read` | the book list, every book's settings and prices, base prices, the price explainer, *Pricing settings* |
+| `price_lists:read` | the book list, every book's settings and prices, base prices, the price explainer, *Pricing settings*. The price explainer picks the buyer and the product with the customer and product pickers, so a role that reads books also needs `customers:read` and `catalog:read` (the role editor on `/admin-roles` says so). |
 | `price_lists:write` | creating, changing, activating, scheduling, duplicating, importing into and deleting books; base prices; display modes; the list-price switch. Adding product lines also uses the catalogue's product browser, so a role that edits books also needs `catalog:read` (the role editor on `/admin-roles` says so). |
 
 **Sales representatives** — administrators whose role limits them to the organizations they reach:
@@ -365,8 +382,6 @@ version 0.115.0 keep what they recorded then.
   with an impact preview, is a later release.
 - **Promotions apply on top of sale and contract prices.** A cart promotion does not yet know
   whether a line is priced by a sale or a contract; excluding such lines is a later release.
-- **The book list has no saved views**; its filters live in the address, so a filtered list can be
-  bookmarked and shared (issue #408).
 - **Right after a large import**, the grid of a very large book (tens of thousands of lines) can take
   slightly longer to page and search for about a minute: after a bulk write the module asks the
   background workers to refresh the database's statistics for the price tables a minute later
@@ -377,7 +392,7 @@ version 0.115.0 keep what they recorded then.
 - **The external catalogue API** prices the API key's organization with that organization's
   customer group, not the bound customer account's own group, and its bulk pricing request names
   product SKUs only.
-- **Product feeds price products, not variants**, at quantity 1; a feed is pinned to a price
+- **Product feeds price at quantity 1**, each variant at its own price where the feed lists variants; a feed is pinned to a price
   book on the feed's *Settings* tab, which offers only the books that would publish for it.
 
 ## Upgrading from the old price lists (migration note)

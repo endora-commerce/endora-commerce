@@ -20,7 +20,14 @@ import { FeedRun } from '../entities/feed-run.entity.js';
 import { FeedTemplate } from '../entities/feed-template.entity.js';
 import { FeedTemplateField } from '../entities/feed-template-field.entity.js';
 import { ProductFeed } from '../entities/product-feed.entity.js';
-import { isValidCronExpression, isValidTimezone } from './cron-expression.js';
+import {
+  storedSelectionOf,
+  type ProductFeedSelectionWriteGuard,
+  type StoredFeedSelection,
+} from '../product-visibility-refusal.js';
+import { cronExpressionProblem, isValidTimezone } from './cron-expression.js';
+import { assertSelectionRuleValues } from './rule-values-refusal.js';
+import { scheduleInvalidError } from './schedule-refusal.js';
 import { decryptFeedToken } from './token-secret-codec.js';
 import {
   makeCreateFeedCommand,
@@ -142,6 +149,18 @@ export class ProductFeedService {
     return feed;
   }
 
+  /**
+   * Spec 202 D32 (FR-110) — the feed's stored selection fields, for the selection refusal to compare
+   * a `PATCH` body with; `null` for a malformed id or a feed that does not exist (the route answers
+   * those as today). One read of `product_feeds`; a failure is not caught.
+   */
+  async findSelection(feedId: string): Promise<StoredFeedSelection | null> {
+    if (!isUuidShape(feedId)) return null;
+    const feed = await this.deps.emFactory().findOne(ProductFeed, { id: feedId });
+    if (!feed) return null;
+    return storedSelectionOf(feed);
+  }
+
   // -------------------------------------------------------------------------
   // Validation (contract admin-feeds.md §2)
   // -------------------------------------------------------------------------
@@ -231,11 +250,15 @@ export class ProductFeedService {
     if ((cron === null) !== (tz === null)) {
       throw fieldError('schedule', 'needs both a cron expression and a timezone, or neither');
     }
-    // The contract's regex is grammatical only, so `60 * * * *` reaches here.
-    // Refusing it now is the difference between an operator seeing an error and
+    // The write schema already refuses a schedule that can never run (issue
+    // #3271); this is the same rule for a caller that reaches the service past
+    // it. Refusing it is the difference between an operator seeing an error and
     // an operator seeing a saved schedule that silently never fires (FR-031).
-    if (cron !== null && !isValidCronExpression(cron)) {
-      throw fieldError('schedule', 'is not a valid 5-field cron expression');
+    // An expression the feed already holds passes unchanged, so a feed saved
+    // before a rule was added can still be edited.
+    if (cron !== null && cron !== current?.scheduleCron) {
+      const problem = cronExpressionProblem(cron);
+      if (problem !== null) throw scheduleInvalidError(problem);
     }
     if (tz !== null && !isValidTimezone(tz)) {
       throw fieldError('schedule', 'names a timezone this installation does not know');
@@ -253,17 +276,35 @@ export class ProductFeedService {
 
   async create(request: CreateProductFeedRequest): Promise<CreatedFeed> {
     const values = toWriteValues(request);
+    assertSelectionRuleValues(values.selectionRule);
     await this.validateBindings(values);
     return this.deps.commandBus.run(
       makeCreateFeedCommand(values, this.deps.tokenEncryptionKey),
     );
   }
 
-  async update(feedId: string, request: UpdateProductFeedRequest): Promise<ProductFeed> {
+  /**
+   * Spec 202 D32 (FR-110; maintainer ruling 2026-12-15) — `selectionWrite` is the acting
+   * administrator's in-write guard, resolved by the route from its restriction read for this
+   * request: present only for a restricted administrator, in which case the command re-checks the
+   * selection fields of `request` against the row it loads under a row lock. Absent or `null`, the
+   * update is today's (SC-003).
+   */
+  async update(
+    feedId: string,
+    request: UpdateProductFeedRequest,
+    options: { selectionWrite?: ProductFeedSelectionWriteGuard | null } = {},
+  ): Promise<ProductFeed> {
     const current = await this.getOrFail(feedId);
     const patch = toPartialWriteValues(request);
+    if (patch.selectionRule !== undefined) assertSelectionRuleValues(patch.selectionRule, current.selectionRule);
     await this.validateBindings(patch, current);
-    return this.deps.commandBus.run(makeUpdateFeedCommand(feedId, patch));
+    const selectionWrite = options.selectionWrite ?? null;
+    return this.deps.commandBus.run(
+      selectionWrite
+        ? makeUpdateFeedCommand(feedId, patch, { guard: selectionWrite, sent: request })
+        : makeUpdateFeedCommand(feedId, patch),
+    );
   }
 
   async duplicate(
@@ -471,6 +512,7 @@ function toWriteValues(request: CreateProductFeedRequest): FeedWriteValues {
     scheduleCron: request.schedule?.cron ?? null,
     scheduleTimezone: request.schedule?.timezone ?? null,
     enabled: request.enabled,
+    earlyRunOnChange: request.earlyRunOnChange,
   };
 }
 
@@ -489,6 +531,7 @@ function toPartialWriteValues(request: UpdateProductFeedRequest): Partial<FeedWr
   }
   if (request.selectionRule !== undefined) patch.selectionRule = request.selectionRule;
   if (request.enabled !== undefined) patch.enabled = request.enabled;
+  if (request.earlyRunOnChange !== undefined) patch.earlyRunOnChange = request.earlyRunOnChange;
   if (request.schedule !== undefined) {
     patch.scheduleCron = request.schedule?.cron ?? null;
     patch.scheduleTimezone = request.schedule?.timezone ?? null;

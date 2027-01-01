@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { raw, type EntityManager } from '@mikro-orm/postgresql';
 import {
   isProductEffectivelyAvailable,
   type AudienceRule,
@@ -20,6 +20,8 @@ import {
   ProductAvailabilityService,
   availableAmong,
 } from '../../../../packages/modules/catalog/dist/backend/services/product-availability.service.js';
+import { availabilityCondition } from '../../../../packages/modules/catalog/dist/backend/services/product-availability.sql.js';
+import { uuidArrayLiteral } from '../../../../packages/modules/catalog/dist/backend/services/sql-id-arrays.js';
 import { Product } from '../../helpers/package-entities.js';
 
 /**
@@ -33,7 +35,8 @@ import { Product } from '../../helpers/package-entities.js';
  * exactly the ids the rule admits — for every buyer and every language,
  * including a language the channel does not offer. The page-side evaluator
  * (`availableAmong`, which reads the rows back) is held to the same answer, so
- * the three forms cannot drift apart.
+ * the forms cannot drift apart. The SQL has two (issue #2845): `filterAvailable`
+ * runs the joined one, and the listings' row-by-row filter is run here directly.
  *
  * Axes (R5, security checkpoint A item 9):
  *  - status at global × channel × channel-language, archived, deleted, non-member;
@@ -355,6 +358,18 @@ describe('163 — availability: SQL ≡ the rule [integration]', () => {
       for (const buyer of BUYERS) {
         const want = expected(grid, channel, languageCode, buyer.audience);
         const sql = await port.filterAvailable(ids, { channelId: channel.id, languageCode, audience: buyer.audience, now: NOW });
+        const condition = availabilityCondition(
+          { channelId: channel.id, languageCode, channelLanguages: channel.languages, audience: buyer.audience, now: NOW },
+          membership,
+        );
+        const filtered = await em.execute<Array<{ id: string }>>(
+          `select p.id::text as id from products p where p.id = any(?::uuid[]) and ${condition.sql('p')}`,
+          [uuidArrayLiteral(ids), ...condition.params],
+        );
+        // The listings' own route: the ORM picks the alias and binds the values.
+        const listed = await db.em().find(Product, {
+          $and: [{ id: { $in: ids } }, { [raw(condition.sql, condition.params)]: [] }],
+        });
         const page = await availableAmong(db.em(), membership, rows, {
           channel,
           languageCode,
@@ -362,7 +377,9 @@ describe('163 — availability: SQL ≡ the rule [integration]', () => {
           now: NOW,
         });
         const label = (set: Set<string>) => [...set].map((id) => byId.get(id)).sort();
-        expect(label(sql), `SQL — ${languageCode}, ${buyer.label}`).toEqual(label(want));
+        expect(label(sql), `SQL, joined — ${languageCode}, ${buyer.label}`).toEqual(label(want));
+        expect(label(new Set(filtered.map((row) => row.id))), `SQL, filter — ${languageCode}, ${buyer.label}`).toEqual(label(want));
+        expect(label(new Set(listed.map((p) => p.id))), `SQL, filter through the ORM — ${languageCode}, ${buyer.label}`).toEqual(label(want));
         expect(label(page), `page-side — ${languageCode}, ${buyer.label}`).toEqual(label(want));
         admittedSomewhere += want.size;
         refusedSomewhere += grid.length - want.size;

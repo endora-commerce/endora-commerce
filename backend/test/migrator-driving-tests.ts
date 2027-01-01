@@ -56,6 +56,21 @@ export interface MigratorDrivingTest {
 
 export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
   {
+    path: 'test/integration/payment_methods/surcharge-currency-migration.test.ts',
+    reason:
+      'Issue #2467 provisional upgrade proof: reverts the surcharge currency migration, seeds ' +
+      'persisted legacy methods, and drives the registered migrator through successful backfill ' +
+      'and transactional refusal without changing migration policy.',
+  },
+  {
+    path: 'test/integration/customers/drop-customer-addresses-migration.test.ts',
+    reason:
+      'Spec 173 release 2 T-M1: reverts the customers drop of customer_addresses, seeds live, ' +
+      'refused and soft-deleted rows, and drives the registered migrator through the refusal ' +
+      '(schema, rows and pending state unchanged) and through the drop. The migration is the ' +
+      'thing under test.',
+  },
+  {
     path: 'test/integration/catalog/attributes-migration-parity.test.ts',
     reason:
       'Feature 061 SC-001 parity: reverts the attributes-on-custom-fields migration, seeds ' +
@@ -79,11 +94,34 @@ export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
       'replayed directly rather than through migrator.down().',
   },
   {
+    path: 'test/integration/product_reviews/migration.test.ts',
+    reason:
+      'Feature 215 T008: runs the product_reviews init migration down — asserting the four ' +
+      'tables are gone — and up again in place. Nothing references them, so the class is ' +
+      'replayed directly rather than through migrator.down().',
+  },
+  {
     path: 'test/integration/_lifecycle/overlay-tables.integration.test.ts',
     reason:
       'Feature 190 T090: reverts example\'s overlay_notes_fixture migration on the deployment\'s ' +
       'own clone (deploymentDatabase), so module:install has a pending overlay migration to ' +
       'apply, then walks install, status, both off-switches, both uninstalls, boot and migrate. ' +
       'The overlay module\'s lifecycle over its table is the thing under test.',
+  },
+  {
+    path: 'test/integration/quote_requests/base-quote-chain-migration.test.ts',
+    reason:
+      'Spec 219 T006: reverts and re-applies the quote_requests base_quote_chain migration on ' +
+      'committed rows, statement by statement on one connection while others commit resubmits ' +
+      'and hold the table, to prove the backfill, the second pass, the lock timeout and down()\'s ' +
+      'refusal. The migration is the thing under test.',
+  },
+  {
+    path: 'test/integration/admin_actions/required-permissions-migration.test.ts',
+    reason:
+      'Issue #3451: reverts the admin_actions required_permissions migration, seeds module_actions ' +
+      'rows in the single-code shape, re-applies it and asserts the list backfill and the palette ' +
+      'filter, then reverts again to assert down() restores the single column. The migration is ' +
+      'the thing under test.',
   },
 ];

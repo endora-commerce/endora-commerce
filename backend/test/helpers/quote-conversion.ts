@@ -24,31 +24,44 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 /**
  * A Quote Request of the test Organization, priced by the operator and
  * accepted by the buyer: `Approved`, one line of `productId` (the seeded
- * product 101 unless named) at `agreedUnitPrice`.
+ * product 101 unless named) at `agreedUnitPrice`. `payerOrganizationId` picks the
+ * payer first, as the operator does for a buyer with several payer links.
  */
 export async function acceptedQuoteRequest(
   h: BackendServerHandle,
-  line: { productId?: string; quantity?: number; agreedUnitPrice?: number } = {},
+  line: { productId?: string; variantId?: string; quantity?: number; agreedUnitPrice?: number; payerOrganizationId?: string } = {},
   customer: Record<string, string> = CUSTOMER,
 ): Promise<{ id: string; quantity: number; agreedUnitPrice: number }> {
   const productId = line.productId ?? SEED_PRODUCT_101_ID;
+  const variant = line.variantId ? { variantId: line.variantId } : {};
   const quantity = line.quantity ?? 7;
   const agreedUnitPrice = line.agreedUnitPrice ?? 11.25;
   const created = await h.app.inject({
     method: 'POST',
     url: '/api/v1/quote-requests',
     cookies: customer,
-    payload: { items: [{ productId, quantity, desiredUnitPrice: 12 }] },
+    payload: { items: [{ productId, ...variant, quantity, desiredUnitPrice: 12 }] },
   });
   if (created.statusCode !== 201) throw new Error(`acceptedQuoteRequest (create): ${created.statusCode} ${created.body}`);
   const rfq = (created.json() as { data: { id: string; version: number } }).data;
+
+  if (line.payerOrganizationId !== undefined) {
+    const picked = await h.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/quote-requests/${rfq.id}/parties`,
+      cookies: ADMIN,
+      payload: { payerOrganizationId: line.payerOrganizationId },
+    });
+    if (picked.statusCode !== 200) throw new Error(`acceptedQuoteRequest (payer): ${picked.statusCode} ${picked.body}`);
+    rfq.version = (picked.json() as { data: { version: number } }).data.version;
+  }
 
   const priced = await h.app.inject({
     method: 'PATCH',
     url: `/api/v1/admin/quote-requests/${rfq.id}`,
     cookies: ADMIN,
     headers: { 'if-match': `"${rfq.version}"` },
-    payload: { items: [{ productId, quantity, agreedUnitPrice }] },
+    payload: { items: [{ productId, ...variant, quantity, agreedUnitPrice }] },
   });
   if (priced.statusCode !== 200) throw new Error(`acceptedQuoteRequest (price): ${priced.statusCode} ${priced.body}`);
 

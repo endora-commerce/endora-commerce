@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   InvoiceReadPort,
+  OrderLineReader,
   OrganizationDetailsPort,
   PaidOrderDetail,
   PaidOrderListPage,
@@ -12,6 +13,11 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
+import { paymentSurchargeOf } from '../payment-surcharge.js';
+import type { OrderAmountDueService } from './order-amount-due-service.js';
+import { orderAmountRows } from './order-money.js';
+import { withProductSlugs, type OrderLineLinkDeps } from './order-line-links.js';
+import { variantSnapshotView, withCurrentVariants, type VariantDescriptionReads } from './order-line-variants.js';
 
 const SCOPE_REASON = 'orders: orders billed to a related payer';
 
@@ -52,6 +58,12 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       readonly organizations: Pick<OrganizationDetailsPort, 'findByIds'>;
       /** `invoices`' read port, or `null` while that module is absent (no documents listed). */
       readonly invoiceRead: () => Pick<InvoiceReadPort, 'listForOrder'> | null;
+      /** What settled returns lowered the amount to pay to (issue #3757). */
+      readonly amountDue: Pick<OrderAmountDueService, 'of'>;
+      /** `catalog`'s reads behind a line's `productSlug`. */
+      readonly lineLinks: OrderLineLinkDeps;
+      /** `catalog`'s present variants, for a line that recorded none. */
+      readonly variants: VariantDescriptionReads;
     },
   ) {}
 
@@ -81,7 +93,37 @@ export class PaidOrderReadService implements PaidOrderReadPort {
     return { items, hasMore: rows.length > limit, cursor: rows.length > limit && last ? encodeCursor(last) : null };
   }
 
-  async find(payerOrganizationId: string, orderId: string): Promise<PaidOrderDetail | null> {
+  async find(payerOrganizationId: string, orderId: string, reader?: OrderLineReader): Promise<PaidOrderDetail | null> {
+    const detail = await this.#detail(payerOrganizationId, orderId);
+    if (!detail || !reader) return detail;
+    // Outside the system scope: which products the payer may open is the payer's own question.
+    const linked = { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
+    return withCurrentVariants(this.deps.variants, linked, reader.languageCode);
+  }
+
+  /**
+   * Issue #3383 — each asked order that names the payer: its number and its buyer, for the payer's
+   * credit-limit table. Same scope and predicate as `list` and `find` (FR-070).
+   */
+  async numbersByIds(
+    payerOrganizationId: string,
+    orderIds: readonly string[],
+  ): Promise<Array<{ id: string; businessId: string; buyerName: string }>> {
+    if (orderIds.length === 0) return [];
+    const orders = await withSystemScope(SCOPE_REASON, () =>
+      this.deps.emFactory().find(Order, { id: { $in: [...new Set(orderIds)] }, payerOrganizationId }),
+    );
+    if (orders.length === 0) return [];
+    const buyers = new Map(
+      (await this.deps.organizations.findByIds([...new Set(orders.map((o) => o.organizationId))])).map((o) => [o.id, o]),
+    );
+    return orders.map((order) => {
+      const buyer = buyers.get(order.organizationId);
+      return { id: order.id, businessId: order.businessId, buyerName: buyer ? buyer.legalName || buyer.name : '' };
+    });
+  }
+
+  async #detail(payerOrganizationId: string, orderId: string): Promise<PaidOrderDetail | null> {
     return withSystemScope(SCOPE_REASON, async () => {
       const em = this.deps.emFactory();
       const order = await em.findOne(Order, { id: orderId, payerOrganizationId });
@@ -92,6 +134,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       // The order passed the payer predicate above; its documents are read in the same scope
       // (an invoice is transitively scoped to the buyer's order).
       const invoices = invoiceRead ? await invoiceRead.listForOrder(order.id) : [];
+      // What the shop owes for a payment above it is the shop's task, not shown to a customer.
+      const amountDue = await this.deps.amountDue.of(order);
       return {
         ...summary!,
         items: items.map((it) => ({
@@ -99,11 +143,13 @@ export class PaidOrderReadService implements PaidOrderReadPort {
           productId: it.productId,
           productSnapshot: it.productSnapshot,
           variantId: it.variantId ?? null,
-          variantSnapshot: it.variantSnapshot ?? null,
+          variantSnapshot: variantSnapshotView(it.variantSnapshot),
           quantity: it.quantity,
           unitPrice: Number(it.unitPrice),
           taxRate: Number(it.taxRate),
           lineTotal: Number(it.lineTotal),
+          discountAmount: Number(it.discountAmount ?? 0),
+          discountNet: Number(it.discountNet ?? 0),
           groupId: it.groupId ?? null,
           position: it.position,
         })),
@@ -111,6 +157,9 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         taxTotal: Number(order.taxTotal),
         discountTotal: Number(order.discountTotal ?? 0),
         deliveryTotal: Number(order.deliveryTotal),
+        paymentSurcharge: paymentSurchargeOf(order),
+        ...orderAmountRows(order, items),
+        ...(amountDue ? { amountDue: { lowered: amountDue.lowered, due: amountDue.due } } : {}),
         billingAddress: order.billingAddress,
         payer: {
           organizationId: order.payerSnapshot.organizationId,
@@ -120,7 +169,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         },
         deliveryMethodName: order.deliveryMethodSnapshot.name,
         // Issued documents only — a pending document has no number a payer can act on.
-        invoices: invoices.filter((inv) => inv.status === 'ready').map((inv) => ({ id: inv.id, number: inv.number })),
+        invoices: invoices.filter((inv) => inv.status === 'ready').map((inv) => ({ id: inv.id, number: inv.number, kind: inv.kind })),
       };
     });
   }

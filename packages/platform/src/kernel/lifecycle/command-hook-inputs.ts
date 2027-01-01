@@ -35,6 +35,16 @@ export function buyerSelfServiceActionsFrom(
 }
 
 /**
+ * Every composed module's `keepNetworkDetailsObjectTypes` (issue #2574): the
+ * audit object types whose entries keep the request's IP address and user
+ * agent when written in a request that identifies nobody. The Command Bus is
+ * handed it; a module that is not composed contributes nothing.
+ */
+export function keepNetworkDetailsObjectTypesFrom(manifests: readonly ModuleManifest[]): ReadonlySet<string> {
+  return new Set(manifests.flatMap((manifest) => manifest.keepNetworkDetailsObjectTypes ?? []));
+}
+
+/**
  * Every composed module's `buyerSelfServiceCalls`, each with the calling module
  * and the modules its manifest names as edges — `dependencies`, the modules of
  * its `acknowledgedDependencies` and of its `refuses-without` edges, sorted

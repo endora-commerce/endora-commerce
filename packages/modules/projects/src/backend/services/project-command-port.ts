@@ -8,6 +8,7 @@ import {
   MoveProjectBodySchema,
   SetProjectMembersBodySchema,
   SetProjectOrganizationsBodySchema,
+  refineProjectOrganizationRoles,
   UpdateProjectBodySchema,
   type AggregateCommandOptions,
   type CreateProjectBody,
@@ -21,7 +22,7 @@ import {
   type ProjectUpdatePatch,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
+import { assertCallerSource, type CallerOptions } from '@endora-commerce/platform/commands';
 import type { ProjectCommentService } from './comment-service.js';
 import type { LinkService } from './link-service.js';
 import type { MoveService } from './move-service.js';
@@ -101,7 +102,7 @@ function parseOrRefuse<T>(schema: ZodType<T>, value: unknown): T {
 }
 
 /** The create input the port takes: the admin body without its `extensions` member. */
-const PORT_CREATE_SCHEMA = CreateProjectBodySchema.omit({ extensions: true });
+const PORT_CREATE_SCHEMA = CreateProjectBodySchema.omit({ extensions: true }).superRefine(refineProjectOrganizationRoles);
 
 export class ProjectCommandService implements ProjectCommandPort {
   constructor(private readonly deps: ProjectCommandServiceDeps) {}

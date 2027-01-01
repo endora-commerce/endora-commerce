@@ -9,6 +9,7 @@ import {
   initialFieldChoices,
   isLockedField,
   isCancellable,
+  mergeCustomFieldRefusals,
   mergeFieldRefusals,
   noticeMessage,
   permissionLabel,
@@ -19,6 +20,7 @@ import {
   participantCounts,
   shownInPreview,
   totalMoving,
+  undeclaredReferencesText,
   type Translate,
 } from './merge-view.js';
 
@@ -97,6 +99,16 @@ describe('the preview', () => {
     expect(canStart(incomplete)).toBe(false);
     expect(incompleteModules(incomplete)).toEqual(['crm']);
     expect(incompleteModules(preview({ incomplete: ['orders'] }))).toEqual(['orders']);
+  });
+
+  it('names each undeclared reference in a text the operator can pass on (#1984)', () => {
+    const references = [
+      { module: 'acme', entity: 'AcmeRating', property: 'company' },
+      { module: 'acme', entity: 'AcmeKey', property: 'organizationId' },
+    ];
+    const refused = preview({ refusals: [{ code: 'RECORD_MERGE_PARTICIPATION_INCOMPLETE', details: { modules: ['acme'], references } }] });
+    expect(undeclaredReferencesText(refused)).toBe('acme: AcmeRating.company, acme: AcmeKey.organizationId');
+    expect(undeclaredReferencesText(preview())).toBe('');
   });
 
   it('sums what would follow the survivor over every participant', () => {
@@ -288,6 +300,26 @@ describe('mergeFieldRefusals (193 D-300.28)', () => {
   it('is not a field refusal for any other error', () => {
     expect(mergeFieldRefusals({ code: 'ORGANIZATION_MERGED', details: [] }, 'x')).toBeNull();
     expect(mergeFieldRefusals({ code: 'FIELD_RULE_VIOLATION' }, 'x')).toBeNull();
+  });
+});
+
+describe('mergeCustomFieldRefusals (223 FR-046)', () => {
+  const offered = new Set(['crm_link']);
+  const issue = 'Field "crm_link" must be a whole web address starting with http:// or https://, with no spaces or user name.';
+
+  it('marks each refused custom field the review step shows, with the refusal that names it', () => {
+    expect(
+      mergeCustomFieldRefusals(
+        { code: 'CUSTOM_FIELD_VALUE_INVALID', details: [{ path: 'crm_link', issue }, { path: 'not_shown', issue: 'No.' }] },
+        offered,
+      ),
+    ).toEqual({ crm_link: issue });
+  });
+
+  it('is null when no shown field is named, or for any other error', () => {
+    expect(mergeCustomFieldRefusals({ code: 'CUSTOM_FIELD_VALUE_INVALID', details: [{ path: 'not_shown', issue: 'No.' }] }, offered)).toBeNull();
+    expect(mergeCustomFieldRefusals({ code: 'FIELD_RULE_VIOLATION', details: [{ path: 'crm_link', message: 'No.' }] }, offered)).toBeNull();
+    expect(mergeCustomFieldRefusals({ code: 'CUSTOM_FIELD_VALUE_INVALID' }, offered)).toBeNull();
   });
 });
 

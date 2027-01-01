@@ -17,12 +17,19 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | --- | --- | --- |
 | `POST /api/v1/orders` | klient | Złożenie zamówienia z aktywnego koszyka |
 | `GET /api/v1/orders` | klient | Lista zamówień: własne albo całej organizacji z uprawnieniem `orders.view_organization` (zob. niżej) |
-| `GET /api/v1/orders/:id` | klient | Szczegóły zamówienia |
+| `GET /api/v1/orders/:id` | klient | Szczegóły zamówienia. Każda pozycja ma `productSlug`, czyli obecny klucz URL produktu w kanale sprzedaży i języku żądania: `/p/<klucz>` otwiera produkt. Wartość `null` oznacza, że produktu nie da się tam otworzyć (usunięty, wyłączony, spoza kanału albo niedostępny dla tego klienta): pokaż nazwę bez odnośnika |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie faktury: najnowsza gotowa faktura zamówienia (rodzaj `invoice`, nigdy proforma ani korekta), renderowana z szablonu faktury przez moduł `invoices` (`404 INVOICE_NOT_READY`, dopóki żadna nie jest gotowa). Wszystkie dokumenty zamówienia są wymienione pod `…/invoices` |
+| `GET /api/v1/checkout/draft` | klient | To, co sesja kupującego zachowała w kasie po odrzuconym zamówieniu, albo `null` (zob. *Co kasa zachowuje po odrzuconym zamówieniu*) |
+| `PUT /api/v1/checkout/draft` | klient | Zachowanie wyborów (najwyżej 32 KiB, uwaga najwyżej 4000 znaków, nazwa firmy do faktury najwyżej 255, NIP najwyżej 32); rozpoczyna ich godzinę |
+| `DELETE /api/v1/checkout/draft` | klient | Usunięcie zachowanych wyborów |
 | `GET /api/v1/admin/orders` | administrator | Lista wszystkich zamówień (we wszystkich organizacjach) |
 | `GET /api/v1/admin/orders/:id` | administrator | Szczegóły zamówienia (bez ograniczenia do klienta) |
 | `POST /api/v1/admin/orders/:id/status` | administrator | Zmiana statusu (audytowana) |
 | `POST /api/v1/admin/orders/:id/payment-status` | administrator | Zmiana statusu płatności (audytowana) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | administrator | Kwoty stojące za oznaczeniem zwrotu: otrzymane, zwrócone, zatrzymane i to, co doda oznaczenie (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | administrator | Wycofuje oznaczenie zwrotu ustawione ręcznie: zamówienie jest znów opłacone (`orders:write`, w dzienniku audytu) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | administrator | Zapisuje, że oddano różnicę, którą klient zapłacił ponad obniżoną kwotę: `amount`, `returnedOn` (`orders:write`, w dzienniku audytu) |
+| `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | administrator | Wycofuje taki wpis (`orders:write`, w dzienniku audytu) |
 
 Kod po stronie serwera zmienia zamówienie przez `orderCommandPort` (zob. *Zapisy po stronie
 serwera* niżej).
@@ -172,14 +179,92 @@ oraz `code` nazywający stan:
 
 | `details.code` | Koszyk | Komunikat (po polsku) |
 | --- | --- | --- |
-| `cart_approval_not_submitted` | nigdy nieprzekazany do akceptacji | *„Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.”* |
+| `cart_approval_not_submitted` | nigdy nieprzekazany do akceptacji albo zmieniony przez właściciela po akceptacji | *„Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji; koszyk zmieniony po akceptacji trzeba wysłać ponownie.”* |
 | `cart_approval_pending` | czeka na osobę akceptującą | *„Ten koszyk czeka na akceptację osoby zatwierdzającej w Twojej organizacji. Zamówienie złożysz, gdy koszyk zostanie zaakceptowany.”* |
+| `cart_approval_coupon_dropped` | zaakceptowany, ale jego kupon już nie obowiązuje; odmowa usunęła kupon i odesłała koszyk do akceptującego | *„Kupon w tym koszyku już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji; zamówienie złożysz, gdy zostanie ponownie zaakceptowany.”* |
 | `cart_approval_rejected` | odrzucony | *„Ten koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji, więc nie można go zamówić.”* |
 
-Koszyk pozostaje bez zmian. Reguła nie dotyczy koszyka żadnego członka, którego rola ma
+Koszyk pozostaje bez zmian, poza kuponem, który już nie obowiązuje. Reguła nie dotyczy koszyka żadnego członka, którego rola ma
 uprawnienie *Składanie zamówień bez akceptacji* (*Administrator* ma je zawsze), ani zamówień
 składanych z koszyka roboczego — tworzenia zamówienia w panelu administracyjnym, zakupu jednym
 kliknięciem i zewnętrznego API zamówień — które nie składają koszyka członka.
+
+## Kupon, który już nie obowiązuje {#a-coupon-that-no-longer-counts}
+
+Zamówienie z własnego koszyka klienta, którego kupon już nie obowiązuje, jest odrzucane z
+`409 ORDER_COUPON_REMOVED`, zanim cokolwiek zostanie zarezerwowane lub zapisane. Kupon wygasł, został
+wycofany, został już wykorzystany, zniknął z kanału sprzedaży, jest przeznaczony dla
+innej organizacji lub grupy klientów albo koszyk nie osiąga już jego
+minimalnej wartości. Odmowa usuwa kupon z koszyka, a `details` mówi, co się stało:
+
+| Pole | Wartość |
+| --- | --- |
+| `couponCode` | usunięty kupon |
+| `reason` | powód, nazwany tak jak w koszyku (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `wrong_organization`, `wrong_customer_group`, `usage_limit_reached` |
+| `total`, `currency` | ile zamówienie kosztuje teraz; `total` to liczba dziesiętna zapisana jako tekst |
+| `cartId` | koszyk |
+
+To samo zamówienie złożone ponownie przechodzi w tej kwocie. Odpowiedź jest taka sama, gdy ostatnie
+użycie kuponu zabierze w tej samej chwili inne zamówienie, oraz na każdej drodze, która zamawia własny
+koszyk klienta: w kasie, przez `POST /api/v1/orders` i przez `orderCommandPort.place`. Wywołujący
+odczytuje nową kwotę, a potem składa zamówienie ponownie. Koszyk zaakceptowany dostaje zamiast tego
+`409 ORDER_CART_APPROVAL_REQUIRED` i wraca do osoby akceptującej. Kupon, który obowiązuje, ale nic tu
+nie daje, bo inna promocja jest dla kupującego korzystniejsza, nie zatrzymuje zamówienia i zostaje w
+koszyku.
+
+## Kwota, która wzrosła {#a-total-that-went-up}
+
+Żądanie złożenia zamówienia może podać, jaką kwotę widział kupujący: `expectedTotal`, czyli `amount`
+(liczba dziesiętna zapisana jako tekst) i `currency`. To kwota do zapłaty z VAT, dostawą i dopłatą za
+płatność, taka, jaką zwraca `POST /api/v1/orders/preview-total`. Jeśli w chwili składania zamówienie
+kosztuje więcej albo jest w innej walucie, zostaje odrzucone z `409 ORDER_TOTAL_INCREASED`, zanim
+cokolwiek zostanie zarezerwowane lub zapisane. Skończyła się na przykład promocja albo wzrosła cena
+dostawy. `details` zawiera `expectedTotal`, `expectedCurrency`, `total`, `currency` i `cartId`. To samo
+żądanie z nową kwotą przechodzi. Zamówienie, które kosztuje mniej, także przechodzi.
+
+Kasa sklepu zawsze wysyła kwotę widoczną w podsumowaniu. Po odmowie kupujący wraca do kasy i tam
+widzi nową kwotę, a zamówienie idzie ponownie dopiero wtedy, gdy sam je złoży. Żądanie bez tego pola
+nie jest porównywane, więc integracja, która go nie wysyła, działa jak dotąd. Pole przyjmuje też
+`orderCommandPort.place`.
+
+## Koszyk zmieniony w trakcie składania zamówienia
+
+Przed otwarciem płatności składanie zamówienia blokuje koszyk i porównuje go z tym, na podstawie
+którego zamówienie dopuszczono i wyceniono: pozycje, kupon, płatnika, akceptację i ofertę. Zmieniony
+koszyk jest odrzucany z `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`). Nic nie zostaje
+zapisane, płatność się nie rozpoczyna, a koszyk pozostaje taki, jak po zmianie. Sklep o tym informuje,
+pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
+
+- **Produkt dodany w tym czasie** nie zatrzymuje zamówienia. Trafia do następnego koszyka kupującego,
+  z ceną z chwili dodania; tamten koszyk jest sprawdzany i wyceniany osobno.
+- **Dwa zamówienia z jednego koszyka** złożone jednocześnie dają jedno zamówienie i jedną płatność.
+  Drugie jest odrzucane z `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). Sklep informuje,
+  że zamówienie jest już złożone, i prowadzi do listy zamówień kupującego.
+- **Zmiana wykonana przez kupującego lub operatora w chwili rozpoczynania płatności** czeka na
+  zamówienie, najwyżej 10 sekund. Dodany produkt trafia wtedy do następnego koszyka. Po 10 sekundach zmiana jest odrzucana
+  z `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) i nic nie zostaje zapisane. Odczyt koszyka
+  nigdy nie czeka.
+
+## Co kasa zachowuje po odrzuconym zamówieniu
+
+Gdy złożenie zamówienia zostaje odrzucone, z jakiegokolwiek powodu, sklep zachowuje to, co kupujący
+wybrał w kasie: uwagę, metodę dostawy i płatności, punkt odbioru i dane dostawy przewoźnika, adres
+dostawy i adres rozliczeniowy, wybór „taki sam jak adres dostawy”, nazwę firmy i NIP wpisane do
+faktury za to zamówienie (a na koncie prywatnym także wybór faktury na firmę) oraz płatnika z jego
+adresem rozliczeniowym. Kasa otwiera się z nimi zawsze, gdy zostaje otwarta w czasie ich
+przechowywania, z *Spróbuj ponownie* albo bezpośrednio. Adres wpisany przez kupującego jest już wtedy w książce adresowej, więc zostaje ponownie
+zaznaczony, a nie utworzony drugi raz. Punkt odbioru przewoźnika jest wysyłany ponownie tylko z jego
+metodą dostawy, a nowy wybór w module wyboru przewoźnika go zastępuje.
+
+Metoda, adres albo płatnik, których już nie ma w ofercie, nie są przywracane: kasa zaznacza inne,
+podaje, czego już nie ma, i prosi kupującego o sprawdzenie wyboru. Płatnik ustalony przez koszyk
+albo wskazany w ofercie pozostaje: zachowana dla niego metoda płatności i adres rozliczeniowy wracają,
+a nic, co zachowano dla innego płatnika, nie wraca. To, co zachowano dla jednego koszyka, nie jest używane dla innego.
+
+Wybory przechowuje ten moduł, wyłącznie dla sesji i organizacji kupującego, przez godzinę od
+odrzucenia. Ponowne otwarcie kasy nie wydłuża tej godziny i nie zużywa wyborów; złożenie zamówienia
+je usuwa. Nigdy nie trafiają do adresu strony. Nic nie usuwa ich wcześniej, gdy dane kupującego są
+anonimizowane: wygasają w ciągu godziny.
 
 ## Listy dozwolonych metod przy składaniu zamówienia
 
@@ -270,6 +355,11 @@ dziewięcioma domyślnymi statusami — `new` (początkowy, nie da się go usun�
 `/api/v1/admin/orders/statuses` i `/transitions`; graf jest przechowywany w pamięci procesu i
 sprawdzany ponownie przy każdej zmianie.
 
+Moduł, którego ustawienie wskazuje jeden z tych statusów, deklaruje ustawienie typu `string` z
+`referenceSource: 'orders.status'`: ekran ustawień pokazuje wtedy listę statusów według nazw,
+administratorom z uprawnieniem `orders:read`, zamiast pytać o kod. Zapisany kod, którego nie ma
+żaden status, pozostaje i jest pokazany jako *Nieznany status*, dopóki nie zostanie wybrany inny.
+
 Zmiana, której nie pozwala stan grafu, ma własny kod i zdanie po angielsku i po polsku, czytane w
 języku operatora. Do zgłoszenia #627 były to odpowiedzi `VALIDATION_FAILED`; status się nie zmienił.
 Kod statusu trafia do `details.statusCode`, bo `details.code` jest miejscem na token odmowy.
@@ -289,6 +379,9 @@ przejście, dla którego nie skonfigurowano krawędzi, albo przejście ze status
 emituje zdarzenia według szablonu (niżej). Zdarzenia płatności i wysyłki wywołują automatyczne
 przejścia przez `OrderStatusRegistry` (kolumny `statusOn*` odwołują się do tych kodów statusów);
 `payment_status` pozostaje polem pochodnym, drugorzędnym.
+
+Zamówienie z sumą 0 jest składane od razu ze statusem sukcesu swojej metody płatności, więc o ten
+pierwszy krok żadne zabezpieczenie wstępne nie jest pytane (zgłoszenie #3575).
 
 ## Przejścia statusu płatności
 
@@ -311,7 +404,8 @@ oraz **rozliczenie** — moduł `payments`, który zapisuje to, co zgłosiła br
 
 - `awaiting_payment` i `deferred` są ustawiane przy składaniu zamówienia (`deferred` dla zamówienia
   złożonego w ramach limitu kredytowego) i później nie da się do nich wrócić.
-- `refunded` jest ostateczny: nic nie wyprowadza z niego zamówienia.
+- `refunded` jest ostateczny: żadna zmiana z tego grafu z niego nie wyprowadza. Oznaczenie ustawione
+  ręcznie przez operatora można natomiast wycofać (*Oznaczenie zwrotu*, niżej).
 - Zwrócić można tylko opłacone zamówienie.
 - `failed` ustawia wyłącznie rozliczenie, gdy bramka odrzuci płatność. Endpoint operatora przyjmuje
   tylko `paid` i `refunded`; każda inna wartość daje `400`
@@ -328,6 +422,8 @@ odmowa nigdy nie potwierdza, że takie zamówienie istnieje.
 | --- | --- | --- |
 | `payment_refunded` | Zamówienie jest zwrócone, więc jego statusu płatności nie można już zmienić | `from`, `to` |
 | `payment_not_paid` | Zażądano `refunded` dla zamówienia, które nigdy nie zostało opłacone | `from`, `to` |
+| `payment_not_refunded` | Oznaczenie miało zostać wycofane, ale zamówienie nie jest zwrócone | `from`, `to` |
+| `payment_refund_recorded` | Oznaczenie miało zostać wycofane, ale płatność za zamówienie została w całości zwrócona | `from`, `to` |
 
 Rozliczenie stosuje ten sam graf przez `orderPaymentStatusApplyPort`, którego odpowiedź zawiera
 `outcome` — `applied`, `unchanged` albo `refused`. Odmowa jest odpowiedzią, a nie błędem: płatność
@@ -335,12 +431,79 @@ zostaje zapisana, a zamówienie zachowuje swój status płatności. Okno „Zmie
 w panelu administracyjnym proponuje dokładnie te statusy, które może ustawić operator; dla
 zwróconego zamówienia nie proponuje żadnego.
 
+### Kwota do zapłaty po zwrocie {#the-amount-to-pay-after-a-return}
+
+Zwrot nieopłaconego zamówienia można rozliczyć bez wypłaty; obniża wtedy kwotę, którą klient ma
+zapłacić (zob. *Zamówienie bez zapisanej wpłaty* na stronie `returns`). Suma zamówienia się nie zmienia.
+Dopóki zamówienie nie jest opłacone, jego strona pokazuje pod sumą *Obniżone przez zwroty* i *Kwota do zapłaty*,
+a okno oznaczania jako opłacone mówi, ile ma wpłynąć. Obniżoną kwotę widzi też organizacja, która płaci za
+zamówienie. Inne moduły odczytują ją przez port `orderAmountDueReadPort`. Gdy moduł `returns` jest wyłączony,
+zamówienie pokazuje tylko pełną sumę.
+
+Płatność otwarta przed zwrotem może jeszcze objąć pełną sumę. Strona zamówienia mówi wtedy, ile klient zapłacił i
+ile **mu się należy**. Oddaj tę kwotę poza platformą i zapisz to na stronie zamówienia:
+
+- formularz podpowiada całą należną kwotę. Po wpisaniu niższej reszta nadal się należy; wyższa albo dzień, który
+  jeszcze nie nadszedł, są odrzucane (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `more_than_owed`,
+  `future_date` albo `nothing_owed`, gdy nic się nie należy);
+- wpis liczy się jako zwrócone pieniądze na fakturze wystawionej później i w kwotach przy oznaczeniu zwrotu. Gdy
+  operator płatności zgłosi zwrot tej samej różnicy, liczy się ten zwrot, a wpis tylko co do reszty, więc pieniądze
+  są policzone raz;
+- omyłkowy wpis można wycofać, a kwota znów się należy. Jedno i drugie widać w historii zamówienia
+  (`order.overpayment_return.record`, `order.overpayment_return.withdraw`).
+
+Zamówienie, które operator oznaczył jako opłacone, nie pokazuje należnej kwoty: nikt nie zapisał, ile wpłynęło.
+
+Zanim nieopłacone zamówienie zostanie oznaczone jako opłacone, okno pokazuje też pieniądze, które operator płatności
+zgłosił, ale których nie zaksięgowano, bo ich kwota różni się od należnej.
+
+### Oznaczenie zwrotu {#the-refunded-mark}
+
+Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
+Żadne pieniądze nie są przesyłane. Na tej podstawie wystawienie faktury VAT, której jeszcze nie ma,
+może się skończyć odmową (zob. stronę `invoices`), dlatego przed potwierdzeniem okno pokazuje:
+
+- ile otrzymano: pobrane płatności albo, gdy opłacenie zapisała osoba, wartość zamówienia
+  pomniejszona o to, co zwroty odjęły od kwoty do zapłaty albo od długu w limicie kredytowym;
+- ile dotychczas zwrócono: przez bramkę płatniczą oraz w rozliczonych zwrotach towaru, których
+  przelew potwierdzono; każdy zwrot liczy się raz;
+- ile zatrzymano przy zwrocie towaru: jako odszkodowanie i jako opłatę;
+- ile ponad to oznaczenie uzna za zwrócone.
+
+Okno ostrzega, gdy przy zwrocie towaru zatrzymano część pieniędzy oraz gdy towar wysłano (status
+zamówienia to *Przesyłka wysłana* albo *Zakończone* lub rozliczono zwrot towaru) i nie wrócił
+w całości. Sklep, który ma własny status dla wysłanego towaru, zobaczy kwoty i tylko pierwsze
+ostrzeżenie. Ostrzeżenia nie blokują oznaczenia. Te same kwoty zwraca
+`GET /api/v1/admin/orders/:id/refund-mark`. Gdy `payments` albo `returns` jest wyłączone, kwoty nie
+obejmują tego, co zapisał ten moduł.
+
+Oznaczenie ustawione przez pomyłkę **wycofuje się** na stronie zamówienia; może to zrobić każdy, kto
+może je ustawić (`orders:write`). Zamówienie jest znów opłacone, historia zapisuje, kto je wycofał
+(`order.refund_mark_withdraw`), a `order.payment_status_changed.v1` jest ogłaszane z `from: refunded`
+i `to: paid`. Kredyt nie jest ani zwalniany, ani zajmowany. Oznaczenie można potem ustawić ponownie.
+
+Zamówienie, którego płatność została **w całości zwrócona przez bramkę**, nie ma oznaczenia
+operatora, więc nie ma czego wycofać: odpowiedź to `409` `payment_refund_recorded`, a strona nie
+pokazuje przycisku. Gdy `payments` jest wyłączone, nie można tego sprawdzić i wycofanie jest dozwolone.
+
 ## Co wynika z przejścia: działania następcze
 
 Anulowanie zamówienia zwalnia to, co zamówienie trzymało: jego **rezerwacje stanów magazynowych**
 oraz — w przypadku zamówienia złożonego w ramach limitu kredytowego — jego **rezerwację limitu**.
-Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Te zwolnienia to
-*działania następcze* przejścia.
+Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Gdy zamówienie wejdzie
+w status wysłania ze statusu, który nim nie jest, jego sztuki są **zdejmowane ze stanu**
+(`stock.consume`). To są *działania następcze* przejścia.
+
+**Wysłane zamówienie nie oddaje stanu.** Anulowanie zamówienia, którego sztuki zdjęto ze stanu —
+także takiego, które najpierw cofnięto z wysłanego — niczego nie oddaje, a okno anulowania
+wymienia, co dodać ręcznie, gdy przesyłka wróci. Zamówienie w statusie wysłania, którego sztuk
+nigdy nie zdjęto — wysłane przed aktualizacją, utworzone od razu w statusie wysłania albo wysłane
+przy wyłączonym przełączniku — przy anulowaniu zwalnia rezerwację, jak dotąd, a jego okno mówi
+jednym zdaniem, by potem sprawdzić stan. To, który status liczy się jako
+wysłany, przypadek ERP i przełącznik, który to wyłącza, opisuje strona modułu Magazyn, w części
+*Kiedy stan maleje*. Oba ustawienia, **Status zamówienia, w którym towar jest wysłany** i **Zdejmuj
+wysłane sztuki ze stanu**, należą do tego modułu. Odpowiedź panelu administracyjnego dla takiego
+zamówienia zawiera `stockOnCancel`, czyli pozycje zamówienia i ich sztuki.
 
 Działanie następcze jest zapisywane **w tej samej transakcji co status**, jako wiersz w tabeli
 `order_transition_effects`, i wykonywane zaraz potem, w tym samym żądaniu. W zwykłym przypadku
@@ -378,7 +541,8 @@ zwolnienie następuje w ciągu jednego przebiegu zadania w tle (minuty) od ponow
 modułu.
 
 - Przy wyłączonym `inventory` anulowane zamówienie zachowuje swoje rezerwacje do czasu powrotu
-  modułu.
+  modułu, a sztuki wysłanego zamówienia są wtedy zdejmowane ze stanu. Anulowanie, które czeka za
+  zdjęciem sztuk tego samego zamówienia, nigdy ich nie oddaje.
 - Przy wyłączonym `credit_limits` zamówienie złożone w ramach limitu nadal można anulować albo
   oznaczyć jako opłacone; jego rezerwacja zostanie zwolniona po powrocie modułu. Złożenie nowego
   zamówienia w ramach limitu kredytowego jest przy wyłączonym module nadal odrzucane.
@@ -388,7 +552,10 @@ modułu.
 Strona zamówienia w panelu administracyjnym pokazuje komunikat, dopóki zamówienie ma zaległe
 działania następcze: które zwolnienie, czy czeka na moduł i ile prób się nie powiodło. Odpowiedź
 administracyjna z zamówieniem zawiera te same informacje w polu `pendingEffects` — obecnym tylko
-wtedy, gdy coś jest zaległe, i nigdy w odpowiedziach przeznaczonych dla kupującego.
+wtedy, gdy coś jest zaległe, i nigdy w odpowiedziach przeznaczonych dla kupującego. Gdy moduł
+Magazyn jest wyłączony, zdjęcie sztuk wysłanego zamówienia ze stanu czeka na moduł i nie jest
+pokazywane: nie jest zaległą pracą, dopóki moduł nie wróci, a okno anulowania nie wymienia wtedy
+też żadnego stanu.
 
 ### Naprawa zamówień pozostawionych przez wcześniejszą wersję
 
@@ -450,10 +617,34 @@ modułu.
 pozycji*), `OrderExternalReference` (zob. *Numery z systemów zewnętrznych*) oraz kolumna `organizations.order_confirmation_emails` (właściciel:
 `organizations`, odczyt przez port). `OrderItem` zapisuje kopię produktu, wariantu, ceny
 jednostkowej i stawki podatku z chwili złożenia zamówienia, aby historyczne zamówienia nie zmieniały
-się po zmianach cen i katalogu. Kopiuje też `price_source` pozycji koszyka — `agreed`, `base`,
+się po zmianach cen i katalogu. Tak samo zamówienie zachowuje nazwy metody dostawy i płatności: w
+języku, w którym je złożono, a gdy metoda nie ma nazwy w tym języku — nazwę `default`, potem
+angielską, potem dowolną inną, jak w kasie. `OrderItem` kopiuje też `price_source` pozycji koszyka — `agreed`, `base`,
 `catalogue`, `buyer` albo `sale`, czyli krok wyceny w cennikach (albo uzgodnienie z oferty), który
 ustalił cenę — do `order_items.price_source`; kolumna jest przechowywana na potrzeby raportowania i
 przyszłej reguły promocji i nie wchodzi do odpowiedzi API zamówień.
+
+### Wariant pozycji {#line-variant}
+
+Pozycja produktu sprzedawanego w wariantach mówi, który wariant zamówiono:
+
+| Pole | Co zawiera |
+| --- | --- |
+| `productSnapshot.sku`, `productSnapshot.name` | Dane produktu, jak dotychczas |
+| `variantId` | Zamówiony wariant |
+| `variantSnapshot` | `{ sku, label }`, które wariant miał przy złożeniu zamówienia, na przykład `Kolor: Czerwony · Rozmiar: M`; `null` dla produktu bez wariantów i w zamówieniu złożonym, zanim wariant był zapisywany |
+| `variantCurrent` | Tylko w odpowiedzi ze szczegółami jednego zamówienia i tylko w pozycji, która wskazuje wariant, ale go nie zapisała: `{ sku, label }`, które wariant ma **dzisiaj**, albo `null`, gdy go usunięto. W zamówieniu nic się nie zapisuje |
+
+Etykieta wymienia atrybuty wariantu w kolejności z zestawu atrybutów produktu, z nazwami ich opcji.
+Jest zachowana w każdym języku kanału zamówienia, a `variantSnapshot.label` jest w języku
+zamówienia. Późniejsza zmiana nazwy albo usunięcie wariantu jej nie zmienia.
+
+Ekrany zamówienia w sklepie i w panelu pokazują etykietę i SKU wariantu; w starszym zamówieniu
+pokazują obecne i mówią o tym. W e-mailu z potwierdzeniem zamówienia nazwa każdej pozycji kończy się
+etykietą, a jej SKU jest SKU wariantu; własny szablon może podać je osobno jako `productName`,
+`productSku` i `variantLabel` każdego elementu `order.items`. Faktura i zwrot nazywają pozycję tak
+samo. Zdarzenia
+i webhooki `order.*` nie zawierają pozycji, przesyłka także nie.
 
 ## Emitowane zdarzenia
 
@@ -467,6 +658,15 @@ dodatkowo cztery zdarzenia **według szablonu** (budowane przez `events/order-st
 `order.status.from_<x>_to_<y>.before`, `order.status.from_<x>.before` (synchroniczne, z możliwością
 zablokowania) oraz `order.status.from_<x>_to_<y>.after`, `order.status.to_<y>.after` (po
 zatwierdzeniu, odizolowane).
+
+`order.payment_status_changed.v1` ogłasza zmianę statusu płatności dokonaną przez operatora — oknem
+„Zmień…” na stronie zamówienia, przez `POST /api/v1/admin/orders/:id/payment-status` albo
+`orderCommandPort.applyPaymentStatus` — gdy zmiana zostanie zatwierdzona. Niesie `orderId`,
+`organizationId`, `salesChannelId`, status płatności `from` i `to` oraz `actor`: `admin` albo
+`system` dla każdej innej: wykonanej kluczem API albo przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
+odrzucona zmiana nie ogłaszają niczego. Płatność zarejestrowana przez bramkę płatności nie jest tu
+ogłaszana: mówią o niej własne zdarzenia modułu płatności. Tak jak `order.cancelled.v1`, pozostaje
+wewnątrz szyny zdarzeń.
 
 `order.created.v1` niesie `orderId` i `organizationId`. Dla zamówienia, które administrator utworzył
 z polem `origin` (zob. *Tworzenie w imieniu klienta* niżej), niesie także to `origin`, bez zmian;
@@ -510,6 +710,12 @@ złożenie zamówienia niczego nie ogłasza.
   (zamówienie bez pozycji daje `409 ORDER_CLONE_NO_LINES`; bez modułu `quote_requests` kopia
   kupującego jest odrzucana z `403 ORGANIZATION_PERMISSION_REQUIRED`, a kopia operatora z
   `503 MODULE_DISABLED`).
+  Pozycja produktu sprzedawanego w wariantach musi mieć wariant, który ten produkt nadal ma. Ponowne zamówienie i kopia kupującego pomijają pozycję bez niego i
+  wymieniają ją w `unavailableItems` (`variant_required`, `variant_unavailable`); strona zamówienia
+  podaje, które produkty pominięto i dlaczego, zanim poprowadzi dalej. Kopia kupującego, w której nie
+  zostaje żadna pozycja, jest odrzucana z tymi samymi kodami co nowe zapytanie. Kopia operatora
+  zachowuje taką pozycję, a oferty nie można udostępnić, dopóki wariant nie zostanie ustalony.
+  Ponowne zamówienie zwraca też `addedCount`, czyli liczbę pozycji, które są teraz w koszyku.
 
 ### Ekran tworzenia zamówienia
 
@@ -544,6 +750,12 @@ jest wśród nich.
 
 Bez uprawnienia `catalog:read` obie te opcje są nieaktywne i każda pokazuje podpowiedź.
 
+Pozycja produktu sprzedawanego w wariantach pyta o **wariant** i żaden nie jest wybrany z góry:
+**Utwórz zamówienie** pozostaje nieaktywne, dopóki każda taka pozycja go nie ma. Zamówienie wysłane
+bez wariantu — tutaj albo przez API — jest odrzucane z kodem `422 PRODUCT_VARIANT_REQUIRED`,
+a z wariantem, którego produkt nie ma, z kodem `422 PRODUCT_VARIANT_NOT_FOUND`, zanim cokolwiek
+zostanie zapisane.
+
 Każda pozycja pokazuje nazwę i SKU produktu, edytowalną ilość, cenę jednostkową, wartość pozycji
 i akcję usunięcia. Zmiana ilości, klienta, kanału sprzedaży, metody dostawy albo metody płatności
 ponownie wycenia pozycje przez `POST /api/v1/admin/orders/preview` (`orders:write`). Ilość, która
@@ -577,6 +789,15 @@ może go widzieć i jaki kanał wybrano, a utworzenie zamówienia odrzuca go z `
 (*Produkt jest zarchiwizowany.*), wskazując zarchiwizowane produkty w `details.productIds` i niczego
 nie zapisując — z tym samym powodem, który podaje zapytanie ofertowe operatora. Utworzone zamówienie zawiera dokładnie
 pozycje i ilości widoczne na ekranie, w treści żądania `POST /api/v1/admin/orders`.
+
+**Produkt spoza kategorii widoczności operatora.** Gdy moduł reguł widoczności
+produktów jest włączony, podgląd i utworzenie zamówienia odrzucają pozycję
+ograniczonego administratora, której produktu on nie widzi, kodem
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`: ekran oznacza pozycję *Poza Twoją
+kategorią widoczności. Usuń pozycję, aby kontynuować.*, pokazuje komunikat raz
+i utrzymuje przycisk **Utwórz zamówienie** nieaktywny, dopóki pozycja nie
+zostanie usunięta, z powodem *Usuń oznaczone pozycje, aby kontynuować.* pod
+nim; zamówienie nie powstaje. Kto jest ograniczony, opisuje strona tego modułu.
 
 **Najwyżej 200 pozycji.** `POST /api/v1/admin/orders` i `POST /api/v1/admin/orders/preview` w
 pierwszym kroku odrzucają więcej niż 200 pozycji, z kodem `422 VALIDATION_FAILED` i `details: {
@@ -781,7 +1002,9 @@ Na pasku narzędzi listy zamówień jest lista wyboru **Zapisane widoki**, któr
 Zamówienie złożone z koszyka wypełnionego zaakceptowanym zapytaniem ofertowym zapisuje to zapytanie
 w polu `sourceQuoteRequestId` (`orders.source_quote_request_id`). Moduł zapytań ofertowych kończy
 zapytanie, gdy zobaczy takie zamówienie, a inne moduły odczytują to pole, aby ustalić, którym
-zamówieniem stało się zapytanie.
+zamówieniem stało się zapytanie. Kolumna ma indeks częściowy obejmujący zamówienia, które wskazują
+zapytanie ofertowe (`orders_source_quote_request_id_index`); czytają go składanie zamówienia i
+udostępnienie w module zapytań ofertowych, pod swoją blokadą.
 
 Koszyk niesie jedynie deklarację, a przy składaniu zamówienia jest ona sprawdzana z zapytaniem
 ofertowym w jego bieżącym stanie. Zamówienie zapisuje zapytanie, gdy spełnione są wszystkie cztery
@@ -806,10 +1029,21 @@ zarezerwowane lub zapisane, składanie zamówienia sprawdza każdą pozycję kos
 według uzgodnienia z oferty (wciąż w uzgodnionej ilości) względem tej oferty w jej obecnym stanie
 i odmawia z kodem `410 QUOTE_VALIDITY_ENDED`, gdy termin ważności oferty upłynął (`details.code`
 `lapsed`), gdy oferta już nie obowiązuje — otwarta ponownie, anulowana, wygasła lub usunięta
-(`withdrawn`) — albo gdy moduł zapytań ofertowych jest wyłączony i nic nie może potwierdzić cen
-(`unavailable`). Koszyk pozostaje bez zmian. Oferta zakończona już przez inne zamówienie nadal
+(`withdrawn`) — gdy została zastąpiona nowszą ofertą (`superseded`) albo gdy moduł zapytań
+ofertowych jest wyłączony i nic nie może potwierdzić cen (`unavailable`). Koszyk pozostaje bez
+zmian. Oferta zakończona już przez inne zamówienie nadal
 wiąże swoje ceny do terminu ważności. Strona modułu zapytań ofertowych, w części *Termin
 ważności*, opisuje tę regułę od strony kupującego.
+
+**Składanie zamówienia i zastąpienie oferty następują po kolei.** Udostępnienie oferty utworzonej
+na podstawie innej może zamknąć ofertę bazową ze statusem *Zastąpione* (zob. stronę modułu zapytań
+ofertowych). To udostępnienie i złożenie zamówienia opartego na cenach oferty bazowej biorą tę samą
+blokadę na ofercie, więc jedno czeka na drugie. Gdy pierwsze jest udostępnienie, składanie
+zamówienia zostaje odrzucone jako `superseded`. Gdy pierwsze jest zamówienie, to, które zapisuje
+ofertę w `sourceQuoteRequestId`, sprawia, że liczy się ona jako zakończona, i udostępnienie jej nie
+zastępuje; zamówienie, które opierało się na ofercie tylko w części pozycji, pod zapisem innej
+oferty, tego nie sprawia. Koszyk oparty na kilku ofertach bierze ich blokady w jednej kolejności,
+więc dwa składane zamówienia nie mogą się na nich zakleszczyć.
 
 Gdy moduł zapytań ofertowych jest wyłączony, koszyk bez cen z oferty jest składany dokładnie tak
 jak dotąd i nie zapisuje żadnego zapytania.
@@ -853,6 +1087,76 @@ każde zamówienie złożone, zanim powstały grupy, wygląda dokładnie tak jak
 z zamówieniem — dla administratora, klienta i zewnętrznego API zamówień — zawiera `itemGroups`
 (`{ id, name, position }`) oraz dla każdej pozycji `groupId` i `position`, z pozycjami w kolejności
 wyświetlania; integracja, która je pomija, działa dalej.
+
+**Netto i brutto na zamówieniu.** Cena jednostkowa pozycji jest netto, a wartość pozycji brutto,
+i każda z tych kwot jest tak podpisana. Podsumowanie pod pozycjami zależy od tego, w jakich cenach
+sklep pokazuje kupującemu ofertę:
+
+- kupujący, który widzi ceny netto, dostaje produkty, rabat, dostawę i dopłatę za płatność netto,
+  VAT według stawek i sumę brutto;
+- kupujący, który widzi tylko ceny brutto, dostaje te same wiersze brutto, a pod sumą brutto
+  zawarty w niej VAT według stawek.
+
+W obu układach wiersze sumują się do kwoty końcowej. Tak samo działa checkout, zamówienie
+kupującego, zamówienie, za które płaci inna organizacja, i e-mail z potwierdzeniem. Panel
+administracyjny pokazuje wiersze netto. Przy wyborze dostawy i płatności w checkoucie cena jest
+taka, jak ją wpisano, czyli brutto, a kupujący, który widzi ceny netto, ma przy niej słowo
+„brutto”.
+
+**VAT od dostawy i dopłaty za płatność.** Obie mają stawkę VAT towarów z zamówienia, a ich cena
+zostaje taka, jaką widział kupujący: jest to kwota brutto, w której VAT już jest. Gdy towary mają
+różne stawki, cena dzieli się między nie proporcjonalnie do wartości netto towarów w każdej stawce.
+Przykład: przy towarach za 100,00 netto z 23 % i 50,00 netto z 5 % dostawa za 15,99 to 10,66
+z 23 % (8,67 netto) i 5,33 z 5 % (5,08 netto). Kupujący, którego towary są bez VAT, na przykład
+firma z innego kraju UE, nie płaci go też od dostawy. Promocja, która daje darmową albo tańszą
+dostawę, obniża samą dostawę, więc od tego, czego nie naliczono, nie ma VAT. Rabat zamówienia to
+wtedy tylko to, co odjęto od towarów.
+
+VAT zaokrągla się raz na stawkę, od całości. Czasem żadna kwota netto nie daje dokładnie kwoty
+brutto stawki. Suma różni się wtedy od sumy pokazanych cen o grosz na każdą taką stawkę, w górę albo
+w dół: przy dwóch stawkach najwyżej o 0,02. Różnica jest w wierszu produktów, a nie w dostawie ani
+w dopłacie. Koszyk i checkout przed wyborem dostawy pokazują same produkty, więc ich kwota może się
+tam o tyle samo różnić od wiersza produktów w podsumowaniu; wiersze podsumowania zawsze dają jego
+sumę.
+Gdy co najmniej trzy pozycje z jedną stawką są gratis z osobnych promocji, a obok stoją inne
+towary, różnica przy tej stawce może wynieść 0,02 lub więcej, bo każdy z tych rabatów jest
+zaokrąglany osobno.
+
+Wiersz produktów nigdy nie spada poniżej 0,00. Gdy produkty są darmowe albo za tanie, żeby przyjąć
+różnicę, obniżana jest dopłata za płatność, a gdy jej nie ma, dostawa. Przykład: przy darmowych
+produktach dopłata 5,27 z 23 % wynosi 5,26, bo żadna kwota netto nie daje 5,27. Checkout pokazuje
+obniżoną kwotę przed złożeniem zamówienia i taką zapisuje zamówienie. Opłata nigdy nie rośnie.
+
+Zamówienie złożone przed tą zmianą ma dostawę i dopłatę bez VAT. Nigdy nie jest przeliczane:
+jego strony, faktury, korekty i zwroty pokazują je tak dalej.
+
+**Rabat na zamówieniu.** Kupon albo promocja to kwota brutto, razem z VAT, i obniża VAT towarów,
+których dotyczy. Każda pozycja dostaje swoją część rabatu (jaką, mówi dokumentacja promocji), a VAT
+liczy się od tego, co zostaje. Przykład: 10 % rabatu na towary za 100,00 netto z 23 % i 50,00 netto
+z 5 % (175,50 brutto) to 17,55. Towary kosztują wtedy 90,00 i 45,00 netto, VAT wynosi 20,70 i 2,25,
+a suma 157,95, czyli o 10 % mniej. Kupon na całą wartość towarów daje 0,00. Kupujący, który widzi
+ceny netto, widzi rabat netto, a przy kodzie kuponu jego kwotę brutto: kupon na 10,00 przy towarach
+z 23 % to wiersz 8,13 netto. Dostawa i dopłata nigdy nie są tak rabatowane, a na stawki dzieli się je
+według wartości netto towarów po rabacie.
+
+Zamówienie zapisuje rabat przy pozycjach (`discountAmount` brutto, `discountNet` netto) i tam
+pokazuje go faktura. Zamówienie złożone przed tą zmianą miało rabat odjęty od sumy brutto, bez VAT.
+Nigdy nie jest przeliczane, a jego dokumenty pokazują rabat tak dalej.
+
+**W API** każda odpowiedź z zamówieniem i oba podglądy sumy podają obie strony każdego wiersza,
+więc klient niczego nie liczy: `subtotal` i `subtotalGross`, `discountNet` i `discountTotal`, `deliveryNet` i `deliveryTotal`,
+`paymentSurchargeNet` i `paymentSurcharge` oraz `vatRows`, czyli VAT według stawek. `taxTotal` to
+cały VAT zamówienia po rabacie, razem z VAT od dostawy i dopłaty. Wiersze netto minus `discountNet`
+plus `taxTotal` dają `total`, tak samo wiersze brutto minus `discountTotal`. `chargeLines` to podział
+obu opłat na stawki, a `null` na zamówieniu, które naliczyło je bez VAT. `vatMethod` w bazie danych
+mówi, według której reguły złożono zamówienie: `per_rate_discount` to ta reguła, a `per_rate_charges` oznacza
+zamówienie, w którym VAT mają tylko dostawa i dopłata, a rabat nie. `vatRows` ma wartość
+`null` na zamówieniu sprzed 0.108.0, bo z jego pozycji nie da się odtworzyć VAT.
+
+**Dopłata za płatność.** Gdy metoda płatności miała *Dodatkową opłatę*, zamówienie kupującego,
+zamówienie opłacane przez inną organizację, zamówienie w panelu i e-mail z potwierdzeniem pokazują
+dopłatę w osobnym wierszu, więc wiersze sumują się do kwoty końcowej. Bez dopłaty wiersza nie ma.
+Każda odpowiedź API z zamówieniem podaje ją w polu `paymentSurcharge` (`0`, gdy jej nie ma).
 
 **Co nie przenosi grup.** Faktury, zwroty, ponowne zamówienie (wypełnia koszyk), *zamów ponownie
 jako zapytanie ofertowe*, koszyk i checkout, e-maile, webhooki i przyjmowanie zamówień przez
@@ -971,6 +1275,91 @@ Wiersz płatności jest generowany przez rejestr szablonów e-mail płatności
 (`payments/services/payment-email-renderer.ts`) — klucz `renderers.email` adaptera zastępuje domyślny
 szablon platformy.
 
+Zamówienie, które czeka na przelew, ma pod metodą płatności informację, jak zapłacić: numer gotowej
+proformy (wystawionej tuż przed e-mailem, jeśli sklep robi to sam, zob. *Faktury*), a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
+zamówienia jako tytuł przelewu, a gdy konta nie ma — że dane do przelewu prześle sklep. Odpowiada na
+to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-mail mówi, że dane
+prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
+który ma blok metody płatności albo tę zmienną. Jest w każdej kopii e-maila.
+
+Zamówienie konsumenta ma przycisk, który po zalogowaniu otwiera formularz odstąpienia od umowy
+dotyczącej tego zamówienia. Jego adres to zmienna `order.withdrawalUrl`; dla zamówienia firmy jest
+pusta i wtedy przycisku nie ma. Podaje go moduł `returns` przez `withdrawalFunctionReadPort`; gdy jest
+wyłączony, zmienna jest pusta. Przycisk jest jeden: na końcu e-maila, a w zamówieniu, które ma więcej
+niż 100 pozycji, nad produktami. E-mail do konsumenta wymienia wszystkie pozycje, więc przy takim
+zamówieniu program pocztowy może przestać pokazywać wiadomość przed końcem i przycisku by zabrakło.
+
+**Długie zamówienie.** Niektóre programy pocztowe przestają pokazywać wiadomość przy około 102 KB i
+wtedy brakuje sum i adresów, które są pod pozycjami. Dlatego e-mail o zamówieniu złożonym na koncie
+firmowym pokazuje pierwsze 100 pozycji, potem ile jest ich jeszcze i odnośnik do strony zamówienia w
+sklepie (otwiera się po zalogowaniu), a potem sumy i adresy jak zwykle. Ta liczba jest stała.
+Zamówienie do 100 pozycji i każde zamówienie złożone na koncie osobistym pokazuje wszystkie pozycje.
+Wszystkie pokazuje też zamówienie złożone, zanim sklep zaczął zapisywać rodzaj konta. Gdy pozycji jest
+więcej niż około 200, Gmail może uciąć taki e-mail przed sumami i adresami; kupujący otwiera tam wtedy
+całą wiadomość.
+
+Robi to sam blok *Order summary*, także w zmienionej treści. Treść z własną pętlą po `order.items`
+nadal dostaje wszystkie pozycje. Żeby skrócić ją tak samo, użyj pętli po `order.firstItems`, gdy ta
+lista nie jest pusta:
+
+```text
+{{if order.firstItems}}{{for item in order.firstItems}}…{{/for}}{{else}}{{for item in order.items}}…{{/for}}{{/if}}
+{{if order.moreItemsText}}{{var order.moreItemsText}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}
+```
+
+| Zmienna | W długim zamówieniu firmy | W każdym innym |
+| --- | --- | --- |
+| `order.items` | wszystkie pozycje | wszystkie pozycje |
+| `order.firstItems` | pierwsze 100 pozycji | pusta |
+| `order.moreItemsCount` | liczba pozycji, których nie pokazano | `0` |
+| `order.moreItemsText` | zdanie, np. *Jest jeszcze 200 pozycji.* | pusta |
+| `order.moreItemsLinkText` | napis odnośnika | pusta |
+| `order.moreItemsUrl` | adres strony zamówienia; pusty, gdy nie jest znany | pusta |
+
+**Jeśli zmieniono treść tego e-maila,** przycisku w nim nie ma. Prawo wymaga, żeby funkcję odstąpienia
+łatwo było znaleźć przez cały czas trwania terminu, więc dodaj go: blok *Przycisk* z napisem *Odstąp od
+umowy tutaj* i adresem
+
+```text
+{{var order.withdrawalUrl}}
+```
+
+Ten adres jest wypełniony w każdym zamówieniu konsumenta, więc przycisk stoi tam, gdzie go wstawisz.
+Wstaw go nad produktami albo użyj dwóch przycisków, żeby stał tam, gdzie w treści wbudowanej: jeden nad
+produktami z adresem `{{var order.withdrawalUrlAboveItems}}`, drugi na końcu z adresem
+`{{var order.withdrawalUrlBelowItems}}`. Wypełniony jest tylko jeden z nich, pierwszy w zamówieniu, które
+ma więcej niż 100 pozycji, a przycisk z pustym adresem jest pomijany.
+
+## Język zamówienia {#order-language}
+
+Zamówienie zapisuje język, w którym je złożono (`orders.language`, `OrderRecord.language`): język
+stron sklepu przy składaniu zamówienia. W tym języku są zapisane nazwy produktów oraz metody
+dostawy i płatności, i w nim jest pisana każda wiadomość o zamówieniu — potwierdzenie, e-maile o
+komentarzach, płatnościach, przesyłkach i fakturach, e-maile do płatnika oraz powiadomienia push.
+
+- **Zamówienie, którego nie składa strona sklepu** — złożone przez operatora, integrację albo
+  zadanie w tle — dostaje język konta kupującego (`preferredLanguage`, zob. `customer_accounts`),
+  jeśli kanał sprzedaży zamówienia go oferuje, a w przeciwnym razie domyślny język kanału.
+- **Zamówienie z zewnętrznego API** dostaje język, o który żądanie prosi w `Accept-Language`, jeśli
+  oferuje go kanał klucza. Bez tego nagłówka, z `*` albo z językami, których kanał nie oferuje,
+  działa powyższa zasada dla konta przypisanego do klucza. Język nie zmienia żadnej odmowy: pozycje
+  są nadal sprawdzane w domyślnym języku kanału.
+- **Zamówienie złożone, zanim język był zapisywany,** ma `null`. Powyższa zasada działa wtedy przy
+  każdej wysyłce, według stanu konta i kanału w tej chwili. Zapisane na nim nazwy się nie zmieniają.
+
+Oprócz jednej nazwy, którą pokazuje pozycja zamówienia, zapisuje ona nazwę produktu w każdym języku
+kanału sprzedaży zamówienia (`order_items.product_names`, `OrderItemRecord.productNames`), taką jak
+przy składaniu zamówienia. Późniejsza zmiana nazwy albo usunięcie produktu jej nie zmienia. Język bez
+tłumaczenia ma nazwę, którą sklep pokazywał zamiast niego, a pozycja złożona wcześniej ma `null`.
+Tak samo zapisywana jest nazwa jednostki opakowania (`packagingUnitSnapshot.names`), której
+`product_names` nie zawiera, i nazwa metody płatności (`paymentMethodSnapshot.names`). Metoda dostawy
+ma nazwę tylko w języku zamówienia. Dla języka, którego kanał nie oferuje, nazwy tu nie ma:
+zamówienie z wyłącznie angielskiego sklepu polskiego sprzedawcy nie ma polskich nazw.
+
+Moduł, który pisze do kupującego o zamówieniu, pyta `orderEmailLanguagePort.languageOf(order)`,
+które stosuje te zasady. Dla wiadomości, która nie dotyczy zamówienia, użyj
+`accountMessageLanguage(channel, preferredLanguage)` z `@endora-commerce/contracts`.
+
 ## Dane firmy do rozliczenia
 
 Migawka danych rozliczeniowych zamówienia zawiera nazwę firmy i NIP tylko
@@ -984,7 +1373,11 @@ kupujący zaznaczy przy finalizacji *Chcę fakturę na firmę* i wpisze nazwę f
 oraz NIP, które są wtedy sprawdzane tak jak przy rejestracji firmy. Faktura, jej
 PDF, e-mail z potwierdzeniem i ekran zamówienia pokazują wiersz z NIP tylko
 wtedy, gdy zamówienie go zawiera. Zamówienie zachowuje migawkę, z którą zostało
-złożone. Panel *Organizacja* na ekranie zamówienia w panelu administracyjnym
+złożone. Przy składaniu zapisuje też, czy Organizacja była osobista i czy dane do
+faktury zawierały NIP (`orders.placed_by_personal_account`, `placed_with_tax_id`;
+puste dla zamówień złożonych, zanim powstały). Według nich `returns` rozstrzyga, czy
+konsument może odstąpić od umowy, więc późniejsza zmiana konta niczego nie zmienia.
+Panel *Organizacja* na ekranie zamówienia w panelu administracyjnym
 również nie pokazuje NIP Organizacji osobistej, tylko etykietę *Klient
 indywidualny*: odpowiedź administracyjna zamówienia zawiera dla niej
 `organization.taxId: null` i `organization.isPersonal: true`.
@@ -1012,6 +1405,10 @@ promocje i minimalna wartość zamówienia pochodzą z kontekstu płatnika w kos
 odrzuca całe zamówienie; nic nie zostaje zapisane, zarezerwowane ani wyemitowane. Bez modułu
 *Related payers* zamówienie wskazujące płatnika jest odrzucane, a pozostałe zamówienia działają bez
 zmian.
+
+Zamówienie złożone z oferty, która wskazuje płatnika, opłaca ten płatnik: złożenie z innym jest
+odrzucane (`422 QUOTE_PAYER_NOT_USABLE`), a podgląd podaje płatnika i powód, dla którego nie może teraz
+zapłacić, jako `quotePayer`. Przypadki wymienia strona modułu Oferty, część *Strony oferty*.
 
 `orders` publikuje też `paidOrderReadPort` — widok płatnika na opłacane przez niego zamówienia, tylko
 do odczytu: zawężony do płatnika, bez adresu dostawy, uwagi klienta i komentarzy.
@@ -1091,6 +1488,10 @@ modułu wywołującego.
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (zob. *Numery z systemów zewnętrznych*) |
 | `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` dla administratora, niżej) | `POST /api/v1/orders`, kasa kupującego |
 
+`previewTotal(customer, basket, request, options?)` niczego nie zapisuje: podaje kwotę brutto, jaką
+`place` naliczyłoby za zamówienie z koszyka `basket`, który nie musi być zapisany
+(`CartWritePort.previewItem`).
+
 **Jedna ścieżka zapisu.** Każda metoda uruchamia tę samą komendę co punkt końcowy panelu, więc oba
 nie mogą zapisać inaczej: jeden wpis audytu o tym samym stanie, te same działania następcze i te
 same ogłoszenia. Zmiana statusu jest sprawdzana względem skonfigurowanego grafu, uruchamia
@@ -1108,8 +1509,8 @@ wartość.
 **Składanie zamówienia za klienta.** `place({ customerAccountId, organizationId }, request, options?)`
 składa zamówienie z koszyka tego klienta — jego aktywnego koszyka w kanale zamówienia albo koszyka
 roboczego wskazanego w `options.workingBasketId` — dokładnie tak jak kasa kupującego: jedna
-transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji, wierszem
-płatności i fakturą proforma, te same zaczepy komendy `order.place`, a potem `order.created.v1`
+transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji i wierszem
+płatności, te same zaczepy komendy `order.place`, a potem `order.created.v1`
 i e-mail z potwierdzeniem. `request` to treść żądania kasy. `request.salesChannelId` to kanał, który
 już ustaliłeś dla klienta; bez niego zamówienie trafia do domyślnego kanału systemu. Zwracany rekord
 zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
@@ -1123,19 +1524,29 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   do faktury jest odrzucany z `422 VALIDATION_FAILED`. W żadnym z tych przypadków nic nie zostaje
   zapisane.
 - **Wpis audytu i `origin`** zależą od tego, kto działa, nigdy od tej metody ani Twojego `source`.
-  Wpis zawiera aktora z otoczenia i Twój `source` obok. Gdy kontekst klienta wskazuje administratora
+  Wpis zawiera aktora z otoczenia, a Twój `source` w polu `callerSource`. Gdy kontekst klienta wskazuje administratora
   w `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
   (`origin` równe `on_behalf`). W przeciwnym razie wpis to `order.place`: `origin` równe
   `storefront`, gdy wywołujesz w imieniu własnego aktora `customer` kupującego, i `integration` przy
-  każdym innym — aktorze `system` workera (`withSystemScope`) albo zadaniu zleconym przez
-  administratora (`withSystemScopeActingFor`), które nie wskazuje wcielonego administratora.
-- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — błędny `source` albo
+  każdym innym, na przykład aktorze `system` workera (`withSystemScope`).
+- **Administrator działający we własnym imieniu dostaje odmowę** `403 FORBIDDEN`, tak samo jak
+  zadanie działające w jego imieniu (`withSystemScopeActingFor`). Metoda składa zamówienie ze
+  wszystkiego, co jest w koszyku, i nie sprawdza pozycji względem
+  widoczności produktów (`product_visibility_rules`) administratora. Administrator zamawia więc
+  za klienta przez `POST /api/v1/admin/orders`, które to sprawdza, albo wciela się w klienta. Reguła
+  obowiązuje także przy wyłączonym `product_visibility_rules`, a `impersonatorAdminUserId`
+  w kontekście klienta jej nie znosi.
+- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — to, kto woła, błędny `source` albo
   żądanie spoza schematu kasy (`422 VALIDATION_FAILED`) albo samo składanie zamówienia — koszyk
   roboczy wskazany w `options.workingBasketId` zostaje usunięty.
 - **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
   kod ręczy, że konto klienta należy do tej organizacji i może w jej imieniu zamawiać.
-- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag`
-  i `workingBasketId` obok opcji opisanych niżej.
+- **Kupon, który już nie obowiązuje**, sprawia, że zamówienie z własnego koszyka klienta jest odrzucane
+  z `409 ORDER_COUPON_REMOVED` (zobacz [Kupon, który już nie obowiązuje](#a-coupon-that-no-longer-counts)).
+  Odczytaj `details.total` i wywołaj `place` ponownie, aby zamówić w tej kwocie.
+- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag` (język
+  żądania ze sklepu, zapisywany jako [język zamówienia](#order-language)) i `workingBasketId` obok
+  opcji opisanych niżej.
 
 `orderPlacementPort.placeOrder` jest przestarzałe od 0.114.0 i wywołuje `place`; przejdź na
 `orderCommandPort.place(ctx, request, options)` (zob. uwagi o aktualizacji do 0.114.0).
@@ -1164,7 +1575,7 @@ własną transakcję, a otwarta wewnątrz Twojej zatwierdziłaby się niezależn
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod złożony z małych liter, nazywający integrację (`payment`, `erp`, `erp.orders`,
-  najwyżej 64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. To on odróżnia dwie
+  najwyżej 64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. To on odróżnia dwie
   integracje, gdy obie zapisują jako system. Każda inna wartość jest odrzucana z
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane. `payment` i
   `shipment` nazywają też aktora w zdarzeniach zmiany statusu.
@@ -1182,6 +1593,10 @@ zamówienia), konfiguracja statusów i przejść oraz własne anulowanie przez k
 w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPaymentStatusApplyPort`
 (`@endora-commerce/mod-orders/ports`). Ten port zostaje: `applyPaymentStatus` to zmiana operatora,
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
+
+`orderPaymentStatusLockPort`, obok niego, odpowiada, czy zamówienie ma zapisaną wpłatę, i blokuje
+wiersz zamówienia do końca transakcji wywołującego. Pyta go `returns`, gdy kończy zwrot, który niczego
+nie wypłaca.
 
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
 
@@ -1218,10 +1633,9 @@ administrator wcielony w kupującego, potem aktor żądania lub zadania:
 | Integracja z kluczem API — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
 | Administrator w imieniu klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
 | Kupujący we własnym imieniu — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
-| Każdy inny — aktor `system` (worker, wywołanie innego modułu przez `orderCommandPort`) albo zadanie kończące pracę zleconą przez administratora, bez wcielania się | `integration` | `order.place` |
+| Każdy inny — aktor `system`: worker, wywołanie innego modułu przez `orderCommandPort` | `integration` | `order.place` |
 
-Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system albo administrator, dla
-którego działa zadanie, nigdy klient.
+Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system, nigdy klient.
 
 Zamówienie złożone przez `orderCommandPort.place` (zob. *Zapisy po stronie serwera*) przychodzi
 jako `on_behalf` / `order.place_on_behalf`, gdy jego kontekst klienta wskazuje administratora; w
@@ -1236,7 +1650,7 @@ zmianą łamiącą kontrakt (`specs/conventions/contract-surface.md`, orzeczenie
 
 **`beforeCommit` działa w transakcji składania zamówienia, na końcu.** Do tej chwili zapisane są już
 zamówienie i jego pozycje, alokacja stanów, rezerwacja kredytu, wiersze wykorzystania promocji,
-wiersz płatności, faktura proforma i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
+wiersz płatności i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
 (dowolny `HttpError`), odrzuca złożenie zamówienia: wszystko zostaje wycofane, łącznie z wierszami
 wykorzystania promocji, kupujący dostaje status, kod i szczegóły zaczepu, a koszyk zostaje taki, jaki
 był (koszyk roboczy tworzenia w panelu albo przyjęcia przez API jest usuwany, jak przy każdym
@@ -1270,8 +1684,13 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
 - **Zakres dostępu** — `order-access-service.ts` to jedyne miejsce egzekwujące zakres zamówień
   kupującego (własne albo całej organizacji z `orders.view_organization`, o które pyta
   `organizationPermissionPort`); przechodzą przez nie lista, szczegóły, ponowienie zamówienia,
-  utworzenie zapytania ofertowego i `OrderReadPort.findByIdForCustomer`. Moduły `invoices` i `returns`
-  korzystają z niego przez ten port.
+  utworzenie zapytania ofertowego, `OrderReadPort.findByIdForCustomer` i
+  `OrderReadPort.listPurchasesOfProductForCustomer`. Moduły `invoices` i `returns` korzystają z niego
+  przez ten port. `listPurchasesOfProductForCustomer` zwraca zamówienia jednego produktu, które
+  klient może odczytać — nieanulowane, ze statusem płatności `paid` lub `deferred`, złożone nie później
+  niż w podanym momencie, od najnowszych, najwyżej 20 — każde z jego pozycjami tego produktu, łącznie
+  z pozycjami wariantów. Z opcją `includeRefunded` zwraca też zamówienia zrefundowane w całości,
+  oznaczone jako `refunded`.
 - **Panele na ekranie zamówienia** — strefa panelu administracyjnego `order.detail.after` jest
   osadzona raz, na końcu ekranu zamówienia, pod jego zakładkami, i przekazuje wkładowi
   `{ orderId }`. Moduł dodaje panel, deklarując `zoneComponent('order.detail.after', …)` we
@@ -1282,7 +1701,8 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
   osadzona raz, w karcie panelu bocznego obok zakładek, i przekazuje wkładowi ten sam
   `{ orderId }`. Każdy wkład jest sekcją tej jednej karty. Panel boczny jest rysowany tylko wtedy,
   gdy coś go wypełnia, więc gdy nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez
-  strefy. Moduły CRM, Projekty i Zadania wnoszą tu powiązaną szansę, projekt i zadania; wkłady do
+  strefy. Moduły Zwroty, CRM, Projekty i Zadania wnoszą tu zwroty zamówienia, powiązaną szansę,
+  projekt i zadania; wkłady do
   `order.detail.after` działają bez zmian.
 - **Karty ekranu zamówienia** — inne moduły mogą dodawać karty do ekranu zamówienia przez
   strefę zakładek rekordu `order.detail.tabs`, która przekazuje wkładowi ten sam `{ orderId }`.

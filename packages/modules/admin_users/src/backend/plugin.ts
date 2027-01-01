@@ -17,16 +17,28 @@ import {
   type AttemptCounterStore,
   accountWideLimitFromEnvironment,
 } from './services/authentication-throttle.js';
-import { ImpersonationService } from './services/impersonation-service.js';
+import {
+  ImpersonationService,
+  type AdminProductVisibilityRestriction,
+} from './services/impersonation-service.js';
 import { AdminUserService } from './services/admin-user-service.js';
 import { AdminPreferenceService } from './services/admin-preference-service.js';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
+import {
+  ImpersonationHandoffService,
+  type ImpersonationHandoffStore,
+} from './services/impersonation-handoff.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { registerAdminPublicRoutes } from './routes.public.js';
 import { registerImpersonationRoutes } from './routes.impersonation.js';
 import { registerAdminUsersAdminRoutes } from './routes.admin.js';
 import { registerAdminPreferenceRoutes } from './routes.preferences.js';
-import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type {
+  RequireAdminAnyFactory,
+  RequireAdminFactory,
+  SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
 
 /**
@@ -37,16 +49,30 @@ import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.
  */
 export interface AdminModuleOptions {
   emFactory: () => EntityManager;
-  /** Where the authentication throttle keeps its counters. */
-  redis: AttemptCounterStore;
+  /**
+   * Where the authentication throttle keeps its counters and — issue #3912 —
+   * where a support session's storefront hand-off waits to be redeemed.
+   */
+  redis: AttemptCounterStore & ImpersonationHandoffStore;
+  /**
+   * Issue #3912 — `STOREFRONT_BASE_URL`: the storefront a support session is
+   * handed to when the start's sales channel names none.
+   */
+  storefrontBaseUrl?: string;
+  /**
+   * Issue #3912 — a sales channel's `sales_channels.storefront_url`, or `null`.
+   * Operator configuration only. Absent: `storefrontBaseUrl` for every channel.
+   */
+  readChannelStorefrontUrl?: (salesChannelId: string) => Promise<string | null>;
   /** The module's own logger — a throttle activation is reported on it. */
   log: PlatformLogger;
   /** `auth`'s session surface — mints, loads and destroys the session rows. */
   authSessionPort: AuthSessionPort;
   auditLogService: AuditPort;
   /**
-   * What an account's create and update run through, so their history entry
-   * records the role assigned before and after (Constitution XIII).
+   * What every write to an account runs through — its create, update,
+   * password writes and deletion — so each is recorded by the bus
+   * (Constitution XIII).
    */
   commandBus: Pick<CommandBus, 'run'>;
   /** `admin_roles` — the effective permission codes of one admin user. */
@@ -65,6 +91,8 @@ export interface AdminModuleOptions {
   /** `organizations` — the role an impersonation acts under, named on its answer (`specs/170-organization-roles/`). */
   organizationRoleReadPort: Pick<OrganizationRoleReadPort, 'roleRef'>;
   requireAdmin: RequireAdminFactory;
+  /** The any-of gate the administrators list is registered behind (issue #177). */
+  requireAdminAny: RequireAdminAnyFactory;
   /** Resolves the current admin's id from `request.actor` (prod) or
    *  `request.testActor` (test harness). Used by `GET /admin/me`. */
   resolveAdminContext: (req: FastifyRequest) => { adminUserId: string };
@@ -85,6 +113,12 @@ export interface AdminModuleOptions {
   twoFactorEnrolments: TwoFactorEnrolmentReader;
   /** The kernel's settings reader — the idle-logout policy on `GET /admin/me`. */
   settingsReadPort: SettingsReadPort;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-099, FR-102) — whether an administrator's product
+   * visibility is restricted: such an administrator cannot start an
+   * impersonation, and `GET /admin/me` says so. Required.
+   */
+  productVisibilityRestriction: AdminProductVisibilityRestriction;
 }
 
 export interface AdminModuleHandle {
@@ -97,13 +131,13 @@ export interface AdminModuleHandle {
    */
   authenticationThrottle: AuthenticationThrottle;
   impersonationService: ImpersonationService;
+  /** Issue #3912 — the storefront hand-off of a support session. */
+  impersonationHandoff: ImpersonationHandoffService;
   permissionService: PermissionReadPort;
   auditLogService: AuditPort;
   /**
-   * Exposed so a composition root can contribute `auditActorResolver` to
-   * `audit_logs` (feature 072, T084). That module used to be mounted from
-   * inside this plugin and reached `listByIds` directly; it owns its routes
-   * now, and identity lookup is the one thing it still wants from here.
+   * Exposed for the container, which registers it as `adminUserService`
+   * (feature 072, T084).
    */
   adminUserService: AdminUserService;
   /**
@@ -154,12 +188,24 @@ export function adminModule(
     options.authSessionPort,
     options.customerAccountReadPort,
     options.auditLogService,
+    options.productVisibilityRestriction,
+    options.log,
   );
+  const impersonationHandoff = new ImpersonationHandoffService({
+    store: options.redis,
+    storefrontOriginFor: createStorefrontAddressResolver(
+      options.readChannelStorefrontUrl ?? (async () => null),
+      options.storefrontBaseUrl ?? 'http://localhost:3000',
+    ),
+    sessions: options.authSessionPort,
+    permissions: options.permissionService,
+    restriction: options.productVisibilityRestriction,
+    log: options.log,
+  });
   const adminUserService = new AdminUserService(
     options.emFactory,
     options.adminRolePort,
     options.authSessionPort,
-    options.auditLogService,
     options.getMfaLoginPort,
     options.assetExists,
     options.getMfaAdminEnforcementPort,
@@ -170,6 +216,7 @@ export function adminModule(
     adminAuthService,
     authenticationThrottle,
     impersonationService,
+    impersonationHandoff,
     permissionService: options.permissionService,
     auditLogService: options.auditLogService,
     adminUserService,
@@ -185,6 +232,7 @@ export function adminModule(
       });
       await registerImpersonationRoutes(app, {
         impersonationService,
+        impersonationHandoff,
         requireAdmin: options.requireAdmin,
         // The production actor. This route used to read `request.testActor`
         // and 401 whenever it was absent, which is every production request
@@ -200,10 +248,13 @@ export function adminModule(
         permissionCataloguePort: options.permissionCataloguePort,
         permissionService: options.permissionService,
         requireAdmin: options.requireAdmin,
+        requireAdminAny: options.requireAdminAny,
         resolveAdminContext: options.resolveAdminContext,
         twoFactorEnrolments: options.twoFactorEnrolments,
         settingsReadPort: options.settingsReadPort,
         adminPreferenceService,
+        productVisibilityRestriction: options.productVisibilityRestriction,
+        log: options.log,
       });
       await registerAdminPreferenceRoutes(app, {
         adminPreferenceService,

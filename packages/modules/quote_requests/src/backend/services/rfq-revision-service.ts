@@ -6,6 +6,7 @@ import {
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { QuoteRequestItemGroup } from '../entities/quote-request-item-group.entity.js';
+import { headerNoteIsOperators } from './header-note-author.js';
 import { disambiguatingGroupName, pairSnapshotLines } from './snapshot-pairing.js';
 import { loadQuoteSeparators, orderSeparators, toSeparatorSnapshot } from './quote-separators.js';
 
@@ -63,10 +64,11 @@ export class RfqRevisionService {
 
   /**
    * `within` is the caller's transactional EntityManager: a revision is part of
-   * the change it snapshots, and a transition that holds the request's row
-   * (`underRowLock`) writes it there (`specs/179-rfq-and-customer-notifications/`
-   * research R-6). Without it the revision is written, and committed, on an
-   * EntityManager of this service's own.
+   * the change it snapshots, and a transition that holds the request's row —
+   * a Command, on the transaction it took the row in (`lockUnchangedRow`) —
+   * writes it there (`specs/179-rfq-and-customer-notifications/` research R-6).
+   * Without it the revision is written, and committed, on an EntityManager of
+   * this service's own.
    */
   async record(input: RecordRevisionInput, within?: EntityManager): Promise<QuoteRequestRevision> {
     // command-coverage-ignore: immutable per-revision snapshot of the RFQ state
@@ -109,6 +111,20 @@ export class RfqRevisionService {
       { orderBy: { revisionNumber: 'desc' }, limit: 1 },
     );
     return found[0] ?? null;
+  }
+
+  /** Whether an operator wrote the header note `rfq` holds now (`header-note-author.ts`). */
+  async headerNoteIsOperators(
+    rfq: Pick<QuoteRequest, 'id' | 'headerNote' | 'currentRevisionNumber'>,
+    em: EntityManager = this.emFactory(),
+  ): Promise<boolean> {
+    if (!rfq.headerNote) return false;
+    const revisions = await em.find(
+      QuoteRequestRevision,
+      { quoteRequestId: rfq.id },
+      { fields: ['revisionNumber', 'headerNoteSnapshot', 'createdByCustomerAccountId'] },
+    );
+    return headerNoteIsOperators({ headerNote: rfq.headerNote, currentRevisionNumber: rfq.currentRevisionNumber }, revisions);
   }
 
   /**

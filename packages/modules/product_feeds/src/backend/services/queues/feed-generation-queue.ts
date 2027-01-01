@@ -1,6 +1,7 @@
 import { Queue, Worker, type Processor, type QueueOptions, type WorkerOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { cronRepeatStrategy } from './cron-repeat-strategy.js';
 
 /**
  * BullMQ queues for the Product Feed module (feature 067, Principle X).
@@ -69,7 +70,7 @@ export function createFeedGenerationWorker(
       enterSystemScope(`product_feeds: generate feed ${job.data.productFeedId}`, () =>
         processor(job),
       ),
-    { connection: redis, concurrency: 2, ...overrides },
+    { connection: redis, concurrency: 2, settings: { repeatStrategy: cronRepeatStrategy }, ...overrides },
   );
 }
 
@@ -84,11 +85,12 @@ export function createFeedReaperQueue(
   });
 }
 
-export const FEED_REAPER_SCOPE_REASON = 'product_feeds: release stale run claims';
+export const FEED_REAPER_SCOPE_REASON = 'product_feeds: release stale run claims and start early runs';
 
 /**
- * What BullMQ invokes for one reaper job: ask whether any run holds a claim at
- * all, and open the system scope only when one does (issue #120).
+ * What BullMQ invokes for one reaper job: ask whether the tick has work — a run
+ * that holds a claim, or an early run that is due — and open the system scope
+ * only when it does (issue #120).
  *
  * Entering the scope is what writes the `tenant.escape_hatch` audit record, and
  * a tick is five minutes from the last — further apart than the audit writer's

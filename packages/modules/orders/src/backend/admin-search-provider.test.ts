@@ -80,8 +80,8 @@ describe('orders admin search provider — mapping', () => {
       hits: [
         {
           id: row.id,
-          title: 'ZAM/2026/0042',
-          subtitle: 'ACME Sp. z o.o. · 2026-10-01 · 1234.50 PLN',
+          title: '#ZAM/2026/0042',
+          subtitle: 'ACME Sp. z o.o. · 1 paź 2026 · 1234.50 PLN',
           status: { code: 'confirmed', label: 'Potwierdzone' },
           targetRoute: `/orders/${row.id}`,
         },
@@ -100,8 +100,32 @@ describe('orders admin search provider — mapping', () => {
       }),
     });
     const { hits } = await provider.search(query());
-    expect(hits[0]?.subtitle).toBe('2026-10-01 · 1234.50 PLN');
+    expect(hits[0]?.subtitle).toBe('1 paź 2026 · 1234.50 PLN');
     expect(hits[0]?.status?.label).toBe('Confirmed');
     expect(hits[1]?.status?.label).toBe('confirmed');
+  });
+});
+
+/**
+ * Issue #2602 — a hit's status is named in the request language, any enabled language: exact
+ * tag, same primary language, English, then any value, then the code.
+ */
+describe('orders admin search provider — the status in any language (issue #2602)', () => {
+  async function statusLabel(statusName: Record<string, string>, language: string): Promise<string> {
+    const provider = createOrderAdminSearchProvider({ search: async () => ({ rows: [{ ...row, statusName }], hasMore: false }) });
+    const result = await provider.search(query({ language }));
+    return result.hits[0]!.status!.label;
+  }
+
+  it('names the status of a regional key for a German admin', async () => {
+    expect(await statusLabel({ 'de-DE': 'Bestätigt', 'en-US': 'Confirmed' }, 'de')).toBe('Bestätigt');
+  });
+
+  it('reads `en-US` when the admin`s language has no name', async () => {
+    expect(await statusLabel({ 'en-US': 'Confirmed', pl: 'Potwierdzone' }, 'de')).toBe('Confirmed');
+  });
+
+  it('shows a name in another language before the code', async () => {
+    expect(await statusLabel({ pl: 'Potwierdzone' }, 'de')).toBe('Potwierdzone');
   });
 });

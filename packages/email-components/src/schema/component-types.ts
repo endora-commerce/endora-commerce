@@ -130,7 +130,10 @@ export interface EmailProductCardProps {
   title: string;
   sku: string;
   price: string;
+  /** The link the author typed; empty for the product's own page, which is linked when the e-mail is sent. */
   href: string;
+  /** The author typed `href` (issue #3269); an address saved without it may be one the builder wrote. */
+  hrefTyped?: boolean;
   ctaLabel: string;
   showImage: boolean;
   showPrice: boolean;
@@ -235,7 +238,9 @@ export const EMAIL_ORDER_LABELED_FIELDS = {
     label: 'Summary',
     defaultTitle: 'Summary',
     varKey: 'order.summaryText',
-    previewHint: 'Suma częściowa: …\nVAT: …\nRazem: …',
+    previewHint: 'Suma częściowa netto: …\nVAT: …\nRazem brutto: …',
+    /** The `core` bundle key of the canvas hint; `previewHint` answers without it. */
+    previewHintKey: 'emailComponents.previewHint.orderTotals',
   },
   'orders.EmailAppliedDiscounts': {
     label: 'Applied discounts',
@@ -313,6 +318,7 @@ export const EMAIL_SAFE_COMPONENT_NAMES = [
   'transactional_emails.EmailSpacer',
   'transactional_emails.EmailTable',
   'transactional_emails.EmailInsertBlock',
+  'transactional_emails.EmailInsertTemplate',
   'transactional_emails.EmailSection',
   'transactional_emails.EmailRow',
   'transactional_emails.EmailColumn',

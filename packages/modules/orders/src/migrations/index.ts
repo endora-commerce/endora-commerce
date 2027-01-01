@@ -46,7 +46,17 @@ import { Migration20261025T031732OrdersUnitPriceFourPlaces } from './20261025T03
 import { Migration20261108T000543OrdersCompletedAt } from './20261108T000543_orders_completed_at.js';
 import { Migration20261108T073238OrdersChargeLines } from './20261108T073238_orders_charge_lines.js';
 import { Migration20261118T162646OrdersPayerOnOrder } from './20261118T162646_orders_payer_on_order.js';
+import { Migration20261217T180424OrdersChildForeignKeys } from './20261217T180424_orders_child_foreign_keys.js';
+import { Migration20261222T202120OrdersOrderItemsProductOrderIdx } from './20261222T202120_orders_order_items_product_order_idx.js';
 import { Migration20261110T143322OrdersOrderExternalReferences } from './20261110T143322_orders_order_external_references.js';
+import { Migration20261223T082202OrdersSourceQuoteRequestIndex } from './20261223T082202_orders_source_quote_request_index.js';
+import { Migration20261226T013100OrdersOrderItemDiscounts } from './20261226T013100_orders_order_item_discounts.js';
+import { Migration20261226T081306OrdersOrderLanguage } from './20261226T081306_orders_order_language.js';
+import { Migration20261226T101502OrdersOrderItemProductNames } from './20261226T101502_orders_order_item_product_names.js';
+import { Migration20261227T200000OrdersBuyerAtPlacement } from './20261227T200000_orders_buyer_at_placement.js';
+import { Migration20261229T120000OrdersOverpaymentReturns } from './20261229T120000_orders_overpayment_returns.js';
+import { Migration20261229T214530OrdersStockConsumeEffect } from './20261229T214530_orders_stock_consume_effect.js';
+import { Migration20261231T113117OrdersStockSettlements } from './20261231T113117_orders_stock_settlements.js';
 
 export const migrations = [
   Migration20260611T140355OrdersBusinessId,
@@ -74,6 +84,16 @@ export const migrations = [
   Migration20261108T073238OrdersChargeLines,
   Migration20261110T143322OrdersOrderExternalReferences,
   Migration20261118T162646OrdersPayerOnOrder,
+  Migration20261217T180424OrdersChildForeignKeys,
+  Migration20261222T202120OrdersOrderItemsProductOrderIdx,
+  Migration20261223T082202OrdersSourceQuoteRequestIndex,
+  Migration20261226T013100OrdersOrderItemDiscounts,
+  Migration20261226T081306OrdersOrderLanguage,
+  Migration20261226T101502OrdersOrderItemProductNames,
+  Migration20261227T200000OrdersBuyerAtPlacement,
+  Migration20261229T120000OrdersOverpaymentReturns,
+  Migration20261229T214530OrdersStockConsumeEffect,
+  Migration20261231T113117OrdersStockSettlements,
 ];
 
 export {
@@ -102,4 +122,14 @@ export {
   Migration20261108T073238OrdersChargeLines,
   Migration20261110T143322OrdersOrderExternalReferences,
   Migration20261118T162646OrdersPayerOnOrder,
+  Migration20261217T180424OrdersChildForeignKeys,
+  Migration20261222T202120OrdersOrderItemsProductOrderIdx,
+  Migration20261223T082202OrdersSourceQuoteRequestIndex,
+  Migration20261226T013100OrdersOrderItemDiscounts,
+  Migration20261226T081306OrdersOrderLanguage,
+  Migration20261226T101502OrdersOrderItemProductNames,
+  Migration20261227T200000OrdersBuyerAtPlacement,
+  Migration20261229T120000OrdersOverpaymentReturns,
+  Migration20261229T214530OrdersStockConsumeEffect,
+  Migration20261231T113117OrdersStockSettlements,
 };

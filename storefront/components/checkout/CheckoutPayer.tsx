@@ -1,10 +1,10 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
 import type { PaymentMethodSummary } from '../../lib/api/methods';
-import { formatMoney } from '../../lib/i18n/money';
 import { format } from '../../lib/i18n/format';
+import { CheckoutTextField } from './CheckoutTextField';
 import { PaymentMethods } from './PaymentMethods';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 
@@ -20,8 +20,8 @@ interface CheckoutPayerState {
   readonly payers: readonly CheckoutPayer[];
   readonly selected: CheckoutPayer | null;
   readonly select: (payerOrganizationId: string | null) => void;
-  /** The payer is fixed by the cart (FR-060, FR-110). */
-  readonly fixed: boolean;
+  /** What fixes the payer: the cart (FR-060, FR-110), or the quote the order comes from (issue #3309). */
+  readonly fixedBy: 'cart' | 'quote' | null;
 }
 
 const CheckoutPayerContext = createContext<CheckoutPayerState | null>(null);
@@ -29,22 +29,23 @@ const CheckoutPayerContext = createContext<CheckoutPayerState | null>(null);
 export function CheckoutPayerScope({
   payers,
   initialPayerId = null,
-  fixed = false,
+  fixedBy = null,
   children,
 }: {
   payers: readonly CheckoutPayer[];
   initialPayerId?: string | null;
   /**
-   * `specs/182-related-payers/` FR-060, FR-110 — the cart is bought for `initialPayerId` on its
-   * commercial terms, so the payer is shown and submitted, never chosen here.
+   * The payer is shown and submitted, never chosen here. `cart`: the cart is bought for
+   * `initialPayerId` on its commercial terms (`specs/182-related-payers/` FR-060, FR-110).
+   * `quote`: the quote the order comes from names it, `null` being the buyer itself (issue #3309).
    */
-  fixed?: boolean;
+  fixedBy?: 'cart' | 'quote' | null;
   children: ReactNode;
 }): ReactNode {
   const [selectedId, setSelectedId] = useState<string | null>(initialPayerId);
   const selected = payers.find((p) => p.payerOrganizationId === selectedId) ?? null;
   return (
-    <CheckoutPayerContext.Provider value={{ payers, selected, select: fixed ? () => undefined : setSelectedId, fixed }}>
+    <CheckoutPayerContext.Provider value={{ payers, selected, select: fixedBy ? () => undefined : setSelectedId, fixedBy }}>
       {children}
     </CheckoutPayerContext.Provider>
   );
@@ -56,8 +57,6 @@ export function useCheckoutPayer(): CheckoutPayer | null {
 }
 
 const SELECT_CLASS = 'industria-select h-[40px] w-full pr-[32px] text-[14px] text-fg';
-const FIELD_CLASS =
-  'h-[40px] w-full rounded-sm border border-line bg-surface px-[12px] text-[14px] text-fg outline-none';
 
 /** *Paid by*: the buyer itself, or one of its payers. Absent without payers. */
 export function PayerSelector({
@@ -70,12 +69,17 @@ export function PayerSelector({
   const state = useContext(CheckoutPayerContext);
   const t = useTranslator(locale);
   if (!state || state.payers.length === 0) return null;
-  if (state.fixed && state.selected) {
+  if (state.fixedBy === 'quote' || (state.fixedBy && state.selected)) {
+    const name = state.selected?.name ?? (organizationName || t('checkout.payer.ourOrganization'));
     return (
       <fieldset className="b2b-auth__form" style={{ border: 0, padding: 0 }}>
         <legend style={{ fontWeight: 600 }}>{t('checkout.payer.title')}</legend>
-        <p style={{ margin: 0 }}>{format(t('checkout.payer.fixed'), { name: state.selected.name })}</p>
-        <input type="hidden" name="payerOrganizationId" value={state.selected.payerOrganizationId} />
+        <p style={{ margin: 0 }}>
+          {format(t(state.fixedBy === 'quote' ? 'checkout.payer.fixedByQuote' : 'checkout.payer.fixed'), { name })}
+        </p>
+        {state.selected ? (
+          <input type="hidden" name="payerOrganizationId" value={state.selected.payerOrganizationId} />
+        ) : null}
       </fieldset>
     );
   }
@@ -108,7 +112,12 @@ export function PayerSelector({
  * and not submitted (the placement takes them from the payer; an override with a payer
  * is refused), and a billing address chosen among the payer's allowed ones only.
  */
-export function PayerBillingSection({ payer, locale }: { payer: CheckoutPayer; locale: string }): ReactNode {
+export function PayerBillingSection({ payer, locale, preferredAddressId = null }: {
+  payer: CheckoutPayer;
+  locale: string;
+  /** Issue #3642 — the billing address kept after a refused order, when it is still the payer's. */
+  preferredAddressId?: string | null;
+}): ReactNode {
   const t = useTranslator(locale);
   return (
     <fieldset className="b2b-auth__form" style={{ border: 0, padding: 0 }}>
@@ -116,17 +125,16 @@ export function PayerBillingSection({ payer, locale }: { payer: CheckoutPayer; l
       <p className="b2b-auth__hint" style={{ margin: 0 }}>
         {t('checkout.payer.billingHint')}
       </p>
-      <input
-        aria-label={t('checkout.address.companyName')}
-        value={payer.name}
-        readOnly
-        className={FIELD_CLASS}
-      />
-      <input aria-label={t('checkout.address.taxId')} value={payer.taxId} readOnly className={FIELD_CLASS} />
+      <CheckoutTextField label={t('checkout.address.companyName')} value={payer.name} readOnly />
+      <CheckoutTextField label={t('checkout.address.taxId')} value={payer.taxId} readOnly />
       <select
         name="payerBillingAddressId"
         aria-label={t('checkout.payer.billingAddress')}
-        defaultValue={payer.billingAddresses[0]?.id}
+        defaultValue={
+          payer.billingAddresses.some((a) => a.id === preferredAddressId)
+            ? preferredAddressId ?? undefined
+            : payer.billingAddresses[0]?.id
+        }
         className={SELECT_CLASS}
       >
         {payer.billingAddresses.map((a) => (
@@ -145,13 +153,18 @@ export function PayerAwarePaymentMethods({
   methodsByPayer,
   currency,
   preferredId,
+  preferredByPayer = {},
   locale,
+  pricesNet,
 }: {
   methods: PaymentMethodSummary[];
   methodsByPayer: Readonly<Record<string, PaymentMethodSummary[]>>;
   currency?: string | undefined;
   preferredId?: string | null;
+  /** Issue #3642 — a method to preselect per payer (one kept after a refused order). */
+  preferredByPayer?: Readonly<Record<string, string>>;
   locale?: string | undefined;
+  pricesNet?: boolean;
 }): ReactNode {
   const payer = useCheckoutPayer();
   const list = payer ? (methodsByPayer[payer.payerOrganizationId] ?? []) : methods;
@@ -160,124 +173,9 @@ export function PayerAwarePaymentMethods({
       key={payer?.payerOrganizationId ?? 'own'}
       methods={list}
       currency={currency}
-      preferredId={payer ? null : (preferredId ?? null)}
+      preferredId={payer ? (preferredByPayer[payer.payerOrganizationId] ?? null) : (preferredId ?? null)}
       locale={locale}
+      {...(pricesNet ? { pricesNet } : {})}
     />
-  );
-}
-
-/** What the totals preview is asked with: the payer and the form's current choices. */
-export interface PayerTotalsInput {
-  readonly payerOrganizationId: string;
-  readonly billingAddressId: string;
-  readonly deliveryMethodId: string;
-  readonly paymentMethodId: string;
-}
-
-/** The order preview's totals (`POST /api/v1/orders/preview-total`). */
-export interface PayerTotalsResult {
-  readonly subtotal: number;
-  readonly taxTotal: number;
-  readonly deliveryTotal: number;
-  readonly paymentSurcharge: number;
-  readonly discountTotal: number;
-  readonly total: number;
-  readonly currency: string;
-}
-
-/** A server action over the existing order preview; `null` when the preview refused. */
-export type PayerTotalsAction = (input: PayerTotalsInput) => Promise<PayerTotalsResult | null>;
-
-/**
- * RP-16 (b), FR-064 — with a payer chosen, the totals the order will carry: the order
- * preview asked **with the payer** (its VAT status and billing country), again whenever the
- * payer, its billing address or a method changes. Without a payer nothing is asked and the
- * page's own summary stands (SC-007). A refused preview shows no figures rather than stale ones.
- */
-export function PayerTotals({ action, locale }: { action: PayerTotalsAction; locale: string }): ReactNode {
-  const payer = useCheckoutPayer();
-  const anchor = useRef<HTMLDivElement>(null);
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ readonly totals: PayerTotalsResult | null } | null>(null);
-  const t = useTranslator(locale);
-
-  useEffect(() => {
-    const form = anchor.current?.closest('form');
-    if (!form) return undefined;
-    const onChange = (): void => setRevision((n) => n + 1);
-    form.addEventListener('change', onChange);
-    return () => form.removeEventListener('change', onChange);
-  }, []);
-
-  useEffect(() => {
-    if (!payer) {
-      setResult(null);
-      return undefined;
-    }
-    const form = anchor.current?.closest('form');
-    const data = form ? new FormData(form) : null;
-    const read = (name: string): string => {
-      const value = data?.get(name);
-      return typeof value === 'string' ? value : '';
-    };
-    let cancelled = false;
-    setResult(null);
-    action({
-      payerOrganizationId: payer.payerOrganizationId,
-      billingAddressId: read('payerBillingAddressId') || (payer.billingAddresses[0]?.id ?? ''),
-      deliveryMethodId: read('deliveryMethodId'),
-      paymentMethodId: read('paymentMethodId'),
-    })
-      .then((totals) => {
-        if (!cancelled) setResult({ totals });
-      })
-      .catch(() => {
-        if (!cancelled) setResult({ totals: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [payer, revision, action]);
-
-  return (
-    <div ref={anchor}>
-      {payer && result ? (
-        <section data-testid="payer-totals" role="status" aria-live="polite">
-          <h3>{t('checkout.payer.totalsTitle')}</h3>
-          {result.totals ? (
-            <table className="b2b-account__table">
-              <tbody>
-                <tr>
-                  <th scope="row">{t('checkout.payer.net')}</th>
-                  <td className="text-right">
-                    {formatMoney(result.totals.subtotal - result.totals.discountTotal, result.totals.currency, locale)}
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">{t('checkout.payer.delivery')}</th>
-                  <td className="text-right">
-                    {formatMoney(result.totals.deliveryTotal + result.totals.paymentSurcharge, result.totals.currency, locale)}
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">{t('checkout.payer.vat')}</th>
-                  <td className="text-right">{formatMoney(result.totals.taxTotal, result.totals.currency, locale)}</td>
-                </tr>
-                <tr>
-                  <th scope="row">
-                    <strong>{t('checkout.payer.gross')}</strong>
-                  </th>
-                  <td className="text-right">
-                    <strong>{formatMoney(result.totals.total, result.totals.currency, locale)}</strong>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          ) : (
-            <p className="b2b-auth__hint">{t('checkout.payer.totalsUnavailable')}</p>
-          )}
-        </section>
-      ) : null}
-    </div>
   );
 }

@@ -66,13 +66,11 @@ export const JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT = {
 
 export interface BuildJoinRequestConfirmationInput {
   readonly customerAccountId: string;
-  readonly rawToken: string;
   readonly recipientEmail: string;
   readonly requestedName: string;
   readonly taxId: string;
-  readonly storefrontBaseUrl: string;
-  /** Puts the storefront language prefix on the page path, as the verification e-mail does. */
-  readonly pagePath?: (path: string) => string;
+  /** `verifyLinkOf`'s. */
+  readonly confirmUrl: string;
 }
 
 /**
@@ -81,9 +79,6 @@ export interface BuildJoinRequestConfirmationInput {
  * request (R-11).
  */
 export function buildJoinRequestConfirmationEmail(input: BuildJoinRequestConfirmationInput): EmailMailerSendInput {
-  const base = input.storefrontBaseUrl.endsWith('/') ? input.storefrontBaseUrl.slice(0, -1) : input.storefrontBaseUrl;
-  const path = `/verify?token=${encodeURIComponent(input.rawToken)}`;
-  const confirmUrl = `${base}${input.pagePath ? input.pagePath(path) : path}`;
   return {
     messageId: `${JOIN_REQUEST_EMAIL_CONFIRMATION_CODE}:${input.customerAccountId}`,
     to: input.recipientEmail,
@@ -94,14 +89,13 @@ export function buildJoinRequestConfirmationEmail(input: BuildJoinRequestConfirm
       `A company with tax ID ${input.taxId} is already registered in our store. Your account was created, and once you confirm this address we will ask the company to accept you as a member.`,
       '',
       'Confirm your email address by opening this link:',
-      confirmUrl,
+      input.confirmUrl,
       '',
       'If you did not register, you can ignore this message.',
     ].join('\n'),
     meta: {
       kind: JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
       customerAccountId: input.customerAccountId,
-      confirmUrl,
     },
   };
 }

@@ -44,27 +44,31 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `taxes` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `carts` | gating only | resolves `cartWritePort`; withheld from `dependencies` because the install order cannot carry the edge |
+| `orders` | gating only | resolves `orderQuoteSourcePort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `orders` | gating only | resolves `orderReadPort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — Operators get no bell entry about quote requests; each delivery record closes as skipped (module off). |
 | `admin_search` | no | contributes-to `adminSearchProviderRegistry` |
 | `customer_notifications` | no | degrades-without `customerNotificationRecordPort` — Buyers get no entry about their quote requests in the storefront notification centre; each delivery record closes as skipped (module off). |
 | `document_templates` | no | refuses-without `documentRenderPort` — quote requests cannot be exported to PDF and no PDF template can be chosen |
 | `document_templates` | no | contributes-to `documentTypeRegistry` |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — quote lines are not checked against a visibility category, and the line catalogue and accessory suggestions are not narrowed |
 | `pwa` | no | degrades-without `customerPushPort` — Buyers get no push notification about their quote requests on their devices; each delivery record closes as skipped (module off). |
-| `related_payers` | no | degrades-without `relatedPayerLinkReadPort` — A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself. |
+| `related_payers` | no | degrades-without `relatedPayerLinkReadPort` — A quote request has no linked payer: its only payer candidate is the branch itself. An order placed from a quote naming another payer is stopped. |
 | `webhooks` | no | contributes-to `webhookEventRegistry` |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `rfqs:handle` | Handle quote requests | `price_lists:read` |
+| `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
+| `rfqs:read` | View quote requests | `price_lists:read`, `customers:read` |
+| `rfqs:see_all` | See every quote request regardless of the visibility setting | one of `rfqs:read`, `rfqs:handle` |
 
 ## Command palette
 
 | Action | Opens | Permission |
 | --- | --- | --- |
-| `open-rfq-inbox` | `/quote-requests` | `rfqs:handle` |
+| `open-rfq-inbox` | `/quote-requests` | one of `rfqs:read`, `rfqs:handle` |
 
 ## Settings
 
@@ -80,6 +84,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `quote_requests.line_attribute_columns` | Attribute columns on quote lines | `string_list` |
 | `quote_requests.show_add_to_quote_on_card` | Show "Add to quote" on product card | `boolean` |
 | `quote_requests.show_add_to_quote_on_pdp` | Show "Add to quote" on product detail | `boolean` |
+| `quote_requests.visibility` | Who sees a quote request | `string` |
 
 ## Translations
 

@@ -17,6 +17,7 @@ import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { expectPortParity, observeWrite, type ParityObservation } from '../../helpers/aggregate-port-parity.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/186-aggregate-ports/` T023 (issue #1821, US1a; research R-16) —
@@ -53,7 +54,7 @@ describe('organizationCommandPort — the admin routes’ Commands (#1821)', () 
   const mailer = new InMemoryMailer();
   const stamp = Date.now().toString().slice(-8);
   let seq = 0;
-  const taxId = (): string => `PL186P${stamp}${(seq++).toString().padStart(3, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   const asAdmin = <T>(fn: () => Promise<T>): Promise<T> =>
     withSystemScopeActingFor(TEST_ADMIN_ID, 'test: organization command port', fn);
@@ -419,8 +420,10 @@ describe('organizationCommandPort — the admin routes’ Commands (#1821)', () 
       expect((await entries(org.id)).at(-1)).toMatchObject({
         action: 'organization.blocked',
         actorAdminUserId: TEST_ADMIN_ID,
-        stateAfter: expect.objectContaining({ source: 'erp.sync' }),
+        // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+        callerSource: 'erp.sync',
       });
+      expect((await entries(org.id)).at(-1)!.stateAfter).not.toHaveProperty('source');
     });
 
     it('refuses a malformed source and an unclaimed extension before anything is written', async () => {
@@ -496,7 +499,8 @@ describe('organizationCommandPort — the admin routes’ Commands (#1821)', () 
       );
       expect((await entries(org.id)).at(-1)).toMatchObject({
         action: 'organization.sales_channels.set',
-        stateAfter: { salesChannelIds: [channel], source: 'erp.sync' },
+        callerSource: 'erp.sync',
+        stateAfter: { salesChannelIds: [channel] },
       });
       const recorded = (await entries(org.id)).length;
       const unknown = randomUUID();

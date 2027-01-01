@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 import { CASE_180 } from './return-detail-fixture';
 
@@ -88,11 +89,17 @@ beforeEach(() => {
 
 function renderDetail(): void {
   renderWithI18n(
-    <MemoryRouter initialEntries={['/returns/r1']}>
-      <Routes>
-        <Route path="/returns/:id" element={<ReturnDetail />} />
-      </Routes>
-    </MemoryRouter>,
+    withSession(
+      <MemoryRouter initialEntries={['/returns/r1']}>
+        <Routes>
+          <Route path="/returns/:id" element={<ReturnDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      {
+        session: adminSession({ permissions: ['returns:read', 'returns:write', 'orders:read', 'invoices:read'] }),
+        presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }),
+      },
+    ),
     BUNDLE,
   );
 }
@@ -105,7 +112,7 @@ describe('ReturnDetail — settling a case without a platform order (180 T078)',
     expect(screen.queryByRole('radio', { name: /refund/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('returns.detail.settlement.paymentMethodId')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'returns.detail.settlement.createCorrectiveInvoice' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /approvedFor/ })).not.toBeInTheDocument();
   });
 
   it('offers repair and replacement once the prefill does', async () => {

@@ -15,6 +15,7 @@ import {
   mountPageBuilderEditor,
   outlineButtons,
   selectOutlineItem,
+  serveShippedBundles,
   shippedBundles,
   stubEditorApi,
 } from './page-builder-editor-harness';
@@ -44,6 +45,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 afterEach(() => {
   vi.mocked(apiClient.get).mockReset();
+  vi.unstubAllGlobals();
 });
 
 const PL = shippedBundles('pl') as Record<string, Record<string, string>>;
@@ -74,6 +76,24 @@ function presetsPanel(bundles: Record<string, Record<string, string>> = PL): HTM
 function plainText(value: unknown): string {
   return JSON.stringify(value).match(/"text":"([^"]*)"/g)?.map((m) => m.slice(8, -1)).join('') ?? '';
 }
+
+describe('section presets in a read-only editor (issue #3238)', () => {
+  it('offers no presets, so nothing can be inserted past the read-only canvas', async () => {
+    stubEditorApi(vi.mocked(apiClient));
+    await mountPageBuilderEditor(page(), { readOnly: true });
+    expect(
+      screen.queryAllByRole('group', { name: EN['cms']?.['presets.panel.title'] ?? 'missing', hidden: true }),
+    ).toHaveLength(0);
+  });
+
+  it('offers them in an editable editor', async () => {
+    stubEditorApi(vi.mocked(apiClient));
+    await mountPageBuilderEditor(page());
+    expect(
+      screen.queryAllByRole('group', { name: EN['cms']?.['presets.panel.title'] ?? 'missing', hidden: true }).length,
+    ).toBeGreaterThan(0);
+  });
+});
 
 describe('section presets in the block drawer (T092)', () => {
   it('lists six presets, named in the admin\'s language', async () => {
@@ -273,6 +293,7 @@ describe('section presets insert their copy in the content language (#1684)', ()
 
   async function insertPreset(id: SectionPresetId, activeLanguage: string): Promise<string> {
     stubEditorApi(vi.mocked(apiClient));
+    serveShippedBundles();
     const editor = await mountPageBuilderEditor(page(), { language: 'en', activeLanguage });
     const label = EN['cms']?.[SECTION_PRESETS.find((preset) => preset.id === id)!.labelKey] ?? 'missing';
     const button = within(presetsPanel(EN))

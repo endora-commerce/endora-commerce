@@ -60,9 +60,17 @@ export const divergence: DeploymentDivergenceDeclaration = {
   // refuse, and a refusal before its side row is written is one statement fewer
   // to roll back. It acts only on a slice of its own, or on an edit of the
   // fulfilment strategy, so it never meets the others' marked names.
+  //
+  // `product_visibility_rules` (`specs/202-product-visibility-rules/`) hooks
+  // `product.update` too, depending on no fixture. The fixture runs first: it
+  // can refuse the edit when its slice asks it to, while the visibility rules
+  // only write (a product switched back on leaves its governed channels in the
+  // same transaction), so a refusal comes before that write, one statement
+  // fewer to roll back. Neither reads what the other wrote.
   commandHookOrder: {
     'organization.create': ['command_hook_fixture', 'example_erp_keys', 'form_extension_fixture'],
     'organization.admin_patch': ['command_hook_fixture', 'form_extension_fixture'],
+    'product.update': ['command_hook_fixture', 'product_visibility_rules'],
   },
   // `specs/188-policy-points/` FR-006 — the tie-break within one origin tier
   // for a `chain` point. Nothing here contributes to one.
@@ -71,6 +79,15 @@ export const divergence: DeploymentDivergenceDeclaration = {
   // policy point of this deployment.
   policyParticipantGrants: {},
   reasons: {
+    // `checkout_section_fixture` — issue #2681. The hook module the buyer
+    // placement route's `extensions` contract test composes.
+    'command-hook:checkout_section_fixture:order.place#take-delivery-note':
+      'Core places an order in one audited Command. This fixture takes part in that placement only ' +
+      'when the request hands it a slice of its own, as a shop’s checkout section does: it parses ' +
+      'the slice, records an audit entry of its own naming who placed the order and what it was ' +
+      'handed, never the value, and refuses the order with its own code when the slice is malformed ' +
+      'or carries its veto word, so the whole placement rolls back. A placement without its slice ' +
+      'passes through untouched.',
     // `command_hook_fixture` — 176 P2. Two entries, one per hook, because a
     // command hook is keyed by its id: one module may register several on one
     // action and each is its own divergence.

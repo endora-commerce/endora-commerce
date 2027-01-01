@@ -3,7 +3,8 @@
 // Displays a single asset's metadata + reference list, supports inline edits
 // (filename, label, mimeType — each written by its own Save), a visibility
 // change confirmed in a dialog (issue #1575), the shareable link and permalink,
-// replacing the file, restoring its previous version, and soft delete.
+// replacing the file, restoring its previous version, soft delete, and — since
+// `specs/225-asset-qr-codes/` — the QR code and the openings.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink, Trash2 } from 'lucide-react';
@@ -13,6 +14,8 @@ import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
 import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { AssetUploader, ModalDialog, StatusChangeControl } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useAssetQrCode } from '../lib/use-asset-qr-code.js';
+import { AssetOpeningsSection, AssetQrCodeSection } from './AssetQrCodeSection.js';
 import { assetReferenceKindLabels, assetVisibilityLabels } from '../lib/labels.js';
 import {
   assetsLibraryClient,
@@ -103,6 +106,7 @@ function AssetDetailDrawerBody({
   const { language } = useTranslationContext();
   const t = useTranslation('assets_library');
   const canWrite = useAuth().hasPermission('assets.write');
+  const qr = useAssetQrCode(assetId);
   const [detail, setDetail] = useState<AssetDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<ActionError | null>(null);
@@ -395,6 +399,17 @@ function AssetDetailDrawerBody({
     }
   };
 
+  // What a printed code loses, for the dialogs that take the file away (FR-004). A code that could
+  // not be read is said to be unknown rather than passed over; while it loads, the controls that open
+  // those dialogs wait for it.
+  const qrLoading = !qr.failed && (qr.state === null || qr.counts === null);
+  const qrWarning =
+    qr.state === null || qr.counts === null
+      ? t('detail.qr.warning.unknown')
+      : qr.state.code !== null
+        ? t('detail.qr.warning.stops', { count: new Intl.NumberFormat(language).format(qr.counts.totals.qr) })
+        : null;
+
   // The confirming button stays focusable while its own request is in flight:
   // `aria-busy` says so, and every confirm handler ignores a second press.
   const dialogFooter = (onCancel: () => void, confirmLabel: string, onConfirm: () => void, destructive = false): ReactNode => (
@@ -417,7 +432,7 @@ function AssetDetailDrawerBody({
   );
 
   return (
-    <Card className="sticky top-2 max-h-[calc(100dvh-5.5rem)] overflow-y-auto">
+    <Card className="lg:sticky lg:top-2 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>{t('detail.title')}</CardTitle>
         <Button type="button" size="sm" variant="ghost" aria-label={t('detail.close')} onClick={onClose}>
@@ -533,6 +548,15 @@ function AssetDetailDrawerBody({
           </div>
         </EditorSection>
 
+        <AssetQrCodeSection
+          assetId={assetId}
+          qr={qr}
+          fileIsPublic={detail.visibility === 'public'}
+          canWrite={canWrite}
+          sentenceOf={(e): string => sentenceOf(refusalOf(e))}
+        />
+        <AssetOpeningsSection qr={qr} />
+
         <EditorSection as="h3" title={t('detail.section.details')}>
           <Field label={t('detail.filename')} value={detail.filename} onSave={(v): Promise<void> => save({ filename: v })} disabled={busy} saveLabel={t('common.save')} />
           <Field
@@ -595,10 +619,15 @@ function AssetDetailDrawerBody({
                 {to === 'private' && detail.references.length > 0
                   ? ` ${t('detail.visibilityConsequence.referenced', { count: detail.references.length })}`
                   : null}
+                {to === 'private' && qrWarning !== null ? ` ${qrWarning}` : null}
               </>
             )}
             errorMessage={(e): ReactNode => sentenceOf(refusalOf(e))}
-            {...(canWrite ? {} : { disabledReason: t('detail.visibilityNoPermission') })}
+            {...(!canWrite
+              ? { disabledReason: t('detail.visibilityNoPermission') }
+              : qrLoading
+                ? { disabledReason: t('detail.qr.warning.loading') }
+                : {})}
           />
 
           <div className="text-xs text-muted-foreground">
@@ -665,8 +694,13 @@ function AssetDetailDrawerBody({
             <ul className="space-y-1 text-xs">
               {detail.references.map((r, i) => (
                 <li key={`${r.kind}-${r.entityId}-${i}`}>
-                  <span className="text-muted-foreground">{assetReferenceKindLabels.label(t, r.kind)}</span>
-                  {' — '}
+                  {/* A kind this build does not know is left out: the label alone names the record. */}
+                  {assetReferenceKindLabels.has(r.kind) ? (
+                    <>
+                      <span className="text-muted-foreground">{assetReferenceKindLabels.label(t, r.kind)}</span>
+                      {' — '}
+                    </>
+                  ) : null}
                   {r.label}
                 </li>
               ))}
@@ -679,15 +713,15 @@ function AssetDetailDrawerBody({
             type="button"
             variant="destructive"
             size="sm"
-            disabled={busy || detail.references.length > 0}
+            disabled={busy || qrLoading || detail.references.length > 0}
             title={
               detail.references.length > 0
                 ? t('detail.softDeleteBlockedTitle')
-                : t('detail.softDeleteTitle')
+                : t(qrLoading ? 'detail.qr.warning.loading' : 'detail.softDeleteTitle')
             }
             onClick={(): void => {
-              // A permalink stops serving the file: say so first (FR-020).
-              if (detail.permalinkUrl) setDeleteConfirm(true);
+              // A permalink and a printed code stop serving the file: say so first (FR-020).
+              if (detail.permalinkUrl || qrWarning !== null) setDeleteConfirm(true);
               else void softDelete();
             }}
           >
@@ -789,7 +823,7 @@ function AssetDetailDrawerBody({
 
       {deleteConfirm ? (
         <ModalDialog
-          title={t('detail.delete.permalinkTitle')}
+          title={t(detail.permalinkUrl ? 'detail.delete.permalinkTitle' : 'detail.delete.qrTitle')}
           busy={busy}
           onClose={(): void => setDeleteConfirm(false)}
           footer={dialogFooter(
@@ -799,9 +833,10 @@ function AssetDetailDrawerBody({
             true,
           )}
         >
-          <p className="text-sm">
-            {t('detail.delete.permalinkBody', { permalinkUrl: detail.permalinkUrl ?? '' })}
-          </p>
+          {detail.permalinkUrl ? (
+            <p className="text-sm">{t('detail.delete.permalinkBody', { permalinkUrl: detail.permalinkUrl })}</p>
+          ) : null}
+          {qrWarning !== null ? <p className="text-sm">{qrWarning}</p> : null}
         </ModalDialog>
       ) : null}
     </Card>

@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   LANGUAGE_CHANGED_EVENT,
   type CurrencyReadPort,
@@ -45,12 +45,14 @@ import { Language } from './entities/language.entity.js';
  * root listens and invalidates, exactly as it already does for currencies.
  *
  * `auditLog` stops being optional while we are here: language writes are
- * audited or they are not, and "not" should not be reachable by omission.
+ * audited or they are not, and "not" should not be reachable by omission. It
+ * has since gone altogether: the service runs its writes as Commands on the
+ * required `commandBus`, which records each write's entry (issue #2474).
  */
 
 export interface LanguagesCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  readonly commandBus: CommandBus;
   /** Narrowed the same way `currencies` narrows it: announce, do not type. */
   readonly eventBus: { emit: (event: string, payload: unknown) => void };
   readonly requireAdmin: RequireAdminFactory;
@@ -63,11 +65,11 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort(
     'languageService',
     ctx
-      .asFunction(({ emFactory, auditLogService }: LanguagesCradle) => {
+      .asFunction(({ emFactory, commandBus }: LanguagesCradle) => {
         const announce = async (): Promise<void> => {
           ctx.cradle<LanguagesCradle>().eventBus.emit(LANGUAGE_CHANGED_EVENT, {});
         };
-        return new LanguageService(emFactory, announce, auditLogService, () =>
+        return new LanguageService(emFactory, commandBus, announce, () =>
           ctx.cradle<LanguagesCradle>().languageReferenceRegistry,
         );
       })

@@ -27,6 +27,10 @@ export const ORDERS_SETTING_CODES = {
   REORDER_ENABLED: 'orders.reorder_enabled',
   /** Feature 038 — extra emails CC'd on every order confirmation in scope. */
   CONFIRMATION_RECIPIENTS: 'orders.confirmation_recipients',
+  /** Issue #3841 — the order status in which the goods have left the warehouse; `completed` always counts. */
+  STOCK_SENT_STATUS: 'orders.stock.sent_status',
+  /** Issue #3841 — whether a sent order's sold pieces are taken off the stock. */
+  STOCK_CONSUME_ON_SENT: 'orders.stock.consume_on_sent',
 } as const;
 
 const settings = defineModuleSettingsManifest({
@@ -77,6 +81,28 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'orders',
       valueType: 'string_list',
       defaultValue: [],
+    },
+    // Issue #3841 — the sold pieces of an order leave the stock when the order is sent.
+    // Platform-wide: whether goods left the warehouse is no channel's to decide.
+    {
+      code: ORDERS_SETTING_CODES.STOCK_SENT_STATUS,
+      name: 'Order status in which the goods are sent',
+      description:
+        "Reaching this status takes an order's pieces off the stock. Completed always counts, also when this status is gone.",
+      groupCode: 'orders',
+      valueType: 'string',
+      // Chosen from the configured statuses, as the review request's trigger is (issue #3133).
+      referenceSource: 'orders.status',
+      defaultValue: 'shipment_sent',
+    },
+    {
+      code: ORDERS_SETTING_CODES.STOCK_CONSUME_ON_SENT,
+      name: 'Take sent pieces off the stock',
+      description:
+        "A sent order's pieces leave on hand and reserved; a cancellation gives nothing back. No effect while Inventory is off.",
+      groupCode: 'orders',
+      valueType: 'boolean',
+      defaultValue: true,
     },
   ],
 });
@@ -149,7 +175,7 @@ export const manifest = defineModuleManifest({
   // rather than a flip-time refusal.
   dependencies: [
     // `_i18n` owns `adminI18nService`, from which the in-code order
-    // confirmation takes its sentences in the channel's language (issue #95).
+    // confirmation takes its sentences in the order's language (issue #95).
     // It declares `activation.nonDeactivatable`, so the edge costs no operator
     // an activation control.
     '_i18n',
@@ -248,7 +274,8 @@ export const manifest = defineModuleManifest({
       name: 'relatedPayerPolicyPort',
       kind: 'refuses-without',
       whenAbsent:
-        'an order naming a related payer cannot be placed or previewed; every other order is unaffected',
+        'an order naming a related payer cannot be placed or previewed, and an order from a quote naming ' +
+        'another payer than the buyer is stopped; every other order is unaffected',
       reason:
         '`specs/182-related-payers/` (research R-6) — placement and the total preview ask the ' +
         'policy port whether the named payer is usable, for its billing address and through it ' +
@@ -291,6 +318,20 @@ export const manifest = defineModuleManifest({
         '`effectiveState.isPresent`: with the owner absent the command reports credit ' +
         'holdings as not examined and still repairs stock. `dependencies` was never ' +
         'available, for the reason given on `creditLimitService` above.',
+    },
+    {
+      moduleId: 'credit_limits',
+      name: 'creditAvailabilityReadPort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'no order can be placed against a credit limit; an order that drew one can still be ' +
+        'cancelled or marked paid, and its reservation is released once the module is back on',
+      reason:
+        'Issue #3575 — an order with a total of 0 on the credit-limit method draws nothing, so ' +
+        'placement asks this read whether the organization has a limit instead of reserving. A ' +
+        '`lazyPort` forward with no fallback: with the owner off the placement is refused, as it ' +
+        'is by `creditLimitService` above, whose sentence this repeats. `dependencies` was never ' +
+        'available, for the reason given there.',
     },
     {
       moduleId: 'promotions',
@@ -502,6 +543,28 @@ export const manifest = defineModuleManifest({
         '`effectiveState.isPresent` per send and falls back to this module’s own baseline.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the figures shown before an order is marked refunded count no payment records, and a ' +
+        'refunded mark can be withdrawn without asking them',
+      reason:
+        'Issue #2904 — the figures behind the *refunded* mark, and whether a payment record says ' +
+        'the money went back, which an operator may then not undo. `effectiveState.isPresent` is ' +
+        'asked per call. Not `dependencies`: `payments` declares this module.',
+    },
+    {
+      moduleId: 'returns',
+      name: 'returnRefundReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the figures shown before an order is marked refunded count no returns',
+      reason:
+        'Issue #2904 — what the settled returns of an order refunded, withheld and took back, for ' +
+        'the same figures. `effectiveState.isPresent` is asked per call. Not `dependencies`: ' +
+        '`returns` declares this module.',
+    },
+    {
       moduleId: 'shipments',
       name: 'shippingEmailRendererPort',
       kind: 'degrades-without',
@@ -557,19 +620,26 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'invoices',
-      name: 'invoicePlacementApplyPort',
+      name: 'orderTransferDetailsPort',
       kind: 'degrades-without',
-      whenAbsent: 'an order is placed without a proforma document; nothing else about the order changes',
+      whenAbsent:
+        'the confirmation e-mail of an order paid by bank transfer says that the shop sends the ' +
+        'transfer details, instead of naming the proforma or the account',
       reason:
-        'The proforma row placement opens, on the placement `EntityManager` because ' +
-        '`invoices_order_fk` (`on delete restrict`) means it cannot exist before its order ' +
-        'does (feature 080, T048; D-169). Same ground as the two entries above: `invoices` ' +
-        'declares this module, so `dependencies` would close a cycle, and an acknowledged ' +
-        'edge would keep the bind and make `invoices.enabled` unusable, because this module ' +
-        'is non-deactivatable. `order-service.ts` asks `effectiveState.isPresent` before the ' +
-        'call and skips it whole. The degrade is the repair, not its cost: until T048 this ' +
-        'module wrote the row itself, so an operator who had switched invoicing off went on ' +
-        'having a document opened in every placement.',
+        'The proforma and the seller’s account are `invoices` data (issue #3302). Same ground as ' +
+        'the entries above: `invoices` declares this module, so `dependencies` would close a ' +
+        'cycle, and an acknowledged edge would make `invoices.enabled` unusable. The send asks ' +
+        '`effectiveState.isPresent` first, and an order is confirmed either way.',
+    },
+    {
+      moduleId: 'returns',
+      name: 'withdrawalFunctionReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the confirmation e-mail of a consumer’s order holds no link to withdraw from the contract',
+      reason:
+        'The withdrawal form, and who may use it, are `returns`’ (issue #905). That module declares ' +
+        'this one, so `dependencies` would close a cycle. The send asks `effectiveState.isPresent` ' +
+        'first, and an order is confirmed either way.',
     },
     {
       moduleId: 'invoices',
@@ -591,6 +661,18 @@ export const manifest = defineModuleManifest({
         'dispatch. `delivery_methods` serves the catalogue a buyer picks from, so its own ' +
         'seam closes the choice while the rest of order taking keeps working. Declaring it ' +
         'would kill `delivery_methods.enabled` for every deployment that takes orders.',
+    },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'order lines are not checked against a visibility category',
+      reason:
+        'Spec 202 (T081, FR-037, FR-039; research R-23 decision 3). Admin create, preview, reorder ' +
+        'and clone-to-quote ask the port whether the administrator may order each line, and the port ' +
+        'raises the refusal. `product_visibility_rules` is deactivatable and off by default: presence ' +
+        'is probed in front of the port (`index.ts`), absent reads as the system scope, and a call ' +
+        'made while present is never caught.',
     },
   ],
   /**
@@ -703,6 +785,8 @@ export const manifest = defineModuleManifest({
     { code: 'IDEMPOTENCY_KEY_REUSED' },
     { code: 'ORDER_NOT_CANCELLABLE' },
     { code: 'ORDER_NOT_FOUND' },
+    // Issue #3292 — a Polish billing tax id typed at checkout whose last digit does not match.
+    { code: 'ORDER_BILLING_TAX_ID_INVALID' },
     // Feature 154 — placement refuses a basket of another sales channel.
     { code: 'ORDER_SALES_CHANNEL_MISMATCH' },
     // Issue #515 — an operator's order on a customer's behalf names a channel
@@ -712,8 +796,11 @@ export const manifest = defineModuleManifest({
     // approval, with a token per approval state.
     {
       code: 'ORDER_CART_APPROVAL_REQUIRED',
-      tokens: ['cart_approval_not_submitted', 'cart_approval_pending', 'cart_approval_rejected'],
+      tokens: ['cart_approval_not_submitted', 'cart_approval_pending', 'cart_approval_rejected', 'cart_approval_coupon_dropped'],
     },
+    // Issue #3638 — the coupon on the buyer's basket no longer counts, and is off it.
+    { code: 'ORDER_COUPON_REMOVED', tokens: [] },
+    { code: 'ORDER_TOTAL_INCREASED', tokens: [] },
     { code: 'ORDER_SAVED_VIEW_NAME_TAKEN' },
     // Issue #86 — order-path refusals that were `VALIDATION_FAILED` with an
     // English sentence. The method pair keeps the `details.code` tokens its
@@ -732,7 +819,7 @@ export const manifest = defineModuleManifest({
     // `specs/199-quote-request-parties/` (FR-024) — a basket made from a quote whose
     // line currency is not the order's. Minted by this feature; owner and reason in
     // `MINTED_ERROR_CODES`.
-    { code: 'ORDER_CURRENCY_MISMATCH' },
+    { code: 'ORDER_CURRENCY_MISMATCH', tokens: ['payment_surcharge_currency_mismatch'] },
     // Issue #627 (#86) — the order-status configuration and the external API
     // intake. The status code is `details.statusCode`; the tokens pick the
     // sentence for the two raise sites a code has.
@@ -740,10 +827,18 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_STATUS_TERMINAL_HAS_TRANSITIONS', tokens: ['mark_terminal', 'add_transition'] },
     { code: 'ORDER_STATUS_NOT_DELETABLE', tokens: ['initial', 'system'] },
     // Issue #1574 — the money axis's transition graph refuses the move.
-    { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid'] },
+    { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid', 'payment_not_refunded', 'payment_refund_recorded'] },
+    // Issue #3765 — a returned overpayment is not recorded.
+    { code: 'ORDER_OVERPAYMENT_RETURN_REFUSED', tokens: ['nothing_owed', 'more_than_owed', 'future_date'] },
     { code: 'ORDER_STATUS_IN_USE' },
     { code: 'ORDER_INTAKE_LINES_REFUSED' },
     { code: 'ORDER_INTAKE_BUSY' },
+    // Issue #3898 — the screen that settles the stock of orders sent before the 0.118.0 upgrade.
+    { code: 'STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF' },
+    { code: 'STOCK_SETTLEMENT_OPEN' },
+    { code: 'STOCK_SETTLEMENT_NOT_PREVIEWED' },
+    { code: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE' },
+    { code: 'STOCK_SETTLEMENT_SCOPE_REFUSED' },
   ],
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base. This module had
@@ -775,6 +870,30 @@ export const manifest = defineModuleManifest({
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  /**
+   * Both codes are core `PERMISSION_CATALOGUE` rows, which carry their labels
+   * and name this module as their owner. Re-declaring them adds no owner and no
+   * label — it adds what only this module can state (D-175): the shared pickers
+   * its screens embed list through other modules' codes (issue #177). The
+   * orders list filters by organization (`customers:read`); creating an order —
+   * here and in `quick_order`'s order-on-behalf screen, which this code gates
+   * too — picks a customer, an organization and products (`customers:read`,
+   * `catalog:read`). Advisory: nothing refuses a role without them.
+   */
+  permissions: [
+    { code: 'orders:read', label: 'View orders', requires: ['customers:read'] },
+    {
+      code: 'orders:write',
+      label: 'Edit orders / change status',
+      requires: ['customers:read', 'catalog:read'],
+    },
+    // Issue #3898 — `inventory:write` is a **shared** gate (issue #213's shape): it guards the
+    // screen that settles the stock of orders sent before the 0.118.0 upgrade, which writes
+    // stock. Declaring it here makes this module a second owner, so the code stays grantable
+    // wherever the screen's routes enforce it (D-173). The routes refuse while `inventory` is
+    // off, so a role holding it then opens a screen that says why and writes nothing.
+    { code: 'inventory:write', label: 'Manage stock and warehouses' },
+  ],
   // Feature 047 — transactional emails owned by this module. Default subject +
   // content are registered at runtime via the EmailDefaultsRegistry.
   transactionalEmails: [
@@ -785,6 +904,21 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'customer.firstName', label: 'Customer first name', sampleValue: 'Anna' },
+        {
+          key: 'order.withdrawalUrl',
+          label: 'Link to withdraw from the contract (a consumer’s order only, empty otherwise)',
+          sampleValue: 'https://shop.example.com/orders/…/withdraw',
+        },
+        {
+          key: 'order.withdrawalUrlBelowItems',
+          label: 'The same link, for a button at the end (empty on an order of more than 100 lines)',
+          sampleValue: 'https://shop.example.com/orders/…/withdraw',
+        },
+        {
+          key: 'order.withdrawalUrlAboveItems',
+          label: 'The same link, for a button above the products (only on an order of more than 100 lines)',
+          sampleValue: ' ',
+        },
         { key: 'order.shippingLine', label: 'Delivery method line', sampleValue: 'Courier — 15.00 PLN' },
         { key: 'order.paymentLine', label: 'Payment method line', sampleValue: 'Card (+5.00 PLN)' },
         { key: 'order.discountsText', label: 'Applied discounts', sampleValue: '  none' },
@@ -792,7 +926,7 @@ export const manifest = defineModuleManifest({
           key: 'order.summaryText',
           label: 'Order summary',
           sampleValue:
-            '  Subtotal: 99.99 PLN\n  Tax: 23.00 PLN\n  Delivery: 15.00 PLN\n  Total: 137.99 PLN',
+            '  Subtotal net: 100.00 PLN\n  Delivery net: 13.00 PLN\n  Payment surcharge net: 2.03 PLN\n  Tax 23%: 26.46 PLN\n  Total gross: 141.49 PLN',
         },
         {
           key: 'order.shippingAddressText',
@@ -801,7 +935,14 @@ export const manifest = defineModuleManifest({
           sampleValueKey: 'emails.orderConfirmation.sample.shippingAddressText',
         },
         { key: 'order.billingAddressText', label: 'Billing address', sampleValue: '  Acme Sp. z o.o.' },
-        { key: 'order.items', label: 'Order line items (list)', sampleValue: '[{"name":"Widget A","sku":"W-A","quantity":2,"price":"120,00 PLN"},{"name":"Widget B","sku":"W-B","quantity":1,"price":"990,00 PLN"}]' },
+        { key: 'order.items', label: 'Order line items (list)', sampleValue: '[{"name":"Widget A — Colour: Red","sku":"W-A-RED","productName":"Widget A","productSku":"W-A","variantLabel":"Colour: Red","quantity":2,"price":"120,00 PLN"},{"name":"Widget B","sku":"W-B","quantity":1,"price":"990,00 PLN"}]' },
+        // Issue #3670 — set only on a long order, which the two sample lines are not, so the samples
+        // read as empty; an absent sample would show as `{order.moreItemsText}`.
+        { key: 'order.firstItems', label: 'The lines a long order shows (list, empty for a shorter one)', sampleValue: '[]' },
+        { key: 'order.moreItemsCount', label: 'How many more lines a long order has', sampleValue: '0' },
+        { key: 'order.moreItemsText', label: 'Sentence that says how many more lines there are', sampleValue: ' ' },
+        { key: 'order.moreItemsLinkText', label: 'Text of the link to a long order', sampleValue: ' ' },
+        { key: 'order.moreItemsUrl', label: 'Link to a long order', sampleValue: ' ' },
       ],
     },
     {
@@ -827,6 +968,11 @@ export const manifest = defineModuleManifest({
       group: 'orders',
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        {
+          key: 'order.url',
+          label: 'Link to the order’s page (empty when its address cannot be read)',
+          sampleValue: 'https://shop.example.com/orders/…',
+        },
       ],
     },
   ],
@@ -873,6 +1019,20 @@ export const manifest = defineModuleManifest({
       keywords: ['order status', 'lifecycle'],
       keywordsKey: 'actions.orderStatusConfig.keywords',
       weight: 225,
+    },
+    // Issue #3898 (Principle XVI) — the stock settlement screen has no sidebar row, so the
+    // palette is how it is found besides its two links. `inventory:write`, the code its routes
+    // enforce.
+    {
+      id: 'stock-settlement',
+      labelKey: 'actions.stockSettlement.label',
+      descriptionKey: 'actions.stockSettlement.description',
+      icon: 'Boxes',
+      targetRoute: '/orders/stock-settlement',
+      requiredPermission: 'inventory:write',
+      keywords: ['stock', 'settle', 'sent', 'reserved', 'upgrade'],
+      keywordsKey: 'actions.stockSettlement.keywords',
+      weight: 226,
     },
   ],
   /**
@@ -1017,5 +1177,11 @@ export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
       'List cancelled or paid orders still holding stock or credit; with --apply, release it.',
     run: async (context) =>
       (await import('./backend/cli/transition-effects-repair.js')).transitionEffectsRepair(context),
+  },
+  {
+    name: 'stock-settlement',
+    summary:
+      'Prepare and print the preview of settling the stock of orders sent before their pieces were taken off; --apply with --settlement applies it; --abandon closes it.',
+    run: async (context) => (await import('./backend/cli/stock-settlement.js')).stockSettlement(context),
   },
 ];

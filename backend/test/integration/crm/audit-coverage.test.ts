@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OpportunityHistoryResponseSchema, OpportunityTransitionResponseSchema } from '@endora-commerce/contracts';
+import { randomUUID } from 'node:crypto';
+import {
+  OpportunityHistoryResponseSchema,
+  OpportunityTransitionResponseSchema,
+  RFQ_PARTIES_CHANGED_EVENT,
+} from '@endora-commerce/contracts';
+import { CustomerAccount } from '../../helpers/package-entities.js';
+import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -17,6 +25,8 @@ import {
   removeCrmAssets,
   restoreDefaultCrmWorkflow,
   seedCrmAdmin,
+  setCrmSetting,
+  whenCrmEventSettled,
   seedCrmAsset,
   seedCrmOrder,
   setCrmMappings,
@@ -190,6 +200,45 @@ describe('crm audit coverage — every Opportunity Command is recorded against t
 
     expect((await call('DELETE', `/opportunities/${id}`)).statusCode).toBe(204);
     await expectRecorded(id, 'crm.opportunity.delete');
+  });
+
+  it('quote-led mode: a quote’s opportunity following its quote (`specs/209-quote-led-crm/` T039)', async () => {
+    await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+    try {
+      const quote = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));
+      const [pair] = await h
+        .em()
+        .fork()
+        .getConnection()
+        .execute<Array<{ opportunity_id: string }>>(
+          `select "opportunity_id" from "crm_quote_opportunities" where "quote_request_id" = ? and "state" = 'created'`,
+          [quote.id],
+        );
+      const em = h.em().fork();
+      const contact = em.create(CustomerAccount, {
+        organizationId: TEST_ORGANIZATION_ID,
+        email: `209-audit-${randomUUID().slice(0, 8)}@audit.example`,
+        passwordHash: 'x',
+        firstName: '209',
+        lastName: 'Audit',
+      });
+      await em.persist(contact).flush();
+      const detail = await h.app.inject({ method: 'GET', url: `/api/v1/admin/quote-requests/${quote.id}`, cookies: CRM_ADMIN });
+      const version = (detail.json() as { data: { version: number } }).data.version;
+      await whenCrmEventSettled(h, RFQ_PARTIES_CHANGED_EVENT, () => true, async () => {
+        const res = await h.app.inject({
+          method: 'PATCH',
+          url: `/api/v1/admin/quote-requests/${quote.id}/parties`,
+          cookies: CRM_ADMIN,
+          headers: { 'if-match': `"${version}"` },
+          payload: { customerAccountId: contact.id },
+        });
+        expect(res.statusCode, res.body).toBe(200);
+      });
+      await expectRecorded(pair!.opportunity_id, 'crm.opportunity.follow_quote');
+    } finally {
+      await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
+    }
   });
 
   it('covered every audited Opportunity action the module declares a label for', async () => {

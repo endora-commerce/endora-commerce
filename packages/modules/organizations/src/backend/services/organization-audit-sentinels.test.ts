@@ -135,7 +135,7 @@ const S = {
   name: 'S470-NAME',
   newName: 'S470-RENAMED',
   legalName: 'S470-LEGAL',
-  taxId: 'S470TAXID47',
+  taxId: 'PL4704704707',
   street: 'S470-STREET',
   city: 'S470-CITY',
   email: 's470@example.test',
@@ -290,6 +290,10 @@ describe('organization.update — audit state (issue #1029, D-288)', () => {
     const org = sentinelOrganization();
     const em: Record<string, unknown> = {
       findOne: async (_entity: unknown, where: { id: string }) => (where.id === ORG ? org : null),
+      // Issue #1031 — the row's lock, and the row of the changed values.
+      execute: async () => [],
+      create: (_entity: unknown, data: Record<string, unknown>) => ({ id: '00000000-0000-4000-8000-000000001031', ...data }),
+      persist: () => {},
       flush: async () => {},
     };
     const bus = busOver(em, audit);
@@ -552,6 +556,7 @@ describe('organization_role.create|update|delete — audit state (D-288, O-1)', 
         organizationId: ORG,
         name: null,
         nameNormalized: null,
+        nameCollisionKept: false,
         description: null,
         permissions: [],
         memberDefaultsOffered: [],

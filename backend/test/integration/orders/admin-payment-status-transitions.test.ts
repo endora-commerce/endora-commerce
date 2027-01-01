@@ -6,7 +6,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
-import { AdminUser, Order } from '../../helpers/package-entities.js';
+import { AdminUser, Order, Payment } from '../../helpers/package-entities.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
@@ -47,20 +47,28 @@ describe('admin payment-status transitions are enforced by the server (issue #15
   let languageBefore: string | null = null;
   const admin = { b2b_session: 'stub-admin-session' };
   const created: string[] = [];
+  // `specs/215-product-reviews/` T035d — what `order.payment_status_changed.v1` announced.
+  const announced: Array<Record<string, unknown>> = [];
+  let stopListening: (() => void) | undefined;
 
   beforeAll(async () => {
     h = await setupBackendServer();
     languageBefore =
       (await h.em().findOneOrFail(AdminUser, { id: TEST_ADMIN_ID })).preferredLanguage ?? null;
+    stopListening = h.eventBus.on('order.payment_status_changed.v1', (event: unknown) => {
+      announced.push(event as Record<string, unknown>);
+    });
   }, 60_000);
 
   afterAll(async () => {
+    stopListening?.();
     if (h) {
       await setAdminLanguage(languageBefore);
       if (created.length > 0) {
         const ids = `{${created.join(',')}}`;
         const connection = h.em().getConnection();
         await connection.execute(`delete from "order_transition_effects" where "order_id" = any(?::uuid[])`, [ids]);
+        await connection.execute(`delete from "payments" where "order_id" = any(?::uuid[])`, [ids]);
         await connection.execute(`delete from "orders" where "id" = any(?::uuid[])`, [ids]);
       }
     }
@@ -141,6 +149,8 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     return Number(row?.n ?? 0);
   }
 
+  const announcedFor = (orderId: string) => announced.filter((event) => event['orderId'] === orderId);
+
   function refusal(response: { statusCode: number; body: string }): ErrorBody['error'] {
     expect(response.statusCode, response.body).toBe(409);
     const error = (JSON.parse(response.body) as ErrorBody).error;
@@ -149,6 +159,21 @@ describe('admin payment-status transitions are enforced by the server (issue #15
   }
 
   // --- I1 — the four operator edges --------------------------------------------
+
+  it('is told beside the attempts, which it does not change (issue #3838)', async () => {
+    const orderId = await seedOrder('awaiting_payment');
+    const read = async (): Promise<{ paymentStatus: string; changedAt: string | null }> => {
+      const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${orderId}/payments`, cookies: admin });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { order: { paymentStatus: string; changedAt: string | null } }).order;
+    };
+    expect(await read()).toEqual({ paymentStatus: 'awaiting_payment', changedAt: null });
+    const before = Date.now();
+    expect((await change(orderId, 'paid')).statusCode).toBe(200);
+    const after = await read();
+    expect(after.paymentStatus).toBe('paid');
+    expect(Date.parse(after.changedAt!)).toBeGreaterThanOrEqual(before - 1000);
+  });
 
   it.each([
     ['awaiting_payment', 'paid'],
@@ -167,6 +192,17 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     expect(entries).toHaveLength(1);
     expect(entries[0]?.stateBefore).toEqual({ paymentStatus: from });
     expect(entries[0]?.stateAfter).toEqual({ paymentStatus: to });
+    // 215 T035d — announced once, after the commit, with the ids and both statuses.
+    expect(announcedFor(orderId)).toEqual([
+      expect.objectContaining({
+        orderId,
+        organizationId: TEST_ORGANIZATION_ID,
+        salesChannelId: '00000000-0000-4000-8000-0000000000c1',
+        from,
+        to,
+        actor: 'admin',
+      }),
+    ]);
   });
 
   // --- I2 / I3 — refusals write nothing ----------------------------------------
@@ -180,6 +216,7 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     expect(await paymentStatusOf(orderId)).toBe('refunded');
     expect(await auditEntries(orderId)).toHaveLength(0);
     expect(await effectRows(orderId)).toBe(0);
+    expect(announcedFor(orderId)).toEqual([]);
   });
 
   it.each(['awaiting_payment', 'failed', 'deferred'] as const)(
@@ -192,6 +229,7 @@ describe('admin payment-status transitions are enforced by the server (issue #15
       expect(error.details).toEqual({ code: 'payment_not_paid', from, to: 'refunded' });
       expect(await paymentStatusOf(orderId)).toBe(from);
       expect(await auditEntries(orderId)).toHaveLength(0);
+      expect(announcedFor(orderId)).toEqual([]);
     },
   );
 
@@ -234,6 +272,8 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     expect((again.json() as { data: { paymentStatus: string } }).data.paymentStatus).toBe('paid');
     expect(await effectRows(orderId)).toBe(1);
     expect(await auditEntries(orderId)).toHaveLength(1);
+    // 215 T035d — the first change was announced; the repeat, a no-op, was not.
+    expect(announcedFor(orderId)).toEqual([expect.objectContaining({ from: 'deferred', to: 'paid' })]);
   });
 
   // --- I7 — the schema still refuses what an operator can never set -----------
@@ -295,5 +335,114 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     expect(error.details).toEqual({ code: 'payment_refunded', from: 'refunded', to: 'paid' });
     expect(await paymentStatusOf(orderId)).toBe('refunded');
     expect(await auditEntries(orderId)).toHaveLength(0);
+  });
+
+  // --- Issue #2904 — the mark an operator set by hand --------------------------
+
+  describe('the refunded mark is read before it is set, and withdrawn (issue #2904)', () => {
+    const figures = (orderId: string) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${orderId}/refund-mark`, cookies: admin });
+    const withdraw = (orderId: string) =>
+      h.app.inject({ method: 'DELETE', url: `/api/v1/admin/orders/${orderId}/refund-mark`, cookies: admin });
+    const withdrawals = (orderId: string) =>
+      h.auditLogService.query({ action: 'order.refund_mark_withdraw', objectId: orderId });
+
+    async function seedPayment(orderId: string, status: 'paid' | 'partially_refunded' | 'refunded', refundedAmount: string) {
+      const em = h.em().fork();
+      const payment = em.create(Payment, {
+        orderId,
+        paymentMethodId: SEED_PAYMENT_METHOD_ID,
+        status,
+        amount: '123.00',
+        refundedAmount,
+        currency: 'PLN',
+      });
+      await em.persist(payment).flush();
+    }
+
+    it('answers the figures, and moves nothing', async () => {
+      const orderId = await seedOrder('paid');
+      await seedPayment(orderId, 'partially_refunded', '23.00');
+
+      const res = await figures(orderId);
+
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: unknown }).data).toEqual({
+        currency: 'PLN',
+        received: '123.00',
+        refunded: '23.00',
+        keptDamages: '0.00',
+        keptFees: '0.00',
+        markAdds: '100.00',
+        goodsKept: false,
+        withdrawable: false,
+      });
+      expect(await paymentStatusOf(orderId)).toBe('paid');
+    });
+
+    it('withdraws the mark: paid again, one audit entry, one announcement, no credit released', async () => {
+      const orderId = await seedOrder('paid', 'credit_limit');
+      expect((await change(orderId, 'refunded')).statusCode).toBe(200);
+      expect(((await figures(orderId)).json() as { data: { withdrawable: boolean } }).data.withdrawable).toBe(true);
+
+      const res = await withdraw(orderId);
+
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: { paymentStatus: string } }).data.paymentStatus).toBe('paid');
+      expect(await paymentStatusOf(orderId)).toBe('paid');
+      const entries = await withdrawals(orderId);
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({ stateBefore: { paymentStatus: 'refunded' }, stateAfter: { paymentStatus: 'paid' } });
+      expect(await effectRows(orderId)).toBe(0);
+      expect(announcedFor(orderId).at(-1)).toMatchObject({ from: 'refunded', to: 'paid', actor: 'admin' });
+
+      // Asked again, there is nothing left to withdraw and nothing is written.
+      expect((await withdraw(orderId)).statusCode).toBe(200);
+      expect(await withdrawals(orderId)).toHaveLength(1);
+      expect(announcedFor(orderId)).toHaveLength(2);
+      // And the mark may be set again.
+      expect((await change(orderId, 'refunded')).statusCode).toBe(200);
+    });
+
+    it('refuses a refund a payment recorded: it is not an operator’s mark', async () => {
+      const orderId = await seedOrder('refunded');
+      await seedPayment(orderId, 'refunded', '123.00');
+
+      const error = refusal(await withdraw(orderId));
+
+      expect(error.details).toEqual({ code: 'payment_refund_recorded', from: 'refunded', to: 'paid' });
+      expect(error.message).toBe('A payment of this order was refunded in full, so the refund cannot be withdrawn.');
+      expect(await paymentStatusOf(orderId)).toBe('refunded');
+      expect(await withdrawals(orderId)).toHaveLength(0);
+      expect(((await figures(orderId)).json() as { data: { withdrawable: boolean } }).data.withdrawable).toBe(false);
+    });
+
+    it('refuses an order that carries no mark', async () => {
+      const orderId = await seedOrder('awaiting_payment');
+      expect(refusal(await withdraw(orderId)).details).toEqual({
+        code: 'payment_not_refunded',
+        from: 'awaiting_payment',
+        to: 'paid',
+      });
+      expect(await paymentStatusOf(orderId)).toBe('awaiting_payment');
+    });
+
+    it('answers 404 for an order that does not exist, on both', async () => {
+      for (const id of [randomUUID(), 'not-an-id']) {
+        expect((await figures(id)).statusCode).toBe(404);
+        expect((await withdraw(id)).statusCode).toBe(404);
+      }
+    });
+
+    it.each(['payments', 'returns'] as const)('with %s switched off, both still answer', async (moduleId) => {
+      const orderId = await seedOrder('refunded');
+      await withModuleOff(moduleId, 'deactivated', async () => {
+        const res = await figures(orderId);
+        expect(res.statusCode, res.body).toBe(200);
+        expect((res.json() as { data: unknown }).data).toMatchObject({ received: '123.00', refunded: '0.00', withdrawable: true });
+        expect((await withdraw(orderId)).statusCode).toBe(200);
+      });
+      expect(await paymentStatusOf(orderId)).toBe('paid');
+    });
   });
 });

@@ -467,6 +467,71 @@ function contextBindings(sf: ts.SourceFile): Set<string> {
   return names;
 }
 
+/**
+ * The identifiers this file binds to a context's `di` (issue #1994):
+ * `const { di } = ctx`, `const { di: k } = ctx`, `const d = ctx.di`, and an
+ * alias of any of those (`const e = d`). Each is the same `ModuleContext.di`,
+ * so a call written on it is the seam `ctx.di.<member>(…)` is.
+ *
+ * Only a destructuring or a property read **of a context binding** counts: a
+ * `di` taken off anything else is not the platform's. Anything further — a
+ * `di` passed to a helper, stored on a field, or reassigned through a `let` —
+ * stays unplaceable, as a context handed elsewhere does.
+ */
+function kernelBindings(sf: ts.SourceFile, contexts: ReadonlySet<string>): Set<string> {
+  const names = new Set<string>();
+  const declarations: ts.VariableDeclaration[] = [];
+  const collect = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer !== undefined) declarations.push(node);
+    node.forEachChild(collect);
+  };
+  sf.forEachChild(collect);
+
+  const isContext = (node: ts.Expression): boolean => ts.isIdentifier(node) && contexts.has(node.text);
+  // Repeated to a fixed point, so an alias declared before the binding it
+  // copies is still read; each pass adds at least one name or stops.
+  let added = true;
+  while (added) {
+    added = false;
+    const add = (name: string): void => {
+      if (names.has(name)) return;
+      names.add(name);
+      added = true;
+    };
+    for (const declaration of declarations) {
+      const initializer = declaration.initializer!;
+      if (ts.isObjectBindingPattern(declaration.name) && isContext(initializer)) {
+        for (const element of declaration.name.elements) {
+          if (element.dotDotDotToken !== undefined || !ts.isIdentifier(element.name)) continue;
+          const property = element.propertyName ?? element.name;
+          if (ts.isIdentifier(property) && property.text === 'di') add(element.name.text);
+        }
+        continue;
+      }
+      if (!ts.isIdentifier(declaration.name)) continue;
+      if (
+        ts.isPropertyAccessExpression(initializer) &&
+        initializer.name.text === 'di' &&
+        isContext(initializer.expression)
+      ) {
+        add(declaration.name.text);
+      } else if (ts.isIdentifier(initializer) && names.has(initializer.text)) {
+        add(declaration.name.text);
+      }
+    }
+  }
+  return names;
+}
+
+/** `kernel.decorate(…)` on a `di` binding → `di.decorate`; `null` for any other call. */
+function kernelSeamOf(node: ts.CallExpression, kernels: ReadonlySet<string>): string | null {
+  const expression = node.expression;
+  if (!ts.isPropertyAccessExpression(expression)) return null;
+  const receiver = expression.expression;
+  if (!ts.isIdentifier(receiver) || !kernels.has(receiver.text)) return null;
+  return `di.${expression.name.text}`;
+}
+
 /** File-local `const x = '<literal>'` bindings, for a subject written once above. */
 function literalBindings(sf: ts.SourceFile): Map<string, string> {
   const bindings = new Map<string, string>();
@@ -698,6 +763,7 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
   for (const source of sources) {
     const sf = ts.createSourceFile(source.file, source.text, ts.ScriptTarget.Latest, true);
     const contexts = contextBindings(sf);
+    const kernels = kernelBindings(sf, contexts);
     const bindings = literalBindings(sf);
     const workers = workerBindings(sf, bindings);
     const imports = contractsImports(sf);
@@ -727,8 +793,9 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
         }
 
         const receiver = receiverOf(node);
-        if (receiver !== null && contexts.has(receiver.text)) {
-          const seam = calleeTailOf(node);
+        const kernelSeam = kernelSeamOf(node, kernels);
+        if (kernelSeam !== null || (receiver !== null && contexts.has(receiver.text))) {
+          const seam = kernelSeam ?? calleeTailOf(node);
           const [first, second] = node.arguments;
           switch (seam) {
             case 'di.register': {
@@ -1727,6 +1794,7 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
     }
   }
 
+  const guardSeamsRaised = new Set<string>();
   for (const site of sites) {
     const kind = SEAM_TO_KIND(classification, site.seam);
     // A site whose seam is classified `own-surface` or `not-a-seam` produces no
@@ -1775,7 +1843,18 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
       // tree holds, and an error beside it: composition refuses the wrap with
       // `GuardSeamDecorationError` since 0.114.0. Any other root-supplied name
       // (`redis`, `orm`, …) raises nothing here.
-      if (kind === 'decoration' && owner === null && isGuardSeamRegistration(site.subject)) {
+      //
+      // One finding per module and seam (issue #1994): the finding names a file
+      // and no line, so a second call on the same seam would repeat it word for
+      // word, and composition refuses the module once for that seam.
+      const guardSeamKey = `${site.moduleId}\u0000${site.subject}`;
+      if (
+        kind === 'decoration' &&
+        owner === null &&
+        isGuardSeamRegistration(site.subject) &&
+        !guardSeamsRaised.has(guardSeamKey)
+      ) {
+        guardSeamsRaised.add(guardSeamKey);
         note(
           'deprecated-decoration',
           site.file,

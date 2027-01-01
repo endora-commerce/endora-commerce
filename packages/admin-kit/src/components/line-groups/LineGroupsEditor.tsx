@@ -101,6 +101,15 @@ export interface LineGroupsEditorProps<TLine extends LineGroupsEditorLine> {
   tableHeader?: ReactNode;
   /** Table layout: the number of cells `renderLine` returns, for the spanning rows. */
   columnCount?: number;
+  /**
+   * `specs/208-quote-line-editing/` (FR-022) — a line that is one full-width row, such as a
+   * separator, rather than a set of cells. In table layout the editor renders it as **one cell
+   * spanning `columnCount`, unpadded**, and `renderLine` returns that cell's **content** (not a
+   * `<td>`). It drags, keyboard-moves and *Move to group*s like any line and is announced with
+   * `getLineLabel`. In list layout the block is rendered as it is. Its row or block carries
+   * `data-spanning`. Absent, every line is the caller's cells, as before.
+   */
+  isSpanning?: (line: TLine) => boolean;
   /** A fresh key for a new group. Defaults to a counter. */
   createGroupKey?: () => string;
   labels: LineGroupsEditorLabels;
@@ -263,12 +272,28 @@ export function LineGroupsEditor<TLine extends LineGroupsEditorLine>(
     />
   );
 
+  const spanning = (line: TLine): boolean => props.isSpanning?.(line) === true;
+  const spanningMark = (line: TLine): { 'data-spanning'?: '' } => (spanning(line) ? { 'data-spanning': '' } : {});
+  /** Table layout: the caller's cells, or a spanning line's content in one unpadded full-width cell. */
+  const lineCells = (line: TLine, slots: LineGroupsEditorLineSlots): ReactNode =>
+    spanning(line) ? (
+      <TableCell colSpan={columnCount} className="p-0">
+        {renderLine(line, slots)}
+      </TableCell>
+    ) : (
+      renderLine(line, slots)
+    );
+
   if (!grouped) {
     const bare = lines.map((line) =>
       tableLayout ? (
-        <TableRow key={line.key}>{renderLine(line, { handle: null, moveMenu: null })}</TableRow>
+        <TableRow key={line.key} {...spanningMark(line)}>
+          {lineCells(line, { handle: null, moveMenu: null })}
+        </TableRow>
       ) : (
-        <div key={line.key}>{renderLine(line, { handle: null, moveMenu: null })}</div>
+        <div key={line.key} {...spanningMark(line)}>
+          {renderLine(line, { handle: null, moveMenu: null })}
+        </div>
       ),
     );
     return (
@@ -435,9 +460,10 @@ export function LineGroupsEditor<TLine extends LineGroupsEditorLine>(
                   <TableRow
                     key={line.key}
                     {...(readOnly ? {} : reorder.getItemProps(line.key))}
+                    {...spanningMark(line)}
                     className={cn(reorder.dropTarget === line.key && 'border-t-2 border-t-ring')}
                   >
-                    {renderLine(line, lineSlots(section, line))}
+                    {lineCells(line, lineSlots(section, line))}
                   </TableRow>
                 ))
               )}
@@ -489,6 +515,7 @@ export function LineGroupsEditor<TLine extends LineGroupsEditorLine>(
                 <div
                   key={line.key}
                   {...(readOnly ? {} : reorder.getItemProps(line.key))}
+                  {...spanningMark(line)}
                   className={cn(reorder.dropTarget === line.key && 'border-t-2 border-ring')}
                 >
                   {renderLine(line, lineSlots(section, line))}

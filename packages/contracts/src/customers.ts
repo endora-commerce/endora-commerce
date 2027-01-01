@@ -7,8 +7,8 @@ import { ExtensionAttributesSchema } from './schema-extensions.js';
  * Customers (Klienci) module — feature 040.
  *
  * Boundary schemas for the customer-lifecycle surfaces: standalone
- * registration, the self-service address book + defaults, and the admin
- * customer list / detail. The `CustomerAccount` record itself is owned by
+ * registration, the self-service defaults, and the admin customer list /
+ * detail. The `CustomerAccount` record itself is owned by
  * the `customer_accounts` module; these schemas describe the HTTP contract
  * the `customers` module exposes on top of it.
  */
@@ -21,17 +21,6 @@ export type CustomerAddressKind = z.infer<typeof customerAddressKindSchema>;
 export const customerBlockSourceSchema = z.enum(['staff', 'org_owner']);
 export type CustomerBlockSource = z.infer<typeof customerBlockSourceSchema>;
 
-/**
- * The codes a redacted `customer_address` audit row keeps (issue #844) — the
- * legacy personal address book's rows (`specs/173-b2c-address-book-merge/`).
- *
- * Owner: `customers`; **codes only** — see `CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS`
- * for the rule they extend. `mergeRefusal` is the code a refused merge into the
- * Organization book records; `countryCode` is kept as the address scrub keeps
- * the country.
- */
-export const CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS: readonly string[] = ['countryCode', 'mergeRefusal'];
-
 export const customerLifecycleStatusSchema = z.enum([
   'active',
   'blocked',
@@ -43,34 +32,10 @@ export type CustomerLifecycleStatus = z.infer<
 
 // ── Addresses ─────────────────────────────────────────────────────────────
 //
-// `specs/173-b2c-address-book-merge/` release 1 retired the personal address
-// book for everyone: its routes answer `410 CUSTOMER_ADDRESS_BOOK_RETIRED`, and
-// every customer's one book is their Organization's (`organizations.ts` owns
-// those shapes). What is left here is the admin card's read, which lists the
-// rows the release-1 retirement job refused. Release 2 removes it with the
-// table.
-
-export const customerAddressSchema = z.object({
-  id: uuidSchema,
-  customerAccountId: uuidSchema,
-  kind: customerAddressKindSchema,
-  recipientName: z.string(),
-  street: z.string(),
-  city: z.string(),
-  postalCode: z.string(),
-  country: z.string(),
-  phone: z.string().nullable(),
-  isDefault: z.boolean(),
-  createdAt: isoDateTimeSchema,
-  updatedAt: isoDateTimeSchema,
-  /**
-   * Why the release-1 retirement job could not move this row into the
-   * Organization book — the owner's error code, for example
-   * `DICTIONARY_ENTRY_INACTIVE`. Present on the admin card's refused rows.
-   */
-  mergeRefusal: z.string().nullable().optional(),
-});
-export type CustomerAddress = z.infer<typeof customerAddressSchema>;
+// `specs/173-b2c-address-book-merge/` retired the personal address book in
+// release 1 and removed it in release 2: every customer's one book is their
+// Organization's (`organizations.ts` owns those shapes). What is left here is
+// the admin card's read of that book.
 
 /**
  * An organization-owned address (subset of the `addresses` module shape)
@@ -94,11 +59,11 @@ export type OrganizationAddressRef = z.infer<
 
 /**
  * `GET /api/v1/admin/customers/:id/addresses` — the admin card (OD-6): the
- * customer's Organization book, read-only, and under `personal` only the
- * personal-book rows the retirement job refused, each with its `mergeRefusal`.
+ * customer's Organization book, read-only. Release 2 of
+ * `specs/173-b2c-address-book-merge/` removed the `personal` list with the
+ * personal address book.
  */
 export const customerAddressBookSchema = z.object({
-  personal: z.array(customerAddressSchema),
   organization: z.array(organizationAddressRefSchema),
 });
 export type CustomerAddressBook = z.infer<typeof customerAddressBookSchema>;
@@ -113,12 +78,19 @@ export const customerDefaultsSchema = z.object({
 });
 export type CustomerDefaults = z.infer<typeof customerDefaultsSchema>;
 
-export const updateCustomerDefaultsRequestSchema = z.object({
-  paymentMethodId: uuidSchema.nullable().optional(),
-  deliveryMethodId: uuidSchema.nullable().optional(),
-  billingAddressId: uuidSchema.nullable().optional(),
-  shippingAddressId: uuidSchema.nullable().optional(),
-});
+/**
+ * `PUT /api/v1/me/customer/defaults` — the default payment and delivery
+ * method. The default addresses are reported by the `GET` and set in the
+ * Organization book (`specs/173-b2c-address-book-merge/` FR-010); since release
+ * 2 a body naming `billingAddressId` or `shippingAddressId` — or any other key —
+ * is refused as a validation error rather than ignored.
+ */
+export const updateCustomerDefaultsRequestSchema = z
+  .object({
+    paymentMethodId: uuidSchema.nullable().optional(),
+    deliveryMethodId: uuidSchema.nullable().optional(),
+  })
+  .strict();
 export type UpdateCustomerDefaultsRequest = z.infer<
   typeof updateCustomerDefaultsRequestSchema
 >;
@@ -146,6 +118,8 @@ export const customerRegistrationOptionsResponseSchema = z.object({
   data: z.object({
     /** `customers.allow_registration_without_organization`. */
     allowRegistrationWithoutOrganization: z.boolean(),
+    /** Issue #905 — a private customer has an account, whether or not one may still register. May be some minutes old. */
+    personalAccountExists: z.boolean().optional(),
   }),
 });
 export type CustomerRegistrationOptionsResponse = z.infer<

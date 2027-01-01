@@ -1,10 +1,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { DeadlockException } from '@mikro-orm/core';
 import { CustomerSessionRequiredError, ERROR_CODES, isAmountPrecisionIssue, isLineQuantityExceededIssue, isUnitPricePrecisionIssue, LINE_QUANTITY_MAX, type ErrorCode, type ErrorEnvelope, type ModuleErrorCode, type TranslationLanguage } from '@endora-commerce/contracts';
 import { ZodError, type core as zodCore } from 'zod';
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
 import { OrgWriteOutOfScopeError } from '../tenancy/tenant-context.js';
-import { localizableMessageRef } from './localizable-detail.js';
+import { carriesNul } from './refused-character.js';
+import { localizableDetail, localizableMessageRef } from './localizable-detail.js';
 import { installResponseLanguage } from './response-language.js';
+import { installResponseMessages, type ResponseMessageRef } from './response-messages.js';
 
 /**
  * Fastify plugin that converts every error — Zod validation failures, MikroORM unique-constraint
@@ -23,10 +26,11 @@ export class HttpError extends Error {
    */
   readonly code: ErrorCode | ModuleErrorCode;
   // The legacy shape (an array of {path, issue}) is preserved for Zod-style
-  // validation failures. Feature 022 introduced bulk-operation errors that
+  // validation failures; `issue` is optional since spec 202, whose line refusal
+  // names only the path (TM-15). Feature 022 introduced bulk-operation errors that
   // need a free-form object (e.g. `{ maxBatchSize: 200, attribute: "brand" }`).
   // Both shapes are propagated verbatim into the response envelope.
-  readonly details?: Array<{ path: string; issue: string }> | Record<string, unknown>;
+  readonly details?: Array<{ path: string; issue?: string }> | Record<string, unknown>;
   /**
    * Response headers this error implies, applied by the error handler below.
    *
@@ -44,7 +48,7 @@ export class HttpError extends Error {
     statusCode: number,
     code: ErrorCode | ModuleErrorCode,
     message: string,
-    details?: Array<{ path: string; issue: string }> | Record<string, unknown>,
+    details?: Array<{ path: string; issue?: string }> | Record<string, unknown>,
     headers?: Readonly<Record<string, string>>,
   ) {
     super(message);
@@ -150,9 +154,12 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
   // Feature 155 (D3/D4) — `request.responseLanguage()`, the one answer a
   // handler names a product in and this envelope translates the sentence into.
   const responseLanguage = installResponseLanguage(app, options.resolvePreferredLanguage);
+  installResponseMessages(app, (request, ref) => bundleSentence(options, ref, request));
   app.addHook('preSerialization', async (request, reply, payload) => {
     if (!options.translateErrorMessage || !isErrorEnvelope(payload)) return payload;
-    const target = options.errorTranslationTargets?.[payload.error.code];
+    // A refusal marked with its own sentence (`localizableError`) names it; any
+    // other is answered with the sentence registered for its code.
+    const target = localizableMessageRef(payload.error) ?? options.errorTranslationTargets?.[payload.error.code];
     if (!target) return payload;
     try {
       return await localizeErrorEnvelope(options, target, payload, request, reply, responseLanguage);
@@ -279,6 +286,8 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
           requestId,
         },
       };
+      const ownSentence = localizableMessageRef(error);
+      if (ownSentence) localizableDetail(envelope.error, ownSentence);
       for (const [name, value] of Object.entries(error.headers ?? {})) {
         reply.header(name, value);
       }
@@ -389,6 +398,52 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
       return;
     }
 
+    // Postgres deadlock (`40P01`) or serialization failure (`40001`) — issue
+    // #2225. A concurrent write lost the race; the client should retry. Mapped
+    // here, not in the Command Bus: hooks, the outbox and audit are not built
+    // to re-run. Unlike the other 4xx it is logged, at `warn`: the request was
+    // not at fault, and a deadlock that recurs is a lock-order defect the
+    // operator has to be able to see — this branch is only the safety net.
+    // A module that maps its own contention (`ORGANIZATION_WRITE_CONTENDED`)
+    // throws an `HttpError`, answered above, so it never reaches this branch.
+    if (isRetryableTransactionConflict(error)) {
+      request.log.warn(
+        { err: error, code: ERROR_CODES.TRANSACTION_CONFLICT },
+        'transaction conflict (deadlock or serialization failure) answered 409',
+      );
+      const envelope: ErrorEnvelope = {
+        error: {
+          code: ERROR_CODES.TRANSACTION_CONFLICT,
+          message: 'A concurrent write blocked this change. Try again.',
+          requestId,
+        },
+      };
+      reply.status(409).send(envelope);
+      return;
+    }
+
+    // A character the database does not store: a NUL, which PostgreSQL refuses
+    // ({@link UNSTORABLE_CHARACTER}). Answered as the client's
+    // mistake only when the request carries one ({@link carriesNul}); the same
+    // refusal of a value this server produced or fetched stays a logged 500.
+    // Logged at `warn`, unlike the other 4xx: a route that meets it does not
+    // check its input, and this branch is only the safety net.
+    if (hasSqlState(error, UNSTORABLE_CHARACTER) && carriesNul(request)) {
+      request.log.warn(
+        { err: error, code: ERROR_CODES.VALIDATION_FAILED },
+        'a character the database does not store, sent by the client, answered 400',
+      );
+      const envelope: ErrorEnvelope = {
+        error: {
+          code: ERROR_CODES.VALIDATION_FAILED,
+          message: 'The request contains a character that cannot be used.',
+          requestId,
+        },
+      };
+      reply.status(400).send(envelope);
+      return;
+    }
+
     // A request Fastify itself refused before any route hook ran — an empty
     // body declared as JSON, a malformed one, one over `bodyLimit`, a media type
     // with no parser. Fastify raises these as `FST_*` errors carrying the 4xx
@@ -439,6 +494,29 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
 }
 
 /**
+ * `request.responseMessage()`'s lookup (issue #2143): the bundle's sentence, or
+ * `null` where the envelope would keep the thrower's English. The empty string is
+ * no sentence of a bundle, so it stands for "nothing found".
+ */
+async function bundleSentence(
+  options: ErrorEnvelopeOptions,
+  ref: ResponseMessageRef,
+  request: FastifyRequest,
+): Promise<string | null> {
+  const target = 'code' in ref ? options.errorTranslationTargets?.[ref.code] : ref;
+  if (!options.translateErrorMessage || !target) return null;
+  const sentence = await options.translateErrorMessage({
+    moduleId: target.moduleId,
+    key: target.key,
+    language: await request.responseLanguage(),
+    originalMessage: '',
+    ...('params' in ref && ref.params ? { params: { ...ref.params } } : {}),
+    request,
+  });
+  return sentence === '' || hasUnfilledPlaceholder(sentence) ? null : sentence;
+}
+
+/**
  * The decoration itself: the written message replaced by the registered
  * sentence for its code, in the language this response is being answered in.
  *
@@ -464,7 +542,9 @@ async function localizeErrorEnvelope(
   // message is human prose safe to localize wholesale — replacing this one
   // with the generic localized string would destroy the token that API
   // consumers (and contract tests) depend on. Leave its message verbatim.
-  if (payload.error.code === ERROR_CODES.VALIDATION_FAILED) return payload;
+  // One that marks its sentence (`localizableError`, issue #3869) has said it is prose.
+  const own = localizableMessageRef(payload.error);
+  if (own === undefined && payload.error.code === ERROR_CODES.VALIDATION_FAILED) return payload;
   // The same phenomenon one code lower, written down somewhere else (issue
   // #65). A code such as `FORBIDDEN` is shared by every permission failure in
   // the tree, so its sentence has to be generic — "You do not have permission
@@ -501,8 +581,8 @@ async function localizeErrorEnvelope(
   // token above is read from — already on the wire, already surviving this
   // replacement — so a thrower that wants its refusal named says so once, in
   // the place a client can branch on too.
-  const params = messageParams(payload.error.details);
-  const token = refusalToken(payload.error.details);
+  const params = own ? own.params && { ...own.params } : messageParams(payload.error.details);
+  const token = own ? null : refusalToken(payload.error.details);
   const language = await responseLanguage(request);
   const translated = await options.translateErrorMessage({
     moduleId: target.moduleId,
@@ -785,6 +865,60 @@ function isFastifyClientError(error: unknown): error is { statusCode: number; me
     candidate.statusCode < 500 &&
     typeof candidate.message === 'string'
   );
+}
+
+/** How many levels of `cause` / `previous` {@link someInChain} reads. */
+const ERROR_CHAIN_MAX_DEPTH = 6;
+
+/** Deadlock and serialization failure. */
+const RETRYABLE_CONFLICT = ['40P01', '40001'];
+
+/**
+ * What PostgreSQL answers to a NUL character: in a text parameter, in a JSON
+ * value, and in the text of the statement itself, where the ORM writes some
+ * values and which the character cuts short (`08P01`, a protocol violation).
+ */
+const UNSTORABLE_CHARACTER = ['22021', '22P05', '08P01'];
+
+/**
+ * A Postgres deadlock or serialization failure the client may retry (issue
+ * #2225). Recognised by MikroORM's `DeadlockException`, or by the SQLSTATE on
+ * the error or anything it wraps (`40P01` / `40001` only — other class-40
+ * codes, and `55P03`, stay a logged 500).
+ */
+function isRetryableTransactionConflict(error: unknown): boolean {
+  return someInChain(error, (current) => current instanceof DeadlockException) || hasSqlState(error, RETRYABLE_CONFLICT);
+}
+
+/** Whether `error`, or anything it wraps, carries one of these SQLSTATEs. */
+function hasSqlState(error: unknown, codes: readonly string[]): boolean {
+  return someInChain(error, (current) => {
+    const { code } = current as { code?: unknown };
+    return typeof code === 'string' && codes.includes(code);
+  });
+}
+
+/**
+ * The walk follows both `cause` and MikroORM's `previous`, like
+ * `isWriteContention` in `organizations`; it is capped at
+ * {@link ERROR_CHAIN_MAX_DEPTH} levels and visits each error once, so a cyclic
+ * chain terminates.
+ */
+function someInChain(error: unknown, matches: (current: Error) => boolean): boolean {
+  const seen = new Set<Error>();
+  let level: unknown[] = [error];
+  for (let depth = 0; depth < ERROR_CHAIN_MAX_DEPTH && level.length > 0; depth += 1) {
+    const next: unknown[] = [];
+    for (const current of level) {
+      if (!(current instanceof Error) || seen.has(current)) continue;
+      seen.add(current);
+      if (matches(current)) return true;
+      const { cause, previous } = current as { cause?: unknown; previous?: unknown };
+      next.push(cause, previous);
+    }
+    level = next;
+  }
+  return false;
 }
 
 function isErrorEnvelope(payload: unknown): payload is ErrorEnvelope {

@@ -1,6 +1,7 @@
 import { raw, type EntityManager, type FilterQuery } from '@mikro-orm/postgresql';
 import {
   customFieldFilterUnavailable,
+  pickLocalized,
   type CustomerAccountReadPort,
   type CustomFieldFilters,
   type CustomFieldListFilterCondition,
@@ -175,7 +176,12 @@ export class OrderListService {
     private readonly customFieldListFilter: Pick<CustomFieldListFilterPort, 'condition'> | null = null,
   ) {}
 
-  async list(query: OrderListQuery, scope?: OrderListScope): Promise<OrderListResult> {
+  async list(
+    query: OrderListQuery,
+    scope?: OrderListScope,
+    /** Issue #2602 — the language the admin is answered in; names the sales channels. */
+    language?: string,
+  ): Promise<OrderListResult> {
     const em = this.emFactory();
 
     // Base filter shared by the page query and the per-status counts.
@@ -275,7 +281,7 @@ export class OrderListService {
       offset,
     });
 
-    const rows = await this.toRows(em, orders);
+    const rows = await this.toRows(em, orders, language);
     return { rows, total, counts, paymentStatusCounts };
   }
 
@@ -434,7 +440,7 @@ export class OrderListService {
     return counts;
   }
 
-  private async toRows(em: EntityManager, orders: Order[]): Promise<AdminOrderRow[]> {
+  private async toRows(em: EntityManager, orders: Order[], language?: string): Promise<AdminOrderRow[]> {
     if (orders.length === 0) return [];
     const orgIds = [...new Set(orders.map((o) => o.organizationId))];
     const custIds = [...new Set(orders.map((o) => o.placedByCustomerAccountId))];
@@ -449,7 +455,7 @@ export class OrderListService {
     const custName = new Map(
       customers.map((c) => [c.id, `${c.firstName} ${c.lastName}`.trim() || c.email]),
     );
-    const channelName = new Map(channels.map((c) => [c.id, resolveChannelName(c.name)]));
+    const channelName = new Map(channels.map((c) => [c.id, orderListChannelName(c.name, language)]));
     const statusName = new Map(graph.statuses.map((s) => [s.code, s.name]));
 
     return orders.map((o) => ({
@@ -475,9 +481,13 @@ export class OrderListService {
   }
 }
 
-/** Pick a human display name from a multilingual channel-name record. */
-function resolveChannelName(name: Record<string, string>): string | null {
-  return name['en'] ?? name['en-US'] ?? Object.values(name)[0] ?? null;
+/**
+ * A channel's name in the language the list is answered in (issue #2602): `pickLocalized`'s order
+ * — the exact tag, a tag of the same primary language, English, any stored name — else `null`.
+ * Without a language, English first, as before.
+ */
+export function orderListChannelName(name: Record<string, string>, language: string | undefined): string | null {
+  return pickLocalized(name, language) || null;
 }
 
 function parseSort(sort: string | undefined): { field: string; dir: 'asc' | 'desc' } {

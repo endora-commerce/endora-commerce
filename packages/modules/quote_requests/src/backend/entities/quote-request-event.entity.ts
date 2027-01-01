@@ -36,7 +36,13 @@ export type QuoteRequestEventType =
   // `specs/199-quote-request-parties/` (data-model §2) — the contact, branch or
   // a set payer changed; or an empty payer was filled, and nothing else.
   | 'parties-changed'
-  | 'parties-filled';
+  | 'parties-filled'
+  // `specs/219-quote-base-document/` (data-model §3) — the share of a quote derived
+  // from this one closed it; payload `{ type: 'superseded', supersededByRfqId }`.
+  | 'superseded'
+  // Issue #3558 — an operator set the variant of a line stored without one; payload
+  // `{ type: 'variant-completed', productName }`.
+  | 'variant-completed';
 
 /**
  * Classified `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')` (issue

@@ -89,9 +89,8 @@ export const contributions: AdminContributions = {
   ],
   zones: [
     zoneComponent('category.editor.after', () => import('./zones/CategoryDisplayMode.js'), {
-      // The only contribution to this place, so the weight orders nothing
-      // today. Declared rather than defaulted so a second contributor arrives
-      // beside it rather than ahead of it by accident.
+      // First of two contributions to this place: `sales_channels`' channel
+      // membership follows at 200 (issue #2680).
       weight: 100,
       requiredPermission: READ_PERMISSION,
     }),

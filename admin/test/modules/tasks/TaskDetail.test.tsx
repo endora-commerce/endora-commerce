@@ -1,7 +1,9 @@
+import { useState, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import type { TaskDetail as TaskDetailData } from '@endora-commerce/contracts';
@@ -169,6 +171,33 @@ describe('TaskDetail — the header and the context card', () => {
 });
 
 describe('TaskDetail — writing', () => {
+  it('gives the focus back to the menu when a move is chosen as soon as another answer is drawn', async () => {
+    postSpy.mockResolvedValue({ data: { task: taskDetail({ status: STATUS.in_progress }), openSubtasks: 0 } });
+    // The page is drawn again by an answer that is no press: its priorities, its history, the shell's own.
+    let answer: () => void = () => undefined;
+    function Drawn(): ReactNode {
+      const [read, setRead] = useState(false);
+      answer = () => setRead(true);
+      return (
+        <>
+          {read ? <p>Another answer</p> : null}
+          <TaskDetail />
+        </>
+      );
+    }
+    renderTasks(<Drawn />, { path: `/tasks/${TASK_ID}`, pattern: '/tasks/:id' });
+    await openMoveMenu();
+    await pressOnCommit({
+      after: () => setTimeout(answer, 5),
+      ready: () => screen.queryByText('Another answer'),
+      press: () => within(screen.getByRole('group', { name: MOVE_LABEL })).getByRole('button', { name: STATUS.in_progress.name }),
+      then: () => {
+        expect(within(title()).getByText(STATUS.in_progress.name)).toBeInTheDocument();
+        expect(moveMenu()).toHaveFocus();
+      },
+    });
+  });
+
   it('changes the status through the Move to… menu, the workflow move, and shows the answer', async () => {
     postSpy.mockResolvedValue({ data: { task: taskDetail({ status: STATUS.in_progress }), openSubtasks: 0 } });
     await renderPage();
@@ -265,7 +294,7 @@ describe('TaskDetail — writing', () => {
     await userEvent.type(start, '12/24/2026');
     await userEvent.click(screen.getByRole('button', { name: core('common.action.save') }));
     const details = screen.getByRole('region', { name: en('detail.details') });
-    expect(await within(details).findByRole('alert')).toHaveTextContent('The start date cannot be after the due date.');
+    await waitFor(() => expect(within(details).getByRole('alert')).toHaveTextContent('The start date cannot be after the due date.'));
     // The kit's DateInput (#1881): the kept draft in the admin UI language, the refusal
     // first in its description and the format after it.
     expect(start).toHaveValue('12/24/2026');
@@ -456,6 +485,47 @@ describe('TaskDetail — history and the zone', () => {
         { exact: false },
       ),
     ).toBeTruthy();
+  });
+
+  it('shows a reminder moved with the due date with its new time (#2535)', async () => {
+    const before = '2026-10-29T08:00:00.000Z';
+    const after = '2026-10-30T08:00:00.000Z';
+    const reminder = {
+      reminderId: '00000000-0000-4000-8000-0000000025b1',
+      mode: 'relative',
+      offsetMinutes: 60,
+      recipientIds: [ME_ID],
+      createdById: ME_ID,
+    };
+    getSpy.mockImplementation((path: string) => {
+      if (path === TASK_PATH) return Promise.resolve({ data: current });
+      if (path === WORKFLOW_PATH) return Promise.resolve({ data: workflow() });
+      if (path.startsWith(`${TASK_PATH}/history`)) {
+        return Promise.resolve(
+          historyPage([
+            historyEntry({
+              id: 'h1',
+              action: 'tasks.reminder.moved_with_due',
+              before: { ...reminder, remindAt: before },
+              after: { ...reminder, remindAt: after, reason: 'due_changed' },
+            }),
+          ]),
+        );
+      }
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    await renderPage();
+    const history = await historyTab();
+    expect(
+      await within(history).findByRole('heading', { name: en('auditLog.tasks.reminder.moved_with_due') }),
+    ).toBeTruthy();
+    expect(within(history).getByText(en('history.field.remindAt'))).toBeTruthy();
+    const moment = (iso: string) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+    expect(within(history).getByText(moment(after))).toBeTruthy();
+    expect(within(history).getByText(moment(before))).toBeTruthy();
+    // Identifiers and codes are never a row.
+    expect(within(history).queryByText(ME_ID)).toBeNull();
+    expect(within(history).queryByText('due_changed')).toBeNull();
   });
 
   it('mounts the task.detail.after zone with the Task id, naming no contributor', () => {

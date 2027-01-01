@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
-import { notFound } from 'next/navigation';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
 import { Breadcrumbs, type BreadcrumbCrumb } from '../../../components/Breadcrumbs';
 import { CmsPageRenderer } from '../../../components/CmsPageRenderer';
@@ -8,13 +8,21 @@ import { OrganizationJsonLd } from '../../../components/seo/OrganizationJsonLd';
 import { getCmsPageBySlug, normalizeCmsUrlPath } from '../../../lib/api/cms';
 import { getHomepageConfig } from '../../../lib/api/homepage';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { PageLanguagePathsMarker } from '../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../lib/server-context';
+import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { cmsSocialMetadata } from '../../../lib/seo/cms-share-metadata';
 import { canonicalPath } from '../../../lib/seo/route-seo';
+import { withSeoMetaOverrides } from '../../../lib/seo/seo-meta-overrides';
+import { getSeoMetaOverrides } from '../../../lib/api/seo-meta';
+import { getPageDirectives } from '../../../lib/api/seo-directives';
+import { pageHeadMetadata } from '../../../lib/seo/page-head';
 import { cmsRenderLocation, type PageSearchParams } from '../../../lib/page-builder/render-location';
 import { seo } from './seo';
-import { localePermanentRedirect, localizedAlternates } from '../../../lib/i18n/navigation';
+import { localePermanentRedirect, localizedAlternates, redirectToExistingVersion } from '../../../lib/i18n/navigation';
 import { stripLocalePrefix, type UrlLanguageState } from '../../../lib/i18n/locale-path';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string[] }>;
@@ -37,10 +45,16 @@ interface PageProps {
  * is rendered by `CmsPageRenderer` here exactly as it is on the home page.
  */
 
+/**
+ * Issue #2688 — the title, description and sharing card take the operator's
+ * SEO overrides for this page in the language it was served in, where `seo`
+ * holds them; every other field, and the whole head while `seo` is off, is the
+ * page's own.
+ */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const path = normalizeCmsUrlPath(slug.join('/'));
-  const { ctx, urlState, locale } = await getServerContext();
+  const { ctx, urlState, locale, modules } = await getServerContext();
   const page = await getCmsPageBySlug(path, ctx);
   if (!page) return { title: tForLocale(locale)('content.notFound.title'), robots: { index: false, follow: false } };
   // R19D: the canonical address is the page's public path, which differs from
@@ -51,18 +65,45 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   // URL (its own slug, OR-7), plus `x-default` — the default language's unprefixed URL.
   const fallback = await localizedAlternates(canonicalPath(seo.route, { slug: publicPath(page, path).split('/') }));
   const canonical = page.url ?? fallback.canonical;
-  const languages = page.alternates !== undefined ? hreflangAlternates(page, urlState) : fallback.languages;
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates(
+    page.alternates !== undefined ? hreflangAlternates(page, urlState) : fallback.languages,
+  );
   // Feature 163 (FR-033, FR-034): the sharing card — image, locale and its
   // alternates.
   const social = cmsSocialMetadata(page, canonical);
+  // Spec 220 — the page's own robots directive and canonical override in the language it is served
+  // in, read beside its meta overrides (neither rejects; `null` leaves the head as it was). The home
+  // page never reaches here with its own address: that address redirects to `/` (FR-018).
+  const target = { entityType: 'cms_page', entityId: page.id, language: page.language } as const;
+  const [overrides, directives] = await Promise.all([
+    getSeoMetaOverrides(target, ctx, modules),
+    getPageDirectives(target, ctx, modules),
+  ]);
+  const pageHead = pageHeadMetadata({ canonical, languages }, { directives });
+  const head = withSeoMetaOverrides(
+    {
+      title: social.title,
+      // `null`: a page about one thing has its own description or none, never the layout's (issue #2955).
+      description: page.meta.description ?? null,
+      openGraph: social.openGraph,
+      twitter: social.twitter,
+    },
+    overrides,
+  );
   return {
-    title: social.title,
-    description: page.meta.description ?? undefined,
+    title: head.title,
+    description: head.description,
     keywords: page.meta.keywords ?? undefined,
-    // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL.
-    alternates: { canonical, ...(languages ? { languages } : {}) },
-    openGraph: social.openGraph,
-    twitter: social.twitter,
+    // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL. Spec 220 —
+    // `resolvePageHead` over them (`page-head-resolution.md` §3b).
+    ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
+    alternates: {
+      canonical: pageHead.alternates.canonical,
+      ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
+    },
+    openGraph: head.openGraph,
+    twitter: head.twitter,
   };
 }
 
@@ -74,9 +115,13 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   const t = tForLocale(locale);
   const [page, { cmsPageSlug }] = await Promise.all([
     getCmsPageBySlug(path, ctx),
-    getHomepageConfig(ctx),
+    // Only asks whether this page's address is `/`; unread, the page keeps its own, and a missing one its 404.
+    getHomepageConfig(ctx).catch(() => ({ cmsPageSlug: null })),
   ]);
-  if (!page) notFound();
+  // Spec 213 — every path no other route claims ends here: a rule only this visitor may
+  // follow can still answer it.
+  if (!page) return notFoundOrRedirect();
+  const origin = (await pageOrigin()).toString();
 
   // The page an operator selected as the home page is served at `/` and
   // nowhere else (contract §1.3): the row does not gain a second address, it
@@ -103,6 +148,13 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   if (cmsPageSlug !== null && [path, canonical, ...flatSlugs].includes(normalizeCmsUrlPath(cmsPageSlug))) {
     return await localePermanentRedirect('/');
   }
+
+  // Issue #3211 — asked for in a language it does not have, the page is at the address of the version
+  // the backend chose. Temporary: the missing version may be written tomorrow. A page in none of the
+  // channel's languages has no such address and is served as it is; so is one whose address a redirect
+  // rule covers (`redirectToExistingVersion`).
+  const existing = page.language === locale ? undefined : page.alternates?.find(({ language }) => language === page.language);
+  if (existing) await redirectToExistingVersion(existing.url);
 
   // R19D (T285): one address per page. The flat slug of a page served under
   // its parent's path still resolves, and answers a permanent redirect to it.
@@ -132,6 +184,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   // another of its languages. `contents`: the wrapper draws no box.
   return (
     <div lang={page.language} className="contents">
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
       {/* Feature 163 (FR-035): the organisation's data on every CMS page, not only on `/`. */}
       <OrganizationJsonLd ctx={ctx} />
       {breadcrumbs.visible && breadcrumbs.overlay === true ? (
@@ -142,7 +195,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
         // section's own top padding, which the editor sets.
         <div data-cmsb-scheme={breadcrumbs.scheme} data-breadcrumbs-overlay="" className="relative z-20 h-0">
           <div className="absolute inset-x-0 top-0 mx-auto max-w-[var(--cmsb-container,1360px)] px-[var(--cmsb-gutter,24px)] pt-[24px] max-md:pt-[16px]">
-            <Breadcrumbs locale={locale} crumbs={crumbs} scheme={breadcrumbs.scheme} />
+            <Breadcrumbs locale={locale} origin={origin} crumbs={crumbs} scheme={breadcrumbs.scheme} />
           </div>
         </div>
       ) : breadcrumbs.visible ? (
@@ -163,7 +216,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
                 : 'mx-auto max-w-[var(--cmsb-container,1360px)] px-[var(--cmsb-gutter,24px)] pt-[24px] pb-[16px] max-md:pt-[16px]'
             }
           >
-            <Breadcrumbs locale={locale} crumbs={crumbs} scheme={breadcrumbs.scheme} />
+            <Breadcrumbs locale={locale} origin={origin} crumbs={crumbs} scheme={breadcrumbs.scheme} />
           </div>
         </div>
       ) : null}
@@ -178,7 +231,8 @@ const DEFAULT_BREADCRUMBS: CmsResolvedPage['breadcrumbs'] = { visible: true, sch
  * The `hreflang` alternates (R24, feature 167): the backend's prefixed URL of every
  * language the page is served in, plus `x-default` — the default language's URL
  * without its prefix (url-shape §8), when the page is served in the default language.
- * A page in one language lists that one (FR-030: the languages it is available in).
+ * A page in one language ends up with none (issue #3208): `pageHeadMetadata` writes
+ * alternates only when they pair two languages, as the sitemap does.
  */
 function hreflangAlternates(page: CmsResolvedPage, urlState: UrlLanguageState): Record<string, string> | undefined {
   const alternates = page.alternates ?? [];

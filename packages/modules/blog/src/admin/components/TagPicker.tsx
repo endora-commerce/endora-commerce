@@ -3,12 +3,7 @@ import type { BlogTagDetail } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Badge, Button, Input, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { blogClient } from '../api/blog-client.js';
-import { normalize } from '@endora-commerce/admin-kit/lib';
-
-function pickName(name: Record<string, string> | undefined | null, fallback: string): string {
-  if (!name) return fallback;
-  return name['en-US'] ?? Object.values(name)[0] ?? fallback;
-}
+import { normalize, useAdminName } from '@endora-commerce/admin-kit/lib';
 
 interface TagPickerProps {
   /** Ordered list of currently-attached tag ids. */
@@ -18,6 +13,8 @@ interface TagPickerProps {
 
 export function TagPicker({ value, onChange }: TagPickerProps): ReactNode {
   const t = useTranslation('blog');
+  // Issue #2602 — a post's, tag's or category's name in the admin's language.
+  const pickName = useAdminName();
   const [allTags, setAllTags] = useState<BlogTagDetail[]>([]);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);

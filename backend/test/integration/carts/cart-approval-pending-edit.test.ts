@@ -6,6 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
@@ -106,6 +107,12 @@ describe('an edit to a pending cart returns it to its pre-submission state (issu
       payload: { name: `Issue 649 coupon ${RUN}`, code: COUPON, kind: 'percentage_off', value: 5 },
     });
     expect(promotion.statusCode, promotion.body).toBe(201);
+    const channel = await em.findOneOrFail(SalesChannel, { code: 'pl_retail' });
+    await h.salesChannels.membershipService.addToChannel(
+      channel.id,
+      'promotion',
+      (promotion.json() as { data: { id: string } }).data.id,
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -250,25 +257,45 @@ describe('an edit to a pending cart returns it to its pre-submission state (issu
     await expectWithdrawn(3);
   });
 
-  it('removing a coupon', async () => {
+  it('a coupon that is refused leaves the submission as it was and records nothing', async () => {
     await submit();
+    const before = await stored();
+    const entries = async (): Promise<number> => {
+      const [row] = (await h
+        .em()
+        .getConnection()
+        .execute(`select count(*)::int as "n" from "audit_log_entries" where "object_id" = ?`, [cartId])) as Array<{
+        n: number;
+      }>;
+      return row!.n;
+    };
+    const entriesBefore = await entries();
+    const res = await call(MEMBER, 'POST', '/api/v1/cart/coupon', { code: `NONE${RUN.toUpperCase()}` });
+    expect(res.statusCode, res.body).toBeGreaterThanOrEqual(400);
+    expect(await stored()).toEqual(before);
+    expect(await withdrawals()).toHaveLength(4);
+    expect(await entries()).toBe(entriesBefore);
+    expect(await pendingIds()).toContain(cartId);
+  });
+
+  it('removing a coupon', async () => {
     const res = await call(MEMBER, 'DELETE', '/api/v1/cart/coupon');
     expect(res.statusCode, res.body).toBe(200);
     expect((await stored()).applied_promotion_code).toBeNull();
     await expectWithdrawn(4);
   });
 
-  it('an approved cart re-armed by an edit is withdrawn by the next edit', async () => {
+  it('an approved cart leaves approval with the first edit, not with the second (issue #3633)', async () => {
     await submit();
     const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
     expect(approve.statusCode, approve.body).toBe(200);
 
     await addLine(SEED_PRODUCT_102_ID);
-    expect((await stored()).approval_status).toBe('pending');
-    expect(await pendingIds()).toContain(cartId);
+    expect((await stored()).approval_status).toBe('not_required');
+    expect(await pendingIds()).not.toContain(cartId);
 
     await addLine(SEED_PRODUCT_102_ID);
-    await expectWithdrawn(5);
+    expect((await stored()).approval_status).toBe('not_required');
   });
 
   it('submitted again, the cart is approved', async () => {

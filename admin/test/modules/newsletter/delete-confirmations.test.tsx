@@ -26,6 +26,7 @@ const deleteBlock = vi.fn();
 const deleteSubscriber = vi.fn();
 const deleteTag = vi.fn();
 const deleteCustomField = vi.fn();
+const subscriberDeletionProof = vi.fn();
 const listBlocks = vi.fn();
 const listSubscribers = vi.fn();
 const listTags = vi.fn();
@@ -37,6 +38,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (): ReactNode => <div />,
   EmailVariablesProvider: ({ children }: { children: ReactNode }): ReactNode => <>{children}</>,
   mergeEmailVariables: () => [],
@@ -53,6 +56,7 @@ vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client
     listCustomFields: () => listCustomFields(),
     deleteBlock: (id: string) => deleteBlock(id),
     deleteSubscriber: (id: string) => deleteSubscriber(id),
+    subscriberDeletionProof: (id: string) => subscriberDeletionProof(id),
     deleteTag: (id: string) => deleteTag(id),
     deleteCustomField: (id: string) => deleteCustomField(id),
     subscribersExportUrl: () => '/export.csv',
@@ -91,7 +95,21 @@ beforeEach(() => {
   listSubscribers.mockReset().mockResolvedValue({ items: [SUBSCRIBER], total: 1, scopeNotice: null });
   listTags.mockReset().mockResolvedValue({ items: [TAG] });
   listCustomFields.mockReset().mockResolvedValue({ items: [FIELD] });
+  subscriberDeletionProof.mockReset().mockResolvedValue({ proof: 'kept' });
 });
+
+function renderSubscribers(language: 'en' | 'pl' = 'en'): void {
+  renderWithI18n(
+    withSession(
+      <MemoryRouter>
+        <SubscribersPage />
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['*'] }) },
+    ),
+    bundle(language),
+    language === 'pl' ? { language: 'pl' as const } : undefined,
+  );
+}
 
 async function clickDelete(rowText: string, label = 'Delete'): Promise<HTMLElement> {
   const cell = await screen.findByText(rowText);
@@ -154,7 +172,7 @@ describe('newsletter deletes ask first (#1464)', () => {
     expect(dialog).toHaveTextContent('“VIP”');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete tag' }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Tag "vip" is used by a campaign or an automation.');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Tag "vip" is used by a campaign or an automation.'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -166,5 +184,83 @@ describe('newsletter deletes ask first (#1464)', () => {
     expect(dialog).toHaveTextContent('„Company” (company)');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Usuń pole' }));
     await waitFor(() => expect(deleteCustomField).toHaveBeenCalledWith('f1'));
+  });
+});
+
+/**
+ * Issue #3755 — before the operator confirms, the subscriber dialog says what is kept of this subscriber's
+ * consents and whether the address is e-mailed: the server's answer for the subscriber, asked when the dialog
+ * opens, since it depends on their records, their status and whether a usable key is set now.
+ */
+describe('newsletter subscriber delete — the proof of consents (#3755)', () => {
+  it('asks for the subscriber, and says a proof is kept, where and for whom, and that the address is told once', async () => {
+    renderSubscribers();
+    const dialog = await clickDelete('ann@example.test');
+
+    expect(subscriberDeletionProof).toHaveBeenCalledWith('s1');
+    expect(dialog).toHaveTextContent('separate archive of e-mail consents');
+    expect(dialog).toHaveTextContent('only authorised staff');
+    expect(dialog).toHaveTextContent('the address gets one e-mail');
+    expect(dialog).not.toHaveTextContent('No e-mail is sent');
+  });
+
+  it('promises no e-mail to a subscriber who never confirmed or whose e-mails bounce', async () => {
+    subscriberDeletionProof.mockResolvedValue({ proof: 'kept_without_email' });
+    renderSubscribers();
+    const dialog = await clickDelete('ann@example.test');
+
+    expect(dialog).toHaveTextContent('separate archive of e-mail consents');
+    expect(dialog).toHaveTextContent('No e-mail is sent');
+    expect(dialog).not.toHaveTextContent('the address gets one e-mail');
+  });
+
+  it('says nothing is kept and no e-mail is sent for a subscriber with no consent records', async () => {
+    subscriberDeletionProof.mockResolvedValue({ proof: 'none' });
+    renderSubscribers();
+    const dialog = await clickDelete('ann@example.test');
+
+    expect(dialog).toHaveTextContent('no consent records');
+    expect(dialog).toHaveTextContent('no e-mail is sent');
+    expect(dialog).not.toHaveTextContent('separate archive of e-mail consents');
+  });
+
+  it('says beforehand that no proof is kept when the archive has no usable key, and still deletes', async () => {
+    subscriberDeletionProof.mockResolvedValue({ proof: 'not_kept' });
+    renderSubscribers();
+    const dialog = await clickDelete('ann@example.test');
+
+    expect(dialog).toHaveTextContent('No record of their consents is kept');
+    expect(dialog).toHaveTextContent('no e-mail is sent');
+    expect(dialog).not.toHaveTextContent('separate archive of e-mail consents');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete subscriber' }));
+    await waitFor(() => expect(deleteSubscriber).toHaveBeenCalledWith('s1'));
+  });
+
+  it('claims nothing when the answer cannot be had', async () => {
+    subscriberDeletionProof.mockRejectedValue(new Error('offline'));
+    renderSubscribers();
+    const dialog = await clickDelete('ann@example.test');
+
+    expect(dialog).toHaveTextContent('suppression list');
+    expect(dialog).not.toHaveTextContent('separate archive of e-mail consents');
+    expect(dialog).not.toHaveTextContent('No record of their consents');
+    expect(dialog).not.toHaveTextContent('e-mail is sent');
+  });
+
+  it('says each in Polish', async () => {
+    renderSubscribers('pl');
+    const cases: Array<[string, string]> = [
+      ['kept', 'na adres trafi jeden e-mail'],
+      ['kept_without_email', 'Żaden e-mail nie zostanie wysłany'],
+      ['none', 'nie ma żadnych zapisów zgód'],
+      ['not_kept', 'Nie zostanie zachowany żaden zapis jego zgód'],
+    ];
+    for (const [proof, text] of cases) {
+      subscriberDeletionProof.mockResolvedValue({ proof });
+      const dialog = await clickDelete('ann@example.test', 'Usuń');
+      expect(dialog).toHaveTextContent(text);
+      await answerConfirm(false);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
   });
 });

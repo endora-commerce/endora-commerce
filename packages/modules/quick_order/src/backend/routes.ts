@@ -5,6 +5,7 @@ import {
   quickOrderImportRequestSchema,
   quickOrderSearchQuerySchema,
   requestScopeLanguage,
+  type CatalogProductReadPort,
   type CatalogQuickSearchPort,
   type OrganizationPermissionPort,
   type OrganizationPermissionSubject,
@@ -14,6 +15,8 @@ import { productAudienceOf } from '@endora-commerce/platform/http';
 import type { QuickOrderImportPipeline } from './services/import-pipeline.js';
 import type { QuickOrderBuildService } from './services/quick-order-build-service.js';
 import { parseImportRequest } from './services/import-from-request.js';
+import { variantLabels } from './services/variant-labels.js';
+import { withBuildReportMessages } from './services/build-report-messages.js';
 
 /**
  * Quick-order routes (feature 039).
@@ -86,6 +89,8 @@ export interface QuickOrderRoutesDeps {
    * and the `matchedOn` labels belong to the module that owns the tables.
    */
   catalogQuickSearch: CatalogQuickSearchPort;
+  /** What the variants a search found are called. */
+  catalogProducts: Pick<CatalogProductReadPort, 'describeVariants'>;
   /** `organizations`' port, resolved per request (`module-composition.md` item 4a). */
   organizationPermissions: () => OrganizationPermissionPort;
 }
@@ -149,7 +154,7 @@ export async function registerQuickOrderRoutes(
         // the message language.
         { language: await request.responseLanguage(), languageTag: channelLanguageOf(request) },
       );
-      return { data: result };
+      return { data: await withBuildReportMessages(request, result) };
     },
   );
 
@@ -190,6 +195,12 @@ export async function registerQuickOrderRoutes(
       languageCode: channelLanguageOf(request),
     });
 
+    const labels = await variantLabels(
+      deps.catalogProducts,
+      hits.flatMap((hit) => (hit.matchedVariants ?? []).map((variant) => variant.variantId)),
+      labelLanguageOf(request),
+    );
+
     return {
       data: hits.map((hit) => ({
         productId: hit.productId,
@@ -200,6 +211,10 @@ export async function registerQuickOrderRoutes(
         slug: hit.slug,
         status: hit.status,
         matchedOn: hit.matchedOn,
+        variantRequired: hit.type === 'configurable',
+        ...(hit.matchedVariants
+          ? { variants: hit.matchedVariants.map((variant) => ({ ...variant, label: labels.get(variant.variantId) ?? variant.sku })) }
+          : {}),
       })),
     };
   });
@@ -221,4 +236,9 @@ export function channelLanguageOf(request: FastifyRequest): string | undefined {
   const header = request.headers['accept-language'];
   if (header === undefined || header.length === 0) return undefined;
   return requestScopeLanguage(getResolvedChannel(request), header);
+}
+
+/** {@link channelLanguageOf}, with the channel's default language where the request names none. */
+export function labelLanguageOf(request: FastifyRequest): string {
+  return requestScopeLanguage(getResolvedChannel(request), request.headers['accept-language']);
 }

@@ -35,14 +35,24 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `customer_accounts` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `email` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `orders` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected |
-| `credit_limits` | no | refuses-without `creditTopupPort` — a return cannot be settled as store credit — the credit resolution refuses; refunds, replacements and repairs are unaffected |
+| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — no bell entry is recorded for a new return or complaint, nor for a refund due to a consumer until the module is back; the case, its deadline and the e-mails are unaffected |
+| `credit_limits` | no | refuses-without `creditTopupPort` — a return cannot be settled as store credit, nor refunded while its order is owed on a credit limit — both refuse; other refunds, replacements and repairs are unaffected |
+| `credit_limits` | no | degrades-without `creditTopupReadPort` — an unfinished settlement cannot say whether its credit was given, nor a form what is owed on a credit limit; a credit, and a refund of an order so owed, refuse; the rest is unaffected |
 | `invoices` | no | refuses-without `correctiveInvoicePort` — no return that moves money can be settled while a corrective invoice is requested — clearing that box on the settlement lets it through, and a replacement or a repair is unaffected either way |
+| `invoices` | no | degrades-without `debitNotePort` — damages withheld on a return are settled without their debit note, which the case records as not issued and an operator issues once invoices is back; a fee, and every other resolution, is unaffected |
+| `invoices` | no | degrades-without `invoiceReadPort` — a complaint settled with money before the order’s first VAT invoice may skip its corrective invoice like any other case; nothing else about the settlement changes |
+| `invoices` | no | degrades-without `issuedCorrectionReadPort` — a case whose settlement an older version left unfinished is not recognised by its corrective invoice; nothing else about the settlement changes |
+| `payment_methods` | no | refuses-without `paymentMethodReadPort` — a return cannot be settled as a refund by another payment method than the order’s own; every other resolution, and the rest of the returns flow, is unaffected |
+| `payments` | no | degrades-without `paymentReadPort` — a consumer’s withdrawal settled with nothing paid out is not listed again when a later payment leaves a difference owed; the order still says what is owed |
 | `payments` | no | refuses-without `paymentRefundPort` — a return cannot be settled as a refund — the money-back resolution refuses and the case stays where it was, retryable; every other resolution, and the rest of the returns flow, is unaffected |
+| `payments` | no | degrades-without `paymentRefundRecordReadPort` — the case of an unfinished settlement cannot say whether its refund went out; settling as a refund refuses while payments is off, and every other resolution is unaffected |
+| `payments` | no | degrades-without `paymentRefundRouteReadPort` — the withdrawal form asks every consumer for a bank account number and for the consent to a refund by transfer; both are optional, and the withdrawal goes through without them |
+| `shipments` | no | degrades-without `shipmentReadPort` — whether the goods of a consumer’s withdrawal had left the shop is judged by the order’s status alone; an operator can correct it on the case |
 
 ## Permissions
 
@@ -56,15 +66,16 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Action | Opens | Permission |
 | --- | --- | --- |
+| `corrections-to-issue` | `/returns/corrections-to-issue` | `returns:read` |
 | `open-returns` | `/returns` | `returns:read` |
 | `return-clauses` | `/returns/clauses` | `returns:read` |
 | `return-statuses` | `/returns/statuses` | `returns:read` |
+| `returns-refund-due` | `/returns/refund-due` | `returns:read` |
 
 ## Settings
 
 | Code | Name | Type |
 | --- | --- | --- |
-| `returns.default_cost_bearer_outside_window` | Return cost bearer outside the free-return window | `string` |
 | `returns.enabled` | Returns enabled | `boolean` |
 | `returns.free_return_days` | Free-return window (days) | `number` |
 | `returns.guest_complaints_enabled` | Complaints from guests | `boolean` |
@@ -72,6 +83,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `returns.new_case_recipients` | New-case recipients | `string_list` |
 | `returns.off_platform_complaints_enabled` | Complaints without a platform order | `boolean` |
 | `returns.proof_of_purchase_required` | Proof of purchase required | `boolean` |
+| `returns.return_address` | Return address | `json` |
+| `returns.return_shipping_cost_bearer` | Who pays for sending the goods back | `string` |
 | `returns.rma_number_prefix` | RMA number prefix | `string` |
 | `returns.rma_number_suffix` | RMA number suffix | `string` |
 | `returns.time_zone` | Time zone of the return windows | `string` |

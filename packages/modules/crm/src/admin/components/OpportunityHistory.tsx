@@ -10,6 +10,7 @@ import {
   type OpportunityHistoryEntry,
   type OpportunityWorkflowStatus,
 } from '@endora-commerce/contracts';
+import { AUDIT_ERASED_MARKER } from '@endora-commerce/contracts';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
 import {
   clipReferenceText,
@@ -175,7 +176,10 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
   const t = useTranslation('crm');
   const tCore = useTranslation('core');
   const { language } = useAppLanguage();
-  const canReadOrders = useAuth().hasPermission(ORDERS_READ);
+  const { hasPermission, hasAnyPermission } = useAuth();
+  const canReadOrders = hasPermission(ORDERS_READ);
+  // The quote page opens to either code (issue #3238).
+  const canOpenQuotes = hasAnyPermission(['rfqs:read', 'rfqs:handle']);
   const canSeeCustomFields = useCanSeeCustomFields();
   const [statuses, setStatuses] = useState<OpportunityWorkflowStatus[]>([]);
   const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>([]);
@@ -273,7 +277,8 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
   };
 
   const value = (field: string, raw: unknown, entry: OpportunityHistoryEntry): ReactNode => {
-    if (raw === null || raw === undefined || raw === '') return NO_VALUE;
+    // An older entry of an anonymised customer's Opportunity (issue #3914) reads as "none given".
+    if (raw === null || raw === undefined || raw === '' || raw === AUDIT_ERASED_MARKER) return NO_VALUE;
     switch (field) {
       case 'skippedStatus':
       case 'statusCode':
@@ -281,7 +286,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
       case 'valueMode':
         return raw === 'computed' ? t('value.mode.computed') : t('value.mode.manual');
       case 'manualValue':
-        return moneyLabel(String(raw), opportunity.currency);
+        return moneyLabel(String(raw), opportunity.currency, language);
       case 'expectedCloseDate':
         return calendarDateLabel(String(raw), language);
       case 'documentKind':
@@ -303,6 +308,24 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
         return raw === opportunity.organization.id
           ? opportunity.organization.name
           : t('history.value.set');
+      case 'payerOrganizationId': {
+        // Who pays on a quote-led Opportunity: the payer this screen was served, or the
+        // Organization on it; an Organization this screen cannot name is "set", never its id.
+        const payer = opportunity.payerOrganization;
+        if (payer && raw === payer.id && payer.name !== '') return payer.name;
+        return raw === opportunity.organization.id ? opportunity.organization.name : t('history.value.set');
+      }
+      case 'reason': {
+        // A quote trigger's own sentence, stored in the platform's default language, is said in
+        // the reader's; somebody's words (a cancellation reason) are shown as they were written.
+        const after = asState(entry.after);
+        if (after?.reasonIsTriggerSentence === true && typeof after.causeTrigger === 'string') {
+          const key = `quoteLed.trigger.${after.causeTrigger}.reason`;
+          const sentence = t(key);
+          if (sentence !== key) return sentence;
+        }
+        return plain(raw);
+      }
       case 'customerAccountId':
         return opportunity.customerAccount && raw === opportunity.customerAccount.id
           ? opportunity.customerAccount.name
@@ -348,7 +371,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
 
   /** Any value in words: a list as a list, a structure as `name: value` pairs — never JSON. */
   const plain = (raw: unknown): string => {
-    if (raw === null || raw === undefined || raw === '') return NO_VALUE;
+    if (raw === null || raw === undefined || raw === '' || raw === AUDIT_ERASED_MARKER) return NO_VALUE;
     if (typeof raw === 'boolean') return raw ? t('links.following.on') : t('links.following.off');
     if (Array.isArray(raw)) return raw.length === 0 ? NO_VALUE : raw.map(plain).join(', ');
     if (typeof raw === 'object') {
@@ -505,7 +528,72 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
     if (after.cause === 'system') {
       return <p className="text-sm text-muted-foreground">{t('history.cause.system')}</p>;
     }
+    if (after.cause === 'quote_trigger') {
+      // `specs/209-quote-led-crm/` T062 — the quote's progress moved it: which step, and the quote.
+      return (
+        <p className="text-sm text-muted-foreground">
+          {t('history.cause.quote', { trigger: triggerName(after.causeTrigger) })} {quote(after.causeQuoteRequestId)}
+        </p>
+      );
+    }
     return null;
+  };
+
+  /** A quote trigger's built-in name, or its code in words for one another module registered. */
+  const triggerName = (code: unknown): string => {
+    if (typeof code !== 'string' || code === '') return NO_VALUE;
+    const key = `quoteLed.trigger.${code}.label`;
+    const label = t(key);
+    return label === key ? code.replace(/_/g, ' ') : label;
+  };
+
+  /**
+   * The quote a trigger came from: its number, leading to its page for a reader who may open
+   * quotes (`rfqs:read` or `rfqs:handle`), plain words otherwise (A-4).
+   */
+  const quote = (id: unknown): ReactNode => {
+    // An Opportunity has one quote: without its id (a reader who may not open quotes) its
+    // number still names the quote the history speaks of.
+    const own = opportunity.quoteRequest;
+    const number =
+      typeof id === 'string' && own !== undefined && (own.id === undefined || own.id === id) ? own.businessId : null;
+    const words = number ?? t('history.trigger.theQuote');
+    if (typeof id !== 'string' || !canOpenQuotes) return <span>{words}</span>;
+    return (
+      <Link to={returnHere(`/quote-requests/${id}`)} className="text-primary underline-offset-4 hover:underline">
+        {words}
+      </Link>
+    );
+  };
+
+  /**
+   * T062 — a quote trigger that moved nothing, said as one sentence: the move it asked for was
+   * refused (and why, when the refusal is one this module words), or the Opportunity was closed.
+   */
+  const triggerOutcome = (entry: OpportunityHistoryEntry): ReactNode => {
+    const after = asState(entry.after);
+    if (!after || (after.triggerOutcome !== 'skipped' && after.triggerOutcome !== 'ignored_closed')) return null;
+    const trigger = triggerName(after.triggerCode);
+    if (after.triggerOutcome === 'ignored_closed') {
+      return (
+        <p className="text-sm">
+          {t('history.trigger.ignored', { trigger })} {quote(after.triggerQuoteRequestId)}
+        </p>
+      );
+    }
+    const reasonKey = typeof after.triggerRefusal === 'string' ? `errors.${after.triggerRefusal}` : null;
+    const reason = reasonKey === null ? null : t(reasonKey);
+    return (
+      <>
+        <p className="text-sm">
+          {t('history.trigger.skipped', { trigger, stage: statusName(after.triggerTargetStatus) })}{' '}
+          {quote(after.triggerQuoteRequestId)}
+        </p>
+        {reason !== null && reason !== reasonKey && !reason.includes('{') ? (
+          <p className="text-sm text-muted-foreground">{reason}</p>
+        ) : null}
+      </>
+    );
   };
 
   /**
@@ -546,6 +634,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
         <>
           {statusChange(entry)}
           {cause(entry)}
+          {triggerOutcome(entry)}
           {valuesHidden(entry, changes) ? (
             <p className="break-words text-sm text-muted-foreground">{t('history.customFieldValuesHidden')}</p>
           ) : null}

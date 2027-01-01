@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { EmailBlock } from '../entities/email-block.entity.js';
 import { EmailTemplate } from '../entities/email-template.entity.js';
 import { TransactionalEmail } from '../entities/transactional-email.entity.js';
@@ -48,6 +49,15 @@ function expectCleaned(tree: unknown): void {
   expect(JSON.stringify(tree)).not.toContain('onmouseover');
 }
 
+/**
+ * Issue #2474 — the writes run as Commands. This suite is about what a write
+ * stores, not about its audit entry, so the Command runs straight on the
+ * suite's own EntityManager.
+ */
+function directCommandBus(em: EntityManager): Pick<CommandBus, 'run'> {
+  return { run: async <T>(command: Command<T>) => (await command.run({ em } as never)).result };
+}
+
 function fakeEm(rows: Map<unknown, unknown>): EntityManager {
   const em = {
     findOne: async (entity: unknown) => rows.get(entity) ?? null,
@@ -62,12 +72,12 @@ describe.each([
   {
     name: 'EmailBlockService.setContent',
     entity: EmailBlock,
-    build: (em: EntityManager) => new EmailBlockService(() => em),
+    build: (em: EntityManager) => new EmailBlockService(() => em, directCommandBus(em)),
   },
   {
     name: 'EmailTemplateService.setContent',
     entity: EmailTemplate,
-    build: (em: EntityManager) => new EmailTemplateService(() => em),
+    build: (em: EntityManager) => new EmailTemplateService(() => em, directCommandBus(em)),
   },
 ])('$name stores rich text and footer text cleaned', ({ entity, build }) => {
   it('stores the cleaned markup and answers with it', async () => {
@@ -110,6 +120,7 @@ describe('TransactionalEmailService.saveContent stores rich text and footer text
       branding: {} as unknown as BrandingService,
       embeds: {} as unknown as EmbedResolver,
       defaults: new EmailDefaultsRegistry(),
+      commandBus: directCommandBus(em),
     });
 
   it('a new body', async () => {

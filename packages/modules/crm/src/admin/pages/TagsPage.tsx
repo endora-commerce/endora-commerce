@@ -59,7 +59,7 @@ export function TagsPage(): ReactNode {
       const found = await crmApi.listTags();
       if (current === sequence.current) setTags(found);
     } catch (failure) {
-      if (current === sequence.current) setError(errorMessage(failure, t('tags.error.load')));
+      if (current === sequence.current) setError(errorMessage(failure, t('tags.error.load'), t));
     } finally {
       if (current === sequence.current) setLoading(false);
     }
@@ -79,7 +79,7 @@ export function TagsPage(): ReactNode {
       setPendingDelete(null);
       await load();
     } catch (failure) {
-      setDeleteError(errorMessage(failure, t('tags.error.delete')));
+      setDeleteError(errorMessage(failure, t('tags.error.delete'), t));
     } finally {
       setDeleting(false);
     }
@@ -258,7 +258,7 @@ function TagDialog(props: {
       }
       await onSaved(trimmed);
     } catch (failure) {
-      setError(errorMessage(failure, t('tags.error.save')));
+      setError(errorMessage(failure, t('tags.error.save'), t));
       setBusy(false);
     }
   };

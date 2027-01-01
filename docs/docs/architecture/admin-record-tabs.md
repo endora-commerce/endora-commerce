@@ -50,7 +50,7 @@ named `<host>.<screen>.tabs`.
 | --- | --- | --- | --- | --- | --- | --- |
 | Product editor (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | after *SEO*, last | `details` | yes | scopes, fields |
 | Order (`orders`) | `order.detail.tabs` | `orderId` | after *Comments*, last | `overview` | — | — |
-| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *Sales*, last | `overview` | yes | fields |
+| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *History*, last | `overview` | yes | fields |
 | Customer (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | between *Profile* and *Activity* | `profile` | yes | fields |
 | Opportunity (`crm`) | `opportunity.detail.tabs` | `opportunityId` | after *Events*, before *Notes* | `overview` | — | — |
 | Quote request (`quote_requests`) | `quote_request.detail.tabs` | `quoteRequestId` | between *Modify* and *History* (after *Overview* on a closed request) | `overview` | — | — |
@@ -183,7 +183,7 @@ tab's button and on its panel, and the check lists every contributed tab with it
 
 Contributed tabs appear together, in one run, at the slot the host chose (the table under *Which
 screens take tabs*): by default after the host's content tabs and before its audit-trail tab
-(*History*, *Activity*), which stays last. Within the run they are ordered by `weight`, then by
+(*History*, *Activity*), which stays last (on the customer page both do, *Activity* and then *History*). Within the run they are ordered by `weight`, then by
 module id. A strip with many tabs scrolls; no host caps the number.
 
 ### Presence {#presence}
@@ -411,6 +411,9 @@ against `RECORD_TAB_HOSTS` from the built contracts (run `pnpm run build:package
 | `computed-tab-id` | refusal | a `tab.id` that is not a string literal |
 | `record-tab-id-foreign-prefix` | refusal | a dotted id whose prefix is another module's id |
 | `record-tab-scopes-unscoped` | refusal | `scopes` on a zone whose host declares no `scopeLevels`, without `global`, with a level the host does not declare, or not written as an inline array of string literals |
+| `record-tab-forward-unreadable` | refusal | a `recordTabForward` whose `from` is not a string literal |
+| `record-tab-forward-wrong-zone` | refusal | a `recordTabForward` joining a zone that is not a record-tab zone, or a zone to itself |
+| `whenSetting-undeclared` | refusal | a `whenSetting` (a nav entry, a palette action, a contribution) naming a setting no module declares as a boolean with `surfaceFlag: true`, or whose `code` is not a string literal |
 | `record-tab-id-not-namespaced` | warning; exit status unaffected | a contributed id without the `<moduleId>.` prefix |
 
 `pnpm --filter backend run check:admin-forms` adds `unknown-anchor-tab`, a refusal: a slot anchored

@@ -63,6 +63,9 @@ function build() {
     { createSession } as unknown as AuthSessionPort,
     customerAccounts,
     { recordWithin: record } as unknown as AuditPort,
+    // Spec 202 — an unrestricted administrator: the target refusals are what this file measures.
+    { isRestricted: async () => false },
+    { warn: () => undefined },
   );
   const start = (customerAccountId: string, organizationId: string | null) =>
     service.start({

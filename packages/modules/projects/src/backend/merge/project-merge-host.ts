@@ -16,7 +16,7 @@ import { makeProjectMergeReassignCommand, projectRecordCounts } from '../command
 import { makeProjectMergeStructureCommand, projectStructureCounts } from '../commands/project-merge-structure.command.js';
 import { Project } from '../entities/project.entity.js';
 import type { ProjectMergeNotifier } from './project-merge-notifier.js';
-import { customFieldDifferences, fieldDifferences, projectMergeRefusals } from './project-merge-rules.js';
+import { customFieldDifferences, fieldDifferences, projectMergeRefusals, refusedCustomFieldFills } from './project-merge-rules.js';
 
 /**
  * `projects` as the host of the `project` record type
@@ -54,7 +54,11 @@ export class ProjectMergeHost implements MergeHostImplementation<'project'> {
     return {
       refusals,
       fields: fieldDifferences(survivor, loser),
-      customFields: customFieldDifferences(survivor, loser),
+      customFields: customFieldDifferences(
+        survivor,
+        loser,
+        await refusedCustomFieldFills(this.deps.customFieldValues?.(), survivor, loser),
+      ),
       counts: await projectStructureCounts(em, input.survivorId, input.loserId),
       warnings: [],
     };

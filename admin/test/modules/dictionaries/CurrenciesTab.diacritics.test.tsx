@@ -25,12 +25,14 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
 const listCurrencies = vi.fn();
 const listLanguages = vi.fn();
 const listTranslations = vi.fn();
+const listTranslatedLanguages = vi.fn();
 
 vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => ({
   dictionaryClient: {
     listCurrencies: (...args: unknown[]) => listCurrencies(...args),
     listLanguages: (...args: unknown[]) => listLanguages(...args),
     listTranslations: (...args: unknown[]) => listTranslations(...args),
+    listTranslatedLanguages: (...args: unknown[]) => listTranslatedLanguages(...args),
   },
 }));
 
@@ -84,7 +86,8 @@ async function renderTab(): Promise<void> {
   listCurrencies.mockResolvedValue({ data: ROWS });
   listLanguages.mockResolvedValue({ data: [] });
   listTranslations.mockResolvedValue({ data: [] });
-  renderWithI18n(<CurrenciesTab />, bundle);
+  listTranslatedLanguages.mockResolvedValue({ data: {} });
+  renderWithI18n(<CurrenciesTab canWrite />, bundle);
   await waitFor(() => expect(visibleCodes()).toEqual(['PLN', 'CHF', 'DKK']));
 }
 

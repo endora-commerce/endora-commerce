@@ -36,7 +36,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `integrations:manage` | Manage API keys + webhooks | — |
+| `integrations:manage` | Manage API keys + webhooks | `customers:read` |
 
 ## Paleta poleceń
 

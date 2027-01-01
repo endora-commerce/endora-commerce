@@ -23,28 +23,42 @@
  * structural comparison, which a second React context would pass.
  */
 export { resolveIcon } from './admin-actions/icon-map.js';
-export { ApiError, apiBaseUrl, apiClient, onUnauthorized, postMultipart, storefrontBaseUrl } from './api-client.js';
+export { preferredContentLanguage, useAdminName } from './admin-name.js';
+export { pickLocalizedEntry } from './localized-entry.js';
+export { ApiError, apiBaseUrl, apiClient, getBlob, onUnauthorized, postMultipart, storefrontBaseUrl } from './api-client.js';
+export type { BlobResponse } from './api-client.js';
 export { toAbsoluteAssetUrl } from './asset-url.js';
 export { AuthProvider, useAuth } from './auth.js';
 export {
   useAdminPreference,
   useAdminPreferencesStatus,
   useListViewModePreference,
+  usePageBuilderSettingsPanelPreference,
 } from './admin-preferences/use-admin-preference.js';
 export type { AdminPreferencesStatus, SidebarPreferenceKey } from './admin-preferences/use-admin-preference.js';
 export type { AdminMe, AuthProviderProps, LoginErrorReason } from './auth.js';
 // Issue #1450 (DS-22) — a slug, key or code proposed from the name.
 export { deriveKey, useDerivedKey } from './derive-key.js';
 export type { DerivedKeyField, DeriveKeyOptions, UseDerivedKeyOptions } from './derive-key.js';
+// `specs/202-product-visibility-rules/` — the order and quote line refusal, read once.
+export { productVisibilityLineRefusalOf, refusedLineKeys } from './product-visibility-refusal.js';
+export type { ProductVisibilityLineRefusal } from './product-visibility-refusal.js';
 export { defineEnumLabels } from './enum-labels.js';
 export type { EnumLabels, EnumTranslate } from './enum-labels.js';
 export { formatDate, formatDateTime } from './format.js';
 export { RANGE_PRESETS, isDayRange, presetRange } from './range-presets.js';
 export type { DayRange, RangePreset } from './range-presets.js';
-export { formatMoney, localeForCurrency, type FormatMoneyOptions } from './money.js';
+export { formatMoney, formatNumber, formatPercent, localeForCurrency, type FormatMoneyOptions } from './money.js';
 export { invoiceEmailNotSentReason, issueInvoiceNotice, sendInvoiceEmailMessage } from './invoice-email-outcome.js';
 export type { Translate } from './invoice-email-outcome.js';
-export { getModulePresence, ModulePresenceProvider, setModuleActivation, useModulePresence } from './module-presence/index.js';
+export {
+  getModulePresence,
+  ModulePresenceProvider,
+  setModuleActivation,
+  useModulePresence,
+  useModulePresenceRefresh,
+  useSurfaceFlagsKey,
+} from './module-presence/index.js';
 export type { ModulePresenceContextValue, ModulePresenceProviderProps } from './module-presence/index.js';
 // Feature 193 (WP-C) — declared forms: the effective forms beside module presence, and the
 // pure half of `DeclaredFormSection` (`specs/193-admin-form-extensions/contracts/field-slots.md` §3).
@@ -88,14 +102,17 @@ export type {
 export { PAGE_SIZE_OPTIONS } from './page-size-options.js';
 export type { PageSizeOption } from './page-size-options.js';
 export { readableTextColor, statusBadgeStyle } from './status-color.js';
-export { isSurfaceVisible, satisfiesPermission, useSurfaceVisibility } from './surface-visibility.js';
+export { isSurfaceVisible, satisfiesPermission, satisfiesSurfaceSetting, useSurfaceVisibility } from './surface-visibility.js';
 export type { GatedSurface, PermissionRequirement } from './surface-visibility.js';
 export { normalize } from './text-normalization.js';
 export { usePageSizePreference } from './use-page-size-preference.js';
-export { useUnsavedChangesPrompt } from './use-unsaved-changes-prompt.js';
+export { confirmLeaveScreen, useUnsavedChangesPrompt } from './use-unsaved-changes-prompt.js';
+export { useFocusFirstInvalid } from './use-focus-first-invalid.js';
 // Issue #1447 (UX audit DS-14) — a detail screen's record, first load kept apart from a refresh.
 export { useDetailResource } from './use-detail-resource.js';
 export type { DetailResource } from './use-detail-resource.js';
+export { useEditorRead, useScopeRead } from './use-editor-read.js';
+export type { EditorRead, ScopeRead } from './use-editor-read.js';
 // Issue #1446 (DS-13) — the `dirty` an unsaved-changes guard is armed with.
 export { isDraftEqual } from './draft-equality.js';
 // Feature 180 — the save session (`specs/180-one-save-zone-editors/contracts/save-participation.md`).

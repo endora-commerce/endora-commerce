@@ -153,6 +153,14 @@ function alive(pid: number): boolean {
   }
 }
 
+/**
+ * The pid a process recorded in `file`, or 0 while there is none. The file exists before its text
+ * does: a stop sent in between leaves it empty, and pid 0 names the test's own group, alive forever.
+ */
+function pidIn(file: string): number {
+  return existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0;
+}
+
 /** Poll until `check` holds or the deadline passes. */
 async function eventually(check: () => boolean, timeoutMs = 10_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
@@ -362,7 +370,7 @@ describe(
       ],
       { write: (line) => lines.push(line), signal: controller.signal, graceMs: 2_000 },
     );
-    expect(await eventually(() => existsSync(pidFile))).toBe(true);
+    expect(await eventually(() => pidIn(pidFile) > 0)).toBe(true);
     controller.abort();
     expect(await running).toBe(0);
     const pid = Number(readFileSync(pidFile, 'utf8'));
@@ -394,7 +402,7 @@ describe(
       ],
       { write: () => undefined, signal: controller.signal, graceMs: 2_000 },
     );
-    expect(await eventually(() => existsSync(grandchildPid))).toBe(true);
+    expect(await eventually(() => pidIn(grandchildPid) > 0)).toBe(true);
     controller.abort();
     expect(await running).toBe(0);
     const pid = Number(readFileSync(grandchildPid, 'utf8'));
@@ -416,7 +424,7 @@ describe(
       ],
       { write: () => undefined, signal: controller.signal, graceMs: 300 },
     );
-    expect(await eventually(() => existsSync(pidFile))).toBe(true);
+    expect(await eventually(() => pidIn(pidFile) > 0)).toBe(true);
     controller.abort();
     expect(await running).toBe(0);
     expect(await eventually(() => !alive(Number(readFileSync(pidFile, 'utf8'))))).toBe(true);
@@ -610,9 +618,10 @@ describe('the reference storefront starts under pnpm, on the port its `.env` nam
     expect(command).toContain('scripts/start-standalone.mjs');
   });
 
-  it.each(['dev', 'start'])('`%s` loads `.env` before Next binds, so `PORT` there is the port', (script) => {
+  it.each(['dev', 'start'])('`%s` loads `.env` and `.env.local` before Next binds, so `PORT` there is the port', (script) => {
     // Next reads `process.env.PORT` before it loads `.env*`, so a `PORT=` line
     // in the file is ignored unless something puts it in the environment first.
-    expect(manifest.scripts[script]).toContain('node --env-file-if-exists=.env ');
+    // `.env.local` comes second, so its value wins, as in `next build` (#3220).
+    expect(manifest.scripts[script]).toContain('node --env-file-if-exists=.env --env-file-if-exists=.env.local ');
   });
 });

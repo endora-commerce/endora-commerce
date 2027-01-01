@@ -561,10 +561,10 @@ odłączenie nigdy nie jest odrzucane dlatego, że operator nie może ustawić `
 ### Wartości zapisywane przez system: `systemValues` {#system-values}
 
 Deklaracja pola może wymieniać `systemValues`, stałe wartości zapisywane przez ścieżki samego
-właściciela: `vat_exempt` w `vatStatus` organizacji (organizacja osobista) i `computed` w `valueMode`
+właściciela: `vat_payer` w `vatStatus` organizacji (organizacja osobista) i `computed` w `valueMode`
 szansy (szansa tworzona automatycznie). Kompozycja odrzuca zaostrzenie, które by jedną z nich
 odrzucało, kodem `rule-excludes-system-value`, podając moduł, pole i wartość — wdrożenie nie może na
-przykład zawęzić `vatStatus` do opcji bez `vat_exempt`. Usuń tę wartość z zaostrzenia, zamiast
+przykład zawęzić `vatStatus` do opcji bez `vat_payer`. Usuń tę wartość z zaostrzenia, zamiast
 oczekiwać, że ścieżka systemowa skończy się błędem.
 
 ### Szanse sprzedaży tworzone automatycznie {#automatic-opportunities}
@@ -862,10 +862,11 @@ prezentacyjne, w granicach `accepts` każdego pola; wszystko, co zmienia to, co 
 kodem wdrożenia. Jak operator korzysta z ekranu, opisuje strona
 [Pola niestandardowe](../modules/custom_fields.md#form-layout).
 
-- **Tekst jest podawany dla każdego języka.** Etykieta, pomoc albo placeholder niesie tekst w każdym
-  języku panelu (`en` i `pl`), każdy najwyżej 200 znaków (pomoc: 280). Brak jednego języka odrzuca
-  zapis; wszystkie puste zachowują tekst wdrożenia. Język dodany do platformy później wraca do
-  wartości z kodu albo z rdzenia, nigdy do innego języka.
+- **Tekst jest podawany dla każdego języka.** Etykieta, pomoc albo placeholder niesie tekst w dowolnym
+  języku tłumaczeń, każdy najwyżej 200 znaków (pomoc: 280). `en` jest wymagany — zapis bez niego jest
+  odrzucany z kodem `language-missing` — a pozostałe są nieobowiązkowe; wszystkie puste zachowują
+  tekst wdrożenia. API przyjmuje każdy dwu- lub trzyliterowy kod języka, włączonego albo nie, więc
+  tekst w języku wyłączonym później zostaje. Czytelnik widzi swój język, a gdy go brak — angielski.
 - **Warstwy, dla każdego pola i rodzaju:** rdzeń, potem kod wdrożenia (i pakiety ze zgodą), potem
   operator. Etykieta, pomoc, placeholder i pozycja operatora wygrywają; `hidden` i `readOnly` tylko
   dodają — operator nie może odkryć ani udostępnić do zapisu tego, co kod ukrył albo ustawił tylko do
@@ -875,8 +876,8 @@ kodem wdrożenia. Jak operator korzysta z ekranu, opisuje strona
   tylko do odczytu dla pola, które trzeba wypełnić w formularzu tworzenia. Wiersz, który później
   staje się niemożliwy do wypełnienia — włączono moduł, który czyni pole wymaganym — nie jest
   stosowany i figuruje jako *Już nieakceptowane*.
-- **Pola slotów** przyjmują od operatora etykietę, pomoc, pozycję i ukrycie, stosowane tylko w
-  języku czytelnika.
+- **Pola slotów** przyjmują od operatora etykietę, pomoc, pozycję i ukrycie; tekst według tej
+  samej zasady.
 - **Elementy rodziny** (`attributeValues.color`) przyjmują to, co przyjmuje ich rodzina, a pozycję
   tylko przed innym elementem tej samej rodziny albo za nim ([Elementy rodziny](#family-members)).
   Pole slotu można umieścić obok elementu. Gdy właściciel zestawu pól odczytuje, które elementy

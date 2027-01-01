@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createRequire } from 'node:module';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -12,6 +13,8 @@ import {
   type MinimumProductFixture,
 } from '../../helpers/order-minimum-fixture.js';
 import { clearProductScopes, setChannelAudience, setChannelStatus } from '../../helpers/product-scope-fixture.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 /**
  * Feature 163, owner decision CMP-1 = A (2026-10-26; FR-002, FR-004,
@@ -193,6 +196,42 @@ describe('163 CMP-1 — an unavailable column is shown only to the owner [contra
       expect(call?.data.view.products[2]).toEqual(expect.objectContaining(REMOVED));
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('localizes only the identified owner placeholder in the fixed PDF with a saved channel override', async () => {
+    const channel = await h.em().findOneOrFail(SalesChannel, { code: 'pl_retail' });
+    const identity = { surface: 'platform', namespace: 'comparisons', key: 'pdf.removedProduct', language: 'pl', salesChannelId: channel.id };
+    const saved = await h.app.inject({
+      method: 'PUT', url: '/api/v1/admin/i18n/translations/override', cookies: ADMIN,
+      payload: { ...identity, forms: { other: 'Niedostępny w porównaniu' } },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const revision = (saved.json() as { data: { row: { perLanguage: { pl: { override: { revision: number } } } } } }).data.row.perLanguage.pl.override.revision;
+    try {
+      await withModuleOff('document_templates', 'deactivated', async () => {
+        const pdfMake = createRequire(import.meta.url)('pdfmake') as { createPdf(definition: unknown): unknown };
+        const spy = vi.spyOn(pdfMake, 'createPdf');
+        try {
+          const pdf = await h.app.inject({ method: 'GET', url: '/api/v1/comparisons/me/pdf', cookies: BUYER, headers: { ...CHANNEL, 'accept-language': 'pl-PL' } });
+          expect(pdf.statusCode, pdf.body).toBe(200);
+          expect(pdf.rawPayload.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+          expect(pdf.headers['content-language']).toBe('pl-PL');
+          const def = spy.mock.calls[0]![0] as { content: Array<{ table?: { body: Array<Array<{ stack?: Array<{ text?: string }> }>> } }> };
+          const table = def.content.find((part) => part.table)!.table!;
+          const me = await h.app.inject({ method: 'GET', url: '/api/v1/comparisons/me', cookies: BUYER, headers: CHANNEL });
+          const products = (me.json() as { data: View }).data.products;
+          expect(products[2]).toEqual(expect.objectContaining(REMOVED));
+          expect(table.body[0]!.slice(1).map((cell) => cell.stack?.find((part) => part.text)?.text)).toEqual([
+            products[0]!.name, products[1]!.name, 'Niedostępny w porównaniu',
+          ]);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+    } finally {
+      const reset = await h.app.inject({ method: 'DELETE', url: '/api/v1/admin/i18n/translations/override', cookies: ADMIN, payload: { ...identity, revision } });
+      expect(reset.statusCode, reset.body).toBe(204);
     }
   });
 

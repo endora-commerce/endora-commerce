@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS, quickOrderBuildResponseSchema } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  QUICK_ORDER_BUILD_MAX_ITEMS,
+  QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
+  quickOrderBuildResponseSchema,
+} from '@endora-commerce/contracts';
 import { Cart, CartItem } from '../../helpers/package-entities.js';
 import {
   buyerChannelIds,
@@ -111,6 +116,7 @@ describe('Admin quick-order on behalf', () => {
       const em = h.em();
       const channels = await buyerChannelIds(em);
       A = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOA-A-${RUN}`,
         nameEn: `Anchor ${RUN}`,
         namePl: `Kotwa ${RUN}`,
@@ -118,12 +124,14 @@ describe('Admin quick-order on behalf', () => {
         channelIds: channels,
       });
       D = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOA-D-${RUN}`,
         nameEn: `Dowel ${RUN}`,
         namePl: `Kolek ${RUN}`,
         channelIds: channels,
       });
       H = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOA-H-${RUN}`,
         nameEn: `Hidden hinge ${RUN}`,
         namePl: `Ukryty zawias ${RUN}`,
@@ -189,6 +197,7 @@ describe('Admin quick-order on behalf', () => {
           reason: 'below_minimum',
           kind: 'pieces',
           minimum: 10,
+          message: expect.any(String),
         },
       ]);
       const em = h.em();
@@ -234,7 +243,7 @@ describe('Admin quick-order on behalf', () => {
       const data = quickOrderBuildResponseSchema.parse((res.json() as { data: unknown }).data);
       expect(data.addedCount).toBe(1);
       expect(data.rejected).toEqual([
-        { index: 1, productId: H.id, variantId: null, quantity: 5, reason: 'product_not_found' },
+        { index: 1, productId: H.id, variantId: null, quantity: 5, reason: 'product_not_found', message: expect.any(String) },
       ]);
       expect(res.body).not.toContain(H.nameEn);
       expect(await runLines()).toEqual([[D.id, 1]]);
@@ -303,7 +312,8 @@ describe('Admin quick-order on behalf', () => {
       expect(byProduct.get(D.id)).toHaveProperty('minimumWarning', null);
     });
 
-    it('US4 #17 — an admin build of 201 items is refused 422 too_many_items', async () => {
+    // Issue #943 — a build to a quote request takes up to 1,000 items; one more is refused.
+    it('US4 #17 — an admin quote request build of 1,001 items is refused 422 too_many_items', async () => {
       const res = await h.app.inject({
         method: 'POST',
         url: '/api/v1/admin/quick-order/build',
@@ -311,12 +321,28 @@ describe('Admin quick-order on behalf', () => {
         payload: {
           target: 'quote_request',
           onBehalfOf: ON_BEHALF,
-          items: Array.from({ length: QUICK_ORDER_BUILD_MAX_ITEMS + 1 }, () => ({ productId: D.id, quantity: 1 })),
+          items: Array.from({ length: QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS + 1 }, () => ({ productId: D.id, quantity: 1 })),
         },
       });
       expect(res.statusCode, res.body).toBe(422);
       const error = (res.json() as { error: { code: string; details?: Record<string, unknown> } }).error;
       expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(error.details).toMatchObject({ code: 'too_many_items', maximum: QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS });
+    });
+
+    it('US4 #17 — an admin cart build of 201 items is still refused 422 too_many_items naming 200', async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/quick-order/build',
+        cookies: ADMIN_COOKIE,
+        payload: {
+          target: 'cart',
+          onBehalfOf: ON_BEHALF,
+          items: Array.from({ length: QUICK_ORDER_BUILD_MAX_ITEMS + 1 }, () => ({ productId: D.id, quantity: 1 })),
+        },
+      });
+      expect(res.statusCode, res.body).toBe(422);
+      const error = (res.json() as { error: { code: string; details?: Record<string, unknown> } }).error;
       expect(error.details).toMatchObject({ code: 'too_many_items', maximum: QUICK_ORDER_BUILD_MAX_ITEMS });
     });
   });

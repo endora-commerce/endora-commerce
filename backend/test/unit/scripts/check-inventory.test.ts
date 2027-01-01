@@ -64,7 +64,7 @@ import {
 import {
   cacheEntryPath,
   defaultTranslationCacheLayout,
-  hashSourceBody,
+  sourceBodyLines,
   materializedDocPath,
   writeCacheEntry,
 } from '../../../scripts/lib/docs-translation-cache.js';
@@ -147,6 +147,7 @@ import {
   checkTextBudget,
   type TextBudgetFindingKind,
 } from '../../../scripts/check-text-budget.js';
+import { checkRouteRequests, type RouteRequestFindingKind, type RouteRequestLedger } from '../../../scripts/check-route-requests.js';
 import {
   checkClassVocabulary,
   classAttributeSites,
@@ -192,6 +193,7 @@ import {
   type VacuousReasonKind as OffStateVacuousReasonKind,
 } from '../../../scripts/check-off-state-coverage.js';
 import {
+  bareBracesIn,
   checkModuleDocs,
   derivedFactSitesOf,
   mapRowsIn,
@@ -199,6 +201,7 @@ import {
   navigationEntriesIn,
   pageLinksOf,
   proseKey,
+  type BareBraceSite,
   type DerivedFactSite,
   type ForeignLinkLedger,
   type ModuleDocsFindingKind,
@@ -248,6 +251,8 @@ import {
   createBlockRendererFixture,
   manifestWithExports,
 } from '../../helpers/block-renderers-fixture.js';
+import * as hostModuleLayers from '../../../scripts/check-module-layers.js';
+import { moduleLayersOver } from '../../helpers/module-layers-fixture.js';
 import * as hostBundlePairing from '../../../scripts/check-bundle-pairing.js';
 import * as hostContainerImports from '../../../scripts/check-container-imports.js';
 import * as hostEntityDecorators from '../../../scripts/check-entity-decorators.js';
@@ -257,6 +262,7 @@ import * as hostCommandCoverage from '../../../scripts/check-command-coverage.js
 import * as ruleNulBytes from '@endora-commerce/cli/rules/nul-bytes.js';
 import * as ruleBlockRenderers from '@endora-commerce/cli/rules/block-renderers.js';
 import * as ruleBundlePairing from '@endora-commerce/cli/rules/bundle-pairing.js';
+import * as ruleModuleLayers from '@endora-commerce/cli/rules/module-layers.js';
 import * as ruleContainerImports from '@endora-commerce/cli/rules/container-imports.js';
 import * as ruleEntityDecorators from '@endora-commerce/cli/rules/entity-decorators.js';
 import * as ruleSubscribeSeam from '@endora-commerce/cli/rules/subscribe-seam.js';
@@ -275,6 +281,7 @@ import * as hostKernelBoundary from '../../../scripts/check-kernel-boundary.js';
 import * as hostPlatformSurface from '../../../scripts/check-platform-surface.js';
 import * as hostPortShape from '../../../scripts/check-port-shape.js';
 import * as hostSingletonIdentity from '../../../scripts/check-singleton-identity.js';
+import * as hostQueryBuilderScope from '../../../scripts/check-query-builder-scope.js';
 import * as hostTransactionContext from '../../../scripts/check-transaction-context.js';
 import * as hostTrustedProxyEntries from '../../../scripts/check-trusted-proxy-entries.js';
 import * as ruleActionRoute from '@endora-commerce/cli/rules/action-route-permissions.js';
@@ -286,6 +293,7 @@ import * as ruleKernelBoundary from '@endora-commerce/cli/rules/kernel-boundary.
 import * as rulePlatformSurface from '@endora-commerce/cli/rules/platform-surface.js';
 import * as rulePortShape from '@endora-commerce/cli/rules/port-shape.js';
 import * as ruleSingletonIdentity from '@endora-commerce/cli/rules/singleton-identity.js';
+import * as ruleQueryBuilderScope from '@endora-commerce/cli/rules/query-builder-scope.js';
 import * as ruleTransactionContext from '@endora-commerce/cli/rules/transaction-context.js';
 import * as ruleTrustedProxyEntries from '@endora-commerce/cli/rules/trusted-proxy-entries.js';
 import * as hostEnvInputs from '../../../scripts/check-env-inputs.js';
@@ -294,6 +302,8 @@ import * as hostCustomFieldWrites from '../../../scripts/check-custom-field-writ
 import * as ruleCustomFieldWrites from '@endora-commerce/cli/rules/custom-field-writes.js';
 import * as hostTenantClassification from '../../../scripts/check-entity-tenant-classification.js';
 import * as ruleTenantClassification from '@endora-commerce/cli/rules/entity-tenant-classification.js';
+import * as hostEntityNull from '../../../scripts/check-entity-null-comparisons.js';
+import * as ruleEntityNull from '@endora-commerce/cli/rules/entity-null-comparisons.js';
 import * as hostEntryPresence from '../../../scripts/check-entry-presence.js';
 import * as ruleEntryPresence from '@endora-commerce/cli/rules/entry-presence.js';
 import * as hostPortCatches from '../../../scripts/check-port-catches.js';
@@ -375,6 +385,7 @@ import { checkSubscribeSeam, checkWorkerSeam } from '../../../scripts/check-subs
 import { checkQueueNames } from '../../../scripts/check-queue-names.js';
 import { checkExtensibleTables } from '../../../scripts/check-extensible-tables.js';
 import { checkMergeParticipation } from '../../../scripts/check-merge-participation.js';
+import { checkQueryBuilderScope } from '../../../scripts/check-query-builder-scope.js';
 import { checkTransactionContext } from '../../../scripts/check-transaction-context.js';
 import { analyzeEntrySource as trustedProxyEntryAnalyze } from '../../../scripts/check-trusted-proxy-entries.js';
 import {
@@ -414,6 +425,7 @@ import {
   type ProofEntry,
   type ProvenCheck,
 } from '../../helpers/check-proof-entry.js';
+import { entityNullOver } from '../../helpers/entity-null-comparisons-check-fixture.js';
 import { reportsClaimInAPublishedContract } from '../../helpers/lock-claims-check-fixture.js';
 import { reportsOnlyTheSourceFile } from '../../helpers/nul-bytes-check-fixture.js';
 import { createShellCheckFixture } from '../../helpers/shell-check-fixture.js';
@@ -435,6 +447,7 @@ import {
   type BranchOptions as ReleaseIntentBranch,
   type FileMap as ReleaseIntentFiles,
 } from '../../helpers/release-intent-check-fixture.js';
+import { SETTING_UPGRADE_CASES, settingUpgradeFindings } from '../../helpers/setting-upgrade-fixture.js';
 
 /**
  * The inventory of static checks, and the two properties none of them had
@@ -503,6 +516,22 @@ const BACKEND_ROOT = join(REPO_ROOT, 'backend');
 const read = (repoRelative: string): string => readFileSync(join(REPO_ROOT, repoRelative), 'utf8');
 
 /**
+ * Where issue #215's moved-tree proof lives: one file per fixture tree, so the
+ * suite's workers spawn them side by side, and the check list they share. The
+ * inventory reads them as one text — a check named in any of them is named —
+ * and holds that each spawning file still takes its list from the shared one, so
+ * the list read here is the list spawned.
+ */
+const MOVED_TREE_CHECK_LIST = 'backend/test/helpers/moved-module-tree-checks.ts';
+const MOVED_TREE_PROOF_FILES: readonly string[] = [
+  MOVED_TREE_CHECK_LIST,
+  'backend/test/unit/scripts/moved-module-tree.test.ts',
+  'backend/test/unit/scripts/moved-module-tree-split.test.ts',
+  'backend/test/unit/scripts/moved-module-tree-whole.test.ts',
+];
+const movedTreeProof = (): string => MOVED_TREE_PROOF_FILES.map(read).join('\n');
+
+/**
  * A check's estate id where it has no npm script: the script's own stem.
  *
  * One derivation, used by both sides of the reconciliation below, so the two
@@ -534,9 +563,11 @@ interface RedProof {
  * `derived-population` means it compares its walk against the module ids the
  * generated manifest index registers, and refuses when a registered module
  * contributed no source. Those checks are the ones
- * `test/unit/scripts/moved-module-tree.test.ts` spawns over a moved tree, and
- * the link below is two-way: a check marked here and missing from that file
- * fails, and so does one proven there and unmarked.
+ * `test/unit/scripts/moved-module-tree.test.ts` spawns over a moved tree — the
+ * list is `test/helpers/moved-module-tree-checks.ts`', shared with the split
+ * and whole-tree files beside it, see `MOVED_TREE_PROOF_FILES` — and the link
+ * below is two-way: a check marked here and missing from those files fails, and
+ * so does one proven there and unmarked.
  *
  * **`deferred-shared-proof` is the third value, and it exists because two
  * states were being recorded under one word** (feature 111, FR-010;
@@ -588,7 +619,7 @@ interface CheckEntry extends ProvenCheck {
   /** The package script that runs it, or `null` when it is only invoked directly. */
   readonly npmScript: string | null;
   /** Which CI job runs it. `none` is a statement, not an oversight — say why. */
-  readonly job: 'quality' | 'quality:static' | 'none';
+  readonly job: 'quality' | 'quality:static' | 'release:changeset' | 'none';
   /** Where the shapes it refuses are enumerated in detail. */
   readonly companionTest: string;
   readonly vacuousGuard: VacuousGuard;
@@ -748,6 +779,10 @@ function actionPinFindings(
   return checkActionPins([{ path, source }]).findings.filter((finding) => finding.kind === kind)
     .length;
 }
+
+/** `check-route-requests` over one routes file, given as its source. */
+const routeRequestFindings = (source: string, kind: RouteRequestFindingKind, ledger: RouteRequestLedger = {}): number =>
+  checkRouteRequests({ sources: new Map([['routes.ts', source]]), ledger }).findings.filter((finding) => finding.kind === kind).length;
 
 /**
  * `check-text-budget` over one module's English bundle **as source text** —
@@ -3027,9 +3062,8 @@ function docsTranslationsFindingsOfKind(kind: DocsTranslationFindingKind): numbe
       writeCacheEntry(
         {
           sourcePath,
-          sourceHash: hashSourceBody(readFileSync(absolutePath, 'utf8')),
+          sourceLines: sourceBodyLines(readFileSync(absolutePath, 'utf8')),
           locale: 'pl',
-          meta: { provider: 'manual' as const, updatedAt: '2026-09-17T08:00:00.000Z' },
         },
         layout,
       );
@@ -3043,9 +3077,8 @@ function docsTranslationsFindingsOfKind(kind: DocsTranslationFindingKind): numbe
       writeCacheEntry(
         {
           sourcePath,
-          sourceHash: hashSourceBody(`${english}\nChanged.`),
+          sourceLines: sourceBodyLines(`${english}\nChanged.`),
           locale: 'pl',
-          meta: { provider: 'manual' as const, updatedAt: '2026-09-17T08:00:00.000Z' },
         },
         layout,
       );
@@ -3847,6 +3880,7 @@ function moduleDocsFindings(
     rows?: readonly { moduleId: string; slug?: string | undefined }[];
     links?: readonly PageLink[];
     proseSites?: readonly DerivedFactSite[];
+    bareBraces?: readonly BareBraceSite[];
     ledgers?: {
       undocumented?: Readonly<Record<string, string>>;
       orphans?: Readonly<Record<string, string>>;
@@ -3885,6 +3919,7 @@ function moduleDocsFindings(
       ),
       links: options.links ?? moduleDocsLinks(attribution),
       proseSites: options.proseSites ?? [],
+      bareBraces: options.bareBraces ?? [],
       ledgers: {
         undocumented: {},
         orphans: {},
@@ -3919,6 +3954,11 @@ function moduleDocsProseSites(source: string): DerivedFactSite[] {
     source,
     moduleTreePrefixes(MODULE_DOCS_PROSE_LAYOUT, '/repo'),
   );
+}
+
+/** The braces of one page of prose, from its source text. */
+function moduleDocsBareBraces(source: string): BareBraceSite[] {
+  return bareBracesIn({ docId: 'modules/catalog', path: '/repo/docs/catalog.md' }, source);
 }
 
 /** The sentence that states where a module's code lives, and one that does not. */
@@ -3995,6 +4035,16 @@ const BUNDLE_PAIRING_COMPLIANT: FixtureModule = {
  * calls the same one, in the idiom `emitted-freshness-fixture.ts` established:
  * two builders over one population are two answers waiting to disagree.
  */
+/**
+ * `check-module-layers` over a module package on disk, for findings of exactly
+ * one kind. The builder is `test/helpers/module-layers-fixture.ts` and the
+ * companion test calls the same one; the package is described off disk first,
+ * which is the top of the analysis.
+ */
+function moduleLayerFindings(overrides: Readonly<Record<string, string | null>>, kind: string): number {
+  return moduleLayersOver(overrides).findings.filter((finding) => finding.kind === kind).length;
+}
+
 /**
  * `check-block-renderers` over a module package on disk, for findings of
  * exactly one kind — so no signal goes blind behind another's red.
@@ -4458,6 +4508,13 @@ function adminFormsVacuous(change: Partial<hostAdminForms.AdminFormsReadRecord>)
   return reason === null ? 0 : 1;
 }
 
+/** `check-query-builder-scope` over one function's body, with one scoped entity known. */
+const queryBuilderFindings = (body: string): number =>
+  checkQueryBuilderScope({
+    sources: new Map([['reader.ts', `async function read(em) {\n${body}\n}`]]),
+    classifications: new Map([['Order', ['OrgScoped']]]),
+  }).findings.length;
+
 const CHECKS: readonly CheckEntry[] = [
   {
     // Feature 091's P4a. The zone mechanism's two-way refusal — promised by
@@ -4739,6 +4796,42 @@ const CHECKS: readonly CheckEntry[] = [
           'record-tab-scopes-unscoped',
         ),
       ),
+      // `specs/209-quote-led-crm/` R-11 — a record-tab forward (RT17) whose
+      // source is unreadable, one joining a zone to itself, and a `whenSetting`
+      // naming a setting no manifest declares as a surface flag.
+      'record-tab-forward-unreadable': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture({
+            path: 'packages/modules/crm/src/admin/index.ts',
+            source: "recordTabForward('opportunity.detail.tabs', { from: SOURCE, resolve: r });",
+            roles: ['host'],
+            owner: 'crm',
+          }),
+          'record-tab-forward-unreadable',
+        ),
+      ),
+      'record-tab-forward-wrong-zone': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture({
+            path: 'packages/modules/crm/src/admin/index.ts',
+            source: "recordTabForward('opportunity.detail.tabs', { from: 'opportunity.detail.tabs', resolve: r });",
+            roles: ['host'],
+            owner: 'crm',
+          }),
+          'record-tab-forward-wrong-zone',
+        ),
+      ),
+      'whenSetting-undeclared': top(() =>
+        adminZoneFindingCount(
+          recordTabZoneFixture(
+            recordTabContribution(
+              'tasks',
+              "{ id: 'tasks.board', labelKey: 'a.b' }, whenSetting: { code: 'tasks.no_such_flag', equals: true }",
+            ),
+          ),
+          'whenSetting-undeclared',
+        ),
+      ),
       // A warning, and a shape the check claims to report: proven red here,
       // and that it leaves the exit status at 0 in the companion test.
       'record-tab-id-not-namespaced': top(() =>
@@ -4954,6 +5047,17 @@ const CHECKS: readonly CheckEntry[] = [
           'derived-fact-in-prose',
         );
       }),
+      // Issue #3812 — the sentence that stopped the docs build, and beside it the
+      // same placeholder in a code span, which must stay clean.
+      'bare-brace-in-prose': top(() =>
+        moduleDocsFindings({ bareBraces: moduleDocsBareBraces('Press **Copy from {language}**.') }, 'bare-brace-in-prose'),
+      ),
+      'bare-brace-discriminates-prose-from-code': top(() =>
+        moduleDocsBareBraces('Press `Copy from {language}`.').length === 0 &&
+        moduleDocsBareBraces('Press Copy from {language}.').length === 1
+          ? 1
+          : 0,
+      ),
       'derived-fact-discriminates-a-derived-address-from-a-path': top(() =>
         moduleDocsDerivedFactDiscrimination(),
       ),
@@ -5341,6 +5445,59 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    // Issue #2745 — a module package's admin and backend layers do not import
+    // each other, and the neutral layer both may read stays neutral
+    // (`module-composition.md` § *Backend, admin and the neutral layers*).
+    //
+    // Each proof enters as a **module package on disk** through the shared
+    // builder (`test/helpers/module-layers-fixture.ts`): the description that
+    // derives the layers from the fixture's own `exports` map and build layout,
+    // TypeScript reading every specifier, then the rule. One proof per spelling
+    // the header claims, so a reader that loses one cannot hide behind another.
+    script: 'backend/scripts/check-module-layers.ts',
+    npmScript: 'check:module-layers',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-module-layers.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      'admin-imports-backend': top(() =>
+        moduleLayerFindings({ 'src/admin/x.ts': "import { seedDemo } from '../backend/demo.js';\nexport const x = seedDemo;\n" }, 'admin-imports-backend'),
+      ),
+      'admin-imports-backend-by-own-package-name': top(() =>
+        moduleLayerFindings({ 'src/admin/x.ts': "export { registerModule } from '@acme/mod-crm/backend';\n" }, 'admin-imports-backend'),
+      ),
+      'admin-imports-backend-through-vi-mock': top(() =>
+        moduleLayerFindings({ 'src/admin/x.test.ts': "import { vi } from 'vitest';\nvi.mock('../backend/demo.js');\n" }, 'admin-imports-backend'),
+      ),
+      'admin-imports-backend-as-a-type': top(() =>
+        moduleLayerFindings({ 'src/admin/x.ts': "export type X = typeof import('../backend/index.js');\n" }, 'admin-imports-backend'),
+      ),
+      'backend-imports-admin': top(() =>
+        moduleLayerFindings({ 'src/backend/x.test.ts': "import { contributions } from '../admin/index.js';\nexport const x = contributions;\n" }, 'backend-imports-admin'),
+      ),
+      'backend-imports-admin-ui': top(() =>
+        moduleLayerFindings(
+          { 'src/admin-ui/W.tsx': 'export const W = 1;\n', 'src/backend/x.ts': "export { W } from '../admin-ui/W.js';\n" },
+          'backend-imports-admin',
+        ),
+      ),
+      'neutral-layer-import-node-builtin': top(() =>
+        moduleLayerFindings({ 'src/document/x.ts': "import { readFileSync } from 'node:fs';\nexport const x = readFileSync;\n" }, 'neutral-layer-import'),
+      ),
+      'neutral-layer-import-dom-only': top(() =>
+        moduleLayerFindings({ 'src/document/x.ts': "import { createRoot } from 'react-dom/client';\nexport const x = createRoot;\n" }, 'neutral-layer-import'),
+      ),
+      'neutral-layer-import-into-backend': top(() =>
+        moduleLayerFindings({ 'src/neutral/x.ts': "export { seedDemo } from '../backend/demo.js';\n" }, 'neutral-layer-import'),
+      ),
+      'computed-specifier': top(() =>
+        moduleLayerFindings({ 'src/document/x.ts': "const n = 'node:fs';\nexport const x = () => import(n);\n" }, 'computed-specifier'),
+      ),
+    },
+  },
+  {
     // `specs/193-admin-form-extensions/` T033 (FR-002, FR-012, FR-031;
     // `contracts/field-slots.md` §6). Field slots, admin forms and input
     // controls across bare core and every deployment on disk — the admin half
@@ -5576,6 +5733,28 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    // Issue #3432 — a route that reads a body or a query names the schema it reads it with, for the
+    // API description. Each proof enters as the source of a routes file.
+    script: 'backend/scripts/check-route-requests.ts',
+    npmScript: 'check:route-requests',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-route-requests.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      undescribed: top(() => routeRequestFindings("app.post('/x', async (request) => X.parse(request.body));", 'undescribed')),
+      unread: top(() => routeRequestFindings("app.post('/x', { preHandler: gate }, handlers.create);", 'unread')),
+      'another-schema': top(() =>
+        routeRequestFindings(
+          "app.post('/x', { config: { request: { body: Y } } }, async (request) => X.parse(request.body));",
+          'another-schema',
+        ),
+      ),
+      'ledger-stale': top(() => routeRequestFindings('', 'ledger-stale', { 'routes.ts': ['POST /x: body'] })),
+    },
+  },
+  {
     // Issue #1451 (UX audit 2026-11-17, DS-23) — copy read in passing has a
     // length budget, held as a two-way ratchet over the copy that stood when it
     // landed (DEC-01: the rule now, the check after the first text pass). Each
@@ -5639,6 +5818,11 @@ const CHECKS: readonly CheckEntry[] = [
       ),
       'help-over-280': top(() =>
         textBudgetFindings({ 'orders.field.code.help': 'x'.repeat(281) }, {}, 'over-budget'),
+      ),
+      // Issue #3583: a camelCase `…Hint` is a field hint spelled another way,
+      // so a grammar that read only the `hint` segment would pass this one.
+      'camel-case-hint-over-80': top(() =>
+        textBudgetFindings({ 'orders.field.codeHint': 'x'.repeat(81) }, {}, 'over-budget'),
       ),
       // A palette entry's description is outside the grammar.
       'an-action-description-is-not-budgeted': top(() =>
@@ -6010,6 +6194,28 @@ const CHECKS: readonly CheckEntry[] = [
       // is matched, not the exact string.
       require: top(
         () => containerAnalyze("const a = require('awilix/lib/awilix.js');\n", MODULE_FILE).length,
+      ),
+    },
+  },
+  {
+    // Each proof hands source text to the whole analysis, the compiler's
+    // program included, so a declaration it stops finding turns the proof green.
+    script: 'backend/scripts/check-entity-null-comparisons.ts',
+    npmScript: 'check:entity-null-comparisons',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-entity-null-comparisons.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      'equals-null': top(() => entityNullOver('use(row.groupId === null);').violations.length),
+      'differs-from-null': top(() => entityNullOver('use(row.groupId !== null);').violations.length),
+      'through-a-mapped-type': top(
+        () =>
+          entityNullOver("export const f = (r: Pick<Row, 'groupId'>) => r.groupId === null;").violations.length,
+      ),
+      'undefined-tested-on-another-property': top(
+        () => entityNullOver('use(row.groupId === null || row.title === undefined);').violations.length,
       ),
     },
   },
@@ -7009,6 +7215,36 @@ const CHECKS: readonly CheckEntry[] = [
         ),
       ),
     },
+  },
+  {
+    // Issue #3482. The boot reconciles every declared setting with its stored
+    // row and throws on four changes, and a fresh database has no stored row:
+    // the suites, the boot gate and every new instance pass over a tree on which
+    // an upgraded shop does not start. The base is the last release tag, so the
+    // check runs where a full fetch already is.
+    script: 'backend/scripts/check-setting-upgrade.ts',
+    npmScript: 'check:setting-upgrade',
+    job: 'release:changeset',
+    companionTest: 'backend/test/unit/scripts/check-setting-upgrade.test.ts',
+    vacuousGuard: 'exit-2',
+    // Recorded over `--base HEAD`, which reads the same tree without a tag: the
+    // unit job's clone has none.
+    readSize: 'reported',
+    residueGuard: 'deferred-shared-proof',
+    // Each proof writes two checkouts and reads them as a run does. Which of
+    // them the boot refuses is asked of the reconciler in its own test, which
+    // needs a database: it runs in the nightly suite, not on a pull request.
+    red: Object.fromEntries(
+      SETTING_UPGRADE_CASES.filter(({ expected }) => expected !== null).map(
+        ({ name, base, head, expected }) => [
+          name,
+          top(
+            () =>
+              settingUpgradeFindings(base, head).filter(({ kind }) => kind === expected).length,
+          ),
+        ],
+      ),
+    ),
   },
   {
     // Three spellings of one act, and each is a separate detector: the ORM
@@ -10151,6 +10387,28 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    script: 'backend/scripts/check-query-builder-scope.ts',
+    npmScript: 'check:query-builder-scope',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-query-builder-scope.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      'no-filters-no-reason': top(() => queryBuilderFindings("return em.createQueryBuilder(Order, 'o').execute();")),
+      'an-entity-it-does-not-know': top(() =>
+        queryBuilderFindings("return em.createQueryBuilder(Elsewhere, 'e').execute();"),
+      ),
+      'filters-after-the-statement-ran': top(() =>
+        queryBuilderFindings("const qb = em.createQueryBuilder(Order, 'o'); await qb.execute(); await qb.applyFilters();"),
+      ),
+      'a-reason-without-words': top(() =>
+        queryBuilderFindings("// unfiltered-query-builder:\nreturn em.createQueryBuilder(Order, 'o').execute();"),
+      ),
+      'a-reason-nothing-needs': top(() => queryBuilderFindings('// unfiltered-query-builder: gone.\nreturn [];')),
+    },
+  },
+  {
     // Two shapes and two scopes, and each proof names only its own: a knex
     // instance and a short `getConnection().execute` are different spellings of
     // the same escape, and a `conn` local is the spelling thirty-nine of the
@@ -12832,8 +13090,10 @@ describe('every red proof enters at the top of the analysis', () => {
       // coupling, and one proof over the whole finding would let four of the five
       // go blind behind the first's red. Plus both stale directions of its ledger.
       // Plus spec 197 RT15's six record-tab shapes, the warning among them, and
-      // layer 2b's `record-tab-scopes-unscoped` (FR-041).
-      'backend/scripts/check-admin-zones.ts': 19,
+      // layer 2b's `record-tab-scopes-unscoped` (FR-041). Plus
+      // `specs/209-quote-led-crm/` R-11's two forward shapes and
+      // `whenSetting-undeclared`.
+      'backend/scripts/check-admin-zones.ts': 22,
       // Eight findings and both vacuous-pass proofs. The discriminations —
       // a Puck field descriptor, a comment, a joining category declaration, a
       // tree-copy helper and a non-`node.type` switch — live in the companion
@@ -12855,15 +13115,24 @@ describe('every red proof enters at the top of the analysis', () => {
       // spec 197 WP-14's), the unreadable declaration and the five exit-2
       // reasons (193 T033).
       'backend/scripts/check-admin-forms.ts': 22,
-      // Four findings, the help popover's own 280 edge, and three
-      // discriminations: a setting description at 120, a help popover at 280,
-      // and a palette description outside the grammar.
-      'backend/scripts/check-text-budget.ts': 8,
+      // Four findings, the help popover's own 280 edge, a camelCase `…Hint`
+      // over 80 (issue #3583), and three discriminations: a setting description
+      // at 120, a help popover at 280, and a palette description outside the
+      // grammar.
+      'backend/scripts/check-text-budget.ts': 9,
+      // One proof for each of its four findings.
+      'backend/scripts/check-route-requests.ts': 4,
       // Seven findings, one proof each. The discriminations — the allowed
       // imports, a scoped stylesheet, a package with no layer — assert zero
       // findings and are in the companion test, as are the two refusals that
       // are exit 2 rather than a finding.
       'backend/scripts/check-block-renderers.ts': 7,
+      // Four findings: the two crossings, each through the spellings the header
+      // claims (a relative path, the package's own name, a `vi.mock` path, an
+      // `import()` type, the `admin-ui` sibling), the neutral layer's allowed set
+      // three ways (a Node built-in, a DOM-only module, the backend), and a
+      // computed specifier in a neutral layer.
+      'backend/scripts/check-module-layers.ts': 10,
       // Three findings, and nine more shapes of which six are discriminations.
       // The ratio is the point: this check lands over a population of 46, so
       // what needs proving is not that it can go red — the tree does that — but
@@ -12889,6 +13158,9 @@ describe('every red proof enters at the top of the analysis', () => {
       'backend/scripts/check-command-coverage.ts': 14,
       'backend/scripts/check-container-imports.ts': 5,
       'backend/scripts/check-entity-decorators.ts': 5,
+      // The two operators, the declaration found through a mapped type, and
+      // `undefined` tested on another property, which must not excuse this one.
+      'backend/scripts/check-entity-null-comparisons.ts': 4,
       // Two decomposing forms, four spellings of the strip, the strip standing
       // alone, five exclusions proven as discriminations, the ledger's stale
       // direction, and the guard that is the exemption itself. The population
@@ -13072,7 +13344,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // only the second leaves the category. Two shapes rather than one because
       // a predicate keyed on the literal `../` prefix passes the first and fails
       // the second, in both directions at once.
-      'backend/scripts/check-module-docs.ts': 17,
+      //
+      // **17 -> 19**: `bare-brace-in-prose` (issue #3812), and the code span it must leave alone.
+      'backend/scripts/check-module-docs.ts': 19,
       // Six shapes it must see — including a NUL past git's own 8000-byte
       // window, which is what an implementation copying git's heuristic would
       // stop seeing — and two exclusions proven as discriminations. Plus issue
@@ -13228,6 +13502,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // one. A single proof over a literal at the construction site would go
       // green over the very tree that took `master` down.
       'backend/scripts/check-queue-names.ts': 4,
+      // The four changes the boot refuses, and the default change twice: with
+      // no `previousDefaultValues`, and with a list that names another value.
+      'backend/scripts/check-setting-upgrade.ts': 5,
       // One per rebuild shape. `binding-owner-mismatch` is proven in the
       // companion test, where the owner map it reads is built.
       'backend/scripts/check-extensible-tables.ts': 5,
@@ -13293,6 +13570,8 @@ describe('every red proof enters at the top of the analysis', () => {
       // the owner resolver going blind, the independent author losing its
       // subject, the missing ledger directory, and the harness moving.
       'backend/scripts/check-test-ownership.ts': 13,
+      // Three builders without the filters, and the two faults of a reason.
+      'backend/scripts/check-query-builder-scope.ts': 5,
       'backend/scripts/check-transaction-context.ts': 5,
       // Four spellings of the option an entry may not set.
       'backend/scripts/check-trusted-proxy-entries.ts': 4,
@@ -13444,6 +13723,18 @@ const DEFERRED_SHARED_PROOFS: Readonly<
       'layer, at which point the split tree answers 0 and the check joins `CHECKS` in ' +
       '`moved-module-tree.test.ts` as `derived-population`.',
   },
+  'backend/scripts/check-setting-upgrade.ts': {
+    reason:
+      'it compares the module tree with a release read out of git, and the shared fixture is a ' +
+      'staged directory with no repository and no tag. Over the split tree, the one that has to ' +
+      'answer 0, the run would exit 2 on the missing tag, as it does over the moved one on the ' +
+      'missing modules. Its own companion test proves the module floor over a checkout with a ' +
+      'tag: a registered module whose manifest is not there exits 2 and is named.',
+    retiredBy:
+      'the shared fixture commits what it stages, at which point `--base HEAD` answers 0 over the ' +
+      'split tree and the check joins `CHECKS` in `moved-module-tree.test.ts` as ' +
+      '`derived-population`.',
+  },
   'backend/scripts/check-divergence.ts': {
     reason:
       'its owner map is built from the module tree and from the **repository-resident package ' +
@@ -13464,8 +13755,8 @@ const DEFERRED_SHARED_PROOFS: Readonly<
 };
 
 describe('a floor the shared fixture cannot exercise is a debt, not an exemption (FR-010)', () => {
-  const PROOF_FILE = 'backend/test/unit/scripts/moved-module-tree.test.ts';
-  const proof = read(PROOF_FILE);
+  const PROOF_FILE = MOVED_TREE_PROOF_FILES.join(', ');
+  const proof = movedTreeProof();
 
   it('has a reason and a retiring condition for every deferred floor', () => {
     const undeclared = CHECKS.filter((check) => check.residueGuard === 'deferred-shared-proof')
@@ -13520,9 +13811,20 @@ describe('a check whose population is the module tree proves it read the tree', 
   // The third value is the escape's other side and is reconciled just above: a
   // `deferred-shared-proof` entry the proof file *does* spawn is stale, so a
   // check cannot sit in the ledger and in the proof at once.
-  const PROOF_FILE = 'backend/test/unit/scripts/moved-module-tree.test.ts';
-  const proof = read(PROOF_FILE);
+  const PROOF_FILE = MOVED_TREE_PROOF_FILES.join(', ');
+  const proof = movedTreeProof();
   const basenameOf = (script: string): string => script.slice(script.lastIndexOf('/') + 1);
+
+  it('spawns the shared check list from every file the proof is split into', () => {
+    // The split keeps the guarantee only while each spawning file takes `CHECKS`
+    // from the list read above: a file that grew a list of its own would be
+    // read here and spawn something else.
+    const detached = MOVED_TREE_PROOF_FILES.filter((file) => file !== MOVED_TREE_CHECK_LIST).filter(
+      (file) => !/import \{[^}]*\bCHECKS\b[^}]*\} from '\.\.\/\.\.\/helpers\/moved-module-tree-checks\.js'/.test(read(file)),
+    );
+    expect(detached, `these do not take CHECKS from ${MOVED_TREE_CHECK_LIST}`).toEqual([]);
+    expect(read(MOVED_TREE_CHECK_LIST)).toMatch(/export const CHECKS: readonly MovedTreeCheck\[\] = \[/);
+  });
 
   it('has a moved-tree proof for every check whose population is the module tree', () => {
     const unproven = CHECKS.filter((c) => c.residueGuard === 'derived-population')
@@ -13705,6 +14007,7 @@ describe('the inventory agrees with the CI jobs', () => {
 
   const qualityBlock = jobCommands('quality');
   const staticBlock = jobCommands('quality:static');
+  const releaseBlock = jobCommands('release:changeset');
 
   const mentions = (block: string, check: CheckEntry): boolean => {
     const basename = check.script.slice(check.script.lastIndexOf('/') + 1);
@@ -13720,6 +14023,10 @@ describe('the inventory agrees with the CI jobs', () => {
     it(`${check.script} runs in ${check.job}`, () => {
       expect(mentions(qualityBlock, check), 'quality job').toBe(check.job === 'quality');
       expect(mentions(staticBlock, check), 'quality:static job').toBe(check.job === 'quality:static');
+      // One way only: `check:release-intent` runs a second mode there beside its own job.
+      if (check.job === 'release:changeset') {
+        expect(mentions(releaseBlock, check), 'release:changeset job').toBe(true);
+      }
     });
   }
 });
@@ -13998,8 +14305,10 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check:nul-bytes', hostNulBytes as unknown as Record<string, unknown>, ruleNulBytes as unknown as Record<string, unknown>],
       ['check:bundle-pairing', hostBundlePairing as unknown as Record<string, unknown>, ruleBundlePairing as unknown as Record<string, unknown>],
       ['check:block-renderers', hostBlockRenderers as unknown as Record<string, unknown>, ruleBlockRenderers as unknown as Record<string, unknown>],
+      ['check:module-layers', hostModuleLayers as unknown as Record<string, unknown>, ruleModuleLayers as unknown as Record<string, unknown>],
       ['check:container-imports', hostContainerImports as unknown as Record<string, unknown>, ruleContainerImports as unknown as Record<string, unknown>],
       ['check:entity-decorators', hostEntityDecorators as unknown as Record<string, unknown>, ruleEntityDecorators as unknown as Record<string, unknown>],
+      ['check:entity-null-comparisons', hostEntityNull as unknown as Record<string, unknown>, ruleEntityNull as unknown as Record<string, unknown>],
       ['check:queue-names', hostQueueNames as unknown as Record<string, unknown>, ruleQueueNames as unknown as Record<string, unknown>],
       ['check:extensible-tables', hostExtensibleTables as unknown as Record<string, unknown>, ruleExtensibleTables as unknown as Record<string, unknown>],
       ['check:merge-participation', hostMergeParticipation as unknown as Record<string, unknown>, ruleMergeParticipation as unknown as Record<string, unknown>],
@@ -14021,6 +14330,7 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check:platform-surface', hostPlatformSurface as unknown as Record<string, unknown>, rulePlatformSurface as unknown as Record<string, unknown>],
       ['check:port-shape', hostPortShape as unknown as Record<string, unknown>, rulePortShape as unknown as Record<string, unknown>],
       ['check:singleton-identity', hostSingletonIdentity as unknown as Record<string, unknown>, ruleSingletonIdentity as unknown as Record<string, unknown>],
+      ['check:query-builder-scope', hostQueryBuilderScope as unknown as Record<string, unknown>, ruleQueryBuilderScope as unknown as Record<string, unknown>],
       ['check:transaction-context', hostTransactionContext as unknown as Record<string, unknown>, ruleTransactionContext as unknown as Record<string, unknown>],
       // Hosted here and by `endora upgrade`; `endora check` has no subject for it.
       ['check:trusted-proxy-entries', hostTrustedProxyEntries as unknown as Record<string, unknown>, ruleTrustedProxyEntries as unknown as Record<string, unknown>],

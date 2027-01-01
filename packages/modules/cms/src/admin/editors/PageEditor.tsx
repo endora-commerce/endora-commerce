@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Data } from '@puckeditor/core';
 import {
@@ -23,11 +23,11 @@ import {
   UnsavedChangesHint,
   type ScopePickerValue,
 } from '@endora-commerce/admin-kit/components';
-import { isDraftEqual, useDerivedKey } from '@endora-commerce/admin-kit/lib';
+import { isDraftEqual, useAuth, useDerivedKey, useEditorRead } from '@endora-commerce/admin-kit/lib';
 import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
 import {
+  CanvasPlaceholder,
   emptyPageBuilderData,
-  hasUnsavedCanvas,
   PageBuilderEditorLayout,
   usePageBuilderEditorSettingsPanel,
 } from '@endora-commerce/page-builder-admin';
@@ -36,9 +36,11 @@ import {
   loadCmsTemplateCanvas,
   saveCanvasAsCmsTemplate,
 } from '../components/cms-template-layout.js';
-import { isSameScope, resolveScopedContentLanguage } from '../components/scope-utils.js';
+import { isSameScope } from '../components/scope-utils.js';
+import { useLanguageDrafts } from '../components/use-language-drafts.js';
 import { cmsClient } from '../api/cms-client.js';
 import { useDuplicatedLanding } from '../components/duplicate-record.js';
+import { ignoreLoadCompletion } from './ignore-load-completion.js';
 
 /** One language's own name, slug and description (R24) — an empty field inherits the page's. */
 interface LanguageFields {
@@ -258,8 +260,13 @@ export function PageEditor(): ReactNode {
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
+  // Issue #3134 — without `cms.write` the page opens read-only and says why, instead of
+  // taking edits that only Save refuses.
+  const canWrite = useAuth().hasPermission('cms.write');
   const settingsPanel = usePageBuilderEditorSettingsPanel(isNew);
-  const [page, setPage] = useState<CmsPageDetail | null>(null);
+  const [held, setPage] = useState<CmsPageDetail | null>(null);
+  // Issue #3829 — the record of this address, never the one shown before it.
+  const page = !isNew && held?.id === id ? held : null;
   // Issue #1495 (DEC-17) — opened on a fresh copy: the notice, and focus on its name.
   const nameRef = useRef<HTMLInputElement>(null);
   const landedOnCopy = useDuplicatedLanding({
@@ -270,9 +277,8 @@ export function PageEditor(): ReactNode {
   });
   const [form, setForm] = useState<FormState>(blankForm);
   const [scope, setScope] = useState<ScopePickerValue>({ salesChannelIds: [], languages: [] });
-  const [activeLanguage, setActiveLanguage] = useState<string | null>(null);
-  const [draftData, setDraftData] = useState<Data | null>(null);
-  const [languageContentOverrides, setLanguageContentOverrides] = useState<Record<string, Data>>({});
+  const drafts = useLanguageDrafts(scope.languages, (language) => dataFor(page, language));
+  const { activeLanguage, setActiveLanguage, clear: clearDrafts } = drafts;
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /**
@@ -328,34 +334,33 @@ export function PageEditor(): ReactNode {
     };
   }, [form.parentPageId, form.parentPathInUrl]);
 
-  const load = useCallback(async () => {
-    if (isNew || !id) return;
-    setError(null);
-    const loaded = await cmsClient.getPage(id);
-    setPage(loaded);
-    setForm(formFor(loaded));
-    setScope({ salesChannelIds: loaded.salesChannelIds, languages: loaded.languages });
-    setActiveLanguage(loaded.languages[0] ?? null);
-    setExcludedParentIds([loaded.id]);
-    // Both reads only refine the picker; a failure leaves it usable, and the
-    // server still refuses a cyclic parent on Save.
-    if (loaded.parentPageId) {
+  const read = useEditorRead(
+    isNew || !id || page ? null : id,
+    () => cmsClient.getPage(id!),
+    (loaded) => {
+      setPage(loaded);
+      setForm(formFor(loaded));
+      setScope({ salesChannelIds: loaded.salesChannelIds, languages: loaded.languages });
+      setActiveLanguage(loaded.languages[0] ?? null);
+      clearDrafts();
+      setExcludedParentIds([loaded.id]);
+      // Both reads only refine the picker; a failure leaves it usable, and the
+      // server still refuses a cyclic parent on Save.
+      if (loaded.parentPageId) {
+        void cmsClient
+          .getPage(loaded.parentPageId)
+          .then((parent) => setParentLabel(parent.name))
+          .catch(() => setParentLabel(''));
+      } else {
+        setParentLabel('');
+      }
       void cmsClient
-        .getPage(loaded.parentPageId)
-        .then((parent) => setParentLabel(parent.name))
-        .catch(() => setParentLabel(''));
-    } else {
-      setParentLabel('');
-    }
-    void cmsClient
-      .listPages()
-      .then((list) => setExcludedParentIds(pageAndDescendantIds(loaded.id, list.data)))
-      .catch(() => undefined);
-  }, [id, isNew]);
-
-  useEffect(() => {
-    void load().catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-  }, [load]);
+        .listPages()
+        .then((list) => setExcludedParentIds(pageAndDescendantIds(loaded.id, list.data)))
+        .catch(() => undefined);
+    },
+  );
+  const ready = read.state === 'ready';
 
   useEffect(() => {
     let cancelled = false;
@@ -425,38 +430,11 @@ export function PageEditor(): ReactNode {
     setForm(blankForm);
     setScope({ salesChannelIds: [], languages: [] });
     setActiveLanguage(null);
-    setDraftData(null);
-    setLanguageContentOverrides({});
+    clearDrafts();
     setParentLabel('');
     setExcludedParentIds([]);
     setError(null);
-  }, [isNew, id]);
-
-  // React Router reuses this component instance across `/cms/pages/:id`
-  // navigations, so local state survives an id change. Drop any unsaved draft
-  // when the edited page changes, otherwise the previous page's edits would
-  // mask the newly-loaded content.
-  useEffect(() => {
-    setDraftData(null);
-    setLanguageContentOverrides({});
-  }, [id]);
-
-  useEffect(() => {
-    if (!activeLanguage && scope.languages.length > 0) setActiveLanguage(scope.languages[0] ?? null);
-    if (activeLanguage && !scope.languages.includes(activeLanguage)) {
-      setActiveLanguage(scope.languages[0] ?? null);
-    }
-  }, [activeLanguage, scope.languages]);
-
-  const currentData = useMemo(() => {
-    // Prefer the in-progress draft for the active tab; otherwise a stashed
-    // per-language override; otherwise the last saved content.
-    if (draftData) return draftData;
-    if (activeLanguage && languageContentOverrides[activeLanguage]) {
-      return languageContentOverrides[activeLanguage] ?? null;
-    }
-    return dataFor(page, activeLanguage);
-  }, [activeLanguage, draftData, languageContentOverrides, page]);
+  }, [isNew, id, setActiveLanguage, clearDrafts]);
 
   const saveMeta = async (): Promise<CmsPageDetail> => {
     // R24: every language's fields, not the active one's alone — the server
@@ -508,23 +486,19 @@ export function PageEditor(): ReactNode {
     ? { salesChannelIds: page.salesChannelIds, languages: page.languages }
     : { salesChannelIds: [], languages: [] };
   const dirty =
-    !isDraftEqual(comparableForm(form, scope.languages), comparableForm(formFor(page), scope.languages)) ||
-    !isSameScope(scope, savedScope) ||
-    hasUnsavedCanvas({
-      draft: draftData,
-      activeLanguage,
-      overrides: languageContentOverrides,
-      saved: (language) => (page ? dataFor(page, language) : null),
-    });
+    ready &&
+    (!isDraftEqual(comparableForm(form, scope.languages), comparableForm(formFor(page), scope.languages)) ||
+      !isSameScope(scope, savedScope) ||
+      drafts.dirty);
 
   const discard = (): void => {
     setForm(formFor(page));
     setScope(savedScope);
-    setDraftData(null);
-    setLanguageContentOverrides({});
+    clearDrafts();
   };
 
   const save = async (): Promise<boolean> => {
+    if (!canWrite || !ready) return false;
     if (scope.salesChannelIds.length === 0) {
       setError(t('pageEditor.errors.selectChannel'));
       settingsPanel.reveal();
@@ -536,34 +510,20 @@ export function PageEditor(): ReactNode {
       return false;
     }
 
-    const contentLanguage = resolveScopedContentLanguage(scope, activeLanguage);
-    if (!contentLanguage) {
-      setError(t('pageEditor.errors.selectLanguage'));
-      settingsPanel.reveal();
-      return false;
-    }
-
     setSaving(true);
     setError(null);
     try {
       let saved = await saveMeta();
-      if (currentData) {
-        saved = await cmsClient.putPageContent(saved.id, contentLanguage, {
-          data: currentData,
-          version: saved.version,
-        });
-      }
-      for (const [lang, data] of Object.entries(languageContentOverrides)) {
-        if (lang === contentLanguage) continue;
-        saved = await cmsClient.putPageContent(saved.id, lang, {
-          data,
-          version: saved.version,
-        });
+      const bodies = drafts.toSave();
+      for (const { language, data } of bodies) {
+        saved = await cmsClient.putPageContent(saved.id, language, { data, version: saved.version });
       }
       setPage(saved);
-      setDraftData(null);
-      setLanguageContentOverrides({});
-      if (isNew) navigate(`/cms/pages/${saved.id}`, { replace: true });
+      drafts.dropSaved(bodies);
+      if (isNew) {
+        setExcludedParentIds([saved.id]);
+        navigate(`/cms/pages/${saved.id}`, { replace: true });
+      }
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -574,20 +534,6 @@ export function PageEditor(): ReactNode {
     } finally {
       setSaving(false);
     }
-  };
-
-  /** The canvas tabs switch the canvas and the page-fields card together (issue #1513: one strip). */
-  const switchLanguage = (language: string): void => {
-    // Keep unsaved canvas per language — clearing draft without stashing
-    // would drop edits when switching tabs.
-    if (activeLanguage && draftData) {
-      setLanguageContentOverrides((prev) => ({
-        ...prev,
-        [activeLanguage]: draftData,
-      }));
-    }
-    setDraftData(null);
-    setActiveLanguage(language);
   };
 
   const setLanguageFields = (language: string, patch: Partial<LanguageFields>): void => {
@@ -671,47 +617,55 @@ export function PageEditor(): ReactNode {
   return (
     <PageBuilderEditorLayout
       settingsPanel={settingsPanel}
-      dirty={dirty}
-      onSave={save}
+      dirty={canWrite && dirty}
+      onSave={canWrite ? save : undefined}
       onDiscard={discard}
       header={
         <>
           <PageHeader
             back={{ label: t('pagesList.title'), to: '/cms/pages' }}
-            title={isNew ? t('pageEditor.title.new') : form.name || t('pageEditor.title.edit')}
+            title={isNew ? t('pageEditor.title.new') : (ready && form.name) || t('pageEditor.title.edit')}
             titleActions={statusBadge ? <Badge variant={statusBadge.variant}>{t(statusBadge.labelKey)}</Badge> : undefined}
             actions={
               <div className="flex items-center gap-2">
-                <UnsavedChangesHint dirty={dirty} />
-                {!isNew && page?.status !== 'published' ? (
+                {canWrite ? <UnsavedChangesHint dirty={dirty} /> : null}
+                {canWrite && page && page.status !== 'published' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('publish')}>
                     {t('common.publish')}
                   </Button>
                 ) : null}
-                {!isNew && page?.status === 'published' ? (
+                {canWrite && page?.status === 'published' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('archive')}>
                     {t('common.archive')}
                   </Button>
                 ) : null}
-                {!isNew && page?.status === 'archived' ? (
+                {canWrite && page?.status === 'archived' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('unarchive')}>
                     {t('common.unarchive')}
                   </Button>
                 ) : null}
-                <SaveButtonGroup
-                  onSave={() => void save()}
-                  onSaveAndExit={() => void saveAndExit()}
-                  saving={saving}
-                  saveLabel={t('common.save')}
-                  savingLabel={t('common.saving')}
-                  saveAndExitLabel={t('common.saveAndExit')}
-                />
+                {canWrite ? (
+                  <SaveButtonGroup
+                    onSave={() => void save()}
+                    onSaveAndExit={() => void saveAndExit()}
+                    saving={saving}
+                    disabled={!ready}
+                    saveLabel={t('common.save')}
+                    savingLabel={t('common.saving')}
+                    saveAndExitLabel={t('common.saveAndExit')}
+                  />
+                ) : null}
               </div>
             }
           />
-          {error ? (
+          {canWrite ? null : (
+            <Alert>
+              <AlertDescription>{t('pageEditor.readOnly')}</AlertDescription>
+            </Alert>
+          )}
+          {error ?? read.error ? (
             <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>{error ?? read.error}</AlertDescription>
             </Alert>
           ) : null}
           {landedOnCopy ? (
@@ -722,7 +676,8 @@ export function PageEditor(): ReactNode {
         </>
       }
       settings={
-        <>
+        // A disabled fieldset locks every control inside it, the pickers' own buttons included.
+        <fieldset disabled={!canWrite || !ready} className="contents">
           <EditorSection as="h3" title={t('pageEditor.metadata')}>
             {/*
               Keyed by language so each one's slug starts following (or not)
@@ -842,52 +797,55 @@ export function PageEditor(): ReactNode {
             <p className="text-xs text-muted-foreground">{t('pageEditor.share.help')}</p>
           </EditorSection>
           <ScopePicker value={scope} onChange={setScope} titleAs="h3" />
-        </>
+        </fieldset>
       }
       canvasBar={
-        <ContentLanguageTabs
-          languages={scope.languages}
-          activeLanguage={activeLanguage}
-          onChange={switchLanguage}
-        />
+        ready ? (
+          <ContentLanguageTabs
+            languages={scope.languages}
+            activeLanguage={activeLanguage}
+            onChange={setActiveLanguage}
+          />
+        ) : null
       }
       builder={
-        <PageBuilderEditor
-          data={currentData}
-          onChange={setDraftData}
-          contentKey={`${id ?? 'new'}:${activeLanguage ?? ''}`}
-          // Feature 151 — the translation's audit subject, and the version whose
-          // change (a save) retires its *Restore previous content*.
-          resource={{ type: 'cms_page', id: page?.id ?? null }}
-          savedVersion={page?.version ?? null}
-          // Feature 163 — the preview wears the brand of the page's first channel.
-          salesChannelId={scope.salesChannelIds[0] ?? null}
-          pageContainer
-          languages={scope.languages}
-          activeLanguage={activeLanguage}
-          onResolveLanguageContent={(language) => {
-            if (language === activeLanguage && draftData) {
-              return structuredClone(draftData);
+        ready ? (
+          <PageBuilderEditor
+            data={drafts.dataIn(activeLanguage)}
+            onChange={drafts.onChange}
+            readOnly={!canWrite}
+            // Issue #2961 — what the canvas completes while it loads is no draft: the first edit carries it.
+            onLoadNormalized={ignoreLoadCompletion}
+            contentKey={`${page?.id ?? 'new'}:${activeLanguage ?? ''}`}
+            // Feature 151 — the translation's audit subject, and the version whose
+            // change (a save) retires its *Restore previous content*.
+            resource={{ type: 'cms_page', id: page?.id ?? null }}
+            savedVersion={page?.version ?? null}
+            // Feature 163 — the preview wears the brand of the page's first channel.
+            salesChannelId={scope.salesChannelIds[0] ?? null}
+            pageContainer
+            languages={scope.languages}
+            activeLanguage={activeLanguage}
+            onResolveLanguageContent={(language) =>
+              structuredClone(drafts.dataIn(language) ?? emptyPageBuilderData())
             }
-            if (languageContentOverrides[language]) {
-              return structuredClone(languageContentOverrides[language]!);
+            onSaveAsTemplate={async (meta, canvasData) => {
+              await saveCanvasAsCmsTemplate({
+                ...meta,
+                data: canvasData,
+                salesChannelIds: scope.salesChannelIds,
+                languages: scope.languages,
+                activeLanguage,
+              });
+            }}
+            onListTemplatesForApply={listCmsTemplatesForApply}
+            onResolveTemplateLayout={(templateId) =>
+              loadCmsTemplateCanvas(templateId, activeLanguage)
             }
-            return structuredClone(dataFor(page, language) ?? emptyPageBuilderData());
-          }}
-          onSaveAsTemplate={async (meta, canvasData) => {
-            await saveCanvasAsCmsTemplate({
-              ...meta,
-              data: canvasData,
-              salesChannelIds: scope.salesChannelIds,
-              languages: scope.languages,
-              activeLanguage,
-            });
-          }}
-          onListTemplatesForApply={listCmsTemplatesForApply}
-          onResolveTemplateLayout={(templateId) =>
-            loadCmsTemplateCanvas(templateId, activeLanguage)
-          }
-        />
+          />
+        ) : (
+          <CanvasPlaceholder read={read} />
+        )
       }
     />
   );
@@ -994,6 +952,9 @@ function PageLanguageFields({
   );
 }
 
+/** What `createCmsPageRequestSchema` accepts; a longer text would refuse the whole save without naming the field. */
+const META_MAX_LENGTH = { title: 180, description: 400, keywords: 400 } as const;
+
 interface PageSeoFieldsProps {
   language: string;
   meta: MetaFields;
@@ -1016,13 +977,13 @@ function PageSeoFields({ language, meta, onChange }: PageSeoFieldsProps): ReactN
       </summary>
       <div className="mt-3 space-y-3">
         <FormField label={label('pageEditor.languageVersion.metaTitle')}>
-          <Input value={meta.title} onChange={(event) => onChange({ title: event.target.value })} />
+          <Input value={meta.title} maxLength={META_MAX_LENGTH.title} onChange={(event) => onChange({ title: event.target.value })} />
         </FormField>
         <FormField label={label('pageEditor.languageVersion.metaDescription')}>
-          <Textarea value={meta.description} onChange={(event) => onChange({ description: event.target.value })} />
+          <Textarea value={meta.description} maxLength={META_MAX_LENGTH.description} onChange={(event) => onChange({ description: event.target.value })} />
         </FormField>
         <FormField label={label('pageEditor.languageVersion.metaKeywords')}>
-          <Input value={meta.keywords} onChange={(event) => onChange({ keywords: event.target.value })} />
+          <Input value={meta.keywords} maxLength={META_MAX_LENGTH.keywords} onChange={(event) => onChange({ keywords: event.target.value })} />
         </FormField>
       </div>
     </details>

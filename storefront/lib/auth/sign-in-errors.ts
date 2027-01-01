@@ -65,11 +65,17 @@ const SIGN_IN_OWN_ERROR_KEYS = {
   SETUP_START_FAILED: 'auth.login.setupStartFailed',
   MFA_VERIFY_FAILED: 'auth.mfa.verifyFailed',
   MFA_SETUP_FAILED: 'auth.mfaSetup.failed',
+  // The store has no two-step verification, so the step cannot be finished (issue #3221).
+  MFA_NOT_SET_UP: 'auth.login.twoStepNotSetUp',
+  // The storefront cannot seal the setup's cookie, so the setup cannot start (issue #3248).
+  MFA_UNAVAILABLE: 'auth.mfa.unavailable',
   // The invitation page's redirect when its form arrives without a token (issue #808).
   INVITATION_INVALID: 'auth.invitation.invalidLink',
   // The invitation's account exists, but its sign-in did not finish there: refused, or a second
   // step is required (issue #808, architect ruling on #822).
   SIGN_IN_TO_CONTINUE: 'auth.invitation.signInToContinue',
+  // Issue #3912 — a support-session link that was refused: expired, used, or for another store.
+  IMPERSONATION_LINK_INVALID: 'auth.impersonation.linkInvalid',
 } as const satisfies Record<string, MessageKey>;
 
 /** `/login?error=` — the password step's and the federated callback's codes. */

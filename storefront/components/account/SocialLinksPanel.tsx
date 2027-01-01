@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { tForLocale } from '../../lib/i18n/messages';
 import type { MfaSocialLink } from '../../lib/api/mfa';
 import { LocalizedAnchor } from '../../lib/i18n/localized-link';
+import { formatDay } from '../../lib/i18n/moment';
 
 /**
  * The identities linked to this account, on the account security page
@@ -40,10 +41,12 @@ import { LocalizedAnchor } from '../../lib/i18n/localized-link';
 export function SocialLinksPanel({
   links,
   locale,
+  timeZone,
   unlinkAction,
 }: {
   links: readonly MfaSocialLink[];
   locale: string;
+  timeZone: string;
   /** Server action: reads `provider` off the submitted form. */
   unlinkAction: (formData: FormData) => Promise<void>;
 }): ReactNode {
@@ -62,13 +65,13 @@ export function SocialLinksPanel({
             </p>
             <p className="b2b-auth__hint">
               {t('account.socialLinks.linkedOn')}{' '}
-              <time dateTime={link.linkedAt}>{link.linkedAt.slice(0, 10)}</time>
+              <time dateTime={link.linkedAt}>{formatDay(link.linkedAt, locale, timeZone)}</time>
             </p>
             {link.canUnlink ? (
               <form action={unlinkAction} className="b2b-auth__form">
                 <input type="hidden" name="provider" value={link.provider} />
-                <div className="b2b-auth__actions">
-                  <button type="submit">
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="submit" className="btn btn--outline min-h-touch justify-center whitespace-normal text-center">
                     {t('account.socialLinks.remove')}
                     {/* The provider is in the button's own name, not only in
                         the row above it: a screen reader reaching a bare

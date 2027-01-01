@@ -190,6 +190,7 @@ describe('POST /api/v1/cart/from-quote-request/:id — minimums (feature 155) [c
     const channels = await buyerChannelIds(em);
     const make = (key: string, nameEn: string, namePl: string, type?: 'configurable') =>
       createMinimumProduct(em, {
+        manageStock: false,
         sku: `QCM-${key}-${RUN}`,
         nameEn: `${nameEn} ${RUN}`,
         namePl: `${namePl} ${RUN}`,
@@ -280,11 +281,11 @@ describe('POST /api/v1/cart/from-quote-request/:id — minimums (feature 155) [c
     expect(quoteOnly).not.toHaveProperty('minimum');
 
     // FR-035 / F1 — a hidden product and an off-channel one are an unknown product:
-    // `not_purchasable`, the quote line's own name, no minimum.
+    // `not_purchasable` and its sentence (issue #2143), the quote line's own name, no minimum.
     for (const fixture of [H, O]) {
       const line = dropped.get(fixture.id);
       expect(line).toBeDefined();
-      expect(Object.keys(line!).sort()).toEqual(['productId', 'productName', 'reason']);
+      expect(Object.keys(line!).sort()).toEqual(['message', 'productId', 'productName', 'reason']);
       expect(line!.reason).toBe('not_purchasable');
     }
     expect(body.data.droppedLines).toHaveLength(4);

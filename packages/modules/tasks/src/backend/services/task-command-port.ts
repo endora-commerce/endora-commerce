@@ -21,7 +21,7 @@ import {
   type UpdateTaskBody,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
+import { assertCallerSource, type CallerOptions } from '@endora-commerce/platform/commands';
 import type { TaskCommentService } from './comment-service.js';
 import type { TaskRecordLinkService } from './record-link-service.js';
 import type { TaskRelationService } from './relation-service.js';

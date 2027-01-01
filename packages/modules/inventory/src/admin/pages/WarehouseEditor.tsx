@@ -290,7 +290,7 @@ export function WarehouseEditor(): ReactNode {
                   value={form.code}
                   onChange={(e): void => update({ code: e.target.value })}
                   required
-                  pattern="[a-z][a-z0-9_-]*[a-z0-9]"
+                  pattern="[a-z][a-z0-9_\-]*[a-z0-9]"
                   maxLength={64}
                   disabled={!isNew}
                 />

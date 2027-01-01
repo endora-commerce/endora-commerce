@@ -91,6 +91,7 @@ export function OrderShipmentsTab(props: {
 }): ReactNode {
   const { language } = useTranslationContext();
   const t = useTranslation('core');
+  const tOrders = useTranslation('orders');
   const [rows, setRows] = useState<ShipmentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -255,6 +256,11 @@ export function OrderShipmentsTab(props: {
                 ))}
               </TableBody>
             </Table>
+          ) : null}
+          {/* Issue #3838 — a completed order beside a shipment still "pending" reads as a
+              fault; the two are different facts, and this is where they are seen together. */}
+          {latest?.status === 'pending' ? (
+            <p className="mt-3 max-w-prose text-sm text-muted-foreground">{tOrders('detail.shipments.statusHelp')}</p>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             {canGenerate ? (

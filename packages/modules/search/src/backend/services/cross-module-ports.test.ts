@@ -150,32 +150,39 @@ const attributeRead = {
 
 describe('search — the catalog and organizations reads go through ports', () => {
   it('resolves a product for the incremental index upsert from catalogProductReadPort', async () => {
-    const asked: string[] = [];
+    const asked: string[][] = [];
     const products = {
-      findById: async (id: string) => {
-        asked.push(id);
-        return null;
+      findByIds: async (ids: readonly string[]) => {
+        asked.push([...ids]);
+        return [];
       },
-      findByIds: async () => [],
       listValueOverridesByProductIds: async () => [],
     } as unknown as CatalogProductReadPort;
 
     const indexer = new SearchIndexer({
       attributeRead,
       products,
-      // Neither is reached: the product read answers "no such product" and
-      // `upsertProduct` returns before it asks anyone else anything.
+      // None is reached: the product read answers "no such product", and with
+      // no channel to reconcile there is nobody else to ask.
       categories: notReached('catalogCategoryReadPort'),
       channelMembership: notReached('salesChannelMembershipPort'),
       availability: notReached('catalogProductAvailabilityPort'),
     });
-    // The port answers "no such product", so the method returns before it
-    // reaches Meilisearch — which is exactly the reach this case needs, since
-    // the read under test happens first.
-    const touched = await indexer.upsertProduct(refusingEm(), 'p1');
+    // Spec 202 (R-22): the upsert is `syncProducts` of one id, which reads the
+    // product in its batched form and reconciles every channel index. The one
+    // `SalesChannel` read is the kernel's table; it answers no channel, so the
+    // method returns before it reaches Meilisearch — the reach this case needs,
+    // since the read under test happens first.
+    const refusing = refusingEm();
+    const em = {
+      ...refusing,
+      find: async (entity: { name?: string }, ...rest: unknown[]) =>
+        entity.name === 'SalesChannel' ? [] : (refusing.find as (...a: unknown[]) => unknown)(entity, ...rest),
+    } as unknown as EntityManager;
+    const touched = await indexer.upsertProduct(em, 'p1');
 
     expect(touched).toEqual([]);
-    expect(asked).toEqual(['p1']);
+    expect(asked).toEqual([['p1']]);
   });
 
   it('prices a suggestion from the product and organisation rows the owners hand over', async () => {
@@ -222,6 +229,7 @@ describe('search — the catalog and organizations reads go through ports', () =
       catalogProducts: products,
       organizations,
       pricingService,
+      productTaxRates: async () => new Map(),
     });
 
     const items = [{ id: 'p1' }, { id: 'p2' }] as unknown as ProductSummary[];
@@ -267,6 +275,7 @@ describe('search — the catalog and organizations reads go through ports', () =
             ]),
           ),
       },
+      productTaxRates: async () => new Map(),
     });
 
     const out = await enrich([{ id: 'p1' }] as unknown as ProductSummary[], {

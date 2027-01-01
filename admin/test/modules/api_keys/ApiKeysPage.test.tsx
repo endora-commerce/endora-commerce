@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
+import { adminSession, withSession } from '../../helpers/render-with-session';
 
 /**
  * Feature 062 (T031) — Admin API-keys page: typed scope catalog, distributor
@@ -34,6 +35,10 @@ import { installOffsetParentShim } from '../../helpers/layout-shim';
  * links to `/api-keys/new`, the module's second route, which holds the form
  * and, once the key exists, the one-time token. Revoking is in the row's
  * overflow menu, confirmed.
+ *
+ * **Both screens read the session since `specs/202-product-visibility-rules/` T130** — a restricted
+ * administrator is not offered the create (`ApiKeysPage.product-visibility.test.tsx`) — so they
+ * mount under the real `AuthProvider`, over an unrestricted session holding the module's gate.
  */
 
 installOffsetParentShim();
@@ -120,12 +125,15 @@ const ApiKeyCreatePage = (await contributions.routes![1]!.component())
 /** The two routes as the admin mounts them, starting at `path`. */
 function renderAt(path: '/api-keys' | '/api-keys/new'): void {
   renderWithI18n(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/api-keys" element={<ApiKeysPage />} />
-        <Route path="/api-keys/new" element={<ApiKeyCreatePage />} />
-      </Routes>
-    </MemoryRouter>,
+    withSession(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/api-keys" element={<ApiKeysPage />} />
+          <Route path="/api-keys/new" element={<ApiKeyCreatePage />} />
+        </Routes>
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['integrations:manage'] }) },
+    ),
     {},
   );
 }
@@ -191,7 +199,7 @@ describe('ApiKeysPage — the key kind is a choice, not a paragraph (issue #1551
 
     expect(screen.getByRole('radio', { name: /core\.apiKeys\.create\.kind\.platform\.label/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /core\.apiKeys\.create\.kind\.organization\.label/ })).not.toBeChecked();
-    expect(offeredScopes()).toEqual(['catalog:read', 'catalog:write', 'platform.api_description.read']);
+    expect(offeredScopes()).toEqual(['catalog:read', 'catalog:write', 'inventory:write', 'platform.api_description.read']);
     expect(screen.queryByText('integrations:manage')).not.toBeInTheDocument();
     // No binding pickers on a platform key, and no prose explaining the model.
     expect(screen.queryByLabelText('mock-org-picker')).not.toBeInTheDocument();

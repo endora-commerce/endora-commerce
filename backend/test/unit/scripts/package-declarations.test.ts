@@ -19,6 +19,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { INSTALLED_PACKAGE_INSTANCES_DIR } from '../../helpers/temp-fixture-dirs.js';
 import {
   loadPackageDeclarations,
   packageCoverage,
@@ -30,7 +31,7 @@ import { GlobalEntity } from '../../../src/tenancy/org-scoped.decorator.js';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const FIXTURES = join(HERE, '..', '..', 'fixtures', 'installed-packages');
 /** Under `backend/test/`, so the repository's `node_modules` is above it. */
-const SCRATCH = join(HERE, '..', '..', '.installed-package-instances');
+const SCRATCH = join(HERE, '..', '..', INSTALLED_PACKAGE_INSTANCES_DIR);
 
 const created: string[] = [];
 

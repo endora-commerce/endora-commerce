@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgePercent, Plus } from 'lucide-react';
-import { ApiError, apiClient, formatDateTime, formatMoney, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, formatDateTime, formatMoney, useAuth, formatPercent, formatNumber } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -23,15 +23,15 @@ type AdminPromotion = PromotionListResponse['data'][number];
 const MAX_PAGE_SIZE = 200;
 
 /** The figure a promotion takes off, where it has one — the kind column says what it is. */
-function effectValue(p: AdminPromotion): string {
+function effectValue(p: AdminPromotion, language: string): string {
   const a = p.action;
   if (a) {
-    if (a.type === 'percentage_off_cart') return `${a.percent}%`;
-    if (a.type === 'amount_off_cart') return formatMoney(a.amount, a.currency);
+    if (a.type === 'percentage_off_cart') return formatPercent(a.percent / 100, language);
+    if (a.type === 'amount_off_cart') return formatMoney(a.amount, a.currency, language);
     return '—';
   }
-  if (p.kind === 'percentage_off' && p.value !== null) return `${p.value}%`;
-  if (p.kind === 'amount_off' && p.value !== null) return p.currency ? formatMoney(p.value, p.currency) : String(p.value);
+  if (p.kind === 'percentage_off' && p.value !== null) return formatPercent(p.value / 100, language);
+  if (p.kind === 'amount_off' && p.value !== null) return p.currency ? formatMoney(p.value, p.currency, language) : formatNumber(p.value, language);
   return '—';
 }
 
@@ -121,14 +121,11 @@ export const PromotionsPage = (): ReactNode => {
       id: 'name',
       header: t('promotions.column.name'),
       primary: true,
-      render: (p) =>
-        canWrite ? (
-          <Link to={`/promotions/${p.id}`} className="font-medium underline underline-offset-2">
-            {p.name}
-          </Link>
-        ) : (
-          <span className="font-medium">{p.name}</span>
-        ),
+      render: (p) => (
+        <Link to={`/promotions/${p.id}`} className="font-medium underline underline-offset-2">
+          {p.name}
+        </Link>
+      ),
       meta: (p) => kindLabel(p),
     },
     {
@@ -140,13 +137,13 @@ export const PromotionsPage = (): ReactNode => {
     {
       id: 'value',
       header: t('promotions.column.value'),
-      render: (p) => <span className="tabular-nums">{effectValue(p)}</span>,
+      render: (p) => <span className="tabular-nums">{effectValue(p, language)}</span>,
     },
     {
       id: 'minCart',
       header: t('promotions.column.minCart'),
       hideOnMobile: true,
-      render: (p) => <span className="tabular-nums">{p.minCartSubtotal != null ? p.minCartSubtotal.toFixed(2) : '—'}</span>,
+      render: (p) => <span className="tabular-nums">{p.minCartSubtotal == null ? '—' : p.currency ? formatMoney(p.minCartSubtotal, p.currency, language) : formatNumber(p.minCartSubtotal, language)}</span>,
     },
     {
       id: 'valid',

@@ -12,10 +12,10 @@ import {
   type LanguageReadPort,
   type LanguageSeedPort,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { DictionaryCache } from './services/dictionary-cache.js';
 import { DictionaryValidator as DictionaryValidatorService } from './services/dictionary-validator.js';
 import { DictionaryReadService } from './services/dictionary-read-service.js';
@@ -80,9 +80,15 @@ import { LanguageCountry } from './entities/language-country.entity.js';
 
 export interface DictionariesCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  /**
+   * Runs the country, language ↔ country link and translation Commands, which
+   * record each write's audit entry (issue #2474).
+   */
+  readonly commandBus: CommandBus;
   readonly redis: Redis | undefined;
   readonly requireAdmin: RequireAdminFactory;
+  /** Issue #3238 — every admin `GET` answers `dictionary.read` or `dictionary.write`. */
+  readonly requireAdminAny: RequireAdminAnyFactory;
   /** Owned by `currencies`; this module's admin surface serves both. */
   readonly currencyReadPort: CurrencyReadPort;
   readonly currencyAdminPort: CurrencyAdminPort;
@@ -214,8 +220,9 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     const {
       emFactory,
-      auditLogService,
+      commandBus,
       requireAdmin,
+      requireAdminAny,
       dictionaryCache,
       dictionaryInvalidator,
       countryReferenceRegistry,
@@ -229,8 +236,8 @@ export function registerModule(ctx: ModuleContext): void {
       emFactory,
       countryService: new CountryService(
         emFactory,
+        commandBus,
         dictionaryInvalidator,
-        auditLogService,
         () => countryReferenceRegistry,
       ),
       currencyRead,
@@ -239,19 +246,20 @@ export function registerModule(ctx: ModuleContext): void {
       languageAdmin: lazyPort<LanguageAdminPort>(ctx, 'languageAdminPort'),
       languageCountryService: new LanguageCountryService(
         emFactory,
+        commandBus,
         languageRead,
         dictionaryInvalidator,
-        auditLogService,
       ),
       translationService: new TranslationService(
         emFactory,
+        commandBus,
         currencyRead,
         languageRead,
         dictionaryInvalidator,
-        auditLogService,
       ),
       invalidateDictionaryState: dictionaryInvalidator,
       requireAdmin,
+      requireAdminAny,
       countryReferences: countryReferenceRegistry,
       currencyReferences: lazyPort<DictionaryReferenceRegistryPort>(
         ctx,

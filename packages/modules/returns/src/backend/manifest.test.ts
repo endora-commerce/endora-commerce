@@ -13,6 +13,13 @@ describe('returns manifest — phase A', () => {
     expect(setting?.description).toMatch(/10/);
   });
 
+  // Issue #2991 — without the former default the settings reconciler refuses the change, and the
+  // backend of a shop installed before it does not start.
+  it('returns.time_zone is empty by default and names the default it replaces', () => {
+    const setting = manifest.settings?.settings.find((s) => s.code === 'returns.time_zone');
+    expect(setting).toMatchObject({ defaultValue: '', previousDefaultValues: ['Europe/Warsaw'] });
+  });
+
   it('declares the four notification e-mails with their variables', () => {
     const emails = Object.fromEntries((manifest.transactionalEmails ?? []).map((e) => [e.code, e]));
     const keys = (code: string): string[] => (emails[code]?.variables ?? []).map((v) => v.key);
@@ -42,7 +49,7 @@ describe('returns manifest — phase A', () => {
     const edge = (manifest.nonBindingDependencies ?? []).find((e) => e.moduleId === 'admin_notifications');
     expect(edge).toMatchObject({ name: 'adminNotificationRecordPort', kind: 'degrades-without' });
     expect(edge && 'whenAbsent' in edge ? edge.whenAbsent : '').toBe(
-      'no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected',
+      'no bell entry is recorded for a new return or complaint, nor for a refund due to a consumer until the module is back; the case, its deadline and the e-mails are unaffected',
     );
     expect(manifest.dependencies).not.toContain('admin_notifications');
   });
@@ -107,5 +114,18 @@ describe('returns manifest — phase B', () => {
       expect(en[`errors.${code}`], code).toBeTruthy();
       expect(pl[`errors.${code}`], code).toBeTruthy();
     }
+  });
+});
+
+/**
+ * Issue #2787 (PR 3) — damages withheld on a return are documented by a debit
+ * note `invoices` issues. Without it the settlement stands and records the
+ * note as `unavailable`, to be issued once `invoices` is back.
+ */
+describe('returns manifest — the debit note (#2787, PR 3)', () => {
+  it('degrades without invoices’ debitNotePort, saying what is lost', () => {
+    const edge = (manifest.nonBindingDependencies ?? []).find((e) => e.name === 'debitNotePort');
+    expect(edge).toMatchObject({ moduleId: 'invoices', kind: 'degrades-without' });
+    expect(edge && 'whenAbsent' in edge ? edge.whenAbsent : '').toMatch(/debit note/);
   });
 });

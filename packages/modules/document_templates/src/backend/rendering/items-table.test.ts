@@ -51,6 +51,7 @@ const context: DocumentRenderContext = {
   salesChannelId: null,
   preview: false,
   pageWidth: 500,
+  timeZone: 'Europe/Warsaw',
 };
 
 const column = (id: string, fieldPath: string, over: Record<string, unknown> = {}) => ({
@@ -264,6 +265,49 @@ describe('renderItemsTable — a column printed as a link (issue #1904)', () => 
       ),
     ).table.body as LinkCell[][];
     expect(body[1]![0]).toEqual({ text: '—', alignment: 'left' });
+  });
+});
+
+describe('renderItemsTable — entries under a value (issue #3418)', () => {
+  const under = [
+    { field: 'brand', label: 'Brand', visibleWhen: { op: 'has_value' } },
+    { field: 'note', label: '', visibleWhen: { op: 'has_value' } },
+  ];
+
+  it('prints them in the same cell, in smaller type, each only when the line has it', () => {
+    const { table } = tableOf(render({ columns: [column('c1', 'name', { under }), column('c2', 'price')], fontSize: 8 }));
+    expect(table.body[1]![0]!.text).toEqual([
+      { text: 'Bolt' },
+      { text: '\nBrand: Acme · Urgent', fontSize: 7, color: '#475569' },
+    ]);
+    expect(table.body[2]![0]!.text).toEqual([{ text: 'Nut' }, { text: '\nBrand: Bolts Inc', fontSize: 7, color: '#475569' }]);
+    expect(table.body[1]![1]!.text).toBe('PLN\u00a010.00');
+  });
+
+  it.each([
+    ['a line without any of them', under, [{ name: text('Bolt') }]],
+    ['an entry never shown', [{ field: 'brand', label: '', visibleWhen: { op: 'never' } }], [{ name: text('Bolt'), brand: text('Acme') }]],
+    ['a layout saved before the setting', undefined, [{ name: text('Bolt'), brand: text('Acme') }]],
+    ['a setting that cannot be read', 'x', [{ name: text('Bolt'), brand: text('Acme') }]],
+  ])('%s prints the value alone', (_case, setting, rows) => {
+    const node = render({ columns: [column('c1', 'name', { under: setting })] }, { items: items(rows) });
+    expect(tableOf(node).table.body[1]![0]!.text).toBe('Bolt');
+  });
+
+  it('only the value links, not what stands under it', () => {
+    const node = render(
+      { columns: [column('c1', 'name', { under, link: true })] },
+      {
+        catalogue: { fields: FIELDS.map((f) => (f.path === 'name' ? { ...f, linkPath: 'url' } : f)), summaryFields: [] },
+        items: items([{ name: text('Bolt'), brand: text('Acme'), url: text('https://shop.example.com/p/bolt') }]),
+      },
+    );
+    const cell = tableOf(node).table.body[1]![0]!;
+    expect(cell).not.toHaveProperty('link');
+    expect(cell.text).toEqual([
+      { text: 'Bolt', link: 'https://shop.example.com/p/bolt', color: '#1d4ed8' },
+      { text: '\nBrand: Acme', fontSize: 8, color: '#475569' },
+    ]);
   });
 });
 
@@ -525,6 +569,26 @@ describe('renderItemsTable — sections (159 FR-042, FR-043)', () => {
       ),
     );
     expect(rowTexts(withRest.table.body).at(1 + 1 + 1)).toEqual(['Pozostałe pozycje · 3 pozycje']);
+  });
+
+  it('issue #2582 — a German document prints the texts preloaded from the bundle', () => {
+    const many = numberItems(Array.from({ length: 4 }, (_, i) => ({ values: { name: text(`n${i}`) } })));
+    const sections: DocumentItemSection[] = [
+      { key: 'a', kind: 'group', label: 'Halle A', itemIndexes: [0], summary: {} },
+      { key: 'ungrouped', kind: 'ungrouped', label: null, itemIndexes: [1, 2, 3], summary: {} },
+    ];
+    const sectionTexts = {
+      otherItems: 'Weitere Positionen',
+      itemCount: (count: number) => (count === 1 ? `${count} Position` : `${count} Positionen`),
+    };
+    const table = tableOf(
+      render({ columns: [column('c1', 'name')] }, { items: many, sections, language: 'de-DE', sectionTexts }),
+    );
+    expect(rowTexts(table.table.body).filter((row) => row.length === 1 && !row[0]!.startsWith('n'))).toEqual([
+      ['L:name'],
+      ['Halle A · 1 Position'],
+      ['Weitere Positionen · 3 Positionen'],
+    ]);
   });
 
   it('striping continues across sections; detail rows stay with their line', () => {

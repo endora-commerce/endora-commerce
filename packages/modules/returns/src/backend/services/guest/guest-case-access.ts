@@ -1,12 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { isUuidShape, type GuestCaseView } from '@endora-commerce/contracts';
+import { isUuidShape, type GuestCaseView, type ReturnAddressSnapshot } from '@endora-commerce/contracts';
 import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../../entities/return-case-attachment.entity.js';
 import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js';
 import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
-import { ReturnReason } from '../../entities/return-reason.entity.js';
 import { caseReference } from '../../domain/case-reference.js';
 import { resolveReturnStatusName } from '../../domain/return-status-graph.js';
+import { reasonLabelsOf } from '../case-lines.js';
+import { returnShippingOf } from '../return-shipping.js';
 import type { ReturnStatusGraphService } from '../return-status-graph-service.js';
 import type { GuestLinks } from './guest-tracking-link.js';
 
@@ -54,16 +55,12 @@ export function isTrackingLinkOpen(rc: TrackingLinkFacts, version: number, now: 
   return until === null || until.getTime() > now.getTime();
 }
 
-/** A label of a language map: the exact tag, its primary subtag, English, then any. */
-function labelIn(label: Record<string, string>, language: string): string {
-  const english = label['en'] ?? Object.values(label)[0] ?? '';
-  return resolveReturnStatusName({ name: label, defaultName: english, code: '' }, language);
-}
-
 export interface GuestCaseAccessDeps {
   readonly emFactory: () => EntityManager;
   readonly links: Pick<GuestLinks, 'openTracking'>;
   readonly graphService: Pick<ReturnStatusGraphService, 'loadGraph'>;
+  /** Issue #3777 — `returns.return_address` of a channel, `null` while none is set. Absent: none. */
+  readonly returnAddress?: (salesChannelId: string) => Promise<ReturnAddressSnapshot | null>;
   readonly now?: () => Date;
 }
 
@@ -115,32 +112,33 @@ export class GuestCaseAccess {
       em.find(ReturnCaseAttachment, { returnCaseId: rc.id, storageLocator: { $ne: null } }, { orderBy: { createdAt: 'asc' } }),
       this.deps.graphService.loadGraph(),
     ]);
-    const reasonIds = [...new Set(items.map((it) => it.reasonId).filter((id): id is string => Boolean(id)))];
-    const reasons = new Map(
-      (reasonIds.length > 0 ? await em.find(ReturnReason, { id: { $in: reasonIds } }) : []).map((r) => [r.id, r]),
-    );
+    const reasons = await reasonLabelsOf(em, items, language);
     const lineIndex = new Map(items.map((it, index) => [it.id, index] as const));
     const status = graph.get(rc.statusCode);
     const until = trackingLinkValidUntil(rc);
+    // Issue #3777 — where to send the goods back, while the complaint is open; never who pays.
+    const closed = graph.isTerminal(rc.statusCode) || rc.resolutionType != null;
+    const shipping =
+      !closed && this.deps.returnAddress
+        ? returnShippingOf(rc, await this.deps.returnAddress(rc.salesChannelId), { closed })
+        : null;
     return {
       reference: caseReference(rc),
       kind: 'complaint',
       status: { code: rc.statusCode, label: status ? resolveReturnStatusName(status, language) : rc.statusCode },
       isClosed: graph.isTerminal(rc.statusCode),
       submittedAt: rc.submittedAt.toISOString(),
-      lines: items.map((it) => {
-        const reason = it.reasonId ? reasons.get(it.reasonId) : undefined;
-        return {
-          productName: it.productName,
-          quantity: it.quantity,
-          reasonLabel: reason ? labelIn(reason.label, language) : '',
-          description: it.description ?? '',
-          serialNumber: it.serialNumber ?? null,
-        };
-      }),
+      lines: items.map((it) => ({
+        productName: it.productName,
+        quantity: it.quantity,
+        reasonLabel: (it.reasonId && reasons.get(it.reasonId)) || '',
+        description: it.description ?? '',
+        serialNumber: it.serialNumber ?? null,
+      })),
       purchase: { proofNumber: rc.purchaseProofNumber ?? null, date: rc.purchaseDate ?? '' },
       contact: { name: rc.contact?.name ?? '', email: rc.contact?.email ?? '', phone: rc.contact?.phone ?? null },
       returnAddress: rc.returnAddress!,
+      ...(shipping ? { returnShipping: shipping } : {}),
       rmaNumber: rc.rmaNumber ?? null,
       comments: comments.map((c) => ({
         id: c.id,
@@ -158,6 +156,7 @@ export class GuestCaseAccess {
       linkValidUntil: until ? until.toISOString() : null,
       // Customer-visible, as on the account case page (owner ruling O-1, FR-041).
       rejectionReason: rc.rejectionReason ?? null,
+      resolutionType: rc.resolutionType ?? null,
     };
   }
 

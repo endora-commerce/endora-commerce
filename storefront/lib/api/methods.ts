@@ -1,11 +1,12 @@
-import { apiGet, type RequestContext } from './client';
+import { apiGetForViewer, type RequestContext } from './client';
 import { apiGetAuthed } from './mutations';
 import { withModuleAbsence } from './module-absence';
 
 /**
  * Public method-listing bindings used by the checkout step (T157).
- * Both endpoints are anonymous: they describe what the buyer can choose,
- * not what the buyer has chosen.
+ * Both catalogues carry the viewer's session when available for organization
+ * and payer eligibility. The backend filters paid methods and delivery against
+ * the resolved sales channel's order currency, not stored basket prices.
  *
  * ## Both take the request context, and it is required
  *
@@ -18,7 +19,7 @@ import { withModuleAbsence } from './module-absence';
  * storefront with the **default** channel's methods — a checkout offering
  * methods the order placed from it would then be refused for. The parameter is
  * required so that the header can be passed and cannot be forgotten, and the
- * context is handed to `apiGet` whole, the way the placement calls in
+ * context is handed to the transport whole, the way the placement calls in
  * `./orders` hand it to `apiMutate`: the listing and the order it leads to are
  * asked about the same request.
  */
@@ -43,6 +44,7 @@ export interface PaymentMethodSummary {
   // Feature 034 — adapter framework fields.
   adapter: string;
   additionalPrice: number;
+  currency?: string | null;
   rendererKey: string | null;
 }
 
@@ -75,7 +77,7 @@ export async function listDeliveryMethods(ctx: RequestContext): Promise<Delivery
 }
 
 async function fetchDeliveryMethods(ctx: RequestContext): Promise<DeliveryMethodSummary[]> {
-  const payload = await apiGet<{ data: DeliveryMethodSummary[] }>(
+  const payload = await apiGetForViewer<{ data: DeliveryMethodSummary[] }>(
     '/api/v1/delivery-methods',
     ctx,
   );
@@ -105,15 +107,10 @@ async function fetchDeliveryMethods(ctx: RequestContext): Promise<DeliveryMethod
  * the buyer sees for those.
  */
 export async function listPaymentMethods(ctx: RequestContext): Promise<PaymentMethodSummary[]> {
-  return withModuleAbsence(() => fetchPaymentMethods(ctx), []);
-}
-
-async function fetchPaymentMethods(ctx: RequestContext): Promise<PaymentMethodSummary[]> {
-  const payload = await apiGet<{ data: PaymentMethodSummary[] }>(
-    '/api/v1/payment-methods',
-    ctx,
+  return withModuleAbsence(
+    async () => (await apiGetForViewer<{ data: PaymentMethodSummary[] }>('/api/v1/payment-methods', ctx)).data,
+    [],
   );
-  return payload.data;
 }
 
 /**

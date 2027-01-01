@@ -121,8 +121,9 @@ function contributedNames(path: string): string[] {
  * registration lazily, which is what every port read in a composition does.
  */
 const PLATFORM_CONTRIBUTIONS: readonly string[] = [
-  // T118b — the nine actor-shaped names. They answer *who is asking?* off
-  // `request.actor` and nothing else, and they stayed behind through T118 for a
+  // T118b — the actor-shaped names (nine until issue #2474 removed
+  // `inventory`'s). They answer *who is asking?* off `request.actor` and
+  // nothing else, and they stayed behind through T118 for a
   // reason that was never about their value expressions: the
   // `declare module 'fastify'` block that puts `actor` on `FastifyRequest` was
   // `auth`'s, so a platform file reading it depended on a module. The block is
@@ -135,7 +136,6 @@ const PLATFORM_CONTRIBUTIONS: readonly string[] = [
   'customerAccountIdResolver',
   'customerActorResolver',
   'customerContextResolver',
-  'inventoryAdminAuditContext',
   'priceListsAdminAuditContext',
   // T118's twenty.
   'blogStorefrontDeps',
@@ -176,6 +176,11 @@ const PLATFORM_CONTRIBUTIONS: readonly string[] = [
   'salesChannelAccessCache',
   'salesChannelAccessPort',
   'salesChannelBridgeRegistry',
+  // Spec 202 (R-10) — the membership-governor contribution point, a sub-kernel object like the
+  // bridge registry above.
+  'salesChannelMembershipGovernors',
+  // Issue #3268 — the membership admission checks, beside the governors.
+  'salesChannelMembershipAdmissionChecks',
   'salesChannelCodeIdPort',
   'salesChannelMembershipPort',
   'salesChannelResolutionPort',
@@ -328,8 +333,12 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     // what makes the sum a reading of two populations rather than one.
     const deployment = new Set(contributedNames(productionPath));
 
-    expect(deployment.size, 'the reference deployment contributes nothing — the walk broke')
-      .toBeGreaterThan(0);
+    // **Issue #3112 drained the last of them, so the claim is now the opposite one**: the reference
+    // deployment contributes nothing, because a name it filled was a part every shop made with
+    // `endora new instance` lacked. That the walk still sees contributions is proved by the case above, which
+    // reads the platform's own list with it, and that it reads this file by the call the file still holds.
+    expect(readFileSync(productionPath, 'utf8')).toContain('composedModules.contribute({');
+    expect([...deployment], 'a shop made with `endora new instance` lacks these parts').toEqual([]);
     // **53 since feature 120's `salesChannelBridgeRegistry` arrived, and the
     // number below is re-derived on this tree rather than incremented from the
     // one above.** It was 52 while `invoicesBridge` was the last movement; the
@@ -375,7 +384,33 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     // composed off `composeSalesChannelsKernel` and contributed by the platform,
     // so the whole of the change falls on `PLATFORM_CONTRIBUTIONS`' side, as
     // feature 120's registry did.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(45);
+    //
+    // **45 -> 46, measured on this tree by `specs/202-product-visibility-rules/` T063.**
+    // `salesChannelMembershipGovernors` arrived, composed off `composeSalesChannelsKernel` and
+    // contributed by the platform, so the change falls on `PLATFORM_CONTRIBUTIONS`' side.
+    //
+    // **46 -> 45, measured on this tree by issue #2474.** `inventoryAdminAuditContext`
+    // left the platform and went nowhere: every inventory admin write is a
+    // Command, and the Command Bus names the actor, so nothing read it.
+    //
+    // **45 -> 44, issue #3096.** `organizationsLoginHook` left the reference deployment: `carts` and
+    // `comparisons` register what a sign-in does, so an instance that contributes nothing does it too.
+    //
+    // **44 -> 42, issue #3109.** `paymentEmailSender` and `shipmentEmailSender` left the reference
+    // deployment: `payments` and `shipments` read `transactional_emails`' sender themselves.
+    //
+    // **42 -> 41, issue #3110.** `mfaSocialAccountResolvers` left the reference deployment: `mfa` asks
+    // `customer_accounts` and `admin_users` itself.
+    //
+    // **41 -> 39, issue #3111.** `cartShoppingListBridge` and `shoppingListServiceSink` left the reference
+    // deployment: `shopping_lists` registers itself in `carts`' `cartShoppingListRegistry`.
+    //
+    // **39 -> 35, issue #3112.** `promotionRuleTargets`, `auditActorResolver`, `transactionalEmailAssetUrl` and
+    // `newsletterEmailBranding` left the reference deployment: each module fills its own.
+    //
+    // **35 -> 36, issue #3268.** `salesChannelMembershipAdmissionChecks` arrived, composed off
+    // `composeSalesChannelsKernel` like the governors.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(36);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {

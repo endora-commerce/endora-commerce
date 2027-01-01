@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useFocusTrap, useViewportTier } from '@endora-commerce/admin-kit/components';
+import {
+  BreadcrumbTrailContext,
+  useFocusTrap,
+  useViewportTier,
+  type PageCrumbTrail,
+} from '@endora-commerce/admin-kit/components';
 import { BrandLogo } from './BrandLogo.js';
 import { VersionBadge } from './VersionBadge.js';
 import { AdminFeedback } from './AdminFeedback.js';
@@ -33,6 +38,7 @@ import {
   type PermissionRequirement,
   resolveIcon,
   useAdminPreference,
+  confirmLeaveScreen,
 } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -45,13 +51,15 @@ import { RoleRequiredNotice } from './RoleRequiredNotice.js';
 import { NotificationBell } from './notifications/index.js';
 import { useAdminActions } from '../lib/admin-actions/useAdminActions.js';
 import { matchesSearchTerms, searchTerms } from '../lib/palette-match.js';
+import { NotFoundPathContext } from '../lib/not-found-context.js';
+import { roleLabel } from '../lib/role-label.js';
 import { usePlatformVersion } from '../lib/platform-info/usePlatformVersion.js';
 import { getPromptCapability, listUnseenPromptRequests } from '../lib/prompt-actions/api.js';
 import { PromptModePanel } from './prompt-actions/PromptModePanel.js';
 import { useGlobalSearch } from '../lib/global-search/useGlobalSearch.js';
 import { Badge, Separator } from '@endora-commerce/admin-kit/ui';
 import { SpeechToTextButton } from './SpeechToTextButton.js';
-import type { PromptActionRequestDto } from '@endora-commerce/contracts';
+import { isAdminSearchTextLongEnough, type PromptActionRequestDto } from '@endora-commerce/contracts';
 
 import type { NavItem, NavSection } from './sidebar/nav-types.js';
 import { sidebarGroupItemsId } from './sidebar/group-ids.js';
@@ -629,13 +637,6 @@ const CRUMB_DICT: Array<{ test: RegExp; build: (m: RegExpMatchArray) => Crumb[] 
   // *System*'s first host entry, `/platform/modules`, where these three trails
   // named `/admin-users` by hand; and the leaf label resolves in the owning
   // module's namespace rather than in `core`.
-  // Issue #1519 — the section crumb names *Platform*, the section the row
-  // renders in, and links nowhere: the screen is that section's first row, so
-  // a link would point at the page the operator is on.
-  { test: /^\/platform\/modules\/?$/, build: () => [
-    { labelKey: 'appShell.section.platform', href: null },
-    { labelKey: 'appShell.nav.platformModules', href: null },
-  ] },
   // `/settings` and `/settings/groups` had a hand-written trail here until
   // feature 091's Phase 4 batch 10, and `/settings/cache` and `/settings/pwa`
   // never had one at all — both fell to the humanised-segment fallback.
@@ -666,8 +667,9 @@ const CRUMB_DICT: Array<{ test: RegExp; build: (m: RegExpMatchArray) => Crumb[] 
 ];
 
 /**
- * The trail for a screen a **module** contributes, derived from the composed
- * sidebar (feature 091).
+ * The trail for a screen a sidebar row covers, a module's or the host's own,
+ * derived from the composed sidebar (feature 091; the host's rows since issue
+ * #3882, whose screens showed the words of their address until then).
  *
  * `CRUMB_DICT` is a third host registry naming module routes by hand — this
  * feature converts `App.tsx`'s and `AppShell.tsx`'s, and the plan does not
@@ -677,16 +679,14 @@ const CRUMB_DICT: Array<{ test: RegExp; build: (m: RegExpMatchArray) => Crumb[] 
  * contribution, and the parent link is the section's own first host entry —
  * exactly what every hand-written trail in this table uses.
  *
- * Returns `null` for a path no module claims, so `CRUMB_DICT` keeps precedence
+ * Returns `null` for a path no row covers, so `CRUMB_DICT` keeps precedence
  * and the URL-segment fallback keeps the last word.
  */
 function registryCrumbs(pathname: string, composedNav: readonly NavSection[]): Crumb[] | null {
   const path = pathname.replace(/\/+$/, '') || '/';
-  let best: { section: NavSection; item: NavItem; labelScope: string } | null = null;
+  let best: { section: NavSection; item: NavItem } | null = null;
   for (const section of composedNav) {
     for (const item of section.items) {
-      const labelScope = item.labelScope;
-      if (labelScope === undefined) continue;
       // The entry's own destination, or anything beneath it. A module's second
       // and third routes (`/x/new`, `/x/:id`) have no sidebar row of their own
       // and never will — a nav entry is a landing surface — so matching only
@@ -708,31 +708,70 @@ function registryCrumbs(pathname: string, composedNav: readonly NavSection[]): C
       // patterns above its general ones; this is that ordering rule, derived
       // instead of maintained.
       if (best !== null && best.item.to.length >= item.to.length) continue;
-      best = { section, item, labelScope };
+      best = { section, item };
     }
   }
   if (best === null) return null;
-  const { section, item, labelScope } = best;
+  const { section, item } = best;
   const parent = section.items.find((other) => other.labelScope === undefined);
   const trail: Crumb[] = [];
   if (section.labelKey) {
-    trail.push({ labelKey: section.labelKey, href: parent?.to ?? null });
+    // The section's first host row is no link on its own screen.
+    trail.push({ labelKey: section.labelKey, href: parent === undefined || parent === item ? null : parent.to });
   }
   trail.push({
     labelKey: item.labelKey,
-    labelScope,
+    ...(item.labelScope === undefined ? {} : { labelScope: item.labelScope }),
     href: item.to === path ? null : item.to,
   });
   return trail;
 }
 
-function buildCrumbs(pathname: string, composedNav: readonly NavSection[]): Crumb[] {
+/** The trail the route alone names — the host table, then the nav entries — or `null` for neither. */
+function derivedCrumbs(pathname: string, composedNav: readonly NavSection[]): Crumb[] | null {
   for (const entry of CRUMB_DICT) {
     const match = pathname.match(entry.test);
     if (match) return entry.build(match);
   }
-  const contributed = registryCrumbs(pathname, composedNav);
-  if (contributed !== null) return contributed;
+  return registryCrumbs(pathname, composedNav);
+}
+
+/**
+ * Whether the shell names a trail for this path. Where it does not, the screen
+ * has to name itself with `useBreadcrumbTrail`, or the operator reads the words
+ * of the address in every language (issue #3882). Exported for the test that
+ * holds every declared route to one of the two.
+ */
+export function shellNamesTrail(pathname: string, entries: readonly AdminRegistryEntry[]): boolean {
+  return derivedCrumbs(pathname, composeNav(NAV, entries)) !== null;
+}
+
+/**
+ * Issue #2629 — the trail, with the crumbs the screen set through
+ * `useBreadcrumbTrail` appended to the derived one.
+ *
+ * A trail set on another path is ignored, so a screen that stays mounted
+ * across a path change (one record to the next) never shows the previous
+ * record's name. Where the route derives nothing, the screen's crumbs replace
+ * the humanised URL segments rather than follow them: those segments are a
+ * guess, and the last of them is usually the record's id.
+ */
+function buildCrumbs(
+  pathname: string,
+  composedNav: readonly NavSection[],
+  page: PageCrumbTrail | null = null,
+): Crumb[] {
+  const derived = derivedCrumbs(pathname, composedNav);
+  const own = page !== null && page.pathname === pathname && page.crumbs.length > 0 ? page.crumbs : null;
+  if (own !== null) {
+    const appended: Crumb[] = own.map((crumb, index) => ({
+      // An empty label is a record still loading: "…", never the id the URL holds.
+      literal: crumb.label === '' ? '…' : crumb.label,
+      href: index === own.length - 1 || !crumb.href || crumb.href === pathname ? null : crumb.href,
+    }));
+    return [...(derived ?? []), ...appended];
+  }
+  if (derived !== null) return derived;
   // Keep real path segments in hrefs; only humanize the visible label.
   const segments = pathname.split('/').filter(Boolean);
   return segments.map((segment, idx) => ({
@@ -863,9 +902,9 @@ function matchesQuery(terms: readonly string[], ...haystacks: string[]): boolean
  *    `packages/modules/delivery_methods/src/backend/routes.ts:106`);
  *  - `/api-keys` and `/webhooks` by one shared `integrations:manage`
  *    (`api_keys/routes.ts:20`, `webhooks/routes.ts:21`);
- *  - `/dictionary` and its audit view by `dictionary.write` — the module
- *    declares no read code, so reading the dictionary requires the write one
- *    (`dictionaries/routes.admin.ts:72`);
+ *  - `/dictionary` and its audit view by `['dictionary.read',
+ *    'dictionary.write']` — every dictionary `GET` answers either code, and
+ *    every write stays on `dictionary.write` (issue #3238);
  *  - `/organizations` by `requireAdminAny(['customers:read',
  *    'customers:manage'])`, which is why the field takes an any-of array.
  *
@@ -921,18 +960,6 @@ const PALETTE_ITEMS: PaletteItem[] = [
   // `open-organizations` arrives with this row's destination and keywords, and
   // its label and description are the two strings the row rendered, moved into
   // that module's own bundle.
-  //
-  // **One operator-visible narrowing, recorded rather than glossed.** This row
-  // carried an any-of pair — `['customers:read', 'customers:manage']` — and
-  // `ModuleActionSchema.requiredPermission` is a single string
-  // (`packages/contracts/src/admin-actions.ts:205`), so the action names
-  // `customers:read`. A role holding only `customers:manage` therefore loses
-  // this palette entry and keeps the sidebar one, whose declaration takes the
-  // whole `PermissionRequirement` and keeps the pair. The screen stays
-  // reachable; only the second way of reaching it narrows. Widening the action
-  // schema would touch the palette resolver, the permission inventory and
-  // `check:action-route-permissions`, which is a change of its own and not a
-  // batch's.
   // The `/quote-requests` row left here in feature 091's Phase 4 batch 12, and
   // nothing replaced it: `quote_requests`' manifest already declares
   // `open-rfq-inbox` with the same destination, the same code and the same
@@ -1030,6 +1057,10 @@ function composeNav(
         ...(item.requiredPermission === undefined
           ? {}
           : { requiredPermission: item.requiredPermission }),
+        // `specs/209-quote-led-crm/` R-11 — carried onto the item, so the one
+        // predicate judges it; an entry mapped without it would be shown
+        // whatever the flag says.
+        ...(item.whenSetting === undefined ? {} : { whenSetting: item.whenSetting }),
         module: item.module,
         weight: item.weight,
       }),
@@ -1105,7 +1136,16 @@ export function AppShell(): ReactNode {
   const [storedRailMode, setStoredRailMode] = useAdminPreference('sidebarRailMode');
   const platformVersion = usePlatformVersion();
   const feedbackOffered = isModulePresent('admin_feedback');
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  // Issue #3152 — where focus was before the palette opened: a question about unsaved changes
+  // asked after a row is chosen hands it back there when the operator stays.
+  const paletteOpenerRef = useRef<HTMLElement | null>(null);
+  const setPaletteOpen = useCallback((next: boolean): void => {
+    if (next && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      paletteOpenerRef.current = document.activeElement;
+    }
+    setPaletteOpenState(next);
+  }, []);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const topbarRef = useRef<HTMLDivElement | null>(null);
@@ -1159,7 +1199,7 @@ export function AppShell(): ReactNode {
   );
 
   const fullName = me ? `${me.adminUser.firstName} ${me.adminUser.lastName}`.trim() : '';
-  const role = me?.role?.name ?? 'Admin';
+  const role = me?.role ? roleLabel(t, me.role) : 'Admin';
 
   const toggleSection = useCallback(
     (key: string): void => {
@@ -1193,7 +1233,7 @@ export function AppShell(): ReactNode {
     };
     window.addEventListener('keydown', onKey);
     return (): void => window.removeEventListener('keydown', onKey);
-  }, [toggleRailMode, isMobile, navDrawerOpen]);
+  }, [toggleRailMode, isMobile, navDrawerOpen, setPaletteOpen]);
 
   useEffect(() => {
     setNavDrawerOpen(false);
@@ -1201,11 +1241,17 @@ export function AppShell(): ReactNode {
   // Issue #2295 — the scroll keys reach the page once the document no longer scrolls.
   useMainFocus(mainRef, [sidebarRef, topbarRef], location.pathname);
 
+  // Issue #2629 — the crumbs the routed screen sets through `useBreadcrumbTrail`.
+  const [pageTrail, setPageTrail] = useState<PageCrumbTrail | null>(null);
+  // Issue #3214 — where the routed content answered "not found", no derived trail applies.
+  const [notFoundPath, setNotFoundPath] = useState<string | null>(null);
   const crumbs = useMemo(
-    () => buildCrumbs(location.pathname, composedNav),
-    [location.pathname, composedNav],
+    (): Crumb[] =>
+      notFoundPath === location.pathname
+        ? [{ labelKey: 'appShell.crumb.notFound', href: null }]
+        : buildCrumbs(location.pathname, composedNav, pageTrail),
+    [location.pathname, composedNav, pageTrail, notFoundPath],
   );
-  const isCmsRoute = location.pathname.startsWith('/cms');
 
   return (
     <div
@@ -1460,7 +1506,9 @@ export function AppShell(): ReactNode {
               className="icon-btn"
               title={t('appShell.profileMenu.signOut')}
               aria-label={t('appShell.profileMenu.signOut')}
-              onClick={(): void => void logout()}
+              // Issue #3201 — the question about unsaved changes a link and the palette ask (#3152):
+              // signing out does not reload the page, so no `beforeunload` asks on its behalf.
+              onClick={(): void => confirmLeaveScreen(() => void logout())}
             >
               <LogOut size={14} />
             </button>
@@ -1511,9 +1559,9 @@ export function AppShell(): ReactNode {
               <Menu size={20} />
             </button>
           ) : null}
-          <div className={isCmsRoute ? 'b2b-topbar__crumbs-inner b2b-page b2b-page--wide' : 'b2b-topbar__crumbs'}>
+          <div className="b2b-topbar__crumbs">
             {crumbs.map((c, i) => (
-              <span key={i} className="inline-flex items-center gap-1.5">
+              <span key={i} className="crumb">
                 {i > 0 ? <ChevronRight size={12} className="crumb-sep" /> : null}
                 {c.href ? (
                   <NavLink
@@ -1557,7 +1605,7 @@ export function AppShell(): ReactNode {
               control (Jakob's Law, Similarity); it returns once there is a
               help destination to point it at.
             */}
-            <Separator orientation="vertical" className="mx-1 h-5.5" />
+            <Separator orientation="vertical" className="mx-1 h-5.5 max-lg:hidden" />
             {/*
               Feature 019 / FR-017 — language picker. Same backend round-trip
               as ProfilePage's language section, exposed inline so the user
@@ -1589,7 +1637,11 @@ export function AppShell(): ReactNode {
             {/* Issue #140 — a session whose role is null reaches no gated
                 surface, so the shell says why instead of showing an empty panel. */}
             {me !== null && me.role === null ? <RoleRequiredNotice /> : null}
-            <Outlet />
+            <NotFoundPathContext.Provider value={setNotFoundPath}>
+              <BreadcrumbTrailContext.Provider value={setPageTrail}>
+                <Outlet />
+              </BreadcrumbTrailContext.Provider>
+            </NotFoundPathContext.Provider>
           </main>
         </div>
       </div>
@@ -1599,8 +1651,15 @@ export function AppShell(): ReactNode {
         open={paletteOpen}
         onClose={(): void => setPaletteOpen(false)}
         onNavigate={(to): void => {
-          navigate(to);
           setPaletteOpen(false);
+          const opener = paletteOpenerRef.current;
+          paletteOpenerRef.current = null;
+          // Before the question opens, so its dialog returns focus there on Stay.
+          if (opener?.isConnected) opener.focus();
+          // Issue #3152 — the same question about unsaved changes a sidebar link gets; a row
+          // that leads to the screen already open leaves nothing behind.
+          if (to === location.pathname + location.search) navigate(to);
+          else confirmLeaveScreen(() => void navigate(to));
         }}
       />
     </div>
@@ -2025,7 +2084,7 @@ function CommandPalette(props: CommandPaletteProps): ReactNode {
   // (FR-029); it opens the full results page for the same text.
   const seeAllItem = useMemo<PaletteItem | null>(() => {
     const trimmed = query.trim();
-    if (!records.available || trimmed.length < records.minimumQueryLength) return null;
+    if (!records.available || !isAdminSearchTextLongEnough(trimmed, records.minimumQueryLength)) return null;
     return {
       group: 'SeeAll',
       labelMode: 'literal',

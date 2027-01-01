@@ -36,13 +36,15 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `email` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `customer_accounts` | nie | refuses-without `consentProofArchivePort` — subskrybenta newslettera nie da się usunąć ani przez operatora, ani przy anonimizacji jego konta, bo nie można by zachować dowodu jego zgód |
 
 ## Uprawnienia
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `newsletter:read` | View newsletter | — |
-| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | — |
+| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | `assets.read` |
 
 ## Paleta poleceń
 

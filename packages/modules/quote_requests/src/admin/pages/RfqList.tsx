@@ -33,11 +33,13 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import type { CustomFieldFilters } from '@endora-commerce/contracts';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { rfqSharingLabels, rfqStatusLabels } from '../lib/labels.js';
+import { rfqSharingLabels, rfqSourceLabels, rfqStatusLabels } from '../lib/labels.js';
+import { rfqListStatus } from '../lib/list-status.js';
+import { useRfqNumberFormat, type RfqNumberFormat } from '../number-format.js';
 /**
  * Admin Quote Requests list (feature 008 / T042). The kit's `ListPage` with
  * the kit `ListToolbar`, as the Orders list (issue #1500, SALES-24): search +
- * status filter + sort, the long tail behind *More filters (n)*, a column
+ * status and origin filters + sort, the long tail behind *More filters (n)*, a column
  * picker and saved views, removable applied-filter chips, and one results card
  * with the table, the two empty states and the pager. Order-only affordances that do not apply to a Quote Request — sales
  * channel / payment / delivery columns + filters, bulk status, invoice
@@ -54,7 +56,8 @@ type RfqStatus =
   | 'Canceled'
   | 'Approved'
   | 'Completed'
-  | 'Expired';
+  | 'Expired'
+  | 'Superseded';
 
 const RFQ_STATUSES: readonly RfqStatus[] = rfqStatusLabels.values;
 
@@ -63,6 +66,10 @@ type AssignmentScope = 'mine' | 'unassigned' | 'all';
 type Sharing = (typeof rfqSharingLabels.values)[number];
 const isSharing = (value: unknown): value is Sharing =>
   typeof value === 'string' && rfqSharingLabels.values.includes(value as Sharing);
+/** Who made the quote — the Origin column and its filter; `''` is both. */
+type Source = (typeof rfqSourceLabels.values)[number];
+const isSource = (value: unknown): value is Source =>
+  typeof value === 'string' && rfqSourceLabels.values.includes(value as Source);
 
 interface AdminRfqRow {
   id: string;
@@ -75,6 +82,8 @@ interface AdminRfqRow {
   payerOrganizationId?: string | null;
   payerName?: string | null;
   contactDisplayName?: string | null;
+  /** Who made the quote; absent on a reply that predates it. */
+  source?: Source;
   status: RfqStatus;
   awaitingCustomerRevisionAcceptance: boolean;
   /** `specs/192-quote-request-draft-share/` — `false` while the customer cannot see it yet. */
@@ -113,15 +122,18 @@ const STATUS_VARIANT: Record<
   Completed: 'default',
   Canceled: 'destructive',
   Expired: 'secondary',
+  Superseded: 'secondary',
 };
 
 // Pickable columns in display order. The actions column is structural and is
 // always rendered, so it is not part of the picker.
 // `specs/199-quote-request-parties/` (R3-R8) — payer and currency join the branch (`org`) and the
 // contact (`customer`); each row's total stays in its own currency, and nothing adds them up.
-const COLUMN_IDS = ['rfq', 'updated', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'] as const;
+// The origin (`source`) has a column of its own beside the status, which shows one status. A saved
+// view that names no `source` column was saved before it existed and keeps the columns it names.
+const COLUMN_IDS = ['rfq', 'updated', 'org', 'payer', 'customer', 'status', 'source', 'lines', 'currency', 'total'] as const;
 type ColumnId = (typeof COLUMN_IDS)[number];
-const DEFAULT_VISIBLE: ColumnId[] = ['rfq', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'];
+const DEFAULT_VISIBLE: ColumnId[] = ['rfq', 'org', 'payer', 'customer', 'status', 'source', 'lines', 'currency', 'total'];
 /**
  * The columns this module names itself; the rest keep their `core` labels. The quote's
  * Organization is its buyer and the account its contact (`specs/199-quote-request-parties/`,
@@ -131,6 +143,7 @@ const OWN_COLUMN_LABEL: Partial<Record<ColumnId, string>> = {
   org: 'list.column.buyer',
   payer: 'list.column.payer',
   customer: 'list.column.contact',
+  source: 'list.column.source',
   currency: 'list.column.currency',
 };
 /** A document currency as the list filter takes it (ISO 4217, contracts §5). */
@@ -178,17 +191,25 @@ function rfqNumber(r: AdminRfqRow): string {
   return r.businessId ?? r.id.slice(0, 8);
 }
 
-function formatTotal(r: AdminRfqRow): string {
+/** The total in the admin language's number conventions (issue #2604), the currency code after it. */
+function formatTotal(r: AdminRfqRow, numbers: RfqNumberFormat): string {
   const total = rowTotal(r);
   if (total === null) return '—';
-  return `${total.toLocaleString('pl-PL', { minimumFractionDigits: 2 })} ${r.currency}`;
+  return numbers.money(total, r.currency);
 }
 
 export function RfqList(): ReactNode {
   const t = useTranslation('core');
   const { language } = useTranslationContext();
+  const numbers = useRfqNumberFormat();
   const own = useTranslation('quote_requests');
-  const { me } = useAuth();
+  const { me, hasPermission } = useAuth();
+  /**
+   * Issue #3238 — a role reading the list through `rfqs:read` alone is offered no
+   * write: no create link, and saved views to apply but not to save or delete — the
+   * server lists them to either code and writes them only for `rfqs:handle`.
+   */
+  const canHandle = hasPermission('rfqs:handle');
   // Issue #1500 — the kit pager, fitted to what the endpoint serves.
   const pager = useListPagination({ scope: 'quote-requests', maxPageSize: PAGE_SIZE_MAX });
   const { resetPage, syncTotal } = pager;
@@ -249,8 +270,13 @@ export function RfqList(): ReactNode {
   const customFieldParam = toCustomFieldFiltersParam(customFieldFilters);
   /** The results region, focused once a refused filter is removed. */
   const resultsRef = useRef<HTMLDivElement | null>(null);
-  /** Set when a refused filter is removed: focus the results once they are back. */
-  const focusResultsOnLoad = useRef(false);
+  /**
+   * Set when a refused filter is removed: the number of the last request made before it. The
+   * results take focus once a later request is answered.
+   */
+  const focusResultsAfter = useRef<number | null>(null);
+  /** The number of the last request answered, set with its answer. */
+  const [answered, setAnswered] = useState(0);
   /** Numbers each list request, so a slower, older answer cannot land last. */
   const requestSequence = useRef(0);
   /**
@@ -277,6 +303,10 @@ export function RfqList(): ReactNode {
   const [sharing, setSharing] = useState<Sharing | ''>(() => {
     const fromUrl = searchParams.get('sharing');
     return isSharing(fromUrl) ? fromUrl : '';
+  });
+  const [source, setSource] = useState<Source | ''>(() => {
+    const fromUrl = searchParams.get('source');
+    return isSource(fromUrl) ? fromUrl : '';
   });
   /** What the search box shows, and the search the server was last asked for once typing settled. */
   const [q, setQ] = useState('');
@@ -314,6 +344,10 @@ export function RfqList(): ReactNode {
     setSharing(next);
     resetPage();
   };
+  const changeSource = (next: Source | ''): void => {
+    setSource(next);
+    resetPage();
+  };
   const changeSort = (next: string): void => {
     setSort(next);
     resetPage();
@@ -339,13 +373,14 @@ export function RfqList(): ReactNode {
     if (currency) params.set('currency', currency);
     if (statusCodes.length > 0) params.set('status', statusCodes.join(','));
     if (sharing) params.set('sharing', sharing);
+    if (source) params.set('source', source);
     if (searchedQ) params.set('q', searchedQ);
     if (customFieldParam !== null) params.set('customFieldFilters', customFieldParam);
     params.set('sort', sort);
     params.set('page', String(pager.query.page));
     params.set('pageSize', String(pager.query.pageSize));
     return `/api/v1/admin/quote-requests?${params.toString()}`;
-  }, [scope, organizationId, payerOrganizationId, contactId, currency, statusCodes, sharing, searchedQ, customFieldParam, sort, pager.query.page, pager.query.pageSize]);
+  }, [scope, organizationId, payerOrganizationId, contactId, currency, statusCodes, sharing, source, searchedQ, customFieldParam, sort, pager.query.page, pager.query.pageSize]);
 
   const refresh = useCallback(async (): Promise<void> => {
     const path = listPath;
@@ -373,7 +408,10 @@ export function RfqList(): ReactNode {
         setError(err instanceof ApiError ? err.envelope.error.message : t('rfq.list.error.load'));
       }
     } finally {
-      if (current === requestSequence.current) setLoading(false);
+      if (current === requestSequence.current) {
+        setLoading(false);
+        setAnswered(current);
+      }
     }
   }, [listPath, syncTotal, t]);
 
@@ -409,10 +447,10 @@ export function RfqList(): ReactNode {
   }, [refresh]);
 
   useEffect(() => {
-    if (loading || !focusResultsOnLoad.current) return;
-    focusResultsOnLoad.current = false;
+    if (focusResultsAfter.current === null || answered <= focusResultsAfter.current) return;
+    focusResultsAfter.current = null;
     resultsRef.current?.focus();
-  }, [loading]);
+  }, [answered]);
 
   const statusOptions: MultiSelectOption[] = rfqStatusLabels.options(t);
   const columnLabel = (id: ColumnId): string => {
@@ -423,6 +461,7 @@ export function RfqList(): ReactNode {
 
   const advancedActiveCount =
     (scope !== 'mine' ? 1 : 0) +
+    (sharing ? 1 : 0) +
     (organizationId ? 1 : 0) +
     (payerOrganizationId ? 1 : 0) +
     (contactId ? 1 : 0) +
@@ -441,6 +480,15 @@ export function RfqList(): ReactNode {
             key: 'sharing',
             label: `${own('list.sharing.label')}: ${rfqSharingLabels.label(own, sharing)}`,
             onRemove: (): void => changeSharing(''),
+          },
+        ]
+      : []),
+    ...(source
+      ? [
+          {
+            key: 'source',
+            label: `${own('list.source.label')}: ${rfqSourceLabels.label(own, source)}`,
+            onRemove: (): void => changeSource(''),
           },
         ]
       : []),
@@ -515,6 +563,7 @@ export function RfqList(): ReactNode {
         ...(currency ? { currency } : {}),
         ...(statusCodes.length > 0 ? { status: statusCodes } : {}),
         ...(sharing ? { sharing } : {}),
+        ...(source ? { source } : {}),
         ...(trimmed ? { q: trimmed } : {}),
         ...(Object.keys(customFieldFilters).length > 0 ? { customFields: { ...customFieldFilters } } : {}),
       },
@@ -548,6 +597,7 @@ export function RfqList(): ReactNode {
         : [],
     );
     setSharing(isSharing(f['sharing']) ? f['sharing'] : '');
+    setSource(isSource(f['source']) ? f['source'] : '');
     const savedQ = typeof f['q'] === 'string' ? f['q'] : '';
     setQ(savedQ);
     // Searched at once: a loaded view is one list request, not one now and one after the debounce.
@@ -581,6 +631,7 @@ export function RfqList(): ReactNode {
   const clearAllFilters = (): void => {
     setStatusCodes([]);
     setSharing('');
+    setSource('');
     setOrganizationId('');
     setPayerOrganizationId('');
     setContactId('');
@@ -598,7 +649,7 @@ export function RfqList(): ReactNode {
     // Focus follows the operator to what they are waiting for: the results,
     // once they are read again — the list page draws its skeleton meanwhile,
     // and the region it would have focused now is gone with it.
-    focusResultsOnLoad.current = true;
+    focusResultsAfter.current = requestSequence.current;
   };
 
   const columnDefs: Record<ColumnId, ResponsiveColumn<AdminRfqRow>> = {
@@ -642,23 +693,25 @@ export function RfqList(): ReactNode {
     status: {
       id: 'status',
       header: t('rfq.list.column.status'),
-      render: (r) => (
-        <>
-          <Badge variant={STATUS_VARIANT[r.status] ?? 'default'}>{rfqStatusLabels.label(t, r.status)}</Badge>
-          {/* `specs/192-quote-request-draft-share/` (FR-009) — words and an icon, never colour alone. */}
-          {r.sharedWithCustomer === false ? (
-            <Badge variant="outline" className="ml-1 gap-1">
+      render: (r) => {
+        const shown = rfqListStatus(r);
+        // `specs/192-quote-request-draft-share/` (FR-009) — words and an icon, never colour alone.
+        if (shown.kind === 'unshared') {
+          return (
+            <Badge variant="outline" className="gap-1">
               <EyeOff className="size-3" aria-hidden="true" />
               {own('share.badge.unshared')}
             </Badge>
-          ) : null}
-          {r.awaitingCustomerRevisionAcceptance && r.sharedWithCustomer !== false ? (
-            <Badge variant="warning" className="ml-1">
-              {t('rfq.list.badge.awaitingCustomer')}
-            </Badge>
-          ) : null}
-        </>
-      ),
+          );
+        }
+        if (shown.kind === 'awaitingCustomer') return <Badge variant="warning">{t('rfq.list.badge.awaitingCustomer')}</Badge>;
+        return <Badge variant={STATUS_VARIANT[shown.status] ?? 'default'}>{rfqStatusLabels.label(t, shown.status)}</Badge>;
+      },
+    },
+    source: {
+      id: 'source',
+      header: columnLabel('source'),
+      render: (r) => (r.source !== undefined ? rfqSourceLabels.label(own, r.source) : '—'),
     },
     lines: {
       id: 'lines',
@@ -677,7 +730,7 @@ export function RfqList(): ReactNode {
       header: t('rfq.list.column.total'),
       render: (r) => (
         <>
-          <span className="tabular-nums">{formatTotal(r)}</span>
+          <span className="tabular-nums">{formatTotal(r, numbers)}</span>
           {rowTotal(r) !== null && r.agreement !== undefined && r.agreement !== 'agreed' ? (
             <Badge variant="outline" className="ml-2 font-normal">
               {t(r.agreement === 'partial' ? 'rfq.list.badge.partiallyAgreed' : 'rfq.list.badge.notYetAgreed')}
@@ -699,14 +752,14 @@ export function RfqList(): ReactNode {
       ? { kind: 'error', message: error }
       : { kind: 'ready' };
 
-  const create = (
+  const create = canHandle ? (
     <Button asChild>
       <Link to="/quote-requests/new">
         <Plus aria-hidden="true" />
         {t('rfq.list.create')}
       </Link>
     </Button>
-  );
+  ) : null;
 
   // The kit list page (issue #1500, SALES-24): the toolbar is a plain row, not
   // a card, and the results, the empty states and the pager share one card.
@@ -742,13 +795,13 @@ export function RfqList(): ReactNode {
               />
               {/* Two values that exclude each other, so one choice, not a multi-select (Hick). */}
               <Select
-                aria-label={own('list.sharing.label')}
-                value={sharing}
-                onChange={(e): void => changeSharing(isSharing(e.target.value) ? e.target.value : '')}
+                aria-label={own('list.source.label')}
+                value={source}
+                onChange={(e): void => changeSource(isSource(e.target.value) ? e.target.value : '')}
                 className="w-auto"
               >
-                <option value="">{own('list.sharing.all')}</option>
-                {rfqSharingLabels.options(own).map((option) => (
+                <option value="">{own('list.source.all')}</option>
+                {rfqSourceLabels.options(own).map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -786,12 +839,30 @@ export function RfqList(): ReactNode {
                 current={toSavedViewState()}
                 onApply={applySavedView}
                 onError={setNotice}
+                applyOnly={!canHandle}
               />
             </>
           }
           moreFiltersActiveCount={advancedActiveCount}
           moreFilters={
             <>
+              {/* Folded since the Status column names an unshared quote: it leaves room on the
+                  toolbar row for the origin filter. */}
+              <div className="space-y-1">
+                <Label htmlFor={`${filterId}-sharing`}>{own('list.sharing.label')}</Label>
+                <Select
+                  id={`${filterId}-sharing`}
+                  value={sharing}
+                  onChange={(e): void => changeSharing(isSharing(e.target.value) ? e.target.value : '')}
+                >
+                  <option value="">{own('list.sharing.all')}</option>
+                  {rfqSharingLabels.options(own).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
               <div className="space-y-1">
                 <Label htmlFor={`${filterId}-scope`}>{t('rfq.list.field.visibility')}</Label>
                 <Select

@@ -124,6 +124,8 @@ export interface InheritedText {
   readonly layer: TranslationLayer;
   readonly language: string;
   readonly forms: TranslationForms;
+  /** Set when `layer` is `overlay` and exactly one overlay module wrote the text. */
+  readonly moduleId?: string | undefined;
 }
 
 /**
@@ -144,6 +146,32 @@ export function inheritanceLabelKey(
   if (from == null) return 'translations.inherited.missing';
   if (from.language !== language) return 'translations.inherited.englishFallback';
   return `translations.inherited.${from.layer}`;
+}
+
+type BadgeTranslate = (key: string, params?: Record<string, string | number>) => string;
+
+/**
+ * The inheritance badge. An overlay step with a module id uses
+ * `translations.inherited.overlay` (`Overlay text {module}`); without one, the
+ * pre-#2479 wording, so an older response still reads as it did.
+ */
+export function inheritanceBadgeText(
+  t: BadgeTranslate,
+  from: { readonly layer: TranslationLayer; readonly language: string; readonly moduleId?: string | undefined } | null | undefined,
+  language: string,
+): string {
+  const key = inheritanceLabelKey(from, language);
+  if (key !== 'translations.inherited.overlay') return t(key);
+  return from?.moduleId ? t(key, { module: from.moduleId }) : t('translations.inherited.overlayUnnamed');
+}
+
+/**
+ * Source-badge sentences for an overlay key. One per module id
+ * (`Overlay {module}`); the unnamed wording when none was recorded.
+ */
+export function overlaySourceBadgeTexts(t: BadgeTranslate, moduleIds: readonly string[] | undefined): string[] {
+  if (moduleIds === undefined || moduleIds.length === 0) return [t('translations.source.overlayUnnamed')];
+  return moduleIds.map((module) => t('translations.source.overlay', { module }));
 }
 
 export interface Insertion {

@@ -20,7 +20,9 @@ plakietki, do czego atrybut służy (wyszukiwanie, filtry, oś wariantu, porówn
 masowa, szybkie zamówienie, reguły promocyjne i reguły cennika). **Nowy atrybut** w nagłówku
 albo nazwa atrybutu w jego wierszu otwiera edytor atrybutu w oknie dialogowym. Jego przycisk
 **Zapisz** to jedyny zapis na tym ekranie: zastosowania włącza się i wyłącza właśnie tam, a nie
-na liście. Opcje atrybutu wyboru edytuje się w tym samym oknie i obowiązują od razu.
+na liście. Opcje atrybutu wyboru edytuje się w tym samym oknie i obowiązują od razu. Edytor ma
+jedno pole etykiety na każdy język oferowany przez aktywne kanały sprzedaży. Etykieta zapisana w
+języku, którego nie oferuje żaden kanał, jest pokazana tylko do odczytu, a **Zapisz** ją zachowuje.
 
 ## Budowa
 
@@ -33,7 +35,7 @@ Każdy atrybut ma:
 | `labelDefault` | Etykieta zastępcza, gdy dla aktywnego języka storefrontu lub panelu nie ma wpisu w `label`. |
 | `valueType` | Jedno z `string`, `number`, `boolean`, `price`, `date`, `select`, `multiselect`, `enum`, `page_builder`. |
 | `options[]` | Posortowana lista opcji do wyboru — tylko dla `select` / `multiselect` / `enum`. Zobacz [Listy opcji](#listy-opcji) niżej. |
-| `adminAccess` | **Dostęp w panelu**: `edit` (*Edytowalny*, domyślnie), `read` (*Tylko do odczytu*) albo `hidden` (*Ukryty*), zapisywany w definicji pola niestandardowego atrybutu i zwracany w każdej odpowiedzi z atrybutem. Zmienia wyłącznie panel administracyjny: nie ogranicza API, filtrów, eksportów ani dziennika audytu. Wymagany atrybut musi pozostać `edit` — każda inna wartość jest odrzucana z `400 VALIDATION_FAILED`, a edytor atrybutu nie udostępnia *Tylko do odczytu* ani *Ukryty*, dopóki atrybut jest wymagany. |
+| `adminAccess` | **Dostęp w panelu**: `edit` (*Edytowalny*, domyślnie), `read` (*Tylko do odczytu*) albo `hidden` (*Ukryty*), zapisywany w definicji pola niestandardowego atrybutu i zwracany w każdej odpowiedzi z atrybutem. Zmienia wyłącznie panel administracyjny — zob. [Dostęp w panelu](#dostęp-w-panelu) poniżej. Wymagany atrybut musi pozostać `edit` — każda inna wartość jest odrzucana z `400 VALIDATION_FAILED`, a edytor atrybutu nie udostępnia *Tylko do odczytu* ani *Ukryty*, dopóki atrybut jest wymagany. |
 
 Do tego flagi zachowania i pozycja liczbowa:
 
@@ -49,6 +51,28 @@ Do tego flagi zachowania i pozycja liczbowa:
 | `isVisibleOnProductPage` | `false` | Zakładka „Parametry produktu” na stronie produktu |
 | `displayAsSlider` | `false` | Panel filtrów — wyświetla suwak zakresu; tylko dla `valueType ∈ ('number','price')` |
 | `filterPosition` | `0` | Klucz sortowania w panelu filtrów (rosnąco; remisy alfabetycznie według etykiety w danym języku) |
+
+### Dostęp w panelu
+
+Poziom decyduje o tym, jak atrybut wygląda na dwóch ekranach panelu administracyjnego: w edytorze
+produktu i w edycji masowej produktów:
+
+- **Edytowalny** — pole edycji, jak przy każdym polu.
+- **Tylko do odczytu** — edytor produktu pokazuje wartość bez pola edycji, a obok niej komunikat
+  *Ten atrybut można w panelu administracyjnym tylko odczytać.*; karta treści Page Builder
+  zachowuje podsumowanie, ale bez *Edytuj treść*, a ekran treści otwarty z linku lub zakładki
+  pokazuje to podsumowanie z tym samym komunikatem, bez edytora i bez *Zapisz treść*. Edycja
+  masowa nie oferuje tego atrybutu.
+- **Ukryty** — edytor produktu pomija atrybut na zakładce Atrybuty, wśród kart treści i na mapie
+  zakresów; w sekcji „Nie obowiązuje już” mapa zakresów mówi tylko, że takie wartości istnieją w
+  atrybutach ukrytych. Ekran treści nie pokazuje treści, edytora ani *Zapisz treść*. Edycja
+  masowa go nie oferuje.
+
+Wartość, której edytor nie pokazuje, nigdy nie trafia do zapisu, więc wartości produktu w
+atrybutach tylko do odczytu i ukrytych pozostają bez zmian. Wybór osi wariantu i jej opcji działa
+jak dotąd. Poziom jest udogodnieniem panelu, a nie ograniczeniem: API, import produktów, filtry,
+eksporty i dziennik audytu traktują atrybut tylko do odczytu lub ukryty dokładnie tak jak
+edytowalny.
 
 ## Typy wartości
 
@@ -125,7 +149,8 @@ Trasy administracyjne są chronione przez `catalog:read` (lista i odczyt) i `cat
 
 Panel filtrów korzysta z `GET /api/v1/catalog/filters` (opisanego na stronie
 [katalogu](../catalog.md)) — ten endpoint wyznacza widoczne obecnie atrybuty filtrowalne w danym
-kanale sprzedaży i sortuje je według `filterPosition`.
+kanale sprzedaży, sortuje je według `filterPosition` i liczy ich opcje wśród produktów listy, obok
+której stoi panel ([Liczniki filtrów](../catalog.md#facet-counts)).
 
 ## Usuwanie atrybutu
 
@@ -188,9 +213,20 @@ ustawienie atrybutu z treścią dla typu podanego w tym samym żądaniu — nada
 ### Panel filtrów
 
 Strony kategorii i wyszukiwania pokazują filtr dla każdego atrybutu `isFilterable`, który ma co
-najmniej jedną wartość wśród aktualnie widocznych produktów. Filtry są posortowane rosnąco według
-`filterPosition`, a remisy — alfabetycznie według etykiety w danym języku. Atrybuty bez wartości na
-bieżącej stronie są pomijane (nie ma pustych filtrów).
+najmniej jedną wartość wśród produktów pokazywanych przez listę — w kategorii (razem z jej
+podkategoriami tam, gdzie odpowiada PostgreSQL; indeks wyszukiwarki opisuje sekcja
+[Liczniki filtrów](../catalog.md#facet-counts)), dla wyszukiwanego tekstu i przy filtrach wybranych
+przez klienta w pozostałych atrybutach. Filtry są posortowane rosnąco według `filterPosition`, a remisy — alfabetycznie według
+etykiety w danym języku. Atrybuty bez wartości na liście są pomijane (nie ma pustych filtrów), chyba
+że wybrano którąś z ich wartości: wybrana wartość, którą atrybut może przyjąć, pozostaje
+zaznaczona, z liczbą 0, gdy żaden produkt już jej nie ma, dzięki czemu klient może ją odznaczyć.
+Opcje są uporządkowane według wartości, a liczby w porządku liczbowym.
+
+Każda opcja pokazuje, ile produktów ma tę wartość wśród produktów pasujących do kategorii strony, jej
+wyszukiwanego tekstu i wszystkich wybranych filtrów z wyjątkiem filtrów atrybutu tej opcji. Wartości
+jednego atrybutu są alternatywami, więc wybranie jednej nie zmienia liczb przy pozostałych; wybranie
+wartości jednego atrybutu zawęża liczby we wszystkich pozostałych atrybutach. Zakres cen też je
+zawęża. Reguły opisuje strona katalogu w sekcji [Liczniki filtrów](../catalog.md#facet-counts).
 
 ### Zakładka „Parametry produktu”
 
@@ -225,6 +261,16 @@ których co najmniej jeden porównywany produkt ma wartość. Listę dostarcza
 
 Produkty konfigurowalne mają wybór wariantu, którego osie pochodzą z atrybutów z flagą
 `isVariantAxis = true` w zestawie atrybutów obecnie przypisanym do produktu.
+
+Strona produktu pokazuje jedną grupę opcji na oś, w kolejności z zestawu atrybutów. Nic nie
+jest wybrane z góry, poza wartością lub wariantem, który jest jedyny. Dopóki wybór nie jest
+pełny, strona pokazuje najniższą cenę, jaką on zostawia. Opcja, której żaden wariant nie ma
+razem z pozostałymi wyborami, jest przekreślona; jej wybranie cofa starszy wybór, a strona
+mówi, który. Pełny wybór ma własny adres, `?variant=<sku>`, z ceną i stanem tego wariantu.
+Adresu wyboru w toku, `?opt.<atrybut>=<wartość>`, wyszukiwarki nie indeksują. Odpowiedź
+o produkcie (`GET /api/v1/catalog/products/:slug`) podaje osie w `variantAxes`, a każdy wariant
+ma w niej swoje `values` i cenę `price`, którą płaci ten kupujący. Gdy żaden wariant produktu nie
+jest kompletny i różny od pozostałych, strona zamiast tego wypisuje warianty.
 
 Z tych samych osi korzysta zakładka **Warianty** edytora produktu. Tworzenie lub
 edycja wariantu oferuje jedno pole na oś — listę opcji atrybutu dla atrybutu

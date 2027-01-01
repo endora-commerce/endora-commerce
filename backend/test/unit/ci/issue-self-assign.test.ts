@@ -1,13 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readWorkflowJobs } from '../../helpers/actions-workflows.js';
 import {
   BLOCKING_LABELS,
   MAX_OPEN_ASSIGNMENTS,
+  PR_NOTICE_MARKER,
   RELEASE_AFTER_DAYS,
   REMINDER_AFTER_DAYS,
   closingIssueNumbers,
@@ -16,9 +17,11 @@ import {
   decidePrNotice,
   decideTake,
   dropReply,
+  hasPrNotice,
   isBot,
   isMaintainerAssociation,
   isMaintainerPermission,
+  main,
   parseCommand,
   prNoticeMessage,
   releaseMessage,
@@ -431,6 +434,112 @@ describe('the pull-request notice', () => {
     expect(message).toContain('#12');
     expect(message).toContain('@grace');
     expect(message).toMatch(/does not block/i);
+    expect(message).toContain(PR_NOTICE_MARKER);
+  });
+
+  it('counts as posted only when a bot posted it', () => {
+    const body = `Hello\n${PR_NOTICE_MARKER}`;
+    expect(hasPrNotice([{ user: { login: 'github-actions[bot]', type: 'Bot' }, body }])).toBe(true);
+    expect(hasPrNotice([{ user: { login: 'mallory', type: 'User' }, body }])).toBe(false);
+    expect(hasPrNotice([{ user: { login: 'github-actions[bot]', type: 'Bot' }, body: 'Hello' }])).toBe(false);
+    expect(hasPrNotice([{ user: null, body }, { user: ada, body: null }])).toBe(false);
+    expect(hasPrNotice([])).toBe(false);
+  });
+});
+
+describe('the pull-request sweep, against a recorded API', () => {
+  interface Pull {
+    number: number;
+    body: string | null;
+    user: { login: string; type: string };
+    author_association: string;
+  }
+  const pull = (number: number, over: Partial<Pull> = {}): Pull => ({
+    number,
+    body: null,
+    user: ada,
+    author_association: 'CONTRIBUTOR',
+    ...over,
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  /** #12 is held by grace, #34 by ada, and `linked` is what GitHub's sidebar links. */
+  function github(pulls: readonly Pull[], linked: Record<number, number[]> = {}) {
+    const comments = new Map<number, { user: { login: string; type: string }; body: string }[]>();
+    const holders: Record<string, string> = { '12': 'grace', '34': 'ada' };
+    const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+    vi.stubEnv('GITHUB_TOKEN', 'token');
+    vi.stubEnv('GITHUB_REPOSITORY', REPO);
+    vi.stubEnv('GITHUB_API_URL', 'https://api.test');
+    // The sweep has no event about a pull request, and must not need one.
+    vi.stubEnv('GITHUB_EVENT_PATH', '');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      const { pathname, searchParams } = new URL(url);
+      const path = pathname.replace(`/repos/${REPO}`, '');
+      if (path === '/graphql') {
+        const { variables } = JSON.parse(String(init.body)) as { variables: { number: number } };
+        const nodes = (linked[variables.number] ?? []).map((number) => ({
+          number,
+          repository: { nameWithOwner: REPO },
+        }));
+        return reply({ data: { repository: { pullRequest: { closingIssuesReferences: { nodes } } } } });
+      }
+      if (path === '/pulls') {
+        expect(searchParams.get('state')).toBe('open');
+        return reply(pulls);
+      }
+      const thread = /^\/issues\/(\d+)\/comments$/.exec(path);
+      if (thread) {
+        const number = Number(thread[1]);
+        const posted = comments.get(number) ?? [];
+        if (init.method !== 'POST') return reply(posted);
+        const { body } = JSON.parse(String(init.body)) as { body: string };
+        comments.set(number, [...posted, { user: { login: 'github-actions[bot]', type: 'Bot' }, body }]);
+        return reply({}, 201);
+      }
+      const issue = /^\/issues\/(\d+)$/.exec(path);
+      if (issue && holders[issue[1]!]) {
+        return reply({ number: Number(issue[1]), state: 'open', assignees: [{ login: holders[issue[1]!] }] });
+      }
+      throw new Error(`unexpected request: ${init.method} ${url}`);
+    });
+    return comments;
+  }
+
+  it('tells each pull request that closes an issue somebody else holds, once however often it runs', async () => {
+    const comments = github(
+      [
+        pull(1, { body: 'Fixes #12' }),
+        pull(2, { body: 'No keyword, linked by hand.' }),
+        pull(3, { body: 'Fixes #34' }),
+        pull(4),
+      ],
+      { 2: [12] },
+    );
+
+    expect(await main(['pr-notice'])).toBe(0);
+    expect([...comments.keys()]).toEqual([1, 2]);
+    expect(comments.get(1)![0]!.body).toContain('#12 is assigned to @grace');
+
+    expect(await main(['pr-notice'])).toBe(0);
+    expect(comments.get(1)).toHaveLength(1);
+    expect(comments.get(2)).toHaveLength(1);
+  });
+
+  it('says nothing on a maintainer’s or a bot’s pull request', async () => {
+    const comments = github([
+      pull(5, { body: 'Fixes #12', author_association: 'MEMBER' }),
+      pull(6, { body: 'Fixes #12', user: { login: 'dependabot[bot]', type: 'Bot' } }),
+    ]);
+
+    expect(await main(['pr-notice'])).toBe(0);
+    expect(comments.size).toBe(0);
   });
 });
 
@@ -443,12 +552,26 @@ describe('the workflow', () => {
     return found!;
   };
 
-  it('runs on comments, on a daily schedule, on opened pull requests, and by hand', () => {
+  it('runs on comments, on a daily schedule and by hand', () => {
     expect(source).toMatch(/^ {2}issue_comment:\s*$/m);
     expect(source).toMatch(/^ {2}schedule:\s*$/m);
-    expect(source).toMatch(/^ {2}pull_request_target:\s*$/m);
     expect(source).toMatch(/^ {2}workflow_dispatch:\s*$/m);
     expect(jobs.map((candidate) => candidate.id).sort()).toEqual(['command', 'pr-notice', 'sweep']);
+  });
+
+  it('looks at the pull requests from the schedule, since GitHub blocks `pull_request_target` here', () => {
+    const scheduled = /^\s{4}if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\s*$/m;
+    expect(job('pr-notice').body).toMatch(scheduled);
+    expect(job('sweep').body).toMatch(scheduled);
+    // Every run of that event ends in `startup_failure` (issue #2837), so a
+    // workflow that relies on it never runs and says so nowhere else.
+    const directory = join(REPO_ROOT, '.github', 'workflows');
+    const files = readdirSync(directory).filter((name) => /\.ya?ml$/.test(name));
+    expect(files).toContain('issue-self-assign.yml');
+    for (const name of files) {
+      const code = readFileSync(join(directory, name), 'utf8').replace(/^\s*#.*$/gm, '');
+      expect(code, `${name} is triggered by pull_request_target`).not.toMatch(/\bpull_request_target\b/);
+    }
   });
 
   it('never puts event text into an expression, where it could reach a shell', () => {
@@ -489,12 +612,15 @@ describe('the workflow', () => {
     expect(job('sweep').body).toMatch(/^\s{6}issues: write\s*$/m);
     expect(job('sweep').body).not.toMatch(/pull-requests: write/);
     expect(job('pr-notice').body).toMatch(/^\s{6}pull-requests: write\s*$/m);
+    expect(job('pr-notice').body).not.toMatch(/issues: write/);
   });
 
-  it('serialises commands per issue, without cancelling one in flight', () => {
+  it('serialises commands per issue and sweeps per kind, without cancelling one in flight', () => {
     const command = job('command').body;
     expect(command).toMatch(/group: issue-self-assign-\$\{\{ github\.event\.issue\.number \}\}/);
     expect(command).toMatch(/cancel-in-progress: false/);
+    // Two sweeps at once would each find no notice yet and post it twice.
+    expect(job('pr-notice').body).toMatch(/group: issue-self-assign-pr-notice\s*\n\s+cancel-in-progress: false/);
   });
 
   it('pins every action to a full commit SHA with its version beside it', () => {

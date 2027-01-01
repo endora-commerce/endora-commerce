@@ -66,6 +66,11 @@ export type TranslationScope = z.infer<typeof TranslationScopeSchema>;
 
 const namespaceSchema = z.string().min(1).max(64);
 const keySchema = z.string().min(1).max(255);
+/**
+ * An overlay module id. Only meaningful when the layer is `overlay`: the
+ * module that wrote the text. Absent when the writer was not recorded.
+ */
+const overlayModuleIdSchema = z.string().min(1).max(64);
 
 // ---------------------------------------------------------------------------
 // Validation findings — 422 TRANSLATION_OVERRIDE_INVALID `details`
@@ -127,6 +132,8 @@ export const TranslationInheritedFromSchema = z.object({
   layer: TranslationLayerSchema,
   /** The language the text is in — English when the reader's language has none. */
   language: TranslationLanguageSchema,
+  /** The overlay module that wrote the text, when `layer` is `overlay`. */
+  moduleId: overlayModuleIdSchema.optional(),
 });
 
 /** The override held at the requested scope, if any. */
@@ -156,6 +163,12 @@ export const TranslationRowSchema = z.object({
   key: keySchema,
   shape: TranslationShapeSchema,
   source: TranslationSourceSchema,
+  /**
+   * Overlay modules that write this key, when `source` is `overlay`. One id
+   * when every language shares a writer; several when languages differ.
+   * Absent when the key is a module's own, or the writer was not recorded.
+   */
+  overlayModuleIds: z.array(overlayModuleIdSchema).max(64).optional(),
   placeholders: z.array(z.string()),
   /** The default's tag multiset, one entry per occurrence. */
   tags: z.array(z.string()),
@@ -197,6 +210,8 @@ export const TranslationChainStepSchema = z.object({
   layer: TranslationLayerSchema,
   language: TranslationLanguageSchema,
   forms: TranslationFormsSchema,
+  /** The overlay module that wrote this step, when `layer` is `overlay`. */
+  moduleId: overlayModuleIdSchema.optional(),
 });
 
 export const TranslationEntryLanguageSchema = TranslationRowLanguageSchema.extend({

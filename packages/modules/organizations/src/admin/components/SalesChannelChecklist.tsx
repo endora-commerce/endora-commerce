@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import type { OrganizationSalesChannelOption } from '@endora-commerce/contracts';
 import { Badge, Checkbox, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useAdminName } from '@endora-commerce/admin-kit/lib';
 
 /**
  * The stores an Organization's members may use, chosen from every sales
@@ -38,8 +39,15 @@ export interface SalesChannelChecklistProps {
   pendingId?: string | null;
 }
 
-export function channelLabel(option: Pick<OrganizationSalesChannelOption, 'code' | 'name'>): string {
-  const name = option.name['en-US'] ?? option.name['en'] ?? Object.values(option.name)[0];
+/**
+ * A channel's name in the admin's language (issue #2602), then its code: `adminName` is
+ * `useAdminName()`'s answer, so any enabled admin language picks its own name first.
+ */
+export function channelLabel(
+  option: Pick<OrganizationSalesChannelOption, 'code' | 'name'>,
+  adminName: ReturnType<typeof useAdminName>,
+): string {
+  const name = adminName(option.name, option.code);
   return name && name !== option.code ? `${name} (${option.code})` : option.code;
 }
 
@@ -55,6 +63,7 @@ export function SalesChannelChecklist({
   pendingId = null,
 }: SalesChannelChecklistProps): ReactNode {
   const t = useTranslation('organizations');
+  const adminName = useAdminName();
   const selected = new Set(value);
 
   const markers = (option: OrganizationSalesChannelOption): ReactNode =>
@@ -66,8 +75,8 @@ export function SalesChannelChecklist({
 
   const text = (option: OrganizationSalesChannelOption): string =>
     option.active
-      ? channelLabel(option)
-      : `${channelLabel(option)} ${t('salesChannels.inactiveSuffix')}`;
+      ? channelLabel(option, adminName)
+      : `${channelLabel(option, adminName)} ${t('salesChannels.inactiveSuffix')}`;
 
   if (!onChange) {
     const assigned = options.filter((option) => selected.has(option.id));

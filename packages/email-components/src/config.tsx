@@ -9,6 +9,12 @@ import {
 } from '@endora-commerce/page-builder-core';
 import { useEmailEmbeds } from './components/email-embeds-context.js';
 import { useEmailBrandingPreview } from './components/email-branding-preview-context.js';
+import { useEmailPreviewMessages } from './components/email-preview-messages-context.js';
+import {
+  ORDER_LABEL_KEYS,
+  orderSummaryColumnLabels,
+  type OrderSummaryColumnLabels,
+} from './render/order-labels.js';
 import type {
   EmailButtonProps,
   EmailCalloutProps,
@@ -18,6 +24,7 @@ import type {
   EmailHeadingProps,
   EmailImageProps,
   EmailInsertBlockProps,
+  EmailInsertTemplateProps,
   EmailLogoProps,
   EmailOrderLabeledVarProps,
   EmailOrderSummaryProps,
@@ -270,6 +277,14 @@ export const EmailSpacer: ComponentConfig<EmailSpacerProps> = {
   render: ({ height }) => <div style={{ height }} />,
 };
 
+/** What a row of the table is called in its list: its cells' texts. */
+function emailTableRowText(row: EmailTableRow): string {
+  return (row.cells ?? [])
+    .map((cell) => cell.value?.trim())
+    .filter(Boolean)
+    .join(' | ');
+}
+
 function padEmailTableRow(row: EmailTableRow, colCount: number): EmailTableRow {
   const cells = [...(row.cells ?? [])];
   while (cells.length < colCount) cells.push({ value: '' });
@@ -284,6 +299,7 @@ export const EmailTable = {
       label: 'Columns',
       getItemSummary: (item: EmailTableHeader, index?: number) =>
         item.label?.trim() || `Column ${(index ?? 0) + 1}`,
+      metadata: { pageBuilder: { itemText: (item: EmailTableHeader) => item.label?.trim() } },
       arrayFields: {
         label: { type: 'text', label: 'Header' },
       },
@@ -294,13 +310,8 @@ export const EmailTable = {
     tableRows: {
       type: 'array',
       label: 'Rows',
-      getItemSummary: (item: EmailTableRow, index?: number) => {
-        const preview = (item.cells ?? [])
-          .map((c) => c.value?.trim())
-          .filter(Boolean)
-          .join(' | ');
-        return preview || `Row ${(index ?? 0) + 1}`;
-      },
+      getItemSummary: (item: EmailTableRow, index?: number) => emailTableRowText(item) || `Row ${(index ?? 0) + 1}`,
+      metadata: { pageBuilder: { itemText: emailTableRowText } },
       arrayFields: {
         cells: {
           type: 'array',
@@ -310,6 +321,7 @@ export const EmailTable = {
           },
           getItemSummary: (item: { value?: string }, i?: number) =>
             item.value?.trim() || `Cell ${(i ?? 0) + 1}`,
+          metadata: { pageBuilder: { itemText: (item: { value?: string }) => item.value?.trim() } },
         },
       },
       defaultItemProps: { cells: [{ value: '' }, { value: '' }] },
@@ -804,6 +816,9 @@ export const EmailCategoryGrid = {
   },
 } as unknown as ComponentConfig<EmailCategoryGridProps>;
 
+/** The `core` key of the order-summary block's totals caption on the canvas (issue #2579). */
+const ORDER_SUMMARY_TOTALS_HINT_KEY = 'emailComponents.previewHint.orderSummaryTotals';
+
 export const EmailOrderSummary = {
   label: 'Order summary',
   fields: {
@@ -871,12 +886,24 @@ export const EmailOrderSummary = {
     marginTop,
     marginBottom,
   }: EmailOrderSummaryProps) => {
-    const cols = [
-      showSku ? 'SKU' : null,
-      showName !== false ? 'Item' : null,
-      showQuantity !== false ? 'Qty' : null,
-      showPrice !== false ? 'Price' : null,
-    ].filter(Boolean) as string[];
+    // Issue #2579 — the captions in the language being edited, from the `core`
+    // keys the sent e-mail reads; the built-in English for a key the editor
+    // does not supply. Puck mounts `render` as a component (see `EmailLogo`).
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const messages = useEmailPreviewMessages();
+    const builtIn = orderSummaryColumnLabels(null);
+    const caption = (column: keyof OrderSummaryColumnLabels): string =>
+      messages[ORDER_LABEL_KEYS.summaryColumns[column]] || builtIn[column];
+    // Keyed by column, not by caption: two captions may translate alike.
+    const cols = (
+      [
+        showSku ? 'sku' : null,
+        showName !== false ? 'item' : null,
+        showQuantity !== false ? 'qty' : null,
+        showPrice !== false ? 'price' : null,
+      ] as const
+    ).filter((column): column is keyof OrderSummaryColumnLabels => column !== null);
+    const totalsCaption = messages[ORDER_SUMMARY_TOTALS_HINT_KEY] || 'Totals (order.summaryText)';
     const mt = marginTop ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
     const mb = marginBottom ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
     return (
@@ -887,7 +914,7 @@ export const EmailOrderSummary = {
             <tr>
               {cols.map((c) => (
                 <th key={c} style={{ textAlign: 'left', borderBottom: '1px solid #e5e7eb', padding: 4 }}>
-                  {c}
+                  {caption(c)}
                 </th>
               ))}
             </tr>
@@ -903,7 +930,7 @@ export const EmailOrderSummary = {
           </tbody>
         </table>
         {showTotals ? (
-          <div style={{ marginTop: 8, fontSize: 13, color: '#6b7280' }}>Totals (order.summaryText)</div>
+          <div style={{ marginTop: 8, fontSize: 13, color: '#6b7280' }}>{totalsCaption}</div>
         ) : null}
       </div>
     );
@@ -914,6 +941,7 @@ function makeOrderLabeledVarConfig(
   name: keyof typeof EMAIL_ORDER_LABELED_FIELDS,
 ): ComponentConfig<EmailOrderLabeledVarProps> {
   const meta = EMAIL_ORDER_LABELED_FIELDS[name];
+  const previewHintKey = 'previewHintKey' in meta ? meta.previewHintKey : undefined;
   return {
     label: meta.label,
     fields: {
@@ -927,12 +955,18 @@ function makeOrderLabeledVarConfig(
       marginBottom: EMAIL_ORDER_BLOCK_MARGIN_DEFAULT,
     },
     render: ({ title, marginTop, marginBottom }: EmailOrderLabeledVarProps) => {
+      // Issue #2457 — the hint in the language being edited, from the `core`
+      // bundle the editor supplies; the declared hint when it carries no entry.
+      // Puck mounts `render` as a component (see `EmailLogo` above).
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      const messages = useEmailPreviewMessages();
+      const previewHint = (previewHintKey ? messages[previewHintKey] : undefined) || meta.previewHint;
       const mt = marginTop ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
       const mb = marginBottom ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
       return (
         <div style={{ padding: 8, marginTop: mt, marginBottom: mb }}>
           {title ? <div style={{ fontWeight: 600, marginBottom: 6 }}>{title}</div> : null}
-          <div style={{ fontSize: 13, color: '#6b7280', whiteSpace: 'pre-wrap' }}>{meta.previewHint}</div>
+          <div style={{ fontSize: 13, color: '#6b7280', whiteSpace: 'pre-wrap' }}>{previewHint}</div>
         </div>
       );
     },
@@ -1152,6 +1186,25 @@ export const EmailInsertBlock: ComponentConfig<EmailInsertBlockProps> = {
   },
 };
 
+/** Embeds a whole e-mail template by its code (#3198); the editor offers the templates to choose from. */
+export const EmailInsertTemplate: ComponentConfig<EmailInsertTemplateProps> = {
+  label: 'Insert template',
+  fields: { code: { type: 'text', label: 'Template' } },
+  defaultProps: { code: '' },
+  render: ({ code }) => {
+    // Puck mounts `render` as a component — see `EmailLogo` above.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const { templates } = useEmailEmbeds();
+    const preview = code ? templates[code] : null;
+    if (preview) return <>{preview}</>;
+    return (
+      <div style={{ padding: 8, border: '1px dashed #cbd5e1', color: '#64748b' }}>
+        {code ? `Template "${code}"` : 'Choose a template'}
+      </div>
+    );
+  },
+};
+
 /**
  * Every entry in this map declares `['email']` and nothing else (feature 096,
  * D-10).
@@ -1256,5 +1309,6 @@ export const defaultEmailBuilderConfig: Config = {
     'transactional_emails.EmailSpacer': emailComponent(EmailSpacer),
     'transactional_emails.EmailTable': emailComponent(EmailTable),
     'transactional_emails.EmailInsertBlock': emailComponent(EmailInsertBlock),
+    'transactional_emails.EmailInsertTemplate': emailComponent(EmailInsertTemplate),
   },
 };

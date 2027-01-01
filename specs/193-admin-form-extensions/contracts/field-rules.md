@@ -91,10 +91,11 @@ fieldSets(entries: readonly {
     `ruleCheckActions`** (`readonly string[]`, optional). The explicit listing wins over the
     namespace. A module lists every rule-check-only action it runs: `organizations` lists
     `organization.merge.finalize`, `organization.personal.provision` and `organization.update`;
-    `customer_accounts` lists `customer_account.register_standalone` and
-    `customer_account.register_social`; `catalog` lists `product.bulk_update.item`,
-    `product.duplicate`, `product.scoped_values.copy_to_channels`, `product.scopes.update` and
-    `product.url_keys.update`.
+    `customer_accounts` lists no rule-check-only action since D-300.96 (its two self-registrations
+    write the account through a child `customer_account.create`, a hookable writer); `catalog` lists `product.bulk_update.item`,
+    `product.bulk_update.scoped_status`, `product.duplicate`,
+    `product.scoped_values.copy_to_channels` and `product.url_keys.update`
+    (`product.scopes.update` was listed until D-300.36 was amended on 2026-12-02: it is now hookable).
     `defineModuleManifest` refuses an action listed twice in one manifest, or listed there and in
     the same manifest's `hookableActions`.
   - **Fallback.** An action no manifest lists belongs to the module that declares hookable actions
@@ -164,7 +165,7 @@ fieldSets(entries: readonly {
   audit action, actor and state. D-300.32's "outside the bus" reading is retired: constitution
   4.7.0 XV's erasure carve-out supersedes it (D-300.54).
 - **System values.** A field declaration MAY list `systemValues`, the fixed values its owner's
-  system paths write (`vatStatus: ['vat_exempt']` on the organization set). `FormRegistry.seal`
+  system paths write (`vatStatus: ['vat_payer']` on the organization set). `FormRegistry.seal`
   checks each against the merged tightenings, with the same `violationsOf` as §5. A tightening that
   rejects one is refused with `rule-excludes-system-value`, naming the module, the field and the
   value (D-300.31).

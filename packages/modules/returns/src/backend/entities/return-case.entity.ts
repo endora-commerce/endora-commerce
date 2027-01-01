@@ -5,6 +5,7 @@ import { OrgScoped } from '@endora-commerce/platform/tenancy';
 import type {
   AlternativeConsentSource,
   AlternativeResolution,
+  DebitNoteOutcome,
   ReturnAddressSnapshot,
   ReturnContact,
   ShownClause,
@@ -29,6 +30,7 @@ export class ReturnCase {
     | 'returnDeliveryMethodId'
     | 'appliedReturnCost'
     | 'returnCostBearer'
+    | 'statedCostBearer'
     | 'freeReturnEligible'
     | 'resolutionType'
     | 'refundPaymentMethodId'
@@ -50,17 +52,50 @@ export class ReturnCase {
     | 'submissionKey'
     | 'personalDataErasedAt'
     | 'guestSessionId'
+    | 'language'
     | 'contactVerifiedAt'
     | 'trackingVersion'
     | 'resolvedAt'
+    | 'settlementDecision'
+    | 'settlementDecidedAt'
+    | 'filedBeforeDecisions'
     | 'closedAt'
     | 'consumerWithdrawal'
+    | 'deliveryRefused'
+    | 'debitNoteOutcome'
+    | 'debitNoteId'
+    | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
+    | 'withdrawalReceivedNote'
+    | 'goodsNotExpected'
+    | 'goodsStatedAt'
+    | 'goodsNotExpectedReason'
+    | 'goodsStatedByAdminUserId'
+    | 'withdrawalMarkedAt'
+    | 'withdrawalMarkReason'
+    | 'withdrawalMarkedByAdminUserId'
+    | 'reimbursementDueAt'
+    | 'reimbursementNotifiedState'
+    | 'goodsReceivedAt'
+    | 'nothingOwed'
+    | 'differenceOwed'
+    | 'differenceDueAt'
+    | 'returnProofAt'
+    | 'reimbursementExcludedAt'
+    | 'reimbursementExcludedReason'
+    | 'reimbursementExcludedByAdminUserId'
     | 'alternativeConsentResolution'
     | 'alternativeConsentAt'
     | 'alternativeConsentNote'
     | 'alternativeConsentByAdminUserId'
     | 'alternativeConsentSource'
+    | 'refundAccountNumber'
+    | 'refundAccountRejected'
+    | 'refundAccountClearFailureNotifiedAt'
+    | 'refundMethodConsentAt'
+    | 'refundMethodConsentSource'
+    | 'refundMethodConsentNote'
+    | 'refundMethodConsentByAdminUserId'
     | 'createdAt'
     | 'updatedAt';
 
@@ -103,6 +138,14 @@ export class ReturnCase {
   @Index()
   organizationId?: string | null;
 
+  /**
+   * A guest case only (issue #3346): the language the guest asked for the link in, taken from
+   * the verification, and the one every e-mail about the case is written in. `null` on an
+   * account's case, and on a guest's case filed before the column existed.
+   */
+  @Property({ type: 'string', length: 35, nullable: true })
+  language?: string | null;
+
   @Property({ type: 'string', length: 64 })
   @Index()
   statusCode!: string;
@@ -116,9 +159,21 @@ export class ReturnCase {
   @Property({ type: 'decimal', precision: 14, scale: 2 })
   appliedReturnCost: string = '0.00';
 
-  /** Who bears the return shipping cost: `shop` or `customer`. */
+  /**
+   * Who bears the return shipping cost: `shop` or `customer`. Written when the case is filed and
+   * when a return delivery method is chosen, by `domain/return-cost.ts`, so it never contradicts
+   * {@link statedCostBearer}.
+   */
   @Property({ type: 'string', length: 16 })
   returnCostBearer: 'shop' | 'customer' = 'customer';
+
+  /**
+   * Issue #3896 — who pays for sending the goods back, as the customer was told when the case was
+   * filed; `null` = nothing was said, and on every case filed before. Fixed at filing: changing
+   * `returns.return_shipping_cost_bearer` later changes no case.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  statedCostBearer?: 'shop' | 'customer' | null;
 
   @Property({ type: 'boolean' })
   freeReturnEligible: boolean = false;
@@ -177,6 +232,27 @@ export class ReturnCase {
   resolvedAt?: Date | null;
 
   /**
+   * Issue #2903 — what an unfinished settlement decided, written before its
+   * money moves and cleared when the case is resolved, so a retry finishes the
+   * same settlement instead of making another. Read only through
+   * `readSettlementDecision`, which checks its version and shape.
+   */
+  @Property({ type: 'json', columnType: 'jsonb', nullable: true })
+  settlementDecision?: unknown;
+
+  /** When the decision was made; set exactly while one is open. */
+  @Property({ type: 'datetime', nullable: true })
+  settlementDecidedAt?: Date | null;
+
+  /**
+   * Issue #2903 — unsettled when decisions began to be stored, so an earlier
+   * attempt at settling it can have left money and documents behind and no
+   * decision. Set by the migration alone.
+   */
+  @Property({ type: 'boolean', default: false })
+  filedBeforeDecisions: boolean = false;
+
+  /**
    * When the case entered a terminal status (`specs/181-guest-complaints/` research
    * R-9, owner ruling 3): written by the transition service in the status's flush. A
    * terminal status has no exit, so it is written once. Not back-filled.
@@ -187,18 +263,135 @@ export class ReturnCase {
   /**
    * Issue #905 (design §2) — a consumer's withdrawal from a distance contract:
    * a `return` by a personal Organization, filed while the withdrawal function
-   * was available. Set when the case is filed and never changed. `null` = filed
-   * before the classification existed, read as `false`.
+   * was available. Set when the case is filed; an operator can mark any other
+   * return as one (`withdrawalMarkedAt`, issue #3722). `null` = filed before the classification existed, read as `false`.
    */
   @Property({ type: 'boolean', nullable: true })
   consumerWithdrawal?: boolean | null;
 
   /**
+   * Issue #2787 — the operator marked the case *Parcel refused — never
+   * delivered*: the goods never reached the buyer. Set before settlement only
+   * (`return_case.delivery_refused.set`), and only on a `return`. Settled
+   * before the order's first VAT invoice, its goods stay off that invoice and
+   * its correction is a final `not_due`; settled after one, its correction says
+   * the parcel was refused.
+   */
+  @Property({ type: 'boolean' })
+  deliveryRefused: boolean = false;
+
+  /**
+   * Issue #2787 (PR 3) — the debit note damages withheld at settlement are
+   * documented on, issued by `invoices` (`debitNotePort`): `issued`, `failed`
+   * (retryable from the case), or `unavailable` (`invoices` was off; issued
+   * from the case once it is on). `null` when the case withheld no damages.
+   * The note's id and number are kept here, with no foreign key: `invoices`
+   * is a non-binding edge, and the case names its note while it is off.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  debitNoteOutcome?: DebitNoteOutcome | null = null;
+
+  @Property({ type: 'uuid', nullable: true })
+  debitNoteId?: string | null = null;
+
+  @Property({ type: 'string', length: 64, nullable: true })
+  debitNoteNumber?: string | null = null;
+
+  /**
    * When the trader received the consumer's withdrawal (design D2): the moment
-   * the case was filed, on a consumer withdrawal; `null` on any other case.
+   * the case was filed, or an earlier one an operator set, on a consumer
+   * withdrawal; the start of the day an operator stated, on a marked one, until
+   * the customer's data is erased. `null` on any other case.
    */
   @Property({ type: 'datetime', nullable: true })
   withdrawalReceivedAt?: Date | null;
+
+  /** How it is known that the withdrawal came before the case was filed. */
+  @Property({ type: 'text', nullable: true })
+  withdrawalReceivedNote?: string | null;
+
+  /**
+   * The last instant to reimburse the withdrawal, counted from
+   * `withdrawalReceivedAt` (`domain/reimbursement-deadline.ts`).
+   */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementDueAt?: Date | null;
+
+  /**
+   * The shop has received no money for the order, so no deadline runs while it is so
+   * (`services/money-owed.ts`). Judged when the withdrawal is received, and again every hour.
+   */
+  @Property({ type: 'boolean', default: false })
+  nothingOwed: boolean = false;
+
+  /**
+   * Issue #3887 — on a withdrawal settled with nothing paid out (#3757): how much of the difference a
+   * payment received later left owed to the consumer, and by when it is to be given back
+   * (`services/late-difference.ts`). Judged every hour; `differenceOwed` is null once nothing is owed,
+   * and `differenceDueAt` stays as the last deadline that ran.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  differenceOwed?: string | null;
+
+  @Property({ type: 'datetime', nullable: true })
+  differenceDueAt?: Date | null;
+
+  /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
+  @Property({ type: 'string', length: 16, nullable: true })
+  reimbursementNotifiedState?: string | null;
+
+  /**
+   * When the goods came back: the case first entered `received` while goods were expected, or an
+   * inbound shipment was received. Never cleared.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  goodsReceivedAt?: Date | null;
+
+  /** When the first inbound shipment with a tracking reference was recorded: the proof that the goods were sent back. */
+  @Property({ type: 'datetime', nullable: true })
+  returnProofAt?: Date | null;
+
+  /**
+   * No goods come back for this consumer's withdrawal (issue #905), so the
+   * deadline to reimburse does not wait for them. Decided when it is received
+   * (`services/goods-expectation.ts`), and changed only by an operator, whose last
+   * word is the three columns below: when, who, and why no goods come back.
+   */
+  @Property({ type: 'boolean', default: false })
+  goodsNotExpected: boolean = false;
+
+  @Property({ type: 'datetime', nullable: true })
+  goodsStatedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  goodsNotExpectedReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  goodsStatedByAdminUserId?: string | null;
+
+  /**
+   * Issue #3722 — an operator marked the return as a consumer's withdrawal,
+   * whose statement reached the shop outside the storefront. Set exactly on
+   * such a case; the reason goes with the customer's personal data, the day it was received stays.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  withdrawalMarkedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  withdrawalMarkReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  withdrawalMarkedByAdminUserId?: string | null;
+
+  /** An operator took the case out of the deadline; the three are set and cleared together. */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementExcludedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  reimbursementExcludedReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  reimbursementExcludedByAdminUserId?: string | null;
 
   /**
    * The consumer's consent to settle the withdrawal otherwise than by a refund
@@ -219,6 +412,38 @@ export class ReturnCase {
 
   @Property({ type: 'string', length: 32, nullable: true })
   alternativeConsentSource?: AlternativeConsentSource | null;
+
+  /**
+   * Issue #905 — the IBAN a consumer's refund goes to when their payment cannot be returned the way
+   * it came. Personal data: read in full only through `ReturnRefundAccountService.read`.
+   */
+  @Property({ type: 'text', nullable: true })
+  refundAccountNumber?: string | null;
+
+  /** `true` = the number sent with the withdrawal was no valid one and was not kept. */
+  @Property({ type: 'boolean', nullable: true })
+  refundAccountRejected?: boolean | null;
+
+  /**
+   * Issue #905 — when the administrators were told that the hourly pass could not clear the number
+   * after its 30 days; `null` = not told. Once per case: a pass that fails again tells nobody again.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  refundAccountClearFailureNotifiedAt?: Date | null;
+
+  /** The consumer's consent to a transfer to that account; `null` = none is on record. */
+  @Property({ type: 'datetime', nullable: true })
+  refundMethodConsentAt?: Date | null;
+
+  @Property({ type: 'string', length: 32, nullable: true })
+  refundMethodConsentSource?: AlternativeConsentSource | null;
+
+  /** The operator's evidence, for a consent given outside the storefront. */
+  @Property({ type: 'text', nullable: true })
+  refundMethodConsentNote?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  refundMethodConsentByAdminUserId?: string | null;
 
   // --- `specs/180-off-platform-complaints/` phase B (data-model §2.1) ---------
 

@@ -15,9 +15,20 @@ import { getServerContext } from '../../../../lib/server-context';
 import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { formatDay } from '../../../../lib/i18n/moment';
+import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
+import { ReturnShippingNotice } from '../../../../components/returns/ReturnShipping';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011); `Referrer-Policy: no-referrer` and `X-Robots-Tag` come from `next.config.js` (F-5). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params;
+  const title = await recordTitle(async () => {
+    const { rmaNumber, reference } = await getTrackedCase(token, { ctx: (await getServerContext()).ctx });
+    return ['returns.case.title.complaint', { reference: rmaNumber ?? reference }];
+  }, 'returns.elsewhere.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /** The comment results the handler names in the address (design review S-7). */
 const COMMENT_RESULTS: Readonly<Record<string, MessageKey>> = {
@@ -59,7 +70,7 @@ export default async function TrackedComplaintPage({
   params: Promise<{ token: string }>;
   searchParams?: Promise<{ comment?: string; attachment?: string }>;
 }): Promise<ReactNode> {
-  const [{ token }, query, { locale, ctx }] = await Promise.all([
+  const [{ token }, query, { locale, ctx, timeZone }] = await Promise.all([
     params,
     searchParams ?? Promise.resolve<{ comment?: string; attachment?: string }>({}),
     getServerContext(),
@@ -88,20 +99,24 @@ export default async function TrackedComplaintPage({
         <span className="b2b-badge">{t('returns.boughtElsewhere')}</span>
       </p>
       <p role="note" className="b2b-auth__notice mb-3">
-        {t('returns.guest.track.anyone')}
+        {t(open ? 'returns.guest.track.anyone' : 'returns.guest.track.anyoneClosed')}
       </p>
       {rc.rejectionReason ? (
         <p className="b2b-auth__notice mb-3">{format(t('account.return.rejectionReason'), { reason: rc.rejectionReason })}</p>
       ) : null}
       {!open ? (
         <p className="b2b-auth__notice mb-3">
-          {rc.linkValidUntil ? `${format(t('returns.guest.track.closed'), { date: new Date(rc.linkValidUntil).toLocaleDateString(locale) })} ` : ''}
+          {rc.linkValidUntil ? `${format(t('returns.guest.track.closed'), { date: formatDay(rc.linkValidUntil, locale, timeZone) })} ` : ''}
           {t('returns.guest.track.closedTail')} {t('returns.guest.track.questions')}{' '}
           <LocalizedLink href="/kontakt" rel="noreferrer">
             {t('returns.guest.contact')}
           </LocalizedLink>
         </p>
       ) : null}
+
+      {rc.resolutionType ? <CaseSettlement resolution={rc.resolutionType} t={t} /> : null}
+      {/* Issue #3777 — where to send the goods back; a complaint never says who pays. */}
+      <ReturnShippingNotice shipping={rc.returnShipping} t={t} locale={locale} />
 
       <section className="b2b-stacked__card">
         <h2>{t('account.common.items')}</h2>
@@ -180,7 +195,7 @@ export default async function TrackedComplaintPage({
         {commentResult ? (
           <p className={query.comment === 'added' ? 'b2b-auth__success' : 'b2b-auth__notice'}>{t(commentResult)}</p>
         ) : null}
-        <CaseConversation view={view} t={t} locale={locale} authorLabel={author} />
+        <CaseConversation view={view} t={t} locale={locale} timeZone={timeZone} authorLabel={author} />
         {open ? (
           <form method="post" action={`${base}/comments`} className="b2b-stacked__add-file">
             <div className="b2b-auth__field">

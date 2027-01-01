@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import type {
   SalesChannelListResponse,
@@ -14,10 +14,10 @@ import type {
   SettingDto,
   SettingGroupDto,
 } from '@endora-commerce/contracts';
-import { apiClient, ApiError, cn, normalize } from '@endora-commerce/admin-kit/lib';
+import { apiClient, ApiError, cn, normalize, useAdminName, useAuth, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { settingsClient } from '../api/settings-client.js';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ConflictBanner } from '../components/ConflictBanner.js';
 import { ActivationPointerRow } from '../components/ActivationPointerRow.js';
 import { useSettingLabels, type SettingLabels } from '../components/setting-label.js';
@@ -63,14 +63,25 @@ function listSalesChannels(activeOnly: boolean, pageSize: number): Promise<Sales
  */
 export function SettingsPage(): ReactNode {
   const t = useTranslation('settings');
+  const { tPlural } = useTranslationContext();
+  const adminName = useAdminName();
   const { confirm, confirmDialog } = useConfirmDialog();
   const labels = useSettingLabels();
+  // Issue #3238 — saving and resetting take `settings:write` (and, where a
+  // setting declares one, the owning module's code). Without it every row is
+  // locked and the screen says so once, so nothing is staged and nothing is
+  // offered that the server would refuse.
+  const canWrite = useAuth().hasPermission('settings:write');
   const [groups, setGroups] = useState<SettingGroupDto[]>([]);
   const [allChannels, setAllChannels] = useState<SalesChannelSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Record<string, string>>({});
+  // Issue #3777 — a refused save's `details[].path`, per setting, for a
+  // contributed structured editor to show at its fields. Kept until the setting
+  // saves, its changes are discarded or "Editing for" changes.
+  const [saveErrors, setSaveErrors] = useState<Record<string, Readonly<Record<string, string>>>>({});
   const [saving, setSaving] = useState(false);
   const [resettingCode, setResettingCode] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -88,6 +99,14 @@ export function SettingsPage(): ReactNode {
   // context it is read in has to be the current one. Written where the state
   // is set, in `switchChannelContext`.
   const channelContextRef = useRef<string | null>(channelContext);
+  // The settings as last read: a switch of "Editing for" that runs after
+  // "Save and continue" re-baselines from the read that followed the save.
+  const groupsRef = useRef<SettingGroupDto[]>(groups);
+  groupsRef.current = groups;
+  // `specs/209-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the
+  // presence payload, so a write re-reads it: the sidebar and the palette follow the new value
+  // without a reload. A no-op where no presence provider is mounted.
+  const refreshPresence = useModulePresenceRefresh();
 
   const refresh = useCallback(
     async (): Promise<void> => {
@@ -95,6 +114,7 @@ export function SettingsPage(): ReactNode {
       setError(null);
       try {
         const list = await settingsClient.list();
+        groupsRef.current = list.groups;
         setGroups(list.groups);
         setDrafts((prev) => mergeDrafts(prev, list.groups, channelContextRef.current));
         // Fetch sales channels separately so a permission/connectivity issue
@@ -170,7 +190,7 @@ export function SettingsPage(): ReactNode {
   const channelOptions = useMemo<ChannelOption[]>(() => {
     const byCode = new Map<string, ChannelOption>();
     for (const c of allChannels) {
-      byCode.set(c.code, { code: c.code, label: channelLabel(c) });
+      byCode.set(c.code, { code: c.code, label: channelLabel(c, adminName) });
     }
     for (const g of groups) {
       for (const c of g.salesChannelCodes) {
@@ -188,7 +208,7 @@ export function SettingsPage(): ReactNode {
       }
     }
     return Array.from(byCode.values()).sort((a, b) => a.code.localeCompare(b.code));
-  }, [allChannels, groups]);
+  }, [allChannels, groups, adminName]);
 
   const allCollapsed = useMemo(
     () => filteredGroups.length > 0 && filteredGroups.every((g) => collapsed[g.code]),
@@ -274,28 +294,43 @@ export function SettingsPage(): ReactNode {
       return out;
     });
     setConflicts({});
+    setSaveErrors({});
   }, [groups, channelContext]);
 
-  const switchChannelContext = useCallback(
+  // A staged change is asked about before a link, the browser's Back / Forward,
+  // a navigation from the shell or a reload drops it — and before "Editing for"
+  // re-baselines it, through the same dialog, so a switch asks once.
+  const saveAllRef = useRef<() => Promise<boolean>>(async () => false);
+  const guard = useUnsavedChangesGuard({
+    dirty: totalDirtyCount > 0,
+    onSave: () => saveAllRef.current(),
+    onDiscard: discardAll,
+  });
+
+  const applyChannelContext = useCallback(
     (next: string | null): void => {
-      if (next === channelContext) return;
-      if (totalDirtyCount > 0) {
-        const ok = window.confirm(t('context.discardOnSwitch'));
-        if (!ok) return;
-      }
       channelContextRef.current = next;
       setChannelContext(next);
       setConflicts({});
+      setSaveErrors({});
       // Re-baseline every draft for the new context.
       setDrafts(() => {
         const out: Record<string, SettingDraft> = {};
-        for (const g of groups) {
+        for (const g of groupsRef.current) {
           for (const s of g.settings) out[s.code] = baselineDraft(s, next);
         }
         return out;
       });
     },
-    [channelContext, groups, t, totalDirtyCount],
+    [],
+  );
+
+  const switchChannelContext = useCallback(
+    (next: string | null): void => {
+      if (next === channelContext) return;
+      guard.confirm(() => applyChannelContext(next), { message: t('context.discardOnSwitch') });
+    },
+    [applyChannelContext, channelContext, guard, t],
   );
 
   const findSetting = useCallback(
@@ -308,8 +343,9 @@ export function SettingsPage(): ReactNode {
     [groups],
   );
 
-  const saveAll = useCallback(async (): Promise<void> => {
-    if (allDirtySettings.length === 0) return;
+  /** Resolves `true` when every staged change was saved. */
+  const saveAll = useCallback(async (): Promise<boolean> => {
+    if (allDirtySettings.length === 0) return true;
     // Issue #349, E-349-1 — the owning module may ask before a value is written
     // (switching `mfa.admin.totp_enforced` on signs administrators out). Asked
     // before anything is saved, so declining saves nothing. The setting is
@@ -332,7 +368,7 @@ export function SettingsPage(): ReactNode {
         fresh = await settingsClient.getByCode(s.code);
       } catch (err) {
         setError(err instanceof ApiError ? err.envelope.error.message : 'Save failed.');
-        return;
+        return false;
       }
       if (
         !fresh.confirmation ||
@@ -343,44 +379,57 @@ export function SettingsPage(): ReactNode {
       const question = labels.settingConfirmation(fresh);
       if (question === null) continue;
       const ok = await confirm({ message: question, confirmLabel: t('actions.saveAll') });
-      if (!ok) return;
+      if (!ok) return false;
       confirmed.push(fresh);
     }
     setSaving(true);
     setError(null);
     setInfo(null);
     const newConflicts: Record<string, string> = {};
+    const newSaveErrors: Record<string, Readonly<Record<string, string>>> = {};
     const savedCodes = new Set<string>();
 
-    for (const s of allDirtySettings) {
-      const draft = drafts[s.code];
-      if (!draft) continue;
-      try {
-        const value = parseDraft(s, draft.text);
-        const expectedVersion = computeVersion(s);
-        if (channelContext === null) {
-          await settingsClient.setValue(s.code, {
-            scope: 'all',
-            value,
-            expectedVersion,
-          });
-        } else {
-          await settingsClient.setValue(s.code, {
-            scope: 'subset',
-            salesChannelCodes: [channelContext],
-            value,
-            expectedVersion,
-          });
-        }
-        savedCodes.add(s.code);
-      } catch (err) {
-        if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') {
-          newConflicts[s.code] = err.envelope.error.message;
-        } else {
-          newConflicts[s.code] =
-            err instanceof ApiError ? err.envelope.error.message : 'Save failed.';
+    // A setting judged with another one of the same Save (issue #3920: a strategy and its list of
+    // warehouses) is tried once more after the rest is saved.
+    let pending = allDirtySettings;
+    for (let attempt = 0; attempt < 2 && pending.length > 0; attempt += 1) {
+      const refused: SettingDto[] = [];
+      const savedBefore = savedCodes.size;
+      for (const s of pending) {
+        const draft = drafts[s.code];
+        if (!draft) continue;
+        try {
+          const value = parseDraft(s, draft.text);
+          const expectedVersion = computeVersion(s);
+          if (channelContext === null) {
+            await settingsClient.setValue(s.code, {
+              scope: 'all',
+              value,
+              expectedVersion,
+            });
+          } else {
+            await settingsClient.setValue(s.code, {
+              scope: 'subset',
+              salesChannelCodes: [channelContext],
+              value,
+              expectedVersion,
+            });
+          }
+          savedCodes.add(s.code);
+          delete newConflicts[s.code];
+        } catch (err) {
+          if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') {
+            newConflicts[s.code] = err.envelope.error.message;
+          } else {
+            if (err instanceof ApiError) refused.push(s);
+            newConflicts[s.code] =
+              err instanceof ApiError ? err.envelope.error.message : 'Save failed.';
+          }
+          const byPath = fieldErrorsOf(err);
+          if (byPath !== null) newSaveErrors[s.code] = byPath;
         }
       }
+      pending = savedCodes.size > savedBefore ? refused : [];
     }
 
     if (savedCodes.size > 0) {
@@ -391,7 +440,16 @@ export function SettingsPage(): ReactNode {
       });
     }
 
-    setConflicts((prev) => ({ ...prev, ...newConflicts }));
+    // A value that is saved now no longer carries what an earlier save said about it.
+    setConflicts((prev) => ({
+      ...Object.fromEntries(Object.entries(prev).filter(([code]) => !savedCodes.has(code))),
+      ...newConflicts,
+    }));
+    // Every setting this save tried says only what this save said about it.
+    setSaveErrors((prev) => ({
+      ...Object.fromEntries(Object.entries(prev).filter(([code]) => !allDirtySettings.some((s) => s.code === code))),
+      ...newSaveErrors,
+    }));
     if (savedCodes.size > 0) {
       // What an accepted confirmation set in motion, in the owner's words
       // (`settingLabels.<code>.confirmed.<token>`): one line, with no count —
@@ -407,9 +465,13 @@ export function SettingsPage(): ReactNode {
           : t('editor.savedNotice', { count: savedCodes.size }),
       );
     }
+    if (savedCodes.size > 0) void refreshPresence();
     await refresh();
     setSaving(false);
-  }, [allDirtySettings, channelContext, drafts, labels, refresh, t, confirm]);
+    return Object.keys(newConflicts).length === 0;
+  }, [allDirtySettings, channelContext, drafts, labels, refresh, refreshPresence, t, confirm]);
+
+  saveAllRef.current = saveAll;
 
   const resetSetting = useCallback(
     async (code: string): Promise<void> => {
@@ -431,6 +493,7 @@ export function SettingsPage(): ReactNode {
           code,
           isChannelMode ? [channelContext!] : undefined,
         );
+        void refreshPresence();
         await refresh();
       } catch (err) {
         setError(err instanceof ApiError ? err.envelope.error.message : 'Reset failed.');
@@ -438,13 +501,18 @@ export function SettingsPage(): ReactNode {
         setResettingCode(null);
       }
     },
-    [channelContext, findSetting, refresh, confirm, t],
+    [channelContext, findSetting, refresh, refreshPresence, confirm, t],
   );
 
   return (
     <>
       <PageHeader title={t('page.title')} />
       <SettingsSectionTabs className="mb-4" />
+      {canWrite ? null : (
+        <Alert id={READ_ONLY_NOTICE_ID} className="mb-4">
+          <AlertDescription>{t('page.readOnly')}</AlertDescription>
+        </Alert>
+      )}
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -558,7 +626,7 @@ export function SettingsPage(): ReactNode {
                       </span>
                       {dirtyCount > 0 && (
                         <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
-                          {t('actions.saveChanges', { count: dirtyCount })}
+                          {tPlural('settings', 'groups.unsavedChanges', dirtyCount)}
                         </span>
                       )}
                     </CardTitle>
@@ -581,6 +649,17 @@ export function SettingsPage(): ReactNode {
                         {group.settings.map((s) => {
                           const draft = drafts[s.code] ?? baselineDraft(s, channelContext);
                           const conflict = conflicts[s.code];
+                          // A switched-off module's row is described by the
+                          // group's sentence; a row locked for want of
+                          // `settings:write` by the page's notice.
+                          const rowReasonId =
+                            readOnlyReasonId !== undefined &&
+                            s.editable === false &&
+                            s.missingWritePermission === undefined
+                              ? readOnlyReasonId
+                              : canWrite
+                                ? undefined
+                                : READ_ONLY_NOTICE_ID;
                           return (
                             <div key={s.code} className="space-y-2">
                               {conflict && (
@@ -609,10 +688,11 @@ export function SettingsPage(): ReactNode {
                                   channelContext={channelContext}
                                   isCopied={copiedCode === s.code}
                                   resetting={resettingCode === s.code}
-                                  readOnly={s.editable === false}
-                                  {...(readOnlyReasonId !== undefined && s.missingWritePermission === undefined
-                                    ? { readOnlyReasonId }
-                                    : {})}
+                                  readOnly={s.editable === false || !canWrite}
+                                  // Only a switched-off module's row is faded.
+                                  dimmed={s.editable === false && s.missingWritePermission === undefined}
+                                  {...(rowReasonId !== undefined ? { readOnlyReasonId: rowReasonId } : {})}
+                                  {...(saveErrors[s.code] !== undefined ? { saveErrors: saveErrors[s.code] } : {})}
                                   onChange={(patch) => patchDraft(s.code, patch)}
                                   onCopyCode={() => void onCopyCode(s.code)}
                                   onReset={() => void resetSetting(s.code)}
@@ -633,13 +713,13 @@ export function SettingsPage(): ReactNode {
       {totalDirtyCount > 0 && (
         <div
           role="region"
-          aria-label={t('actions.saveChanges', { count: totalDirtyCount })}
+          aria-label={tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
           className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6 lg:px-8"
         >
           <span className="mr-auto text-sm text-muted-foreground">
             {channelContext !== null
-              ? `${t('context.channelOverride', { code: channelContext })} · ${t('actions.saveChanges', { count: totalDirtyCount })}`
-              : t('actions.saveChanges', { count: totalDirtyCount })}
+              ? `${t('context.channelOverride', { code: channelContext })} · ${tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}`
+              : tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
           </span>
           <Button
             variant="outline"
@@ -656,14 +736,35 @@ export function SettingsPage(): ReactNode {
           >
             {saving
               ? t('actions.saveAll') + '…'
-              : t('actions.saveChanges', { count: totalDirtyCount })}
+              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
           </Button>
         </div>
       )}
       {confirmDialog}
+      {guard.dialog}
     </>
   );
 }
+
+/**
+ * Issue #3777 — a `422 VALIDATION_FAILED` refusal's `details[].path` → `issue`,
+ * the paths that name a field only; `null` for any other failure, or one that
+ * names none.
+ */
+function fieldErrorsOf(err: unknown): Readonly<Record<string, string>> | null {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== 'VALIDATION_FAILED') return null;
+  const details = err.envelope.error.details;
+  if (!Array.isArray(details)) return null;
+  const out: Record<string, string> = {};
+  for (const detail of details) {
+    if (detail.path === '' || out[detail.path] !== undefined) continue;
+    out[detail.path] = detail.issue ?? '';
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** The page's read-only notice, which describes every row it locks (issue #3238). */
+const READ_ONLY_NOTICE_ID = 'settings-read-only-notice';
 
 /**
  * Feature 073 — can the generic batch save touch this row?
@@ -779,9 +880,9 @@ interface ChannelOption {
   label: string;
 }
 
-function channelLabel(channel: SalesChannelSummary): string {
-  const name = channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code;
-  return `${name} (${channel.code})`;
+/** A channel's name in the admin's language (issue #2602), then its code in brackets. */
+function channelLabel(channel: SalesChannelSummary, adminName: ReturnType<typeof useAdminName>): string {
+  return `${adminName(channel.name, channel.code)} (${channel.code})`;
 }
 
 /**

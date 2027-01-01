@@ -30,6 +30,10 @@ const STRINGS = {
     out_of_stock: 'Out of stock.',
     not_purchasable: 'No longer available.',
     no_price_in_customer_list: 'Pricing unavailable for your account.',
+    variant_required: 'Choose a variant.',
+    variant_unavailable: 'The variant is gone.',
+    no_variants: 'No variants',
+    awaiting_seller: 'The seller has to complete the quote.',
   },
 };
 
@@ -164,6 +168,19 @@ describe('CartLine whose product is gone (FR-037)', () => {
   it('never shows a raw id as the line name', () => {
     expect(cartLineDisplayName({ productId: 'prod-1' }, 'en-US')).not.toContain('prod-1');
     expect(render(gone)).not.toContain('>prod-1<');
+  });
+});
+
+describe('CartLine the shop has too few of', () => {
+  it('says how many can be ordered and keeps the quantity editable', () => {
+    const html = render(line({ unavailable: true, unavailableReason: 'insufficient_stock', orderableQuantity: 2 }));
+    expect(html).toContain('You can order at most 2 pcs now.');
+    expect(html).toContain('type="number"');
+    expect(html).not.toContain('opacity-60');
+  });
+
+  it('says a sold-out line is out of stock', () => {
+    expect(render(line({ unavailable: true, unavailableReason: 'out_of_stock' }))).toContain('Out of stock.');
   });
 });
 

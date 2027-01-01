@@ -15,6 +15,7 @@ import { SettingsCache } from '../../../src/kernel/settings/settings-cache.js';
 import { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { SettingsAdminService } from '../../../../packages/modules/settings/src/backend/services/settings-admin.service.js';
+import { settingsTransactionBoundCommandBus } from '../../helpers/settings-command-bus.js';
 
 /**
  * Issue #45 — the settings cache is dropped by the **write**, not by whoever
@@ -121,7 +122,7 @@ describe('settings cache invalidation happens at the write seam (#45)', () => {
     const bus = new EventBus();
     const cache = new SettingsCache(h.redis);
     const reader = new SettingsService(h.em, cache);
-    const admin = new SettingsAdminService(h.em, bus, cache);
+    const admin = new SettingsAdminService(h.em, bus, cache, settingsTransactionBoundCommandBus(h.em));
 
     // A module's own `ctx.subscribe` handler, and the first thing on this bus —
     // the position that used to put it ahead of the kernel's invalidator. It
@@ -150,7 +151,7 @@ describe('settings cache invalidation happens at the write seam (#45)', () => {
     const bus = new EventBus();
     const cache = new SettingsCache(h.redis);
     const reader = new SettingsService(h.em, cache);
-    const admin = new SettingsAdminService(h.em, bus, cache);
+    const admin = new SettingsAdminService(h.em, bus, cache, settingsTransactionBoundCommandBus(h.em));
 
     // The property stated on its own: freshness after a write owes nothing to
     // the bus. A composition that never wires a listener — a worker process, a
@@ -179,7 +180,7 @@ describe('settings cache invalidation happens at the write seam (#45)', () => {
     const bus = new EventBus();
     const cache = new SettingsCache(h.redis);
     const reader = new SettingsService(h.em, cache);
-    const admin = new SettingsAdminService(h.em, bus, cache);
+    const admin = new SettingsAdminService(h.em, bus, cache, settingsTransactionBoundCommandBus(h.em));
 
     expect(await reader.get('seam_probe.scoped', id, z.string())).toBe('https://scoped.example');
 

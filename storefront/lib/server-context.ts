@@ -1,5 +1,5 @@
 import { cookies, headers } from 'next/headers';
-import type { CmsBrandTokens, I18nConfigResponse } from '@endora-commerce/contracts';
+import { salesChannelTimeZoneOf, type CmsBrandTokens, type I18nConfigResponse } from '@endora-commerce/contracts';
 import { getBrandTokens } from './api/brand';
 import { getI18nConfig } from './api/i18n';
 import { getPublicSalesChannel } from './api/sales-channel';
@@ -31,6 +31,8 @@ export interface ServerContext {
   locale: string;
   /** Buyer-selected display currency (from the `currency` cookie), or undefined. */
   currency: string | undefined;
+  /** The resolved channel's default currency — the authoritative order currency. */
+  defaultCurrency: string | undefined;
   ctx: RequestContext;
   /**
    * The effective enabled-set (feature 073). A page renders a module's
@@ -59,6 +61,12 @@ export interface ServerContext {
    */
   anonymousAccess: boolean;
   /**
+   * The channel's name in the page's language, `null` when the channel could not be read. The
+   * channel's identity is served to everyone, so a closed store can name itself on its sign-in page
+   * (`lib/seo/page-title.ts`).
+   */
+  salesChannelName: string | null;
+  /**
    * The channel's effective brand tokens (feature 163, research R-3), which the
    * root layout writes into `<style id="cmsb">`. `null` while `cms` is off or
    * when the read failed: the page builder then renders on its built-in look.
@@ -70,6 +78,24 @@ export interface ServerContext {
    * `languages` when the channel could not be read: links then stay as written.
    */
   urlState: UrlLanguageState;
+  /**
+   * The channel's storefront origin as the backend served it, the origin its
+   * sitemap lists; `null` when it has none or could not be read, and when the
+   * backend predates the member. Read through `pageOrigin()`
+   * (`lib/seo/page-origin.ts`), which validates it and falls back to
+   * `siteUrl()`.
+   */
+  storefrontOrigin: string | null;
+  /**
+   * The time zone the store shows its dates in (issue #2991), for `lib/i18n/moment.ts`. The
+   * setting's default when the channel could not be read or the backend predates the member.
+   */
+  timeZone: string;
+}
+
+/** The first of `languages` a name is written in. */
+function nameIn(name: Readonly<Record<string, string>> | undefined, languages: readonly string[]): string | null {
+  return languages.map((language) => name?.[language]).find((value) => value !== undefined && value !== '') ?? null;
 }
 
 export async function getServerContext(): Promise<ServerContext> {
@@ -130,11 +156,15 @@ export async function getServerContext(): Promise<ServerContext> {
     config,
     locale,
     currency,
+    defaultCurrency: channel?.defaultCurrency,
     modules,
     theme,
     anonymousAccess: channel?.anonymousAccess !== false,
+    salesChannelName: channel ? nameIn(channel.name, [locale, locale.split('-')[0]!, channel.defaultLanguage]) : null,
     brandTokens,
     urlState: { languages: urlLanguages, aliases: channel?.urlLanguageAliases ?? [], current: locale },
+    storefrontOrigin: channel?.storefrontOrigin ?? null,
+    timeZone: salesChannelTimeZoneOf(channel?.timeZone),
     ctx: {
       ...(salesChannelCode !== undefined ? { salesChannelCode } : {}),
       locale,

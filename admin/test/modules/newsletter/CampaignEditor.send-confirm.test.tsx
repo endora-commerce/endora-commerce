@@ -29,6 +29,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 // The e-mail canvas is Puck; the dialog is what is under test, not the editor.
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (): ReactNode => <div data-testid="email-canvas" />,
   EmailSubjectWithVariables: ({ value }: { value: string }): ReactNode => <input aria-label="subject" value={value} readOnly />,
   EmailVariablesProvider: ({ children }: { children: ReactNode }): ReactNode => <>{children}</>,
@@ -70,8 +72,12 @@ function detail(overrides: Partial<CampaignDetail> = {}): CampaignDetail {
     salesChannelId: null,
     language: 'en-US',
     targetTagIds: [],
+    audienceByChannel: false,
+    audienceByLanguage: false,
     trackingEnabled: true,
     audienceEstimate: 1240,
+    audienceLeftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 },
+    failureReason: null,
     stats: null,
     version: 3,
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -130,7 +136,7 @@ describe('CampaignEditor — send asks first, naming the audience (#1462)', () =
     expect(dialog).toHaveTextContent('Winter prices → 1,240 (campaign.send.audience.all)');
     expect(within(dialog).getByRole('button', { name: 'Send to 1,240 subscribers' })).toBeInTheDocument();
     // An irreversible mass send is not defaulted into by Enter.
-    expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toHaveFocus();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toHaveFocus());
 
     await answerConfirm(false);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -157,13 +163,14 @@ describe('CampaignEditor — send asks first, naming the audience (#1462)', () =
     const confirmButton = within(dialog).getByRole('button', { name: 'Send to 1,240 subscribers' });
     await userEvent.click(confirmButton);
 
-    await waitFor(() => expect(confirmButton).toBeDisabled());
+    await waitFor(() => expect(confirmButton).toHaveAttribute('aria-disabled', 'true'));
     expect(confirmButton).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(confirmButton);
     reject(new Error('boom'));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('campaign.send.failed');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('campaign.send.failed'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(confirmButton).toBeEnabled();
+    expect(confirmButton).not.toHaveAttribute('aria-disabled');
     expect(sendCampaign).toHaveBeenCalledTimes(1);
   });
 

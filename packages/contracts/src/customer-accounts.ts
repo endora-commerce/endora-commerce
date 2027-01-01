@@ -44,6 +44,27 @@ export const CustomerAccountAnonymizedEventV1Schema = z
   .strict();
 export type CustomerAccountAnonymizedEventV1 = z.infer<typeof CustomerAccountAnonymizedEventV1Schema>;
 
+// --- the creation event -------------------------------------------------------
+
+/**
+ * `customer_account.create` committed: a customer account exists. Announced once
+ * per account, whichever way it was created — a business registration, a join
+ * request, an invitation, an operator, a customer's own registration or a first
+ * federated sign-in. `organizationId` is the account's Organization, the personal
+ * one for a private customer. Ids only.
+ */
+export const CUSTOMER_ACCOUNT_CREATED_EVENT = 'customer_account.created.v1';
+
+export const CustomerAccountCreatedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountCreatedEventV1 = z.infer<typeof CustomerAccountCreatedEventV1Schema>;
+
 // --- the withdrawal events -----------------------------------------------------
 //
 // An account stops acting when it is blocked or deleted. Each write announces it
@@ -77,6 +98,25 @@ export const CustomerAccountDeletedEventV1Schema = z
   })
   .strict();
 export type CustomerAccountDeletedEventV1 = z.infer<typeof CustomerAccountDeletedEventV1Schema>;
+
+// --- the verification event ------------------------------------------------------
+//
+// Who holds the address is known from then on, so a module holding data under an
+// e-mail address alone can give it to the account. Ids only: a subscriber reads
+// the address as it is when it acts, not as it was when the event was written.
+
+/** `customer_account.email_verified` committed and verified the account's e-mail address. */
+export const CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT = 'customer_account.email_verified.v1';
+
+export const CustomerAccountEmailVerifiedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountEmailVerifiedEventV1 = z.infer<typeof CustomerAccountEmailVerifiedEventV1Schema>;
 
 // --- customer groups ---------------------------------------------------------
 //
@@ -139,6 +179,42 @@ export interface CustomerGroupReadPort {
   listAll(): Promise<CustomerGroupRecord[]>;
 }
 
+// --- change history ----------------------------------------------------------
+
+/** The values of a customer account a history shows: only what one write changed. */
+export interface CustomerAccountValueState {
+  readonly firstName?: unknown;
+  readonly lastName?: unknown;
+  readonly customFieldValues?: Readonly<Record<string, unknown>>;
+}
+
+/** Both sides of one stored change; the same keys on each. */
+export interface CustomerAccountValueChangeRecord {
+  readonly id: string;
+  readonly before: CustomerAccountValueState;
+  readonly after: CustomerAccountValueState;
+}
+
+/**
+ * Container name: `customerAccountValueChangeReadPort`. Owner: `customer_accounts` (issue #3627).
+ *
+ * The values an account's audit entries only name, for the change history on the customer page.
+ * **For a caller that has proved the account is in the reader's reach**: the port reads without a
+ * tenant scope. A row that belongs to another account is not returned.
+ */
+export interface CustomerAccountValueChangeReadPort {
+  /**
+   * `ids` are the `valueChangeId`s of the account's own audit entries. `sinceLastMoveOnly` leaves
+   * out the values from before the account last changed its Organization: pass `true` for a reader
+   * whose reach is limited, who may not have seen the account where it was then.
+   */
+  findForAccount(
+    customerAccountId: string,
+    ids: readonly string[],
+    options: { readonly sinceLastMoveOnly: boolean },
+  ): Promise<readonly CustomerAccountValueChangeRecord[]>;
+}
+
 // --- records -----------------------------------------------------------------
 
 export type CustomerAccountBlockSource = 'staff' | 'org_owner';
@@ -151,11 +227,21 @@ export type CustomerAccountBlockSource = 'staff' | 'org_owner';
  * and a few global code keys, and erases every other value. These are the keys
  * this module's audit snapshots record a *code* under that the rule would not
  * otherwise keep — `blockSource` (`staff` / `org_owner`) and `via` (how a
- * password was changed: `reset_token` / `self_service`). A value under one of
- * them is still erased unless it has a code's shape. Adding a key here keeps it
- * in every erased history, so add a key only when its values are codes.
+ * password was changed: `reset_token` / `self_service`), and two numbers
+ * (issue #3585): `communicationConsentCount`, how many consents the scrub
+ * deleted, and `historyRedactionVersion`, the redaction rules version. Both are
+ * recorded after the history is redacted, so only a later re-redaction of an
+ * account reads them. A value under one of them is still erased unless it has
+ * a code's shape. Adding a key here keeps it in every erased history, so add a
+ * key only when its values are codes.
  */
-export const CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS: readonly string[] = ['blockSource', 'via'];
+export const CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS: readonly string[] = [
+  'blockSource',
+  'via',
+  'communicationConsentCount',
+  'consentProofAddress',
+  'historyRedactionVersion',
+];
 
 /**
  * A customer account as it crosses a module boundary — a plain shape, never
@@ -234,6 +320,20 @@ export interface CustomerAccountLookupOptions {
 
 // --- ports -------------------------------------------------------------------
 
+/** An e-mail address, folded, and the live account that has verified it ({@link CustomerAccountReadPort.findVerifiedByEmails}). */
+export interface VerifiedCustomerAddress {
+  readonly email: string;
+  readonly customerAccountId: string;
+  readonly organizationId: string;
+}
+
+/** Issue #3914 — an Organization whose accounts are all anonymised, and one of them. */
+export interface FullyAnonymizedOrganization {
+  organizationId: string;
+  /** The oldest of its accounts. */
+  customerAccountId: string;
+}
+
 /**
  * Container name: `customerAccountReadPort`. Owner: `customer_accounts`.
  *
@@ -273,6 +373,14 @@ export interface CustomerAccountReadPort {
   ): Promise<CustomerAccountRecord | null>;
 
   /**
+   * The accounts that hold one of these addresses **and have verified it**:
+   * the answer to "whose address is this". A deleted or anonymised account
+   * holds none. An address nobody has verified is absent from the answer; the
+   * addresses are compared folded, and `email` is the folded one.
+   */
+  findVerifiedByEmails(emails: readonly string[]): Promise<readonly VerifiedCustomerAddress[]>;
+
+  /**
    * The account, but only if it belongs to that organisation. The two-argument
    * form exists because every admin path that touches a member checks
    * membership first, and doing it in one query is what stops the check being
@@ -289,6 +397,13 @@ export interface CustomerAccountReadPort {
     organizationId: string,
     options?: CustomerAccountLookupOptions,
   ): Promise<CustomerAccountRecord[]>;
+
+  /**
+   * Issue #3914 — of these Organizations, the ones that have an account and whose accounts are all
+   * anonymised, in one read. A deleted account that is not anonymised can still be restored, so its
+   * Organization is not among them.
+   */
+  listFullyAnonymizedOrganizations(organizationIds: readonly string[]): Promise<FullyAnonymizedOrganization[]>;
 
   /**
    * How many accounts of the organisation hold its *Administrator* role — the
@@ -369,6 +484,23 @@ export interface CustomerAccountReadPort {
    * account leaves it.
    */
   hasDueForAnonymization(cutoff: Date): Promise<boolean>;
+
+  /**
+   * Issue #3585 — the anonymized accounts whose audit history was last
+   * redacted by rules older than `version`, or never under a version (every
+   * account anonymized before versioning): the retention sweep's re-redaction
+   * work list. At most `limit`, in id order. The version is the cursor: once
+   * {@link CustomerAccountCommandPort.recordHistoryRedaction} has written it,
+   * the account is no longer listed, so the next batch starts after it.
+   */
+  listDueForHistoryRedaction(version: number, limit: number): Promise<CustomerAccountRecord[]>;
+
+  /**
+   * Whether {@link listDueForHistoryRedaction} at `version` would list
+   * anything — **yes or no, and nothing else**, asked by the sweep's tick with
+   * no tenant context, beside {@link hasDueForAnonymization}.
+   */
+  hasDueForHistoryRedaction(version: number): Promise<boolean>;
 }
 
 /**
@@ -464,6 +596,32 @@ export type CustomerPreferredLanguageSource = 'self_service' | 'sign_in';
 export interface CustomerAccountPreferencePort {
   setPreferredLanguage(customerAccountId: string, preferredLanguage: string): Promise<CustomerAccountRecord>;
   captureIfUnset(customerAccountId: string, preferredLanguage: string): Promise<void>;
+}
+
+/** The account a Google or Microsoft sign-in ends in, as `customer_accounts` answers it to `mfa`. */
+export interface CustomerSocialLoginAccount {
+  readonly id: string;
+  /** `null` for an account without an organization. */
+  readonly organizationId: string | null;
+}
+
+/**
+ * Container name: `customerSocialLoginPort`. Owner: `customer_accounts`.
+ *
+ * What `mfa`'s federated sign-in asks about customer accounts (T143a). A blocked account is answered, not
+ * filtered: it is still the account the address belongs to, so the caller refuses the sign-in instead of
+ * creating a second one.
+ *
+ * `autoCreate` answers `null` when the channel does not allow registration without an organization
+ * (`customers.allow_registration_without_organization`), and when no channel is named.
+ */
+export interface CustomerSocialLoginPort {
+  resolveByEmail(email: string): Promise<(CustomerSocialLoginAccount & { readonly blocked: boolean }) | null>;
+  resolveById(id: string): Promise<(CustomerSocialLoginAccount & { readonly blocked: boolean }) | null>;
+  autoCreate(
+    email: string,
+    context: { salesChannelId: string | null; preferredLanguage?: string | null },
+  ): Promise<CustomerSocialLoginAccount | null>;
 }
 
 /**
@@ -689,9 +847,9 @@ export interface CustomerAuthPort {
 /**
  * Container name: `passwordResetService`. Owner: `customer_accounts`.
  *
- * `requestReset` and `issueResetToken` return `{ rawToken: null }` for an
- * unknown address on purpose — the caller must not be able to tell an unknown
- * e-mail from a known one.
+ * `issueResetToken` returns `{ rawToken: null }` for an unknown address on
+ * purpose — the caller must not be able to tell an unknown e-mail from a known
+ * one.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
@@ -700,25 +858,6 @@ export interface CustomerAuthPort {
  * `nonDeactivatable` never enters one.
  */
 export interface CustomerPasswordResetPort {
-  /**
-   * Counted per normalised e-mail address in the customer authentication
-   * throttle, whether or not an account has it: rejects with 429
-   * `CUSTOMER_AUTHENTICATION_THROTTLED` once the address has asked too often.
-   * A new token retires every earlier unconsumed one of the account.
-   *
-   * No caller in this repository uses it any more: a request by e-mail address
-   * goes through {@link issueResetToken}, counted in the throttle through
-   * {@link countResetRequest}, and a request for a known account
-   * through {@link issueResetTokenForAccount}. It is removed in a later
-   * breaking release, under `specs/conventions/contract-surface.md`
-   * (issue #2548).
-   *
-   * @deprecated since 0.116.0; use {@link CustomerPasswordResetPort.issueResetToken} instead.
-   */
-  requestReset(
-    email: string,
-    context?: CustomerAuthenticationOrigin,
-  ): Promise<{ rawToken: string | null }>;
   /**
    * Counts one self-service reset request for the normalised address in the
    * customer authentication throttle and reads no account, so it does the same
@@ -741,14 +880,17 @@ export interface CustomerPasswordResetPort {
    * every earlier unconsumed token of the account, mints a new one and writes
    * the one audit entry — naming the actor of the current TenantContext, with
    * no state — in the same transaction. Counted in the customer authentication
-   * throttle exactly as {@link requestReset} is, under the account's normalised
+   * throttle exactly as {@link countResetRequest} counts, under the account's normalised
    * e-mail address, so it shares that budget with the account holder's own
    * requests and rejects with 429 `CUSTOMER_AUTHENTICATION_THROTTLED` once the
    * address has asked too often; a refused request mints nothing and writes
    * nothing. An id no live account has answers `{ rawToken: null }`, counted
-   * nowhere.
+   * nowhere. `recipientEmail` is the address the token is bound to: the link
+   * goes there.
    */
-  issueResetTokenForAccount(customerAccountId: string): Promise<{ rawToken: string | null }>;
+  issueResetTokenForAccount(
+    customerAccountId: string,
+  ): Promise<{ rawToken: string | null; recipientEmail?: string }>;
   /**
    * Looks the normalised address up and, when an account has it, writes one
    * `customer_account.authentication_throttled` audit entry for it
@@ -761,7 +903,24 @@ export interface CustomerPasswordResetPort {
     email: string,
     details: { readonly retryAfterSeconds: number },
   ): Promise<{ recorded: boolean }>;
+  /**
+   * Sets the new password and answers what the link proved: whoever opened it
+   * reads the mailbox it was sent to, so `provenEmail` is that address (issue
+   * #3174). A link works only while the account has that address; otherwise it
+   * is refused as an expired one is (400 `TOKEN_INVALID_OR_EXPIRED`). This port does not
+   * stamp the account; the caller has the address verified, naming
+   * `provenEmail` as the expected one.
+   */
+  redeemReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult>;
+  /** {@link redeemReset} for a caller that does not need what the link proved. */
   confirmReset(rawToken: string, newPassword: string): Promise<void>;
+}
+
+/** What a completed password reset proved. */
+export interface CustomerPasswordResetResult {
+  readonly customerAccountId: string;
+  /** The account's address, when the link was sent to it; `null`: the token names no address. */
+  readonly provenEmail: string | null;
 }
 
 /**
@@ -1061,6 +1220,8 @@ export interface CustomerAccountEmailVerifiedResult {
   readonly customerAccountId: string;
   /** The account's stamp: the first verification's, which a repeat keeps. */
   readonly emailVerifiedAt: Date;
+  /** The account was verified before, so this Command changed nothing. Absent: it was not. */
+  readonly alreadyVerified?: boolean;
 }
 
 /**
@@ -1121,10 +1282,15 @@ export interface CustomerAccountMemberCommandPort {
    * verified keeps its first stamp and records nothing. Refuses `404
    * NOT_FOUND` for an id no account has, inside its run, which fails the
    * caller's Command.
+   *
+   * `expectedEmail` is the address the caller has proof of, as
+   * the account stores it: the Command compares it under the account's row lock
+   * and refuses `400 TOKEN_INVALID_OR_EXPIRED` when it has another by then. Absent,
+   * the account's current address is stamped, whatever it is.
    */
   markEmailVerifiedCommand(
     customerAccountId: string,
-    input: { readonly verifiedAt: Date },
+    input: { readonly verifiedAt: Date; readonly expectedEmail?: string },
   ): CustomerAccountEmailVerifiedCommand;
 }
 
@@ -1392,7 +1558,7 @@ export interface CustomerAccountLifecycleWritePort {
  *
  * **Options** ({@link AggregateCommandOptions}): an account has no `version`
  * column, so `expectedVersion` is ignored by every method. `source` is
- * recorded on the audit entry beside the actor; a code outside
+ * recorded as the audit entry's `callerSource`, beside the actor; a code outside
  * `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED` before
  * anything is read or written. `extensions` reaches the command hooks of the
  * action; a key no present hook module claims is refused
@@ -1550,7 +1716,8 @@ export interface CustomerAccountCommandPort {
    * `customer_account.set_preferred_language` — overwrites the stored value
    * with `language`, a BCP-47 tag the caller has checked against the sales
    * channel it means and passes in that channel's spelling; stored as given.
-   * The entry names the field and `source`, never the tag. Refusals:
+   * The entry names the field and its own `source`, `null` for this method,
+   * never the tag; the caller's code is the entry's `callerSource` (issue #2672). Refusals:
    * `404 NOT_FOUND`.
    */
   setPreferredLanguage(
@@ -1583,6 +1750,16 @@ export interface CustomerAccountCommandPort {
    * `404 CUSTOMER_NOT_FOUND`.
    */
   anonymize(id: string, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
+  /**
+   * `customer_account.history_redaction_recorded` (issue #3585) — records
+   * `version`, the redaction rules that erased the account's audit history;
+   * the retention sweep calls it once a redaction has succeeded. It only
+   * raises: an account at `version` or above is answered unchanged and nothing
+   * is recorded. The entry holds the old and the new version only, and nothing
+   * is announced. Refusals: `404 CUSTOMER_NOT_FOUND`, `422 VALIDATION_FAILED`
+   * (a version that is not an integer from 1 to 32767).
+   */
+  recordHistoryRedaction(id: string, version: number, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
 }
 
 // --- effective customer group ------------------------------------------------

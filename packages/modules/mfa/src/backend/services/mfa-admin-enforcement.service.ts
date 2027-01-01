@@ -42,6 +42,10 @@ export class MfaAdminEnforcementService implements MfaAdminEnforcementPort {
     adminUserIds: readonly string[],
     options: MfaEndUnprotectedAdminSessionsOptions,
   ): Promise<number> {
+    // command-coverage-ignore: session bookkeeping recorded where it is decided
+    // — the sessions end through `auth`'s port and the pending logins in the
+    // challenge store, after the role, account or setting write has committed;
+    // this module's own data does not change (issue #2474).
     // Issue #948 — without a key no requirement is in force, so it binds
     // nobody and nobody is signed out on its account.
     if (!this.deps.canEnforce) return 0;

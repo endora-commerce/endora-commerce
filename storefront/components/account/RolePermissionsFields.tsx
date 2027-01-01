@@ -57,7 +57,7 @@ export function RolePermissionsFields({
       <div className="grid gap-4">
         {groups.map((group) => (
           <section key={group.moduleId} aria-label={group.moduleLabel} className="rounded-md border border-line p-[14px]">
-            <h4 className="m-0 mb-2 text-[13px] font-medium">{group.moduleLabel}</h4>
+            <h3 className="m-0 mb-2 text-[13px] font-medium">{group.moduleLabel}</h3>
             <ul className="m-0 grid list-none gap-2 p-0">
               {group.permissions.map((p) => (
                 <li key={p.code} className="text-[13px]">
@@ -87,7 +87,7 @@ export function RolePermissionsFields({
               const note = noteFor(p.code);
               return (
                 <li key={p.code}>
-                  <label htmlFor={id} className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
+                  <label htmlFor={id} className="flex min-h-touch cursor-pointer items-start gap-3 py-1">
                     <input
                       id={id}
                       type="checkbox"

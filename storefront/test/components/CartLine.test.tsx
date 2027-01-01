@@ -26,6 +26,10 @@ const STRINGS = {
     out_of_stock: 'Out of stock.',
     not_purchasable: 'No longer available.',
     no_price_in_customer_list: 'Pricing unavailable.',
+    variant_required: 'Choose a variant.',
+    variant_unavailable: 'The variant is gone.',
+    no_variants: 'No variant for sale.',
+    awaiting_seller: 'The seller has to complete the quote.',
   },
 };
 
@@ -40,6 +44,21 @@ const LINE: CartLineViewModel = {
 };
 
 describe('CartLine — SSR rendering', () => {
+  // Issue #3799 — every line drew the placeholder.
+  it("shows the product's picture, and the placeholder only without one", () => {
+    const media = (thumbnailUrl?: string | null) =>
+      renderToString(
+        <CartLine line={{ ...LINE, ...(thumbnailUrl === undefined ? {} : { thumbnailUrl }) }} updateAction={noopAction} removeAction={noopAction} saveToListAction={noopAction} locale="pl-PL" strings={STRINGS} />,
+      );
+    const placeholder = 'M8 6V4h8v2';
+    expect(media('https://cdn.test/widget.jpg')).toMatch(/<img src="https:\/\/cdn\.test\/widget\.jpg" alt=""/);
+    expect(media('https://cdn.test/widget.jpg')).not.toContain(placeholder);
+    for (const none of [null, undefined]) {
+      expect(media(none)).toContain(placeholder);
+      expect(media(none)).not.toContain('<img');
+    }
+  });
+
   it('renders the product name, quantity, unit and line totals', () => {
     const html = renderToString(
       <CartLine
@@ -180,5 +199,29 @@ describe('CartLine — SSR rendering', () => {
     const hiddenCount = (html.match(/type="hidden"[^>]*name="itemId"[^>]*value="line-1"/g) ?? [])
       .length;
     expect(hiddenCount).toBe(3);
+  });
+
+  it('a line without a variant leads to the product page to choose one; a quoted one waits for the seller (#3558)', () => {
+    const html = (reason: 'variant_required' | 'variant_unavailable' | 'no_variants' | 'awaiting_seller'): string =>
+      renderToString(
+        <CartLine
+          line={{ ...LINE, productSlug: 'widget', unavailable: true, unavailableReason: reason }}
+          updateAction={noopAction}
+          removeAction={noopAction}
+          saveToListAction={noopAction}
+          locale="en-US"
+          strings={STRINGS}
+        />,
+      );
+    for (const reason of ['variant_required', 'variant_unavailable'] as const) {
+      expect(html(reason)).toContain(STRINGS.unavailable[reason]);
+      expect(html(reason)).toContain('/p/widget#variants');
+      expect(html(reason)).toContain('Remove');
+    }
+    for (const reason of ['no_variants', 'awaiting_seller'] as const) {
+      expect(html(reason)).toContain(STRINGS.unavailable[reason]);
+      expect(html(reason)).not.toContain('#variants');
+      expect(html(reason)).toContain('Remove');
+    }
   });
 });

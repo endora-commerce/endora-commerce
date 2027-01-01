@@ -10,8 +10,8 @@ Five subpaths, each an explicit barrel, all resolving at `./dist`:
 | Subpath | What it is |
 | --- | --- |
 | `./ui` | the shadcn/Radix primitives — `button`, `alert`, `card`, `page-header` (`PageHeader`, see below), `input`, `label`, `form-field` (`FormField`, see below), `help-tip` (`HelpTip`), `switch` (`Switch`, see below), `setting-row` (`SettingRow`), `inline-status` (`InlineStatus`, `useInlineStatus`, see below), `empty-state` (`EmptyState`, see below), `select`, `badge`, `table`, `checkbox`, `textarea`, `multi-select`, `combobox`, `save-button-group`, `color-picker`, `route-tabs`, `tabs` (`Tabs`, `TabPanel`, `RecordTabs`, see below), `editor-section` (`EditorSection`, see below), `separator` |
-| `./components` | the composites — `ResponsiveTable`, `PaginationFooter`, `ListToolbar` with `ListToolbarSearch` and `FilterChip` (see below), `ViewModeToggle` (see below), `RowActionMenu`, `DetailHeaderActions` (see below), `RuleBuilder`, `StickyFormActions`, `TouchReorderButtons`, `useServerReorder` with `ReorderControls` (see below), `<EChart>` with `useChartColors` and `prefersReducedMotion`, the analytics figure frame `FigureCard` with `useFigure`, `ModalDialog`, `SavedViewsControl`, `CustomFieldListFilters` with `useCustomFieldListFilterFields` and its helpers (`readCustomFieldFilterParams`, `writeCustomFieldFilterParams`, `sanitizeCustomFieldFilters`, `pruneRemovedOptions`, `customFieldFilterChips`, `customFieldFilterRefusal`, `toCustomFieldFiltersParam`, `customFieldDisplayName`, `resolveCustomFieldLabel`, `emptyCustomFieldFilters`, `withCustomFieldFilter`, `withoutCustomFieldFilter`), the pickers, the reorder helpers |
-| `./lib` | `apiClient`, `format`, `money`, `utils` (`cn`), `text-normalization` (the one `foldDiacritics` / `slugify` owner), `uuid`, the unsaved-changes prompt and `isDraftEqual` (the guard itself, `useUnsavedChangesGuard`, is `./components`'), the icon map, the page-size options, the analytics range presets (`RANGE_PRESETS`, `presetRange`, `isDayRange`) — and, since P3, the **session cluster**: `AuthProvider` / `useAuth`, `ModulePresenceProvider` / `useModulePresence`, `useSurfaceVisibility` and `usePageSizePreference` — and, since feature 164, the signed-in administrator's server-held Admin UI preferences: `useAdminPreference` / `useAdminPreferencesStatus` (provided by `AuthProvider`; `usePageSizePreference` reads them too) — and, since feature 180, the **save session** an editor's one Save covers its zone panels with: `SaveSessionProvider`, `useSaveSession`, `useSaveParticipant`, the pure `runSave` and `INERT_SAVE_SESSION` (`specs/180-one-save-zone-editors/contracts/save-participation.md`) |
+| `./components` | the composites — `ResponsiveTable`, `PaginationFooter`, `ListToolbar` with `ListToolbarSearch` and `FilterChip` (see below), `ViewModeToggle` (see below), `RowActionMenu`, `DetailHeaderActions` (see below), `DetailSidebarLayout` (see below), `RuleBuilder`, `StickyFormActions`, `TouchReorderButtons`, `useServerReorder` with `ReorderControls` (see below), `<EChart>` with `useChartColors` and `prefersReducedMotion`, the analytics figure frame `FigureCard` with `useFigure`, `ModalDialog`, `SavedViewsControl`, `CustomFieldListFilters` with `useCustomFieldListFilterFields` and its helpers (`readCustomFieldFilterParams`, `writeCustomFieldFilterParams`, `sanitizeCustomFieldFilters`, `pruneRemovedOptions`, `customFieldFilterChips`, `customFieldFilterRefusal`, `toCustomFieldFiltersParam`, `customFieldDisplayName`, `resolveCustomFieldLabel`, `emptyCustomFieldFilters`, `withCustomFieldFilter`, `withoutCustomFieldFilter`), the pickers, the reorder helpers |
+| `./lib` | `apiClient`, `format`, `money`, `utils` (`cn`), `text-normalization` (the one `foldDiacritics` / `slugify` owner), `uuid`, the unsaved-changes prompt and `isDraftEqual` (the guard itself, `useUnsavedChangesGuard`, is `./components`'), `useFocusFirstInvalid` (focus to the first `aria-invalid` field after a refused submit), the icon map, the page-size options, the analytics range presets (`RANGE_PRESETS`, `presetRange`, `isDayRange`) — and, since P3, the **session cluster**: `AuthProvider` / `useAuth`, `ModulePresenceProvider` / `useModulePresence`, `useSurfaceVisibility` and `usePageSizePreference` — and, since feature 164, the signed-in administrator's server-held Admin UI preferences: `useAdminPreference` / `useAdminPreferencesStatus` / `usePageBuilderSettingsPanelPreference` (provided by `AuthProvider`; `usePageSizePreference` reads them too) — and, since feature 180, the **save session** an editor's one Save covers its zone panels with: `SaveSessionProvider`, `useSaveSession`, `useSaveParticipant`, the pure `runSave` and `INERT_SAVE_SESSION` (`specs/180-one-save-zone-editors/contracts/save-participation.md`) |
 | `./i18n` | `useTranslation`, `TranslationProvider`, the language context and the resolver |
 | `./contributions` | the declaration types, re-exported from `@endora-commerce/contracts` so a module needs one import for the shapes and not two |
 
@@ -318,7 +318,8 @@ Issue #1436 (UX audit 2026-11-17, DS-02). Every admin page draws its one `h1` th
 />
 ```
 
-- **`description` is opt-in and one line**, clamped to it (`line-clamp-1`). Give one only when it
+- **`description` is opt-in and one line**, clamped to it (`line-clamp-1`); on a phone it wraps, so
+  that its end is not lost. Give one only when it
   says something the screen does not already show — a code, a scope, a state — never a restatement
   of the title. The content rule (≤ 80 characters) is in `specs/conventions/module-i18n.md`.
 - **`help`** is where a longer explanation goes: a `HelpTip` (ⓘ) beside the title, named
@@ -614,6 +615,29 @@ dropzone and a dialog are fields or overlays, not frames, and stay.
 - A list of items inside a section is rows divided by a rule — `divide-y divide-border` on the
   list, `py-3 first:pt-0 last:pb-0` on the item — not a `rounded-md border` box per item.
 
+### Folding sections — `EditorSectionCollapseProvider`
+
+A long run of independent settings (the organization's Commerce tab) folds: wrap it in
+`EditorSectionCollapseProvider`, and every outermost `section`-chrome `EditorSection` under it
+shows its heading and description, and opens on its heading's disclosure button
+(`aria-expanded`, `aria-controls`). `defaultOpen` opens one from the start. Nested sections, card
+sections and sections outside the provider do not fold and keep their markup. A contributed panel
+folds with the host's own; it needs no prop.
+
+- **A folded section stays mounted.** Drafts and field values survive folding.
+- **Report work from inside the section.** `useSaveParticipant` reports its status to the
+  section it is rendered in, which then says *Unsaved changes* while folded and opens when the work
+  is refused. A participant created above its `EditorSection` (a hook in the panel's parent)
+  reports to the wrong section, or to none: render `<EditorSectionWork dirty={…} invalid={…} />`
+  inside the section instead. A host that holds its own edits does the same.
+- **Content that must not be folded away opens it**, when it appears: a field with
+  `aria-invalid="true"`, an element with `role="alert"` and text, or an element carrying
+  `data-section-attention` (`SECTION_ATTENTION_ATTRIBUTE`) — for a state to see on arrival that
+  should not interrupt a screen reader the way an alert would, such as an overdrawn credit limit.
+  An operator who folds the section again while it is still there is not overruled.
+- **`revealEditorSections(element)`** opens every folded section around a control, before you
+  focus it (a save summary's *Show* link).
+
 **Breaking, visually, for a third-party module** (0.x, so a `minor`): a panel that mounted
 `CustomFieldValuesPanel`, `RecordHistory` or `CommentThread` on its own, outside a card, now gets
 no card; pass `chrome="card"` to keep it.
@@ -833,6 +857,22 @@ Issue #1441 (UX audit 2026-11-17, DS-07). The rule, for every admin screen:
 
 The component is pinned in `admin/test/kit/kit-detail-header-actions.test.tsx`, including an axe pass
 closed and open. The rule is also § Von Restorff of `.claude/skills/ux-laws/SKILL.md`.
+
+## A sidebar beside the tabs — `DetailSidebarLayout`
+
+A detail screen whose sidebar is a zone draws it only while a contributor fills it, which can be after
+the screen has mounted. `DetailSidebarLayout` keeps one element tree with and without the sidebar, so
+the tabs stay mounted: they send their requests once and keep what was typed in them (issues #943,
+#3717). Never return the tabs bare while the zone is empty.
+
+```tsx
+<DetailSidebarLayout sidebar={sidebarShown ? <aside aria-label={…}>…</aside> : null}>
+  <RecordTabs className={cn(sidebarShown && 'min-w-0 lg:col-start-1')} … />
+</DetailSidebarLayout>
+```
+
+`className` sets the grid's own gap and applies only while there is a sidebar. Pinned in
+`admin/test/kit/kit-detail-sidebar-layout.test.tsx`, and per screen by `admin/test/helpers/late-sidebar.tsx`.
 
 ## The editor's one Save — `StickyFormActions`
 
@@ -1238,6 +1278,12 @@ const pager = useListPagination({ scope: 'customers', maxPageSize: 100 });
   The checked checkbox stays the sign; the tint only groups the selection (never colour alone). Give
   the select column `primary`, so a phone's card keeps the checkbox beside the name. Pinned in
   `admin/test/kit/kit-responsive-table-selected.test.tsx`; the products list is the first adopter.
+- **A list that sorts by its columns** (issue #502) names a `sortKey` on each such column and passes
+  `ResponsiveTable` the current `sort` (`{ key, dir }`) and `onSortChange`. Those headers become
+  buttons, and the sorted one carries `aria-sort`; the first press sorts ascending, the next turns it
+  round. The table sorts nothing itself: the list asks for its rows again. Without `onSortChange` the
+  headers stay text. A phone shows cards, which have no headers, so keep a *Sort by* control as well.
+  Pinned in `admin/test/kit/kit-responsive-table-sort.test.tsx`; the task lists are the first adopters.
 - Pinned in `admin/test/kit/kit-list-page.test.tsx`, including an axe pass; the three first
   adopters are `CustomersList`, `OrganizationsList` and `CartsList`.
 - **A value edited from the row** (issue #1501, SHELL-14) is a `StatusChangeControl` with
@@ -1400,6 +1446,26 @@ Every admin date is written one way, in the admin UI language — pass `useAppLa
   release. Inside the repository `admin/test/unit/no-browser-locale-dates.test.ts` refuses it, as
   well as `toLocaleDateString` / `toLocaleTimeString` in admin code and any `toLocaleString` call
   not listed there as a number.
+
+## Figures — `formatMoney`, `formatNumber` and `formatPercent`
+
+A figure a person reads is written in the admin UI language too (#3882: one amount was `1234,56 zł`
+on one screen, `1,234.56 PLN` on another). The language decides the decimal sign, the grouping and
+where the currency stands:
+
+- `formatMoney(amount, currency, language, { unitPrice? })` — `PLN 1,234.56` in English,
+  `1234,56 zł` in Polish. A unit price keeps its places, up to four. A negative amount starts with
+  `−` (U+2212), so pass the negative amount instead of writing the sign; the space beside the
+  currency does not break.
+- `formatNumber(value, language, digits?)` — a count or a quantity, at most three places by default.
+- `formatPercent(share, language)` — a rate from a **share**: `0.23` is `23%`, `0.055` is `5.5%`. At
+  most two places, no trailing zeros.
+- **For display only.** What is typed, compared, sorted, exported or sent keeps its own form; the
+  text of a number field is `numberFieldText`.
+- Always pass the language. `formatMoney` without one is **deprecated**: it still follows the
+  currency's home country for consumers outside this repository, and will be removed in a later
+  release. Inside the repository `admin/test/unit/no-browser-locale-numbers.test.ts` refuses it, as
+  well as `toLocaleString()` without a language and any `toFixed` not listed there with a reason.
 
 ### Entering a date — `DateInput`
 

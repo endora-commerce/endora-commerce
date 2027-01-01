@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { OpportunityWorkflow } from '@endora-commerce/contracts';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { OpportunityStatusGraph } from '../domain/opportunity-status-graph.js';
+import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';
 import { CrmOpportunityStatus } from '../entities/crm-opportunity-status.entity.js';
 import { CrmOpportunityStatusTransition } from '../entities/crm-opportunity-status-transition.entity.js';
 import { CrmOrderStatusMapping } from '../entities/crm-order-status-mapping.entity.js';
@@ -20,6 +21,12 @@ export class WorkflowReadService {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   /** The configured statuses and transitions, as the pure graph. */
+  /** `specs/209-quote-led-crm/` FR-040 — the quote trigger mapping as it stands; reads only, seeds nothing. */
+  async quoteTriggerMappings(): Promise<Array<{ triggerCode: string; opportunityStatusCode: string }>> {
+    const rows = await this.emFactory().find(CrmQuoteTriggerMapping, {}, { orderBy: { triggerCode: 'asc' } });
+    return rows.map((row) => ({ triggerCode: row.triggerCode, opportunityStatusCode: row.opportunityStatusCode }));
+  }
+
   async loadGraph(em: EntityManager = this.emFactory()): Promise<OpportunityStatusGraph> {
     const [statuses, transitions] = await Promise.all([
       em.find(CrmOpportunityStatus, {}, { orderBy: { weight: 'asc', code: 'asc' } }),
@@ -36,6 +43,9 @@ export class WorkflowReadService {
         isInitial: status.isInitial,
         weight: status.weight,
         color: status.color,
+        stallThresholdDays: status.stallThresholdDays ?? null,
+        stallThresholdSetAt: status.stallThresholdSetAt ?? null,
+        winProbability: status.winProbability ?? null,
       })),
       transitions.map((transition) => ({
         fromStatusCode: transition.fromStatusCode,
@@ -48,17 +58,21 @@ export class WorkflowReadService {
   async getWorkflow(): Promise<OpportunityWorkflow> {
     const em = this.emFactory();
     const graph = await this.loadGraph(em);
-    const [counts, unknownOrderStatuses, mappings, counting] = await Promise.all([
+    const [counts, unknownOrderStatuses, mappings, counting, shared] = await Promise.all([
       this.statusUsageCounts(em),
       this.orderStatusesRefusedAsUnknown(em),
       em.find(CrmOrderStatusMapping, {}, {
         orderBy: { direction: 'asc', opportunityStatusCode: 'asc', orderStatusCode: 'asc' },
       }),
       em.find(CrmValueCountingStatus, {}, { orderBy: { statusCode: 'asc' } }),
+      em.findOne(CrmQuoteTriggerMapping, { triggerCode: 'shared' }),
     ]);
     return {
       statuses: graph.statuses.map((status) => ({
         ...status,
+        stallThresholdDays: status.stallThresholdDays ?? null,
+        stallThresholdSetAt: status.stallThresholdSetAt ? status.stallThresholdSetAt.toISOString() : null,
+        winProbability: status.winProbability ?? null,
         inUseCount: counts.get(status.code) ?? 0,
       })),
       transitions: graph.transitions.map((transition) => ({ ...transition })),
@@ -75,6 +89,7 @@ export class WorkflowReadService {
           .filter((row) => row.documentKind === 'quote_request')
           .map((row) => row.statusCode),
       },
+      quoteSharedStatusCode: shared?.opportunityStatusCode ?? null,
     };
   }
 

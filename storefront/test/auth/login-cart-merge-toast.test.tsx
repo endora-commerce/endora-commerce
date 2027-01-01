@@ -8,27 +8,26 @@ import { renderToString } from 'react-dom/server';
  * Covers:
  *   - `outcome: 'adopted'` → toast renders with the adopted PL/EN copy;
  *   - `outcome: 'merged'`  → toast renders with the merged PL/EN copy;
- *   - flash cookie is cleared on render (the toast does not appear on
- *     the second mount);
+ *   - the render only reads the cookie: Next.js fails a page that changes one while it renders;
+ *   - the browser forgets the cookie once the toast is shown, and a failure to do so is harmless;
  *   - no flash cookie → toast renders to empty (`null`).
  *
- * The component reads cookies via `lib/session`'s readers — those are
- * mocked here so the test exercises the toast in isolation from
- * Next's request-scoped runtime.
+ * The cookie store answers as Next's does in a render: it reads, and refuses a change.
  */
 
-interface CookieStore {
-  flash: 'adopted' | 'merged' | null;
+const cookieStore: { flash: 'adopted' | 'merged' | null } = { flash: null };
+
+function refuse(): never {
+  throw new Error('Cookies can only be modified in a Server Action or Route Handler.');
 }
 
-const cookieStore: CookieStore = { flash: null };
-
-vi.mock('../../lib/session', () => ({
-  readAndClearCartMergeFlash: vi.fn(async () => {
-    const value = cookieStore.flash;
-    cookieStore.flash = null;
-    return value;
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) => (name === 'b2b_cart_merge_flash' && cookieStore.flash ? { name, value: cookieStore.flash } : undefined),
+    set: refuse,
+    delete: refuse,
   }),
+  headers: async () => new Headers(),
 }));
 
 let currentLocale = 'pl-PL';
@@ -82,14 +81,6 @@ describe('CartMergeToast', () => {
     currentLocale = 'en-US';
     const html = await render();
     expect(html).toContain('added the items');
-  });
-
-  it('clears the flash after the first render — the second render produces nothing', async () => {
-    cookieStore.flash = 'adopted';
-    const firstPass = await render();
-    expect(firstPass).toContain('cart-merge-toast');
-    const secondPass = await render();
-    expect(secondPass).toBe('');
   });
 
   // Issue #85: the copy is read from the storefront catalogue rather than

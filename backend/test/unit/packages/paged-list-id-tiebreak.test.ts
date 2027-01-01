@@ -35,8 +35,12 @@ const COMPUTED_ORDER_BY: Readonly<Record<string, string>> = {
     '`sortClause`; its `id` tie-breaker is #1621 (PR #1752)',
   'packages/modules/carts/src/backend/services/cart-organization-visibility-service.ts':
     '`sortClause` ends every sort on `id` (#1760)',
+  'packages/modules/catalog/src/backend/services/catalog-query.service.ts':
+    '`#keysetFor`: both `orderBy` shapes, by name and by creation date, end on `id` (feature 221)',
   'packages/modules/customer_accounts/src/backend/services/customer-account-lifecycle-ports.ts':
     'both `orderBy` assignments end on `id` (#1760)',
+  'packages/modules/product_feeds/src/backend/routes.admin.ts':
+    'the run issues\' `orderBy` ends on `id` (spec 202, narrowed run issues)',
   'packages/modules/returns/src/backend/services/return-list-service.ts':
     'both branches of `orderBy` end on `id` (#1760)',
 };
@@ -49,6 +53,16 @@ const UNIQUE_TIE_BREAKER: Readonly<Record<string, { key: string; constraint: str
   'packages/modules/crm/src/backend/services/opportunity-service.ts': {
     key: 'number',
     constraint: 'crm_opportunities_number_unique',
+  },
+  // The page reads one sales channel, and the table has no `id`: within a channel the product is the key.
+  'packages/modules/product_visibility_rules/src/backend/services/website-rule.service.ts': {
+    key: 'productId',
+    constraint: 'website_rule_left_offs_pkey',
+  },
+  // The results page reads one run (`{ runId }`), and the table has no `id`: within a run the row number is the key.
+  'packages/modules/url_redirects/src/backend/services/tester.service.ts': {
+    key: 'rowNumber',
+    constraint: 'url_redirect_test_results_pkey',
   },
 };
 

@@ -24,7 +24,7 @@ export interface CreateOrganizationRoleInput {
  * `contracts/commands-audit-events.md` §2; FR-002, FR-004, FR-065).
  *
  * The name is trimmed, and refused when another custom role of the
- * Organization or a predefined role's label in a shipped language already has
+ * Organization or a predefined role's label in an enabled language already has
  * it (case-insensitively, R-29); the 51st custom role is refused; a code no
  * module declares is refused. Of the submitted codes only the **present** ones
  * are stored — the editor cannot show an absent module's code, so it cannot

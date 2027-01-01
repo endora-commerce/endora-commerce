@@ -14,6 +14,7 @@ let session: string | null = 'session-cookie';
 const redirects: string[] = [];
 
 let attemptCookie: string | undefined;
+let returnableLines: unknown[] = [];
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: (name: string) => (name === 'returns_attempt' && attemptCookie ? { value: attemptCookie } : undefined) }),
 }));
@@ -47,7 +48,8 @@ vi.mock('../../lib/api/returns', () => ({
     { id: 'r-complaint', label: { 'en-US': 'Defective', en: 'Defective' }, appliesTo: 'complaint', isActive: true, weight: 1 },
     { id: 'r-return', label: { en: 'Changed my mind' }, appliesTo: 'return', isActive: true, weight: 2 },
   ],
-  getReturnable: async () => ({ eligible: true, freeReturnEligible: false, lines: [] }),
+  getWithdrawalAvailability: async () => ({ available: false }),
+  getReturnable: async () => ({ eligible: true, freeReturnEligible: false, lines: returnableLines }),
 }));
 
 const { default: NewReturnPage } = await import('../../app/(account)/returns/new/page');
@@ -61,6 +63,7 @@ const CLAUSES = [
 
 beforeEach(() => {
   attemptCookie = undefined;
+  returnableLines = [];
   locale = 'en-US';
   session = 'session-cookie';
   redirects.length = 0;
@@ -193,6 +196,38 @@ describe('a catalogue product the channel does not sell', () => {
     expect(field).toContain('aria-describedby="line-0-model-hint line-0-model-error"');
     expect(out).toMatch(/<p id="line-0-model-error"[^>]*>We couldn’t find this product/);
     expect(out).not.toContain('lines.0.productId');
+  });
+});
+
+describe('a complaint sent again after a lost answer (#3547)', () => {
+  const KEY = '9b2d3c4e-5f60-4718-8a9b-0c1d2e3f4a5b';
+  const ORDER = '11111111-2222-4333-8444-555555555555';
+  const keyOf = (out: string): string | undefined => /name="submissionKey" value="([0-9a-f-]{36})"/.exec(out)?.[1];
+  const attemptOn = async (form: string): Promise<void> => {
+    const { encodeReturnsAttempt } = await import('../../lib/returns/returnForm');
+    attemptCookie = encodeReturnsAttempt({ answers: { comment: 'It broke', 'lines.0.modelName': 'Drill X200' }, errors: ['generic'], uploads: [], form, submissionKey: KEY });
+  };
+
+  it('keeps the key while the form comes back, and draws a new one for a form opened afresh', async () => {
+    await attemptOn('/returns/new?origin=elsewhere');
+    expect(keyOf(await render({ origin: 'elsewhere', error: 'refused' }))).toBe(KEY);
+    const afresh = await render({ origin: 'elsewhere' });
+    expect(keyOf(afresh)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keyOf(afresh)).not.toBe(KEY);
+    expect(afresh).not.toContain('Drill X200');
+  });
+
+  it('keeps the key of an order’s form on that order and kind only', async () => {
+    returnableLines = [{ orderItemId: 'i1', name: 'Drill', remainingReturnableQty: 1, returnable: true }];
+    await attemptOn(`/returns/new?orderId=${ORDER}&kind=complaint`);
+    const back = await render({ orderId: ORDER, kind: 'complaint', error: 'refused' });
+    expect(keyOf(back)).toBe(KEY);
+    expect(back).toContain('It broke');
+    for (const other of [{ orderId: ORDER, error: 'refused' }, { orderId: '22222222-2222-4333-8444-555555555555', kind: 'complaint', error: 'refused' }, { orderId: ORDER, kind: 'complaint' }]) {
+      const out = await render(other);
+      expect(keyOf(out)).toMatch(/^[0-9a-f-]{36}$/);
+      expect(keyOf(out)).not.toBe(KEY);
+    }
   });
 });
 

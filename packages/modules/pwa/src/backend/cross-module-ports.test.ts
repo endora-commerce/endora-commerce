@@ -3,6 +3,7 @@ import type { Queue } from 'bullmq';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type {
   CustomerAccountReadPort,
   CustomerAccountRecord,
@@ -168,7 +169,6 @@ async function pickerApp(overrides: {
     messageService: unusedPort as PwaAdminRoutesDeps['messageService'],
     settingsWrite: unusedPort as PwaAdminRoutesDeps['settingsWrite'],
     settingsRead: unusedPort as PwaAdminRoutesDeps['settingsRead'],
-    resolveScopeChannelId: async () => null,
     channelCodeForId: async () => null,
     resolveAuditContext: () => ({ actorAdminUserId: null }),
     ...overrides,
@@ -232,10 +232,12 @@ describe('pwa — the Rule Builder pickers read published ports', () => {
       customerGroups: unusedPort as CustomerGroupReadPort,
     });
 
-    const response = await app.inject({
-      method: 'GET',
-      url: '/api/v1/admin/pwa/rule-targets/organizations?search=lodz&limit=25',
-    });
+    const response = await withSystemScope('the picker of a rule', async () =>
+      await app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/pwa/rule-targets/organizations?search=lodz&limit=25',
+      }),
+    );
 
     expect(response.statusCode).toBe(200);
     expect(asked).toEqual([['lodz', 25]]);
@@ -271,6 +273,28 @@ describe('pwa — the Rule Builder pickers read published ports', () => {
     expect(response.json().data.items).toEqual([
       { id: 'cust-1', email: 'cust-1@example.test', organizationId: 'org-1' },
     ]);
+    await app.close();
+  });
+
+  it('names customers by id over customerAccountReadPort, passing on nothing but a UUID', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const asked: Array<readonly string[]> = [];
+    const app = await pickerApp({
+      customerAccounts: {
+        findByIds: async (ids: readonly string[]) => {
+          asked.push(ids);
+          return ids.map((found) => accountRecord(found, { organizationId: 'org-1' }));
+        },
+      } as unknown as CustomerAccountReadPort,
+      organizationDetails: unusedPort as OrganizationDetailsPort,
+      customerGroups: unusedPort as CustomerGroupReadPort,
+    });
+
+    const response = await app.inject({ method: 'GET', url: `/api/v1/admin/pwa/rule-targets/customers?ids=${id},cust-1` });
+
+    expect(response.statusCode).toBe(200);
+    expect(asked).toEqual([[id]]);
+    expect(response.json().data.items).toMatchObject([{ id, organizationId: 'org-1' }]);
     await app.close();
   });
 });
@@ -407,6 +431,7 @@ describe('pwa — quote pushes arrive through customerPushPort, not through quot
       },
       asFunction: registration,
       asValue: registration,
+      erasureGrant: () => ({}),
       subscribe: (name: string) => {
         subscribed.push(name);
       },
@@ -422,10 +447,10 @@ describe('pwa — quote pushes arrive through customerPushPort, not through quot
     return { subscribed, ports };
   }
 
-  it('subscribes to no rfq.* event — the order status event is its only subscription', () => {
+  it('subscribes to no rfq.* event — only to the order status and the anonymisation of an account', () => {
     const { subscribed } = compose();
     expect(subscribed.filter((name) => name.startsWith('rfq.'))).toEqual([]);
-    expect(subscribed).toEqual(['order.status_changed.v1']);
+    expect(subscribed).toEqual(['customer_account.anonymized.v1', 'order.status_changed.v1']);
   });
 
   it('publishes customerPushPort', () => {

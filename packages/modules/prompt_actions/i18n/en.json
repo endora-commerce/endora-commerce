@@ -15,7 +15,7 @@
   "panel.back": "Back",
   "panel.close": "Close",
   "panel.planHeading": "The assistant proposes:",
-  "panel.affectedCount": "{count} record(s) will be affected",
+  "panel.affectedCount": "Records affected: {count}",
   "panel.sampleHeading": "Sample of matched records:",
   "panel.currentValue": "Current value:",
   "panel.expiresHint": "This plan must be confirmed within 10 minutes.",
@@ -48,5 +48,6 @@
   "settingLabels.prompt_actions.bulk_limit.name": "Bulk operation limit",
   "settingLabels.prompt_actions.bulk_limit.description": "Most records a single prompt may change. Larger plans are blocked before they run.",
   "module.name": "Prompt actions",
-  "module.description": "Natural-language prompt mode for the admin command palette: interpret an operator instruction with an LLM, preview the plan, execute it through existing module services after explicit confirmation."
+  "module.description": "Natural-language prompt mode for the admin command palette: interpret an operator instruction with an LLM, preview the plan, execute it through existing module services after explicit confirmation.",
+  "activity.verb.prompt_action.complete": "completed a bulk prompt action"
 }

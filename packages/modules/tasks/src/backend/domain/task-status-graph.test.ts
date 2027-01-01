@@ -92,6 +92,17 @@ describe('TaskStatusGraph (research R-1)', () => {
     expect(resolveTaskStatusName({ code: 'todo', name: {}, defaultName: '' }, 'pl')).toBe('todo');
   });
 
+  it('resolveTaskStatusName follows the operator-text order (#2557): exact, primary, default name, English, code', () => {
+    const name = { en: 'To do', 'de-DE': 'Zu erledigen' };
+    expect(resolveTaskStatusName({ code: 'todo', name, defaultName: 'Do zrobienia' }, 'de')).toBe('Zu erledigen');
+    expect(resolveTaskStatusName({ code: 'todo', name: { en: 'To do', de: 'Offen' }, defaultName: 'Do zrobienia' }, 'de-DE')).toBe(
+      'Offen',
+    );
+    expect(resolveTaskStatusName({ code: 'todo', name, defaultName: 'Do zrobienia' }, 'fr')).toBe('Do zrobienia');
+    expect(resolveTaskStatusName({ code: 'todo', name, defaultName: ' ' }, 'fr')).toBe('To do');
+    expect(resolveTaskStatusName({ code: 'todo', name: {}, defaultName: null }, 'fr')).toBe('todo');
+  });
+
   describe('assertValid — one refusal per FR-013 rule', () => {
     it('accepts the seeded workflow', () => {
       expect(ruleOf(() => graph.assertValid())).toBeUndefined();

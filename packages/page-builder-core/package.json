@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/page-builder-core",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "description": "Shared Page Builder primitives — responsive props, context filtering, and component definition helpers for CMS, email, and invoice builders.",
   "license": "MIT",
@@ -86,7 +86,7 @@
   },
   "dependencies": {
     "@endora-commerce/contracts": "workspace:*",
-    "postcss": "^8.5.34"
+    "postcss": "^8.5.35"
   },
   "peerDependencies": {
     "@puckeditor/core": "*",
@@ -102,7 +102,8 @@
   },
   "devDependencies": {
     "@puckeditor/core": "*",
-    "@types/react": "^19.3.3",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -1,10 +1,13 @@
 import {
+  MERGE_UNATTRIBUTED_MODULE,
+  describeUndeclaredReferences,
+  undeclaredReferencesOf,
   ORGANIZATION_MERGE_PHASES,
   RECORD_MERGE_HOST_STRUCTURE_KEY,
   type OrganizationMergePreview,
   type RecordMergeChoice,
-  type RecordMergeStep,
-  type RecordMergeRecord,
+  type RecordMergeStepView,
+  type RecordMergeRecordView,
 } from '@endora-commerce/contracts';
 
 /**
@@ -26,6 +29,7 @@ const resolved = (t: Translate, scope: string, key: string, params?: Record<stri
 
 /** A module's display name from its own bundle (`module.name`), else its id. */
 export function moduleName(t: Translate, moduleId: string): string {
+  if (moduleId === MERGE_UNATTRIBUTED_MODULE) return t('organizations', 'merge.flow.incomplete.unknownModule');
   return resolved(t, moduleId, 'module.name') ?? moduleId;
 }
 
@@ -40,9 +44,12 @@ export function permissionLabel(t: Translate, code: string): string {
 }
 
 /**
- * A refusal's sentence, in the reader's language. The platform's codes live in
- * the `core` bundle, the host's in `organizations`, and a participant's in its
- * own module's bundle (`details.module`); a code no bundle knows shows as is.
+ * A refusal's sentence, in the reader's language. A code the merge words for
+ * itself is `merge.error.<CODE>` in `organizations` and comes first (a
+ * finalize stopped on `CUSTOM_FIELD_VALUE_INVALID`, whose general sentence is
+ * `custom_fields`'); otherwise the platform's codes live in the `core` bundle,
+ * the host's in `organizations`, and a participant's in its own module's
+ * bundle (`details.module`); a code no bundle knows shows as is.
  */
 export function refusalMessage(t: Translate, refusal: { code: string; details?: Record<string, unknown> | undefined }): string {
   const details = refusal.details ?? {};
@@ -52,6 +59,10 @@ export function refusalMessage(t: Translate, refusal: { code: string; details?: 
     modules: modules.map((id) => moduleName(t, id)).join(', '),
     module: module === null ? '' : moduleName(t, module),
   };
+  // A code the merge words for itself, with what to do about it here — one
+  // whose general sentence (another module's) says nothing of a merge.
+  const own = resolved(t, 'organizations', `merge.error.${refusal.code}`, params);
+  if (own !== null) return own;
   const key = `errors.${refusal.code}`;
   const token = typeof details['code'] === 'string' ? details['code'] : null;
   const scopes = ['core', ...(module === null ? [] : [module]), 'organizations'];
@@ -196,14 +207,15 @@ export function totalMoving(preview: OrganizationMergePreview): number {
  * no step has started moving records — the rule the server applies, so the
  * button is not offered where it would be refused.
  */
-export function isCancellable(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): boolean {
+export function isCancellable(merge: Pick<RecordMergeRecordView, 'state' | 'steps'>): boolean {
   if (merge.state !== 'running' && merge.state !== 'needs_attention') return false;
-  return merge.steps.every((step) => (step.state === 'pending' || step.state === 'deferred') && step.movedCount === 0);
+  // A step named without its count (issue #2071) is judged by its state; the server holds the rest.
+  return merge.steps.every((step) => (step.state === 'pending' || step.state === 'deferred') && (step.movedCount ?? 0) === 0);
 }
 
 export interface MergePhaseView {
   readonly phase: string;
-  readonly steps: readonly RecordMergeStep[];
+  readonly steps: readonly RecordMergeStepView[];
   /** `done` when every step is done or deferred; `failed` when one failed; `running` when one runs; else `pending`. */
   readonly state: 'pending' | 'running' | 'done' | 'failed';
 }
@@ -213,7 +225,7 @@ export interface MergePhaseView {
  * own: it is done when the merge completed. A phase with no step is left out,
  * except `finalize`.
  */
-export function phasesOf(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): MergePhaseView[] {
+export function phasesOf(merge: Pick<RecordMergeRecordView, 'state' | 'steps'>): MergePhaseView[] {
   const out: MergePhaseView[] = [];
   for (const phase of ORGANIZATION_MERGE_PHASES) {
     if (phase === 'finalize') {
@@ -235,13 +247,13 @@ export function phasesOf(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): Mer
 }
 
 /** How far the merge is: finished steps (done or deferred) of all, finalize counted as one. */
-export function progressOf(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): { done: number; total: number } {
+export function progressOf(merge: Pick<RecordMergeRecordView, 'state' | 'steps'>): { done: number; total: number } {
   const done = merge.steps.filter((s) => s.state === 'done' || s.state === 'deferred').length + (merge.state === 'completed' ? 1 : 0);
   return { done, total: merge.steps.length + 1 };
 }
 
 /** Whether a step is the host's own structure work rather than a module's. */
-export function isHostStep(step: Pick<RecordMergeStep, 'key'>): boolean {
+export function isHostStep(step: Pick<RecordMergeStepView, 'key'>): boolean {
   return step.key === RECORD_MERGE_HOST_STRUCTURE_KEY;
 }
 
@@ -355,4 +367,35 @@ export function mergeFieldRefusals(
   }
   if (Object.keys(fields).length === 0 && union === null) return null;
   return { fields, union };
+}
+
+/**
+ * The custom-field values the start refused (`CUSTOM_FIELD_VALUE_INVALID`, one
+ * `{ path, issue }` per field — `specs/223-project-value-and-parties/` FR-046,
+ * such as the merged-away record's stored value of a field since marked as a
+ * web address): field key → the refusal, which names the field. Only keys the
+ * review step shows a row for; `null` when none is, so the screen says the
+ * envelope's message where the start failed.
+ */
+export function mergeCustomFieldRefusals(
+  error: { readonly code: string; readonly details?: unknown },
+  offered: ReadonlySet<string>,
+): Readonly<Record<string, string>> | null {
+  if (error.code !== 'CUSTOM_FIELD_VALUE_INVALID' || !Array.isArray(error.details)) return null;
+  const fields: Record<string, string> = {};
+  for (const raw of error.details as readonly { path?: unknown; issue?: unknown }[]) {
+    if (typeof raw.path !== 'string' || !offered.has(raw.path)) continue;
+    fields[raw.path] ??= typeof raw.issue === 'string' ? raw.issue : '';
+  }
+  return Object.keys(fields).length > 0 ? fields : null;
+}
+
+/**
+ * The undeclared references of a refused start, as text the operator passes on
+ * to whoever maintains the shop: `my_module: MyEntity.organizationId, …`; `''`
+ * when the refusal names none.
+ */
+export function undeclaredReferencesText(preview: OrganizationMergePreview): string {
+  const refusal = preview.refusals.find((r) => r.code === 'RECORD_MERGE_PARTICIPATION_INCOMPLETE');
+  return refusal === undefined ? '' : describeUndeclaredReferences(undeclaredReferencesOf(refusal));
 }

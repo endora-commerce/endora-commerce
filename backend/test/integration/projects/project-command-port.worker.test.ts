@@ -152,7 +152,9 @@ describe('projectCommandPort from a worker (186 T079)', () => {
       'projects.project.note_add',
     ]);
     for (const entry of written) {
-      expect(entry.stateAfter, entry.action).toMatchObject({ source: SOURCE });
+      // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+      expect(entry.callerSource, entry.action).toBe(SOURCE);
+      expect(entry.stateAfter ?? {}, entry.action).not.toHaveProperty('source');
       const onBehalfOf = entry.action === 'projects.project.create' || entry.action === 'projects.project.note_add';
       expect(entry.actorAdminUserId ?? null, entry.action).toBe(onBehalfOf ? TEST_ADMIN_ID : null);
     }

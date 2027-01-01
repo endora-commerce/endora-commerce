@@ -5,7 +5,7 @@ import {
   type ProductChannelScopeRecord,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { buildScopeOverview, ScopeOverviewService, type ScopeOverviewInput } from './scope-overview.service.js';
+import { buildScopeOverview, ScopeOverviewService, seoScopedFields, type ScopeOverviewInput } from './scope-overview.service.js';
 
 /**
  * Feature 163, Phase 9 (T069), on feature 174's model (no Language row) — the pure core of `GET …/products/:id/scope-overview`
@@ -307,6 +307,35 @@ describe('buildScopeOverview — media, attachment, packaging and SEO scopes (17
 
   it('with no scoped field (seo off, no media override) the overview is unchanged', () => {
     expect(buildScopeOverview(input({ scopedFields: [] }))).toEqual(buildScopeOverview(input()));
+  });
+});
+
+describe('seoScopedFields — the SEO rows as overview fields (174, spec 220 T034)', () => {
+  it('lists the metadata fields and the page directives of each row', () => {
+    expect(
+      seoScopedFields([
+        { channelId: null, languageCode: null, fields: ['title'], directives: ['robots'] },
+        { channelId: B2B, languageCode: 'pl-PL', fields: [], directives: ['robots', 'canonical'] },
+      ]),
+    ).toEqual([
+      { field: 'seo:title', channelId: null, languageCode: null },
+      { field: 'seo:robots', channelId: null, languageCode: null },
+      { field: 'seo:robots', channelId: B2B, languageCode: 'pl-PL' },
+      { field: 'seo:canonical', channelId: B2B, languageCode: 'pl-PL' },
+    ]);
+  });
+
+  it('reads a row of a seo build that reports no directives', () => {
+    expect(seoScopedFields([{ channelId: B2B, languageCode: null, fields: ['description'] }])).toEqual([
+      { field: 'seo:description', channelId: B2B, languageCode: null },
+    ]);
+  });
+
+  it('places the directives at their scopes in the overview', () => {
+    const overview = buildScopeOverview(
+      input({ scopedFields: seoScopedFields([{ channelId: B2C, languageCode: 'pl-PL', fields: [], directives: ['canonical'] }]) }),
+    );
+    expect(cell(overview, B2C, 'pl-PL').overriddenFields).toEqual([{ field: 'seo:canonical', level: 'channel_language' }]);
   });
 });
 

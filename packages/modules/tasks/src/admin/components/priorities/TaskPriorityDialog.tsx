@@ -1,19 +1,17 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import {
+  TASK_STATUS_NAME_MAX,
   taskPriorityCodeSchema,
   type CreateTaskPriorityBody,
   type TaskPriorityConfig,
   type UpdateTaskPriorityBody,
 } from '@endora-commerce/contracts';
-import { ApiError, useDerivedKey } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useDerivedKey, useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, ColorPicker, Input, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { LocalizedTextFields, ModalDialog, useTranslationLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { errorMessage, workflowStatusName } from '../../lib/labels.js';
-import { useFocusFirstInvalid } from '../../lib/use-focus-first-invalid.js';
-
-/** The two Admin UI languages; a priority is named in both (FR-024). */
-const NAME_LANGUAGES = ['en', 'pl'] as const;
+import { DEFAULT_NAME_LANGUAGE, englishFirst, namesToSave, sameNames } from '../../lib/names.js';
 
 const DEFAULT_COLOR = '#64748b';
 
@@ -53,8 +51,8 @@ export interface TaskPriorityDialogProps {
  * FR-024, research R-9; the status dialog, the model): its code (on create
  * only — Tasks hold it, so it is immutable; derived from the English name
  * until edited, normalised on blur, a taken one refused rather than suffixed —
- * issue #1560, the architect ruling on #512), its name in both languages and
- * its colour. A new priority goes last (least urgent); the order is changed on
+ * issue #1560, the architect ruling on #512), its name in every enabled
+ * translation language, English required (issue #2583), and its colour. A new priority goes last (least urgent); the order is changed on
  * the list, one batch reorder per move (issue #1560). An edit sends only what
  * changed.
  */
@@ -65,10 +63,9 @@ export function TaskPriorityDialog(props: TaskPriorityDialogProps): ReactNode {
   const fieldId = useId();
 
   const [code, setCode] = useState(priority?.code ?? '');
-  const [names, setNames] = useState<Record<string, string>>({
-    en: priority?.name.en ?? '',
-    pl: priority?.name.pl ?? '',
-  });
+  // The whole stored map, so a language no longer enabled is drawn and sent back (#2583).
+  const [names, setNames] = useState<Record<string, string>>(() => ({ ...(priority?.name ?? {}) }));
+  const nameOffer = englishFirst(useTranslationLanguageOffer(Object.keys(priority?.name ?? {})));
   const [color, setColor] = useState(priority?.color ?? DEFAULT_COLOR);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -91,14 +88,17 @@ export function TaskPriorityDialog(props: TaskPriorityDialogProps): ReactNode {
     event.preventDefault();
     // Enter in the code field submits without a blur: normalise here too.
     const trimmedCode = codeField.commit().trim();
-    const name = { en: (names.en ?? '').trim(), pl: (names.pl ?? '').trim() };
+    const saved = namesToSave(names);
+    const english = saved[DEFAULT_NAME_LANGUAGE] ?? '';
+    const name = { ...saved, en: english };
     let nextCodeError: string | null = null;
     if (priority === null) {
       if (!taskPriorityCodeSchema.safeParse(trimmedCode).success) nextCodeError = t('workflow.error.code');
       else if (trimmedCode === NO_PRIORITY) nextCodeError = t('priorities.error.codeNone');
       else if (props.takenCodes.includes(trimmedCode)) nextCodeError = t('priorities.error.codeTaken');
     }
-    const nextNameError = name.en.length === 0 || name.pl.length === 0 ? t('workflow.error.name') : null;
+    // English is the default name, so it alone is required.
+    const nextNameError = english.length === 0 ? t('workflow.error.name') : null;
     setCodeError(nextCodeError);
     setNameError(nextNameError);
     if (nextCodeError || nextNameError) {
@@ -111,7 +111,7 @@ export function TaskPriorityDialog(props: TaskPriorityDialogProps): ReactNode {
       payload = { mode: 'create', body: { code: trimmedCode, name, color, weight: props.nextWeight } };
     } else {
       const body: UpdateTaskPriorityBody = {};
-      if (name.en !== (priority.name.en ?? '') || name.pl !== (priority.name.pl ?? '')) body.name = name;
+      if (!sameNames(name, priority.name)) body.name = name;
       if (color.toLowerCase() !== priority.color.toLowerCase()) body.color = color;
       if (Object.keys(body).length === 0) {
         onClose();
@@ -170,25 +170,19 @@ export function TaskPriorityDialog(props: TaskPriorityDialogProps): ReactNode {
           </div>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          {NAME_LANGUAGES.map((language) => (
-            <div key={language} className="space-y-1">
-              <Label htmlFor={`${fieldId}-name-${language}`}>{t(`workflow.field.name.${language}`)}</Label>
-              <Input
-                id={`${fieldId}-name-${language}`}
-                value={names[language] ?? ''}
-                aria-invalid={nameError !== null && (names[language] ?? '').trim().length === 0}
-                aria-describedby={nameError ? `${fieldId}-name-error` : undefined}
-                onChange={(event): void => setNames((previous) => ({ ...previous, [language]: event.target.value }))}
-              />
-            </div>
-          ))}
-          {nameError ? (
-            <p id={`${fieldId}-name-error`} className="text-xs text-destructive sm:col-span-2">
-              {nameError}
-            </p>
-          ) : null}
-        </div>
+        <LocalizedTextFields
+          idBase={`${fieldId}-name`}
+          source="translationLanguages"
+          offer={nameOffer}
+          values={names}
+          maxLength={TASK_STATUS_NAME_MAX}
+          requireFirst
+          // The set needs its English name: the refusal is said at that field, the first.
+          error={nameError}
+          hint={t('workflow.field.nameHint')}
+          fieldLabel={(language): string => tCore('localizedTextFields.nameIn', { language })}
+          onChange={(language, value): void => setNames((previous) => ({ ...previous, [language]: value }))}
+        />
 
         <div className="space-y-1">
           <span className="block text-sm font-medium leading-none">{t('workflow.field.color')}</span>

@@ -14,6 +14,7 @@ import type {
   FeedRunStatus,
   FeedRunTrigger,
   FeedPricePresentation,
+  ProductFeedWaitingChange,
   ProductSelectionRule,
   SalesChannelDetail,
   SalesChannelListResponse,
@@ -78,15 +79,18 @@ export interface FeedRunSummary {
   trigger: FeedRunTrigger;
   startedAt: string | null;
   finishedAt: string | null;
-  emittedCount: number;
-  skippedCount: number;
-  warningCount: number;
+  /** `null` only when withheld from the caller (`countsWithheld`, spec 202 FR-109). */
+  emittedCount: number | null;
+  skippedCount: number | null;
+  warningCount: number | null;
   failureCode: string | null;
   /**
    * Feature 160 (FR-029), owner ruling 2026-10-23 — on a `withdrawn` run, why
    * the pinned price book did not apply; `null` on every other run.
    */
   withdrawalReason: PinnedPriceBookWarning | null;
+  /** Spec 202 FR-109 — present only when the counts are withheld from the caller. */
+  countsWithheld?: true;
 }
 
 /**
@@ -111,15 +115,15 @@ export interface FeedRunIssueDto {
 export interface FeedRunDetail extends FeedRunSummary {
   productFeedId: string;
   triggeredByAdminUserId: string | null;
-  consideredCount: number;
+  consideredCount: number | null;
   durationMs: number | null;
   failureDetail: string | null;
   skipReason: string | null;
-  issueOverflow: boolean;
+  issueOverflow: boolean | null;
   artefact: {
     id: string;
-    byteSize: number;
-    itemCount: number;
+    byteSize: number | null;
+    itemCount: number | null;
     contentType: string;
     producedAt: string;
     isPublished: boolean;
@@ -143,6 +147,9 @@ export interface ProductFeedDto {
   selectionRule: ProductSelectionRule;
   schedule: { cron: string; timezone: string } | null;
   enabled: boolean;
+  /** Issue #439 — generate before the schedule when a product starts or stops being sellable. */
+  earlyRunOnChange: boolean;
+  waitingChange: ProductFeedWaitingChange | null;
   token: FeedTokenView;
   lastRun: FeedRunSummary | null;
   nextRunAt: string | null;
@@ -159,6 +166,8 @@ export interface ProductFeedDto {
   version: number;
   createdAt: string;
   updatedAt: string;
+  /** Spec 202 FR-109 — present only when the counts are withheld from the caller. */
+  countsWithheld?: true;
 }
 
 /** Mirrors `pinnedPriceBookUnpublishableReasonSchema` in `@endora-commerce/contracts`. */
@@ -265,6 +274,7 @@ export interface CreateFeedBody {
 export interface UpdateFeedBody {
   name?: string;
   enabled?: boolean;
+  earlyRunOnChange?: boolean;
   pricePresentation?: FeedPricePresentation;
   taxCountry?: string | null;
   priceListId?: string | null;

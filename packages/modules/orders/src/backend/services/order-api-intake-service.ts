@@ -9,13 +9,15 @@ import {
   type CartWritePort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
-  type CatalogProductRecord,
+  type SkuLine,
   type LinePricePort,
   type LinePricesPort,
   type OrganizationDetailsPort,
   type OrganizationRecord,
   type ProductAudience,
+  findLinesBySku,
   isUuidShape,
+  requestLanguageNamed,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -53,7 +55,7 @@ export interface OrderApiIntakeDeps {
   cartService: CartWritePort;
   orderService: OrderService;
   addressService: AddressServicePort;
-  /** `catalog`'s product read model — the SKU → product resolution below. */
+  /** `catalog`'s product read model — the SKU → product or variant resolution below. */
   catalogProductRead: CatalogProductReadPort;
   /** `organizations`' row, for the pricing context of the price probe. */
   organizationDetails: OrganizationDetailsPort;
@@ -105,6 +107,12 @@ export class OrderApiIntakeService {
     body: ApiPlaceOrderRequest,
     options: {
       language?: string | undefined;
+      /**
+       * Issue #3346 — the request's `Accept-Language` header. A language it names that the
+       * key's channel offers is the one the order is placed in; it judges no line. Absent, or
+       * naming none: the account's own, else the channel's default.
+       */
+      acceptLanguage?: string | undefined;
       /**
        * Feature 163 (W5) — the caller's audience, from the request's resolved
        * actor (`productAudienceOf`). Absent: the anonymous audience, the
@@ -169,7 +177,7 @@ export class OrderApiIntakeService {
       }
 
       try {
-        const order = await this.#placeGuarded(binding, body, options.language, options.audience);
+        const order = await this.#placeGuarded(binding, body, options);
         await this.#settleIntent(intent.id, { status: 'succeeded', orderId: order.id });
         return { order, replayed: false };
       } catch (err) {
@@ -189,8 +197,15 @@ export class OrderApiIntakeService {
   async #placeGuarded(
     binding: ApiKeyOrderBinding,
     body: ApiPlaceOrderRequest,
-    language: string | undefined,
-    audience: ProductAudience | undefined,
+    {
+      language,
+      acceptLanguage,
+      audience,
+    }: {
+      language?: string | undefined;
+      acceptLanguage?: string | undefined;
+      audience?: ProductAudience | undefined;
+    },
   ): Promise<Order> {
     // Issue #699 — the key's channel must be one of the bound Organization's
     // active assigned channels: the rule the admin order create (#515) and the
@@ -205,6 +220,7 @@ export class OrderApiIntakeService {
 
     const em = this.deps.emFactory();
     const channel = await em.findOne(SalesChannel, { id: binding.salesChannelId });
+    const askedLanguage = channel ? requestLanguageNamed(channel, acceptLanguage) : undefined;
     const organization = await this.deps.organizationDetails.findById(binding.organizationId);
 
     // FR-021 — the bound Organization's method allow-lists (feature 026 US4).
@@ -232,36 +248,36 @@ export class OrderApiIntakeService {
     // Refusals are whole-order 422 with per-line issues; nothing persists.
     // Feature 163 — the SKU read applies no status of its own: the effective
     // status at the channel is the availability rule's (step 4b).
-    const skus = Array.from(new Set(body.lines.map((l) => l.sku)));
-    const products = await this.deps.catalogProductRead.findBySkus(skus, { liveOnly: true });
-    const productBySku = new Map(products.map((p) => [p.sku, p]));
+    // Issue #3558 — a SKU names a product or one of its variants; the assortment and the
+    // availability are the product's, the price is the variant's.
+    const lineBySku = await findLinesBySku(this.deps.catalogProductRead, body.lines.map((l) => l.sku));
     const inChannel = new Set<string>();
-    for (const product of products) {
+    for (const productId of new Set([...lineBySku.values()].map(({ product }) => product.id))) {
       const channels = this.deps.salesChannelMembership
-        ? await this.deps.salesChannelMembership.listChannelsForEntity('product', product.id)
+        ? await this.deps.salesChannelMembership.listChannelsForEntity('product', productId)
         : [];
-      if (channels.some((c) => c.id === binding.salesChannelId)) inChannel.add(product.id);
+      if (channels.some((c) => c.id === binding.salesChannelId)) inChannel.add(productId);
     }
 
     const issues: Array<{ path: string; issue: string; sku: string }> = [];
-    const resolvedLines: Array<{ productId: string; quantity: number }> = [];
+    const resolvedLines: Array<{ productId: string; variantId?: string; quantity: number }> = [];
     // Feature 160 — the "no resolvable org price" probe of every line in one
     // batched resolution (it was one `resolveLinePrice` per line), with no
     // `defaultPrice` fallback (FR-018): a line the buyer's own cart would refuse
     // as unpriced is refused here too.
-    const assorted = new Map<number, CatalogProductRecord>();
+    const assorted = new Map<number, SkuLine>();
     for (const [index, line] of body.lines.entries()) {
-      const product = productBySku.get(line.sku);
-      if (product && inChannel.has(product.id)) assorted.set(index, product);
+      const named = lineBySku.get(line.sku);
+      if (named && inChannel.has(named.product.id)) assorted.set(index, named);
     }
     const priced = await this.#resolvablePrices(
-      [...assorted].map(([index, product]) => ({ key: String(index), product, quantity: body.lines[index]!.quantity })),
+      [...assorted].map(([index, named]) => ({ key: String(index), ...named, quantity: body.lines[index]!.quantity })),
       organization,
       channel,
     );
     for (const [index, line] of body.lines.entries()) {
-      const product = assorted.get(index);
-      if (!product) {
+      const named = assorted.get(index);
+      if (!named) {
         // Unknown / unpublished are indistinguishable — no leak.
         issues.push({
           path: `lines.${index}.sku`,
@@ -270,7 +286,10 @@ export class OrderApiIntakeService {
         });
         continue;
       }
-      if (!priced.has(String(index))) {
+      // Several variants to choose from have no one price: the basket below answers that line
+      // with `PRODUCT_VARIANT_REQUIRED`.
+      const unchosen = named.product.type === 'configurable' && named.variantId === null;
+      if (!unchosen && !priced.has(String(index))) {
         issues.push({
           path: `lines.${index}.sku`,
           issue: ERROR_CODES.PRICE_UNAVAILABLE,
@@ -278,7 +297,11 @@ export class OrderApiIntakeService {
         });
         continue;
       }
-      resolvedLines.push({ productId: product.id, quantity: line.quantity });
+      resolvedLines.push({
+        productId: named.product.id,
+        ...(named.variantId ? { variantId: named.variantId } : {}),
+        quantity: line.quantity,
+      });
     }
     if (issues.length > 0) {
       // Its own code since issue #627. `details` stays the per-line array an
@@ -398,7 +421,12 @@ export class OrderApiIntakeService {
         // Issue #1887 — the key the order is placed with: the placement's
         // Command records `order.place_via_api_key` in the placement's own
         // transaction, as the ambient API-key principal.
-        { ...(language ? { language } : {}), workingBasketId: working.cart.id, apiKeyId: binding.apiKeyId },
+        {
+          ...(language ? { language } : {}),
+          ...(askedLanguage ? { askedLanguage } : {}),
+          workingBasketId: working.cart.id,
+          apiKeyId: binding.apiKeyId,
+        },
       );
     } catch (err) {
       await cleanupTransient();
@@ -415,14 +443,14 @@ export class OrderApiIntakeService {
    * read as "unpriced" or as "priced".
    */
   async #resolvablePrices(
-    lines: ReadonlyArray<{ key: string; product: CatalogProductRecord; quantity: number }>,
+    lines: ReadonlyArray<SkuLine & { key: string; quantity: number }>,
     organization: OrganizationRecord | null,
     channel: SalesChannel | null,
   ): Promise<Set<string>> {
     const out = new Set<string>();
     if (!channel || lines.length === 0) return out;
     const resolved = await this.deps.pricingService.resolveLinePrices({
-      lines: lines.map((l) => ({ key: l.key, product: l.product, quantity: l.quantity })),
+      lines: lines.map((l) => ({ key: l.key, product: l.product, variantId: l.variantId, quantity: l.quantity })),
       context: {
         organization,
         salesChannel: { id: channel.id, defaultCurrency: channel.defaultCurrency },

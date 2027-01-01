@@ -253,6 +253,43 @@ describe('tasks — tags and priorities (US9)', () => {
       expect(actions).toContain('tasks.priority.create');
     });
 
+    /** Issue #2583 (owner ruling of 2026-12-15): a name in every translation language, English required. */
+    it('names a priority in any translation language; a rename replaces the names; English stays required', async () => {
+      const multilingual = code('multilingual');
+      const added = await priorityList(
+        await call('POST', '/priorities', {
+          code: multilingual,
+          name: { en: `Blocking ${suffix}`, de: `Blockierend ${suffix}`, fr: `Bloquant ${suffix}` },
+          color: '#dc2626',
+          weight: 6,
+        }),
+        201,
+      );
+      priorities.push(multilingual);
+      expect(added.find((p) => p.code === multilingual)).toMatchObject({
+        name: { en: `Blocking ${suffix}`, de: `Blockierend ${suffix}`, fr: `Bloquant ${suffix}` },
+        defaultName: `Blocking ${suffix}`,
+      });
+
+      // The editor sends every language it holds; one it leaves out is no longer named.
+      const renamed = await priorityList(
+        await call('PATCH', `/priorities/${multilingual}`, { name: { en: `Blocker ${suffix}`, de: `Blockierend ${suffix}` } }),
+      );
+      expect(renamed.find((p) => p.code === multilingual)).toMatchObject({
+        name: { en: `Blocker ${suffix}`, de: `Blockierend ${suffix}` },
+        defaultName: `Blocker ${suffix}`,
+      });
+
+      for (const name of [{ de: 'Blockierend' }, { en: 'Blocker', 'de-DE': 'Blockierend' }, { en: 'Blocker', de: ' ' }]) {
+        const refused = await call('PATCH', `/priorities/${multilingual}`, { name });
+        expect(refused.statusCode, JSON.stringify(name)).toBe(400);
+      }
+      expect((await priorityList(await call('GET', '/priorities'))).find((p) => p.code === multilingual)?.name).toEqual({
+        en: `Blocker ${suffix}`,
+        de: `Blockierend ${suffix}`,
+      });
+    });
+
     it('refuses a taken code, and 404s a missing priority', async () => {
       const taken = await call('POST', '/priorities', {
         code: 'urgent',

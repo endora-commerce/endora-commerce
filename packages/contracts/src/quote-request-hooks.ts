@@ -62,7 +62,8 @@ export type QuoteRequestCreateOutbox = {
   readonly customerAccountId: string;
   /** The sales channel it was raised on; `null` outside a request scope (a worker). */
   readonly salesChannelId: string | null;
-  /** The administrator it is assigned to when it commits — a `beforeCommit` hook's choice, else `null`. */
+  /** The administrator it is assigned to when it commits — a `beforeCommit` hook's choice, else the representative
+   * *Submit again* keeps from the earlier request, else `null`. */
   readonly assignedAdminUserId: string | null;
   /** How many lines it was submitted with. */
   readonly itemCount: number;
@@ -104,7 +105,7 @@ export type QuoteRequestAssignInWrite = {
    * and try its next candidate; uncaught, it refuses the buyer's submission.
    *
    * Eligible, it runs `quote_request.assign` as a child Command of the write —
-   * its own audit entry, `source` set to the hook's module id — and re-records
+   * its own audit entry, its `callerSource` the hook's module id — and re-records
    * the operators' notifications of the submission, which then go to that
    * administrator (and to the Organization's representatives). Assigning the
    * current assignee again writes nothing.

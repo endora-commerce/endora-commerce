@@ -29,18 +29,18 @@ const listQuerySchema = z.object({
   cursor: z.string().optional(),
 });
 
-/**
- * The permission that admits the `all_admins` broadcast audience (issue #518).
- * The bell itself needs none: every signed-in admin reads their own
- * `admin_user` rows.
- */
-export const BROADCAST_READ_PERMISSION = 'admin:read';
-
 export interface AdminNotificationsRoutesDeps {
   adminNotificationService: AdminNotificationService;
   requireAdmin: RequireAdminFactory;
-  /** Whether this admin holds `code` — `admin_roles`' capability check. */
-  hasPermission: (adminUserId: string, code: string) => Promise<boolean>;
+  /** The permission codes this admin's role holds now — `admin_roles`' `listPermissions`. */
+  listPermissions: (adminUserId: string) => Promise<readonly string[]>;
+  /**
+   * The ids of the modules effectively present now, asked per request
+   * (`specs/212-staff-announcements/` R-7): an entry whose `sourceModuleId` is
+   * not among them is hidden. Required — no default — so a caller that forgot
+   * to ask is not answered with hidden rows.
+   */
+  presentModuleIds: () => readonly string[];
 }
 
 /**
@@ -49,9 +49,10 @@ export interface AdminNotificationsRoutesDeps {
  * Gated on a signed-in admin and no permission code (issue #518): personal
  * notifications are recorded for any administrator a Task or a CRM record
  * names, whatever their role, so a role without `admin:read` must still be
- * able to read and acknowledge them. `admin:read` decides one thing — whether
- * the `all_admins` broadcasts are listed, counted and acknowledgeable — and is
- * checked per request, so a role change takes effect on the next call.
+ * able to read and acknowledge them. An `all_admins` entry is listed, counted
+ * and acknowledgeable for whoever holds the permission it names (issue #2909),
+ * or `admin:read` when it names none. The codes are read per request, so a role
+ * change takes effect on the next call.
  *
  * The list endpoint resolves per-admin `isRead` by joining
  * `admin_notification_reads` for `audience='all_admins'` rows. Read state
@@ -61,16 +62,18 @@ export async function registerAdminNotificationsRoutes(
   app: FastifyInstance,
   deps: AdminNotificationsRoutesDeps,
 ): Promise<void> {
-  const { adminNotificationService, requireAdmin, hasPermission } = deps;
-  const includeBroadcasts = (adminUserId: string): Promise<boolean> =>
-    hasPermission(adminUserId, BROADCAST_READ_PERMISSION);
+  const { adminNotificationService, requireAdmin, listPermissions, presentModuleIds } = deps;
+  const access = async (adminUserId: string) => ({
+    heldPermissions: await listPermissions(adminUserId),
+    presentModuleIds: presentModuleIds(),
+  });
 
   app.get('/api/v1/admin/notifications', { preHandler: requireAdmin() }, async (request) => {
     const adminUserId = resolveAdminUserId(request);
     const query = listQuerySchema.parse(request.query);
     const page = await adminNotificationService.listForAdmin({
       adminUserId,
-      includeBroadcasts: await includeBroadcasts(adminUserId),
+      ...(await access(adminUserId)),
       unread: query.unread,
       limit: query.limit,
       cursor: query.cursor ?? null,
@@ -104,9 +107,11 @@ export async function registerAdminNotificationsRoutes(
     async (request, reply) => {
       const adminUserId = resolveAdminUserId(request);
       try {
-        await adminNotificationService.markRead(request.params.id, adminUserId, {
-          includeBroadcasts: await includeBroadcasts(adminUserId),
-        });
+        await adminNotificationService.markRead(
+          request.params.id,
+          adminUserId,
+          await access(adminUserId),
+        );
       } catch (err) {
         if (err instanceof NotificationNotFoundError) {
           throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Notification not found.');
@@ -119,9 +124,10 @@ export async function registerAdminNotificationsRoutes(
 
   app.post('/api/v1/admin/notifications/mark-all-read', { preHandler: requireAdmin() }, async (request) => {
     const adminUserId = resolveAdminUserId(request);
-    const markedCount = await adminNotificationService.markAllRead(adminUserId, {
-      includeBroadcasts: await includeBroadcasts(adminUserId),
-    });
+    const markedCount = await adminNotificationService.markAllRead(
+      adminUserId,
+      await access(adminUserId),
+    );
     return { markedCount };
   });
 }

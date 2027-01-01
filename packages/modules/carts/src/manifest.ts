@@ -141,6 +141,16 @@ export const manifest = defineModuleManifest({
   ],
   nonBindingDependencies: [
     {
+      moduleId: 'inventory',
+      name: 'inventoryOrderabilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'no basket line is reported as sold out, and orders are placed without a stock check',
+      reason:
+        'The basket says before the order is placed which lines would be refused for their stock. ' +
+        '`cart-line-stock.ts` asks `effectiveState.isPresent` before the port. Not `dependencies`: ' +
+        '`inventory` declares `orders`, which declares this module, so the edge would close a cycle.',
+    },
+    {
       moduleId: 'related_payers',
       name: 'relatedPayerPolicyPort',
       kind: 'degrades-without',
@@ -180,9 +190,9 @@ export const manifest = defineModuleManifest({
    * `routes.ts` puts `result.reason` in `details.code`, which the envelope reads
    * as the tail of `errors.CART_COUPON_REJECTED.<token>`. That value's type is
    * `CouponApplyDropped.reason` = `CouponDropReason` = `couponDropReasonSchema` in
-   * `packages/contracts/src/carts.ts`, and the seven members below are that
-   * enum's, in its order. The bundle happens to hold a sentence for each of the
-   * seven today, so reading the bundle instead would give the same answer — but
+   * `packages/contracts/src/carts.ts`, and the members below are that
+   * enum's, in its order. The bundle happens to hold a sentence for each of
+   * them today, so reading the bundle instead would give the same answer — but
    * only by coincidence: the bundle is a lower bound, and a reason added to the
    * enum before its sentence is written would be missing from it. The enum is the
    * authority because it is what the raise site can actually produce.
@@ -198,6 +208,7 @@ export const manifest = defineModuleManifest({
         'wrong_customer_group',
         'wrong_organization',
         'coupon_format_invalid',
+        'usage_limit_reached',
       ],
     },
     { code: 'CART_EMPTY' },
@@ -205,6 +216,7 @@ export const manifest = defineModuleManifest({
     // Issue #86 — the two refusals `CartService.addItem` raised as
     // `VALIDATION_FAILED`, a code whose message the envelope never replaces.
     { code: 'CART_PRODUCT_QUOTE_ONLY' },
+    { code: 'CART_PRODUCT_COMPOSITE' },
     { code: 'CART_QUANTITY_INVALID' },
     // A cart line is ordered at its stored price, so a line with no price to
     // store is refused rather than stored at zero.
@@ -259,6 +271,11 @@ export const manifest = defineModuleManifest({
   permissions: [
     { code: 'carts:read', label: 'View customer carts' },
     { code: 'carts:reject', label: 'Reject a cart pending organization approval' },
+    {
+      code: 'carts:approval_limit:write',
+      label: "Set the amount up to which an organization's carts need no approval",
+      requires: ['customers:read'],
+    },
   ],
   /**
    * What a member's organization role may do with carts
@@ -315,6 +332,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/organization/carts/…' },
       ],
     },
     {
@@ -328,6 +346,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/cart' },
       ],
     },
     {
@@ -343,6 +362,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/cart' },
       ],
     },
   ],
@@ -361,6 +381,19 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openCarts.keywords',
       weight: 200,
     },
+    // `specs/225-cart-approval-limit/` — set on an organization's Commerce tab, reached from the list.
+    {
+      id: 'set-cart-approval-limit',
+      labelKey: 'actions.setApprovalLimit.label',
+      descriptionKey: 'actions.setApprovalLimit.description',
+      icon: 'ShieldCheck',
+      targetRoute: '/organizations',
+      requiredPermission: 'carts:approval_limit:write',
+      entryApiRoute: '/api/v1/admin/organizations/:id/cart-approval-limit',
+      keywords: ['cart', 'approval', 'limit', 'organization'],
+      keywordsKey: 'actions.setApprovalLimit.keywords',
+      weight: 210,
+    },
   ],
   /**
    * `specs/192-organization-merge/` T043 — an Organization merge re-points the
@@ -375,10 +408,18 @@ export const manifest = defineModuleManifest({
         host: 'organization',
         key: 'carts',
         phase: 'records',
+        // The first basket is opened in SQL, which asks the freeze itself (issue #3097).
+        freeze: 'guarded',
         references: [
           { entity: 'Cart', property: 'organizationId', disposition: 're_point' },
           { entity: 'Cart', property: 'buyingForOrganizationId', disposition: 're_point' },
         ],
+      },
+      {
+        // `specs/225-cart-approval-limit/` — the survivor's limit counts; without one it has none.
+        host: 'organization',
+        key: 'kept-on-loser',
+        references: [{ entity: 'CartApprovalLimit', property: 'organizationId', disposition: 'survivor_wins' }],
       },
     ],
   },

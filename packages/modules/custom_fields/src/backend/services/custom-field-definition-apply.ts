@@ -59,7 +59,9 @@ export class CustomFieldDefinitionError extends Error {
       | 'customer_input_value_type'
       | 'admin_access_required'
       // `specs/193-admin-form-extensions/` D-300.56, T137 (a) — a new customer or order definition keyed `extensions`.
-      | 'key_reserved',
+      | 'key_reserved'
+      // `specs/223-project-value-and-parties/` FR-044 — the web-address mark on a field that is not text.
+      | 'web_address_unsupported',
     message: string,
     /**
      * What a refusal's sentence names (feature 157): the field `key`, an
@@ -111,6 +113,21 @@ export function assertListFilterSupported(entityType: string, listFilter: boolea
     throw new CustomFieldDefinitionError(
       'list_filter_unsupported',
       `Fields of entity type "${entityType}" cannot be used as list filters.`,
+    );
+  }
+}
+
+/**
+ * `webAddress: true` only on a `text` field (`specs/223-project-value-and-parties/`
+ * FR-044, research R-9), judged on the resulting value type; `false` and
+ * absence are always accepted.
+ */
+export function assertWebAddressAllowed(key: string, valueType: string, webAddress: boolean | undefined): void {
+  if (webAddress === true && valueType !== 'text') {
+    throw new CustomFieldDefinitionError(
+      'web_address_unsupported',
+      `Field "${key}" is not a text field, so it cannot be a web address.`,
+      { key },
     );
   }
 }
@@ -353,6 +370,7 @@ export async function applyCreateDefinition(
   assertValueTypeOffered(input.entityType, input.valueType);
   assertOptionsRule(input.valueType, input.options);
   assertListFilterSupported(input.entityType, input.listFilter);
+  assertWebAddressAllowed(input.key, input.valueType, input.webAddress);
   assertCarryPairsOffered(input.entityType, input.key, input.carryTo);
   const existing = await em.findOne(CustomFieldDefinition, {
     entityType: input.entityType,
@@ -375,6 +393,7 @@ export async function applyCreateDefinition(
     sortOrder: input.sortOrder,
     config: input.config,
     listFilter: input.listFilter ?? false,
+    webAddress: input.webAddress ?? false,
     carryTo: [...(input.carryTo ?? [])],
     customerInput,
     adminAccess,
@@ -414,6 +433,8 @@ export async function applyUpdateDefinition(
     adminAccess,
   });
   assertListFilterSupported(def.entityType, patch.listFilter);
+  const resultingValueType = patch.valueType ?? def.valueType;
+  assertWebAddressAllowed(def.key, resultingValueType, patch.webAddress);
   assertCarryPairsOffered(
     def.entityType,
     def.key,
@@ -438,6 +459,10 @@ export async function applyUpdateDefinition(
   if (patch.sortOrder !== undefined) def.sortOrder = patch.sortOrder;
   if (patch.config !== undefined) def.config = patch.config;
   if (patch.listFilter !== undefined) def.listFilter = patch.listFilter;
+  if (patch.webAddress !== undefined) def.webAddress = patch.webAddress;
+  // A field whose type moves away from `text` stops being a web address
+  // (contracts/admin-api.md §1); its stored values are not touched.
+  if (resultingValueType !== 'text') def.webAddress = false;
   if (patch.carryTo !== undefined) def.carryTo = [...patch.carryTo];
   if (patch.customerInput !== undefined) def.customerInput = customerInput;
   if (patch.adminAccess !== undefined) def.adminAccess = adminAccess;

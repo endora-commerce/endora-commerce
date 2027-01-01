@@ -95,16 +95,36 @@ export interface RobotsPolicy {
   readonly index: boolean;
   /** `false` asks search engines not to follow the links on its pages. */
   readonly follow: boolean;
+  /** The rule for filtered listings. Absent from an older backend: no filter-threshold rule. */
+  readonly listings?: ListingRobotsPolicy;
+}
+
+/** From how many filters a category or catalogue listing is `noindex, follow`; `null` = never. */
+export interface ListingRobotsPolicy {
+  readonly noindexFromFilterCount: number | null;
+}
+
+/** Whether `value` is a {@link ListingRobotsPolicy}: `null`, or a whole number from 1. */
+function isListingRobotsPolicy(value: unknown): value is ListingRobotsPolicy {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const count = (value as { noindexFromFilterCount?: unknown }).noindexFromFilterCount;
+  return count === null || (Number.isSafeInteger(count) && (count as number) >= 1);
 }
 
 /**
- * Whether `body` is `{ data: { index: boolean, follow: boolean } }`.
+ * Whether `body` is `{ data: { index: boolean, follow: boolean, listings? } }`.
  *
- * Strict about the two members it reads and tolerant of any it does not know,
+ * Strict about the members it reads and tolerant of any it does not know,
  * exactly as the schema is: a backend that later adds a field must not make
  * this storefront read the answer as unreadable.
  */
 export function isRobotsPolicyResponse(body: unknown): body is { data: RobotsPolicy } {
+  if (!hasIndexAndFollow(body)) return false;
+  const { listings } = body.data as { listings?: unknown };
+  return listings === undefined || isListingRobotsPolicy(listings);
+}
+
+function hasIndexAndFollow(body: unknown): body is { data: { index: boolean; follow: boolean } } {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   const data = (body as { data?: unknown }).data;
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return false;
@@ -124,7 +144,7 @@ export const ROBOTS_POLICY_PATH = '/api/v1/storefront/seo/robots-policy';
  * file is in the middleware bundle. The two texts are the operator's, exactly
  * as stored; `lib/seo/robots-txt.ts` says what a served file does with them.
  */
-export interface CrawlerFiles extends RobotsPolicy {
+export interface CrawlerFiles extends Omit<RobotsPolicy, 'listings'> {
   /** The operator's custom `robots.txt` instructions, or `''`. */
   readonly robotsTxtCustom: string;
   /** The operator's additional `llms.txt` content, or `''`. */
@@ -153,6 +173,13 @@ export interface CrawlerFiles extends RobotsPolicy {
    * that feature, whose channels are all open — read as `true`.
    */
   readonly anonymousAccess?: boolean;
+  /**
+   * The channel's sitemap index address (`specs/217-sitemap-index/`), or `null`
+   * when the channel advertises no sitemap — closed, `noindex`, or no configured
+   * storefront address. Absent from a backend older than that feature: the
+   * files then name this deployment's own `/sitemap.xml`, as before.
+   */
+  readonly sitemapUrl?: string | null;
 }
 
 /** In {@link CrawlerFiles.unreadable}: the channel's default robots is not known. */
@@ -172,6 +199,16 @@ export const UNREADABLE_LLMS_TXT = 'llmsTxtAdditional';
  */
 export const CRAWLER_TEXT_MAX_LENGTH = 65_536;
 
+function isAbsoluteHttpUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function isCrawlerText(value: unknown): value is string {
   return typeof value === 'string' && value.length <= CRAWLER_TEXT_MAX_LENGTH;
 }
@@ -183,17 +220,20 @@ function isCrawlerText(value: unknown): value is string {
  * {@link isRobotsPolicyResponse} is, and for the same reason.
  */
 export function isCrawlerFilesResponse(body: unknown): body is { data: CrawlerFiles } {
-  if (!isRobotsPolicyResponse(body)) return false;
-  const { robotsTxtCustom, llmsTxtAdditional, shop, unreadable, anonymousAccess } = body.data as {
+  if (!hasIndexAndFollow(body)) return false;
+  const { robotsTxtCustom, llmsTxtAdditional, shop, unreadable, anonymousAccess, sitemapUrl } = body.data as {
     robotsTxtCustom?: unknown;
     llmsTxtAdditional?: unknown;
     shop?: unknown;
     unreadable?: unknown;
     anonymousAccess?: unknown;
+    sitemapUrl?: unknown;
   };
   if (!isCrawlerText(robotsTxtCustom) || !isCrawlerText(llmsTxtAdditional)) return false;
   // Optional, and a boolean when it is there.
   if (anonymousAccess !== undefined && typeof anonymousAccess !== 'boolean') return false;
+  // Optional, and an absolute address or `null` when it is there.
+  if (sitemapUrl !== undefined && sitemapUrl !== null && !isAbsoluteHttpUrl(sitemapUrl)) return false;
   // Optional, and a list of names when it is there. Which names is not judged:
   // a later backend may name something this storefront has never heard of.
   if (
@@ -259,7 +299,8 @@ export type RobotsPolicyRead = CrawlerRead<RobotsPolicy>;
 export type CrawlerFilesRead = CrawlerRead<CrawlerFiles>;
 
 /** A definitive answer — the only kind that is cached and the only kind that is "known". */
-type Known<T> = Exclude<CrawlerRead<T>, { kind: 'unknown' }>;
+export type KnownRead<T> = Exclude<CrawlerRead<T>, { kind: 'unknown' }>;
+type Known<T> = KnownRead<T>;
 
 interface Entry<T> {
   /** The last definitive answer, of any age. */
@@ -336,10 +377,32 @@ export interface Question<T> {
    * members this storefront was written for leave it.
    */
   readonly parse: (body: unknown) => T | null;
+  /**
+   * How long an answer is served without asking again; {@link FRESH_FOR_MS} when absent. The URL
+   * redirect map asks every 15 s (`lib/redirects/redirect-map.ts`).
+   */
+  readonly freshForMs?: number;
+  /**
+   * Request headers derived from what is known — a conditional GET's `If-None-Match`. None when
+   * absent.
+   */
+  readonly requestHeaders?: (known: KnownRead<T> | null) => Readonly<Record<string, string>>;
+  /**
+   * The answer `response` means, given what is known: a definitive answer, or `null` for
+   * unreadable. When absent, the table in this module's doc decides, through {@link parse}. A
+   * question whose statuses mean something else — the redirect map keeps its copy on a `404`, and
+   * keeps it on a `304` — classifies for itself; every other rule here applies unchanged.
+   */
+  readonly classify?: (response: Response, known: KnownRead<T> | null) => Promise<KnownRead<T> | null>;
 }
 
 export interface ChannelCache<T> {
-  read(channelCode: string | undefined): Promise<CrawlerRead<T>>;
+  /**
+   * `freshForMs` asks for a copy no older than that, where a shorter time than the question's own
+   * matters to this one caller; everything else — one shared read, the back-off, the refresh
+   * budget — is the same.
+   */
+  read(channelCode: string | undefined, freshForMs?: number): Promise<CrawlerRead<T>>;
   size(): number;
 }
 
@@ -354,14 +417,17 @@ export interface ChannelCache<T> {
 export function createChannelCache<T>(deps: CrawlerPolicyReaderDeps, question: Question<T>): ChannelCache<T> {
   const entries = new Map<string, Entry<T>>();
 
+  const freshFor = question.freshForMs ?? FRESH_FOR_MS;
+
   /** One read of the backend, classified. `null` means unreadable. */
-  async function ask(channelCode: string | undefined): Promise<Known<T> | null> {
+  async function ask(channelCode: string | undefined, known: Known<T> | null): Promise<Known<T> | null> {
     let response: Response;
     try {
       response = await deps.fetch(`${deps.baseUrl()}${question.path}`, {
         headers: {
           accept: 'application/json',
           ...channelHeaders(channelCode),
+          ...(question.requestHeaders?.(known) ?? {}),
         },
         // This module is the cache; nothing underneath it may be one too.
         cache: 'no-store',
@@ -371,6 +437,7 @@ export function createChannelCache<T>(deps: CrawlerPolicyReaderDeps, question: Q
       return null;
     }
 
+    if (question.classify !== undefined) return await question.classify(response, known);
     if (response.status === 404) return { kind: 'none' };
     if (response.status === 503) {
       return saysModuleDisabled(await jsonOrNull(response)) ? { kind: 'none' } : null;
@@ -417,13 +484,13 @@ export function createChannelCache<T>(deps: CrawlerPolicyReaderDeps, question: Q
   return {
     size: () => entries.size,
 
-    async read(channelCode) {
+    async read(channelCode, freshForMs = freshFor) {
       const key = channelKey(channelCode);
       const entry = entryFor(key);
       const lastKnown = (): CrawlerRead<T> => entry.known ?? { kind: 'unknown' };
 
       const now = deps.now();
-      if (entry.known !== null && now - entry.knownAt < FRESH_FOR_MS) return entry.known;
+      if (entry.known !== null && now - entry.knownAt < Math.min(freshFor, freshForMs)) return entry.known;
       if (entry.failedAt !== null && now - entry.failedAt < FAILURE_BACKOFF_MS) return lastKnown();
 
       // A read older than any read can be is one this process was frozen
@@ -437,7 +504,7 @@ export function createChannelCache<T>(deps: CrawlerPolicyReaderDeps, question: Q
         // `ask` turns every failure into `null`; the `catch` is for whatever it
         // did not foresee. This promise never rejects, which is what makes it
         // safe to leave running after the request that started it has answered.
-        const started: Promise<CrawlerRead<T>> = ask(channelCode)
+        const started: Promise<CrawlerRead<T>> = ask(channelCode, entry.known)
           .catch(() => null)
           .then((answer) => {
             // Superseded: a later read took this one's place, and its answer —
@@ -492,7 +559,15 @@ export function createCrawlerPolicyReader(deps: CrawlerPolicyReaderDeps): Crawle
   const policies = createChannelCache<RobotsPolicy>(deps, {
     path: ROBOTS_POLICY_PATH,
     parse: (body) =>
-      isRobotsPolicyResponse(body) ? { index: body.data.index, follow: body.data.follow } : null,
+      isRobotsPolicyResponse(body)
+        ? {
+            index: body.data.index,
+            follow: body.data.follow,
+            ...(body.data.listings !== undefined
+              ? { listings: { noindexFromFilterCount: body.data.listings.noindexFromFilterCount } }
+              : {}),
+          }
+        : null,
   });
   const files = createChannelCache<CrawlerFiles>(deps, {
     path: CRAWLER_FILES_PATH,
@@ -513,6 +588,7 @@ export function createCrawlerPolicyReader(deps: CrawlerPolicyReaderDeps): Crawle
             ...(body.data.anonymousAccess !== undefined
               ? { anonymousAccess: body.data.anonymousAccess }
               : {}),
+            ...(body.data.sitemapUrl !== undefined ? { sitemapUrl: body.data.sitemapUrl } : {}),
           }
         : null,
   });

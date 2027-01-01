@@ -123,16 +123,24 @@ export class I18nService {
    * by reading the JSON files at `<modulePath>/<bundlesDir>/<lang>.json`.
    * The loader rejects malformed input via `BundleLoadError`; the
    * lifecycle orchestrator surfaces that error as the install failure.
+   *
+   * `changed` names the languages whose **stored** entries differ from the
+   * file, compared as `jsonb`, so key order is not a change. A language with
+   * no row before this call is not in it: a first install has no override
+   * written against the module's texts to move or re-classify. It is what
+   * lets `module:install` say when `i18n:reload` has work to do (issue
+   * #2483); the `version` still advances on every pass, changed or not.
    */
   async installBundlesForModule(
     moduleId: string,
     modulePath: string,
     bundlesDir: string,
     em?: EntityManager,
-  ): Promise<{ installed: SupportedAdminLanguage[] }> {
+  ): Promise<{ installed: SupportedAdminLanguage[]; changed: SupportedAdminLanguage[] }> {
     const loaded = loadModuleBundles(moduleId, modulePath, bundlesDir);
     const targetEm = em ?? this.em();
     const installed: SupportedAdminLanguage[] = [];
+    const changed: SupportedAdminLanguage[] = [];
     for (const [language, entries] of loaded.byLanguage) {
       // Single-statement UPSERT — INSERT bumps `version` via the column
       // default (nextval); the conflict UPDATE bumps it explicitly so
@@ -144,22 +152,32 @@ export class I18nService {
       // caller that passes a transactional `em` — as the signature invites, and
       // as the install path's revert semantics assume — got rows that outlived
       // its rollback (issue #200).
-      await targetEm.execute(
-        `insert into "translation_bundles" ("module_id", "language_code", "entries", "installed_at", "updated_at") ` +
+      //
+      // The `previous` CTE reads the row as it was before this statement — every
+      // part of one statement sees the same snapshot — so `changed` compares the
+      // stored entries with the file without a second round-trip, and is false
+      // for a row this statement inserts.
+      const [row] = await targetEm.execute<Array<{ changed: boolean }>>(
+        `with "previous" as (select "entries" from "translation_bundles" ` +
+          `where "module_id" = ? and "language_code" = ?) ` +
+          `insert into "translation_bundles" ("module_id", "language_code", "entries", "installed_at", "updated_at") ` +
           `values (?, ?, ?::jsonb, now(), now()) ` +
           `on conflict ("module_id", "language_code") do update set ` +
           `"entries" = excluded."entries", ` +
           `"version" = nextval('translation_bundles_version_seq'), ` +
-          `"updated_at" = now()`,
-        [moduleId, language, JSON.stringify(entries)],
+          `"updated_at" = now() ` +
+          `returning exists (select 1 from "previous") ` +
+          `and "entries" is distinct from (select "entries" from "previous") as "changed"`,
+        [moduleId, language, moduleId, language, JSON.stringify(entries)],
       );
       installed.push(language);
+      if (row?.changed === true) changed.push(language);
     }
     // Force the next read for any affected language to rebuild from DB.
     for (const language of installed) {
       this.ownStore?.invalidate(language);
     }
-    return { installed };
+    return { installed, changed };
   }
 
   /** Hard-uninstall — soft-uninstall is a no-op (data-model §3). */

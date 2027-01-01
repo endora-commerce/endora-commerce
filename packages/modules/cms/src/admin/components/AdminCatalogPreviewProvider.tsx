@@ -13,9 +13,10 @@ import type {
   FormEditorNote,
   NewsletterConsentBlockData,
 } from '@endora-commerce/cms-components/utils/catalog-preview-bridge';
-import type { PublicFormDefinition } from '@endora-commerce/contracts';
+import { productHasSlug, type PublicFormDefinition } from '@endora-commerce/contracts';
+import { fetchStoredProducts } from '@endora-commerce/page-builder-admin';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   mapAdminProductToCmsSummary,
   pickAdminLocalizedName,
@@ -38,10 +39,12 @@ interface AdminCategory {
   parentCategoryId: string | null;
   name: Record<string, string>;
   slug: string;
+  /** The slugs it had before (issues #3087, #3088). */
+  formerSlugs?: string[];
   sortOrder: number;
 }
 
-function buildCategoryTree(categories: AdminCategory[]): CmsCategoryNode[] {
+function buildCategoryTree(categories: AdminCategory[], language: string): CmsCategoryNode[] {
   const byParent = new Map<string | null, AdminCategory[]>();
   for (const cat of categories) {
     const key = cat.parentCategoryId;
@@ -55,8 +58,9 @@ function buildCategoryTree(categories: AdminCategory[]): CmsCategoryNode[] {
 
   const toNode = (cat: AdminCategory): CmsCategoryNode => ({
     id: cat.id,
-    name: pickAdminLocalizedName(cat.name, cat.slug),
+    name: pickAdminLocalizedName(cat.name, cat.slug, language),
     slug: cat.slug,
+    ...(cat.formerSlugs ? { formerSlugs: cat.formerSlugs } : {}),
     sortOrder: cat.sortOrder,
     productCount: 0,
     children: (byParent.get(cat.id) ?? []).map(toNode),
@@ -111,7 +115,10 @@ function flattenBlogCategories(nodes: AdminBlogCategoryNode[]): AdminBlogCategor
  * admin asset read. A missing `blog` (its admin API answers 404 or 503) fails
  * the read, and the block shows its preview note.
  */
-async function fetchAdminBlogPosts(query: { limit: number; categorySlug?: string }): Promise<CmsBlogPostCard[]> {
+async function fetchAdminBlogPosts(
+  query: { limit: number; categorySlug?: string },
+  language: string,
+): Promise<CmsBlogPostCard[]> {
   const categories = flattenBlogCategories(
     (await apiClient.get<{ tree: AdminBlogCategoryNode[] }>('/api/v1/admin/blog/categories')).tree,
   );
@@ -141,12 +148,12 @@ async function fetchAdminBlogPosts(query: { limit: number; categorySlug?: string
       return {
         id: post.id,
         slug: post.slug,
-        name: pickAdminLocalizedName(post.name, post.slug),
+        name: pickAdminLocalizedName(post.name, post.slug, language),
         publishedAt: post.publishedAt,
         excerpt: post.description,
         mainImageUrl,
         primaryCategorySlug: category?.slug ?? null,
-        primaryCategoryName: category ? pickAdminLocalizedName(category.name, category.slug) : null,
+        primaryCategoryName: category ? pickAdminLocalizedName(category.name, category.slug, language) : null,
         url: `/blog/${post.slug}`,
       };
     }),
@@ -200,21 +207,17 @@ export async function fetchAdminNewsletterConsents(language: string | undefined)
   return { items: response.data.items };
 }
 
-function createAdminCatalogPreviewApi(formNotes: Readonly<Record<FormEditorNote, string>>): CatalogPreviewApi {
+/** `language` is the one being edited: categories and posts are named in it (issue #2602). */
+function createAdminCatalogPreviewApi(
+  formNotes: Readonly<Record<FormEditorNote, string>>,
+  language: string,
+): CatalogPreviewApi {
   return {
     async fetchProductsBySlugs(slugs: string[]): Promise<CmsProductSummary[]> {
       if (slugs.length === 0) return [];
-      const unique = [...new Set(slugs)];
-      const found = await Promise.all(
-        unique.map(async (slug) => {
-          const rows = await fetchAdminProducts({ q: slug, pageSize: 10 });
-          return rows.find((p) => p.slug === slug) ?? null;
-        }),
-      );
-      const bySlug = new Map(
-        found.filter(Boolean).map((p) => [p!.slug, mapAdminProductToCmsSummary(p!)]),
-      );
-      return slugs.map((slug) => bySlug.get(slug)).filter(Boolean) as CmsProductSummary[];
+      const products = await fetchStoredProducts(slugs);
+      const found = new Set(slugs.map((slug) => products.find((product) => productHasSlug(product, slug))));
+      return [...found].flatMap((product) => (product ? [mapAdminProductToCmsSummary(product)] : []));
     },
 
     async fetchProductsList(query: {
@@ -235,24 +238,36 @@ function createAdminCatalogPreviewApi(formNotes: Readonly<Record<FormEditorNote,
 
     async fetchCategoryTree(): Promise<CmsCategoryNode[]> {
       const res = await apiClient.get<{ data: AdminCategory[] }>('/api/v1/admin/catalog/categories');
-      return buildCategoryTree(res.data);
+      return buildCategoryTree(res.data, language);
     },
 
-    fetchBlogPosts: fetchAdminBlogPosts,
+    fetchBlogPosts: (query) => fetchAdminBlogPosts(query, language),
     fetchForm: (formId: string) => fetchAdminFormRead(formId, formNotes),
     fetchNewsletterConsents: () => fetchAdminNewsletterConsents(undefined),
   };
 }
 
-export function AdminCatalogPreviewProvider({ children }: { children: ReactNode }): React.ReactElement {
+/**
+ * `language` is the content language being edited; without one, the admin's
+ * (issue #2602).
+ */
+export function AdminCatalogPreviewProvider({
+  language: editedLanguage = null,
+  children,
+}: {
+  language?: string | null;
+  children: ReactNode;
+}): React.ReactElement {
   const t = useTranslation('cms');
+  const { language: adminLanguage } = useTranslationContext();
+  const language = editedLanguage || adminLanguage;
   const draft = t('blocks.form.note.draft');
   const closed = t('blocks.form.note.closed');
   const notFound = t('blocks.form.note.notFound');
   const forbidden = t('blocks.form.note.forbidden');
   const api = useMemo(
-    () => createAdminCatalogPreviewApi({ draft, closed, not_found: notFound, forbidden }),
-    [draft, closed, notFound, forbidden],
+    () => createAdminCatalogPreviewApi({ draft, closed, not_found: notFound, forbidden }, language),
+    [draft, closed, notFound, forbidden, language],
   );
   return <CmsCatalogPreviewProvider api={api}>{children}</CmsCatalogPreviewProvider>;
 }

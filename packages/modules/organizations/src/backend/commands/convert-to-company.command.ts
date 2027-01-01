@@ -12,11 +12,12 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Organization } from '../entities/organization.entity.js';
+import { deleteOrganizationValueChanges } from '../services/organization-value-store.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
-import { taxIdExistsRefusal } from '../services/organization-write.js';
+import { assertTaxIdAcceptable, taxIdExistsRefusal } from '../services/organization-write.js';
 import { taxIdAvailableFor } from './create-organization.command.js';
 
 /** The event name, as `OrganizationEvents` declares it. */
@@ -114,6 +115,8 @@ export function makeConvertToCompanyCommand(
       if (!org) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
       if (!org.isPersonal) throw conversionRefusal('not_personal');
       if (org.deletedAt) throw conversionRefusal('deleted');
+      // Issue #3292 — a personal organization has no tax id to keep, so the new one is always checked.
+      assertTaxIdAcceptable({ taxId: input.taxId, country: input.registeredAddress.country }, 'taxId');
 
       const taxId = normalizeTaxId(input.taxId);
       const rootId = org.path.split('/').filter(Boolean)[0] ?? org.id;
@@ -158,6 +161,10 @@ export function makeConvertToCompanyCommand(
         taxId: org.taxId ?? null,
         vatStatus: org.vatStatus,
       };
+      // Issue #1031 — the earlier rows are a private person's values, and the
+      // record is a company's from here on: they go, and this write keeps none.
+      // The history says that it was converted, when, and what changed.
+      await deleteOrganizationValueChanges(em, org.id);
       const now = new Date();
       approvalStamped = !org.approvedAt;
       org.isPersonal = false;

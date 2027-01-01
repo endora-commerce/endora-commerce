@@ -27,6 +27,7 @@ function render(input: {
   convertRefusal?: 'head_office_contact' | null;
   canConvert?: boolean;
   canResubmit?: boolean;
+  awaitingSeller?: boolean;
 }): string {
   const gate = rfqValidityGate({
     status: input.status,
@@ -46,6 +47,7 @@ function render(input: {
       convertAction={noop}
       resubmitAction={noop}
       convertRefusal={input.convertRefusal ?? null}
+      awaitingSeller={input.awaitingSeller ?? false}
       {...(input.canConvert !== undefined ? { canConvert: input.canConvert } : {})}
       {...(input.canResubmit !== undefined ? { canResubmit: input.canResubmit } : {})}
     />,
@@ -217,13 +219,16 @@ describe('Place order for a quote of another organization (199 D-8)', () => {
     expect(pl).toMatch(/role="note"/);
   });
 
-  it('explains the missing Submit again on a Canceled quote for a head-office viewer (issue #2371.3)', () => {
-    const html = render({ status: 'Canceled', awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
+  // `specs/219-quote-base-document/` (FR-054) — *Submit again* is all a Superseded quote keeps, so
+  // a head-office viewer meets it disabled and told why, as on a Canceled one.
+  it.each(['Canceled', 'Superseded'] as const)('explains the missing Submit again on a %s quote for a head-office viewer (issue #2371.3)', (status) => {
+    const html = render({ status, awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
     expect(html).toContain(sentence('en-US'));
     expect(html).toMatch(/role="note"/);
     expect(html).toContain('>Submit again<');
     expect(html).not.toContain('Place order from this quote');
     expect(disabledCount(html)).toBe(1);
+    expect(html).toContain('aria-describedby="rfq-convert-refusal-notice"');
   });
 
   it('says nothing about it while the quote is still awaiting a decision', () => {
@@ -244,5 +249,22 @@ describe('Place order for a quote of another organization (199 D-8)', () => {
     expect(html).toMatch(/role="note"/);
     expect(html).not.toContain('Place order from this quote');
     expect(html).not.toContain('Submit again');
+  });
+});
+
+describe('a quote with a line only the seller can complete (#3558)', () => {
+  it('says so and keeps Place order from being pressed', () => {
+    for (const locale of ['en-US', 'pl-PL']) {
+      const html = render({ status: 'Approved', awaiting: false, expiresAt: FUTURE, awaitingSeller: true, locale });
+      expect(html).toContain(tForLocale(locale)('account.quoteRequest.error.QUOTE_AWAITING_SELLER'));
+      expect(html).toContain('aria-describedby="rfq-awaiting-seller-notice"');
+      expect(disabledCount(html)).toBe(1);
+    }
+  });
+
+  it('leaves the acceptance of an offer open: the price is not what is missing', () => {
+    const html = render({ status: 'Pending', awaiting: true, expiresAt: FUTURE, awaitingSeller: true });
+    expect(html).toContain('id="rfq-awaiting-seller-notice"');
+    expect(disabledCount(html)).toBe(0);
   });
 });

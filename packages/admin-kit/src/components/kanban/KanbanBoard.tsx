@@ -128,6 +128,11 @@ export interface KanbanBoardLabels<TItem, TColumn> {
   dropped: (item: TItem, from: TColumn, to: TColumn) => string;
   /** Dropped on a lane that does not accept this card. Nothing was called. */
   refused: (item: TItem, from: TColumn, to: TColumn) => string;
+  /**
+   * Why a lane refuses the lifted card, the tooltip of its ⊘ marker. Omitted, or answering
+   * `undefined`, the marker has none.
+   */
+  refusedReason?: (item: TItem, column: TColumn) => string | undefined;
   /** Cancelled, dropped outside every lane, or dropped where it came from. */
   cancelled: (item: TItem, from: TColumn) => string;
   /** The caller's promise rejected and the card went back. */
@@ -155,6 +160,11 @@ export interface KanbanBoardProps<TItem, TColumn> {
    * `labels.moveFailed`; showing its reason on screen is the caller's.
    */
   onMove: (itemId: string, fromColumnId: string, toColumnId: string) => void | Promise<unknown>;
+  /**
+   * A card was dropped on another lane that refuses it. Nothing moved, and `labels.refused` is
+   * spoken; showing the refusal on screen is the caller's.
+   */
+  onRefuse?: (itemId: string, fromColumnId: string, toColumnId: string) => void;
   /**
    * The card's content. It owes the non-drag way to move the card (see the
    * header of this file). Mark anything else that must not start a drag with a
@@ -403,6 +413,8 @@ interface KanbanLaneProps<TColumn> {
   label: string;
   columnState: KanbanColumnState;
   dropState: KanbanDropState | undefined;
+  /** The tooltip of the ⊘ marker of a refusing lane. */
+  refusedReason: string | undefined;
   itemCount: number;
   header: (state: KanbanColumnRenderState) => ReactNode;
   footer: ((state: KanbanColumnRenderState) => ReactNode) | undefined;
@@ -411,7 +423,7 @@ interface KanbanLaneProps<TColumn> {
 }
 
 function KanbanLane<TColumn>(props: KanbanLaneProps<TColumn>): ReactNode {
-  const { column, columnId, label, columnState, dropState, itemCount, header, footer, slot, children } =
+  const { column, columnId, label, columnState, dropState, refusedReason, itemCount, header, footer, slot, children } =
     props;
   const data: LaneData<TColumn> = { column, columnId };
   const { setNodeRef, isOver: isOverLane } = useDroppable({ id: columnId, data });
@@ -442,7 +454,9 @@ function KanbanLane<TColumn>(props: KanbanLaneProps<TColumn>): ReactNode {
       <div className="px-3 pt-3">{header(state)}</div>
       {/* Colour and opacity are not the only sign that a lane refuses the card. */}
       {dropState === 'refused' ? (
-        <Ban aria-hidden="true" className="absolute right-2 top-2 size-4 text-destructive" />
+        <span title={refusedReason} className="absolute right-2 top-2">
+          <Ban aria-hidden="true" className="size-4 text-destructive" />
+        </span>
       ) : null}
       {slot === null ? null : <div className="px-3 pt-2">{slot}</div>}
       {/* The cards scroll, the header and the footer do not. It only ever
@@ -470,6 +484,7 @@ export function KanbanBoard<TItem, TColumn>(props: KanbanBoardProps<TItem, TColu
     getItemId,
     canDrop,
     onMove,
+    onRefuse,
     renderCard,
     renderColumnHeader,
     renderColumnFooter,
@@ -555,7 +570,11 @@ export function KanbanBoard<TItem, TColumn>(props: KanbanBoardProps<TItem, TColu
     setActive(null);
     const card = cardData<TItem>(event.active);
     const lane = laneData<TColumn>(event.over);
-    if (card === undefined || lane === undefined || !accepts(card, lane.columnId)) return;
+    if (card === undefined || lane === undefined || lane.columnId === card.columnId) return;
+    if (!accepts(card, lane.columnId)) {
+      onRefuse?.(getItemId(card.item), card.columnId, lane.columnId);
+      return;
+    }
 
     const itemId = getItemId(card.item);
     const from = card.columnId;
@@ -637,6 +656,9 @@ export function KanbanBoard<TItem, TColumn>(props: KanbanBoardProps<TItem, TColu
               label={labels.column(column)}
               columnState={columnState}
               dropState={dropState}
+              refusedReason={
+                dropState === 'refused' && active !== null ? labels.refusedReason?.(active.item, column) : undefined
+              }
               itemCount={items.length}
               header={(state) => renderColumnHeader(column, state)}
               footer={

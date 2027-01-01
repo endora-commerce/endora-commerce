@@ -66,11 +66,14 @@ pnpm run worker
 # W klonie repozytorium Endora Commerce:
 BACKEND_ROLE=api pnpm --filter backend run start
 pnpm --filter backend run worker          # production (built)
-pnpm --filter backend run worker:dev      # development (tsx watch)
+pnpm --filter backend run worker:dev      # development (watch)
 ```
 
-Instancja nie ma workera w trybie obserwowania zmian: `pnpm run dev` uruchamia API razem z
-workerami, a tego potrzebuje komputer deweloperski. Instancja utworzona, zanim jej katalog główny
+`worker:dev` uruchamia workera w tej samej pętli obserwowania zmian co
+`pnpm --filter backend run dev` (`backend/scripts/dev.mjs`: esbuild w trybie obserwowania i
+`node --watch`). Istnieje tylko w klonie repozytorium: instancja nie ma workera w trybie
+obserwowania zmian, a jej `pnpm run dev` uruchamia API razem z workerami — tego potrzebuje
+komputer deweloperski. Instancja utworzona, zanim jej katalog główny
 zadeklarował `worker`, nie ma `pnpm run worker`; tam to samo polecenie to
 `pnpm -C backend run worker`.
 

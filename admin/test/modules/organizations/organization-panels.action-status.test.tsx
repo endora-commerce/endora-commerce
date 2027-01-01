@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -171,6 +172,40 @@ describe('HierarchyPanel — the result beside the parent picker (#1499)', () =>
     expect(await screen.findByRole('alert')).toHaveTextContent('organizations.detail.hierarchyError');
     expect(region.textContent).toBe('');
   });
+
+  const chain = (ancestors: unknown[]): void => {
+    getSpy.mockImplementation(async (path: string) => ({ items: path.endsWith('/ancestors') ? ancestors : [] }));
+  };
+  const nameOnlyHint = 'organizations.detail.hierarchyNameOnly';
+  const named = passthroughBundle('core', [...Object.keys(bundle.core ?? {}), nameOnlyHint]);
+
+  it('shows a parent out of reach by its name, as text without a link or a picker, and says why', async () => {
+    chain([{ name: 'Head office', outOfReach: true }]);
+    renderWithI18n(<HierarchyPanel organizationId={ORG} parentId={null} onChanged={vi.fn()} />, named);
+    // As the parent, and in the chain.
+    expect(await screen.findAllByText('Head office')).toHaveLength(2);
+    expect(screen.getByText(nameOnlyHint)).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'pick-parent' })).toBeNull();
+  });
+
+  it('keeps the picker for a parent in reach, and the whole chain by name', async () => {
+    chain([
+      { id: 'p', name: 'Region', parentId: null, depth: 1, status: 'active' },
+      { name: 'Head office', outOfReach: true },
+    ]);
+    renderWithI18n(<HierarchyPanel organizationId={ORG} parentId="p" onChanged={vi.fn()} />, named);
+    expect(await screen.findByText('Head office → Region')).toBeTruthy();
+    expect(screen.getByText(nameOnlyHint)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'pick-parent' })).toBeTruthy();
+  });
+
+  it('says nothing about reach when every organization above is in it', async () => {
+    chain([{ id: 'p', name: 'Region', parentId: null, depth: 0, status: 'active' }]);
+    renderWithI18n(<HierarchyPanel organizationId={ORG} parentId="p" onChanged={vi.fn()} />, named);
+    expect(await screen.findByText('Region')).toBeTruthy();
+    expect(screen.queryByText(nameOnlyHint)).toBeNull();
+  });
 });
 
 describe('VatValidationPanel — the result beside "Validate now" (#1499)', () => {
@@ -246,5 +281,38 @@ describe('VatValidationPanel — an administrator without customers:manage (#210
     await Promise.resolve();
     expect(getSpy).not.toHaveBeenCalled();
     expect(document.querySelector('[data-slot="alert"]')).toBeNull();
+  });
+});
+
+describe('VatValidationPanel — the automatic retry of an unanswered lookup (#1878)', () => {
+  const bundle = {
+    organizations: {
+      'vatValidation.retry.waiting': 'next {when}, attempt {attempt} of {max}',
+      'vatValidation.retry.ended': 'no answer since {since}, {attempts} of {max}',
+    },
+  };
+  const since = '2026-12-28T10:00:00.000Z';
+  const show = (retry: NonNullable<ComponentProps<typeof VatValidationPanel>['summary']['retry']> | null) =>
+    renderWithI18n(
+      <VatValidationPanel
+        organizationId={ORG}
+        canManage={false}
+        summary={{ outcome: 'deferred', provider: 'vies', validatedAt: since, retry }}
+        onChanged={vi.fn()}
+      />,
+      bundle,
+    );
+
+  it('says when the next attempt is and which one, with the limit the API answers', () => {
+    show({ nextAttemptAt: '2026-12-28T10:35:00.000Z', attempts: 1, maxAttempts: 7, since });
+    expect(screen.getByText(/^next .+, attempt 2 of 7$/)).toBeInTheDocument();
+  });
+
+  it('says that the attempts have ended, and nothing when there are none', () => {
+    const { unmount } = show({ nextAttemptAt: null, attempts: 0, maxAttempts: 4, since });
+    expect(screen.getByText(/^no answer since .+, 0 of 4$/)).toBeInTheDocument();
+    unmount();
+    show(null);
+    expect(screen.queryByText(/attempt|no answer/)).toBeNull();
   });
 });

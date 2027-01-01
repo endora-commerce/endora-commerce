@@ -54,6 +54,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `credentials` | no | degrades-without `credentialsService` — the registration company lookup cannot use GUS; Polish lookups use the Ministry of Finance VAT White List alone |
 | `credit_limits` | no | refuses-without `creditLimitReadPort` — the ancestor-chain lookup for who holds a credit limit refuses — no screen reaches it, because its only caller is that module's own service |
 | `customer_notifications` | no | degrades-without `customerNotificationRecordPort` — a registrant gets no entry about their join request's decision in the storefront notification centre; the e-mail still goes out |
+| `newsletter` | no | degrades-without `newsletterAccountSubscriptionPort` — the e-mail to a removed member says nothing about the newsletter |
 | `webhooks` | no | contributes-to `webhookEventRegistry` |
 
 ## Permissions
@@ -80,9 +81,9 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `convert-personal-organization` | `/organizations/convert-to-company` | `organizations:convert-to-company` |
 | `merge-organizations` | `/organizations/merge` | `organizations:merge` |
 | `new-organization` | `/organizations/new` | `customers:manage` |
-| `open-moderation-queue` | `/organizations/moderation` | `customers:read` |
+| `open-moderation-queue` | `/organizations/moderation` | one of `customers:read`, `customers:manage` |
 | `open-organization-join-requests` | `/organizations/join-requests` | `organizations:read-join-requests` |
-| `open-organizations` | `/organizations` | `customers:read` |
+| `open-organizations` | `/organizations` | one of `customers:read`, `customers:manage` |
 | `open-record-merges` | `/organizations/merges` | `organizations:merge` |
 | `open-registration-registry-lookup-settings` | `/settings` | `settings:read` |
 | `open-tax-id-scope` | `/organizations/tax-id-scope` | `organizations:manage-tax-id-scope` |

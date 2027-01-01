@@ -1,4 +1,4 @@
-import { LockMode } from '@mikro-orm/core';
+import { ForeignKeyConstraintViolationException, LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -6,6 +6,7 @@ import {
   type ReorderOpportunityStatusesRequest,
   type SetOpportunityTransitionsRequest,
   type SetOrderStatusMappingsRequest,
+  type SetQuoteTriggerMappingsRequest,
   type SetValueCountingStatusesRequest,
   type UpdateOpportunityStatusRequest,
 } from '@endora-commerce/contracts';
@@ -18,6 +19,7 @@ import {
 import { CrmOpportunityStatus } from '../entities/crm-opportunity-status.entity.js';
 import { CrmOpportunityStatusTransition } from '../entities/crm-opportunity-status-transition.entity.js';
 import { CrmOrderStatusMapping } from '../entities/crm-order-status-mapping.entity.js';
+import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';
 import { CrmValueCountingStatus } from '../entities/crm-value-counting-status.entity.js';
 import { REORDER_WEIGHT_STEP, assertCompleteOrder } from './status-reorder.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
@@ -34,6 +36,72 @@ function workflowInvalid(rule: OpportunityWorkflowRule, message: string): HttpEr
   return new HttpError(422, ERROR_CODES.CRM_WORKFLOW_INVALID, message, { rule, code: rule });
 }
 
+const TRIGGER_MAPPING_STATUS_FK = 'crm_quote_trigger_mappings_status_fk';
+
+/**
+ * Whether an error is the stage foreign key of `crm_quote_trigger_mappings` — a stage deleted
+ * after the mapping set read it. MikroORM wraps the driver's error and copies its fields; the
+ * constraint name is read from it, else from what it wraps.
+ */
+function isTriggerMappingStageGone(error: unknown): boolean {
+  if (!(error instanceof ForeignKeyConstraintViolationException) && (error as { code?: unknown } | null)?.code !== '23503') {
+    return false;
+  }
+  const named = (e: unknown): boolean => (e as { constraint?: unknown } | null | undefined)?.constraint === TRIGGER_MAPPING_STATUS_FK;
+  const e = error as { cause?: unknown; previous?: unknown };
+  return named(error) || named(e.cause) || named(e.previous);
+}
+
+/**
+ * `specs/209-quote-led-crm/` FR-056, research R-15 — a stage of kind `closed` (neither won nor
+ * lost) is offered only in quote-led mode; an existing one keeps working. With the mode off,
+ * creating such a stage or changing a kind to it is refused.
+ */
+function closedKindNotOffered(code: string): HttpError {
+  return workflowInvalid(
+    'closed_kind_not_offered',
+    `The status "${code}" cannot close an opportunity neither won nor lost while quote-led mode is off.`,
+  );
+}
+
+/**
+ * `specs/224-crm-stalled-opportunities/` FR-010, FR-014 — an idle threshold and a win
+ * probability belong to an open status only; the database refuses them too.
+ */
+function stallThresholdNotOpen(code: string): HttpError {
+  return workflowInvalid(
+    'stall_threshold_not_open',
+    `Only an open status can have an alert threshold or a win probability; "${code}" is not open.`,
+  );
+}
+
+/**
+ * The idle threshold and the win probability a write leaves on `status`, whose kind is already
+ * the resulting one: refused on a status that is not open, cleared when the kind moves away
+ * from open (FR-013), and the moment the threshold took its value moved only when it changes
+ * (FR-012).
+ */
+function applyStallSettings(
+  status: CrmOpportunityStatus,
+  patch: { stallThresholdDays?: number | null | undefined; winProbability?: number | null | undefined },
+  now: Date,
+): void {
+  if (status.kind !== 'open') {
+    if ((patch.stallThresholdDays ?? null) !== null || (patch.winProbability ?? null) !== null) {
+      throw stallThresholdNotOpen(status.code);
+    }
+    status.stallThresholdDays = null;
+    status.stallThresholdSetAt = null;
+    status.winProbability = null;
+    return;
+  }
+  if (patch.stallThresholdDays !== undefined && patch.stallThresholdDays !== (status.stallThresholdDays ?? null)) {
+    status.stallThresholdDays = patch.stallThresholdDays;
+    status.stallThresholdSetAt = patch.stallThresholdDays === null ? null : now;
+  }
+  if (patch.winProbability !== undefined) status.winProbability = patch.winProbability;
+}
+
 function statusNotFound(code: string): HttpError {
   return new HttpError(404, ERROR_CODES.NOT_FOUND, `Opportunity status "${code}" not found.`);
 }
@@ -47,6 +115,10 @@ function snapshot(status: CrmOpportunityStatus): Record<string, unknown> {
     isInitial: status.isInitial,
     weight: status.weight,
     color: status.color,
+    // `specs/224-crm-stalled-opportunities/` — configuration values (audit-state.md §5). The
+    // moment the threshold took its value is derived bookkeeping and stays out (§7).
+    stallThresholdDays: status.stallThresholdDays ?? null,
+    winProbability: status.winProbability ?? null,
   };
 }
 
@@ -72,7 +144,14 @@ export class WorkflowConfigService {
      * request's.
      */
     private readonly requestValueRecalculation: () => Promise<unknown> = async () => undefined,
+    /** Whether quote-led mode is on (`specs/209-quote-led-crm/` FR-056); absent means off. */
+    private readonly quoteLed: { modeOn(): Promise<boolean> } | null = null,
   ) {}
+
+  /** Refuses a move into the `closed` kind unless quote-led mode is on. */
+  async #offerClosedKind(code: string): Promise<void> {
+    if (!(await this.quoteLed?.modeOn())) throw closedKindNotOffered(code);
+  }
 
   /**
    * One audited configuration write. `write` performs the change on the
@@ -148,6 +227,7 @@ export class WorkflowConfigService {
             { statusCode: input.code },
           );
         }
+        if (input.kind === 'closed') await this.#offerClosedKind(input.code);
         if (input.isInitial && input.kind !== 'open') {
           throw workflowInvalid(
             'initial_must_be_open',
@@ -163,6 +243,7 @@ export class WorkflowConfigService {
           ...(input.weight !== undefined ? { weight: input.weight } : {}),
           ...(input.color !== undefined ? { color: input.color } : {}),
         });
+        applyStallSettings(status, input, new Date());
         let previousInitial: string | null = null;
         if (input.isInitial) {
           await em.flush();
@@ -180,11 +261,17 @@ export class WorkflowConfigService {
     const fields = Object.keys(patch).filter(
       (key) => patch[key as keyof UpdateOpportunityStatusRequest] !== undefined,
     );
-    // Moving the start status is its own audited act when it is all the request asks for.
+    // Moving the start status is its own audited act when it is all the request asks for; so is
+    // setting the idle threshold (`specs/224-crm-stalled-opportunities/` FR-011).
     const onlyInitial = fields.length === 1 && fields[0] === 'isInitial' && patch.isInitial === true;
+    const onlyThreshold = fields.length === 1 && fields[0] === 'stallThresholdDays';
     await this.#configure(
       {
-        action: onlyInitial ? 'crm.status.set_initial' : 'crm.status.update',
+        action: onlyInitial
+          ? 'crm.status.set_initial'
+          : onlyThreshold
+            ? 'crm.status.set_stall_threshold'
+            : 'crm.status.update',
         objectType: 'crm_opportunity_status',
         objectId: code,
       },
@@ -201,6 +288,8 @@ export class WorkflowConfigService {
         if (patch.weight !== undefined) status.weight = patch.weight;
         if (patch.color !== undefined) status.color = patch.color;
 
+        // A status already `closed` may keep its kind; only moving into it is refused, and only with the mode off.
+        if (patch.kind === 'closed' && status.kind !== 'closed') await this.#offerClosedKind(code);
         if (patch.kind !== undefined && patch.kind !== status.kind) {
           // What a status means is stamped on the Opportunities in it
           // (`closedAt`, `closedKind`), so it changes only while none is.
@@ -215,6 +304,7 @@ export class WorkflowConfigService {
           }
           status.kind = patch.kind;
         }
+        applyStallSettings(status, patch, new Date());
 
         let previousInitial: string | null = null;
         if (patch.isInitial === false && status.isInitial) {
@@ -265,6 +355,19 @@ export class WorkflowConfigService {
             ERROR_CODES.CRM_STATUS_IN_USE,
             `The status "${code}" is used by ${inUse} opportunities and cannot be deleted.`,
             { statusCode: code, count: inUse },
+          );
+        }
+        // `specs/209-quote-led-crm/` A-2, hole H-3 — a stage a quote trigger moves to is
+        // refused before anything cascades, mode on or off; the foreign key's `restrict` is the
+        // backstop. The order-status mappings still go with the stage (FR-003).
+        const triggerMappings = await em.find(CrmQuoteTriggerMapping, { opportunityStatusCode: code });
+        if (triggerMappings.length > 0) {
+          const triggerCodes = triggerMappings.map((mapping) => mapping.triggerCode).sort();
+          throw new HttpError(
+            409,
+            ERROR_CODES.CRM_STATUS_IN_TRIGGER_MAPPING,
+            `The status "${code}" is the target of the quote triggers ${triggerCodes.join(', ')} and cannot be deleted.`,
+            { statusCode: code, triggerCodes },
           );
         }
         // A status takes its transitions and its mappings with it, and nothing else.
@@ -415,6 +518,78 @@ export class WorkflowConfigService {
             // The "every Order" rule is a property of the reverse direction only.
             requireAllOrders: mapping.direction === 'order_to_opportunity' && (mapping.requireAllOrders ?? false),
           });
+        }
+        return { before, after: { mappings: describe(input.mappings) } };
+      },
+    );
+  }
+
+  /**
+   * `PUT /crm/quote-trigger-mappings` (`specs/209-quote-led-crm/` FR-040): replaces the whole
+   * set, one Command `crm.quote_trigger_mapping.set`. A trigger maps to one stage at most; a
+   * trigger mapped to nothing has no row. `isOffered` is the trigger registry's `has`: a code no
+   * present module offers is refused. Whether the mode is on is the route's to ask.
+   */
+  async setQuoteTriggerMappings(
+    input: SetQuoteTriggerMappingsRequest,
+    isOffered: (triggerCode: string) => boolean,
+  ): Promise<void> {
+    await this.#configure(
+      { action: 'crm.quote_trigger_mapping.set', objectType: 'crm_quote_trigger_mapping', objectId: 'mappings' },
+      async (em) => {
+        const codes = new Set((await em.find(CrmOpportunityStatus, {})).map((status) => status.code));
+        const seen = new Set<string>();
+        for (const mapping of input.mappings) {
+          if (!isOffered(mapping.triggerCode)) {
+            throw workflowInvalid(
+              'trigger_mapping_unknown_trigger',
+              `A mapping names a quote trigger that is not offered: ${mapping.triggerCode}.`,
+            );
+          }
+          if (!codes.has(mapping.opportunityStatusCode)) {
+            throw workflowInvalid(
+              'trigger_mapping_unknown_status',
+              `A quote trigger is mapped to an opportunity status that is not configured: ${mapping.opportunityStatusCode}.`,
+            );
+          }
+          if (seen.has(mapping.triggerCode)) {
+            throw workflowInvalid(
+              'trigger_mapping_duplicate',
+              `The quote trigger "${mapping.triggerCode}" is mapped more than once.`,
+            );
+          }
+          seen.add(mapping.triggerCode);
+        }
+        const existing = await em.find(CrmQuoteTriggerMapping, {});
+        const describe = (rows: ReadonlyArray<{ triggerCode: string; opportunityStatusCode: string }>) =>
+          rows.map((row) => `${row.triggerCode}>${row.opportunityStatusCode}`).sort();
+        const before = { mappings: describe(existing) };
+        em.remove(existing);
+        // Flushed before the inserts: the unique trigger key would see the old and the new row.
+        await em.flush();
+        for (const mapping of input.mappings) {
+          em.create(CrmQuoteTriggerMapping, {
+            triggerCode: mapping.triggerCode,
+            opportunityStatusCode: mapping.opportunityStatusCode,
+          });
+        }
+        try {
+          await em.flush();
+        } catch (error) {
+          // A stage deleted between the read above and this insert: the delete holds the stage
+          // `for update`, so the insert waited for it and its foreign key found the stage gone —
+          // answered as a request sent after the delete is. (The other way round, the delete
+          // waits for this commit, then sees the mapping and refuses `CRM_STATUS_IN_TRIGGER_MAPPING`.)
+          if (isTriggerMappingStageGone(error)) {
+            throw Object.assign(
+              workflowInvalid(
+                'trigger_mapping_unknown_status',
+                'A quote trigger is mapped to an opportunity status that was deleted meanwhile.',
+              ),
+              { cause: error },
+            );
+          }
+          throw error;
         }
         return { before, after: { mappings: describe(input.mappings) } };
       },

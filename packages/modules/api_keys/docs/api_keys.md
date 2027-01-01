@@ -38,6 +38,7 @@ Creation validates scopes against the typed catalog in
 | `catalog:write` | PIM by-SKU upsert — **unbound keys only** |
 | `orders:read` | External order reads — **bound keys only** |
 | `orders:write` | External order intake — **bound keys only** |
+| `inventory:write` | Full stock synchronisation pushed by an ERP (`/api/v1/external/inventory/stock-syncs`) — **unbound keys only** |
 | `platform.api_description.read` | The API description — `GET /api/v1/_openapi.json` and `GET /api/v1/_docs` |
 
 Enforcement stays membership-based, so legacy free-text scopes on existing
@@ -46,7 +47,7 @@ keys remain readable and enforceable — only creation is validated.
 A key acts with the scopes it is issued, so an administrator may issue a key
 only with scopes their own role holds; a holder of the wildcard `*` may issue
 any. `integrations:manage` opens the screen and does not by itself grant
-`catalog:write` or `orders:*`. A scope the issuer lacks is refused with
+`catalog:write`, `inventory:write` or `orders:*`. A scope the issuer lacks is refused with
 `403 API_KEY_SCOPE_NOT_HELD`, naming the missing scopes in `details.scopes`.
 
 ## Binding model
@@ -58,7 +59,7 @@ validated server-side and mirrored inline in the admin form:
 | Rule | Detail |
 | --- | --- |
 | B1 | Any `orders:*` scope ⇒ binding required |
-| B2 | Binding present ⇒ `catalog:write` forbidden (PIM writes stay unbound-only) |
+| B2 | Binding present ⇒ `catalog:write` and `inventory:write` forbidden (PIM writes and stock synchronisation stay unbound-only) |
 | B3 | The service Customer Account must be active and belong to the bound Organization |
 | B4 | Organization and Sales Channel must exist (the channel need not be active at creation — the key simply fails closed while it is inactive) |
 | B5 | `expiresAt`, when present, must be a future instant |
@@ -127,6 +128,17 @@ nullable binding/expiry columns `organizationId`, `salesChannelId`,
   `api_key.not_bound`.
 - Channel mismatch ⇒ `403 API_KEY_CHANNEL_MISMATCH` + audit row
   `api_key.channel_mismatch`.
+
+## Restricted product visibility {#restricted-product-visibility}
+
+With the `product_visibility_rules` module on, an administrator whose role has limited product
+visibility cannot create a key: a key acts with the system scope, which the order and quote line
+checks do not narrow. `POST /api/v1/admin/api-keys` answers `403 FORBIDDEN` with
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_api_key_create" }`,
+after the route's permission check and before the scopes and the binding are looked at, and writes
+nothing. The screen shows *New API key* disabled with a short reason beside it. Listing and
+revoking keys are unchanged, and keys the administrator created earlier keep working. With the
+module absent or off nobody is refused. The *Product visibility rules* page describes the rule.
 
 ## Extension points
 

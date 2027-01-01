@@ -91,7 +91,11 @@ vi.mock('../../../lib/server-context', () => ({
 }));
 vi.mock('../../../lib/api/rfq', async () => {
   const actual = await vi.importActual<typeof import('../../../lib/api/rfq')>('../../../lib/api/rfq');
-  return { ...actual, listRfqs: async () => rows, getRfqById: async () => detail };
+  return {
+    ...actual,
+    listRfqSection: async () => ({ data: rows, counts: { current: rows.length, closed: 0 } }),
+    getRfqById: async () => detail,
+  };
 });
 
 async function renderList(): Promise<string> {
@@ -131,7 +135,7 @@ describe('account quote-request list — the shop language (issue #85)', () => {
     rows = [summary, { ...summary, id: 'x', awaitingCustomerRevisionAcceptance: true }];
     locale = 'en-US';
     const en = await renderList();
-    expect(en).toContain('Number Date Items Value Status');
+    expect(en).toContain('Number Date Items Value net Status');
     expect(en).toContain('Pending');
     expect(en).toContain('Awaiting your acceptance');
     expect(en).toContain('Details');
@@ -139,7 +143,7 @@ describe('account quote-request list — the shop language (issue #85)', () => {
 
     locale = 'pl-PL';
     const pl = await renderList();
-    expect(pl).toContain('Numer Data Pozycji Wartość Status');
+    expect(pl).toContain('Numer Data Pozycji Wartość netto Status');
     expect(pl).toContain('Oczekuje akceptacji');
     expect(pl).toContain('Szczegóły');
   });
@@ -149,11 +153,11 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
   it('renders the detail in English', async () => {
     locale = 'en-US';
     const text = await renderDetail();
-    expect(text).toContain('← All quote requests');
+    expect(text).toContain('← Quote requests');
     expect(text).toContain('Quote request #RFQ-0001');
     expect(text).toContain('Approved');
     expect(text).toContain('Notes: Deliver on Monday');
-    expect(text).toContain('Product Quantity Requested price Agreed price Total');
+    expect(text).toContain('Product Quantity Requested price net Agreed price net Total net');
     expect(text).toContain('Net total');
     expect(text).toContain('VAT (23%)');
     expect(text).toContain('Gross total');
@@ -166,11 +170,11 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
   it('renders the detail in Polish', async () => {
     locale = 'pl-PL';
     const text = await renderDetail();
-    expect(text).toContain('← Lista zapytań');
+    expect(text).toContain('← Zapytania ofertowe');
     expect(text).toContain('Zapytanie #RFQ-0001');
     expect(text).toContain('Zatwierdzone');
     expect(text).toContain('Uwagi: Deliver on Monday');
-    expect(text).toContain('Produkt Ilość Cena żądana Cena uzgodniona Razem');
+    expect(text).toContain('Produkt Ilość Cena żądana netto Cena uzgodniona netto Razem netto');
     expect(text).toContain('Suma netto');
     expect(text).toContain('Suma brutto');
     expect(text).toContain('Historia zmian');
@@ -191,8 +195,8 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     try {
       locale = 'pl-PL';
       const pl = await renderDetail();
-      // Widget × 2: requested 10, agreed 9, line total 18 — every figure as money.
-      expect(pl).toMatch(/Widget 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
+      // Widget × 2: requested 10, agreed 9, line total 18 — every figure as money, first the line a narrow table shows.
+      expect(pl).toMatch(/Widget\s*2 × 9,00\s*zł netto\s*Cena żądana netto: 10,00\s*zł 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
       expect(pl).toContain('· Opiekun handlowy');
       expect(pl).toContain('· Administrator platformy');
       // A role an operator named is their own wording and passes through.
@@ -202,9 +206,28 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
 
       locale = 'en-US';
       const en = await renderDetail();
-      expect(en).toMatch(/Widget 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
+      // Issue #3222 — amounts in the page's language.
+      expect(en).toMatch(/Widget\s*2 × PLN\s*9\.00 net\s*Requested price net: PLN\s*10\.00 2 PLN\s*10\.00 PLN\s*9\.00 PLN\s*18\.00/);
       expect(en).toContain('· Sales representative');
       expect(en).toContain('· Platform administrator');
+    } finally {
+      detail.events = original;
+    }
+  });
+
+  // The pairing itself is `test/rfq/quote-request-history.test.ts`'s; this is the page using it.
+  it('shows a customer\'s acceptance as one history entry', async () => {
+    const original = detail.events;
+    detail.events = [
+      { ...original[0]!, id: 'd', actorCustomerAccountId: 'acc-1' },
+      { ...original[0]!, id: 's', eventType: 'approved', actorCustomerAccountId: 'acc-1' },
+    ];
+    try {
+      locale = 'en-US';
+      const text = await renderDetail();
+      expect(text.split('Customer accepted the changes')).toHaveLength(2);
+      // The status beside the heading is the one "Approved" left.
+      expect(text.split('Approved')).toHaveLength(2);
     } finally {
       detail.events = original;
     }
@@ -223,8 +246,8 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     try {
       locale = 'pl-PL';
       const pl = await renderDetail();
-      expect(pl).toMatch(/Dodano: Bolt × 3 po 10,00\s*zł/);
-      expect(pl).toMatch(/Widget: cena 9,00\s*zł → 0,0125\s*zł/);
+      expect(pl).toMatch(/Dodano: Bolt × 3 po 10,00\s*zł netto/);
+      expect(pl).toMatch(/Widget: cena 9,00\s*zł netto → 0,0125\s*zł netto/);
     } finally {
       detail.awaitingCustomerRevisionAcceptance = false;
       detail.comparisonAgainstLastSeen = null;
@@ -255,6 +278,41 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
       expect(await renderDetail()).toContain('Przygotowano dla Ciebie ofertę');
     } finally {
       detail.events = original;
+    }
+  });
+
+  // `specs/219-quote-base-document/` (FR-050, contracts/ui.md §5, §6) — the new status, the note on a
+  // Superseded quote, the chain's terms and its history entries read in the shop language.
+  it('renders a Superseded quote and its chain in Polish, with no English left', async () => {
+    const newer = { id: 'bbbbbbbb-0000-4000-8000-000000000001', businessId: 'RFQ-0009', status: 'Pending' as const };
+    const base = { id: 'aaaaaaaa-0000-4000-8000-000000000001', businessId: 'RFQ-0005', status: 'Completed' as const };
+    const original = { status: detail.status, events: detail.events };
+    Object.assign(detail, {
+      status: 'Superseded',
+      baseQuote: base,
+      derivedQuotes: [newer],
+      events: [
+        { ...original.events[0]!, id: 'e1', eventType: 'created', relatedQuote: base },
+        { ...original.events[0]!, id: 'e2', eventType: 'derived-quote-created', relatedQuote: newer },
+        { ...original.events[0]!, id: 'e3', eventType: 'superseded', relatedQuote: null },
+      ],
+    });
+    rows = [{ ...summary, status: 'Superseded' }];
+    try {
+      locale = 'pl-PL';
+      const list = await renderList();
+      expect(list).toContain('Zastąpione');
+      expect(list).not.toContain('Superseded');
+
+      const pl = await renderDetail();
+      // Positive control: the page drew the Polish status and the chain.
+      expect(pl).toContain('Zastąpione');
+      expect(pl).toContain('#RFQ-0009');
+      // No English and no raw key left anywhere on the page.
+      expect(pl).not.toMatch(/Superseded|superseded|derived-quote-created|Based on|Newer quote|replaced/);
+      expect(pl).not.toMatch(/account\.quoteRequest|quoteRequests\./);
+    } finally {
+      Object.assign(detail, { ...original, baseQuote: undefined, derivedQuotes: undefined });
     }
   });
 });

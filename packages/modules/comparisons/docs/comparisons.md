@@ -39,6 +39,11 @@ side-by-side table:
 
 - The header row always shows each product's **name**, **price** in
   your sales-channel currency, and **base image**.
+- Prices follow the store: gross on a store that shows gross prices only,
+  each at the product's own VAT rate; net on a store that shows net prices.
+  A store that shows both shows the net here, labelled net. A product whose
+  VAT rate could not be read shows its net price, labelled net. The PDF
+  shows the same prices as the page.
 - The body shows every comparable attribute the catalog administrator
   has flagged for comparison (weight, material, dimensions, etc. —
   varies per category).
@@ -107,8 +112,17 @@ layout is the **Product comparison** document template: an operator
 designs it in **Document templates** (the **PDF template** button on the
 **Comparisons** screen opens it), with a comparison header, the comparison
 table, a share link and general blocks such as a logo or a footer. Until a
-template is set as default, the built-in layout is used. While Document
-templates is switched off, the PDF keeps a fixed English layout.
+template is set as default, the built-in layout is used. The editor's
+sample comparison names its products and rows in the language being
+edited. While Document templates is switched off, the PDF keeps a fixed
+layout. Its title and mode caption use the comparisons translations for
+the export language, including operator overrides with English fallback;
+each attribute row is named in the PDF's language, else in English.
+Removed-product columns use the same translation rules in the fixed PDF;
+the comparison page and template-backed PDFs keep their existing wording.
+The words *net* and *gross* beside a price come from the same translations
+in both layouts. A template-backed PDF uses an override made for all sales
+channels, but not one made for a single channel.
 
 ### 7. Tidy up
 
@@ -203,7 +217,7 @@ the channel offers, else the channel's default (`requestScopeLanguage` from
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/comparisons/me` | storefront (anonymous or customer) | Read the caller's Comparison; `204 No Content` when none |
+| `GET /api/v1/comparisons/me` | storefront (anonymous or customer) | Read the caller's Comparison; `204 No Content` when none. Each product carries the net `price`, `priceDisplayMode` and `vatRate`, the reader's VAT rate for it (`null` when it could not be read) |
 | `POST /api/v1/comparisons/me/products` | storefront | Add a product (creates the Comparison + `compare_token` cookie on first call); refuses with `409 COMPARISON_FULL` over the channel-resolved cap |
 | `DELETE /api/v1/comparisons/me/products/:productId` | storefront | Remove a product; `404 PRODUCT_NOT_IN_COMPARISON` if absent |
 | `PATCH /api/v1/comparisons/me` | storefront | Update the persisted display mode (`all` / `common` / `differences`) |
@@ -269,8 +283,9 @@ soft-delete bit.
 ## Anonymous → authenticated identity
 
 Anonymous customers carry the `compare_token` cookie (HttpOnly,
-SameSite=Lax, Path=/, Max-Age = 1 year). At sign-in the existing
-`onLogin` hook in `organizationsModule` extracts the cookie and calls
+SameSite=Lax, Path=/, Max-Age = 1 year). When a sign-in is
+complete, the step this module registers, `comparisons.adopt_guest_comparison`
+([sign-in steps](organizations.md#sign-in-steps)), reads the cookie and calls
 `ComparisonService.adoptAnonymousComparison(...)`:
 
 - Customer with no Comparison → the anonymous one is reassigned
@@ -314,6 +329,17 @@ PNG or JPEG, falls back. A `file://` URL or a server path is never read.
 The comparisons module has zero compile-time dependencies on the
 `carts` module. Removing the comparisons module leaves catalog,
 settings, sales_channels, and carts working — no dangling references.
+
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, the customer's comparisons are deleted and the links shared to
+them stop working. A daily pass (queue `comparisons.customer-erasure`) does the same for accounts
+anonymised earlier. The audit history gets one entry per account, with the number of comparisons
+only. The comparison of a visitor who never signed in belongs to no account and stays.
+
+An account that is only deleted can still be restored, so its comparisons stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

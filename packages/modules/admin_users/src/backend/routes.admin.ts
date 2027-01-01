@@ -21,13 +21,20 @@ import type { AdminUserService } from './services/admin-user-service.js';
 import type { AdminUser } from './entities/admin-user.entity.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
 import { roleTwoFactorRefusal, turnsTwoFactorOn } from './services/role-two-factor.js';
-import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import {
+  type PlatformLogger,
+  type RequireAdminAnyFactory,
+  type RequireAdminFactory,
+  type SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
+import type { AdminProductVisibilityRestriction } from './services/impersonation-service.js';
 import { readIdleLogoutMinutes } from './services/idle-logout-policy.js';
 import type { AdminPreferenceService } from './services/admin-preference-service.js';
 
 /**
  * Admin user + role CRUD (T193 / FR-080..FR-083). All gated by
- * `admin_users:manage`, and every write is further held to the acting
+ * `admin_users:manage` — the administrators list also answers
+ * `admin_users:read` (issue #177) — and every write is further held to the acting
  * administrator's own permissions: only a holder of the wildcard `*` may grant
  * it, assign a role holding it, or manage an account whose role holds it.
  */
@@ -40,6 +47,8 @@ export interface AdminUsersAdminDeps {
   permissionCataloguePort: PermissionCataloguePort;
   permissionService: PermissionReadPort;
   requireAdmin: RequireAdminFactory;
+  /** The any-of gate — the administrators list answers a read or a manage code. */
+  requireAdminAny: RequireAdminAnyFactory;
   /** Resolves the current admin's id — reads `request.actor` in production
    *  and `request.testActor` under the test harness. */
   resolveAdminContext: (req: FastifyRequest) => { adminUserId: string };
@@ -62,6 +71,14 @@ export interface AdminUsersAdminDeps {
    * shell's first paint is already pinned, folded and railed (FR-016).
    */
   adminPreferenceService: AdminPreferenceService;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-102) — whether the admin's product visibility is
+   * restricted; `GET /admin/me` says so, so the Admin UI can disable what the
+   * server refuses them.
+   */
+  productVisibilityRestriction: AdminProductVisibilityRestriction;
+  /** The module's logger. */
+  log: PlatformLogger;
 }
 
 export async function registerAdminUsersAdminRoutes(
@@ -74,6 +91,7 @@ export async function registerAdminUsersAdminRoutes(
     permissionCataloguePort,
     permissionService,
     requireAdmin,
+    requireAdminAny,
     resolveAdminContext,
     twoFactorEnrolments,
     settingsReadPort,
@@ -134,6 +152,25 @@ export async function registerAdminUsersAdminRoutes(
         );
         preferences = null;
       }
+      // `specs/202-product-visibility-rules/` (FR-102; research R-25 decision 6) — a courtesy
+      // flag for the Admin UI, present only when the admin is restricted, so
+      // an unrestricted answer is the one it was before. Sign-in never depends
+      // on `product_visibility_rules`, an optional module that is off by
+      // default: a failure of this one read — a `ModuleDisabledError`
+      // included — is logged in full and the flag omitted. That fails open
+      // only for the flag — the refusals themselves (API key create,
+      // impersonation start) never catch, so an admin whose scope cannot be
+      // read gets no key and no session. `deps.log` is the module logger,
+      // which names the request (`reqId`) on every line.
+      let productVisibilityRestricted = false;
+      try {
+        productVisibilityRestricted = await deps.productVisibilityRestriction.isRestricted(adminUser.id);
+      } catch (error) {
+        deps.log.error(
+          { err: error, adminUserId: adminUser.id },
+          'product visibility restriction unreadable; /admin/me served without it',
+        );
+      }
       return {
         data: {
           adminUser: await serializeOneAdminUser(adminUser),
@@ -141,6 +178,7 @@ export async function registerAdminUsersAdminRoutes(
           permissions,
           idleLogoutMinutes: await readIdleLogoutMinutes(settingsReadPort),
           preferences,
+          ...(productVisibilityRestricted ? { productVisibilityRestricted: true as const } : {}),
         },
       };
     },
@@ -203,9 +241,13 @@ export async function registerAdminUsersAdminRoutes(
   );
 
   // --- Admin users -----------------------------------------------------------
+  // Issue #177 — the list behind the shared `AdminUserPicker` also answers
+  // `admin_users:read`, so a screen that filters by administrator (the audit
+  // log) does not need the right to manage accounts. Every write below, and
+  // the single-account read, stays on `admin_users:manage`.
   app.get(
     '/api/v1/admin/admin-users',
-    { preHandler: requireAdmin('admin_users:manage') },
+    { preHandler: requireAdminAny(['admin_users:read', 'admin_users:manage']) },
     async (request) => {
       const q = (request.query ?? {}) as Record<string, string | undefined>;
       const search = q['q']?.trim();

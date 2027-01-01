@@ -19,7 +19,8 @@ export const manifest = defineModuleManifest({
   // `auth` added with the conversion: the admin routes are gated by
   // `requireAdmin`, which `auth` owns. `admin_roles` since issue #518: the
   // bell asks its `permissionService` whether the reader holds `admin:read`,
-  // which admits the `all_admins` broadcasts. It depends on nothing, so the
+  // which admits the `all_admins` broadcasts (one that names a permission
+  // of its own is admitted by that, issue #2909). It depends on nothing, so the
   // edge closes no cycle.
   dependencies: ['admin_roles', 'admin_users', 'auth'],
   // Issue #884 — the bundle carries the settings group's translated heading.
@@ -58,4 +59,37 @@ export const manifest = defineModuleManifest({
       label: 'View notifications sent to all admins',
     },
   ],
+  // `specs/192-organization-merge/` (issue #2136) — a notification about a
+  // merged-away Organization or Project is history: it stays on the archived
+  // loser, which leads to the survivor (FR-051, FR-063), and the link it opens is
+  // its producer's `linkPath`, not this module's to rewrite. A participation of
+  // `kept` alone writes nothing: no phase, no step, no participant.
+  merge: {
+    participates: [
+      {
+        host: 'organization',
+        key: 'notification-subjects',
+        references: [
+          {
+            entity: 'AdminNotification',
+            property: 'subjectId',
+            polymorphic: { discriminator: 'subjectType', value: 'organization' },
+            disposition: 'kept',
+          },
+        ],
+      },
+      {
+        host: 'project',
+        key: 'notification-subjects',
+        references: [
+          {
+            entity: 'AdminNotification',
+            property: 'subjectId',
+            polymorphic: { discriminator: 'subjectType', value: 'project' },
+            disposition: 'kept',
+          },
+        ],
+      },
+    ],
+  },
 });

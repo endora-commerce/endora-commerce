@@ -42,7 +42,17 @@ export const manifest = defineModuleManifest({
   // either surface is on. This half is what the core row already says; it is
   // written out anyway, because a shared code owned by one manifest and one
   // hard-coded core row is the arrangement that produced the asymmetry.
-  permissions: [{ code: 'integrations:manage', label: 'Manage API keys + webhooks' }],
+  //
+  // Issue #177 (advisory, D-175) — the create screen scopes a key with the
+  // shared organization and customer pickers, which list through
+  // `customers:read`.
+  permissions: [
+    {
+      code: 'integrations:manage',
+      label: 'Manage API keys + webhooks',
+      requires: ['customers:read'],
+    },
+  ],
   /**
    * The module's command-palette entry — feature 091, Phase 4 (the plan's
    * batch 6), and one of the fifteen Principle XVI entries
@@ -106,6 +116,27 @@ export const manifest = defineModuleManifest({
    */
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  /**
+   * `specs/202-product-visibility-rules/` (FR-098, FR-100; research R-25 decision 3;
+   * contracts/ports.md §7) — an administrator whose product visibility is
+   * restricted may not create an API key. Non-binding: `product_visibility_rules`
+   * is deactivatable and off by default, and `api_keys` must not become
+   * undeactivatable with it or require it.
+   */
+  nonBindingDependencies: [
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'API keys are created as today; no administrator is refused for their product visibility',
+      reason:
+        'Spec 202 (FR-098): a key acts with the system scope, which the order and quote line checks ' +
+        'do not narrow, so `ApiKeyService.create` refuses an issuer whose role is mapped to a visibility ' +
+        'category or fail-closed. Presence is probed in front of the port (`index.ts`, the shared ' +
+        '`createDegradingAdminProductVisibility` shell); absent reads as the system scope, so nobody is ' +
+        'refused, and a call made while present is never caught.',
+    },
+  ],
   /**
    * The `API_KEY_*` codes — D-129's remaining sweep, Tier B
    * (`specs/090-module-owned-error-codes/d129-sweep.md` §5.2, Appendix A;

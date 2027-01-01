@@ -85,6 +85,33 @@ describe('returns — the authorize/reject notifier reports what happened (#78)'
     expect(logged).toHaveLength(0);
   });
 
+  it.each([
+    ['of a completed order is to be sent back', {}, true],
+    ['never left the shop', { goodsNotExpected: true }, false],
+    ['was thought not to have left and came back', { goodsNotExpected: true, goodsReceivedAt: new Date() }, true],
+  ] as const)('tells the template whether the goods come back: one that %s (#905)', async (_what, over, expected) => {
+    const sender = new CapturingSender();
+    await notifier(new CapturingMailer(), sender, []).authorized(returnCase(over));
+    expect(sender.sent[0]!.variables).toMatchObject({ goodsExpected: expected ? 'yes' : '', goodsNotExpected: expected ? '' : 'yes' });
+    const mailer = new CapturingMailer();
+    await notifier(mailer, undefined, []).authorized(returnCase(over));
+    expect(mailer.sent[0]!.text.includes('nothing to send back')).toBe(!expected);
+  });
+
+  it.each([
+    ['return', { isReturn: 'yes', isComplaint: '' }],
+    ['complaint', { isReturn: '', isComplaint: 'yes' }],
+  ] as const)('tells the templates that the case is a %s (#3347)', async (kind, variables) => {
+    const sender = new CapturingSender();
+    const subject = notifier(new CapturingMailer(), sender, []);
+    await subject.authorized(returnCase({ kind }));
+    await subject.rejected(returnCase({ kind }));
+    expect(sender.sent.map((sent) => sent.variables)).toEqual([
+      expect.objectContaining(variables),
+      expect.objectContaining(variables),
+    ]);
+  });
+
   it('reports the template the operator switched off, and sends nothing', async () => {
     const logged: Logged[] = [];
     const mailer = new CapturingMailer();

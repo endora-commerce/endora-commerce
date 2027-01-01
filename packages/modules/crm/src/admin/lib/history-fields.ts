@@ -28,6 +28,17 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   // A status change says its status and its cause as a sentence of its own.
   'cause',
   'causeOrderId',
+  // Feature 209 — a quote trigger's move: its sentence names the quote and the trigger.
+  'causeQuoteRequestId',
+  'causeTrigger',
+  // The reason a quote trigger stored is its own sentence: the reason row says it in the reader's language.
+  'reasonIsTriggerSentence',
+  // Feature 209 (T062) — a quote trigger that moved nothing says so as one sentence of its own.
+  'triggerOutcome',
+  'triggerCode',
+  'triggerQuoteRequestId',
+  'triggerTargetStatus',
+  'triggerRefusal',
   'status',
   // Issue #470 — what an entry says in place of the values the Opportunity's
   // own store keeps. The history serves those values instead; the names reach
@@ -35,6 +46,9 @@ export const SILENT_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'valueChangeId',
   'changedFields',
   'changedCustomFields',
+  // Feature 209 — the Quote Request a quote-led Opportunity was created for is its linked
+  // document, shown as such.
+  'quoteRequestId',
 ]);
 
 /** The fields with a label under `history.field.<field>` in both bundles. */
@@ -49,6 +63,8 @@ export const LABELLED_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'expectedCloseDate',
   'currency',
   'organizationId',
+  // Feature 209 — who pays on a quote-led Opportunity.
+  'payerOrganizationId',
   'number',
   'source',
   'tags',
@@ -97,13 +113,14 @@ export function humaniseKey(key: string): string {
 const ORIGIN_SOURCE_ACTION = 'crm.opportunity.create';
 
 /**
- * An entry as the tab reads it: on every action but the creation, `source` is
- * the code of the integration that wrote through `opportunityCommandPort`
- * (`specs/186-aggregate-ports/` R-4), not a field of the Opportunity, so it is
- * dropped rather than shown as a change of "Source". On the creation it is the
- * origin, which a port-made Opportunity always has as `manual` — and an origin
- * the tab does not know already reads as *Manual*. The platform audit log keeps
- * the code; only this tab leaves it out (research R-21.7).
+ * An entry as the tab reads it. Since issue #2672 the code of the integration
+ * that wrote through `opportunityCommandPort` is recorded in the entry's own
+ * `callerSource` column and never in a state, so this strips something only
+ * from entries recorded before then: on every action but the creation, such an
+ * entry's `source` is that code (`specs/186-aggregate-ports/` R-4), not a field
+ * of the Opportunity, and is dropped rather than shown as a change of "Source".
+ * On the creation `source` is the origin and is always kept. The platform audit
+ * log shows the code; only this tab leaves it out (research R-21.7).
  */
 export function withoutCallerSource<T extends { action?: string; before: unknown; after: unknown }>(entry: T): T {
   if (entry.action === ORIGIN_SOURCE_ACTION) return entry;

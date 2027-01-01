@@ -18,8 +18,8 @@ export function CategoryTree({ children, currentSlug, locale }: CategoryTreeProp
   if (children.length === 0) return null;
   const t = tForLocale(locale);
   return (
-    <nav aria-label={t('content.blog.subcategories')} className="rounded border border-[--line] bg-[--surface] p-4">
-      <h3 className="mb-3 font-mono text-xs uppercase tracking-wider text-[--ink-400]">
+    <nav aria-label={t('content.blog.subcategories')} className="rounded border border-line bg-surface p-4">
+      <h3 className="mb-3 font-mono text-xs uppercase tracking-wider text-subtle">
         {t('content.blog.subcategories')}
       </h3>
       <ul className="space-y-1 text-sm">
@@ -27,10 +27,10 @@ export function CategoryTree({ children, currentSlug, locale }: CategoryTreeProp
           <li key={c.id}>
             <LocalizedLink
               href={c.url ?? `/blog/${c.slug}`}
-              className={`block rounded px-2 py-1 hover:bg-[--surface-alt] ${
+              className={`block rounded px-2 py-1 hover:bg-surface-alt ${
                 c.slug === currentSlug
-                  ? 'border-l-2 border-[--brand-700] font-medium text-[--brand-700]'
-                  : 'text-[--ink-700]'
+                  ? 'border-l-2 border-accent-text font-medium text-accent-text'
+                  : 'text-fg-soft'
               }`}
             >
               {c.name}

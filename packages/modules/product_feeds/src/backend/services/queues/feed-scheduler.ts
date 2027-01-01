@@ -24,8 +24,8 @@ import type { FeedGenerationJobData } from './feed-generation-queue.js';
  * **Cron is never parsed here.** `upsertJobScheduler({ pattern, tz })` hands the
  * expression and the IANA zone to BullMQ, which owns next-occurrence and DST
  * arithmetic through the `cron-parser` it already bundles. We never import that
- * package (it is not resolvable from `backend/`), and `nextRunAt` is read back
- * from `getJobSchedulers()` rather than computed (research §R5, §R5.5).
+ * package (it is not resolvable from `backend/`); the next run an operator sees
+ * is BullMQ's own answer too (`cron-repeat-strategy.ts`).
  */
 
 export const FEED_SCHEDULER_ID_PREFIX = 'feed:';
@@ -48,21 +48,11 @@ export interface FeedScheduleSpec {
   timezone: string;
 }
 
-export interface FeedSchedulerEntry {
-  productFeedId: string;
-  pattern: string;
-  timezone: string | null;
-  /** Next occurrence as BullMQ computed it, or null when it could not say. */
-  nextRunAt: Date | null;
-}
-
 export interface FeedScheduler {
   /** Create or update the schedule for one feed. Idempotent. */
   upsert(spec: FeedScheduleSpec): Promise<void>;
   /** Remove a feed's schedule. Removing an absent one is not an error. */
   remove(productFeedId: string): Promise<void>;
-  /** Every schedule this module currently holds, for display and reconciliation. */
-  list(): Promise<FeedSchedulerEntry[]>;
   /**
    * Re-assert Redis from Postgres: upsert every enabled+scheduled feed, remove
    * every `feed:*` id with no live counterpart. Idempotent by construction.
@@ -82,10 +72,6 @@ export class NoopFeedScheduler implements FeedScheduler {
 
   async remove(): Promise<void> {
     /* no scheduler backend configured */
-  }
-
-  async list(): Promise<FeedSchedulerEntry[]> {
-    return [];
   }
 
   async reconcile(): Promise<ReconcileResult> {
@@ -196,7 +182,7 @@ export async function reconcileSchedulers(
 // ---------------------------------------------------------------------------
 
 /**
- * `Queue` methods verified present on the pinned `bullmq@5.76.1`:
+ * `Queue` methods verified present on the pinned `bullmq@6.9.2`:
  * `upsertJobScheduler`, `getJobSchedulers`, `removeJobScheduler`.
  * `RepeatOptions` carries both `pattern` and `tz`, which is what puts DST on
  * BullMQ's code rather than ours.
@@ -255,22 +241,6 @@ export class BullFeedScheduler implements FeedScheduler {
     // command-coverage-ignore: Redis-only — removes this feed's BullMQ Job
     // Scheduler. The audited write is the feed Command that made it obsolete.
     await this.schedulers.remove(feedSchedulerId(productFeedId));
-  }
-
-  async list(): Promise<FeedSchedulerEntry[]> {
-    const entries = await this.schedulers.list();
-    const out: FeedSchedulerEntry[] = [];
-    for (const entry of entries) {
-      const productFeedId = productFeedIdFromSchedulerId(entry.id);
-      if (productFeedId === null) continue;
-      out.push({
-        productFeedId,
-        pattern: entry.pattern ?? '',
-        timezone: entry.tz,
-        nextRunAt: entry.next === null ? null : new Date(entry.next),
-      });
-    }
-    return out;
   }
 
   async reconcile(specs: FeedScheduleSpec[]): Promise<ReconcileResult> {

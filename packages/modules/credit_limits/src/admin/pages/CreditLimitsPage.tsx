@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
   useInlineStatus,
+  DecimalInput,
 } from '@endora-commerce/admin-kit/ui';
 import {
   CurrencyPicker,
@@ -138,18 +139,18 @@ export function CreditLimitsPage(): ReactNode {
         ) : (
           <code className="font-mono text-xs">{r.organizationId.slice(0, 8)}</code>
         ),
-      meta: (r) => formatMoney(r.availableAmount, r.currency),
+      meta: (r) => formatMoney(r.availableAmount, r.currency, language),
     },
     {
       id: 'granted',
       header: t('creditLimits.column.granted'),
-      render: (r) => <span className="tabular-nums">{formatMoney(r.grantedAmount, r.currency)}</span>,
+      render: (r) => <span className="tabular-nums">{formatMoney(r.grantedAmount, r.currency, language)}</span>,
     },
     {
       id: 'available',
       header: t('creditLimits.column.available'),
       hideOnMobile: true,
-      render: (r) => <span className="tabular-nums">{formatMoney(r.availableAmount, r.currency)}</span>,
+      render: (r) => <span className="tabular-nums">{formatMoney(r.availableAmount, r.currency, language)}</span>,
     },
     {
       id: 'reservations',
@@ -411,9 +412,9 @@ function AdjustForm({
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         {t('creditLimits.adjust.summary', {
-          granted: limit.grantedAmount.toFixed(2),
-          available: limit.availableAmount.toFixed(2),
-          reserved: moneyDifference(limit.grantedAmount, limit.availableAmount),
+          granted: formatMoney(limit.grantedAmount, limit.currency, language),
+          available: formatMoney(limit.availableAmount, limit.currency, language),
+          reserved: formatMoney(Number(moneyDifference(limit.grantedAmount, limit.availableAmount)), limit.currency, language),
           count: limit.activeReservations.length,
         })}
       </p>
@@ -437,7 +438,7 @@ function AdjustForm({
                     {r.orderBusinessId ?? r.orderId.slice(0, 8)}
                   </Link>
                 </TableCell>
-                <TableCell>{formatMoney(r.amount, limit.currency)}</TableCell>
+                <TableCell>{formatMoney(r.amount, limit.currency, language)}</TableCell>
                 <TableCell>{formatDateTime(r.createdAt, language)}</TableCell>
               </TableRow>
             ))}
@@ -457,12 +458,11 @@ function AdjustForm({
         }}
       >
         <FormField label={t('creditLimits.field.newGranted', { currency: limit.currency })} required>
-          <Input
-            type="number"
-            step="0.01"
-            min="0"
+          <DecimalInput
+            places={2}
+            min={0}
             value={grantedAmount}
-            onChange={(e): void => setGrantedAmount(e.target.value)}
+            onValueChange={setGrantedAmount}
             required
           />
         </FormField>
@@ -505,12 +505,11 @@ function GrantForm({
       <p className="text-sm text-muted-foreground">{t('creditLimits.grant.notGrantedYet')}</p>
       <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
         <FormField label={t('creditLimits.field.grantedAmount')} required>
-          <Input
-            type="number"
-            step="0.01"
-            min="0.01"
+          <DecimalInput
+            places={2}
+            min={0.01}
             value={grantedAmount}
-            onChange={(e): void => setGrantedAmount(e.target.value)}
+            onValueChange={setGrantedAmount}
             required
           />
         </FormField>

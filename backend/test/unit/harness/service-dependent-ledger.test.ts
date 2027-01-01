@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { isTempFixtureDir } from '../../helpers/temp-fixture-dirs.js';
 import {
   SERVICE_DEPENDENT_UNIT_TESTS,
   type ServiceDependentUnitTest,
@@ -85,6 +86,8 @@ function unitTestFiles(dir: string): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
+      // Written and deleted by other test files meanwhile (issue #2839).
+      if (isTempFixtureDir(entry.name)) continue;
       found.push(...unitTestFiles(full));
     } else if (entry.name.endsWith('.test.ts')) {
       found.push(full);

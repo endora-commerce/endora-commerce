@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProductSelectionRule } from '@endora-commerce/contracts';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
-import { RuleBuilder, adminLanguageToLocale, type RuleAttributeField, type RuleBuilderBuiltinField, type RuleFieldOptions } from '@endora-commerce/admin-kit/components';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { RuleBuilder, type RuleAttributeField, type RuleBuilderBuiltinField, type RuleFieldOptions } from '@endora-commerce/admin-kit/components';
+import { ApiError, apiClient, useAdminName } from '@endora-commerce/admin-kit/lib';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { productFeedsClient, type SelectionPreview } from '../api.js';
 
 /**
@@ -41,7 +41,14 @@ interface AdminAttributeOption {
   type?: string;
 }
 
+/** Attribute types whose value is a number, typed with a comma or a dot. */
+const NUMBER_TYPES: ReadonlySet<string> = new Set(['number', 'price', 'slider']);
+/** A feed reads only the first value of these (`productSelectionRuleValueProblem`). */
+const FIRST_VALUE_OPS = ['eq', 'neq', 'contains', 'startsWith'] as const;
+
 export interface FeedCriteriaPanelProps {
+  /** Told whether a condition holds values that must not be saved (issue #3808). */
+  onInvalidChange?: (invalid: boolean) => void;
   salesChannelId: string;
   value: ProductSelectionRule;
   onChange: (next: ProductSelectionRule) => void;
@@ -53,8 +60,8 @@ export interface FeedCriteriaPanelProps {
 export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
   const { salesChannelId, value, onChange, disabled = false } = props;
   const t = useTranslation('product_feeds');
-  const { language } = useTranslationContext();
-  const locale = adminLanguageToLocale(language);
+  // A category's or attribute's name in the admin language, any enabled one (#2597).
+  const adminName = useAdminName();
 
   const [categories, setCategories] = useState<AdminCategoryOption[]>([]);
   const [attributes, setAttributes] = useState<AdminAttributeOption[]>([]);
@@ -66,12 +73,6 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
   // Monotonic request id: the only defence against a slow first request landing
   // after a fast second one and showing a number the rule no longer produces.
   const requestRef = useRef(0);
-
-  const localized = useCallback(
-    (map: Record<string, string>, fallback: string): string =>
-      map[locale]?.trim() || Object.values(map).find((v) => v.trim() !== '') || fallback,
-    [locale],
-  );
 
   useEffect(() => {
     let cancelled = false;
@@ -169,31 +170,32 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
         .filter((attribute) => attribute.type !== 'page_builder')
         .map((attribute) => ({
           attributeKey: attribute.key,
-          label: localized(attribute.label, attribute.labelDefault || attribute.key),
+          label: adminName(attribute.label, attribute.key, attribute.labelDefault),
+          kind: NUMBER_TYPES.has(attribute.type ?? '') ? ('number' as const) : ('string' as const),
         })),
-    [attributes, localized],
+    [adminName, attributes],
   );
 
   const fieldOptions = useMemo<RuleFieldOptions>(
     () => ({
       category: categories.map((category) => ({
         value: category.id,
-        label: localized(category.name, category.slug),
+        label: adminName(category.name, category.slug),
       })),
       status: [
-        { value: 'active', label: 'active' },
-        { value: 'inactive', label: 'inactive' },
+        { value: 'active', label: t('feeds.criteria.status.active') },
+        { value: 'inactive', label: t('feeds.criteria.status.inactive') },
       ],
       productType: ['simple', 'configurable', 'grouped', 'bundle', 'virtual'].map((type) => ({
         value: type,
-        label: type,
+        label: t(`feeds.criteria.productType.${type}`),
       })),
       stockState: [
         { value: 'in_stock', label: t('feeds.criteria.stock.inStock') },
         { value: 'out_of_stock', label: t('feeds.criteria.stock.outOfStock') },
       ],
     }),
-    [categories, localized, t],
+    [adminName, categories, t],
   );
 
   const zeroMatch = !counting && countError === null && preview?.matchedCount === 0;
@@ -203,6 +205,8 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
       <RuleBuilder<ProductSelectionRule>
         value={value}
         onChange={onChange}
+        singleValueOps={FIRST_VALUE_OPS}
+        {...(props.onInvalidChange ? { onInvalidChange: props.onInvalidChange } : {})}
         builtinFields={builtinFields}
         attributeFields={attributeFields}
         fieldOptions={fieldOptions}

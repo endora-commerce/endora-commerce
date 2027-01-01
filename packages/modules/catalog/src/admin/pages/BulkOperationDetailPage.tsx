@@ -1,3 +1,4 @@
+import { bulkReasonText } from '../lib/bulk-outcome.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { Link, useParams } from 'react-router-dom';
@@ -261,6 +262,10 @@ export function BulkOperationDetailPage(): ReactNode {
             {op.undoStatus === 'reverted' && !undoneHere ? (
               <p className="text-sm text-muted-foreground">{t('bulkOperations.undo.alreadyReverted')}</p>
             ) : null}
+            {/* An assignment is no product column: no undo puts it back (issue #3353). */}
+            {op.status === 'completed' && op.touchedFields.some((field) => field === 'salesChannels' || field === 'categories') ? (
+              <p className="text-sm text-muted-foreground">{t('bulkOperations.undo.notOffered')}</p>
+            ) : null}
             {canUndo ? (
               <Button
                 type="button"
@@ -398,7 +403,8 @@ export function BulkOperationDetailPage(): ReactNode {
                         )}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {r.reason ?? r.details?.message ?? '—'}
+                        {/* The reason in words, as the bulk edit dialog says it — never the raw value (spec 202). */}
+                        {r.reason ? bulkReasonText(r, t) : (r.details?.message ?? '—')}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {r.changedFields && r.changedFields.length > 0

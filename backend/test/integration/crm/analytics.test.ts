@@ -193,6 +193,46 @@ describe('crm analytics', () => {
     await teardownBackendServer(h);
   });
 
+  // `specs/209-quote-led-crm/` T047 (FR-054, research R-15) — an Opportunity in a *closed (not
+  // lost)* stage is neither won nor lost in any split by outcome, and counts only as closed.
+  // Range 2026-07: W won after 10 days, C closed after 20 days, both R1's in A.
+  describe('the closed kind (FR-054)', () => {
+    const JULY = { from: '2026-07-01', to: '2026-07-31' };
+    beforeAll(async () => {
+      await seed('W', {
+        currency: 'PLN',
+        manualValue: '100.00',
+        assignedAdminUserId: r1.adminUserId,
+        statuses: [['new', '2026-07-01T00:00:00Z'], ['won', '2026-07-11T00:00:00Z']],
+        closedKind: 'won',
+      });
+      await seed('C', {
+        currency: 'PLN',
+        manualValue: '900.00',
+        assignedAdminUserId: r1.adminUserId,
+        statuses: [['new', '2026-07-01T00:00:00Z'], ['lost', '2026-07-21T00:00:00Z']],
+        closedKind: 'closed',
+      });
+    });
+
+    it('handling time counts it as closed, in neither the won nor the lost split', async () => {
+      const { data } = OpportunityHandlingTimeResponseSchema.parse(await ok('handling-time', JULY, manager.cookies));
+      expect(data.closedCount).toBe(2);
+      expect(data.averageSeconds).toBeCloseTo(15 * DAY, 3);
+      expect(data.byOutcome.won).toEqual({ averageSeconds: expect.closeTo(10 * DAY, 3), closedCount: 1 });
+      expect(data.byOutcome.lost).toEqual({ averageSeconds: null, closedCount: 0 });
+    });
+
+    it('rep effectiveness counts the win only', async () => {
+      const { data } = OpportunityRepEffectivenessResponseSchema.parse(
+        await ok('rep-effectiveness', JULY, manager.cookies),
+      );
+      expect(data).toEqual([
+        expect.objectContaining({ month: '2026-07', wonCount: 1, wonValue: [{ currency: 'PLN', total: '100.00' }] }),
+      ]);
+    });
+  });
+
   describe('average handling time', () => {
     it('is creation to closing, over the Opportunities closed in the range, with each outcome apart', async () => {
       const { data } = OpportunityHandlingTimeResponseSchema.parse(
@@ -248,7 +288,65 @@ describe('crm analytics', () => {
       // O1 was in *proposal* from 03-06 to 03-11.
       expect(data[0]).toMatchObject({ statusCode: 'proposal', sampleCount: 1 });
       expect(data[0]?.averageSeconds).toBeCloseTo(5 * DAY, 3);
-      expect(data[1]).toEqual({ statusCode: 'negotiation', averageSeconds: null, sampleCount: 0 });
+      expect(data[1]).toEqual({
+        statusCode: 'negotiation',
+        averageSeconds: null,
+        sampleCount: 0,
+        thresholdDays: null,
+        overThresholdCount: null,
+      });
+    });
+
+    // `specs/224-crm-stalled-opportunities/` T103, FR-053 — extended, not duplicated: each row
+    // carries the status's threshold now and how many of its measured stays lasted longer.
+    describe('against today\'s alert threshold (FR-053)', () => {
+      const setThreshold = async (code: string, stallThresholdDays: number | null) => {
+        const response = await h.app.inject({
+          method: 'PATCH',
+          url: `/api/v1/admin/crm/statuses/${code}`,
+          cookies: CRM_ADMIN,
+          payload: { stallThresholdDays },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+      };
+      const qualified = async () =>
+        OpportunityTimeInStatusResponseSchema.parse(
+          await ok('time-in-status', { ...RANGE, statusCode: ['qualified', 'proposal'] }, manager.cookies),
+        ).data;
+
+      it('counts the stays over the threshold, ended and still running; null without a threshold', async () => {
+        const before = await qualified();
+        await setThreshold('qualified', 10);
+        try {
+          const ten = await qualified();
+          // O1 3 days, O2 15 days, O5 from 04-11 until now: O2 and O5 are over ten days.
+          expect(ten[0]).toMatchObject({ statusCode: 'qualified', sampleCount: 3, thresholdDays: 10, overThresholdCount: 2 });
+          expect(ten[1]).toMatchObject({ statusCode: 'proposal', thresholdDays: null, overThresholdCount: null });
+
+          // Today's threshold: lowering it to two days moves O1's three days over it — and only that.
+          await setThreshold('qualified', 2);
+          const two = await qualified();
+          expect(two[0]).toMatchObject({ thresholdDays: 2, overThresholdCount: 3 });
+          expect(two[0]?.sampleCount).toBe(before[0]?.sampleCount);
+          expect(two[0]?.averageSeconds).toBeCloseTo(before[0]?.averageSeconds ?? 0, -1);
+        } finally {
+          await setThreshold('qualified', null);
+        }
+      });
+
+      it('a threshold over a status nobody entered counts none over it', async () => {
+        await setThreshold('negotiation', 5);
+        try {
+          const { data } = OpportunityTimeInStatusResponseSchema.parse(
+            await ok('time-in-status', { ...RANGE, statusCode: ['negotiation'] }, manager.cookies),
+          );
+          expect(data).toEqual([
+            { statusCode: 'negotiation', averageSeconds: null, sampleCount: 0, thresholdDays: 5, overThresholdCount: 0 },
+          ]);
+        } finally {
+          await setThreshold('negotiation', null);
+        }
+      });
     });
 
     it('measures a stay from one status change to the next', async () => {

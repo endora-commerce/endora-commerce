@@ -3,6 +3,9 @@ import { z } from 'zod';
 import {
   channelUrlLanguageAliases,
   channelUrlLanguages,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  configuredStorefrontOrigin,
+  salesChannelTimeZoneFor,
   type Actor,
   type PublicSalesChannel,
   type SalesChannelAccessResponse,
@@ -52,7 +55,7 @@ export interface SalesChannelsStorefrontRoutesDeps {
   readonly accessPort: Pick<SalesChannelAccessPort, 'decide' | 'permittedChannelIds'>;
   /** Looks the permitted channels up by id, for their names. */
   readonly resolution: Pick<SalesChannelResolutionPort, 'getById'>;
-  /** Reads `sales_channels.storefront_url` per channel. */
+  /** Reads `sales_channels.storefront_url` and `sales_channels.time_zone` per channel. */
   readonly settings: Pick<SettingsReadPort, 'get'>;
 }
 
@@ -67,6 +70,7 @@ export async function registerSalesChannelsStorefrontRoutes(
   // that a visitor has to sign in before anything else is shown.
   app.get('/api/v1/storefront/sales-channel', { config: { salesChannelAccess: 'open' } }, async () => {
     const channel = getResolvedChannel();
+    const storefrontOrigin = await storefrontOriginOf(deps, channel.id);
     const data: PublicSalesChannel = {
       code: channel.code,
       name: channel.name,
@@ -89,6 +93,11 @@ export async function registerSalesChannelsStorefrontRoutes(
       prefixDefaultLanguage: channel.prefixDefaultLanguage,
       urlLanguages: channelUrlLanguages(channel),
       urlLanguageAliases: channelUrlLanguageAliases(channel),
+      storefrontOrigin,
+      timeZone: await salesChannelTimeZoneFor(
+        (id) => deps.settings.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+        channel.id,
+      ),
     };
     return { data };
   });
@@ -171,6 +180,26 @@ async function permittedChannelsOf(
       storefrontUrl: await storefrontUrlOf(deps, c.id),
     })),
   );
+}
+
+/**
+ * The origin a channel's storefront is configured at, the one its sitemap lists:
+ * `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`, by `configuredStorefrontOrigin`.
+ * Origin only, any path dropped; `null` when neither is configured or the configured value is not a
+ * usable `http(s)` origin. The storefront resolves its canonicals against it and falls back to its
+ * own build-time origin on `null`. An unreadable setting counts as unset.
+ */
+async function storefrontOriginOf(
+  deps: SalesChannelsStorefrontRoutesDeps,
+  channelId: string,
+): Promise<string | null> {
+  let setting: string | null = null;
+  try {
+    setting = await deps.settings.get(STOREFRONT_URL_SETTING, channelId, z.string());
+  } catch {
+    setting = null;
+  }
+  return configuredStorefrontOrigin({ setting, env: process.env['STOREFRONT_BASE_URL'] });
 }
 
 /** A channel's configured storefront address, or `null` when none (or none usable) is set. */

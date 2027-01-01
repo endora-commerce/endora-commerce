@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Sparkles } from 'lucide-react';
 import type { LinkedInConversionMapping, SalesChannelSummary } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -15,7 +15,7 @@ import {
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { linkedInAdsClient, listSalesChannels } from '../api/linkedin-ads-client.js';
 import { linkedInTriggerActionLabels, salesChannelLabel } from '../lib/labels.js';
 
@@ -36,7 +36,7 @@ const rowId = (row: LinkedInConversionMapping): string => row.id;
 export default function ConversionMappingsListPage(): ReactNode {
   const t = useTranslation('linkedin_ads');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('linkedin_ads:write');
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -127,7 +127,7 @@ export default function ConversionMappingsListPage(): ReactNode {
       render: (row) =>
         row.salesChannelId === null
           ? t('mappings.allChannels')
-          : salesChannelLabel(channels.find((c) => c.id === row.salesChannelId), language, row.salesChannelId),
+          : salesChannelLabel(channels.find((c) => c.id === row.salesChannelId), adminName, row.salesChannelId),
     },
     {
       id: 'enabled',

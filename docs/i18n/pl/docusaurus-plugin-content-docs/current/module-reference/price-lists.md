@@ -36,12 +36,13 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `customer_accounts` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — siatka cennika nie jest zawężana według roli: każdy administrator widzi każdą linię produktu i wariantu, dokładnie jak przed wprowadzeniem tej funkcji |
 
 ## Uprawnienia
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `price_lists:read` | View price books and display modes | — |
+| `price_lists:read` | View price books and display modes | `customers:read`, `catalog:read` |
 | `price_lists:write` | Edit price books, base prices and display modes | `catalog:read` |
 
 ## Paleta poleceń

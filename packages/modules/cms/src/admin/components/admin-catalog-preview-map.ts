@@ -1,13 +1,20 @@
 /** Pure helpers for admin CMS catalog preview mapping (testable without React). */
 
-import { productSummaryText } from '@endora-commerce/contracts';
+import { pickLocalized, productSummaryText } from '@endora-commerce/contracts';
 
+/**
+ * A record's per-language name (a category's, a blog post's) in the language
+ * being edited on the canvas. Issue #2602 — `pickLocalized`'s order: the exact
+ * tag, the same primary language, English, then any name; `fallback` (the
+ * slug) when there is none. A legacy string name is read as it is.
+ */
 export function pickAdminLocalizedName(
   name: Record<string, string> | string,
   fallback: string,
+  language: string | null | undefined,
 ): string {
   if (typeof name === 'string') return name || fallback;
-  return name['pl-PL'] ?? name['en-US'] ?? Object.values(name)[0] ?? fallback;
+  return pickLocalized(name, language) || fallback;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, SalesChannel } from '@endora-commerce/platform/kernel';
 import { ComparisonService } from './comparison-service.js';
 import { ComparableAttributeProjection } from './comparable-attribute-projection.js';
 import { ComparisonProduct } from '../entities/comparison-product.entity.js';
@@ -37,17 +37,26 @@ const OWNER_BUYER = { kind: 'buyer', audience: { organizationId: ORG, authentica
 /** The channel's effective audience of OFF as `describeChannelAvailability` reads it; `null` = not a member. */
 type OffInChannel = { visibility: 'public' | 'organization_restricted'; allowedOrganizationIds: string[] } | null;
 
-function service(offInChannel: OffInChannel = { visibility: 'public', allowedOrganizationIds: [] }) {
+function service(
+  offInChannel: OffInChannel = { visibility: 'public', allowedOrganizationIds: [] },
+  options: { rates?: () => Promise<Map<string, number>>; ids?: string[]; missing?: string[]; hidden?: string[]; names?: Record<string, string> } = {},
+) {
+  const ids = options.ids ?? [ON, OFF];
   const em = {
     find: async (entity: unknown) =>
       entity === ComparisonProduct
-        ? [ON, OFF].map((productId, position) => ({ comparisonId: 'cmp-1', productId, position, addedAt: new Date(position) }))
+        ? ids.map((productId, position) => ({ comparisonId: 'cmp-1', productId, position, addedAt: new Date(position) }))
         : [],
     findOne: async (entity: unknown) =>
       entity === SalesChannel ? { id: CHANNEL, defaultCurrency: 'PLN', defaultLanguage: 'en-US' } : null,
   };
   const catalogProducts = {
-    findByIds: async () => [product(ON, 'ON-SKU'), product(OFF, 'OFF-SKU')],
+    findByIds: async () => ids.filter((id) => !options.missing?.includes(id)).map((id) => ({
+      ...product(id, id === ON ? 'ON-SKU' : 'OFF-SKU'),
+      name: options.names?.[id] ?? (id === ON ? 'ON-SKU' : 'OFF-SKU'),
+      visibility: options.hidden?.includes(id) ? 'organization_restricted' : 'public',
+      allowedOrganizationIds: options.hidden?.includes(id) ? [OTHER_ORG] : [],
+    })),
     listValueOverridesByProductIds: async () => [],
   };
   const availability = {
@@ -65,8 +74,8 @@ function service(offInChannel: OffInChannel = { visibility: 'public', allowedOrg
   };
   const attributes = { listByFlag: async () => [{ key: 'color', label: { en: 'Colour' }, valueType: 'string' }] };
   const prices = {
-    resolveListingPrices: async ({ products }: { products: Array<{ id: string }> }) =>
-      new Map(products.map((p) => [p.id, { amount: '10.00', currency: 'PLN' }])),
+    resolveListingPriceDetails: async ({ products }: { products: Array<{ id: string }> }) =>
+      new Map(products.map((p) => [p.id, { price: { source: 'price_list', amount: '10.00', currency: 'PLN' }, displayMode: 'gross_only' }])),
   };
   return new ComparisonService(
     () => em as unknown as EntityManager,
@@ -79,6 +88,9 @@ function service(offInChannel: OffInChannel = { visibility: 'public', allowedOrg
     attributes as never,
     prices as never,
     { findById: async () => null } as never,
+    undefined,
+    undefined,
+    options.rates as never,
   );
 }
 
@@ -91,6 +103,36 @@ const comparison = {
 } as unknown as Comparison;
 
 describe('ComparisonService.buildOwnerView — an unavailable column per reader (163 CMP-1)', () => {
+  it('reports only final placeholder indices, after hidden columns are removed', async () => {
+    const missingA = '00000000-0000-4000-8000-000000000003';
+    const missingB = '00000000-0000-4000-8000-000000000004';
+    const hidden = '00000000-0000-4000-8000-000000000005';
+    const indices: number[] = [];
+    const view = await service(undefined, {
+      ids: [hidden, missingA, ON, OFF, missingB], missing: [missingA, missingB], hidden: [hidden],
+      names: { [ON]: '(removed product)' },
+    }).buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'owner', (index: number) => indices.push(index));
+    expect(indices).toEqual([0, 3]);
+    expect(view.products.map((p) => p.name)).toEqual(['(removed product)', '(removed product)', 'OFF-SKU', '(removed product)']);
+    expect(view.products[1]).toMatchObject({ id: ON, sku: 'ON-SKU', available: true });
+    expect(view.products[2]).toMatchObject({ id: OFF, sku: 'OFF-SKU', available: false });
+    expect(view.products.map((p) => p.id)).not.toContain(hidden);
+    expect(view.hiddenProductCount).toBe(1);
+    for (const row of view.comparableAttributes) {
+      expect(row.values).toHaveLength(view.products.length);
+      expect(row.values[0]).toBeNull();
+      expect(row.values[3]).toBeNull();
+    }
+  });
+
+  it('does not report a visible but unavailable owner product; reports a redacted recipient column', async () => {
+    const ownerIndices: number[] = [];
+    await service().buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'owner', (index: number) => ownerIndices.push(index));
+    expect(ownerIndices).toEqual([]);
+    const recipientIndices: number[] = [];
+    await service().buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'recipient', (index: number) => recipientIndices.push(index));
+    expect(recipientIndices).toEqual([1]);
+  });
   it('the owner keeps the unavailable column as it was, marked unavailable', async () => {
     const view = await service().buildOwnerView(comparison, CHANNEL, undefined, 'owner');
     const off = view.products.find((p) => p.id === OFF)!;
@@ -173,5 +215,39 @@ describe('ComparisonService.buildOwnerView — the owner and an audience refusal
   it('keeps the column on the operator’s audit view, which reads as the owner keeps it', async () => {
     const view = await service(restrictedToOther).buildOwnerView(comparison, CHANNEL, { kind: 'administrator' }, 'owner');
     expect(view.products[1]).toMatchObject({ id: OFF, sku: 'OFF-SKU', available: false });
+  });
+});
+
+/** Issue #3195 — a column says how the store shows its price and at which VAT rate. */
+describe('ComparisonService.buildOwnerView — price display mode and VAT rate', () => {
+  const columns = async (rates?: () => Promise<Map<string, number>>) =>
+    (await service(undefined, rates ? { rates } : {}).buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'owner')).products;
+
+  it('answers the display mode, the rate of the product type and the net price', async () => {
+    const rates = vi.fn(async () => new Map([['simple', 0.08]]));
+    expect((await columns(rates))[0]).toMatchObject({
+      price: { amount: 10, currency: 'PLN' },
+      priceDisplayMode: 'gross_only',
+      vatRate: 0.08,
+    });
+    expect(rates).toHaveBeenCalledTimes(1);
+    expect(rates).toHaveBeenCalledWith({ organizationId: ORG, productTypes: ['simple', 'simple'] });
+  });
+
+  it('answers no rate where it could not be read, and the comparison still opens', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [column] = await columns(async () => {
+      throw new Error('no connection');
+    });
+    expect(column).toMatchObject({ price: { amount: 10, currency: 'PLN' }, vatRate: null });
+    warn.mockRestore();
+  });
+
+  it('does not hide that the owner of the rates is switched off', async () => {
+    await expect(
+      columns(async () => {
+        throw new ModuleDisabledError('taxes');
+      }),
+    ).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });

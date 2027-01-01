@@ -1,6 +1,6 @@
 {
   "name": "create-endora-commerce",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "description": "npx create-endora-commerce <dir> — the front door to `endora install`, and nothing else.",
   "license": "MIT",
@@ -32,7 +32,7 @@
     "@endora-commerce/cli": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "vitest": "^4.1.12"
   }
 }

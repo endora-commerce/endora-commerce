@@ -81,6 +81,8 @@ vi.mock('../../../lib/server-context', () => ({
     locale,
     ctx: { locale },
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },
+    config: { currencies: [{ code: 'PLN' }] },
+    defaultCurrency: 'PLN',
     // Issue #652 — the account page's e-mail-language row reads the channel's languages.
     urlState: { languages: [], aliases: [], current: locale },
   }),
@@ -102,6 +104,8 @@ vi.mock('../../../lib/api/auth', () => ({ logoutCustomer: async () => undefined 
 vi.mock('../../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
 // `specs/179-rfq-and-customer-notifications/` — the sidebar's *Notifications* entry; nothing unread.
 vi.mock('../../../lib/api/customer-notifications', () => ({ getUnreadNotificationCount: async () => 0 }));
+// `specs/215-product-reviews/` — the sidebar's *E-mail consents* entry: a module asks for one.
+vi.mock('../../../lib/api/communication-consents', () => ({ getOwnConsents: async () => ({ consents: [], offered: true }) }));
 // `specs/182-related-payers/` FR-002 — the capability on for the channel: *Payers* and *Orders we pay for*.
 vi.mock('../../../lib/api/related-payers', () => ({ getRelatedPayersAvailability: async () => true }));
 vi.mock('../../../lib/api/pwa-server', () => ({
@@ -163,6 +167,7 @@ vi.mock('../../../lib/api/organization', () => ({
   removeMember: async () => undefined,
   revokeInvitation: async () => undefined,
 }));
+vi.mock('../../../lib/api/cart-approval-limit', () => ({ getCartApprovalLimit: async () => null }));
 vi.mock('../../../lib/api/cart', () => ({
   listOrganizationCarts: async () => ({
     data: [
@@ -192,7 +197,7 @@ vi.mock('../../../lib/api/quick-order', () => ({
   upsertQuickOrderPreference: async () => undefined,
 }));
 vi.mock('../../../lib/api/newsletter', () => ({
-  getSelfNewsletter: async () => ({ subscribed: true, tags: [{ name: 'B2B' }] }),
+  getSelfNewsletter: async () => ({ subscribed: true, tags: [{ name: 'B2B' }], canManage: true }),
   selfSubscribeNewsletter: async () => undefined,
   selfUnsubscribeNewsletter: async () => undefined,
 }));
@@ -218,11 +223,11 @@ describe('account shell — the shop language (issue #85)', () => {
     // A company member's one address entry is the Organization's (spec 173, OD-11).
     // `specs/182-related-payers/` FR-070, FR-047 — an Administrator with the module present sees
     // *Orders we pay for* and *Payers* beside the orders.
-    expect(en).toContain('ProfileNotificationsChange passwordOrdersOrders we pay forPayersReturnsQuote requestsShopping lists');
+    expect(en).toContain('ProfileNotificationsChange passwordNewsletterE-mail consentsOrdersOrders we pay forPayersReturnsMy reviewsQuote requestsShopping lists');
     expect(en).toContain('OrganizationOrganization addressesMembersRolesCarts to approve (1)');
     expect(en).not.toMatch(POLISH_DIACRITIC);
     expect(pl).toContain(
-      'ProfilPowiadomieniaZmień hasłoZamówieniaZamówienia, za które płacimyPłatnicyZwrotyZapytania ofertoweListy zakupów',
+      'ProfilPowiadomieniaZmień hasłoNewsletterZgody na e-maileZamówieniaZamówienia, za które płacimyPłatnicyZwrotyMoje opinieZapytania ofertoweListy zakupów',
     );
     // Issue #359 — the ordering preferences, beside the quick order they serve.
     expect(en).toContain('Quick orderOrdering preferences');
@@ -484,12 +489,12 @@ describe('organization pages — the shop language (issue #85)', () => {
       Page({ searchParams: Promise.resolve({ status: 'invited', email: 'ola@example.com' }) }),
     );
     expect(en).toContain('Invitation sent.');
-    expect(en).toContain('Name Email Role Actions');
+    expect(en).toContain('Person Role Actions');
     expect(en).toContain('Pending invitations');
     expect(en).toContain('Send invitation');
     expect(en).not.toMatch(POLISH_DIACRITIC);
     expect(pl).toContain('Zaproszenie zostało wysłane.');
-    expect(pl).toContain('Imię i nazwisko E-mail Rola Działania');
+    expect(pl).toContain('Osoba Rola Działania');
     expect(pl).toContain('Członek');
     expect(pl).toContain('Oczekujące zaproszenia');
     expect(pl).toContain('Wyślij zaproszenie');
@@ -525,12 +530,12 @@ describe('credit-limit widget — the shop language (issue #85)', () => {
   });
 
   it('counts the reserving orders in English', () => {
-    const one = visibleText(renderToString(<CreditLimitWidget limit={limit(1)} locale="en-US" />));
+    const one = visibleText(renderToString(<CreditLimitWidget timeZone="Europe/Warsaw" limit={limit(1)} locale="en-US" />));
     expect(one).toContain('Credit limit');
     expect(one).toContain('€400.00 available of €1,000.00');
     expect(one).toContain('€600.00 reserved across 1 order');
     expect(one).not.toContain('order(s)');
-    const three = visibleText(renderToString(<CreditLimitWidget limit={limit(3)} locale="en-US" showReservations />));
+    const three = visibleText(renderToString(<CreditLimitWidget timeZone="Europe/Warsaw" limit={limit(3)} locale="en-US" showReservations />));
     expect(three).toContain('€600.00 reserved across 3 orders');
     expect(three).toContain('Order Reserved Since');
   });
@@ -542,7 +547,7 @@ describe('credit-limit widget — the shop language (issue #85)', () => {
         { orderId: 'aaaaaaaa-0000-4000-8000-000000000001', amount: 200, createdAt: '2026-10-01T00:00:00.000Z' },
       ],
     };
-    const text = visibleText(renderToString(<CreditLimitWidget limit={own} locale="en-US" showReservations />));
+    const text = visibleText(renderToString(<CreditLimitWidget timeZone="Europe/Warsaw" limit={own} locale="en-US" showReservations />));
     expect(text).toContain('€600.00 reserved across 3 orders');
     expect(text).toContain('aaaaaaaa');
     expect(text).toContain('€200.00');
@@ -563,7 +568,7 @@ describe('credit-limit widget — the shop language (issue #85)', () => {
         },
       ],
     };
-    const html = renderToString(<CreditLimitWidget limit={view} locale="en-US" showReservations />);
+    const html = renderToString(<CreditLimitWidget timeZone="Europe/Warsaw" limit={view} locale="en-US" showReservations />);
     expect(html).toMatch(
       /<a[^>]*href="\/orders\/aaaaaaaa-0000-4000-8000-000000000001"[^>]*>ORD-2001-2026<\/a>/,
     );
@@ -580,16 +585,16 @@ describe('credit-limit widget — the shop language (issue #85)', () => {
         { orderId: 'bbbbbbbb-0000-4000-8000-000000000002', orderBusinessId: null, amount: 200, createdAt: '2026-10-01T00:00:00.000Z' },
       ],
     };
-    const html = renderToString(<CreditLimitWidget limit={view} locale="en-US" showReservations />);
+    const html = renderToString(<CreditLimitWidget timeZone="Europe/Warsaw" limit={view} locale="en-US" showReservations />);
     expect(html).toMatch(/<a[^>]*href="\/orders\/bbbbbbbb-0000-4000-8000-000000000002"[^>]*>bbbbbbbb<\/a>/);
   });
 
   it('counts the reserving orders in Polish, in its plural forms', () => {
-    const one = visibleText(renderToString(<CreditLimitWidget limit={limit(1)} locale="pl-PL" />));
+    const one = visibleText(renderToString(<CreditLimitWidget timeZone="Europe/Warsaw" limit={limit(1)} locale="pl-PL" />));
     expect(one).toContain('Limit kredytowy');
     expect(one).toMatch(/Dostępne 400,00\s€ z 1000,00\s€/);
     expect(one).toMatch(/W 1 zamówieniu zarezerwowano 600,00\s€/);
-    const five = visibleText(renderToString(<CreditLimitWidget limit={limit(5)} locale="pl-PL" showReservations />));
+    const five = visibleText(renderToString(<CreditLimitWidget timeZone="Europe/Warsaw" limit={limit(5)} locale="pl-PL" showReservations />));
     expect(five).toMatch(/W 5 zamówieniach zarezerwowano 600,00\s€/);
     expect(five).toContain('Zamówienie Zarezerwowano Od');
   });

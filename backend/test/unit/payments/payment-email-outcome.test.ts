@@ -20,7 +20,6 @@ import type {
 } from '@endora-commerce/contracts';
 import {
   PaymentEmailNotifier,
-  type PaymentEmailNotifierDeps,
 } from '../../../../packages/modules/payments/src/backend/services/payment-email-notifier.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 
@@ -41,34 +40,6 @@ class CapturingSender implements TransactionalEmailSender {
   }
 }
 
-/**
- * Feature 075 Phase C — the notifier's `EntityManager` refuses every entity but
- * `SalesChannel`.
- *
- * The order and the buyer used to come out of `em.findOne(Order, …)` and
- * `em.findOne(CustomerAccount, …)`: two of somebody else's tables, queried on
- * this module's connection, answering rows whatever state their owner was in.
- * They come from `orderReadPort` and `customerAccountReadPort` now, so the only
- * entity left is the kernel's `SalesChannel`.
- *
- * The refusal is the assertion. A stub that quietly returned `null` for a
- * foreign entity would let the read creep back and be read as "no such order".
- */
-function fakeEmFactory(channel: unknown): PaymentEmailNotifierDeps['emFactory'] {
-  return () =>
-    ({
-      async findOne(entity: { name: string }) {
-        if (entity.name !== 'SalesChannel') {
-          throw new Error(
-            `payments queried '${entity.name}' directly — it belongs to another module, ` +
-              'and its owner publishes a port for it (feature 075, FR-012).',
-          );
-        }
-        return channel;
-      },
-    }) as unknown as ReturnType<PaymentEmailNotifierDeps['emFactory']>;
-}
-
 function orderReadPort(order: OrderRecord | null): OrderReadPort {
   return {
     findById: async () => order,
@@ -76,10 +47,14 @@ function orderReadPort(order: OrderRecord | null): OrderReadPort {
     findByIds: async () => (order ? [order] : []),
     listAll: async () => (order ? [order] : []),
     listItems: async () => [],
+    listItemsForOrders: async () => [],
     findIdsByBusinessIdLike: async () => [],
+    findIdsByBusinessId: async () => [],
     salesChannelIdsForCustomer: async () => [],
     findStatusDefinition: async () => null,
     isTerminal: async () => false,
+    listPurchasesOfProductForCustomer: async () => [],
+    listSentLines: async () => [],
   };
 }
 
@@ -96,9 +71,13 @@ function notifier(
   rows: {
     order?: OrderRecord | null;
     customer?: CustomerAccountRecord | null;
-    channel?: unknown;
+    /** What `orders` answers for the order's e-mails. */
+    language?: string;
     /** The order's payment status at send time; `paid` unless a case says otherwise. */
     paymentStatus?: string;
+    total?: string;
+    /** `payments.status_email_recipients`. */
+    recipients?: string[];
   } = {},
 ): PaymentEmailNotifier {
   const order = {
@@ -107,20 +86,21 @@ function notifier(
     salesChannelId: CHANNEL_ID,
     placedByCustomerAccountId: 'customer-1',
     paymentStatus: rows.paymentStatus ?? 'paid',
+    total: rows.total ?? '10.00',
   } as unknown as OrderRecord;
   const customer = {
     id: 'customer-1',
     email: 'buyer@example.com',
   } as unknown as CustomerAccountRecord;
   return new PaymentEmailNotifier({
-    emFactory: fakeEmFactory(
-      'channel' in rows ? rows.channel : { id: CHANNEL_ID, defaultLanguage: 'en-US' },
-    ),
     orderRead: orderReadPort('order' in rows ? (rows.order ?? null) : order),
+    emailLanguage: { languageOf: async () => rows.language ?? 'en-US' },
     customerAccountRead: customerAccountReadPort(
       'customer' in rows ? (rows.customer ?? null) : customer,
     ),
     getTransactionalEmailSender: () => sender,
+    settings: { get: (async () => rows.recipients ?? []) as never },
+    translator: { translate: async (...asked) => JSON.stringify(asked) },
     log: (message, context) => logged.push({ message, context }),
   });
 }
@@ -130,23 +110,43 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     const logged: Logged[] = [];
     const sender = new CapturingSender();
 
-    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: true,
     });
     expect(sender.sent).toHaveLength(1);
     expect(logged).toHaveLength(0);
   });
 
+  it("words the status in the e-mail's language, with the order's channel's wording (#3109)", async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { language: 'pl-PL' }).notify(ORDER_ID, 'paid');
+    expect(sender.sent[0]!.language).toBe('pl-PL');
+    expect((sender.sent[0]!.variables['payment'] as { statusLabel: string }).statusLabel).toBe(
+      JSON.stringify(['payments', 'email.paymentStatus.paid', 'pl', null, { channel: CHANNEL_ID }]),
+    );
+  });
+
   it('reports the e-mail the operator switched off, instead of looking delivered', async () => {
     const logged: Logged[] = [];
     const sender = new CapturingSender({ status: 'deactivated' });
 
-    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'deactivated',
     });
     expect(logged).toHaveLength(1);
     expect(logged[0]!.context).toMatchObject({ orderId: ORDER_ID, reason: 'deactivated' });
+  });
+
+  it('tells nobody of a payment for an order with nothing to pay (#3575)', async () => {
+    const logged: Logged[] = [];
+    const sender = new CapturingSender();
+    await expect(notifier(sender, logged, { total: '0.00' }).notify(ORDER_ID, 'paid')).resolves.toEqual({
+      sent: false,
+      reason: 'nothing_to_pay',
+    });
+    expect(sender.sent).toHaveLength(0);
+    expect(logged[0]!.context).toMatchObject({ orderId: ORDER_ID, reason: 'nothing_to_pay' });
   });
 
   it('reports a composition with no transport', async () => {
@@ -156,7 +156,6 @@ describe('payments — the payment-status notifier reports what happened (#78)',
       notifier(new CapturingSender({ status: 'no_transport' }), logged, { paymentStatus: 'failed' }).notify(
         ORDER_ID,
         'failed',
-        'card declined',
       ),
     ).resolves.toEqual({ sent: false, reason: 'no_transport' });
     expect(logged[0]!.context).toMatchObject({ reason: 'no_transport' });
@@ -165,7 +164,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
   it('reports the absence of a sender rather than a silent return', async () => {
     const logged: Logged[] = [];
 
-    await expect(notifier(undefined, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(undefined, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'no_sender',
     });
@@ -181,7 +180,6 @@ describe('payments — the payment-status notifier reports what happened (#78)',
       }).notify(
         ORDER_ID,
         'paid',
-        null,
       ),
     ).resolves.toEqual({ sent: false, reason: 'no_recipient' });
     expect(logged[0]!.context).toMatchObject({ reason: 'no_recipient' });
@@ -195,7 +193,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
       },
     };
 
-    await expect(notifier(throwing, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(throwing, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'failed',
     });
@@ -217,7 +215,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     const sender = new CapturingSender();
 
     await expect(
-      notifier(sender, logged, { paymentStatus: current }).notify(ORDER_ID, announced, null),
+      notifier(sender, logged, { paymentStatus: current }).notify(ORDER_ID, announced),
     ).resolves.toEqual({ sent: false, reason: 'payment_status_differs' });
     expect(sender.sent).toHaveLength(0);
     expect(logged[0]!.context).toMatchObject({ orderId: ORDER_ID, reason: 'payment_status_differs' });
@@ -227,9 +225,19 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     const sender = new CapturingSender();
 
     await expect(
-      notifier(sender, [], { paymentStatus: 'failed' }).notify(ORDER_ID, 'failed', 'card declined'),
+      notifier(sender, [], { paymentStatus: 'failed' }).notify(ORDER_ID, 'failed'),
     ).resolves.toEqual({ sent: true });
     expect(sender.sent).toHaveLength(1);
+  });
+
+  it("tells the customer of a decline in the shop's own words, in the e-mail's language", async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { paymentStatus: 'failed', language: 'pl-PL' }).notify(ORDER_ID, 'failed');
+    expect((sender.sent[0]!.variables['payment'] as { failureReason: string }).failureReason).toBe(
+      JSON.stringify(['payments', 'email.paymentFailureReason', 'pl', null, { channel: CHANNEL_ID }]),
+    );
+    await notifier(sender, []).notify(ORDER_ID, 'paid');
+    expect((sender.sent[1]!.variables['payment'] as { failureReason: string }).failureReason).toBe('');
   });
 
   it('lets a switched-off module through the tolerance', async () => {
@@ -243,8 +251,56 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     // A presence answer is about the whole operation, not this one message:
     // absorbing it would report "nothing was sent" where the truthful answer is
     // "this capability is off".
-    await expect(notifier(disabled, logged).notify(ORDER_ID, 'paid', null)).rejects.toBeInstanceOf(
+    await expect(notifier(disabled, logged).notify(ORDER_ID, 'paid')).rejects.toBeInstanceOf(
       ModuleDisabledError,
     );
+  });
+});
+
+describe('payments — the copies of the payment e-mail (#3121)', () => {
+  const OFFICE = ['office@shop.example'];
+  const to = (sender: CapturingSender) => sender.sent.map((message) => message.to);
+
+  it('go to the listed addresses after the customer, with the same content', async () => {
+    const sender = new CapturingSender();
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid')).resolves.toEqual({ sent: true });
+    expect(to(sender)).toEqual(['buyer@example.com', 'office@shop.example']);
+    expect(sender.sent[1]!.variables).toEqual(sender.sent[0]!.variables);
+    expect(sender.sent[1]!.language).toBe(sender.sent[0]!.language);
+  });
+
+  it('go out also when the customer has no address, or their own message fails', async () => {
+    const none = new CapturingSender();
+    await expect(notifier(none, [], { recipients: OFFICE, customer: null }).notify(ORDER_ID, 'paid')).resolves.toEqual({
+      sent: false,
+      reason: 'no_recipient',
+    });
+    expect(to(none)).toEqual(OFFICE);
+
+    const refused: string[] = [];
+    const sender: TransactionalEmailSender = {
+      send: async (input) => {
+        refused.push(input.to);
+        if (input.to === 'buyer@example.com') throw new Error('refused');
+        return { status: 'sent' };
+      },
+    };
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid')).resolves.toEqual({
+      sent: false,
+      reason: 'failed',
+    });
+    expect(refused).toEqual(['buyer@example.com', 'office@shop.example']);
+  });
+
+  it('go to nobody when the e-mail is switched off', async () => {
+    const sender = new CapturingSender({ status: 'deactivated' });
+    await notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid');
+    expect(to(sender)).toEqual(['buyer@example.com']);
+  });
+
+  it("sends no copy when the order's payment status differs", async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { recipients: OFFICE, paymentStatus: 'failed' }).notify(ORDER_ID, 'paid');
+    expect(sender.sent).toEqual([]);
   });
 });

@@ -136,6 +136,12 @@ const MIGRATED_MODULES: readonly string[] = [
   // codes were created after the chain was deleted, so `MINTED_ERROR_CODES`
   // accounts for each in the change that first raises it.
   'projects',
+  // Minted with the module (`specs/213-url-redirects/`): its `URL_REDIRECT_*`
+  // codes were created after the chain was deleted, so `MINTED_ERROR_CODES`
+  // accounts for each.
+  'url_redirects',
+  // Feature 218 — its codes are minted, so the ledger entries and this line arrived together.
+  'filter_landing_pages',
   // The remaining six receiving modules of Tier A (MR 3), on exactly the terms
   // the MR 2 note below states: the capture says `core` for all seventeen of
   // their codes, so `capture ⊕ rehomed` is what makes these entries answerable,
@@ -241,6 +247,12 @@ const MIGRATED_MODULES: readonly string[] = [
   'payment_methods',
   'payments',
   'price_lists',
+  // Minted (`specs/215-product-reviews/`, contracts/storefront-api.md §3): the module's first
+  // codes were created after the chain was deleted, so `MINTED_ERROR_CODES` accounts for them.
+  'product_reviews',
+  // Minted (`specs/202-product-visibility-rules/`): the module's codes were created after the
+  // chain was deleted, so `MINTED_ERROR_CODES` accounts for them.
+  'product_visibility_rules',
   'promotions',
   'prompt_actions',
   // Minted (issue #641): `ONE_CLICK_UNAVAILABLE` is this module's first code and
@@ -269,6 +281,10 @@ const MIGRATED_MODULES: readonly string[] = [
   // accounts for it.
   'shipments',
   'shopping_lists',
+  // Minted with the module (`specs/212-staff-announcements/`): its six
+  // `STAFF_ANNOUNCEMENT_*` codes were created after the chain was deleted, so
+  // `MINTED_ERROR_CODES` accounts for them.
+  'staff_announcements',
   'transactional_emails',
   'webhooks',
 ];

@@ -616,10 +616,13 @@ describe('newsletter.Signup consents (feature 196, T040)', () => {
     expect(consentBoxes(host)).toEqual([]);
     expect(host.textContent).not.toContain('I accept the privacy policy');
     expect(host.querySelector('input[name="consent"]')).toBeNull();
-    // No block data at all (the newsletter read failed): no consent either, and the form still renders.
-    const none = serverDom({ ...PROPS, consentLabel }, undefined, 'signup', null);
-    expect(consentBoxes(none)).toEqual([]);
-    expect(none.querySelector('form')).not.toBeNull();
+  });
+
+  it('renders no form when the definitions could not be read, and says that signing up is not possible (issue #3178)', () => {
+    const none = serverDom(PROPS, undefined, 'signup', null);
+    expect(none.querySelector('form')).toBeNull();
+    expect(none.querySelector('.cmsc-pb-signup__heading')?.textContent).toBe('Stay in the loop');
+    expect(none.querySelector('[role="status"]')?.textContent).toBe('The sign-up is not available right now. Please try again later.');
   });
 
   it('renders the footnote below the consents', () => {

@@ -2,9 +2,15 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   adminCartsListQuerySchema,
   adminRejectCartSchema,
+  setCartApprovalLimitRequestSchema,
   ERROR_CODES,
+  isUuidShape,
+  type CartApprovalLimitView,
+  type OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
+import { orgInScope } from '@endora-commerce/platform/tenancy';
 import type { CartAdminService } from './services/cart-admin-service.js';
+import type { CartApprovalLimitService } from './services/cart-approval-limit-service.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
@@ -15,6 +21,8 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  *   - GET    /api/v1/admin/carts/:id              carts:read
  *   - GET    /api/v1/admin/carts/:id/audit        carts:read
  *   - POST   /api/v1/admin/carts/:id/reject       carts:reject
+ *   - GET    /api/v1/admin/organizations/:id/cart-approval-limit   carts:approval_limit:write
+ *   - PUT    /api/v1/admin/organizations/:id/cart-approval-limit   carts:approval_limit:write
  *
  * The operator's proxy for the per-Organization cart-approval policy
  * (`GET`/`PATCH /api/v1/admin/organizations/:id/cart-approval-policy`) is
@@ -25,6 +33,8 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 export interface CartsAdminRoutesDeps {
   cartAdminService: CartAdminService;
+  cartApprovalLimits: Pick<CartApprovalLimitService, 'view' | 'set'>;
+  organizations: Pick<OrganizationDetailsPort, 'findById'>;
   requireAdmin: RequireAdminFactory;
   /**
    * Resolves the admin user id from the authenticated session. Used as
@@ -37,7 +47,46 @@ export async function registerCartsAdminRoutes(
   app: FastifyInstance,
   deps: CartsAdminRoutesDeps,
 ): Promise<void> {
-  const { cartAdminService, requireAdmin, resolveAdminUserId } = deps;
+  const { cartAdminService, cartApprovalLimits, organizations, requireAdmin, resolveAdminUserId } = deps;
+
+  /** An Organization the operator reaches; any other is a 404, as it is on its own screen. */
+  const assertOrganizationReached = async (organizationId: string): Promise<void> => {
+    if (
+      !isUuidShape(organizationId) ||
+      !(await orgInScope(organizationId)) ||
+      !(await organizations.findById(organizationId))
+    ) {
+      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+    }
+  };
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/organizations/:id/cart-approval-limit',
+    { preHandler: requireAdmin('carts:approval_limit:write') },
+    async (request): Promise<{ data: CartApprovalLimitView }> => {
+      await assertOrganizationReached(request.params.id);
+      return { data: await cartApprovalLimits.view(request.params.id) };
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/organizations/:id/cart-approval-limit',
+    {
+      preHandler: requireAdmin('carts:approval_limit:write'),
+      schema: { body: setCartApprovalLimitRequestSchema },
+    },
+    async (request): Promise<{ data: CartApprovalLimitView }> => {
+      const adminUserId = resolveAdminUserId(request);
+      if (!adminUserId) {
+        throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'Admin session required.');
+      }
+      await assertOrganizationReached(request.params.id);
+      const { limit } = setCartApprovalLimitRequestSchema.parse(request.body);
+      return {
+        data: await cartApprovalLimits.set({ organizationId: request.params.id, limit, by: { adminUserId } }),
+      };
+    },
+  );
 
   app.get(
     '/api/v1/admin/carts',

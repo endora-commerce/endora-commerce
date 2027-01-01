@@ -49,8 +49,14 @@ import './sales-channel-access-option.js';
 import './log-masked-parameters-option.js';
 // The same for `request.responseLanguage()` (feature 155, D3/D4).
 import './response-language.js';
+// And for `request.responseMessage()` (issue #2143).
+import './response-messages.js';
+// The `config.request` route option (issue #3432).
+import './request-shapes.js';
 
 export { HttpError } from './error-envelope.js';
+export { localizableError } from './localizable-detail.js';
+export type { LocalizableMessageRef } from './localizable-detail.js';
 // Also carries the `adminGuard` route option, the way the imports above carry theirs.
 export { AdminRouteWithoutGuardError } from './admin-route-guard.js';
 export {

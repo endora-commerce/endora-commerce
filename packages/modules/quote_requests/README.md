@@ -17,6 +17,7 @@ A module is not imported by application code. The platform discovers the extensi
 | `@endora-commerce/mod-quote-requests` | the module manifest — its id, version, dependencies, settings and activation |
 | `@endora-commerce/mod-quote-requests/admin` | the Admin UI contribution: the screens, navigation and palette actions it adds |
 | `@endora-commerce/mod-quote-requests/backend` | the composition root the platform calls, with the entities, services, routes and workers it registers |
+| `@endora-commerce/mod-quote-requests/document` | React-free, dependency-free document text and key maps that the module’s own backend and admin both read |
 | `@endora-commerce/mod-quote-requests/migrations` | the module’s own schema migrations, in the order the platform runs them |
 | `@endora-commerce/mod-quote-requests/tailwind.css` | the Tailwind source declaration for the admin code above |
 
@@ -40,9 +41,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
 - `@puckeditor/core` ^0 — *optional*
-- `bullmq` ^5
+- `bullmq` ^6
 - `fastify` ^5.11.0
-- `ioredis` ^5
+- `ioredis` ^6
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
 - `react-router-dom` ^7 — *optional*

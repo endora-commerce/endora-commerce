@@ -10,6 +10,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Issue #2001 — the running total of **Create quote request** is money, said as
@@ -107,10 +108,10 @@ beforeEach(() => {
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) =>
+  postSpy.mockImplementation((path: string, body?: unknown) =>
     Promise.resolve(
       path === '/api/v1/admin/price-books/resolve'
-        ? { data: [{ key: 'line', price: { amount: resolvedAmount, currency: 'EUR', source: 'base' } }] }
+        ? answerEveryLine(body as ResolveBody, () => resolvedAmount, 'EUR')
         : { data: { id: 'new-rfq-1' } },
     ),
   );
@@ -141,24 +142,24 @@ async function addWidget(language: SupportedAdminLanguage): Promise<void> {
 }
 
 const priceInput = (language: SupportedAdminLanguage): HTMLElement =>
-  screen.getByRole('spinbutton', { name: `${tr(language, 'rfqCreate.field.agreedUnitPrice')} Widget` });
+  screen.getByRole('textbox', { name: `${tr(language, 'rfqCreate.field.agreedUnitPrice')} Widget` });
 
 describe('RfqCreatePage — the running total is money (issue #2001)', () => {
   it('says the total in English conventions with the channel currency', async () => {
     renderPage('en');
     await waitForContact(CUSTOMER.id);
     await addWidget('en');
-    await waitFor(() => expect(priceInput('en')).toHaveValue(12345.6));
-    await waitFor(() => expect(screen.getByText('Total: 12,345.60 EUR')).toBeInTheDocument());
+    await waitFor(() => expect(priceInput('en')).toHaveValue('12345.60'));
+    await waitFor(() => expect(screen.getByText('Total: €12,345.60')).toBeInTheDocument());
   });
 
   it('says the total in Polish conventions with the channel currency', async () => {
     renderPage('pl');
     await waitForContact(CUSTOMER.id);
     await addWidget('pl');
-    await waitFor(() => expect(priceInput('pl')).toHaveValue(12345.6));
+    await waitFor(() => expect(priceInput('pl')).toHaveValue('12345,60'));
     // `12 345,60` — Polish groups with a no-break space, which the matcher reads as a space.
-    await waitFor(() => expect(screen.getByText('Razem: 12 345,60 EUR')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Razem: 12 345,60 €')).toBeInTheDocument());
   });
 
   it('keeps two places for a sub-cent unit price, rounded once at the line', async () => {
@@ -166,8 +167,8 @@ describe('RfqCreatePage — the running total is money (issue #2001)', () => {
     renderPage('pl');
     await waitForContact(CUSTOMER.id);
     await addWidget('pl');
-    await waitFor(() => expect(priceInput('pl')).toHaveValue(11.4949));
-    await waitFor(() => expect(screen.getByText('Razem: 11,49 EUR')).toBeInTheDocument());
+    await waitFor(() => expect(priceInput('pl')).toHaveValue('11,4949'));
+    await waitFor(() => expect(screen.getByText('Razem: 11,49 €')).toBeInTheDocument());
   });
 
   it('says the amount alone, localised, while no channel names the currency', async () => {

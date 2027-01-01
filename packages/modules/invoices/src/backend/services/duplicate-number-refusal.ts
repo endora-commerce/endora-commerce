@@ -43,6 +43,12 @@ export async function refuseDuplicateInvoiceNumber(input: {
   readonly drawnNumber: string | null;
   readonly salesChannelId: string | null;
   readonly emFactory: () => EntityManager;
+  /**
+   * Issue #2602 — the language the admin is answered in, which names the
+   * channel holding the number. Absent where issuance has no reader (the
+   * automatic issue, a correction through the port): English first.
+   */
+  readonly language?: string;
 }): Promise<void> {
   if (!(input.error instanceof UniqueConstraintViolationException)) return;
   if (violatedConstraint(input.error) !== NUMBER_UNIQUE_CONSTRAINT) return;
@@ -86,11 +92,11 @@ export async function refuseDuplicateInvoiceNumber(input: {
       ? `Invoice number "${number}" has already been issued in this sales channel. ` +
         `Nothing was issued.`
       : `Invoice number "${number}" is already used by sales channel ` +
-        `"${channelName(holder.channel)}". Nothing was issued.`,
+        `"${channelName(holder.channel, input.language)}". Nothing was issued.`,
     {
       code: sameChannel ? 'same_channel' : 'other_channel',
       number,
-      channel: channelName(holder.channel),
+      channel: channelName(holder.channel, input.language),
       channelCode: holder.channel.code,
     },
   );

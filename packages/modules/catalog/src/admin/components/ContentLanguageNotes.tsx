@@ -15,6 +15,9 @@ export function readChannelLanguages(): Promise<ChannelLanguagesState> {
   );
 }
 
+/** Lifted into the kit by issue #2600, so every per-language editor falls back the same way. */
+export { contentLanguageFallback } from '@endora-commerce/admin-kit/components';
+
 /** The languages a content screen's tab strip offers: the editable ones, then the flagged ones. */
 export function offeredLanguages(offer: ContentLanguageOffer): string[] {
   return [...offer.editable, ...offer.outside];

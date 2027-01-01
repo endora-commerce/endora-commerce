@@ -110,6 +110,12 @@ export { createSpacingField } from './fields/spacing-field.js';
 export { createBorderField } from './fields/border-field.js';
 // Feature 163, R17 (T199) — one switch for every true/false setting.
 export { createToggleField, ToggleSwitch, type ToggleFieldOptions } from './fields/toggle-field.js';
+// Issue #3198 — a block's field labels in the admin's language, for the page and the e-mail editor.
+export {
+  withTranslatedFields,
+  type BlockFieldLabelResolver,
+  type SharedFieldLabelResolver,
+} from './fields/field-labels.js';
 // Feature 163, R17 (T200) — one translation for a field the page builder owns.
 export {
   PAGE_BUILDER_SHARED_FIELD_KEYS,
@@ -170,8 +176,11 @@ export {
 // Issue #1684 — the content the builder seeds into a document, in the edited content locale.
 export {
   PAGE_BUILDER_CONTENT_DEFAULTS,
+  contentDefaultBundleKey,
   contentDefaultFor,
+  contentDefaultsFromBundle,
   contentDefaultsIn,
+  coreBundleAnswer,
   withContentDefaultProps,
   type ContentDefault,
   type ContentDefaultPropsMap,

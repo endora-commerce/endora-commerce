@@ -150,6 +150,7 @@ alter table "quote_request_revisions" add column "separators_snapshot" jsonb nul
   kind setting a key whose attribute is not single-select (stored `valueType` `enum` or `select`, i.e.
   API type `select`, `apiAttributeTypeOf`). A stored entry that has become unavailable is
   accepted on re-save. Both refusals are 400 `VALIDATION_FAILED`, with the path `value[i]` or `value`.
+- Both are declared `hidden: true` until H1 (T068), whose screen is the first to show what they set.
 - Both settings get `settingLabels.<code>.name` / `.description` in `QR/i18n/{en,pl}.json`, each
   description at most 120 characters (`check:text-budget`). The quote-specific hints live in these
   descriptions, not in the picker, which owns no quote copy:
@@ -285,7 +286,8 @@ The collection registration (`DT/backend/registry/document-type-registry.ts`) ga
 - **Picker selection**: `Map<productId, { item: ProductBrowserItem; quantity: string }>`, insertion-ordered;
   lives only in the dialog (R-9).
 - **Line catalogue entry** (`contracts/quote-line-api.md` §3): `{ exists, sku, thumbnailUrl, values:
-  Record<attributeKey, string | null>, kindValue }`, per `productId:variantId|-`.
+  Record<attributeKey, string | null>, kindValue }`, per `productId:variantId|-` in lower case. A product or
+  variant the requesting admin may not see answers the same neutral entry as an unknown id.
 - **Accessory suggestion**: `{ product, suggestedBy[] }` (R-10).
 - **Settings row draft for a row with `referenceSource`**: for a `string` row it is the key text. For a
   `string_list` row it is the JSON array text, parsed with `JSON.parse` and never split on commas (R-6).

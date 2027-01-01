@@ -17,17 +17,19 @@ const context = (language: string): DocumentRenderContext => ({
   salesChannelId: null,
   preview: false,
   pageWidth: 760,
+  timeZone: 'Europe/Warsaw',
 });
 const interpolate = (text: string): string => text;
-const prepared: ComparisonPrepared = { images: new Map([['00000000-0000-4000-8000-00000000c010', 'data:image/png;base64,AA']]) };
+const prepared: ComparisonPrepared = { images: new Map([['00000000-0000-4000-8000-00000000c010', 'data:image/png;base64,AA']]), priceWords: { net: 'NET-WORD', gross: 'GROSS-WORD' } };
 
 function render(
   block: ComparisonBlockRenderer,
   props: Record<string, unknown>,
   data: ComparisonDocumentData = sampleComparisonData('en-US'),
   language = 'en-US',
+  timeZone = 'Europe/Warsaw',
 ) {
-  return block.render({ props, data, prepared, language, context: context(language), interpolate }) as Record<string, unknown>;
+  return block.render({ props, data, prepared, language, context: { ...context(language), timeZone }, interpolate }) as Record<string, unknown>;
 }
 
 const flat = (node: unknown): string => JSON.stringify(node);
@@ -100,6 +102,20 @@ describe('ComparisonTable', () => {
     expect(flat(render(comparisonTableBlock, { showHiddenNote: false }))).not.toContain('hidden');
   });
 
+  it('prints the word of the shown price from the prepared texts, and none on a net-only store (issue #3195)', () => {
+    const data = sampleComparisonData('en-US');
+    const inMode = (priceDisplayMode: 'net_only' | 'gross_only') =>
+      flat(
+        render(comparisonTableBlock, {}, {
+          ...data,
+          view: { ...data.view, products: data.view.products.map((p) => ({ ...p, priceDisplayMode, vatRate: 0.23 })) },
+        }),
+      );
+    expect(inMode('gross_only')).toContain('GROSS-WORD');
+    expect(inMode('gross_only')).not.toContain('NET-WORD');
+    expect(inMode('net_only')).not.toMatch(/-WORD/);
+  });
+
   it('prints Polish names and Polish money in Polish (FR-022)', () => {
     const out = flat(render(comparisonTableBlock, {}, sampleComparisonData('pl-PL'), 'pl-PL'));
     expect(out).toContain('Przykładowy produkt 1');
@@ -118,6 +134,12 @@ describe('ComparisonHeader', () => {
     const pl = flat(render(comparisonHeaderBlock, { modeLabelAll: 'Wszystkie' }, sampleComparisonData('pl-PL'), 'pl-PL'));
     expect(pl).toContain('17 października 2026');
     expect(pl).toContain('Wszystkie');
+  });
+  it('dates the document in the zone of its channel (issue #2991)', () => {
+    // Already 18 October in Warsaw, still the 17th in New York.
+    const data = { ...sampleComparisonData('en-US'), generatedAt: '2026-10-17T22:30:00.000Z' };
+    expect(flat(render(comparisonHeaderBlock, {}, data))).toContain('October 18, 2026');
+    expect(flat(render(comparisonHeaderBlock, {}, data, 'en-US', 'America/New_York'))).toContain('October 17, 2026');
   });
   it('omits what is switched off', () => {
     const out = flat(render(comparisonHeaderBlock, { showDate: false, showDisplayMode: false, showPricedFor: false }));

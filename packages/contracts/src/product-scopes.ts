@@ -308,6 +308,19 @@ export function toScopeChannel(channel: {
 }
 
 /**
+ * The channel language a request *names* — exactly, else by base language — or `undefined` when
+ * the channel does not serve it. Unlike {@link scopeLanguageOf} it never falls back to the
+ * default: a read that takes the language as a parameter (`?language=`) refuses one the channel
+ * does not serve rather than answering at another (PR #2710 review).
+ */
+export function channelLanguageNamed(
+  channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string },
+  requestedTag: string | null | undefined,
+): string | undefined {
+  return matchChannelLanguage(toScopeChannel(channel).languages, requestedTag?.trim() ?? '');
+}
+
+/**
  * {@link resolveScopeLanguage} over a channel record as a resolver holds it —
  * the scope language L of a buyer request on `channel` that asked in
  * `requestedTag` (the first `Accept-Language` tag, see {@link firstLanguageTag}).
@@ -335,12 +348,41 @@ export function requestScopeLanguage(
   channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string },
   header: string | readonly string[] | undefined,
 ): string {
-  const { languages, defaultLanguage } = toScopeChannel(channel);
+  return requestLanguageNamed(channel, header) ?? channel.defaultLanguage;
+}
+
+/**
+ * The channel language an `Accept-Language` header *names*, as {@link requestScopeLanguage}
+ * matches one, or `undefined` when it names none the channel serves: for a caller that must
+ * tell a language asked for from the channel's default. An HTTP client that sends `*` names none.
+ */
+export function requestLanguageNamed(
+  channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string },
+  header: string | readonly string[] | undefined,
+): string | undefined {
+  const { languages } = toScopeChannel(channel);
   for (const tag of parseAcceptLanguage(header)) {
     const match = matchChannelLanguage(languages, tag);
     if (match !== undefined) return match;
   }
-  return defaultLanguage;
+  return undefined;
+}
+
+/**
+ * The language of a message written to a customer account outside a request (issue #3346): the
+ * account's `preferredLanguage` when the channel the message is sent for offers it, else that
+ * channel's default. With no channel, the account's own, else `en-US`. The one rule for every
+ * e-mail and push to a buyer; a message about an order asks `orderEmailLanguagePort` instead.
+ */
+export function accountMessageLanguage(
+  channel: { languages?: readonly string[] | undefined; defaultLanguage: string } | null | undefined,
+  preferredLanguage: string | null | undefined,
+): string {
+  const preferred = preferredLanguage?.trim() ?? '';
+  if (!channel) return preferred || 'en-US';
+  return (
+    matchChannelLanguage([...(channel.languages ?? []), channel.defaultLanguage], preferred) ?? channel.defaultLanguage
+  );
 }
 
 /**
@@ -373,6 +415,20 @@ export interface ProductAvailabilityScope {
   audience: ProductAudience;
   /** Default: the time of the call. */
   now?: Date;
+  /**
+   * `specs/202-product-visibility-rules/` FR-090, FR-091 — a sales-team path: also answer a product
+   * that is absent from the channel **only** because the channel's website rule leaves it out
+   * (`ProductRuleGovernancePort.excludedOnlyByRule`), judged as if it were on that channel: not
+   * deleted or archived, effective **channel** status active (the channel cell, else the global
+   * status; a per-language status is never read), inside its publication window and admitted by its
+   * audience as for a member. Absent, or `product_visibility_rules` off, or the channel governed by
+   * no rule: today's answer.
+   *
+   * Set only by the paths that place or keep an accepted quote's lines and by an administrator's
+   * order create, preview and clone to a quote request — never by a buyer's own add, a listing,
+   * search or a product page.
+   */
+  admitRuleExcluded?: true;
 }
 
 /** A product's availability across one channel, for whole-channel projections. */

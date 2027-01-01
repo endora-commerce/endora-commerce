@@ -55,6 +55,23 @@ zmiany statusu płatności w panelu administracyjnym przechodzą przez
 Ponowienie płatności przez kupującego (`POST /api/v1/orders/:orderId/payments/retry`) to trasa
 klienta i jest autoryzowane przez `requireCustomer`, a nie przez uprawnienie.
 
+### Powrót do rozpoczętej płatności
+
+Dopóki próba jest otwarta, ponowienie przez kupującego niczego nie rozpoczyna w bramce. Zwraca
+`opened: false` i stronę, na której próba się rozpoczęła (`nextAction.kind = 'redirect'`), więc
+kupujący, który zamknął stronę bramki, może dokończyć płatność. Platforma zachowuje adres zwrócony
+przez adapter, przy składaniu zamówienia i przy ponowieniu, a usuwa go, gdy próba zostanie opłacona
+albo się nie powiedzie lub gdy zamówienie się zakończy. O tym, jak długo działa strona bramki,
+decyduje bramka.
+
+- Adres dostaje tylko kupujący, który może rozpocząć nową próbę, po tych samych sprawdzeniach. Nie
+  ma go w odpowiedziach panelu, zdarzeniach, dzienniku audytu ani logach.
+- Gdy zwrot obniżył kwotę do zapłaty, ponowienie jest odrzucane z kodem `PAYMENT_AMOUNT_LOWERED`,
+  więc kupujący nie trafia na stronę, która żąda pierwotnej kwoty.
+- `nextAction.kind = 'none'` przy `opened: false` oznacza, że adres nie jest znany: próbę rozpoczęto
+  przed tym wydaniem, rozpoczął ją operator albo adapter nie zwraca adresu. Sklep prosi wtedy
+  kupującego o dokończenie płatności na otwartej jeszcze stronie albo o kontakt.
+
 ## Odmowy
 
 Ponowienie albo rozliczenie, którego nie pozwala stan samej płatności, ma własny kod i zdanie po
@@ -66,7 +83,8 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | `PAYMENT_ALREADY_PAID` | `409` | ponowienie płatności opłaconego zamówienia (`code` `retry`) albo `POST /api/v1/payments/receive` z `outcome: "failure"` dla opłaconej płatności (`code` `mark_failed`; status nie jest obniżany) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | ponowienie płatności zwróconej w całości lub w części | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | ponowienie płatności zamówienia rozliczanego poza bramką (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency` |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty (zgłoszenie #3757): próba obejmuje pełną sumę zamówienia | — |
+| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency`, a gdy zmieściłby się bez zwrotów, których nic nie potwierdza, także `unconfirmedKeys` |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
 
 Ponowienie przez kupującego najpierw odpowiada z własnych sprawdzeń kodem `PAYMENT_NOT_DUE`,
@@ -88,6 +106,32 @@ Zdarzenia `payment.received.v1` i `payment.failed.v1` są nadal emitowane, bo op
 E-mail do kupującego o statusie płatności jest wysyłany tylko wtedy, gdy zgadza się z zamówieniem:
 „opłacone”, gdy zamówienie jest opłacone, „nieudane”, gdy jest nieudane.
 
+## E-mail o płatności {#payment-email}
+
+Kupujący dostaje e-mail, gdy płatność za jego zamówienie zostanie odebrana albo się nie powiedzie
+(`payment_status_changed`). E-mail wysyła zdarzenie, więc zamówienie opłacone wcześniej nie dostaje
+niczego później. E-mail używa kanału sprzedaży zamówienia i języka potwierdzenia zamówienia
+(`orderEmailLanguagePort` modułu `orders`).
+
+Wyłącza się go w panelu na ekranie **Maile transakcyjne**, w wierszu **Zmiana statusu płatności**.
+Wdrożenie, które dostarcza własny `paymentEmailSender`, wysyła e-mail samo; platforma wtedy go nie
+wysyła.
+
+**Kopie dla sklepu.** Ustawienie **Odbiorcy e-maili o płatności** (`payments.status_email_recipients`, dla wszystkich kanałów sprzedaży albo dla
+jednego) zawiera do 10 adresów, które dostają kopię każdego e-maila o płatności; własna lista kanału
+zastępuje ogólną. Dopóki jej nie wypełnisz, jest pusta.
+
+- Każdy adres dostaje osobną wiadomość w języku wiadomości klienta. Wpis, który nie jest adresem, jest
+  pomijany i trafia do logu, a kopia, której nie udało się wysłać, nie zatrzymuje pozostałych.
+- Kopie są wysyłane także wtedy, gdy klient nie ma adresu e-mail. Nikt ich nie dostaje, gdy e-mail jest
+  wyłączony albo gdy status płatności zamówienia jest inny.
+- Te osoby widzą dane klienta zawarte w e-mailu. Nie umieszczaj w jego szablonie linków, które działają
+  bez logowania: kopia ma tę samą treść. Szablon dostarczony z platformą takich linków nie ma. Własny
+  `paymentEmailSender` jest wywoływany także dla kopii, z `meta.copy` równym `true`; pomijaj w nich takie
+  linki.
+- Adresy do potwierdzeń zamówień — `orders.confirmation_recipients` i własna lista organizacji —
+  dostają tylko potwierdzenia, nigdy ten e-mail.
+
 ## Gdy rozliczona kwota różni się od należnej
 
 Rozliczenie jest księgowane tylko wtedy, gdy jego kwota i waluta zgadzają się z tym, co było
@@ -97,19 +141,26 @@ porównywane z kwotą i walutą samej próby. Kwota jest porównywana dokładnie
 zaokrąglana**: zgłoszone `100.004` nie jest równe `100.00`, a `100` i `100.00` to ta sama kwota.
 Kod waluty jest porównywany bez względu na wielkość liter.
 
+Gdy zwroty obniżyły [kwotę do zapłaty](orders.md#the-amount-to-pay-after-a-return), zgadza się także
+rozliczenie na tę kwotę. Próba zapisuje ją wtedy jako swoją, więc nie można zwrócić więcej. Rozliczenie na
+pierwotną kwotę próby nadal jest księgowane, bo taką pobiera płatność otwarta przed zwrotem.
+
 Rozliczenie z inną kwotą lub walutą nie jest księgowane. Płatność pozostaje oczekująca, zamówienie
 zachowuje swój status płatności i swój status, zdarzenie `payment.received.v1` nie jest emitowane i
 e-mail „opłacone” nie jest wysyłany. Różnica zostaje zapisana przy próbie płatności do wyjaśnienia —
 należna kwota i waluta, zgłoszona kwota i waluta, identyfikator w bramce i czas zapisu — jako
-`providerDetails.settlementMismatch`, który historia płatności udostępnia jako `settlementMismatch`,
-a zakładka **Płatności i faktury** zamówienia pokazuje przy próbie, dopóki nie jest rozliczona. Trafia też do
+`providerDetails.settlementMismatches`, od najstarszej, nie więcej niż dwadzieścia ostatnich. Historia płatności
+udostępnia je jako `settlementMismatches`, a pole `settlementMismatch` obok to najnowsza z nich. Zakładka
+**Płatności i faktury** zamówienia pokazuje je przy próbie, dopóki nie jest rozliczona, a oprócz niej okno oznaczania
+zamówienia jako opłaconego i rozliczenie zwrotu. Różnica trafia też do
 logu. Operator sprawdza płatność w bramce i rozlicza ją ręcznie albo czeka na zgodne rozliczenie,
-które jest księgowane jak zwykle.
+które jest księgowane jak zwykle. Zapis zostaje, gdy próba zostanie później opłacona albo odrzucona, bo tamte pieniądze
+gdzieś wpłynęły.
 
 Wywołanie kończy się normalnie, z niezmienionym statusem próby i polem `settlementMismatch` w
 wyniku, więc webhook bramki potwierdza powiadomienie operatora płatności i nie otrzymuje go
 ponownie. Powtórzenie tego samego powiadomienia odpowiada `idempotent: true` i niczego nowego nie
-zapisuje; inne powiadomienie zastępuje zapis. Rozliczenie, które nie zgłasza ani kwoty, ani waluty,
+zapisuje; inne powiadomienie jest dopisywane do wcześniejszych. Rozliczenie, które nie zgłasza ani kwoty, ani waluty,
 jest księgowane jak dotąd, dlatego moduł bramki powinien przekazywać obie wartości.
 
 ## Zwroty przez bramkę płatności
@@ -140,21 +191,94 @@ klucz jest wyszukiwany w zapisach zwrotów (`payment_refund_records`, jeden wier
   zostało już nic do zwrotu.
 - **Klucz użyty już dla innej kwoty** jest odrzucany kodem `422 PAYMENT_REFUND_AMOUNT_CHANGED`;
   `recorded` to kwota, o którą poproszono za pierwszym razem.
-- **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi — jest wysyłany do bramki
-  ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
-- **Klucz, którego zwrot się nie powiódł**, jest ograniczany ponownie jak nowy.
+- **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi albo błędem, którego nic nie
+  potwierdza — jest wysyłany do bramki ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
+  Chyba że operator płatności zgłosił już ten zwrot: jego webhook podnosi zwróconą kwotę płatności. Gdy
+  mieści ona cały ten zwrot, niczego nie zgłoszono przed nim, a płatność nie ma innego zapisanego zwrotu,
+  klucz liczy się jako zwrócony i bramka nie jest pytana. W każdym innym przypadku kwota może należeć do
+  innego zwrotu, zgłoszonego późno albo dwa razy, i o tym, co się stało, oświadcza pracownik sklepu po
+  sprawdzeniu u operatora płatności.
+- **Klucz, którego zwrotu na pewno nie wykonano**, jest ograniczany ponownie jak nowy.
+
+Zwrot, którego nic nie potwierdza, zajmuje całą swoją kwotę w płatności, dopóki ktoś nie potwierdzi, co się
+z nim stało. Dotyczy to też zwrotu, który wcześniejsza wersja zapisała jako nieudany. Gdy inny zwrot
+zmieściłby się bez takich zwrotów, odmowa podaje ich klucze w `unconfirmedKeys`; kluczem zwrotu ze sprawy
+jest identyfikator tej sprawy, a strona sprawy pokazuje do nich linki.
+
+Moduł bramki odpowiada `failed` tylko wtedy, gdy bramka na pewno odmówiła zwrotu, zanim ruszyły
+pieniądze, i ustawia wtedy `nothingMoved: true`. Gdy czegoś nie wie — przekroczony czas, zerwane
+połączenie, błąd po przyjęciu zwrotu przez bramkę — rzuca wyjątek. Odpowiedź `failed` bez `nothingMoved`
+pozostaje oczekująca, bo może kryć wykonany zwrot. Tak samo każda odpowiedź `failed` na powtórzoną
+prośbę: bramka może ją odrzucić właśnie dlatego, że pierwsza się udała. Niepowodzenie zapisane przez
+wcześniejszą wersję też jest odczytywane jako oczekujące. Taki zwrot kończy się, gdy potwierdzi go
+bramka, gdy zgłosi go operator płatności albo gdy pracownik sklepu, po sprawdzeniu u operatora płatności,
+oświadczy przy zwrocie towaru, co się z nim stało: że go wykonano, z numerem u operatora i datą
+(`paymentRefundPort.stateMade`, w dzienniku audytu `payment.refund_stated_made`), albo że go nie wykonano
+(`stateNotMade`, `payment.refund_stated_not_made`). To drugie nie jest przyjmowane, dopóki operator
+płatności zgłasza zwrot, który może być właśnie tym. W sprawie, która się zakończyła, pracownik składa
+oświadczenie raz, z powodem. Powód, osoba i data zostają przy zapisie zwrotu, a powód nigdy nie trafia do
+dziennika audytu (zob. *Zwroty*). Moduł `returns` każe usunąć powód razem z danymi klienta
+(`eraseStatementReasons`, w dzienniku audytu `payment.erase_refund_statement_reason`).
+
+To, co operator płatności zgłosi po oświadczeniu, że zwrotu nie wykonano, ma pierwszeństwo przed
+oświadczeniem (zgłoszenie #3342). Zwrot znów oczekuje (`reportedAfterStatement`), a nigdy sam z siebie
+nie liczy się jako wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy; ponowiona prośba nie
+pyta bramki, dopóki operator nie oświadczy, że zwrot wykonano, a kwota zajmuje płatność. Zgłoszenie,
+które tłumaczy potwierdzony zwrot tej płatności albo które było już w chwili oświadczenia, niczego nie zmienia. `returns` wykonuje oświadczenie
+wewnątrz własnego Commandu (`stateNotMadeCommand`), gdy wycofuje rozpoczęte rozliczenie, więc dzieje się
+jedno i drugie albo nic.
+
+Operator, który kończy zwrot bez faktury korygującej, może oświadczyć, że wypłacił pieniądze ręcznie
+(`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`). Zwrot przez bramkę, który
+czekał na ręczną wypłatę, nie miał zapisu albo nie został wykonany, liczy się wtedy jako wykonany:
+nikt nie wypłaci go drugi raz, a kwota pomniejsza to, co z płatności można jeszcze zwrócić.
+Oświadczenie nie jest przyjmowane, dopóki bramka mogła ten zwrot wykonać.
+
+`paymentRefundRouteReadPort` podaje, jak można zwrócić płatność za zamówienie, więc odstąpienie
+konsumenta prosi o numer rachunku tylko wtedy, gdy zwrot go potrzebuje: tą samą drogą (bramka, która
+obsługuje zwroty, także wyłączona, albo limit kredytowy), przelewem albo wcale tą drogą (płatność za
+pobraniem, bramka bez zwrotów).
+
+Do niczego z tego nie jest potrzebny moduł bramki. Gdy jest wyłączony lub odinstalowany, zwrot już
+wykonany nadal jest odczytywany z zapisu. Oczekujący zwrot odinstalowanej bramki pozostaje oczekujący i nie
+trafia do rozliczenia ręcznego, gdzie można by go wypłacić drugi raz.
 
 Bramka jest wywoływana po zwolnieniu blokady płatności, a jej odpowiedź zostaje zapisana przy kluczu.
 Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` i
 `payment.refund_record`, z identyfikatorem zapisu, kluczem i stanem, bez kwoty.
 
 Zamówienie opłacone przez bramkę bez opłaconego wiersza płatności nie ma czego ograniczać: jego zwrot
-trafia do bramki jak dotąd i nic nie jest zapisywane.
+trafia do bramki bez ograniczenia. Mimo to jest zapisywany, więc ponowienie z tym samym kluczem zostaje
+rozpoznane, a gdy zamówienie ma już opłaconą płatność, zwrot się do niej wlicza.
+
+## Zanim go odinstalujesz {#before-you-uninstall}
+
+Najpierw dokończ każde rozpoczęte rozliczenie zwrotu (zob. *Rozliczenie
+rozpoczęte i niedokończone* w *Zwrotach*). Zwykłe
+`module:uninstall` zachowuje zapis o zwrotach pieniędzy: zainstaluj wtedy moduł ponownie i dokończ
+rozliczenie. Nigdy nie odinstalowuj go z `--hard`, gdy jakieś rozliczenie jest
+rozpoczęte: zapis o tym, co zwrócono, zostaje usunięty i nie da się go przywrócić.
 
 ## Emitowane zdarzenia
 
 `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`. Są to zdarzenia działającej w
 procesie szyny zdarzeń; żadne z nich nie jest dostarczane do webhooków wychodzących.
+
+## Zamówienia bez kwoty do zapłaty {#nothing-to-pay}
+
+Zamówienie z sumą 0, na przykład po rabacie na cały koszyk, jest opłacone w chwili złożenia, przy
+każdej metodzie płatności:
+
+- jego płatność jest zapisana z kwotą 0 i statusem `paid`;
+- zamówienie ma status `statusOnSuccess` metody, jeśli cykl życia zamówienia prowadzi do niego ze
+  `statusOnPending`, a w przeciwnym razie `statusOnPending`;
+- adapter płatności nie jest wywoływany, limit kredytowy nie jest obciążany, a kupujący nie dostaje
+  danych do przelewu. Metoda z limitem kredytowym nadal wymaga limitu w walucie zamówienia;
+- `payment.received.v1` jest emitowane po zapisaniu zamówienia, więc przesyłka, która czeka na
+  płatność, zostaje utworzona. E-mail o płatności nie jest wysyłany;
+- kupujący może je anulować tylko wtedy, gdy ma ono początkowy status zamówienia. Metoda przenosi
+  opłacone zamówienie do statusu **paid**, chyba że ustawisz inny `statusOnSuccess`, a stamtąd może je
+  anulować tylko sklep.
 
 ## Punkty rozszerzenia
 

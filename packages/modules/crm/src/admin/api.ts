@@ -26,6 +26,9 @@ import type {
   OpportunityTransitionResult,
   OpportunityWorkflow,
   OrderStatusMapping,
+  QuoteLedPairing,
+  QuoteTriggerMappings,
+  SetQuoteTriggerMappingsRequest,
   Pagination,
   PropagationOutcome,
   RecordDocumentLookupResponse,
@@ -80,6 +83,9 @@ export interface OpportunityFilterParams {
   salesChannelId?: string;
   createdFrom?: string;
   createdTo?: string;
+  /** `specs/224-crm-stalled-opportunities/` FR-032 — only the stalled / only the overdue ones. */
+  stalled?: boolean;
+  overdue?: boolean;
   /** §12c — filters on the fields the board card shows, by field reference. */
   fieldFilters?: OpportunityFieldFilters;
 }
@@ -138,6 +144,8 @@ function appendSharedFilters(qs: URLSearchParams, params: OpportunityFilterParam
   if (params.salesChannelId) qs.set('salesChannelId', params.salesChannelId);
   if (params.createdFrom) qs.set('createdFrom', params.createdFrom);
   if (params.createdTo) qs.set('createdTo', params.createdTo);
+  if (params.stalled) qs.set('stalled', 'true');
+  if (params.overdue) qs.set('overdue', 'true');
   if (params.fieldFilters && Object.keys(params.fieldFilters).length > 0) {
     qs.set('fieldFilters', JSON.stringify(params.fieldFilters));
   }
@@ -292,9 +300,44 @@ export const crmApi = {
 
   /**
    * The Organization a Quote Request belongs to — read from the quote desk's
-   * own admin endpoint (`rfqs:handle`), which whoever is on that request's
+   * own admin endpoint (`rfqs:read` or `rfqs:handle`), which whoever is on that request's
    * screen holds by construction.
    */
+  /**
+   * `specs/209-quote-led-crm/` — where a quote stands with its Opportunity
+   * (`GET quote-requests/:id/pairing`, `crm:read` and the quote's own read). A 404 means the
+   * caller may not read the quote; callers go through `zones/quote-pairing.ts`.
+   */
+  quoteRequestPairing(quoteRequestId: string, init?: RequestInit): Promise<QuoteLedPairing> {
+    return data(
+      apiClient.get<{ data: QuoteLedPairing }>(
+        `${BASE}/quote-requests/${encodeURIComponent(quoteRequestId)}/pairing`,
+        init,
+      ),
+    );
+  },
+
+  /**
+   * `specs/209-quote-led-crm/` FR-040 — the quote trigger → stage mapping (`crm:configure`). The
+   * server words each trigger in `language`; asked for none it answers in English.
+   */
+  getQuoteTriggerMappings(language: string): Promise<QuoteTriggerMappings> {
+    return data(
+      apiClient.get<{ data: QuoteTriggerMappings }>(
+        `${BASE}/quote-trigger-mappings?language=${encodeURIComponent(language)}`,
+      ),
+    );
+  },
+
+  setQuoteTriggerMappings(body: SetQuoteTriggerMappingsRequest, language: string): Promise<QuoteTriggerMappings> {
+    return data(
+      apiClient.put<{ data: QuoteTriggerMappings }>(
+        `${BASE}/quote-trigger-mappings?language=${encodeURIComponent(language)}`,
+        body,
+      ),
+    );
+  },
+
   quoteRequestOrganizationId(quoteRequestId: string): Promise<string | null> {
     return apiClient
       .get<{ data: { organizationId?: string | null } }>(`${QUOTE_REQUESTS_BASE}/${quoteRequestId}`)

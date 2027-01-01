@@ -1,5 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { ERROR_CODES, blogPostsListQuerySchema, requestScopeLanguage } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  blogPostsListQuerySchema,
+  blogSlugSchema,
+  hasControlCharacter,
+  requestScopeLanguage,
+} from '@endora-commerce/contracts';
 import { z } from 'zod';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
@@ -28,8 +34,11 @@ export async function registerBlogStorefrontRoutes(
    * Feature 171 — what the storefront middleware maps the public blog prefix with,
    * for the resolved channel only (Constitution XII). 404 when the blog is disabled
    * there, so the middleware leaves every path alone.
+   *
+   * Reachable on a channel closed to anonymous visitors (#3146): the middleware keeps one
+   * answer per channel for every visitor. It names address prefixes, no content.
    */
-  app.get('/api/v1/blog/routing', async (request) => {
+  app.get('/api/v1/blog/routing', { config: { salesChannelAccess: 'open' } }, async (request) => {
     const routing = await deps.urlPrefixService.routingFor(resolvedChannel(request));
     if (!routing) {
       throw new HttpError(404, ERROR_CODES.BLOG_DISABLED, 'Blog is disabled or not configured.');
@@ -74,7 +83,7 @@ export async function registerBlogStorefrontRoutes(
   app.get('/api/v1/blog/by-slug', async (request) => {
     const query = bySlugQuerySchema.parse(request.query ?? {});
     const { language } = readContext(request);
-    const resolved = await deps.storefrontResolver.getBySlug(query.slug, {
+    const resolved = hasControlCharacter(query.slug) ? null : await deps.storefrontResolver.getBySlug(query.slug, {
       resolvedChannel: resolvedChannel(request),
       ...(language !== undefined ? { language } : {}),
       ...(query.page !== undefined ? { page: query.page } : {}),
@@ -89,10 +98,33 @@ export async function registerBlogStorefrontRoutes(
     return { data: resolved };
   });
 
+  /**
+   * Issue #3205 — whether a key moved, without the entry's content: the storefront middleware asks it
+   * before it sends a blog address to a language. A key no entry can have is one of no entry.
+   */
+  app.get<{ Params: { key: string } }>('/api/v1/blog/resolve/:key', async (request) => {
+    const key = blogSlugSchema.safeParse(request.params.key);
+    const { language } = readContext(request);
+    const resolved = key.success
+      ? await deps.storefrontResolver.resolveKey(key.data, {
+          resolvedChannel: resolvedChannel(request),
+          ...(language !== undefined ? { language } : {}),
+        })
+      : null;
+    if (!resolved) {
+      throw new HttpError(
+        404,
+        ERROR_CODES.BLOG_POST_NOT_FOUND,
+        'No blog Post or Category at that key, or the blog is disabled in this scope.',
+      );
+    }
+    return { data: resolved };
+  });
+
   app.get('/api/v1/blog/tag-by-code', async (request) => {
     const query = tagByCodeQuerySchema.parse(request.query ?? {});
     const { language } = readContext(request);
-    const resolved = await deps.storefrontResolver.getTagByCode(query.code, {
+    const resolved = hasControlCharacter(query.code) ? null : await deps.storefrontResolver.getTagByCode(query.code, {
       resolvedChannel: resolvedChannel(request),
       ...(language !== undefined ? { language } : {}),
       ...(query.page !== undefined ? { page: query.page } : {}),

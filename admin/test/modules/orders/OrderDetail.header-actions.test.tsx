@@ -42,6 +42,9 @@ const { OrderDetail } = await import('../../../../packages/modules/orders/src/ad
 const CORE_EN = JSON.parse(
   readFileSync(resolve(process.cwd(), '../packages/modules/_i18n/i18n/en.json'), 'utf8'),
 ) as Record<string, string>;
+const ORDERS_EN = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../packages/modules/orders/i18n/en.json'), 'utf8'),
+) as Record<string, string>;
 const text = (key: string): string => {
   const value = CORE_EN[key];
   if (value === undefined) throw new Error(`no core key ${key}`);
@@ -90,7 +93,7 @@ function serve(invoices: unknown[]): void {
   });
 }
 
-function renderDetail(): void {
+function renderDetail(permissions: string[] = ['*']): void {
   renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={['/orders/o1']}>
@@ -98,9 +101,9 @@ function renderDetail(): void {
           <Route path="/orders/:id" element={<OrderDetail />} />
         </Routes>
       </MemoryRouter>,
-      { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['orders', 'payments'] }) },
+      { session: adminSession({ permissions }), presence: modulePresence({ present: ['orders', 'payments', 'invoices', 'quote_requests'] }) },
     ),
-    { core: CORE_EN },
+    { core: CORE_EN, orders: ORDERS_EN },
   );
 }
 
@@ -150,7 +153,7 @@ describe('OrderDetail — header actions (SALES-12)', () => {
     expect(within(group).queryByRole('button', { name: text('orderDetail.cloneToQuote.action') })).toBeNull();
   });
 
-  it('puts Reorder and Clone to quote in "More", and no invoice PDF before there is one', async () => {
+  it('puts Reorder, Clone to quote and Issue proforma in "More", and no invoice PDF before there is one', async () => {
     serve([]);
     const user = userEvent.setup();
     renderDetail();
@@ -160,10 +163,12 @@ describe('OrderDetail — header actions (SALES-12)', () => {
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
       text('orderDetail.reorder.action'),
       text('orderDetail.cloneToQuote.action'),
+      // Issue #3448; `OrderDetail.issue-proforma.test.tsx` has its rules.
+      ORDERS_EN['detail.issueProforma.action'],
     ]);
   });
 
-  it('has no primary once the order has an invoice; issuing again and the PDF are in "More"', async () => {
+  it('has no primary once the order has an invoice: the PDF is in "More", and issuing again is not offered', async () => {
     serve([INVOICE]);
     const user = userEvent.setup();
     renderDetail();
@@ -174,7 +179,16 @@ describe('OrderDetail — header actions (SALES-12)', () => {
     const menu = await openMore(user);
     const pdf = within(menu).getByRole('menuitem', { name: text('orderDetail.invoicePdf') });
     expect(pdf).toHaveAttribute('href', expect.stringContaining('/api/v1/admin/invoices/inv1/pdf'));
-    expect(within(menu).getByRole('menuitem', { name: text('orderDetail.issueInvoice.action') })).toBeInTheDocument();
+    // Issue #3838 — an order has one invoice; a second one was always refused.
+    expect(within(menu).queryByRole('menuitem', { name: text('orderDetail.issueInvoice.action') })).toBeNull();
+  });
+
+  it('does not offer Issue invoice to a role that may not issue one', async () => {
+    serve([]);
+    renderDetail(['orders:read', 'invoices:read', 'payments:read']);
+    const group = await header();
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/invoices?filter[orderId]=o1'));
+    expect(within(group).queryByRole('button', { name: text('orderDetail.issueInvoice.action') })).toBeNull();
   });
 
   it('renders no primary while the invoice list is loading, and none once it shows an invoice', async () => {

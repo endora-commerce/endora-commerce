@@ -102,7 +102,8 @@ describe('quoteRequestCommandPort from a worker (withSystemScope)', () => {
     expect(entry?.actorAdminUserId ?? null).toBeNull();
     expect(entry).toMatchObject({
       action: 'quote_request.create_on_behalf',
-      stateAfter: { status: 'Created from admin', itemCount: 1, salesChannelId: channelId, source: 'erp' },
+      callerSource: 'erp',
+      stateAfter: { status: 'Created from admin', itemCount: 1, salesChannelId: channelId },
     });
     expect((await history(record.id)).map((e) => [e.event_type, e.actor_admin_user_id, e.actor_role_label]).sort()).toEqual([
       ['created', null, 'System'],
@@ -157,10 +158,10 @@ describe('quoteRequestCommandPort from a worker (withSystemScope)', () => {
     // The customer's own submission (`quote_request.create`) is the first entry.
     const written = (await entries(submitted.id))
       .filter((e) => e.action !== 'quote_request.create')
-      .map((e) => [e.action, e.actorAdminUserId ?? null, e.stateAfter?.['source']]);
+      .map((e) => [e.action, e.actorAdminUserId ?? null, e.callerSource, e.stateAfter?.['source']]);
     expect(written).toEqual([
-      ['quote_request.modify', null, 'erp'],
-      ['quote_request.approve', null, 'erp'],
+      ['quote_request.modify', null, 'erp', undefined],
+      ['quote_request.approve', null, 'erp', undefined],
     ]);
     expect(await notifications(submitted.id)).toBeGreaterThan(told);
     await expect

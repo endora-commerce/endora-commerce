@@ -56,15 +56,16 @@ describe('events offered to outbound webhooks by catalog, quote_requests and cre
     for (const [name] of offered) expect(contracts.WEBHOOK_BUILT_IN_EVENT_TYPES).not.toContain(name);
   });
 
-  it('together with the built-in and CRM types they are eleven distinct names', () => {
+  it('together with the built-in and CRM types they are thirteen distinct names', () => {
     const all = contracts.deliverableWebhookEventTypes([
       ...contracts.CRM_WEBHOOK_EVENT_TYPES,
       ...contracts.CATALOG_WEBHOOK_EVENT_TYPES,
       ...contracts.QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
       ...contracts.CREDIT_LIMIT_WEBHOOK_EVENT_TYPES,
     ]);
-    expect(all).toHaveLength(11);
-    expect(new Set(all).size).toBe(11);
+    // 209 (AQ-1 = A) added the two CRM v2 events.
+    expect(all).toHaveLength(13);
+    expect(new Set(all).size).toBe(13);
   });
 
   it.each(offered)('%s accepts its payload', (_name, schema, payload) => {
@@ -90,5 +91,36 @@ describe('events offered to outbound webhooks by catalog, quote_requests and cre
     for (const schema of Object.values(contracts.CATALOG_WEBHOOK_EVENT_SCHEMAS)) {
       expect(Object.keys(schema.shape)).not.toContain('organizationId');
     }
+  });
+});
+
+/**
+ * Events that stay inside the instance: emitted on the in-process bus for other modules, and
+ * offered to no webhook. A name here that turns up in a deliverable list is a published contract
+ * nobody reviewed.
+ */
+const INTERNAL_EVENT_TYPES = [
+  // `specs/213-url-redirects/contracts/events-and-ports.md` §1 — `seo` and the compile trigger read them.
+  contracts.URL_REDIRECTS_RULES_CHANGED_EVENT,
+  contracts.URL_REDIRECTS_MAP_COMPILED_EVENT,
+  // `specs/220-page-robots-canonical/contracts/directives-api.md` §5 — `seo` emits and answers it itself.
+  contracts.SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
+  // `specs/218-filter-landing-pages/contracts/sources-and-events.md` §1 — the module's own index,
+  // spec 213's address source and the sitemap relay read it.
+  contracts.FILTER_LANDING_PAGES_CHANGED_EVENT,
+  // `specs/217-sitemap-index/contracts/sitemap-sources.md` §3 — the blog's own sitemap source reads it.
+  contracts.BLOG_CONTENT_CHANGED_EVENT,
+] as const;
+
+describe('internal events, offered to no webhook', () => {
+  it.each(INTERNAL_EVENT_TYPES)('%s is not deliverable', (name) => {
+    const deliverable = contracts.deliverableWebhookEventTypes([
+      ...contracts.CRM_WEBHOOK_EVENT_TYPES,
+      ...contracts.CATALOG_WEBHOOK_EVENT_TYPES,
+      ...contracts.QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
+      ...contracts.CREDIT_LIMIT_WEBHOOK_EVENT_TYPES,
+    ]);
+    expect(deliverable).not.toContain(name);
+    expect(contracts.WEBHOOK_BUILT_IN_EVENT_TYPES).not.toContain(name);
   });
 });

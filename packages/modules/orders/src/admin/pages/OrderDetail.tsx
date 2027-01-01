@@ -11,12 +11,17 @@ import {
   RotateCcw,
   Truck,
 } from 'lucide-react';
-import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt, formatPercent } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, FormField, PageHeader, RecordTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Section, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { CustomFieldValuesPanel, DetailHeaderActions, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
+import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog, useViewportTier } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
+import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
+import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
+import { AmountDueBeforePaid, AmountDueRows, Overpayment, UnmatchedPayments } from '../components/AmountDue.js';
+import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
+import { CancelSentStockNote } from '../components/CancelSentStockNote.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
 import { DEFAULT_ORDER_TAB, orderTabOf } from '../lib/order-detail-tabs.js';
@@ -32,17 +37,23 @@ import {
   type LineGroup,
   type OrderCommentSystemNote,
   type OrderPendingEffect,
+  type OrderAmountDue,
+  type OrderStockOnCancel,
+  type UnmatchedPayment,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
+import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
 
 /** The header actions that send a request (issue #1497). */
-type HeaderAction = 'reorder' | 'cloneToQuote' | 'issueInvoice';
+type HeaderAction = 'reorder' | 'cloneToQuote' | 'issueInvoice' | 'issueProforma';
 
 interface OrderItem {
   id: string;
   productId: string;
   productSnapshot: { sku: string; name: string; primaryAssetUrl: string | null };
   variantSnapshot: { sku: string; label: string } | null;
+  /** Issue #3558 — the variant as it is now, on a line that recorded none; `null` when it was deleted. */
+  variantCurrent?: { sku: string; label: string } | null;
   quantity: number;
   unitPrice: number;
   taxRate: number;
@@ -72,6 +83,11 @@ interface OrderOrganization {
   isPersonal?: boolean;
   vatStatus: string;
 }
+/** A private person is charged VAT but is no VAT payer, so their status has a label of its own. */
+function orderVatStatusKey(organization: OrderOrganization): string {
+  const personal = organization.isPersonal && organization.vatStatus === 'vat_payer';
+  return `orderDetail.vatStatus.${organization.vatStatus}${personal ? '_personal' : ''}`;
+}
 interface OrderCustomer {
   id: string;
   firstName: string;
@@ -79,7 +95,7 @@ interface OrderCustomer {
   email: string;
 }
 
-interface OrderDetail {
+interface OrderDetail extends OrderAmounts {
   id: string;
   businessId: string;
   organizationId: string;
@@ -103,13 +119,12 @@ interface OrderDetail {
   itemGroups?: LineGroup[];
   /** In display order. */
   items: OrderItem[];
-  subtotal: number;
-  taxTotal: number;
-  discountTotal: number;
   appliedPromotions?: Array<{ promotionId: string; couponId: string | null; amount: number; currency: string }>;
-  deliveryTotal: number;
-  total: number;
   currency: string;
+  /** Issue #3757 — what settled returns left to pay; absent when none lowered it. */
+  amountDue?: OrderAmountDue;
+  /** Issue #3765 — money a provider reported for an unpaid order that matched no amount due. */
+  unmatchedPayments?: UnmatchedPayment[];
   customerNote: string | null;
   placedAt: string;
   /**
@@ -117,6 +132,8 @@ interface OrderDetail {
    * Present only when something is outstanding.
    */
   pendingEffects?: OrderPendingEffect[];
+  /** Issue #3841 — what to add back by hand if this sent order is cancelled; absent otherwise. */
+  stockOnCancel?: OrderStockOnCancel;
   /** Issue #1030 — what each external system reported; absent from an older server. */
   externalReferences?: AdminOrderExternalReference[];
 }
@@ -173,6 +190,8 @@ interface OrderCommentRow {
 
 /** A field name shown to an operator is cut here. */
 const SHOWN_KEY_LIMIT = 64;
+/** The payment statuses in which the customer still has something to pay. */
+const OWES: ReadonlySet<string> = new Set(['awaiting_payment', 'failed']);
 const SKIP_REASONS: ReadonlySet<string> = new Set(customFieldCarrySkipReasonSchema.options);
 // The note's own schema names the sources, so this host page names no contributor module.
 const NOTE_SOURCES: ReadonlySet<string> = new Set(orderCommentSystemNoteSchema.shape.source.shape.entityType.options);
@@ -267,11 +286,19 @@ export function OrderDetail(): ReactNode {
   const t = useTranslation('core');
   const tOrders = useTranslation('orders');
   const sectionSummaryText = useOrderSectionSummaryText();
+  // On a phone the columns beside the product stand under it as a list, so that
+  // the line's amount is on the screen (issue #3882).
+  const compactLines = useViewportTier() === 'mobile';
+  const lineLabelSpan = compactLines ? 1 : 4;
   // Feature 162 — the system note's sentences are this module's own.
   const { language } = useTranslationContext();
   const { hasPermission } = useAuth();
   // Both status writes are gated on `orders:write` server-side (`routes.ts`).
   const canWrite = hasPermission('orders:write');
+  // What of this page another module serves goes with that module (#3845).
+  const { isPresent } = useModulePresence();
+  const invoicesPresent = isPresent('invoices');
+  const deliveryShown = isPresent('shipments');
   const { id = '' } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -280,6 +307,9 @@ export function OrderDetail(): ReactNode {
   // Issue #1497 — the header's primary depends on whether the order has an
   // invoice, so it is not drawn until the first read of the list has answered.
   const [invoicesLoaded, setInvoicesLoaded] = useState(false);
+  // `false` until the list answers, and with invoicing off.
+  const [invoicesAnswered, setInvoicesAnswered] = useState(false);
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [graph, setGraph] = useState<StatusGraph | null>(null);
   const [comments, setComments] = useState<OrderCommentRow[]>([]);
   const [commentBody, setCommentBody] = useState('');
@@ -341,8 +371,8 @@ export function OrderDetail(): ReactNode {
   const contributedIds = useMemo(() => contributed.tabs.map((item) => item.id), [contributed.tabs]);
   // The tab is the address (RT12, FR-013): one of the screen's own or a contributed one the reader
   // can see now; anything else — no `?tab=`, a hidden or unknown id, Payment while nothing fills
-  // it — opens Overview and the address is left as it is.
-  const tab = orderTabOf(searchParams.get('tab'), paymentContributions.length > 0, contributedIds);
+  // it, Delivery without `shipments` — opens Overview and the address is left as it is.
+  const tab = orderTabOf(searchParams.get('tab'), { payment: paymentContributions.length > 0, delivery: deliveryShown }, contributedIds);
   const navigationState: unknown = location.state;
   // Selecting a tab replaces the history entry, keeps every other parameter (`returnTo`) and the
   // navigation state; Overview is the bare address.
@@ -415,17 +445,20 @@ export function OrderDetail(): ReactNode {
   // Invoices issued for this order, newest first; drives the "Invoice PDF"
   // download link (the PDF endpoint is keyed by invoice id, not order id).
   const loadInvoices = useCallback(async (): Promise<void> => {
+    if (!invoicesPresent) return;
     try {
       const res = await apiClient.get<{ data: OrderInvoiceRow[] }>(
         `/api/v1/admin/invoices?filter[orderId]=${id}`,
       );
       setInvoices(res.data);
+      setInvoicesAnswered(true);
     } catch {
       setInvoices([]);
+      setInvoicesAnswered(false);
     } finally {
       setInvoicesLoaded(true);
     }
-  }, [id]);
+  }, [id, invoicesPresent]);
 
   useEffect(() => {
     void loadInvoices();
@@ -508,6 +541,47 @@ export function OrderDetail(): ReactNode {
     }
   }, [id, loadInvoices, t, actionStatus]);
 
+  // Issue #3448 — a proforma takes a number that cannot be given back, so the question says so, and
+  // says whether the customer gets an e-mail.
+  const handleIssueProforma = useCallback(async (): Promise<void> => {
+    setPendingAction('issueProforma');
+    actionStatus.clear();
+    setError(null);
+    try {
+      const { data } = await apiClient.get<{ data: { enabled: boolean } }>(
+        `/api/v1/admin/orders/${id}/invoices/email-on-issue`,
+      );
+      let email: IssueInvoiceEmailOutcome | undefined;
+      const issued = await confirm({
+        title: tOrders('detail.issueProforma.title'),
+        message: tOrders(data.enabled ? 'detail.issueProforma.confirmEmail' : 'detail.issueProforma.confirmNoEmail'),
+        confirmLabel: tOrders('detail.issueProforma.action'),
+        action: async () => {
+          const res = await apiClient.post<{ email?: IssueInvoiceEmailOutcome }>(
+            `/api/v1/admin/orders/${id}/invoices`,
+            { kind: 'proforma' },
+          );
+          email = res.email;
+        },
+        describeError: (err) => (err instanceof ApiError ? err.envelope.error.message : tOrders('detail.issueProforma.error')),
+      });
+      if (!issued) return;
+      actionStatus.show(
+        email?.status === 'sent'
+          ? tOrders('detail.issueProforma.doneEmailSent')
+          : email?.status === 'not_sent'
+            ? tOrders('detail.issueProforma.doneEmailNotSent', { reason: invoiceEmailNotSentReason(email.reason, t) })
+            : tOrders('detail.issueProforma.done'),
+        email?.status === 'not_sent' ? 'warning' : 'success',
+      );
+      await loadInvoices();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.envelope.error.message : tOrders('detail.issueProforma.error'));
+    } finally {
+      setPendingAction(null);
+    }
+  }, [id, loadInvoices, t, tOrders, actionStatus, confirm]);
+
   // Both run from the confirm step of a `StatusChangeControl` dialog (issue
   // #1470, DS-18) and let a refusal propagate, so the dialog stays open and
   // shows it. The control announces the committed change itself and its badge
@@ -579,10 +653,21 @@ export function OrderDetail(): ReactNode {
           // slot stays empty: a primary that appears and then jumps into the
           // menu would break that rule and move a control under the pointer.
           const hasInvoice = invoices.some((inv) => inv.kind === 'invoice');
-          // Newest invoice first (the list is ordered issuedAt desc); only a
-          // fully rendered invoice exposes a downloadable PDF.
-          const readyPdf = invoices.find((inv) => inv.pdfReady);
+          // Newest document first (the list is ordered issuedAt desc); only a
+          // ready one exposes a downloadable PDF. Each kind has its own item, so
+          // *Invoice PDF* is never the proforma (issue #3448).
+          const pdfs = [
+            { document: invoices.find((inv) => inv.kind === 'invoice' && inv.pdfReady), label: t('orderDetail.invoicePdf') },
+            { document: invoices.find((inv) => inv.kind === 'proforma' && inv.pdfReady), label: tOrders('detail.proformaPdf') },
+          ];
           const busy = pendingAction !== null;
+          // Issue #3448 — a proforma is asked for before the invoice, once, and not for a cancelled order.
+          const offersProforma =
+            invoicesAnswered &&
+            !hasInvoice &&
+            !invoices.some((inv) => inv.kind === 'proforma' && inv.status === 'ready') &&
+            order.status !== 'cancelled' &&
+            hasPermission('invoices:write');
           const issueInvoiceLabel = (
             <>
               {pendingAction === 'issueInvoice' ? (
@@ -596,7 +681,7 @@ export function OrderDetail(): ReactNode {
           return (
             <DetailHeaderActions
               primary={
-                !invoicesLoaded || hasInvoice ? null : (
+                !invoicesLoaded || hasInvoice || !hasPermission('invoices:write') ? null : (
                   <Button
                     onClick={(): void => void handleIssueInvoice()}
                     disabled={busy}
@@ -608,33 +693,34 @@ export function OrderDetail(): ReactNode {
               }
               moreDisabled={busy}
               status={actionStatus.props}
-              moreBusy={pendingAction === 'reorder' || pendingAction === 'cloneToQuote' || (hasInvoice && pendingAction === 'issueInvoice')}
+              moreBusy={pendingAction === 'reorder' || pendingAction === 'cloneToQuote' || pendingAction === 'issueProforma'}
             >
               <RowActionMenuItem onSelect={(): void => void handleReorder()}>
                 <RotateCcw aria-hidden="true" />
                 {t('orderDetail.reorder.action')}
               </RowActionMenuItem>
-              <RowActionMenuItem onSelect={(): void => void handleCloneToQuote()}>
-                <FileText aria-hidden="true" />
-                {t('orderDetail.cloneToQuote.action')}
-              </RowActionMenuItem>
-              {hasInvoice ? (
-                <RowActionMenuItem onSelect={(): void => void handleIssueInvoice()}>
-                  {issueInvoiceLabel}
+              {isPresent('quote_requests') ? (
+                <RowActionMenuItem onSelect={(): void => void handleCloneToQuote()}>
+                  <FileText aria-hidden="true" />
+                  {t('orderDetail.cloneToQuote.action')}
                 </RowActionMenuItem>
               ) : null}
-              {readyPdf ? (
-                <RowActionMenuItem asChild>
-                  <a
-                    href={`${apiBaseUrl}/api/v1/admin/invoices/${readyPdf.id}/pdf`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <FileDown aria-hidden="true" />
-                    {t('orderDetail.invoicePdf')}
-                  </a>
+              {offersProforma ? (
+                <RowActionMenuItem onSelect={(): void => void handleIssueProforma()}>
+                  <FileText aria-hidden="true" />
+                  {tOrders('detail.issueProforma.action')}
                 </RowActionMenuItem>
               ) : null}
+              {pdfs.map(({ document, label }) =>
+                document ? (
+                  <RowActionMenuItem key={document.id} asChild>
+                    <a href={`${apiBaseUrl}/api/v1/admin/invoices/${document.id}/pdf`} target="_blank" rel="noreferrer">
+                      <FileDown aria-hidden="true" />
+                      {label}
+                    </a>
+                  </RowActionMenuItem>
+                ) : null,
+              )}
             </DetailHeaderActions>
           );
         })()}
@@ -646,7 +732,17 @@ export function OrderDetail(): ReactNode {
         </Alert>
       ) : null}
 
+      {confirmDialog}
+
       <OrderPendingEffectsNotice pendingEffects={order.pendingEffects} />
+      <DeferredInvoiceNotice
+        orderId={id}
+        awaitingInvoice={invoicesLoaded && !invoices.some((inv) => inv.kind === 'invoice')}
+      />
+      <ProformaOnOrderNotice
+        orderId={id}
+        awaitingProforma={invoicesLoaded && !invoices.some((inv) => inv.kind === 'invoice' || inv.kind === 'proforma')}
+      />
 
       {/* Issue #1445 (DS-12) — the kit's record tabs: one tab in the tab order,
           ←/→/Home/End, every tab controlling the one panel. Payment is a tab
@@ -673,7 +769,7 @@ export function OrderDetail(): ReactNode {
             ...(paymentContributions.length > 0
               ? [{ value: 'payment' as const, label: t('orderDetail.tabs.payment'), icon: <CreditCard /> }]
               : []),
-            { value: 'delivery', label: t('orderDetail.tabs.delivery'), icon: <Truck /> },
+            ...(deliveryShown ? [{ value: 'delivery' as const, label: t('orderDetail.tabs.delivery'), icon: <Truck /> }] : []),
             // Issue #1545 (SALES-21) — the tab says how much it holds, so an order
             // with a conversation is told apart from one without before opening it.
             { value: 'comments', label: t('orderDetail.tabs.comments'), icon: <MessageSquare />, count: comments.length },
@@ -706,9 +802,13 @@ export function OrderDetail(): ReactNode {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('orderDetail.columns.product')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.qty')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.unit')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.tax')}</TableHead>
+                        {compactLines ? null : (
+                          <>
+                            <TableHead>{t('orderDetail.columns.qty')}</TableHead>
+                            <TableHead>{t('orderDetail.columns.unit')}</TableHead>
+                            <TableHead>{t('orderDetail.columns.tax')}</TableHead>
+                          </>
+                        )}
                         <TableHead className="text-right">{t('orderDetail.columns.line')}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -717,7 +817,7 @@ export function OrderDetail(): ReactNode {
                       <TableBody key={section.key} aria-label={section.heading ?? undefined}>
                         {section.heading !== null ? (
                           <TableRow className="bg-muted/40 hover:bg-muted/40">
-                            <TableHead colSpan={5} scope="colgroup" className="font-semibold text-foreground">
+                            <TableHead colSpan={lineLabelSpan + 1} scope="colgroup" className="font-semibold text-foreground">
                               {section.heading}
                             </TableHead>
                           </TableRow>
@@ -732,23 +832,48 @@ export function OrderDetail(): ReactNode {
                                 {it.productSnapshot.name}
                               </Link>
                               <div className="font-mono text-xs text-muted-foreground">
-                                {it.variantSnapshot ? `${it.variantSnapshot.label} · ` : ''}
-                                {it.productSnapshot.sku}
+                                {it.variantSnapshot?.sku ?? it.productSnapshot.sku}
                               </div>
+                              {it.variantSnapshot ? <div className="text-xs">{it.variantSnapshot.label}</div> : null}
+                              {it.variantSnapshot || it.variantCurrent === undefined ? null : (
+                                <div className="text-xs text-muted-foreground">
+                                  {it.variantCurrent ? tOrders('orderDetail.items.variantNow', it.variantCurrent) : tOrders('orderDetail.items.variantDeleted')}
+                                </div>
+                              )}
+                              {compactLines ? (
+                                <dl className="mt-1 space-y-0.5 text-xs">
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.qty')}</dt>
+                                    <dd>{it.quantity}</dd>
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.unit')}</dt>
+                                    <dd className="tabular-nums">{formatMoney(it.unitPrice, order.currency, language, { unitPrice: true })}</dd>
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.tax')}</dt>
+                                    <dd>{formatPercent(it.taxRate, language)}</dd>
+                                  </div>
+                                </dl>
+                              ) : null}
                             </TableCell>
-                            <TableCell>{it.quantity}</TableCell>
-                            <TableCell className="tabular-nums">
-                              {formatMoney(it.unitPrice, order.currency, undefined, { unitPrice: true })}
-                            </TableCell>
-                            <TableCell>{(it.taxRate * 100).toFixed(1)}%</TableCell>
+                            {compactLines ? null : (
+                              <>
+                                <TableCell>{it.quantity}</TableCell>
+                                <TableCell className="tabular-nums">
+                                  {formatMoney(it.unitPrice, order.currency, language, { unitPrice: true })}
+                                </TableCell>
+                                <TableCell>{formatPercent(it.taxRate, language)}</TableCell>
+                              </>
+                            )}
                             <TableCell className="tabular-nums text-right">
-                              {formatMoney(it.lineTotal, order.currency)}
+                              {formatMoney(it.lineTotal, order.currency, language)}
                             </TableCell>
                           </TableRow>
                         ))}
                         {section.heading !== null ? (
                           <TableRow>
-                            <TableCell colSpan={5}>
+                            <TableCell colSpan={lineLabelSpan + 1}>
                               <OrderSectionSummary
                                 text={sectionSummaryText(
                                   orderSectionTotals(
@@ -766,51 +891,28 @@ export function OrderDetail(): ReactNode {
                       </TableBody>
                     ))}
                     <tfoot className="border-t [&_td]:p-2 [&_th]:p-2">
-                      <tr>
-                        <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                          {t('orderDetail.totals.subtotal')}
-                        </th>
-                        <td className="tabular-nums text-right">
-                          {formatMoney(order.subtotal, order.currency)}
-                        </td>
-                      </tr>
-                      <tr>
-                        <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                          {t('orderDetail.totals.tax')}
-                        </th>
-                        <td className="tabular-nums text-right">
-                          {formatMoney(order.taxTotal, order.currency)}
-                        </td>
-                      </tr>
-                      {order.discountTotal > 0 ? (
-                        <tr>
-                          <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                            {t('orderDetail.totals.discount')}
-                            {order.appliedPromotions && order.appliedPromotions.length > 0
-                              ? ` (${order.appliedPromotions.length})`
-                              : ''}
+                      {orderTotalRows(order, t, language, {
+                        discountSuffix: order.appliedPromotions?.length ? ` (${order.appliedPromotions.length})` : '',
+                      }).map((row) => (
+                        <tr key={row.key}>
+                          <th
+                            colSpan={lineLabelSpan}
+                            className={cn('text-right', row.key === 'total' ? 'font-semibold' : 'font-medium text-muted-foreground')}
+                          >
+                            {row.label}
                           </th>
-                          <td className="tabular-nums text-right text-ok">
-                            −{formatMoney(order.discountTotal, order.currency)}
+                          <td
+                            className={cn(
+                              'tabular-nums text-right',
+                              row.key === 'total' && 'font-semibold',
+                              row.key === 'discount' && 'text-ok',
+                            )}
+                          >
+                            {formatMoney(row.amount, order.currency, language)}
                           </td>
                         </tr>
-                      ) : null}
-                      <tr>
-                        <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                          {t('orderDetail.totals.delivery')}
-                        </th>
-                        <td className="tabular-nums text-right">
-                          {formatMoney(order.deliveryTotal, order.currency)}
-                        </td>
-                      </tr>
-                      <tr>
-                        <th colSpan={4} className="text-right font-semibold">
-                          {t('orderDetail.totals.total')}
-                        </th>
-                        <td className="tabular-nums text-right font-semibold">
-                          {formatMoney(order.total, order.currency)}
-                        </td>
-                      </tr>
+                      ))}
+                      {order.amountDue && OWES.has(order.paymentStatus) ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} labelSpan={lineLabelSpan} /> : null}
                     </tfoot>
                   </Table>
                 </Section>
@@ -847,7 +949,7 @@ export function OrderDetail(): ReactNode {
                             ) : null}
                             <p className="text-muted-foreground">
                               {t('orderDetail.org.vat')}:{' '}
-                              {t(`orderDetail.vatStatus.${order.organization.vatStatus}`)}
+                              {t(orderVatStatusKey(order.organization))}
                             </p>
                           </>
                         ) : (
@@ -949,6 +1051,19 @@ export function OrderDetail(): ReactNode {
                 </Section>
 
                 <Section title={t('orderDetail.sections.status')}>
+                  {order.amountDue ? (
+                    <Overpayment
+                      orderId={order.id}
+                      amountDue={order.amountDue}
+                      currency={order.currency}
+                      canWrite={canWrite}
+                      confirm={confirm}
+                      onChanged={async (done): Promise<void> => {
+                        actionStatus.show(done, 'success');
+                        await refresh();
+                      }}
+                    />
+                  ) : null}
                   <div className="grid gap-4 md:grid-cols-2">
                     <StatusChangeControl
                       label={t('orderDetail.fields.orderStatus')}
@@ -962,6 +1077,11 @@ export function OrderDetail(): ReactNode {
                       }))}
                       onConfirm={handleStatus}
                       consequence={(): string => t('orderDetail.statusChange.orderConsequence')}
+                      confirmDetails={(to) =>
+                        to === 'cancelled' && order.stockOnCancel ? (
+                          <CancelSentStockNote stockOnCancel={order.stockOnCancel} items={order.items} />
+                        ) : null
+                      }
                       errorMessage={(err): string =>
                         err instanceof ApiError ? err.envelope.error.message : t('orderDetail.errors.statusChange')
                       }
@@ -978,11 +1098,31 @@ export function OrderDetail(): ReactNode {
                       }))}
                       onConfirm={handlePaymentStatus}
                       consequence={(to): string => t(paymentStatusConsequenceKey(to))}
+                      confirmDetails={(to) => 
+                        to === 'refunded' ? (
+                          <RefundMarkFigures orderId={order.id} />
+                        ) : to === 'paid' ? (
+                          <>
+                            {order.amountDue ? <AmountDueBeforePaid amountDue={order.amountDue} total={order.total} currency={order.currency} /> : null}
+                            {order.unmatchedPayments ? <UnmatchedPayments payments={order.unmatchedPayments} /> : null}
+                          </>
+                        ) : null
+                      }
                       errorMessage={(err): string =>
                         err instanceof ApiError ? err.envelope.error.message : t('orderDetail.errors.paymentChange')
                       }
                       disabledReason={canWrite ? undefined : t('orderDetail.statusChange.noPermission')}
                     />
+                    {canWrite && order.paymentStatus === 'refunded' ? (
+                      <RefundMarkWithdrawal
+                        orderId={order.id}
+                        confirm={confirm}
+                        onWithdrawn={async (): Promise<void> => {
+                          actionStatus.show(tOrders('refundMark.withdraw.done'), 'success');
+                          await refresh();
+                        }}
+                      />
+                    ) : null}
                   </div>
                 </Section>
 
@@ -1099,22 +1239,6 @@ export function OrderDetail(): ReactNode {
           exactly the one above. */}
       <AdminZone name="order.detail.after" props={{ orderId: id }} chrome="card" />
     </>
-  );
-}
-
-/**
- * The tabs alone, or the tabs and a sidebar beside them (issue #1452, UX audit
- * DS-20) — the grid of the Task detail screen. With no sidebar it adds no element,
- * so the screen is the single column it was. In DOM order the sidebar follows
- * the tabs, so the main content comes first on a narrow screen.
- */
-function DetailSidebarLayout({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }): ReactNode {
-  if (sidebar === null) return children;
-  return (
-    <div className="grid items-start gap-x-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      {children}
-      {sidebar}
-    </div>
   );
 }
 

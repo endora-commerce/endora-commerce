@@ -22,14 +22,16 @@ import {
   type ComparisonDisplayMode,
   type ComparisonPricedFor,
   type CustomerAccountReadPort,
-  type ListingPrice,
-  type ListingPricePort,
+  type ListingPriceDetail,
+  type ListingPriceDetailPort,
   type OrganizationDetailsPort,
   type PriceOrganization,
   type ProductAudience,
+  type ProductTaxRateResolver,
+  type ProductType,
 } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { SalesChannel, currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { SalesChannel, currentSalesChannel, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { Comparison } from '../entities/comparison.entity.js';
 import { ComparisonProduct } from '../entities/comparison-product.entity.js';
@@ -168,7 +170,7 @@ export class ComparisonService {
      * comparison exists so a buyer can put prices side by side, so the figures
      * in its columns have to be the ones a price list stands behind.
      */
-    private readonly listingPrices?: ListingPricePort,
+    private readonly listingPrices?: ListingPriceDetailPort,
     /**
      * `organizations`' read model, for the one field the pricing engine needs
      * beyond the viewer's organisation id: the customer group it belongs to,
@@ -201,7 +203,33 @@ export class ComparisonService {
      * Absent (a rig that wires none), a column keeps the global key.
      */
     private readonly urlKeys?: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>,
+    /**
+     * Issue #3195 — the reader's VAT rate per product type, by the rule the
+     * listing, the cart and the order use. Absent (a rig that wires none), a
+     * column carries no rate and its price is shown net.
+     */
+    private readonly productTaxRates?: ProductTaxRateResolver,
   ) {}
+
+  /** `vatRate` by product type for one reader: `null` where resolving it failed. */
+  async #vatRates(
+    productTypes: readonly ProductType[],
+    viewer: ComparisonViewer,
+  ): Promise<ReadonlyMap<ProductType, number> | null> {
+    if (!this.productTaxRates) return null;
+    try {
+      return await this.productTaxRates({
+        // RP-14 — the VAT rate is the priced Organization's (the payer's on its terms).
+        organizationId:
+          viewer.kind === 'buyer' ? (viewer.audience.pricingOrganizationId ?? viewer.audience.organizationId) : null,
+        productTypes,
+      });
+    } catch (err) {
+      rethrowIfModuleDisabled(err);
+      console.warn('[comparisons] VAT rate resolution failed; answering no rate', err);
+      return null;
+    }
+  }
 
   /**
    * Feature 163 (FR-017 c) — each column's Name and compared values at
@@ -246,7 +274,7 @@ export class ComparisonService {
     return { names, values };
   }
 
-  #requireListingPrices(): ListingPricePort {
+  #requireListingPrices(): ListingPriceDetailPort {
     if (!this.listingPrices) {
       throw new Error(
         'ComparisonService: the pricing port is not wired — a comparison cannot be priced.',
@@ -594,6 +622,8 @@ export class ComparisonService {
      * `'recipient'`, the answer that discloses nothing.
      */
     reader: ComparisonReader = 'recipient',
+    /** Fixed export only: report the final column index without adding fields to the wire view. */
+    onPlaceholder?: (index: number) => void,
   ): Promise<ComparisonOwnerView> {
     const em = this.emFactory();
 
@@ -675,7 +705,7 @@ export class ComparisonService {
     // every column renders `null` (issues #491, #492).
     const resolvedPrices =
       products.length > 0
-        ? await this.#requireListingPrices().resolveListingPrices({
+        ? await this.#requireListingPrices().resolveListingPriceDetails({
             products,
             context: {
               salesChannel: { id: viewerSalesChannelId, defaultCurrency: currency },
@@ -689,7 +719,8 @@ export class ComparisonService {
                   : {}),
             },
           })
-        : new Map<string, ListingPrice>();
+        : new Map<string, ListingPriceDetail>();
+    const vatRates = await this.#vatRates(products.map((p) => p.type), viewer);
     const pricedFor: ComparisonPricedFor =
       viewerOrganization !== null ? 'organization' : 'channel';
 
@@ -754,9 +785,10 @@ export class ComparisonService {
             this.availability.effectiveOrderRules(shownProductIds, viewerSalesChannelId),
           ])
         : [new Map<string, Map<string, string>>(), new Map<string, { minOrderQuantity: number | null; returnable: boolean }>()];
-    const productSummaries = visibleRows.map((row) => {
+    const productSummaries = visibleRows.map((row, index) => {
       const p = productById.get(row.productId);
       if (!p) {
+        onPlaceholder?.(index);
         return {
           // Final security review S-L1a — a reader other than the owner learns
           // nothing from this column, its product's id included: an opaque key,
@@ -776,7 +808,7 @@ export class ComparisonService {
         };
       }
       const resolved = resolvedPrices.get(p.id);
-      const price = resolved === undefined ? null : listingPriceMoney(resolved);
+      const price = resolved === undefined ? null : listingPriceMoney(resolved.price);
       return {
         id: p.id,
         sku: p.sku,
@@ -786,6 +818,8 @@ export class ComparisonService {
         primaryAssetUrl: baseImageByProduct.get(p.id)?.url ?? null,
         primaryAssetId: baseImageByProduct.get(p.id)?.assetId ?? null,
         price,
+        ...(resolved ? { priceDisplayMode: resolved.displayMode } : {}),
+        vatRate: vatRates === null ? null : (vatRates.get(p.type) ?? 0),
         available: availableHere.has(p.id),
         // Feature 155 (FR-014) — emitted for the types the minimum applies to only.
         // Feature 163 (FR-100) — the reader's channel's minimum.

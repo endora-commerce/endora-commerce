@@ -21,6 +21,10 @@
   "bindings.removeConfirm.title": "Remove this binding?",
   "bindings.removeConfirm.message": "This megamenu is no longer offered for {channel} · {language}. If it is active there, that scope shows no megamenu until another one is activated.",
   "bindings.removeConfirm.action": "Remove binding",
+  "bindings.activateConfirm.title": "Replace the active megamenu?",
+  "bindings.activateConfirm.message": "The storefront now shows \"{name}\" for {channel} · {language}. This megamenu replaces it at once.",
+  "bindings.deactivateConfirm.title": "Deactivate this megamenu?",
+  "bindings.deactivateConfirm.message": "The storefront will have no menu for {channel} · {language} until you activate one.",
   "bindings.removed": "Binding removed.",
   "bindings.salesChannelLabel": "Sales channel",
   "bindings.salesChannelPlaceholder": "Sales channel...",
@@ -40,6 +44,8 @@
   "common.saveAndExit": "Save and exit",
   "common.saving": "Saving…",
   "depth.levels": "Levels: {count}",
+  "missingLabels.count": "Items without a label: {count}",
+  "missingLabels.warning": "No label in {language}: {items}. The storefront shows such an item with its label in the channel's default language, or leaves it out when it has none.",
   "editor.fallbackTitle": "Megamenu",
   "editor.newItemLabel": "New item",
   "editor.saved": "Saved.",
@@ -69,6 +75,7 @@
   "itemConfig.customerGroupN": "Customer group {index}",
   "itemConfig.empty": "Select a menu item from the tree (or add one) to edit its fields.",
   "itemConfig.inheritedLabelPlaceholder": "Leave empty to use the target's own name",
+  "itemConfig.labelStoredIn": "This megamenu has no binding yet, so the label is stored in {language}. Once you add a binding, give each item a label in its language.",
   "itemConfig.labelPlaceholder": "Label in {language}",
   "itemConfig.removeCustomerGroup": "Remove",
   "itemConfig.rootCategoryHelp": "Leave empty to expand the whole catalogue from its top level.",
@@ -164,5 +171,6 @@
   "listActions.deleteFailed": "Couldn't delete it. Check your connection and try again.",
   "settingLabels.megamenu.enabled.name": "Megamenu enabled",
   "module.name": "Megamenu",
-  "module.description": "Multi-column dropdown navigation builder."
+  "module.description": "Multi-column dropdown navigation builder.",
+  "assetReferences.menu": "Megamenu \"{name}\""
 }

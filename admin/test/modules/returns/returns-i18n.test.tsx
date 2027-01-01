@@ -6,7 +6,7 @@ import { formatMoney } from '@endora-commerce/admin-kit/lib';
 import corePl from '../../../../packages/modules/_i18n/i18n/pl.json';
 import returnsPl from '../../../../packages/modules/returns/i18n/pl.json';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
-import { adminSession, withSession } from '../../helpers/render-with-session';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 import { CASE_180 } from './return-detail-fixture';
 
@@ -32,7 +32,9 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: {
-      get: (...args: unknown[]) => api.get(...args),
+      // The enabled translation languages the name fields follow (#2713).
+      get: (...args: unknown[]) =>
+        args[0] === '/api/v1/admin/i18n/languages' ? Promise.resolve({ data: [{ code: 'en' }, { code: 'pl' }] }) : api.get(...args),
       post: (...args: unknown[]) => api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
@@ -150,11 +152,14 @@ describe('ReturnDetail in Polish (#1472)', () => {
       return Promise.resolve({ data: [] });
     });
     renderWithI18n(
-      <MemoryRouter initialEntries={['/returns/r1']}>
-        <Routes>
-          <Route path="/returns/:id" element={<ReturnDetail />} />
-        </Routes>
-      </MemoryRouter>,
+      withSession(
+        <MemoryRouter initialEntries={['/returns/r1']}>
+          <Routes>
+            <Route path="/returns/:id" element={<ReturnDetail />} />
+          </Routes>
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
+      ),
       BUNDLE,
       { language: 'pl' },
     );
@@ -181,6 +186,9 @@ describe('ReturnDetail in Polish (#1472)', () => {
     const record = await screen.findByRole('button', { name: 'Zarejestruj przesyłkę przychodzącą' });
     api.post.mockResolvedValueOnce({ data: { id: 's2' } });
     await userEvent.click(record);
+    // Issue #905 — the tracking number is asked for first, in a dialog.
+    const dialog = await screen.findByRole('dialog', { name: 'Zarejestruj przesyłkę przychodzącą' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zarejestruj przesyłkę' }));
     const result = await screen.findByText('Zarejestrowano przesyłkę przychodzącą.');
     expect(result.closest('[role="status"]')).not.toBeNull();
     expect(result.closest('[data-slot="alert"]')).toBeNull();
@@ -224,11 +232,14 @@ describe('ReturnDetail in Polish (#1472)', () => {
       return Promise.resolve({ data: [] });
     });
     renderWithI18n(
-      <MemoryRouter initialEntries={['/returns/r1']}>
-        <Routes>
-          <Route path="/returns/:id" element={<ReturnDetail />} />
-        </Routes>
-      </MemoryRouter>,
+      withSession(
+        <MemoryRouter initialEntries={['/returns/r1']}>
+          <Routes>
+            <Route path="/returns/:id" element={<ReturnDetail />} />
+          </Routes>
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
+      ),
       BUNDLE,
       { language: 'pl' },
     );
@@ -254,7 +265,7 @@ describe('ReturnReasonsPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnReasonsPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -309,7 +320,7 @@ describe('ReturnReasonsPage in Polish (#1472)', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy powód' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Nowy powód' }));
-    await userEvent.type(dialog.getByLabelText(/^Etykieta \(po angielsku\)/), 'Wrong size');
+    await userEvent.type(dialog.getByLabelText(/^Etykieta — angielski/), 'Wrong size');
     await userEvent.selectOptions(dialog.getByLabelText('Dotyczy'), 'return');
     await userEvent.clear(dialog.getByLabelText('Waga sortowania'));
     await userEvent.type(dialog.getByLabelText('Waga sortowania'), '5');
@@ -349,7 +360,7 @@ describe('ReturnDeliveryMethodsPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnDeliveryMethodsPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -430,11 +441,14 @@ describe('ReturnDetail status badge in Polish (#1815)', () => {
       return Promise.resolve({ data: [] });
     });
     renderWithI18n(
-      <MemoryRouter initialEntries={['/returns/r1']}>
-        <Routes>
-          <Route path="/returns/:id" element={<ReturnDetail />} />
-        </Routes>
-      </MemoryRouter>,
+      withSession(
+        <MemoryRouter initialEntries={['/returns/r1']}>
+          <Routes>
+            <Route path="/returns/:id" element={<ReturnDetail />} />
+          </Routes>
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
+      ),
       BUNDLE,
       { language: 'pl' },
     );
@@ -474,7 +488,7 @@ describe('ReturnsList in Polish (#1815)', () => {
         <MemoryRouter>
           <ReturnsList />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -511,7 +525,7 @@ describe('ReturnStatusesConfigPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnStatusesConfigPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -533,7 +547,7 @@ describe('ReturnStatusesConfigPage in Polish (#1472)', () => {
     await screen.findByText('received');
     await userEvent.click(screen.getByRole('button', { name: 'Nowy status' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Nowy status' }));
-    await userEvent.type(dialog.getByLabelText(/^Nazwa \(po angielsku\)/), 'In inspection');
+    await userEvent.type(dialog.getByLabelText(/^Nazwa — angielski/), 'In inspection');
     expect((dialog.getByLabelText(/^Kod nowego statusu/) as HTMLInputElement).value).toBe('in_inspection');
     api.post.mockResolvedValueOnce({ data: GRAPH });
     await userEvent.click(dialog.getByRole('button', { name: 'Dodaj status' }));
@@ -555,7 +569,7 @@ describe('ReturnStatusesConfigPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnStatusesConfigPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },

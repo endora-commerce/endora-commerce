@@ -18,10 +18,22 @@ export const ORDERS_PROSE_EN = {
   'email.orderConfirmation.products': 'Products:',
   'email.orderConfirmation.deliveryMethod': 'Delivery method: {line}',
   'email.orderConfirmation.paymentMethod': 'Payment method: {line}',
+  'email.orderConfirmation.transfer.account': 'Please pay by bank transfer to this account:',
+  'email.orderConfirmation.transfer.proforma': 'Please pay by bank transfer as proforma invoice {number} says. You can download it on the order’s page.',
+  'email.orderConfirmation.transfer.sentByShop': 'The shop will send you the details of the transfer.',
+  'email.orderConfirmation.transfer.bankAccount': 'Account number',
+  'email.orderConfirmation.transfer.bankName': 'Bank',
+  'email.orderConfirmation.transfer.swift': 'SWIFT',
+  'email.orderConfirmation.transfer.title': 'Transfer title',
+  'email.orderConfirmation.transfer.amount': 'Amount',
   'email.orderConfirmation.discounts': 'Applied discounts:',
   'email.orderConfirmation.summary': 'Summary:',
   'email.orderConfirmation.shippingAddress': 'Shipping address:',
   'email.orderConfirmation.billingAddress': 'Billing address:',
+  // Issue #3670 — under the first lines of a long order.
+  'email.moreLines.count.one': 'There is {count} more line.',
+  'email.moreLines.count.other': 'There are {count} more lines.',
+  'email.moreLines.link': 'See the whole order',
 } as const;
 
 export type OrdersProseKey = keyof typeof ORDERS_PROSE_EN;
@@ -34,6 +46,15 @@ export type ProseParams = Record<string, string | number>;
  */
 export type OrdersTranslate = (
   key: string,
+  language: TranslationLanguage,
+  params?: ProseParams,
+  options?: TranslateOptions,
+) => Promise<string>;
+
+/** The same service's `translatePlural`: the form of `<key>.<category>` that `count` takes. */
+export type OrdersTranslatePlural = (
+  key: string,
+  count: number,
   language: TranslationLanguage,
   params?: ProseParams,
   options?: TranslateOptions,

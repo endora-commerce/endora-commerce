@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState, type Dispatch, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import type { EditorSaveSessionHandle, ScopeRef, ScopedFieldView, ScopedWriteOp } from '@endora-commerce/contracts';
 import { ScopedField, type ScopedFieldControlProps } from '@endora-commerce/admin-kit/components';
@@ -31,6 +31,27 @@ export interface ProductEditorContextValue {
   reloadDiscarding(): void;
   /** Feature 180 — the editor's save session, handed to every product-editor zone but SEO. */
   saveSession: EditorSaveSessionHandle;
+  /**
+   * Issue #3558 — quantities and thresholds typed on the Inventory tab and not applied, by row.
+   * The editor holds them, so a tab switch keeps them and leaving the product asks about them.
+   */
+  stockDrafts: StockDrafts;
+  setStockDrafts: Dispatch<SetStateAction<StockDrafts>>;
+}
+
+export type StockDrafts = ReadonlyMap<string, string>;
+
+/** `drafts` with `text` for `key`, or without `key` when `text` is what is saved already. */
+export function withStockDraft(drafts: StockDrafts, key: string, text: string, saved: string): StockDrafts {
+  const next = new Map(drafts);
+  if (text === saved) next.delete(key);
+  else next.set(key, text);
+  return next;
+}
+
+/** `drafts` without the keys `drop` names. */
+export function withoutStockDrafts(drafts: StockDrafts, drop: (key: string) => boolean): StockDrafts {
+  return new Map([...drafts].filter(([key]) => !drop(key)));
 }
 
 const Context = createContext<ProductEditorContextValue | null>(null);
@@ -75,6 +96,8 @@ export interface EditorFieldProps<T> {
   labelOverride?: string | undefined;
   helpOverride?: string | undefined;
   presentationReadOnly?: boolean;
+  /** Why the field cannot be edited, in words — below the control and in its description (issue #1336). */
+  readOnlyReason?: ReactNode;
 }
 
 /** One field of the read at the editor scope, wired to the store. */
@@ -173,6 +196,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
       required={props.required ?? view.required}
       wide={props.wide ?? false}
       headExtra={headExtra}
+      readOnlyReason={props.readOnlyReason}
     />
   );
 }

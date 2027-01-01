@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { OpportunityWorkflow } from '@endora-commerce/contracts';
-import { ORDER_STATUS_GRAPH, WORKFLOW, core, en, renderCrm } from './crm-fixtures';
+import { ORDER_STATUS_GRAPH, WORKFLOW, core, en, pl, renderCrm } from './crm-fixtures';
 
 /**
  * The Opportunity workflow configuration screen
@@ -369,6 +369,80 @@ describe('WorkflowConfigPage', () => {
     });
   });
 
+  // Issue #2583 (owner ruling of 2026-12-15) — a field per language enabled on the Languages
+  // screen, not English and Polish only; a name stored in a language switched off since is kept.
+  describe('the names of a status in every enabled language (issue #2583)', () => {
+    const LANGUAGES_PATH = '/api/v1/admin/i18n/languages';
+
+    function enable(codes: readonly string[], workflow: OpportunityWorkflow = WORKFLOW): void {
+      getSpy.mockImplementation((path: string) => {
+        if (path === LANGUAGES_PATH) return Promise.resolve({ data: codes.map((code) => ({ code })) });
+        if (path === WORKFLOW_PATH) return Promise.resolve({ data: workflow });
+        if (path === '/api/v1/admin/orders/statuses') return Promise.resolve({ data: ORDER_STATUS_GRAPH });
+        return Promise.reject(new Error(`unexpected GET ${path}`));
+      });
+    }
+
+    it('offers a name field per enabled language, German included, and sends the German name', async () => {
+      enable(['en', 'pl', 'de']);
+      await renderPage();
+      await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+      const dialog = screen.getByRole('dialog');
+      expect(await within(dialog).findByLabelText(en('workflow.field.nameIn', { language: 'English' }))).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'Polish' }))).toBeInTheDocument();
+      await userEvent.type(within(dialog).getByLabelText(en('workflow.field.defaultName')), 'In delivery');
+      await userEvent.type(
+        within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'German' })),
+        '  In Lieferung ',
+      );
+      await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+
+      await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+      expect(postSpy).toHaveBeenCalledWith(
+        '/api/v1/admin/crm/statuses',
+        expect.objectContaining({ defaultName: 'In delivery', name: { de: 'In Lieferung' } }),
+      );
+    });
+
+    it('shows and keeps a name stored in a language no longer enabled when another is changed', async () => {
+      const stored: OpportunityWorkflow = {
+        ...WORKFLOW,
+        statuses: WORKFLOW.statuses.map((status) =>
+          status.code === 'qualified' ? { ...status, name: { en: 'Qualified', fr: 'Qualifiée' } } : status,
+        ),
+      };
+      enable(['en', 'de'], stored);
+      await renderPage();
+      await userEvent.click(
+        within(statusRow('qualified')).getByRole('button', {
+          name: en('workflow.status.editLabel', { name: 'Qualified' }),
+        }),
+      );
+      const dialog = screen.getByRole('dialog');
+      expect(await within(dialog).findByLabelText(en('workflow.field.nameIn', { language: 'French' }))).toHaveValue(
+        'Qualifiée',
+      );
+      await userEvent.type(
+        within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'German' })),
+        'Qualifiziert',
+      );
+      await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+
+      await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+      expect(patchSpy).toHaveBeenCalledWith('/api/v1/admin/crm/statuses/qualified', {
+        name: { en: 'Qualified', fr: 'Qualifiée', de: 'Qualifiziert' },
+      });
+    });
+
+    it('still offers English and the admin\'s language when the enabled languages cannot be read', async () => {
+      await renderPage();
+      await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+      const dialog = screen.getByRole('dialog');
+      expect(await within(dialog).findByText(core('localizedTextFields.languages.failed'))).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'English' }))).toBeInTheDocument();
+    });
+  });
+
   it('marks an existing status as closing-won', async () => {
     await renderPage();
     await userEvent.click(
@@ -617,5 +691,115 @@ describe('WorkflowConfigPage', () => {
     renderCrm(<WorkflowConfigPage />);
     await userEvent.click(await screen.findByRole('button', { name: core('common.action.retry') }));
     expect(await screen.findByRole('button', { name: en('workflow.status.add') })).toBeInTheDocument();
+  });
+});
+
+/**
+ * `specs/209-quote-led-crm/` T071, FR-040, FR-056 — *Quote triggers* (quote-led mode only) and the
+ * `closed` kind (offered in the mode only).
+ */
+describe('WorkflowConfigPage — quote-led mode', () => {
+  const ON = { 'crm.quote_led_mode': true };
+  const TRIGGERS_PATH = '/api/v1/admin/crm/quote-trigger-mappings';
+  const TRIGGERS = {
+    triggers: [
+      { code: 'quote_sent', label: 'Quote sent', owner: 'quote_requests', builtIn: true },
+      { code: 'acme.signed', label: 'Contract signed', owner: 'acme_contracts', builtIn: false },
+    ],
+    mappings: [{ triggerCode: 'quote_sent', opportunityStatusCode: 'qualified' }],
+  };
+
+  function answerTriggers(answer: () => Promise<unknown>): void {
+    const base = getSpy.getMockImplementation() as (path: string) => Promise<unknown>;
+    getSpy.mockImplementation((path: string) => (path.startsWith(TRIGGERS_PATH) ? answer() : base(path)));
+  }
+
+  it('offers the Quote triggers tab in the mode only', async () => {
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow', surfaceFlags: ON });
+    expect(await screen.findByRole('tab', { name: en('workflow.tab.quoteTriggers') })).toHaveAttribute(
+      'href',
+      '/crm/workflow/quote-triggers',
+    );
+  });
+
+  it('with the mode off offers the tabs it always did', async () => {
+    await renderPage();
+    expect(screen.queryByRole('tab', { name: en('workflow.tab.quoteTriggers') })).not.toBeInTheDocument();
+  });
+
+  it('maps each trigger to a stage and saves the whole set', async () => {
+    answerTriggers(() => Promise.resolve({ data: TRIGGERS }));
+    putSpy.mockResolvedValue({ data: { ...TRIGGERS, mappings: [...TRIGGERS.mappings, { triggerCode: 'acme.signed', opportunityStatusCode: 'won' }] } });
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers', surfaceFlags: ON });
+    const table = await screen.findByRole('table', { name: en('quoteTriggers.title') });
+    expect(within(table).getByLabelText(en('quoteTriggers.stageFor', { trigger: 'Quote sent' }))).toHaveValue('qualified');
+    expect(within(table).getByText(en('quoteTriggers.fromModule', { module: 'acme_contracts' }))).toBeInTheDocument();
+    await userEvent.selectOptions(
+      within(table).getByLabelText(en('quoteTriggers.stageFor', { trigger: 'Contract signed' })),
+      'won',
+    );
+    await userEvent.click(screen.getByRole('button', { name: en('workflow.mapping.save') }));
+    await waitFor(() =>
+      expect(putSpy).toHaveBeenCalledWith(`${TRIGGERS_PATH}?language=en`, {
+        mappings: [
+          { triggerCode: 'quote_sent', opportunityStatusCode: 'qualified' },
+          { triggerCode: 'acme.signed', opportunityStatusCode: 'won' },
+        ],
+      }),
+    );
+    expect(await screen.findByText(en('workflow.mapping.saved'))).toBeInTheDocument();
+  });
+
+  // Manual test of 2026-12-10, B1 — the server words each trigger in the language it is asked
+  // for; asked for none it answers in English, which a Polish operator then read.
+  it('asks for the trigger names in the operator\'s language, on the read and on the save', async () => {
+    answerTriggers(() => Promise.resolve({ data: TRIGGERS }));
+    putSpy.mockResolvedValue({ data: TRIGGERS });
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers', surfaceFlags: ON, language: 'pl' });
+    const table = await screen.findByRole('table', { name: pl('quoteTriggers.title') });
+    expect(getSpy).toHaveBeenCalledWith(`${TRIGGERS_PATH}?language=pl`);
+    await userEvent.selectOptions(
+      within(table).getByLabelText(pl('quoteTriggers.stageFor', { trigger: 'Contract signed' })),
+      'won',
+    );
+    await userEvent.click(screen.getByRole('button', { name: pl('workflow.mapping.save') }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledWith(`${TRIGGERS_PATH}?language=pl`, expect.anything()));
+  });
+
+  it('says the Quote Requests module is needed when the server answers so', async () => {
+    answerTriggers(() =>
+      Promise.reject(
+        new ApiError(409, {
+          error: { code: 'CRM_QUOTE_LED_OFF', message: 'english', details: { reason: 'quote_requests_absent' } },
+        } as never),
+      ),
+    );
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers', surfaceFlags: ON });
+    expect(await screen.findByText(en('quoteTriggers.needsQuoteRequests'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en('quoteTriggers.openModules') })).toHaveAttribute('href', '/platform/modules');
+    expect(screen.queryByText('english')).not.toBeInTheDocument();
+  });
+
+  it('says the mode is off when the address is reached with it off', async () => {
+    answerTriggers(() =>
+      Promise.reject(new ApiError(409, { error: { code: 'CRM_QUOTE_LED_OFF', message: 'english' } } as never)),
+    );
+    renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow/quote-triggers' });
+    expect(await screen.findByText(en('quoteTriggers.modeOff'))).toBeInTheDocument();
+  });
+
+  it('offers the closed kind in the mode, and not with it off', async () => {
+    const kinds = async (): Promise<string[]> => {
+      await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+      const dialog = screen.getByRole('dialog');
+      const select = within(dialog).getByLabelText(en('workflow.field.kind'));
+      return within(select).getAllByRole('option').map((option) => option.getAttribute('value') ?? '');
+    };
+    const on = renderCrm(<WorkflowConfigPage />, { path: '/crm/workflow', surfaceFlags: ON });
+    await screen.findByRole('button', { name: en('workflow.status.add') });
+    expect(await kinds()).toEqual(['open', 'won', 'lost', 'closed']);
+    on.unmount();
+    await renderPage();
+    expect(await kinds()).toEqual(['open', 'won', 'lost']);
   });
 });

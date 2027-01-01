@@ -7,6 +7,9 @@ import {
   firstPartyDerivedDowns,
 } from '../../../scripts/lib/first-party-bridges.js';
 
+/** Each case that takes this reads the whole backend tree: up to 20 s on a loaded runner, default 30 s. */
+const WHOLE_TREE_TIMEOUT_MS = 90_000;
+
 /**
  * `specs/178-extensible-columns/` D-291 R-A6 (tasks.md T071) — the only
  * exemption from "a package may not destroy another module's table" is a
@@ -24,14 +27,14 @@ describe('first-party D-226 bridges', () => {
       kind: 'bridge',
       direction: 'down',
     });
-  });
+  }, WHOLE_TREE_TIMEOUT_MS);
 
   it('the generated exemption artefact holds exactly the derived bridges', async () => {
     const rendered = FIRST_PARTY_FOREIGN_WRITE_EXEMPTIONS.filter((row) => (row as { kind?: string }).kind === 'bridge');
     expect([...rendered].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toEqual(
       (await firstPartyBridges()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     );
-  });
+  }, WHOLE_TREE_TIMEOUT_MS);
 
   it('is not a pre-split init: a table referencing only its owner’s side is no bridge', () => {
     const owners = new Map([
@@ -78,7 +81,7 @@ describe('first-party derived-down exemptions', () => {
   it('the generated artefact holds exactly the derived entries', async () => {
     const rendered = FIRST_PARTY_FOREIGN_WRITE_EXEMPTIONS.filter((row) => row.kind === 'derived-down');
     expect(sort(rendered)).toEqual(sort(await firstPartyDerivedDowns()));
-  });
+  }, WHOLE_TREE_TIMEOUT_MS);
 
   it('records the clause, and names the sites the ruling measured', async () => {
     const derived = await firstPartyDerivedDowns();
@@ -89,6 +92,6 @@ describe('first-party derived-down exemptions', () => {
     // named this clause until issue #611 moved those statements to the tables' owners.
     expect(derived.some((row) => row.table === 'currencies' || row.table === 'languages')).toBe(false);
     expect(derived.some((row) => row.moduleId === 'quote_requests')).toBe(false);
-  });
+  }, WHOLE_TREE_TIMEOUT_MS);
 });
 

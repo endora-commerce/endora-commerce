@@ -101,9 +101,9 @@ Every setting except the activation switch and the time zone can be overridden p
 - **Tax follows the payer.** VAT is computed from the payer's VAT status and its billing
   country, in the preview and at placement alike.
 - **Payment methods follow the payer.** The checkout offers the payment methods the payer is
-  allowed; the credit-limit method is offered when the payer's available credit covers the total,
-  and the order reserves the payer's credit (or its credit owner's, when the payer shares a
-  parent's pool). The buyer's credit is untouched.
+  allowed. The credit-limit method is offered when the payer has a credit limit; the checkout
+  stops an order the payer's available credit does not cover, and a placed order reserves the
+  payer's credit (or its credit owner's, when the payer shares a parent's pool). The buyer's credit is untouched.
 - **Delivery stays the buyer's.** Delivery address and delivery methods are the buyer's own.
 - **The order stays the buyer's.** It belongs to the buyer Organization and carries a *payer*
   block (Organization, name, tax ID, terms). The buyer's account shows *Paid by*; the operator's
@@ -138,20 +138,33 @@ A link on the **buyer's terms** changes no price: the payer only pays.
 
 ## Notifications
 
-E-mails are templates of the *Transactional e-mails* screen (group *related_payers*), sent in the
-store's default language; in-account entries appear in the storefront notification centre and, for
+E-mails are templates of the *Transactional e-mails* screen (group *related_payers*), sent in
+the reader's own language when the store offers it, else in the store's default one. The two about
+an order are in the language the order was placed in, and the invitation to a company that has no
+account yet is in the store's default language; in-account entries appear in the storefront notification centre and, for
 operators, in the admin bell, when those modules are present.
+
+Each e-mail except the last has a button to where its reader acts, in the store the request or the
+order belongs to: *Payers* in the account (template variable `payers.url`), the order among *Orders we
+pay for* (`order.url`), or the registration form (`registration.url`). A text you saved yourself stays
+as you wrote it.
 
 | Template | Sent to | When |
 | --- | --- | --- |
 | `related_payer_order_placed` | Payer members with *View orders we pay for* | An order is placed on the payer, if the link's payer e-mails are on. |
-| `related_payer_order_cancelled` | The same | Such an order is cancelled, under the same condition. |
+| `related_payer_order_cancelled` | The same | Such an order is cancelled, under the same condition. The variable `order.amountDue` holds the amount to pay when returns had lowered it. |
 | `related_payer_request_received` | The payer's approvers | A buyer asks it to pay. Never the contact e-mail. |
 | `related_payer_invitation_received` | The buyer's payer managers | A payer offers to pay. Never the contact e-mail. |
 | `related_payer_request_decided` | The sender and its managers or approvers | A request or invitation is accepted or rejected. |
 | `related_payer_request_expired` | The member who sent it | A request or invitation expires. A withdrawal tells nobody. |
 | `related_payer_invitation_to_register` | The contact e-mail | A request names a tax ID with no account, under mode `invite` or when an operator chooses *Send invitation*. |
 | `related_payer_link_revoked` | The other side (both, when an operator or an integration revoked) | A link is revoked. |
+
+The e-mails of the *Invoices* module about an invoice (`invoice_issued`) and a corrective invoice
+(`invoice_correction_issued`) of an order paid by a payer go to the buyer and to the payer's members
+with *View orders we pay for*, each once. The e-mail about a debit note (`debit_note_issued`) goes to
+the buyer alone. None of them depends on the link's payer e-mails, only on whether the store e-mails
+invoices.
 
 An operator bell entry is raised when a request enters the queue.
 
@@ -191,8 +204,12 @@ moment, by the same rule an order applies, without any person's permission: the 
 system scope. `quote_requests` reads it for a quote's payer candidates
 (`specs/199-quote-request-parties/`): one usable link presets the quote's payer, several leave it
 for the operator to pick. `salesChannelId: null` is judged on the default channel. While the
-module is off, `quote_requests` uses no linked payers and the candidates are the head office and
-the branch.
+module is off, `quote_requests` uses no linked payers and the only candidate is the branch. A head
+office pays for a branch's quote only through a payer link.
+
+`paidOrderRecipientsPort` (`PaidOrderRecipientsPort.recipientsOf(payerOrganizationId)`) lists the
+payer's active members whose role holds *View orders we pay for*. `invoices` reads it for the
+invoice e-mail; while the module is off, that e-mail goes to the buyer alone.
 
 **Hookable actions.** `related_payers.request.create`, `.request.accept`, `.request.reject`,
 `.request.expire`, `.request.route` and `related_payers.link.revoke` are public, `afterCommit`

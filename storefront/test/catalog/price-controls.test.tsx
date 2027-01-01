@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
+import { parseChromeQuery } from '../../lib/catalog/listing-query';
 import type { FilterDefinition } from '@endora-commerce/contracts';
 import {
   parseCatalogPriceQuery,
@@ -70,6 +71,31 @@ describe('the catalogue toolbar offers the two price orderings only where the se
     // …and the orderings that always worked are untouched.
     expect(html).toContain('value="name"');
     expect(html).toContain('value="-createdAt"');
+  });
+
+  it('offers the rating order only where the server does, and shows the default order as chosen where it does not (#2678)', () => {
+    const render = (ratingOrdering: boolean | undefined, locale: string) =>
+      renderToString(
+        <CatalogToolbar
+          shown={1}
+          sort="-rating"
+          limit={24}
+          view="grid"
+          baseQuery={{ sort: '-rating' }}
+          locale={locale}
+          priceOrdering={false}
+          priceControlsActive={false}
+          {...(ratingOrdering === undefined ? {} : { ratingOrdering })}
+        />,
+      );
+    const selected = (html: string) => [...html.matchAll(/<option([^>]*)>/g)].map((m) => m[1]!).filter((a) => a.includes('selected')).map((a) => /value="([^"]*)"/.exec(a)?.[1]);
+    expect(render(true, 'en-US')).toContain('Highest rated');
+    expect(render(true, 'pl-PL')).toContain('Najwyżej oceniane');
+    expect(selected(render(true, 'pl-PL'))).toContain('-rating');
+    for (const off of [false, undefined]) {
+      expect(render(off, 'en-US')).not.toContain('value="-rating"');
+      expect(selected(render(off, 'en-US'))).toContain('relevance');
+    }
   });
 
   it('states the divergence from the cart only while a price control is in use', () => {
@@ -171,13 +197,17 @@ describe('the listing chrome parses the two price parameters the way the API doe
     expect(parsePriceBound('cheap')).toBeUndefined();
   });
 
-  it('forwards a contradictory range instead of hiding it', () => {
-    // FR-008 — the API answers `PRICE_RANGE_INVALID` and the buyer is told;
-    // silently dropping one bound would show them a page they did not ask for.
-    expect(parseCatalogPriceQuery({ minPrice: '100', maxPrice: '10' })).toEqual({
-      minPrice: 100,
-      maxPrice: 10,
-    });
+  it('reads a range typed the wrong way round the other way, in the query and in the links', () => {
+    // The API refuses such a range (`PRICE_RANGE_INVALID`), and the refusal was the error page.
+    const raw = { minPrice: '100', maxPrice: '10' };
+    expect(parseCatalogPriceQuery(raw)).toEqual({ minPrice: 10, maxPrice: 100 });
+    expect(parseChromeQuery(raw).baseQuery).toEqual({ minPrice: '10', maxPrice: '100' });
+  });
+
+  it('keeps one bound, and two equal ones, where they are', () => {
+    expect(parseCatalogPriceQuery({ minPrice: '100' })).toEqual({ minPrice: 100 });
+    expect(parseCatalogPriceQuery({ maxPrice: '10' })).toEqual({ maxPrice: 10 });
+    expect(parseCatalogPriceQuery({ minPrice: '10', maxPrice: '10' })).toEqual({ minPrice: 10, maxPrice: 10 });
   });
 
   it('knows when a price control is in use', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { PublicNewsletterConsent } from '@endora-commerce/contracts';
 import { CatalogPreviewProvider } from '@endora-commerce/cms-components/components/catalog-preview-context';
-import type { BlockData } from '@endora-commerce/cms-components/utils/block-data';
+import { blockDataKey, newsletterConsentsDataRequest, type BlockData } from '@endora-commerce/cms-components/utils/block-data';
 import { CmsRenderProvider } from '@endora-commerce/cms-components/components/render-context';
 import { BlockRenderScope } from '../../components/BlockRenderScope';
 import { PageBuilderRender } from '../../components/PageBuilderRender';
@@ -26,12 +26,13 @@ import { cmsRenderLocation } from '../../lib/page-builder/render-location';
  */
 
 const consents: PublicNewsletterConsent[] = [];
+let unread = false;
 const consentReads: unknown[] = [];
 
 vi.mock('../../lib/api/newsletter', () => ({
   getNewsletterConsents: async (ctx: unknown) => {
     consentReads.push(ctx);
-    return consents;
+    return unread ? null : consents;
   },
 }));
 
@@ -77,6 +78,9 @@ const DOCUMENT = {
   zones: {},
 };
 
+/** The channel asks for no consent. */
+const NO_CONSENTS: BlockData = { [blockDataKey(newsletterConsentsDataRequest())]: { items: [] } };
+
 function ssr(options: { absent?: readonly string[]; query?: Record<string, string>; data?: BlockData } = {}): string {
   return renderToString(
     <BlockRenderScope presence={{ absent: [...(options.absent ?? [])] }} language="en-US">
@@ -84,7 +88,7 @@ function ssr(options: { absent?: readonly string[]; query?: Record<string, strin
         embeds={{ blocks: {}, templates: {} }}
         location={cmsRenderLocation('/landing', options.query ?? {})}
       >
-        <CatalogPreviewProvider data={options.data ?? {}}>
+        <CatalogPreviewProvider data={options.data ?? NO_CONSENTS}>
           <PageBuilderRender data={DOCUMENT} />
         </CatalogPreviewProvider>
       </CmsRenderProvider>
@@ -124,6 +128,16 @@ describe('newsletter.Signup on a storefront page', () => {
     const data = await resolveBlockDataFor([DOCUMENT], { locale: 'en-US' }, { isPresent: () => true } as never);
     const html = ssr({ data, query: { newsletter: 'error', reason: 'consent', missing: 'newsletter_marketing', nlBlock: 'pb-signup-signup' } });
     expect(html).toMatch(/value="newsletter_marketing"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*value="newsletter_marketing"/);
+  });
+
+  it('says that signing up is not possible when the definitions cannot be read (issue #3178)', async () => {
+    unread = true;
+    const data = await resolveBlockDataFor([DOCUMENT], { locale: 'en-US' }, { isPresent: () => true } as never);
+    unread = false;
+    const html = ssr({ data });
+    expect(html).toContain('Stay in the loop');
+    expect(html).not.toContain('<form');
+    expect(html).toContain('The sign-up is not available right now.');
   });
 
   it('does not read the consents while the newsletter is absent', async () => {

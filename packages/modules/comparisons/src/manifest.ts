@@ -76,7 +76,15 @@ export const manifest = defineModuleManifest({
   // image by its asset id through `assetReadPort` rather than fetching its
   // storage URL. The module is non-deactivatable, so the edge owes no degrade
   // classification.
+  //
+  // `taxes` joined in issue #3195: a column answers the reader's VAT rate, so a
+  // store that shows gross prices shows them here too. Non-deactivatable as well.
+  //
+  // `_i18n` joined with issue #2605: the document editor's sample comparison
+  // names its products and rows from this module's bundle in the preview
+  // language, through `adminI18nService`. It is non-deactivatable too.
   dependencies: [
+    '_i18n',
     'assets_library',
     'catalog',
     'customer_accounts',
@@ -84,6 +92,7 @@ export const manifest = defineModuleManifest({
     'price_lists',
     'sales_channels',
     'settings',
+    'taxes',
     'auth',
   ],
   settings,
@@ -189,7 +198,12 @@ export const manifest = defineModuleManifest({
       weight: 600,
     },
   ],
-  activation: { settingCode: 'comparisons.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
+  // module is off waits for its next pass after it is switched on again.
+  activation: { settingCode: 'comparisons.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /** Issue #3942 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
+  erasureActions: ['comparison.erase_for_account'],
   /**
    * The comparison PDF's template (`specs/152-compare-pdf-template/`). Neither
    * edge binds: with document templates off or absent the PDF keeps working

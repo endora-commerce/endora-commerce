@@ -149,6 +149,12 @@ export const contributions: AdminContributions = {
       component: () => import('./pages/BrandPage.js'),
       requiredPermission: READ_PERMISSION,
     },
+    {
+      // Issue #3044 — read-only without `cms.write`, which its save needs.
+      path: '/cms/footer',
+      component: () => import('./pages/FooterPagesPage.js'),
+      requiredPermission: READ_PERMISSION,
+    },
   ],
   nav: [
     {
@@ -202,6 +208,14 @@ export const contributions: AdminContributions = {
       weight: 450,
       requiredPermission: READ_PERMISSION,
     },
+    {
+      to: '/cms/footer',
+      labelKey: 'nav.cmsFooter.label',
+      icon: 'Newspaper',
+      section: 'content',
+      weight: 460,
+      requiredPermission: READ_PERMISSION,
+    },
   ],
   zones: [
     // The Page Builder canvas on `catalog`'s category content screen. `catalog`
@@ -225,6 +239,14 @@ export const contributions: AdminContributions = {
     // same read code: seeing a product's content document is a read, and the
     // save is `catalog`'s, behind its own write code.
     zoneComponent('product.content.editor', () => import('./zones/ProductContentEditor.js'), {
+      weight: 100,
+      requiredPermission: READ_PERMISSION,
+    }),
+    // `specs/218-filter-landing-pages/` — the same canvas on the filter landing
+    // page editor, once per slot of the language on screen, under the same read
+    // code: the documents and their save are `filter_landing_pages`', behind its
+    // own write code.
+    zoneComponent('filter_landing_page.content.editor', () => import('./zones/FilterLandingPageContentEditor.js'), {
       weight: 100,
       requiredPermission: READ_PERMISSION,
     }),

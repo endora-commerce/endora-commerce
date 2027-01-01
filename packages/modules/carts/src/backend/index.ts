@@ -3,9 +3,11 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import {
+  CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
   CUSTOMER_ACCOUNT_ORGANIZATION_ROLE_CHANGED_EVENT,
-  ERROR_CODES,
   createProductTaxRateResolver,
+  storefrontPagePathFor,
+  type CustomerAccountOrganizationChangedEvent,
   type CustomerAccountOrganizationRoleChangedEventV1,
   type OrganizationPermissionPort,
 } from '@endora-commerce/contracts';
@@ -14,17 +16,23 @@ import type {
   CartQueryPort,
   CartReadPort,
   CartWritePort,
+  CatalogGalleryPort,
   CatalogProductAvailabilityPort,
   CatalogProductUrlKeyReadPort,
   CatalogProductReadPort,
   CustomerAccountReadPort,
+  CartShoppingListRegistryPort,
+  CustomerSignInStepRegistryPort,
   EmailDefaultsRegistryPort,
   LinePricesPort,
+  ListingPricePort,
   OrderQuoteSourcePort,
   ProductDisplayModePort,
+  InventoryOrderabilityPort,
   OrganizationDetailsPort,
   RelatedPayerPolicyPort,
   OrganizationTaxProfilePort,
+  ProductTaxRateResolver,
   PromotionApplyPort,
   PromotionCodePort,
   QuoteRequestReadPort,
@@ -33,9 +41,8 @@ import type {
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import type { CartPlacementApplyPort } from '../ports/index.js';
-import { HttpError } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { currentSalesChannel, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver, currentSalesChannel, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import { providePricingSubjectResolver } from '@endora-commerce/platform/http';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, RequireCustomerGuard } from '@endora-commerce/platform/kernel';
@@ -49,13 +56,17 @@ import { CartPlacementApplyService } from './services/cart-placement-apply-port.
 import { CartLinePricing } from './services/cart-line-pricing.js';
 import { CartBuyingForService } from './services/cart-buying-for.js';
 import { Cart as CartEntity } from './entities/cart.entity.js';
-import { CartReadService, createCartWritePort } from './services/cart-read-port.js';
+import { createCartReadPort, createCartWritePort } from './services/cart-read-port.js';
+import { CartShoppingListRegistry } from './services/cart-shopping-list-registry.js';
 import { CartService } from './services/cart-service.js';
+import { CartLineStock } from './services/cart-line-stock.js';
 import { CartUpsellService } from './services/cart-upsell-service.js';
+import { CartCouponCheck } from './services/cart-coupon-check.js';
 import { CartCouponService } from './services/cart-coupon-service.js';
 import { CartConversionService } from './services/cart-conversion-service.js';
 import { CartAdminService } from './services/cart-admin-service.js';
 import { CartAuditService } from './services/cart-audit-service.js';
+import { CartApprovalLimitService } from './services/cart-approval-limit-service.js';
 import { CartApprovalService } from './services/cart-approval-service.js';
 import { createCartApprovalEmailDispatch } from './services/cart-approval-emails.js';
 import {
@@ -71,13 +82,16 @@ import { CartRecomputeCache } from './services/cart-recompute-cache.js';
 import { CartPricingRecompute } from './services/cart-pricing-recompute.js';
 import { CartAbandonmentWorker } from './services/cart-abandonment-worker.js';
 import { startCartAbandonmentSweep } from './workers/cart-abandonment-sweep-worker.js';
+import { createGuestBasketMergeStep } from './services/guest-basket-merge-step.js';
 import { registerCartRoutes, type CartsDeps } from './routes.js';
 import { registerCartsAdminRoutes } from './routes.admin.js';
 import { registerCartsOrganizationRoutes } from './routes.organization.js';
 import { CartAuditEntry } from './entities/cart-audit-entry.entity.js';
 import { CartItem } from './entities/cart-item.entity.js';
 import { Cart } from './entities/cart.entity.js';
+import { CartApprovalLimit } from './entities/cart-approval-limit.entity.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { z } from 'zod';
 import {
   CARTS_MERGE_PARTICIPATION_KEY,
   CartOrganizationMergeParticipant,
@@ -111,9 +125,9 @@ import {
  * `pushLineToShoppingList` / `appendShoppingListToCart`: `carts` reaching into
  * `shopping_lists`, which cannot be a port because `shopping_lists → orders →
  * carts` would close a cycle. That is {@link CartsCradle.cartShoppingListBridge}
- * — a contribution point **this module owns**, defaulted to a refusal naming the
- * absent module, which is the direction `shipmentEmailSender` uses and the
- * mirror image of the `shoppingListServiceSink` this conversion retires.
+ * — a contribution point **this module owns**, defaulted to the module that
+ * registered itself in `cartShoppingListRegistry` (issue #3111), and to a refusal
+ * naming the absent module when none did.
  *
  * The `RfqService` `Proxy` that lived in `orders/plugin.ts` is gone with it:
  * it existed only to late-bind a service that `quote_requests` has provided as
@@ -145,6 +159,8 @@ export interface CartsCradle {
   /** A port `auth` provides — read per request, never captured. */
   readonly requireCustomer: RequireCustomerGuard;
   readonly settingsReadPort: SettingsReadPort;
+  /** The deployment's storefront, for a channel without its own **Storefront URL**. */
+  readonly storefrontBaseUrl: string;
   /**
    * Feature 075, Phase C — the six ports every service here used to reach by
    * importing another module's class or entity. Each is a contract type from
@@ -169,7 +185,7 @@ export interface CartsCradle {
    * no test at all.
    */
   readonly organizationReadPort: OrganizationReadPort;
-  /** Contribution point: absent means save-to-list and list-to-cart refuse. */
+  /** Contribution point: by default the module registered in `cartShoppingListRegistry`. */
   readonly cartShoppingListBridge: CartShoppingListBridge;
   /** Contribution point: absent means the sweep flips status and sends nothing. */
   readonly cartAbandonmentNotifier:
@@ -183,6 +199,8 @@ export interface CartsCradle {
   readonly cartService: CartService;
   readonly cartAuditService: CartAuditService;
   readonly cartApprovalService: CartApprovalService;
+  readonly cartApprovalLimitService: CartApprovalLimitService;
+  readonly cartPlacementApplyService: CartPlacementApplyService;
   readonly cartRecomputeCache: CartRecomputeCache;
   readonly cartAbandonmentWorker: CartAbandonmentWorker;
   /**
@@ -210,19 +228,6 @@ interface OrganizationRolePermissionsChangedPayload {
   readonly removed?: readonly string[];
 }
 
-/** Refuses in the shape Constitution XVII item 3 requires: an explicit 503. */
-function refuseShoppingList(): CartShoppingListBridge {
-  const refuse = async (): Promise<never> => {
-    throw new HttpError(
-      503,
-      ERROR_CODES.MODULE_DISABLED,
-      'Shopping lists are not available in this deployment.',
-      { module: 'shopping_lists' },
-    );
-  };
-  return { pushLineToShoppingList: refuse, appendShoppingListToCart: refuse };
-}
-
 export function registerModule(ctx: ModuleContext): void {
   // `specs/182-related-payers/` research R-4 — the one pricing-subject contributor: a signed-in
   // buyer whose active basket is on a payer's commercial terms sees the payer's prices on every
@@ -232,11 +237,16 @@ export function registerModule(ctx: ModuleContext): void {
     (request, audience) => pricingSubjectOf(ctx, request, audience.organizationId),
     () => effectiveState.isPresent('carts'),
   );
+  // Issue #3111 — `shopping_lists` registers itself at boot, in every composition.
+  const shoppingListRegistry = new CartShoppingListRegistry((moduleId) => effectiveState.isPresent(moduleId));
+  ctx.di.providePort<CartShoppingListRegistryPort>(
+    'cartShoppingListRegistry',
+    ctx.asFunction((): CartShoppingListRegistryPort => shoppingListRegistry).singleton(),
+  );
   ctx.di.register({
-    // Contribution point, defaulted to a refusal that names the absent module
-    // rather than a 404 that does not.
+    // Contribution point, defaulted to the module that registered itself as the owner of the lists.
     cartShoppingListBridge: ctx
-      .asFunction((): CartShoppingListBridge => refuseShoppingList())
+      .asFunction((): CartShoppingListBridge => shoppingListRegistry.bridge)
       .singleton(),
 
     // Contribution point: a deployment with no outbound mail flips the cart's
@@ -251,14 +261,30 @@ export function registerModule(ctx: ModuleContext): void {
 
     cartAuditService: ctx
       .asFunction(
-        ({ emFactory, auditLogService }: CartsCradle) =>
-          new CartAuditService(emFactory, auditLogService),
+        ({ auditLogService }: CartsCradle) => new CartAuditService(auditLogService),
+      )
+      .singleton(),
+
+    cartApprovalLimitService: ctx
+      .asFunction(
+        ({ emFactory, commandBus }: CartsCradle) =>
+          new CartApprovalLimitService(emFactory, commandBus, {
+            linePricing: new CartLinePricing(
+              lazyPort<LinePricesPort>(ctx, 'pricingService'),
+              lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
+              lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            ),
+            catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            taxRates: productTaxRatesOf(ctx),
+            // Without the approval service: only the promotions are asked, nothing is written.
+            promotions: couponServiceOf(ctx, emFactory),
+          }),
       )
       .singleton(),
 
     cartApprovalService: ctx
       .asFunction(
-        ({ emFactory, cartAuditService }: CartsCradle) =>
+        ({ emFactory, cartAuditService, commandBus, cartApprovalLimitService }: CartsCradle) =>
           new CartApprovalService(
             emFactory,
             cartAuditService,
@@ -269,6 +295,9 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             lazyPort<OrderQuoteSourcePort>(ctx, 'orderQuoteSourcePort'),
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+            // Issue #2474 — submit, approve and reject run as Commands.
+            commandBus,
+            (message, context) => ctx.log.warn(context, message),
             // Issue #651 — the submit / approve / reject e-mails. The service
             // calls them after its flush and absorbs what they raise, so a
             // message that does not go out never fails the transition.
@@ -278,14 +307,26 @@ export function registerModule(ctx: ModuleContext): void {
               organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
               // FR-033 — the "submitted" e-mail goes to the holders of `carts.approve`.
               permissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
-              channelLanguage: async (salesChannelId) =>
-                (
-                  await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(
-                    salesChannelId,
-                  )
-                )?.defaultLanguage ?? null,
+              channelById: (salesChannelId) =>
+                lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId),
+              // Issue #3372 — the button's address: the store's own storefront, in the message's language.
+              storefrontPage: async (salesChannelId, path, language) => {
+                const cradle = ctx.cradle<CartsCradle>();
+                const [base, channel] = await Promise.all([
+                  createStorefrontAddressResolver(
+                    (channelId) => cradle.settingsReadPort.get('sales_channels.storefront_url', channelId, z.string()),
+                    cradle.storefrontBaseUrl,
+                  )(salesChannelId),
+                  salesChannelId
+                    ? lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId)
+                    : null,
+                ]);
+                return `${base}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}`;
+              },
               log: (message, context) => ctx.log.warn(context, message),
             }),
+            couponCheckOf(ctx),
+            cartApprovalLimitService,
           ),
       )
       .singleton(),
@@ -322,7 +363,7 @@ export function registerModule(ctx: ModuleContext): void {
     'cartService',
     ctx
       .asFunction(
-        ({ emFactory, cartApprovalService, cartAuditService, cartRecomputeCache }: CartsCradle) =>
+        ({ emFactory, commandBus, cartRecomputeCache }: CartsCradle) =>
           new CartService(
             emFactory,
             lazyPort<LinePricesPort>(ctx, 'pricingService'),
@@ -330,14 +371,15 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
-            cartApprovalService,
-            cartAuditService,
+            // Issue #2474 — every line write runs as a Command.
+            commandBus,
             cartRecomputeCache,
             // Feature 163 (N2) — a named channel's default language, for the unit name.
             lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
             // `specs/170-organization-roles/` PR-12 — the sign-in merge is
             // judged against the member's `carts.create`.
             lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
+            lineStockOf(ctx),
           ),
       )
       .singleton(),
@@ -357,7 +399,9 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.di.providePort<CartReadPort>(
     'cartReadPort',
-    ctx.asFunction(({ emFactory }: CartsCradle) => new CartReadService(emFactory)).singleton(),
+    ctx.asFunction(({ emFactory, cartPlacementApplyService }: CartsCradle) =>
+      createCartReadPort(emFactory, cartPlacementApplyService),
+    ).singleton(),
   );
 
   ctx.di.providePort<CartWritePort>(
@@ -392,11 +436,10 @@ export function registerModule(ctx: ModuleContext): void {
    * halves of this arrangement and asked whoever settled the escalation to
    * write the real consumer down; T048 is that settlement.
    */
-  ctx.di.providePort<CartPlacementApplyPort>(
-    'cartPlacementApplyPort',
-    ctx
+  ctx.di.register({
+    cartPlacementApplyService: ctx
       .asFunction(
-        ({ emFactory, cartApprovalService }: CartsCradle) =>
+        ({ emFactory, cartApprovalService, cartApprovalLimitService }: CartsCradle) =>
           new CartPlacementApplyService(
             emFactory,
             new CartLinePricing(
@@ -410,9 +453,15 @@ export function registerModule(ctx: ModuleContext): void {
             { permissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort') },
             // A stored price brought up to date is a change an approval covers.
             cartApprovalService,
+            couponCheckOf(ctx),
+            cartApprovalLimitService,
           ),
       )
       .singleton(),
+  });
+  ctx.di.providePort<CartPlacementApplyPort>(
+    'cartPlacementApplyPort',
+    ctx.asFunction(({ cartPlacementApplyService }: CartsCradle) => cartPlacementApplyService).singleton(),
   );
 
   ctx.di.providePort<CartQueryPort>(
@@ -452,24 +501,28 @@ export function registerModule(ctx: ModuleContext): void {
     const organizationPermissions = (): OrganizationPermissionPort =>
       lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort');
 
-    const cartCouponService = new CartCouponService(
-      emFactory,
-      lazyPort<PromotionApplyPort>(ctx, 'promotionService'),
-      lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
-      lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+    const cartCouponService = couponServiceOf(ctx, emFactory, cradle.cartApprovalService);
+    // One chain names the buyer for the basket's lines and for its up-sells (issue #3195).
+    const cartLinePricing = new CartLinePricing(
+      lazyPort<LinePricesPort>(ctx, 'pricingService'),
+      lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
       lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-      cradle.cartApprovalService,
     );
     await registerCartRoutes(app, {
       emFactory,
+      cartLinePricing,
+      listingPrices: lazyPort<ListingPricePort>(ctx, 'pricingService'),
       resolveCartActor,
       requireCustomer,
       organizationPermissions,
       cartService,
+      lineStock: lineStockOf(ctx),
       catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
       catalogAvailability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
       // Feature 163 (T113a, R28) — basket and up-sell links use the effective key.
       catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
+      // Issue #3799 — the picture of each line.
+      catalogGallery: lazyPort<CatalogGalleryPort>(ctx, 'galleryService'),
       cartUpsellService: new CartUpsellService(
         emFactory,
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
@@ -488,11 +541,7 @@ export function registerModule(ctx: ModuleContext): void {
       // Issue #168 — the read prices through the chain placement charges by.
       cartPricingRecompute: new CartPricingRecompute(
         emFactory,
-        new CartLinePricing(
-          lazyPort<LinePricesPort>(ctx, 'pricingService'),
-          lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
-          lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-        ),
+        cartLinePricing,
         cradle.cartRecomputeCache,
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
       ),
@@ -502,14 +551,11 @@ export function registerModule(ctx: ModuleContext): void {
       // (`degrades-without`): absent, no payer can be named and a payer's-terms cart returns to
       // the buyer's own prices on its next read (FR-116).
       cartBuyingFor: buyingForRoutes(ctx, emFactory, cradle.cartRecomputeCache),
-      cartTaxRates: createProductTaxRateResolver({
-        taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
-        taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
-      }),
+      cartTaxRates: productTaxRatesOf(ctx),
       assertOrganizationCanTransact: async (organizationId) => {
         await ctx.cradle<CartsCradle>().organizationReadPort.assertCanTransact(organizationId);
       },
-      cartApprovalPolicy: (buyer) => cradle.cartApprovalService.submissionRequired(buyer),
+      cartApprovalPolicy: (cartId, buyer) => cradle.cartApprovalService.submissionRequired(cartId, buyer),
       pushLineToShoppingList: (input) =>
         ctx.cradle<CartsCradle>().cartShoppingListBridge.pushLineToShoppingList(input),
       appendShoppingListToCart: (input) =>
@@ -527,8 +573,11 @@ export function registerModule(ctx: ModuleContext): void {
       organizationPermissions,
       cartService,
       cartApprovalService: cradle.cartApprovalService,
+      cartApprovalLimits: cradle.cartApprovalLimitService,
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
       catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+      cartPromotions: cartCouponService,
+      taxRates: productTaxRatesOf(ctx),
       visibilityService: new CartOrganizationVisibilityService(
         emFactory,
         lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -537,18 +586,18 @@ export function registerModule(ctx: ModuleContext): void {
 
     await registerCartsAdminRoutes(app, {
       requireAdmin: cradle.requireAdmin,
+      cartApprovalLimits: cradle.cartApprovalLimitService,
+      organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
       cartAdminService: new CartAdminService(
         emFactory,
-        cradle.cartAuditService,
         lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
         lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+        // Issue #2474 — `reject` runs as the `cart.admin_rejected` Command.
+        cradle.commandBus,
         lazyPort<PromotionApplyPort>(ctx, 'promotionService'),
         // Issue #1350 — the rates the buyer's cart read resolves, for the gross discount.
-        createProductTaxRateResolver({
-          taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
-          taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
-        }),
+        productTaxRatesOf(ctx),
       ),
       resolveAdminUserId: (req: FastifyRequest): string | null => {
         const prodActor = (req as { actor?: { kind?: string; adminUserId?: string } }).actor;
@@ -607,6 +656,12 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx.cradle<CartsCradle>().cartApprovalService.onMemberRoleChanged(event);
   });
 
+  // Issue #3375 — an account that left an Organization takes its open approval request back.
+  ctx.subscribe(CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT, async (payload) => {
+    const event = payload as unknown as CustomerAccountOrganizationChangedEvent;
+    await ctx.cradle<CartsCradle>().cartApprovalService.onMemberLeftOrganization(event);
+  });
+
   /**
    * The default subject and body of the three cart-approval e-mails this
    * module declares in its manifest (issue #651) — a **contribution** hook,
@@ -621,6 +676,13 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register(CART_APPROVAL_REQUESTED_EMAIL_CODE, CART_APPROVAL_REQUESTED_DEFAULT, 'carts');
     defaults.register(CART_APPROVED_EMAIL_CODE, CART_APPROVED_DEFAULT, 'carts');
     defaults.register(CART_REJECTED_EMAIL_CODE, CART_REJECTED_DEFAULT, 'carts');
+  });
+
+  // Issue #3096 — a sign-in merges the guest basket, in every composition. A contribution hook, without a
+  // presence probe: the registry asks at every sign-in.
+  const guestBasketMergeStep = createGuestBasketMergeStep(lazyPort<CartService>(ctx, 'cartService'));
+  ctx.onBoot(() => {
+    lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register(guestBasketMergeStep);
   });
   /**
    * `specs/192-organization-merge/` T043 — this module's part of an
@@ -655,7 +717,55 @@ export const entities = [
   CartAuditEntry,
   CartItem,
   Cart,
+  CartApprovalLimit,
 ];
+
+/** Whether a cart's coupon still counts: one rule for the cart read, the approver's decision and placement. */
+function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
+  return new CartCouponCheck(
+    lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
+    productTaxRatesOf(ctx),
+    lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    {
+      customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+      organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    },
+  );
+}
+
+/** Each product class' VAT rate for a buyer, as placement resolves it. */
+function productTaxRatesOf(ctx: ModuleContext): ProductTaxRateResolver {
+  return createProductTaxRateResolver({
+    taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+    taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+  });
+}
+
+/** The cart's coupon and promotions; `approval` is what its writes re-arm. */
+function couponServiceOf(
+  ctx: ModuleContext,
+  emFactory: () => EntityManager,
+  approval?: CartApprovalService,
+): CartCouponService {
+  return new CartCouponService(
+    emFactory,
+    lazyPort<PromotionApplyPort>(ctx, 'promotionService'),
+    lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
+    lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+    lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    couponCheckOf(ctx),
+    approval,
+  );
+}
+
+/** `inventory` is `degrades-without`: its presence is asked in front of the port, at every call. */
+function lineStockOf(ctx: ModuleContext): CartLineStock {
+  return new CartLineStock({
+    isPresent: () => effectiveState.isPresent('inventory'),
+    orderability: lazyPort<InventoryOrderabilityPort>(ctx, 'inventoryOrderabilityPort'),
+    organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+  });
+}
 
 /** The policy port while `related_payers` is present, else `null` (`degrades-without`). */
 function relatedPayerPolicy(ctx: ModuleContext): RelatedPayerPolicyPort | null {
@@ -679,11 +789,14 @@ function buyingForRoutes(
     ),
     catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
     invalidate: (cartId) => cache.invalidate(cartId),
-    approval: { reArmWithin: (em, cart, actor) => ctx.cradle<CartsCradle>().cartApprovalService.reArmWithin(em, cart, actor) },
+    approval: {
+      writeContents: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeContents(...args),
+    },
   });
   return {
     set: service.set.bind(service),
     resetIfUnusable: service.resetIfUnusable.bind(service),
+    stillUsable: service.stillUsable.bind(service),
     available: () => effectiveState.isPresent('related_payers'),
     payerName: async (organizationId: string) =>
       (await lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort').findById(organizationId))?.name ?? '',
@@ -709,7 +822,14 @@ async function pricingSubjectOf(
   const em = ctx.cradle<{ emFactory: () => EntityManager }>().emFactory();
   const cart = await em.findOne(
     CartEntity,
-    { customerAccountId: actor.customerAccountId, salesChannelId, status: 'active', buyingForTerms: 'payer' },
+    {
+      customerAccountId: actor.customerAccountId,
+      // Issue #3375 — a payer chosen in an Organization the buyer has left prices nothing.
+      organizationId: buyerOrganizationId,
+      salesChannelId,
+      status: 'active',
+      buyingForTerms: 'payer',
+    },
     { fields: ['id', 'buyingForOrganizationId'] },
   );
   const payer = cart?.buyingForOrganizationId ?? null;

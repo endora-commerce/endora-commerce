@@ -52,6 +52,8 @@ export interface TranslationSnapshot {
   readonly overrideRevision: number;
   readonly bundles: ReadonlyMap<string, TranslationBundleEntries>;
   readonly overlay: ReadonlyMap<string, TranslationBundleEntries>;
+  /** namespace → key → the overlay module that wrote the overlay text. */
+  readonly overlayOwners: ReadonlyMap<string, Readonly<Record<string, string>>>;
   readonly instance: ReadonlyMap<string, OverrideLayer>;
 }
 
@@ -167,6 +169,11 @@ export class TranslationSnapshotStore {
   /** The overlay layer of one `(language, namespace)` for the overlays that are on. */
   overlayFor(language: string, namespace: string): TranslationBundleEntries | undefined {
     return this.mergedOverlay().entries.get(language)?.get(namespace);
+  }
+
+  /** Who wrote each overlay key of `(language, namespace)`: key → overlay module id. */
+  overlayOwnersFor(language: string, namespace: string): Readonly<Record<string, string>> | undefined {
+    return this.mergedOverlay().owners.get(language)?.get(namespace);
   }
 
   /** Drop one language's instance snapshot, or every one. */
@@ -330,8 +337,14 @@ export class TranslationSnapshotStore {
       if (this.isPresent(namespace)) instance.set(namespace, layer);
     }
     const overlay = new Map<string, TranslationBundleEntries>();
-    for (const [namespace, entries] of this.mergedOverlay().entries.get(language) ?? []) {
-      if (this.isPresent(namespace)) overlay.set(namespace, entries);
+    const overlayOwners = new Map<string, Readonly<Record<string, string>>>();
+    const merged = this.mergedOverlay();
+    const languageOwners = merged.owners.get(language);
+    for (const [namespace, entries] of merged.entries.get(language) ?? []) {
+      if (!this.isPresent(namespace)) continue;
+      overlay.set(namespace, entries);
+      const owned = languageOwners?.get(namespace);
+      if (owned !== undefined) overlayOwners.set(namespace, owned);
     }
     return {
       language,
@@ -339,6 +352,7 @@ export class TranslationSnapshotStore {
       overrideRevision: joined[0] ? Number(joined[0].revision) : 0,
       bundles,
       overlay,
+      overlayOwners,
       instance,
     };
   }
@@ -386,7 +400,15 @@ export class TranslationSnapshotStore {
 }
 
 function emptySnapshot(language: string): TranslationSnapshot {
-  return { language, bundleVersion: 0, overrideRevision: 0, bundles: new Map(), overlay: new Map(), instance: new Map() };
+  return {
+    language,
+    bundleVersion: 0,
+    overrideRevision: 0,
+    bundles: new Map(),
+    overlay: new Map(),
+    overlayOwners: new Map(),
+    instance: new Map(),
+  };
 }
 
 /**

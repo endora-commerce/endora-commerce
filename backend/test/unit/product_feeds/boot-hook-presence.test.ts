@@ -41,6 +41,7 @@ interface Harness {
   sink: ModuleRegistrationSink;
   reconciles: () => string[];
   contributions: () => string[];
+  reencryptionStores: () => string[];
 }
 
 function build(): Harness {
@@ -48,6 +49,7 @@ function build(): Harness {
   const sink = createModuleRegistrationSink();
   const reconciles: string[] = [];
   const contributions: string[] = [];
+  const reencryptionStores: string[] = [];
 
   const ctx = createModuleContext({
     module: { id: MODULE_ID, version: '1.0.0' },
@@ -84,9 +86,21 @@ function build(): Harness {
         contributions.push(type.code);
       },
     }),
+    settingWriteValidatorRegistry: asValue({ register: (): void => {} }),
+    secretReencryptionRegistry: asValue({
+      register: (store: { contributorModuleId: string }): void => {
+        reencryptionStores.push(store.contributorModuleId);
+      },
+    }),
   });
 
-  return { ctx, sink, reconciles: () => reconciles, contributions: () => contributions };
+  return {
+    ctx,
+    sink,
+    reconciles: () => reconciles,
+    contributions: () => contributions,
+    reencryptionStores: () => reencryptionStores,
+  };
 }
 
 afterEach(() => {
@@ -117,6 +131,16 @@ describe('product_feeds — the boot hooks under an operator switch (D-62)', () 
     // while the module is off — and withholding it would mean switching the
     // module back on at runtime contributed nothing until a restart.
     expect(h.contributions()).toEqual(['product_feeds_delivery']);
+  });
+
+  it('still contributes its secret store while the module is absent', async () => {
+    const h = build();
+    registryCache.__setEnabledForTesting([]);
+
+    for (const hook of h.sink.bootHooks) await hook();
+
+    // `settings reencrypt-secrets` names a store whose module is off, so it has to know of it.
+    expect(h.reencryptionStores()).toEqual([MODULE_ID]);
   });
 
   it('runs all three reconciles again once the module is present', async () => {

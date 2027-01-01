@@ -115,6 +115,16 @@ dodaje żadnego modułu do niczyich `dependencies`. Umieszcza za to zdanie tam, 
 przeczytać: edytor ról pokazuje braki dla aktualnie zaznaczonych kodów i pozwala dodać je jednym
 kliknięciem, a rola zapisana bez nich i tak zostaje zapisana.
 
+`requires` znaczy *wszystkie te kody*. Gdy wystarczy jeden z kilku, zadeklaruj `requiresAnyOf` —
+listę grup, z których rola potrzebuje po jednym kodzie:
+
+```ts
+{ code: 'rfqs:see_all', label: '…', requiresAnyOf: [['rfqs:read', 'rfqs:handle']] },
+```
+
+Roli, która nie ma żadnego kodu z grupy, edytor ról podpowiada pierwszy kod z tej grupy dostępny
+w katalogu, więc najmniejsze uprawnienie wpisz jako pierwsze.
+
 Powyższy przykład jest prawdziwy. `RfqCreatePage` wstępnie wypełnia uzgodnioną cenę z trasy
 `price_lists`, celowo chronionej przez `price_lists:read`, więc rola mająca tylko `rfqs:handle`
 traci to wypełnienie i wraca do ręcznego wpisywania. To zdanie było zapisane w decyzji, w komentarzu
@@ -193,6 +203,33 @@ Pierwsze polecenie sprawdza obie strony — każdy egzekwowany kod można przyzn
 można przyznać, jest egzekwowany — a także pokrycie etykietami i deklaracje `requires`. Drugie
 odpowiada na pytanie, na które przegląd dwukierunkowy z natury nie może odpowiedzieć: czy kod
 zadeklarowany przez akcję palety poleceń to ten sam kod, który jest egzekwowany na trasie tej akcji.
+
+## Powiadomienie dla administratorów z danym uprawnieniem
+
+Wpis pod dzwonkiem powiadomień w panelu może być przeznaczony dla administratorów z danym
+uprawnieniem, na przykład dla wszystkich, którzy mogą otwierać zwroty:
+
+```ts
+await notifications.record({
+  audience: 'all_admins',
+  requiredPermission: 'returns:read',
+  sourceModuleId: 'returns',
+  kind: 'returns.refund_due',
+  title: 'A refund is due',
+  linkPath: '/returns',
+});
+```
+
+O tym, kto widzi wpis, decyduje każdy odczyt dzwonka, a nie chwila zapisu. Administrator, który dostanie
+uprawnienie później, zobaczy wpis, a ten, który je straci, przestanie go widzieć; licznik
+nieprzeczytanych i *Oznacz wszystkie jako przeczytane* stosują tę samą regułę. Wpis widzi też rola ze
+wszystkimi uprawnieniami (`*`). `sourceModuleId` jest wymagane, więc wyłączony moduł nikogo nie
+powiadamia.
+
+Podaj kod, który otwiera ekran z `linkPath`. Nie jest on porównywany z zadeklarowanymi uprawnieniami:
+kod, którego nikt nie deklaruje, dociera tylko do ról ze wszystkimi uprawnieniami. Wpis `all_admins`
+bez `requiredPermission` widzi każdy, kto ma `admin:read`, a wpis `admin_user` jeden wskazany w nim
+administrator.
 
 ## Uprawnienia organizacji
 

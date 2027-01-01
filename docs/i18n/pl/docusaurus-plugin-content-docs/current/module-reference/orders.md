@@ -47,6 +47,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `carts` | tylko bramkowanie | rozwiązuje `cartReadPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `carts` | tylko bramkowanie | rozwiązuje `cartWritePort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `admin_search` | nie | contributes-to `adminSearchProviderRegistry` |
+| `credit_limits` | nie | refuses-without `creditAvailabilityReadPort` — nie można złożyć zamówienia w ramach limitu kredytowego; zamówienie, które z niego skorzystało, nadal można anulować albo oznaczyć jako opłacone, a jego rezerwacja zostanie zwolniona po ponownym włączeniu modułu |
 | `credit_limits` | nie | degrades-without `creditLimitReadPort` — polecenie naprawy zamówień nie widzi, które zamówienia nadal trzymają limit, i informuje o tym, zamiast je wypisać |
 | `credit_limits` | nie | refuses-without `creditLimitService` — nie można złożyć zamówienia w ramach limitu kredytowego; zamówienie, które z niego skorzystało, nadal można anulować albo oznaczyć jako opłacone, a jego rezerwacja zostanie zwolniona po ponownym włączeniu modułu |
 | `delivery_methods` | nie | degrades-without `deliveryMethodReadPort` — podgląd tworzenia zamówienia w panelu administracyjnym nie wycenia dostawy, bo nie ma katalogu metod, z którego można by pobrać cenę |
@@ -55,24 +56,32 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `inventory` | nie | degrades-without `inventoryReservationApplyPort` — zamówienia są składane bez rezerwacji stanu magazynowego, a anulowane zamówienie zachowuje to, co zarezerwowało, do ponownego włączenia modułu, kiedy rezerwacja zostaje zwolniona automatycznie |
 | `inventory` | nie | degrades-without `inventoryStockReadPort` — zamówienia są składane bez rezerwacji stanu magazynowego |
 | `invoices` | nie | degrades-without `invoicePdfPort` — PDF faktury do zamówienia nie jest już udostępniany; reszta obsługi zamówienia się nie zmienia |
-| `invoices` | nie | degrades-without `invoicePlacementApplyPort` — zamówienie jest składane bez faktury proforma; reszta obsługi zamówienia się nie zmienia |
 | `invoices` | nie | degrades-without `invoiceReadPort` — PDF faktury do zamówienia nie jest już udostępniany; reszta obsługi zamówienia się nie zmienia |
+| `invoices` | nie | degrades-without `orderTransferDetailsPort` — e-mail z potwierdzeniem zamówienia opłacanego przelewem mówi, że dane do przelewu prześle sklep, zamiast podać proformę albo konto |
 | `payment_methods` | nie | degrades-without `paymentAdapterRegistry` — checkout nie oferuje żadnej metody płatności do wyboru |
 | `payment_methods` | nie | degrades-without `paymentMethodReadPort` — podgląd tworzenia zamówienia w panelu administracyjnym nie wycenia dopłaty za płatność, bo nie ma katalogu metod, z którego można by ją pobrać |
 | `payment_methods` | nie | degrades-without `paymentOrderStatusRegistry` — checkout nie oferuje żadnej metody płatności do wyboru |
 | `payments` | nie | degrades-without `paymentEmailRendererPort` — potwierdzenie zamówienia nadal jest wysyłane, z wierszem płatności opisanym na podstawie zapisanych danych metody zamiast sformułowania samej bramki |
 | `payments` | nie | refuses-without `paymentPlacementApplyPort` — sklep nie przyjmuje żadnych zamówień: nie zostaje żadna metoda płatności do wyboru, a zamówienie, które mimo to dotrze do checkoutu, jest odrzucane zamiast zapisane jako nieopłacone |
+| `payments` | nie | degrades-without `paymentReadPort` — kwoty pokazywane przed oznaczeniem zamówienia jako zwróconego nie uwzględniają zapisów płatności, a oznaczenie jako zwrócone można cofnąć bez sprawdzenia ich |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — pozycje zamówienia nie są sprawdzane względem kategorii widoczności |
 | `promotions` | nie | refuses-without `promotionService` — nie można złożyć ani podejrzeć żadnego zamówienia — silnik promocji przelicza sumę rabatów przy każdym checkoucie, a nie tylko dla koszyka z rabatem |
 | `promotions` | nie | refuses-without `promotionUsageFinalizer` — koszyka z rabatem nie można zamienić w zamówienie — wykorzystanie promocji jest zapisywane w transakcji składania zamówienia, więc zamówienie jest wycofywane razem z nim |
 | `prompt_actions` | nie | contributes-to `promptActionToolRegistry` |
 | `quote_requests` | nie | degrades-without `quoteRequestReadPort` — koszyk wciąż wyceniony według uzgodnionych cen z oferty jest odrzucany, bo nic nie może potwierdzić, że oferta jest nadal ważna; każdy inny koszyk jest składany jak dotąd i nie wskazuje oferty |
 | `quote_requests` | nie | refuses-without `rfqService` — zamówienia nie można zamienić z powrotem w zapytanie ofertowe — akcja „zamów ponownie jako zapytanie” na ekranie zamówienia jest odrzucana, a pozostałe funkcje zamówienia działają bez zmian |
-| `related_payers` | nie | refuses-without `relatedPayerPolicyPort` — nie można złożyć ani podejrzeć zamówienia wskazującego płatnika powiązanego; pozostałe zamówienia działają bez zmian |
+| `related_payers` | nie | refuses-without `relatedPayerPolicyPort` — nie można złożyć ani podejrzeć zamówienia wskazującego płatnika powiązanego, a zamówienie z oferty wskazującej innego płatnika niż kupujący zostaje zatrzymane; pozostałe zamówienia działają bez zmian |
+| `returns` | nie | degrades-without `returnRefundReadPort` — kwoty pokazywane przed oznaczeniem zamówienia jako zwróconego nie uwzględniają zwrotów |
+| `returns` | nie | degrades-without `withdrawalFunctionReadPort` — e-mail z potwierdzeniem zamówienia konsumenta nie ma linku do odstąpienia od umowy |
 | `shipments` | nie | degrades-without `shippingEmailRendererPort` — potwierdzenie zamówienia nadal jest wysyłane, z wierszem dostawy opisanym na podstawie zapisanych danych metody zamiast sformułowania samego przewoźnika |
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `inventory:write` | Manage stock and warehouses | — |
+| `orders:read` | View orders | `customers:read` |
+| `orders:write` | Edit orders / change status | `customers:read`, `catalog:read` |
 
 ## Paleta poleceń
 
@@ -81,6 +90,7 @@ _Brak._
 | `new-order` | `/orders/new` | `orders:write` |
 | `open-orders` | `/orders` | `orders:read` |
 | `order-statuses` | `/orders/statuses` | `orders:read` |
+| `stock-settlement` | `/orders/stock-settlement` | `inventory:write` |
 
 ## Ustawienia
 
@@ -91,6 +101,8 @@ _Brak._
 | `orders.confirmation_recipients` | Order confirmation recipients | `string_list` |
 | `orders.min_order_value` | Minimum order value | `number` |
 | `orders.reorder_enabled` | Reordering enabled | `boolean` |
+| `orders.stock.consume_on_sent` | Take sent pieces off the stock | `boolean` |
+| `orders.stock.sent_status` | Order status in which the goods are sent | `string` |
 
 ## Tłumaczenia
 
@@ -103,4 +115,5 @@ polecenia mają postać `pnpm --filter backend run cli -- orders <command>`.
 
 | Polecenie | Działanie |
 | --- | --- |
+| `pnpm run cli orders stock-settlement` | Przygotowuje i wypisuje podgląd rozliczenia stanu magazynowego zamówień wysłanych, zanim ich sztuki zostały zdjęte ze stanu; opcja --apply z --settlement go wykonuje; opcja --abandon zamyka podgląd. |
 | `pnpm run cli orders transition-effects-repair` | Wypisuje anulowane lub opłacone zamówienia, które nadal trzymają stan magazynowy lub limit kredytowy; z opcją --apply zwalnia je. |

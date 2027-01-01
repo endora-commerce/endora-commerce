@@ -93,6 +93,10 @@ export function registerModule(ctx: ModuleContext): void {
           new AddressService(
             emFactory,
             lazyPort<DictionaryValidator>(ctx, 'dictionaryValidator'),
+            // Issue #2474 — the three writes are Commands. Resolved per run
+            // rather than captured, as the merge participant does: building
+            // the service never resolves the bus, only a write runs it.
+            { run: (command) => ctx.cradle<AddressesCradle>().commandBus.run(command) },
             auditLogService,
           ),
       )

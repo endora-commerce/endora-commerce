@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,9 +9,12 @@ import {
 } from '@endora-commerce/contracts';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { CustomerCommunicationConsentProof } from '../entities/customer-communication-consent-proof.entity.js';
+import { ConsentProofAddressCodec } from '../services/consent-proof-address-codec.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
+import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
 
 /**
@@ -37,7 +42,39 @@ const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000c0a02';
  */
 const ERASURE = { action: 'customer_account.anonymized', moduleId: 'customer_accounts' } as const;
 
-function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {}) {
+const CONSENT_ENDED = new Date('2025-06-01T00:00:00Z');
+/** One consent still active, whose last e-mail was sent, and one withdrawn. */
+const consents = () =>
+  [
+    { id: '00000000-0000-4000-8000-0000000c0b01', provenanceKind: 'order', provenanceId: ORGANIZATION_ID, withdrawnAt: null, withdrawalSource: null, lastEmailAt: new Date('2025-05-01T00:00:00Z') },
+    { id: '00000000-0000-4000-8000-0000000c0b02', provenanceKind: null, provenanceId: null, withdrawnAt: CONSENT_ENDED, withdrawalSource: 'email_link', lastEmailAt: null },
+  ].map((own) =>
+    Object.assign(new CustomerCommunicationConsent(), {
+      customerAccountId: ACCOUNT_ID,
+      purposeCode: 'product_reviews.review_invitation',
+      salesChannelId: '00000000-0000-4000-8000-0000000c0c01',
+      grantedAt: new Date('2025-04-01T00:00:00Z'),
+      source: 'checkout',
+      language: 'pl-PL',
+      senderName: 'Shop Ltd.',
+      text: 'I agree',
+      notice: 'You can withdraw',
+      privacyPolicyUrl: 'https://shop.example/privacy',
+      ...own,
+    }),
+  );
+
+function harness(
+  options: {
+    failCommit?: boolean;
+    withoutGrant?: boolean;
+    storedValues?: number;
+    consents?: CustomerCommunicationConsent[];
+    proofAddressCodec?: () => ConsentProofAddressCodec | null;
+  } = {},
+) {
+  const proofs: CustomerCommunicationConsentProof[] = [];
+  let storedValues = options.storedValues ?? 0;
   const steps: string[] = [];
   const emitted: CustomerAccountAnonymizedEventV1[] = [];
   const audited: Array<{ action: string; actorAdminUserId: string | null; stateBefore: unknown; stateAfter: unknown }> = [];
@@ -60,6 +97,32 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
     },
     flush: async () => {
       steps.push('flush');
+    },
+    find: async (entity: unknown, where: unknown, findOptions: unknown) => {
+      if (entity !== CustomerCommunicationConsent) throw new Error('unexpected entity');
+      expect(where).toEqual({ customerAccountId: ACCOUNT_ID });
+      // An e-mail or a withdrawal recorded meanwhile waits, or is in the proof.
+      expect(findOptions).toMatchObject({ lockMode: LockMode.PESSIMISTIC_WRITE });
+      return options.consents ?? [];
+    },
+    persist: (row: unknown) => {
+      if (!(row instanceof CustomerCommunicationConsentProof)) throw new Error('unexpected entity');
+      proofs.push(row);
+    },
+    // Issue #3627 — the value store's rows, deleted in SQL.
+    execute: async (statement: string, params: unknown[]) => {
+      expect(statement).toMatch(/^delete from "customer_account_value_changes"/);
+      expect(params).toEqual([ACCOUNT_ID]);
+      steps.push('delete-values');
+      const rows = Array.from({ length: storedValues }, (_, index) => ({ id: String(index) }));
+      storedValues = 0;
+      return rows;
+    },
+    nativeDelete: async (entity: unknown, where: unknown) => {
+      if (entity !== CustomerCommunicationConsent) throw new Error('unexpected entity');
+      expect(where).toEqual({ customerAccountId: ACCOUNT_ID });
+      steps.push('delete-consents');
+      return options.consents?.length ?? 0;
     },
     fork: () => em,
     transactional: async <T>(work: (tem: EntityManager) => Promise<T>): Promise<T> => {
@@ -99,6 +162,7 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
     personalOrganizations: { provisionFor: unwired, assertMembershipAllowedWithin: unwired },
     sessions: { destroyAllForCustomer: unwired },
     afterCommit: unwired,
+    proofAddressCodec: options.proofAddressCodec,
     ...(options.withoutGrant ? {} : { anonymization: grants.grantOf(ERASURE.action) }),
     announceAnonymized: async (payload: CustomerAccountAnonymizedEventV1) => {
       steps.push('emit');
@@ -109,7 +173,7 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
   const service = {
     anonymize: (id: string) => withSystemScope('customer_accounts anonymize test', () => port.anonymize(id)),
   };
-  return { service, steps, emitted, account, audited };
+  return { service, steps, emitted, account, audited, proofs };
 }
 
 describe('customer_account.anonymized — the anonymisation event', () => {
@@ -127,11 +191,20 @@ describe('customer_account.anonymized — the anonymisation event', () => {
   });
 
   it('emits once on the transition, after the scrub and its audit row commit, with the account and its organisation', async () => {
-    const { service, steps, emitted, audited } = harness();
+    const { service, steps, emitted, audited } = harness({ consents: consents() });
 
     await service.anonymize(ACCOUNT_ID);
 
-    expect(steps).toEqual(['begin', 'flush', 'audit:customer_account.anonymized', 'commit', 'emit']);
+    expect(steps).toEqual([
+      'begin',
+      'flush',
+      'delete-values',
+      'flush',
+      'delete-consents',
+      'audit:customer_account.anonymized',
+      'commit',
+      'emit',
+    ]);
     // The sweep's system scope: the entry names no administrator.
     expect(audited[0]!.actorAdminUserId).toBeNull();
     expect(emitted).toHaveLength(1);
@@ -184,11 +257,73 @@ describe('customer_account.anonymized — the scrub (#802)', () => {
       anonymizedAt: null,
       customFieldKeys: ['birthday', 'nickname'],
       hadBlockReason: false,
+      communicationConsentCount: 0,
     });
     const serialized = JSON.stringify([audited[0]!.stateBefore, audited[0]!.stateAfter]);
     for (const personal of ['ada@example.com', 'Ada', 'Lovelace', '1990-01-01']) {
       expect(serialized).not.toContain(personal);
     }
+  });
+});
+
+describe('customer_account.anonymized — the proofs of the consents (#3020)', () => {
+  const codec = () => ConsentProofAddressCodec.from(randomBytes(32).toString('base64'), []);
+
+  it('moves each consent to the archive as it was shown, and ends an active one with the anonymisation', async () => {
+    const { service, account, proofs, steps } = harness({ consents: consents() });
+    await service.anonymize(ACCOUNT_ID);
+    const shown = {
+      purposeCode: 'product_reviews.review_invitation',
+      senderName: 'Shop Ltd.',
+      text: 'I agree',
+      notice: 'You can withdraw',
+      privacyPolicyUrl: 'https://shop.example/privacy',
+      language: 'pl-PL',
+      source: 'checkout',
+      archivedAt: account.anonymizedAt,
+    };
+    expect(proofs).toMatchObject([
+      { ...shown, id: consents()[0]!.id, provenanceKind: 'order', provenanceId: ORGANIZATION_ID, endedAt: account.anonymizedAt, ending: 'anonymized' },
+      { ...shown, id: consents()[1]!.id, provenanceId: null, endedAt: CONSENT_ENDED, ending: 'email_link', deleteAfter: new Date('2032-01-01T12:00:00Z') },
+    ]);
+    expect(JSON.stringify(proofs)).not.toContain(ACCOUNT_ID);
+    expect(steps).toContain('delete-consents');
+  });
+
+  it('keeps the address of the account, not of its scrub, encrypted for each proof; and the entry says so without it', async () => {
+    const current = codec()!;
+    const { service, account, proofs, audited } = harness({ consents: consents(), proofAddressCodec: () => current });
+    account.email = 'Ada@Example.com';
+    await service.anonymize(ACCOUNT_ID);
+    expect(proofs.map((proof) => current.open(proof.addressEnvelope, proof.id))).toEqual(['ada@example.com', 'ada@example.com']);
+    expect(audited[0]!.stateBefore).toMatchObject({ communicationConsentCount: 2, consentProofAddress: 'encrypted' });
+    expect(JSON.stringify([proofs, audited]).toLowerCase()).not.toContain('ada@example.com');
+  });
+
+  it('keeps the proofs without the address when no key is configured', async () => {
+    const { service, proofs, audited } = harness({ consents: consents(), proofAddressCodec: () => null });
+    await service.anonymize(ACCOUNT_ID);
+    expect(proofs.map((proof) => proof.addressEnvelope)).toEqual([null, null]);
+    expect(audited[0]!.stateBefore).toMatchObject({ consentProofAddress: 'not_kept' });
+  });
+
+  it('changes nothing when the key cannot be used: the address could not be put back later', async () => {
+    const { service, steps, proofs, emitted } = harness({
+      consents: consents(),
+      proofAddressCodec: () => ConsentProofAddressCodec.from('not-a-key', []),
+    });
+    await expect(service.anonymize(ACCOUNT_ID)).rejects.toThrow(/SETTINGS_SECRET_ENCRYPTION_KEY/);
+    expect(steps).not.toContain('commit');
+    expect(proofs).toEqual([]);
+    expect(emitted).toEqual([]);
+  });
+
+  it('asks for no key when the account has no consents, so one that cannot be used holds nothing up', async () => {
+    const { service, steps, account } = harness({ proofAddressCodec: () => ConsentProofAddressCodec.from('not-a-key', []) });
+    await service.anonymize(ACCOUNT_ID);
+    expect(account.anonymizedAt).not.toBeNull();
+    expect(steps).toContain('commit');
+    expect(steps).not.toContain('delete-consents');
   });
 });
 
@@ -287,6 +422,25 @@ describe('customer_account.anonymized — the preferred language (#652, D-292)',
     expect(account.anonymizedAt).toBe(anonymizedAt);
     expect(audited).toHaveLength(1);
     expect(JSON.stringify([audited[0]!.stateBefore, audited[0]!.stateAfter])).not.toContain('en-US');
+    expect(emitted).toEqual([]);
+  });
+});
+
+describe('customer_account.anonymized — the stored values of the history (#3627)', () => {
+  it('deletes them in the scrub’s own transaction', async () => {
+    const { service, steps } = harness({ storedValues: 2 });
+    await service.anonymize(ACCOUNT_ID);
+    expect(steps.indexOf('delete-values')).toBeGreaterThan(steps.indexOf('begin'));
+    expect(steps.indexOf('delete-values')).toBeLessThan(steps.indexOf('commit'));
+  });
+
+  it('finishes an account anonymised earlier that still has a row, once, without announcing it again', async () => {
+    const { service, account, audited, emitted } = harness({ storedValues: 1 });
+    Object.assign(account, { anonymizedAt: new Date('2026-06-01T00:00:00Z'), customFieldValues: {}, blockReason: null, preferredLanguage: null });
+    await service.anonymize(ACCOUNT_ID);
+    expect(audited).toHaveLength(1);
+    await service.anonymize(ACCOUNT_ID);
+    expect(audited).toHaveLength(1);
     expect(emitted).toEqual([]);
   });
 });

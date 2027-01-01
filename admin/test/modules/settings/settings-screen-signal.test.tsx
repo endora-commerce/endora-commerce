@@ -59,6 +59,7 @@ const BUNDLE = passthroughBundle('settings', [
   'editor.readOnly',
   'editor.readOnlyReason',
   'editor.defaultPrefix',
+  'editor.emptyValue',
   'editor.globalPrefix',
   'editor.perChannelOverrides',
   'editor.secretIsSet',
@@ -153,6 +154,17 @@ describe('setting row — only what carries a fact (SHELL-09)', () => {
     expect(facts?.textContent).toContain('30');
   });
 
+  // Issue #3838 — the seller's data read "Default: {}".
+  it.each([[{}], [[]]])('says a default that holds nothing in words, not as %j', (defaultValue) => {
+    const row = renderRow(setting({ valueType: 'json', defaultValue, globalValue: { a: 1 } } as Partial<SettingDto>), {
+      text: '{"a":1}',
+      initialText: '{"a":1}',
+    });
+    const facts = row.querySelector('[data-setting-facts]');
+    expect(facts?.textContent).toContain('editor.emptyValue');
+    expect(facts?.textContent).not.toMatch(/[{}[\]]/);
+  });
+
   it('counts channel overrides on the same line, and only when there are some', () => {
     const row = renderRow(
       setting({
@@ -192,7 +204,8 @@ describe('setting row — only what carries a fact (SHELL-09)', () => {
   it('draws neither a read-only badge nor a read-only reason on the row', () => {
     const row = renderRow(setting(), { readOnly: true });
     expect(row.textContent).not.toContain('editor.readOnly');
-    expect((row.querySelector('input') as HTMLInputElement).disabled).toBe(true);
+    // Issue #3238 — a locked text field is read-only, not disabled.
+    expect((row.querySelector('input') as HTMLInputElement).readOnly).toBe(true);
   });
 });
 

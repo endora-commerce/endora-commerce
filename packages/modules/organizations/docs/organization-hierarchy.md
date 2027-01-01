@@ -29,9 +29,24 @@ no per-node walk.
   both reversible).
 - **Read the subtree** — `GET /api/v1/admin/organizations/:id/subtree` returns
   the descendants (including the node itself) pre-order, each as
-  `{ id, name, parentId, depth, status }`.
+  `{ id, name, parentId, depth, status }`. A sales representative gets the
+  organizations they reach (see *Which Organizations a sales representative
+  reaches* in the Organizations documentation). A branch they reach below one
+  they do not is listed under its nearest listed ancestor: `parentId` names that
+  ancestor and `depth` is one more than its depth. When the organization asked
+  about has a parent they do not reach, its `parentId` is `null` and it carries
+  `parentOutOfReach: true`, which tells it apart from a root.
 - **Read the ancestor chain** — `GET /api/v1/admin/organizations/:id/ancestors`
-  returns the parent → … → root chain, nearest-first.
+  returns the parent → … → root chain, nearest-first. An organization in the
+  chain that the sales representative does not reach is `{ name, outOfReach:
+  true }`: the name, without an id, a status or a depth. An organization out of
+  reach that is not above the one asked about is not listed at all.
+- **Read an organization** — the list, `GET /api/v1/admin/organizations/:id` and
+  the answers of writes give `parentId` and `path` by the same rule. A parent the
+  sales representative does not reach is `parentId: null` with
+  `parentOutOfReach: true`, and `path` leaves out every organization out of
+  reach, so it starts at the topmost one they reach. A platform administrator
+  gets the whole path.
 - **Deletion is blocked** — an organization with any child cannot be deleted
   (`DELETE /api/v1/admin/organizations/:id`, a soft delete answering `204`, is
   refused `409 ORGANIZATION_HAS_CHILDREN` with `details.code: 'has_children'`),
@@ -44,7 +59,8 @@ a branch's history becomes visible to the new parent's roll-up users and it
 inherits the new parent's terms.
 
 The admin UI exposes a parent picker plus a subtree/ancestor view on the
-organization detail page.
+organization detail page. A parent the sales representative does not reach is
+shown there by its name, as plain text.
 
 - **Create a branch directly** — *New organization* (`POST
   /api/v1/admin/organizations` with `parentId`) creates the organization under

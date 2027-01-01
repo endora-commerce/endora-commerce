@@ -9,6 +9,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/186-aggregate-ports/` T024 (issue #1821, US1a) — an ERP-style worker
@@ -34,8 +35,7 @@ describe('organizationCommandPort from a worker (186 T024)', () => {
   let port: OrganizationCommandPort;
   let channel: string;
   const stamp = Date.now().toString().slice(-8);
-  let seq = 0;
-  const taxId = (): string => `PL186W${stamp}${(seq++).toString().padStart(3, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
   const asWorker = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: ERP customer-master sync', fn);
 
   const input = (name: string, extra: { parentId?: string; status?: 'active' | 'pending_verification' } = {}) => ({
@@ -119,7 +119,9 @@ describe('organizationCommandPort from a worker (186 T024)', () => {
     ]);
     for (const entry of written) {
       expect(entry.actorAdminUserId ?? null, entry.action).toBeNull();
-      expect(entry.stateAfter, entry.action).toMatchObject({ source: SOURCE });
+      // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+      expect(entry.callerSource, entry.action).toBe(SOURCE);
+      expect(entry.stateAfter ?? {}, entry.action).not.toHaveProperty('source');
     }
     // The approval stamps no administrator.
     expect((await reread(pending.id)).approvedByAdminUserId ?? null).toBeNull();

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createEmailBlockRequestSchema,
   createEmailTemplateRequestSchema,
+  emailEmbedPreviewQuerySchema,
   emailScopeQuerySchema,
   patchEmailBlockRequestSchema,
   patchEmailTemplateRequestSchema,
@@ -113,6 +114,12 @@ export async function registerTransactionalEmailsAdminRoutes(
     return reply.code(204).send();
   });
 
+  // Issue #3776 — every block and template as a send would draw it, for the editor's preview.
+  app.get(`${base}/embeds`, { preHandler: requireAdmin(READ), config: { request: { query: emailEmbedPreviewQuerySchema } } }, async (request) => {
+    const q = emailEmbedPreviewQuerySchema.parse(request.query);
+    return { data: await service.previewEmbeds(q) };
+  });
+
   // --- Branding (read + write) -------------------------------------------
   app.get(`${base}/branding`, { preHandler: requireAdmin(READ) }, async (request) => {
     const q = emailScopeQuerySchema.parse(request.query);
@@ -157,7 +164,6 @@ export async function registerTransactionalEmailsAdminRoutes(
       code,
       { salesChannelId: q.salesChannelId ?? null, language: q.language },
       { subject: body.subject, content: body.content as PuckDataTree, ...(body.expectedVersion !== undefined ? { expectedVersion: body.expectedVersion } : {}) },
-      { adminUserId: resolveAdminUserId(request) },
     );
     return { data };
   });
@@ -165,11 +171,7 @@ export async function registerTransactionalEmailsAdminRoutes(
   app.delete(`${base}/:code/content`, { preHandler: requireAdmin(WRITE) }, async (request) => {
     const { code } = request.params as { code: string };
     const q = putEmailContentQuerySchema.parse(request.query);
-    const data = await service.resetContent(
-      code,
-      { salesChannelId: q.salesChannelId ?? null, language: q.language },
-      { adminUserId: resolveAdminUserId(request) },
-    );
+    const data = await service.resetContent(code, { salesChannelId: q.salesChannelId ?? null, language: q.language });
     return { data };
   });
 

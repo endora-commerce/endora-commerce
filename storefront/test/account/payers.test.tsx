@@ -81,6 +81,11 @@ const present = { isPresent: (id: string) => id === 'related_payers' };
 const absent = { isPresent: () => false };
 
 describe('Payers page (T076)', () => {
+  it('is not offered to a private person (#3822)', () => {
+    const personal = { ...me([], 'administrator'), organization: { id: 'org', isPersonal: true } };
+    expect(showsPayers(personal as never, present)).toBe(false);
+  });
+
   it('is offered while the module is present to an Administrator or a holder of a payer permission', () => {
     expect(showsPayers(me([], 'administrator') as never, present)).toBe(true);
     for (const code of ['related_payers.manage', 'related_payers.approve', 'related_payers.order_with_payer']) {
@@ -127,21 +132,21 @@ describe('Payers page (T076)', () => {
   });
 
   it('lists X\'s payers with state, scope and window; revoke only for a manager and a live link', () => {
-    const html = renderToString(<PayerLinksTable links={[LINK]} locale="en-US" canRevoke revokeAction={noop} />);
+    const html = renderToString(<PayerLinksTable timeZone="Europe/Warsaw" links={[LINK]} locale="en-US" canRevoke revokeAction={noop} />);
     expect(html).toContain('Payer SA');
     expect(html).toContain('PL1234567890');
     expect(html).toContain('Active');
     expect(html).toContain('All billing addresses');
     expect(html).toContain('name="linkId"');
     expect(html).toContain('Revoke');
-    expect(renderToString(<PayerLinksTable links={[LINK]} locale="en-US" canRevoke={false} revokeAction={noop} />)).not.toContain('Revoke');
+    expect(renderToString(<PayerLinksTable timeZone="Europe/Warsaw" links={[LINK]} locale="en-US" canRevoke={false} revokeAction={noop} />)).not.toContain('Revoke');
     expect(
-      renderToString(<PayerLinksTable links={[{ ...LINK, state: 'revoked' }]} locale="en-US" canRevoke revokeAction={noop} />),
+      renderToString(<PayerLinksTable timeZone="Europe/Warsaw" links={[{ ...LINK, state: 'revoked' }]} locale="en-US" canRevoke revokeAction={noop} />),
     ).not.toContain('name="linkId"');
   });
 
   it('lists the sent requests as the sender sees them, with a rejection reason and withdraw for a pending one', () => {
-    const html = renderToString(<SentRequestsTable requests={SENT} locale="en-US" withdrawAction={noop} />);
+    const html = renderToString(<SentRequestsTable timeZone="Europe/Warsaw" label="Requests sent" requests={SENT} locale="en-US" withdrawAction={noop} />);
     expect(html).toContain('PL5260001246');
     expect(html).toContain('Pending');
     expect(html).toContain('Rejected');
@@ -158,7 +163,7 @@ describe('Payers page (T076)', () => {
   });
 
   it('shows the requests awaiting this Organization with accept and a reject that asks for the reason in a dialog', () => {
-    const html = renderToString(<IncomingRequestsTable requests={[INCOMING]} locale="en-US" acceptAction={noop} rejectAction={noop} />);
+    const html = renderToString(<IncomingRequestsTable timeZone="Europe/Warsaw" requests={[INCOMING]} locale="en-US" acceptAction={noop} rejectAction={noop} />);
     expect(html).toContain('Buyer X');
     expect(html).toContain('PL9990001111');
     expect(html).toContain('Tender 2026/14');
@@ -171,7 +176,7 @@ describe('Payers page (T076)', () => {
 
   it('lists the buyers this Organization pays for with each one\'s tax ID (RP-20 d), each revocable (FR-050)', () => {
     const payee = { ...LINK, name: 'Buyer X', taxId: 'PL9990001111' };
-    const html = renderToString(<PayeesTable links={[payee]} locale="en-US" revokeAction={noop} />);
+    const html = renderToString(<PayeesTable timeZone="Europe/Warsaw" links={[payee]} locale="en-US" revokeAction={noop} />);
     expect(html).toContain('Buyer X');
     expect(html).toContain('PL9990001111');
     expect(html).toContain('<th>Tax ID</th>');
@@ -191,7 +196,7 @@ describe('Payers page (T076)', () => {
   it('US6 — the invitations a payer sent show who sent them as the payer: the column is headed Payer', () => {
     const invitation = { ...INCOMING, direction: 'payer_invitation' as const, senderName: 'Investor Y' };
     const html = renderToString(
-      <IncomingRequestsTable requests={[invitation]} locale="en-US" acceptAction={noop} rejectAction={noop} kind="invitations" />,
+      <IncomingRequestsTable timeZone="Europe/Warsaw" requests={[invitation]} locale="en-US" acceptAction={noop} rejectAction={noop} kind="invitations" />,
     );
     expect(html).toContain('<th>Payer</th>');
     expect(html).toContain('Investor Y');
@@ -206,14 +211,27 @@ describe('Payers page (T076)', () => {
     expect(PAYERS_ERRORS.failureCode(new Error('network'), 'FAILED')).toBe('FAILED');
     expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_REQUEST_LIMIT')).toBe('account.payers.error.limit');
     expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_REQUEST_DECIDED')).toBe('account.payers.error.decided');
+    expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_LINK_EXISTS')).toBe('account.payers.error.linked');
+    expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_OWN_TAX_ID')).toBe('account.payers.error.ownTaxId');
     expect(PAYERS_ERRORS.errorKey('<script>')).toBe('account.payers.error.failed');
     expect(PAYERS_ERRORS.errorKey(undefined)).toBeNull();
+  });
+
+  // Issue #3292 — a request naming a Polish tax ID with a wrong last digit says what to fix.
+  it('says what to fix when the tax ID of a request has a wrong last digit, in both languages', async () => {
+    const { StorefrontApiError } = await import('../../lib/api/client');
+    const refusal = new StorefrontApiError(422, 'RELATED_PAYER_TAX_ID_INVALID', 'A sentence the URL never carries.');
+    expect(PAYERS_ERRORS.failureCode(refusal, 'FAILED')).toBe('RELATED_PAYER_TAX_ID_INVALID');
+    const key = PAYERS_ERRORS.errorKey('RELATED_PAYER_TAX_ID_INVALID');
+    expect(key).toBe('account.payers.error.taxIdChecksum');
+    expect(tForLocale('en-US')(key!)).toBe('Check the tax ID: the last digit does not match.');
+    expect(tForLocale('pl-PL')(key!)).toBe('Sprawdź numer NIP: ostatnia cyfra się nie zgadza.');
   });
 
   // Owner, 2026-11-19 — "revoke" has one Polish verb everywhere (admin, storefront, e-mails).
   it('names revoking a payer link with the Polish verb the admin uses', () => {
     const revoked = { ...LINK, id: '00000000-0000-4000-8000-0000000000c2', state: 'revoked' as const };
-    const html = renderToString(<PayerLinksTable links={[LINK, revoked]} locale="pl-PL" canRevoke revokeAction={noop} />);
+    const html = renderToString(<PayerLinksTable timeZone="Europe/Warsaw" links={[LINK, revoked]} locale="pl-PL" canRevoke revokeAction={noop} />);
     expect(html).toContain('>Odwołaj</button>');
     expect(html).toContain('Odwołane');
     expect(html).not.toMatch(/Cofni|Cofnij/);
@@ -221,8 +239,22 @@ describe('Payers page (T076)', () => {
   });
 
   it('speaks Polish in Polish', () => {
-    const html = renderToString(<SentRequestsTable requests={SENT} locale="pl-PL" withdrawAction={noop} />);
+    const html = renderToString(<SentRequestsTable timeZone="Europe/Warsaw" label="Requests sent" requests={SENT} locale="pl-PL" withdrawAction={noop} />);
     expect(html).toContain('Oczekuje');
     expect(html).toContain('Odrzucona');
+  });
+});
+
+describe('the payer reads the prices column from its own side (issue #3382)', () => {
+  it.each([
+    ['en-US', 'buyer', 'The buyer’s prices'],
+    ['en-US', 'payer', 'Our prices'],
+    ['pl-PL', 'buyer', 'Ceny kupującego'],
+    ['pl-PL', 'payer', 'Nasze ceny'],
+  ] as const)('%s, priced on the %s’s terms', (locale, commercialTerms, label) => {
+    const html = renderToString(
+      <PayeesTable timeZone="Europe/Warsaw" links={[{ ...LINK, name: 'Buyer X', commercialTerms }]} locale={locale} revokeAction={noop} />,
+    );
+    expect(html).toContain(`<td>${label}</td>`);
   });
 });

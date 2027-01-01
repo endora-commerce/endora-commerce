@@ -5,8 +5,8 @@ import {
   LANGUAGE_FALLBACK,
   type AdminNotificationRecordPort,
   type EmailMailerPort,
-  type SupportedLanguage,
   type TranslateOptions,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
 import { organizationsProse, type OrganizationsTranslate } from './organizations-prose.js';
@@ -42,8 +42,16 @@ export interface OrgRegistrationNotifierDeps {
   templateEmail?: OrgTemplateEmail;
   /** This module's bundle. Absent, the e-mail is composed in English. */
   translate?: OrganizationsTranslate;
-  /** The language the e-mail is written in. Absent, `LANGUAGE_FALLBACK`. */
-  resolveLanguage?: () => Promise<SupportedLanguage>;
+  /**
+   * The language the e-mail is written in — any enabled translation language
+   * (`registrationEmailLanguage`). Absent, `LANGUAGE_FALLBACK`.
+   */
+  resolveLanguage?: () => Promise<TranslationLanguage>;
+  /**
+   * The admin panel's address (`configuredAdminBaseUrl`), `null` while the
+   * deployment has not set one: the e-mail then carries no link (issue #3372).
+   */
+  adminBaseUrl: () => string | null;
 }
 
 /**
@@ -108,7 +116,7 @@ export class OrgRegistrationNotifier {
     });
   }
 
-  private async language(): Promise<SupportedLanguage> {
+  private async language(): Promise<TranslationLanguage> {
     if (!this.deps.resolveLanguage) return LANGUAGE_FALLBACK;
     try {
       return await this.deps.resolveLanguage();
@@ -143,14 +151,30 @@ export class OrgRegistrationNotifier {
       { name: org.name },
       STAFF_WORDING,
     );
-    const text = await organizationsProse(
+    const linkPath = `/organizations/${org.id}`;
+    const base = this.deps.adminBaseUrl();
+    const adminUrl = base === null ? '' : `${base}${linkPath}`;
+    const body = await organizationsProse(
       this.deps.translate,
       'notifications.newRegistration.email.body',
       language,
-      // A registration creates a company, which always has a tax ID.
-      { name: org.name, taxId: org.taxId ?? '', status: statusLabel, linkPath: `/organizations/${org.id}` },
+      // A registration creates a company, which always has a tax ID. `linkPath`
+      // is no longer in the bundled sentence; a wording an operator saved on the
+      // Translations screen may still name it.
+      { name: org.name, taxId: org.taxId ?? '', status: statusLabel, linkPath: adminUrl || linkPath },
       STAFF_WORDING,
     );
+    const link =
+      adminUrl === ''
+        ? ''
+        : await organizationsProse(
+            this.deps.translate,
+            'notifications.newRegistration.email.link',
+            language,
+            { url: adminUrl },
+            STAFF_WORDING,
+          );
+    const text = link === '' ? body : `${body}\n\n${link}`;
     for (const to of recipients) {
       const messageId = `organization.registered.${org.id}.${to.toLowerCase()}`;
       try {
@@ -162,7 +186,8 @@ export class OrgRegistrationNotifier {
             organizationName: org.name,
             taxId: org.taxId ?? '',
             statusLabel,
-            linkPath: `/organizations/${org.id}`,
+            linkPath,
+            adminUrl,
           },
           meta: { organizationId: org.id, kind: 'organization.registered' },
         });

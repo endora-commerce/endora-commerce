@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { IMPERSONATION_STOREFRONT_END_PATH } from '@endora-commerce/contracts';
 import { tForLocale } from '../lib/i18n/messages';
 
 /**
@@ -15,12 +16,16 @@ export interface ImpersonationBannerProps {
   impersonatorAdminUserId: string;
   /** The page's locale (issue #85). */
   locale: string;
-  /** URL to POST to in order to end the impersonation. Defaults to the canonical endpoint. */
+  /**
+   * URL to POST to in order to end the impersonation. Defaults to this
+   * storefront's own route (issue #3912), which ends it server-to-server: the
+   * API may be served from another host.
+   */
   endActionPath?: string;
 }
 
 export function ImpersonationBanner(props: ImpersonationBannerProps): ReactNode {
-  const endPath = props.endActionPath ?? '/api/v1/admin/impersonation/end';
+  const endPath = props.endActionPath ?? IMPERSONATION_STOREFRONT_END_PATH;
   const t = tForLocale(props.locale);
   const [bodyBefore, bodyAfter] = t('chrome.impersonation.body').split('{admin}');
   return (

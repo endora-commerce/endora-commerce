@@ -33,6 +33,7 @@
   "panel.field.origin": "Utworzone przez",
   "panel.field.payer": "Płatnik",
   "panel.field.taxId": "NIP",
+  "panel.field.taxIdChecksum": "Sprawdź numer NIP: ostatnia cyfra się nie zgadza.",
   "panel.field.name": "Nazwa",
   "panel.field.street": "Ulica",
   "panel.field.city": "Miasto",
@@ -91,9 +92,10 @@
   "panel.actions.editAddress": "Zmień adres rozliczeniowy",
   "panel.address.save": "Zapisz adres",
   "panel.address.loading": "Wczytywanie adresów rozliczeniowych płatnika…",
+  "panel.salesChannel.error": "Nie udało się wczytać kanałów sprzedaży.",
   "panel.address.error": "Nie udało się wczytać adresów rozliczeniowych płatnika.",
   "panel.address.none": "Płatnik nie ma jeszcze adresu rozliczeniowego, więc powiązanie dopuszcza wszystkie.",
-  "panel.create.addressHint": "Nowa organizacja nie ma jeszcze adresu rozliczeniowego, więc powiązanie dopuszcza wszystkie. Później możesz je ograniczyć do jednego przyciskiem Zmień adres rozliczeniowy.",
+  "panel.create.addressHint": "Dozwolony każdy adres rozliczeniowy; ogranicz go później przyciskiem Zmień adres rozliczeniowy.",
   "errors.RELATED_PAYER_NOT_USABLE": "Tego płatnika nie można teraz użyć w tym zamówieniu.",
   "organizationPermissions.related_payers.order_with_payer.label": "Zamawianie z płatnikiem powiązanym",
   "organizationPermissions.related_payers.order_with_payer.description": "Wybór płatnika powiązanego dla zamówienia przy składaniu zamówienia.",
@@ -101,6 +103,8 @@
   "organizationPermissions.related_payers.view_paid_orders.description": "Podgląd, tylko do odczytu, zamówień złożonych przez inne organizacje z tą organizacją jako płatnikiem oraz pobieranie ich faktur.",
   "errors.RELATED_PAYER_REQUEST_LIMIT": "Twoja organizacja wysłała dziś już tyle próśb o płatnika i zaproszeń, ile może. Spróbuj jutro.",
   "errors.RELATED_PAYER_REQUEST_DECIDED": "Ta prośba została już rozpatrzona.",
+  "errors.RELATED_PAYER_OWN_TAX_ID": "To NIP Twojej własnej organizacji. Podaj NIP drugiej firmy.",
+  "errors.RELATED_PAYER_TAX_ID_INVALID": "Sprawdź numer NIP: ostatnia cyfra się nie zgadza.",
   "organizationPermissions.related_payers.manage.label": "Zarządzanie płatnikami",
   "organizationPermissions.related_payers.manage.description": "Wysyłanie próśb o płatnika dla tej organizacji, wycofywanie próśb, odwoływanie powiązań z płatnikami i przyjmowanie zaproszeń od płatników.",
   "organizationPermissions.related_payers.approve.label": "Zatwierdzanie próśb o płatnika",
@@ -189,5 +193,6 @@
   "transactionalEmails.related_payer_request_expired.description": "Wysyłany do członka, który wysłał prośbę lub zaproszenie, gdy wygaśnie bez decyzji (RP-20). Wycofanie prośby niczego nie wysyła.",
   "transactionalEmails.related_payer_link_revoked.name": "Cofnięcie powiązania z płatnikiem",
   "transactionalEmails.related_payer_link_revoked.description": "Wysyłany do drugiej strony, gdy powiązanie z płatnikiem zostanie cofnięte: do osób zarządzających płatnikami u kupującego, gdy cofnął je płatnik, do osób akceptujących u płatnika, gdy cofnął je kupujący, i do obu stron, gdy zrobił to operator lub integracja (FR-050).",
-  "module.description": "Pozwala organizacji kupującej składać zamówienia opłacane i fakturowane przez inną organizację sklepu: powiązania z płatnikami, proces ich akceptacji i wybór płatnika przy składaniu zamówienia."
+  "module.description": "Pozwala organizacji kupującej składać zamówienia opłacane i fakturowane przez inną organizację sklepu: powiązania z płatnikami, proces ich akceptacji i wybór płatnika przy składaniu zamówienia.",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw."
 }

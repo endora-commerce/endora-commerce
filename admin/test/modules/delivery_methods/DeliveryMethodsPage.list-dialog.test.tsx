@@ -48,6 +48,13 @@ function row(code: string): Record<string, unknown> {
 const list = vi.fn();
 const upsert = vi.fn();
 const remove = vi.fn();
+const apiGet = vi.fn();
+
+// The sales channels' languages the name fields follow (#2600); unread by default.
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return { ...actual, apiClient: { ...actual.apiClient, get: (...args: unknown[]) => apiGet(...args) } };
+});
 
 vi.mock('../../../../packages/modules/delivery_methods/src/admin/api/delivery-methods-client', () => ({
   deliveryMethodsClient: {
@@ -101,6 +108,7 @@ beforeEach(() => {
   list.mockReset().mockResolvedValue([row('courier'), row('pickup')]);
   upsert.mockReset().mockResolvedValue(row('courier'));
   remove.mockReset().mockResolvedValue(undefined);
+  apiGet.mockReset().mockRejectedValue(new Error('offline'));
 });
 
 describe('delivery methods — the list comes first (SALES-18)', () => {
@@ -194,5 +202,33 @@ describe('delivery methods — the list comes first (SALES-18)', () => {
 
     await waitFor(() => expect(screen.getByText('No delivery methods yet.')).toBeInTheDocument());
     expect(screen.getAllByRole('button', { name: 'New method' })).toHaveLength(1);
+  });
+
+  it('names a method in every language the sales channels offer, and keeps a stored one on save (#2600)', async () => {
+    const user = userEvent.setup();
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/sales-channels?')) return { items: [{ code: 'de', defaultLanguage: 'de-DE' }] };
+      if (url.startsWith('/api/v1/admin/sales-channels/')) return { code: 'de', languages: ['de-DE', 'en-US'] };
+      throw new Error('offline');
+    });
+    list.mockResolvedValue([{ ...row('pickup'), name: { 'en-US': 'Pickup', 'pl-PL': 'Odbiór osobisty' } }]);
+    await mount();
+    await waitFor(() => expect(screen.getByText('pickup')).toBeInTheDocument());
+
+    await user.click(within(rowOf('pickup')).getByRole('button', { name: 'Actions for pickup' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    const german = await within(dialog).findByLabelText('Name — German (Germany)');
+    expect(within(dialog).getByLabelText('Name — Polish (Poland)')).toHaveAttribute('readonly');
+
+    await user.type(german, 'Abholung');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    expect((upsert.mock.calls[0]![1] as { name: Record<string, string> }).name).toEqual({
+      'en-US': 'Pickup',
+      'pl-PL': 'Odbiór osobisty',
+      'de-DE': 'Abholung',
+    });
   });
 });

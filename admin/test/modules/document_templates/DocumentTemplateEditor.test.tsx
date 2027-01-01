@@ -8,6 +8,8 @@ import type { Config, Data } from '@puckeditor/core';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { adminSession, everyDeclaredModule, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
+import EN from '../../../../packages/modules/document_templates/i18n/en.json';
+import PL from '../../../../packages/modules/document_templates/i18n/pl.json';
 import { BUNDLE, comparisonConfig, detail, invoiceConfig, typeDetail } from './fixtures';
 
 /**
@@ -20,12 +22,13 @@ import { BUNDLE, comparisonConfig, detail, invoiceConfig, typeDetail } from './f
  * read-only and preview behaviour.
  */
 
-let lastPuck: { config: Config; data: Data; onChange?: (data: Data) => void } | null = null;
+type PuckActionProbe = (action: { type: string }, appState: { ui: { itemSelector: unknown } }) => void;
+let lastPuck: { config: Config; data: Data; onChange?: (data: Data) => void; onAction?: PuckActionProbe } | null = null;
 vi.mock('@endora-commerce/page-builder-core/editor', async (importOriginal) => {
   const { useBlockRenderEnvironment } = await import('@endora-commerce/page-builder-core/contributions');
   return {
     ...(await importOriginal<typeof import('@endora-commerce/page-builder-core/editor')>()),
-    Puck: (props: { config: Config; data: Data; onChange?: (data: Data) => void }) => {
+    Puck: (props: { config: Config; data: Data; onChange?: (data: Data) => void; onAction?: PuckActionProbe }) => {
       lastPuck = props;
       // What a block on the canvas reads as the language of the tree it draws (issue #888).
       const { language, preview } = useBlockRenderEnvironment();
@@ -50,7 +53,11 @@ const { DocumentTemplateEditor } = await import(
   '../../../../packages/modules/document_templates/src/admin/pages/DocumentTemplateEditor'
 );
 
-function renderEditor(permissions: string[] = ['*']): HTMLElement {
+const TEXTS: Readonly<Record<'en' | 'pl', Readonly<Record<string, string>>>> = { en: EN, pl: PL };
+
+/** With `texts`, the module's own sentences in that language instead of their keys. */
+function renderEditor(permissions: string[] = ['*'], texts?: 'en' | 'pl'): HTMLElement {
+  const own = texts === undefined ? {} : { document_templates: TEXTS[texts] };
   return renderWithSession(
     <StrictMode>
       <MemoryRouter initialEntries={['/document-templates/00000000-0000-4000-8000-0000000000d1']}>
@@ -70,13 +77,20 @@ function renderEditor(permissions: string[] = ['*']): HTMLElement {
               {
                 name: 'comparisons.ComparisonHeader',
                 context: 'document',
-                component: () => Promise.resolve({ default: { render: () => <p>contributed-header</p> } }),
+                component: () =>
+                  Promise.resolve({
+                    default: {
+                      render: () => <p>contributed-header</p>,
+                      // Issue #3034 — a block the canvas completes on load, as the invoice image does.
+                      resolveData: async ({ props }: { props: Record<string, unknown> }) => ({ props: { ...props, completed: true } }),
+                    },
+                  }),
               },
             ],
           },
         },
       ],
-      bundle: BUNDLE,
+      bundle: { ...BUNDLE, ...own },
     },
   ).container;
 }
@@ -134,6 +148,87 @@ describe('DocumentTemplateEditor (spec 152)', () => {
     expect(api.saveTemplateContent.mock.calls[0]?.[3]).toBe(3);
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'editor.conflict.reload' })).toBeTruthy();
+  });
+
+  const refuseSave = (details: Record<string, unknown>): void => {
+    api.saveTemplateContent.mockRejectedValueOnce(
+      new ApiError(422, { error: { code: 'DOCUMENT_TEMPLATE_INVALID', message: 'server text', requestId: 'r', details } } as never),
+    );
+  };
+  const alertAfterSave = async (language: 'en' | 'pl' = 'en'): Promise<string> => {
+    renderEditor(['*'], language);
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: TEXTS[language]['editor.save']! }));
+    return (await screen.findByRole('alert')).textContent ?? '';
+  };
+
+  it('names the field a save was refused for, and the values it takes (#3240)', async () => {
+    refuseSave({ code: 'value_out_of_range', path: 'root.props.marginTop', field: 'marginTop', min: 0, max: 144 });
+    expect(await alertAfterSave('pl')).toContain('Pole „Margines górny (pt)” przyjmuje liczbę od 0 do 144.');
+  });
+
+  it('keeps the general text for a refusal that names no reason', async () => {
+    refuseSave({ path: 'content' });
+    expect(await alertAfterSave()).toContain(TEXTS.en['errors.DOCUMENT_TEMPLATE_INVALID']!);
+  });
+
+  it('labels the page settings in the administrator’s language, with the values a number takes, and holds no larger one (#3240)', async () => {
+    api.getBuilderConfig.mockResolvedValue({
+      ...comparisonConfig(),
+      rootFields: {
+        orientation: { type: 'select', label: 'Orientation', options: [{ label: 'Portrait', value: 'portrait' }] },
+        marginTop: { type: 'number', label: 'Margin top (pt)', min: 0, max: 144 },
+        baseFontSize: { type: 'number', label: 'Base font size', min: 6, max: 18 },
+        later: { type: 'text', label: 'Added later' },
+      },
+    });
+    renderEditor(['*'], 'pl');
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    expect(lastPuck!.config.root?.fields).toEqual({
+      orientation: { type: 'select', label: 'Orientacja', options: [{ label: 'Pionowa', value: 'portrait' }] },
+      marginTop: { type: 'number', label: 'Margines górny (pt), od 0 do 144', min: 0, max: 144 },
+      // No `min`: Puck would drop the 1 of a 12.
+      baseFontSize: { type: 'number', label: 'Bazowy rozmiar czcionki, od 6 do 18', max: 18 },
+      later: { type: 'text', label: 'Added later' },
+    });
+  });
+
+  // Issue #3034 — Puck reports a block it completes on load (an image's library address) as a
+  // `replace` with no block selected; an edit replaces the selected block or removes one.
+  // Issue #3034 — Puck tells a block's resolver why it runs: a `replace` of a block completed on
+  // `load` is the canvas finishing its load; an edit runs the resolver for its own reason first.
+  it('what the canvas completes while it loads is not unsaved; an edit of that block afterwards is', async () => {
+    renderEditor();
+    const header = 'comparisons.ComparisonHeader';
+    type Resolve = (data: unknown, params: { trigger: string }) => Promise<{ props: Record<string, unknown> }>;
+    const resolver = (): Resolve | undefined =>
+      (lastPuck?.config.components[header] as { resolveData?: Resolve } | undefined)?.resolveData;
+    await waitFor(() => expect(resolver()).toBeDefined());
+    const hint = (): string => screen.getByTestId('unsaved-changes-hint').textContent ?? '';
+    const stored = lastPuck!.data;
+    const node = { type: header, props: { id: 'h-3034' } };
+    const report = async (trigger: string, extra: Record<string, unknown>): Promise<void> => {
+      await act(async () => {
+        const { props } = await resolver()!({ ...node, props: { ...node.props, ...extra } }, { trigger });
+        const data = { ...node, props };
+        lastPuck!.onAction?.({ type: 'replace', data } as never, { ui: { itemSelector: null } });
+        lastPuck!.onChange?.({ ...stored, content: [...stored.content, data] } as Data);
+      });
+    };
+    await report('load', {});
+    expect(hint()).toBe('');
+    await report('replace', { title: 'Typed' });
+    expect(hint()).not.toBe('');
+  });
+
+  it('a removed block right after loading is unsaved (#3034)', async () => {
+    renderEditor();
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    act(() => {
+      lastPuck!.onAction?.({ type: 'remove' }, { ui: { itemSelector: null } });
+      lastPuck!.onChange?.({ ...lastPuck!.data, content: lastPuck!.data.content.slice(1) });
+    });
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).not.toBe('');
   });
 
   it('previews the canvas in the edited language without saving (FR-015)', async () => {

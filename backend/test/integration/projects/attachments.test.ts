@@ -30,6 +30,7 @@ import {
   errorShape,
   setProjectsVisibility,
 } from './helpers.js';
+import { assetsLibraryTransactionBoundCommandBus } from '../../helpers/assets-library-command-bus.js';
 
 /**
  * User Story 7 — files attached to a Project
@@ -327,7 +328,13 @@ describe('projects — attachments (US7)', () => {
       });
       expect(registry().owners()).toContain('projects');
       expect(await registry().findReferences(attached.assetId)).toEqual([
-        { kind: 'project_attachment', entityId: project.id, label: `Project ${project.number}`, assetId: attached.assetId },
+        {
+          kind: 'project_attachment',
+          entityId: project.id,
+          label: `Project ${project.number}`,
+          message: { key: 'assetReferences.project', params: { number: project.number } },
+          assetId: attached.assetId,
+        },
       ]);
       const refused = await h.app.inject({
         method: 'DELETE',
@@ -370,6 +377,8 @@ describe('projects — attachments (US7)', () => {
             tenantContext: () => ({ actor: { kind: 'system' } }),
           }),
           loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+          // Issue #2474 — the library's writes are Commands; this suite calls it with no request around it.
+          commandBus: assetsLibraryTransactionBoundCommandBus(() => h.em()),
         });
 
       async function bootProjectsInto(own: AssetReferenceRegistry): Promise<void> {
@@ -418,7 +427,13 @@ describe('projects — attachments (US7)', () => {
             code: ERROR_CODES.ASSET_REFERENCED,
           });
           expect(await own.findReferences(attached.assetId)).toEqual([
-            { kind: 'project_attachment', entityId: project.id, label: `Project ${project.number}`, assetId: attached.assetId },
+            {
+              kind: 'project_attachment',
+              entityId: project.id,
+              label: `Project ${project.number}`,
+              message: { key: 'assetReferences.project', params: { number: project.number } },
+              assetId: attached.assetId,
+            },
           ]);
         });
 

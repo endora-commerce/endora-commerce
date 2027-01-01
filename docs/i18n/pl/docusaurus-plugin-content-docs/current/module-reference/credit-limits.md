@@ -36,7 +36,9 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `credit_limits:manage` | Grant + adjust credit limits | `customers:read` |
 
 ## Paleta poleceń
 

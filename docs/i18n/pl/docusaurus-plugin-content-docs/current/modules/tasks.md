@@ -89,7 +89,9 @@ ustawione przed przełączeniem zostają.
   którego moduł jest wyłączony, jest nazwany *Niedostępny rekord*, bez
   odnośnika. *Sortuj według* porządkuje listę według chwili utworzenia lub
   ostatniej zmiany, terminu, priorytetu, statusu (w kolejności przebiegu),
-  numeru albo tytułu. Przechodzi się po niej stronami do przodu i do tyłu;
+  numeru albo tytułu. Sortują też nagłówki kolumn z tymi wartościami: naciśnij
+  nagłówek, aby sortować według niego, a drugi raz, aby odwrócić kolejność.
+  Przechodzi się po niej stronami do przodu i do tyłu;
   *Wierszy na stronę* ustala, ile zadań pokazuje strona, najwyżej 100,
   i jest zapamiętywane dla ciebie.
 - **Tablica** ma jedną kolumnę na status, w kolejności przebiegu; każda podaje,
@@ -102,26 +104,40 @@ ustawione przed przełączeniem zostają.
   jest odrzucane, a karta zostaje na miejscu. Bez uprawnienia do zmieniania
   zadań tablicę można oglądać, ale nie przenosić kart.
 - **Filtry**, te same dla listy i tablicy. Zawsze widoczne: wyszukiwanie po
-  numerze lub tytule, status, osoby przypisane (ktokolwiek, ty albo nikt),
+  numerze lub tytule, status, osoby przypisane (ktokolwiek, ty, nikt albo
+  osoba wyszukana po imieniu i nazwisku),
   termin od i do oraz tylko zadania po terminie. *Więcej filtrów* otwiera
-  pozostałe — otwarte lub zamknięte, utworzone przez (ktokolwiek albo ty),
+  pozostałe — otwarte lub zamknięte, utworzone przez (ktokolwiek, ty
+  albo osoba wyszukana po imieniu i nazwisku),
   priorytet, etykiety (każda wybrana), tylko podzadania, tylko zadania główne
-  albo tylko zadania z podzadaniami, tylko twoje szkice (*Tylko moje szkice*),
+  albo tylko zadania z podzadaniami, rekord, do którego zadania należą (projekt),
+  rekord, z którym są powiązane (najpierw jego rodzaj, potem szansa sprzedażowa,
+  zamówienie albo zapytanie ofertowe po numerze), zadanie, którego są
+  podzadaniami, tylko twoje szkice (*Tylko moje szkice*),
   tylko zadania prywatne i pola niestandardowe zadań oznaczone jako filtry
   listy — a gdy jest zamknięte, podaje, ile z nich jest w użyciu. *Pokaż na liście zadań* w panelu
   *Zadania* otwiera listę zadań jednego rekordu, a *Pokaż wszystkie zadania*
-  wraca do całości.
+  wraca do całości. Do wyboru są tylko rekordy, które możesz zobaczyć; rekord
+  z odnośnika albo zapisanego widoku, którego nie możesz zobaczyć, jest nazwany
+  *Niedostępny rekord* i można go usunąć z filtra. Do wyboru są osoby, które utworzyły zadanie widoczne dla
+  ciebie albo są do niego przypisane, także dezaktywowane — tylko po imieniu
+  i nazwisku, nigdy po adresie e-mail.
 - **Zapisane widoki** przechowują zestaw filtrów pod nazwą, tylko dla ciebie
   albo udostępniony każdemu, kto może przeglądać zadania, i działają tak samo
   dla listy i tablicy. Zmienić albo usunąć widok może tylko osoba, która go
   zapisała, albo administrator platformy. Widok, który wskazuje status,
-  priorytet, etykietę albo osobę, której już nie ma, nadal się otwiera — pomija
-  tę wartość i mówi o tym.
+  priorytet albo etykietę, której już nie ma, nadal się otwiera — pomija tę
+  wartość i mówi o tym. Osoba, której nie ma przy żadnym zadaniu widocznym dla
+  ciebie, jest pokazana jako *Nieznana osoba*.
 
 **Moje zadania** (`/tasks/mine`) to twoja otwarta praca: opublikowane zadania
 przypisane do ciebie, które nie są zamknięte, najpierw te z najbliższym
-terminem, na końcu te bez terminu, jako lista albo tablica, z tymi samymi
-filtrami. Twoich szkiców tu nie ma — znajdziesz je filtrem *Tylko moje
+terminem, na końcu te bez terminu, dopóki nie wybierzesz innej kolejności,
+jako lista albo tablica, z tymi samymi
+filtrami. Ten ekran ma **własne zapisane widoki**: widok zapisany tutaj jest
+dostępny tylko tutaj, a zapisany na ekranie **Zadania** — tylko tam, więc oba
+mogą mieć tę samą nazwę. Udostępniony widok *Moich zadań* pokazuje każdemu jego
+własną pracę. Twoich szkiców tu nie ma — znajdziesz je filtrem *Tylko moje
 szkice* na ekranie **Zadania**. Przycisk **Dzienne podsumowanie** w nagłówku
 strony mówi, czy twoje podsumowanie jest włączone i o której godzinie; naciśnij
 go, aby otworzyć pole, które włącza i wyłącza podsumowanie oraz ustawia jego
@@ -136,8 +152,11 @@ osobami przypisanymi, ogranicza je do ciebie: włączenie go usuwa każdego
 innego, kto był już wybrany, i mówi, kogo. Zadanie utworzone tutaj nie należy do
 żadnego rekordu: zadanie projektu dodaje się w zakładce *Zadania* projektu, do
 jednego z jego etapów. Rozpoczęte z panelu *Zadania* rekordu jest z tym
-rekordem powiązane, a *Wstecz* wraca do tego rekordu; rozpoczęte przyciskiem
-*Dodaj podzadanie* zadania jest jego podzadaniem.
+rekordem powiązane — formularz podaje jego nazwę, jeśli możesz go zobaczyć —
+a *Wstecz* wraca do tego rekordu; po utworzeniu zadania
+wracasz do tego rekordu, a jego panel *Zadania* mówi, które zadanie utworzono, i
+już je pokazuje (szkic zamiast tego otwiera się do dokończenia). Rozpoczęte przyciskiem *Dodaj podzadanie* zadania jest jego
+podzadaniem.
 
 **Ekran zadania** jest ułożony jak ekran szansy sprzedaży. Nagłówek pokazuje
 numer zadania, jego tytuł, status oraz *Szkic* albo *Prywatne*, gdy zadanie
@@ -292,8 +311,11 @@ uprawnienia do zmieniania obu.
 
 **Powiązane rekordy.** Zadanie można powiązać z maksymalnie dwudziestoma
 szansami sprzedażowymi, zamówieniami i zapytaniami ofertowymi — każdy przez
-kogoś, kto może go czytać — niezależnie od jednego rekordu, do którego może
-należeć. Ponowne powiązanie tego samego rekordu zostawia jedno powiązanie.
+kogoś, kto może go czytać; zapytanie ofertowe przez kogoś z `rfqs:handle`, bo
+`rfqs:read` pozwala je odczytać, ale nie powiązać — niezależnie od jednego rekordu,
+do którego może należeć. Z tego powodu na panelu *Zadania* zapytania ofertowego
+*Dodaj zadanie* jest dostępne tylko z `rfqs:handle`; filtrowanie listy zadań po powiązanym
+zapytaniu ofertowym to jego odczyt, więc wystarcza tam `rfqs:read`. Ponowne powiązanie tego samego rekordu zostawia jedno powiązanie.
 Powiązany rekord, którego nie możesz zobaczyć, który zniknął albo którego moduł
 jest wyłączony, jest pokazywany jako *Niedostępny rekord*; powiązanie zostaje
 i znów pokazuje rekord, gdy jego moduł wróci.
@@ -305,8 +327,10 @@ i dowolnych osób przypisanych do zadania. W tej chwili każdy odbiorca dostaje
 jedno powiadomienie w dzwonku, z odnośnikiem, i jeden e-mail z nazwą zadania
 (zob. *Odnośniki w e-mailach*).
 Przypomnienie przed terminem przesuwa się razem z terminem i jest wysyłane
-ponownie w nowej chwili; gdy termin zostanie usunięty, przypomnienie też jest
-usuwane, a historia zadania o tym mówi. Nic nie jest wysyłane odbiorcy, który
+ponownie w nowej chwili; historia zadania zapisuje to przesunięcie, z nowym
+czasem przypomnienia, dla osoby, która ustawiła przypomnienie, i dla jego
+odbiorców. Gdy termin zostanie usunięty, przypomnienie też jest usuwane, a
+historia zadania pokazuje to tym samym osobom. Nic nie jest wysyłane odbiorcy, który
 nie może już zobaczyć zadania albo którego konto dezaktywowano, ani w sprawie
 zadania zamkniętego, usuniętego albo będącego szkicem. Jeśli platforma
 nie działała w tej chwili, przypomnienie jest wysyłane raz po jej powrocie —
@@ -354,7 +378,7 @@ zadania wymaga tylko uprawnienia do zmieniania zadań.
 **Historia.** Każda zmiana zadania — jego pól, osób przypisanych, statusu,
 priorytetu, etykiet, zadania nadrzędnego, powiązań, załączników, przypomnień,
 edytowanych lub usuniętych komentarzy, publikacji i prywatności — jest
-zapisywana z informacją, kto i kiedy jej dokonał, a historia zadania wymienia
+zapisywana z informacją, kto i kiedy jej dokonał (*Klient*, bez imienia, przy zmianie zrobionej przez klienta), a historia zadania wymienia
 je od najnowszej. Historia zapisuje długość opisu, nigdy jego treść. Projekt,
 który zadanie opuściło, a którego nie możesz zobaczyć, nie jest w niej
 wymieniony.
@@ -381,8 +405,8 @@ w menu bocznym, która otwiera je jako cztery karty — **Statusy i przebieg**,
 otwiera każdy z nich bezpośrednio. Dotychczasowy adres przebiegu,
 `/tasks/settings/workflow`, nadal otwiera jego kartę.
 
-**Statusy i przebieg** (`/tasks/settings`). Dodawaj, zmieniaj nazwy —
-po angielsku i po polsku — kolory i kolejność statusów, usuwaj je; oznaczaj
+**Statusy i przebieg** (`/tasks/settings`). Dodawaj, zmieniaj nazwy,
+kolory i kolejność statusów, usuwaj je; oznaczaj
 status początkowy; dodawaj i usuwaj przejścia na grafie przebiegu, tym samym
 edytorze co w zamówieniach i szansach sprzedażowych. Nowy status trafia na
 koniec; strzałki w każdym wierszu przesuwają go w górę lub w dół, a kolumny
@@ -397,15 +421,22 @@ priorytetu, etykiet, daty rozpoczęcia, rekordu, do którego zadanie należy,
 zrobionych podzadań, chwili utworzenia, ostatniej zmiany i dowolnego pola
 niestandardowego zadań.
 
-**Priorytety** (`/tasks/settings/priorities`). Dodawaj, zmieniaj nazwy — po
-angielsku i po polsku — kolory i kolejność priorytetów strzałkami w każdym
-wierszu (nowy trafia na koniec); sortowanie po priorytecie stosuje tę
-kolejność, od najpilniejszego, a zadania bez priorytetu są na końcu. Na obu
-ekranach przesunięcie to jedna zmiana; jeśli ktoś inny zmienił w tym czasie
-listę, przesunięcie jest odrzucane, lista wczytuje się ponownie, a ekran o tym
-informuje. Usunięcie priorytetu, który mają zadania, wymaga wybrania, jaki
-priorytet — albo żaden — dostaną zamiast niego, i zapisuje to w historii
-każdego zadania.
+**Priorytety** (`/tasks/settings/priorities`). Dodawaj, zmieniaj nazwy,
+kolory i kolejność priorytetów strzałkami w każdym wierszu (nowy trafia na
+koniec); sortowanie po priorytecie stosuje tę kolejność, od najpilniejszego,
+a zadania bez priorytetu są na końcu. Na obu ekranach przesunięcie to jedna
+zmiana; jeśli ktoś inny zmienił w tym czasie listę, przesunięcie jest
+odrzucane, lista wczytuje się ponownie, a ekran o tym informuje. Usunięcie
+priorytetu, który mają zadania, wymaga wybrania, jaki priorytet — albo
+żaden — dostaną zamiast niego, i zapisuje to w historii każdego zadania.
+
+**Nazwy statusów i priorytetów.** Status i priorytet mają nazwę w każdym
+języku włączonym na ekranie Języki: edytor ma jedno pole na język, angielskie
+jako pierwsze. Nazwa angielska jest wymagana — to nazwa domyślna i z niej
+powstaje kod nowego rekordu; pozostałe są opcjonalne, a czytelnik, którego
+język nie ma nazwy, widzi angielską. Nazwa zapisana w języku, który nie jest
+już włączony, nadal jest widoczna, a zapis ją zachowuje. Wyczyszczenie pola
+usuwa nazwę w tym języku.
 
 **Etykiety** (`/tasks/settings/tags`). Dodawaj, zmieniaj nazwy i kolory
 etykiet, usuwaj je. Nazwy są unikalne bez względu na wielkość liter, do 64
@@ -413,7 +444,8 @@ znaków. Usunięcie etykiety wymaga potwierdzenia i zdejmuje ją ze wszystkich
 zadań, które ją mają; usunięcie jest zapisywane raz, na etykiecie, z liczbą
 zadań, które ją miały.
 
-**Ogólne** (`/tasks/settings/general`). **Strefa czasowa**, w której
+**Ogólne** (`/tasks/settings/general`). **Strefa czasowa**, wyszukiwana
+po dowolnej części nazwy (*new york*, *warsaw*), w której
 moduł Zadania liczy „dziś”: kiedy zadanie z samą datą terminu staje się
 zadaniem po terminie, kiedy jest wysyłane przypomnienie przed taką datą oraz
 o której godzinie przychodzi dzienne podsumowanie.
@@ -421,7 +453,9 @@ Jej zmiana w ciągu minuty lub dwóch przelicza to, co było liczone w starej
 strefie: przypomnienie przed samą datą terminu liczy się odtąd od 09:00 tego
 dnia w nowej strefie i zostanie wysłane ponownie, nawet jeśli już wyszło;
 zadanie z godziną terminu dostaje jako datę terminu dzień tej godziny w nowej
-strefie. Każde zmienione zadanie ma ten wpis w swojej historii. Przypomnienia
+strefie. Zadanie, którego data terminu się zmieniła, ma ten wpis w swojej
+historii; każde przesunięte przypomnienie jest zapisywane w historii zadania
+dla osoby, która je ustawiła, i dla jego odbiorców. Przypomnienia
 na wybrany moment i przypomnienia przed godziną terminu nie zależą od strefy
 i pozostają bez zmian.
 
@@ -518,13 +552,16 @@ dokładnie tak jak zadanie, które nie istnieje.
 | `PUT`, `DELETE /:id/relations/:otherId` | `tasks:write` dla obu | `204`, idempotentne w obie strony. |
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` nowe powiązanie, `200` istniejące; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` do listy, `tasks:write` do dodania | `{ remindAt }` albo `{ offsetMinutes }` oraz `recipientIds`; `422` `TASK_REMINDER_INVALID`. Usuwa je jego autor albo posiadacz `tasks:write`. |
-| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`: `tasks:read`) | Listy wyboru: osoby przypisane, osoby do wspomnienia, lista dokumentów pod `@@` (grupy `order`, `quote_request`, `task`, `opportunity`, `project`, każda dla jej czytelników, gdy jej moduł jest włączony), cele powiązań oraz projekty z etapami. |
+| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | Listy wyboru: osoby przypisane, osoby do wspomnienia, lista dokumentów pod `@@` (grupy `order`, `quote_request`, `task`, `opportunity`, `project`, każda dla jej czytelników, gdy jej moduł jest włączony), cele powiązań (`?kind=` z `?q=` albo z `?id=` dla jednego; `?purpose=link`, domyślnie, podaje to, co pytający może powiązać, `?purpose=filter` to, po czym można filtrować listę, czyli to, co pytający może czytać — dla zapytania ofertowego odpowiednio `rfqs:handle` oraz `rfqs:read` albo `rfqs:handle`; pusto dla rodzaju, którego pytający nie może tak użyć) oraz projekty z etapami. |
+| `GET /lookups/context-filters` | `tasks:read` | Rekordy, do których zadań można zawęzić listę: `?q=` albo `?contextType=` z `?contextId=` dla jednego. Odpowiedź jak z `/lookups/contexts`, ale dla tego, co pytający może zobaczyć, a nie zmieniać, według widoczności samej listy. |
+| `GET /lookups/people` | `tasks:read` | Osoby, po których można filtrować listę: `?q=` (część imienia lub nazwiska) albo `?id=` (najwyżej 20, nie oba naraz) → `{ data: { id, name }[] }`, najwyżej 20 — twórcy zadań widocznych dla pytającego i osoby do nich przypisane. Nigdy adres e-mail: osoba bez imienia i nazwiska dostaje neutralną etykietę, a identyfikator spoza tego grona jest pomijany. |
 | `GET /custom-field-filters` | `tasks:read` | Pola niestandardowe zadań, których można użyć jako filtrów listy. |
 | `GET /workflow`; `POST /statuses`; `PUT /statuses/order`; `PATCH`, `DELETE /statuses/:code`; `PUT /transitions` | `tasks:read` do odczytu, `tasks:configure` do zmian | Każdy zapis zwraca cały przebieg; `422` `TASK_WORKFLOW_INVALID` (`details.rule`); usunięcie używanego statusu wymaga `?replacement=`; `409` `TASK_STATUS_IN_USE_TOO_MANY` powyżej 5000 zadań. `PUT /statuses/order` przyjmuje `{ orderedCodes }`, każdy skonfigurowany status dokładnie raz w nowej kolejności; wszystko inne — kod, który nie jest skonfigurowany, pominięty lub powtórzony status — daje `409` `ORDER_STALE` i listę należy wczytać ponownie. `PUT /priorities/order` działa tak samo dla priorytetów. |
 | `GET`, `POST /priorities`; `PUT /priorities/order`; `PATCH`, `DELETE /priorities/:code` | `tasks:read` do odczytu, `tasks:configure` do zmian | Jak statusy; `replacement` może być `none`. |
 | `GET`, `POST /tags`; `PATCH`, `DELETE /tags/:id` | `tasks:read` do odczytu, `tasks:configure` do zmian | `409` `TASK_TAG_NAME_TAKEN`. |
 | `GET`, `PUT /board/card-fields`; `GET`, `PUT /settings/time-zone` | `tasks:read` do odczytu, `tasks:configure` do zmian | Zapisywane własnym audytowanym zapisem modułu Ustawienia. |
-| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Zapisane widoki; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Zapisane widoki listy i tablicy; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /mine/list-views`; `PATCH`, `DELETE /mine/list-views/:id` | `tasks:read` | Zapisane widoki *Moich zadań*, na tych samych zasadach. Widok drugiego ekranu to `404` pod każdym z tych adresów. |
 | `GET`, `PUT`, `DELETE /me/digest` | `tasks:read` | Podsumowanie pytającego: `{ hour }` albo `null`, gdy jest wyłączone. |
 
 Każdy zapis odrzuca też `403` `TASK_PRIVATE_READ_ONLY` posiadacza
@@ -777,10 +814,11 @@ zmianę wartości, rejestruje się raz.
 **Opcje**, ostatni argument każdej metody:
 
 - `source`: kod nazywający twoją integrację (`^[a-z][a-z0-9_.-]{0,63}$`),
-  zapisywany obok aktora we wpisie audytu polecenia, które uruchamia metoda.
-  Wpisy, które to polecenie zapisuje dla innego obiektu (dawne podzadania
-  usuniętego zadania, drugie zadanie powiązania, przypomnienia usunięte razem z
-  terminem), mają aktora, ale nie mają `source`. Każda inna wartość jest odrzucana z `422` `VALIDATION_FAILED`, zanim
+  zapisywany obok aktora w polu `callerSource` wpisu audytu polecenia, które
+  uruchamia metoda. Wpisy, które to polecenie zapisuje dla innego obiektu (dawne
+  podzadania usuniętego zadania, drugie zadanie powiązania, przypomnienia
+  przesunięte razem ze zmienionym terminem, przypomnienia usunięte razem z
+  terminem), mają aktora, ale nie mają `callerSource`. Każda inna wartość jest odrzucana z `422` `VALIDATION_FAILED`, zanim
   cokolwiek zostanie odczytane.
 - `expectedVersion`: pomijane. Zadanie nie ma wersji, a jego sprawdzeniem jest
   `from` w `setStatus`.

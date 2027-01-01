@@ -53,6 +53,11 @@ export interface StatusChangeControlProps {
   onConfirm: (to: string) => Promise<void>;
   /** What the change sets in motion, shown on the confirm step. */
   consequence?: (to: string) => ReactNode;
+  /**
+   * What the operator should read before confirming, below the summary — figures,
+   * a warning (issue #2904). Block content, unlike `consequence`.
+   */
+  confirmDetails?: (to: string) => ReactNode;
   /** The error sentence for a rejection. Defaults to `common.statusChange.error`. */
   errorMessage?: (error: unknown) => ReactNode;
   /** When set the button is disabled and this explains why. */
@@ -79,6 +84,7 @@ export function StatusChangeControl(props: StatusChangeControlProps): ReactNode 
     options,
     onConfirm,
     consequence,
+    confirmDetails,
     errorMessage,
     disabledReason,
     labelVisuallyHidden = false,
@@ -281,6 +287,7 @@ export function StatusChangeControl(props: StatusChangeControlProps): ReactNode 
                     {t('common.statusChange.summary', { field: label, from: currentLabel, to: chosen?.label ?? '' })}
                     {chosen && consequence ? <> {consequence(chosen.value)}</> : null}
                   </p>
+                  {chosen && confirmDetails ? confirmDetails(chosen.value) : null}
                   {/* Mounted before it has text, so an error that arrives is announced. */}
                   <p id={errorId} role="alert" className="text-destructive">
                     {hasError ? error : null}

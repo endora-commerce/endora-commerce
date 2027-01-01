@@ -21,8 +21,8 @@ automatycznie dostaje kanał `default`).
 1. Kliknij **+ New channel**.
 2. Wypełnij pola:
    - **Code** — identyfikator techniczny małymi literami; po utworzeniu nie można go zmienić.
-   - **Display name** — obecnie jeden tekst w `en-US`; obsługa wielu języków zostanie dodana
-     później.
+   - **Display name** — jedno pole na każdy język: języki tego kanału, każdego aktywnego kanału
+     oraz każdy język, w którym nazwa jest już zapisana. Wystarczy jedna, a zapis zachowuje wszystkie.
    - **Theme code** *(opcjonalne)* — identyfikator, na podstawie którego storefront wybiera motyw.
    - **Languages** — lista wielokrotnego wyboru z wyszukiwaniem, obejmująca aktywne wpisy
      Słownika języków. Wpisz fragment kodu (`pl-`) albo nazwy (`Polish`, `Polski`), aby zawęzić
@@ -67,6 +67,23 @@ stanie, a kolejne Zapisz wysyła Twoje zmiany, nie cofając zmiany statusu.
 **Magazyny dla tego kanału**, sekcja dodawana przez moduł Magazyn pod formularzem, nie jest częścią
 zapisu: przypisanie lub usunięcie magazynu albo ustawienie go jako domyślnego działa w chwili
 wykonania, a nagłówek sekcji ma etykietę **Działa od razu**.
+
+## Strefa czasowa kanału {#time-zone}
+
+Sekcja **Strefa czasowa** na stronie edycji ustala strefę, w której klienci tego kanału widzą daty: na
+stronach sklepu, w e-mailach oraz w plikach PDF ofert i porównań. Do wyboru są znane nazwy stref
+czasowych, na przykład `Europe/Warsaw`, która jest też wartością domyślną.
+
+- To ustawienie `sales_channels.time_zone`, więc jego odczyt wymaga uprawnienia `settings:read`,
+  a zmiana — `settings:write`. Na ekranie *Ustawienia* można ustawić jedną strefę dla wszystkich
+  kanałów; strefa ustawiona na stronie kanału dotyczy tylko tego kanału.
+- W tej strefie liczone są też terminy zwrotu i odstąpienia od umowy, chyba że `returns.time_zone`
+  wskazuje inną.
+- Faktury, faktury proforma, korekty i noty księgowe mają datę i numer według dnia w tej strefie.
+  Wystawiony już dokument zachowuje swoją datę. Zmieniaj strefę tylko wtedy, gdy danego dnia nie
+  wystawiono żadnego dokumentu, i nie na przełomie miesiąca ani roku: inaczej następny dokument może
+  mieć datę o dzień wcześniejszą niż poprzedni.
+- Nie zmienia pozostałych dat w panelu administracyjnym.
 
 ## Otwieranie i zamykanie sklepu dla niezalogowanych odwiedzających {#anonymous-access}
 
@@ -134,10 +151,21 @@ ostrzeżenie; znika, jeśli przywrócisz poprzednią wartość.
   działać.
 - **Wyłączenie** sprawia, że adres bez prefiksu znów oznacza język domyślny; adres z
   prefiksem odpowiada trwałym przekierowaniem na niego.
+- **Reguły _Przekierowań URL_** podążają za przełącznikiem tylko wtedy,
+  gdy wskazują język. Reguła bez języka dopasowuje adres dokładnie taki, jaki wysyła
+  przeglądarka, więc reguła na `/p/wiertarka` nadal dopasowuje ten adres, gdy przełącznik
+  przeniesie stronę pod `/pl/p/wiertarka`; reguła dla języka domyślnego dopasowuje
+  `/p/wiertarka` w obrębie tego języka, z prefiksem lub bez, więc odpowiada pod nowym adresem.
 - **Zmiana języków kanału też zmienia adresy**: nowy język dostaje prefiks, a dodanie drugiego
   wariantu języka (`en-GB` obok `en-US`) przełącza oba na pełne prefiksy (`/en-us`, `/en-gb`),
   podczas gdy `/en` nadal przekierowuje.
-- Przeglądarki mogą pamiętać zapisane trwałe przekierowanie do godziny po zmianie.
+- **Nowy język może zostać odrzucony** (`409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`): produkt, który ma
+  własny klucz URL w każdym języku kanału, w nowym używałby klucza globalnego, a ten może mieć tam
+  inny produkt. Liczy się też klucz zapisany wcześniej dla tego języka. Komunikat podaje liczbę takich produktów i wymienia pierwsze pięć; odpowiedź API zawiera do 50. Nadaj każdemu własny
+  klucz dla całego kanału, a potem zapisz języki ponownie.
+- Przeglądarki nie zapamiętują przekierowań między starymi a nowymi adresami. Każdy serwer sklepu
+  dowiaduje się o zmianie w ciągu około minuty, więc gdy sklep obsługuje ich kilka, przez tę minutę
+  mogą przekierowywać na różne adresy.
 - Operatorzy z dostępem tylko do odczytu kanałów sprzedaży widzą przełącznik wyłączony.
 - Strony CMS, której slug zaczyna się od prefiksu języka (na przykład `en`), nie można
   zapisać; istniejąca jest oznaczona na liście stron CMS jako zasłonięta prefiksem języka.
@@ -182,6 +210,23 @@ to mechaniczna praca do wykonania później) ma na dole kartę **Sales channels*
   potwierdzisz przepisanie do kanału domyślnego, system przypisze ją do domyślnego kanału
   systemowego, zanim zakończy usuwanie.
 
+Sekcja **Kanały sprzedaży** edytora kategorii działa tak samo i zmienia się od razu, ale przypisania
+kategorii decydują też o tym, co kanał pokazuje: zobacz
+[Wybór kategorii, które pokazuje kanał](#category-assignments).
+
+## Wybór kategorii, które pokazuje kanał {#category-assignments}
+
+Kanał bez żadnej przypisanej kategorii pokazuje wszystkie kategorie. Przypisanie kanałowi pierwszej
+kategorii go ogranicza: od tej chwili pokazuje tylko przypisane do niego kategorie, których wszystkie
+kategorie nadrzędne również są do niego przypisane. Edytor kategorii pyta przed tym pierwszym
+przypisaniem oraz przed usunięciem jedynej kategorii przypisanej do kanału, po którym kanał znowu
+pokazuje wszystkie kategorie. Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że
+była jedyną kategorią przypisaną do tego kanału. Przypisania usuniętych kategorii się nie liczą. Sekcja
+wymienia kanały, do których kategoria nie jest przypisana („Nieprzypisana w kanałach: …”), i podaje kategorie nadrzędne, które ją ukrywają tam, gdzie
+jest przypisana.
+
+Strona modułu Catalog opisuje regułę w pełni, w części *Kategorie w kanale sprzedaży*.
+
 ## Kilka storefrontów
 
 Aby uruchomić dwa storefronty na tym samym backendzie (np. `serwisA.com` i `serwisB.com`), ustaw w
@@ -200,7 +245,7 @@ każdym wywołaniu backendu, także w wywołaniach, które jego strony wykonują
 
 W każdym storefroncie:
 
-- **produkty, kategorie, ceny i promocje** to te przypisane do jego kanału;
+- **produkty, ceny i promocje** to te przypisane do jego kanału, a **kategorie** działają tak, jak opisuje [Wybór kategorii, które pokazuje kanał](#category-assignments);
 - **niezalogowani odwiedzający** są obsługiwani tylko wtedy, gdy kanał jest dla nich otwarty;
 - **zalogowani klienci** są obsługiwani tylko wtedy, gdy ich organizacja jest przypisana do kanału;
 - **koszyki** należą do sklepu, w którym je napełniono: klient kupujący w dwóch sklepach ma koszyk w

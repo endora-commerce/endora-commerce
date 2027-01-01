@@ -1,5 +1,10 @@
 import { randomUUID } from 'crypto';
+import { expect } from 'vitest';
+import type { LightMyRequestResponse } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { DEFAULT_SALES_CHANNEL_TIME_ZONE, type SettlementPreview, type SettlementResult } from '@endora-commerce/contracts';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import type { BackendServerHandle } from '../../helpers/test-server.js';
 import {
   DEFAULT_RETURN_STATUSES,
   computeDefaultTransitions,
@@ -7,7 +12,10 @@ import {
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { ReturnReason } from '../../helpers/package-entities.js';
-import { Order, OrderItem } from '../../helpers/package-entities.js';
+import { Order, OrderItem, Refund, ReturnCaseItem } from '../../helpers/package-entities.js';
+
+/** Today where the shop is: the day a statement of a refund is judged by. The day in UTC is still yesterday after midnight in Warsaw. */
+export const shopToday = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: DEFAULT_SALES_CHANNEL_TIME_ZONE }).format(new Date());
 
 export const CUSTOMER_COOKIE = { b2b_session: 'stub-customer-session' };
 export const ADMIN_COOKIE = { b2b_admin_session: 'stub-admin-session' };
@@ -98,6 +106,9 @@ export async function seedReturnableOrder(
     /** `specs/170-organization-roles/` WP-14 — whose order it is; the test customer's by default. */
     organizationId?: string;
     placedByCustomerAccountId?: string;
+    /** Issue #3757 — a refund of an order with no recorded payment asks what became of the money; paid by default. */
+    paymentStatus?: Order['paymentStatus'];
+    paymentMethodKind?: Order['paymentMethodSnapshot']['kind'];
   } = {},
 ): Promise<SeededOrder> {
   const order = em.create(Order, {
@@ -111,12 +122,13 @@ export async function seedReturnableOrder(
     // the channel now, so the constraint that produced that note is gone.
     salesChannelId: opts.salesChannelId ?? (await systemDefaultSalesChannelId(em)),
     status: opts.status ?? 'completed',
+    paymentStatus: opts.paymentStatus ?? 'paid',
     deliveryAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
     billingAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
     deliveryMethodId: randomUUID(),
     deliveryMethodSnapshot: { code: 'dm', name: 'DM', cost: 0 },
     paymentMethodId: randomUUID(),
-    paymentMethodSnapshot: { code: 'pm', name: 'PM', kind: 'bank_transfer' },
+    paymentMethodSnapshot: { code: 'pm', name: 'PM', kind: opts.paymentMethodKind ?? 'bank_transfer' },
     subtotal: '300.00',
     taxTotal: '0.00',
     deliveryTotal: '0.00',
@@ -170,4 +182,78 @@ export async function seedReturnableOrder(
 export async function anyReasonId(em: EntityManager): Promise<string> {
   const reason = await em.findOneOrFail(ReturnReason, { isActive: true });
   return reason.id;
+}
+
+/** The `inject` of a test server, which is all {@link withDeductionReasons} needs. */
+interface Injects {
+  app: { inject(opts: { method: 'GET'; url: string; cookies: Record<string, string> }): Promise<{ statusCode: number; body: string; json(): unknown }> };
+}
+
+/**
+ * Issue #2787 (PR 3) — a return line refunded below its default says what was
+ * withheld and why: absent a kind it is a fee, and the reason is required.
+ * Gives each such line of a settlement `reason`, judged as the settlement
+ * judges it, against the default its prefill recomputes now; a line refunded
+ * in full, a complaint's and one that moves no money are left as they are.
+ */
+export async function withDeductionReasons<L extends { returnCaseItemId: string; approvedRefundAmount: number }>(
+  h: Injects,
+  caseId: string,
+  lines: readonly L[],
+  reason = 'Opened packaging',
+): Promise<Array<L & { deductionReason?: string }>> {
+  const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${caseId}/settlement`, cookies: ADMIN_COOKIE });
+  // A case that cannot be settled now has no prefill: its settlement is refused before any line is judged.
+  if (res.statusCode !== 200) return [...lines];
+  const items = (res.json() as {
+    data: { items: Array<{ returnCaseItemId: string; defaultRefundAmount: number; allowedDeductionKinds?: string[] }> };
+  }).data.items;
+  const byId = new Map(items.map((it) => [it.returnCaseItemId, it]));
+  return lines.map((line) => {
+    const item = byId.get(line.returnCaseItemId);
+    const reduced = item?.allowedDeductionKinds !== undefined && line.approvedRefundAmount < item.defaultRefundAmount;
+    return reduced ? { ...line, deductionReason: reason } : line;
+  });
+}
+
+/**
+ * Issue #3859 — settles the case as `body` says, and holds the preview asked right before it to the
+ * outcome: the same figures where it settled, the same refusal where the preview refused.
+ */
+export async function settleAsPreviewed(h: BackendServerHandle, caseId: string, body: object): Promise<LightMyRequestResponse> {
+  const post = (path: string) =>
+    h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${caseId}/${path}`, cookies: ADMIN_COOKIE, payload: body });
+  const [started] = await h
+    .em()
+    .getConnection()
+    .execute<Array<{ started: boolean }>>('select settlement_decision is not null as started from return_cases where id = ?', [caseId]);
+  const previewed = await post('settlement/preview');
+  const settled = await post('settlement');
+  if (previewed.statusCode !== 200) {
+    const refusal = (res: LightMyRequestResponse) => [res.statusCode, (res.json() as { error: { code: string } }).error.code];
+    expect(refusal(settled), settled.body).toEqual(refusal(previewed));
+    return settled;
+  }
+  if (settled.statusCode !== 200) return settled;
+  const preview = (previewed.json() as { data: SettlementPreview }).data;
+  const result = (settled.json() as { data: SettlementResult }).data;
+  const [refund, items] = await withSystemScope('test: what the settlement recorded', async () => {
+    const em = h.em().fork();
+    return [await em.findOne(Refund, { returnCaseId: caseId }), await em.find(ReturnCaseItem, { returnCaseId: caseId })] as const;
+  });
+  const sum = (amounts: ReadonlyArray<string | number | null | undefined>) => Number(amounts.reduce<number>((all, a) => all + Number(a ?? 0), 0).toFixed(2));
+  expect(preview.missing).toEqual([]);
+  expect(preview.total).toBe(result.totalRefundAmount);
+  expect(preview.goods).toBe(sum(items.map((it) => it.approvedRefundAmount)));
+  expect(preview.withheld).toBe(sum(items.map((it) => it.deductionAmount)));
+  expect(sum([preview.goods, preview.delivery, preview.surcharge])).toBe(preview.total);
+  if (refund) {
+    expect(preview.debtLowered).toBe(Number(refund.creditDebtLowered ?? 0));
+    expect(preview.amountDueLowered).toBe(Number(refund.amountDueLowered ?? 0));
+    const rest = sum([refund.amount, -Number(refund.creditDebtLowered ?? 0), -Number(refund.amountDueLowered ?? 0)]);
+    expect([preview.credited, preview.paidOut]).toEqual(refund.resolutionType === 'credit' ? [rest, 0] : [0, rest]);
+    // Of a settlement that is only finished, the money may be out already, and nobody sends it.
+    if (refund.resolutionType === 'refund' && !started?.started) expect(preview.paidOutBy === 'hand').toBe(refund.payoutDue);
+  }
+  return settled;
 }

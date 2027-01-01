@@ -6,11 +6,6 @@ import {
   type FieldKeyOf,
 } from '@endora-commerce/contracts';
 import type { FieldSetRegistration } from '@endora-commerce/platform/kernel';
-import {
-  CUSTOMER_ACCOUNT_REGISTER_SOCIAL_RULE_CHECK,
-  CUSTOMER_ACCOUNT_REGISTER_STANDALONE_RULE_CHECK,
-  type CustomerAccountRegistrationHookData,
-} from '../commands/customer-account-registration.rule-check.js';
 
 /**
  * The writers of the customer-account field set (`specs/193-admin-form-extensions/`
@@ -30,9 +25,11 @@ import {
  * erasure, ledgered or no write of the set is held, derived from the sources,
  * by `customer-account-field-set.writers.test.ts` (D-300.49).
  *
- * The two self-registrations are writers too (D-300.33): rule-check-only,
- * skipped as buyer self-service when the storefront declares it, bound when a
- * system caller does not (D-300.10 as amended by D-300.31).
+ * The two self-registrations are no writers since D-300.96 (issue #2023):
+ * they write no account row. Their child `customer_account.create` does, and is
+ * held as the registered writer — skipped as buyer self-service when the
+ * registration declares it, which the child inherits, bound when a system
+ * caller does not (D-300.10 as amended by D-300.31).
  */
 
 type CustomerAccountFieldKey = FieldKeyOf<typeof CUSTOMER_ACCOUNT_FIELD_SET>;
@@ -50,12 +47,6 @@ function changedOf(changedFields: readonly string[], writes: readonly string[]):
   return changedFields.filter((field) => writes.includes(field));
 }
 
-/** A registration's projection: the profile it wrote, with no before-state. */
-const registrationProjection = (data: unknown) => ({
-  before: null,
-  after: profileOf((data as CustomerAccountRegistrationHookData).customerAccount),
-});
-
 /** What `registerModule` hands `ctx.fieldSets`. */
 export const customerAccountFieldSetRegistration: FieldSetRegistration = {
   set: CUSTOMER_ACCOUNT_FIELD_SET,
@@ -63,7 +54,9 @@ export const customerAccountFieldSetRegistration: FieldSetRegistration = {
     {
       // The admin member create, the invitation acceptance (buyer self-service
       // when its caller says so, D-300.10) and the child of
-      // `organization.register`, which inherits its root's flag.
+      // `organization.register`, `customer_account.register_standalone` and
+      // `customer_account.register_social`, which inherits its root's flag
+      // (D-300.96).
       on: CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.create,
       mode: 'create',
       writes: PROFILE_WRITES,
@@ -86,20 +79,6 @@ export const customerAccountFieldSetRegistration: FieldSetRegistration = {
       mode: 'update',
       writes: [],
       project: () => ({ after: {}, changed: [] }),
-    },
-    {
-      on: CUSTOMER_ACCOUNT_REGISTER_STANDALONE_RULE_CHECK,
-      ruleCheckOnly: true,
-      mode: 'create',
-      writes: PROFILE_WRITES,
-      project: registrationProjection,
-    },
-    {
-      on: CUSTOMER_ACCOUNT_REGISTER_SOCIAL_RULE_CHECK,
-      ruleCheckOnly: true,
-      mode: 'create',
-      writes: PROFILE_WRITES,
-      project: registrationProjection,
     },
   ],
   // The retention sweep's scrub (`makeAnonymizeCustomerAccountCommand`): it

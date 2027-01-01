@@ -20,7 +20,6 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { CustomerDefaultsService } from './services/customer-defaults-service.js';
-import { addressBookRetired } from './address-book-retired.js';
 
 /**
  * Customer self-service routes (feature 040, US1). Each endpoint is scoped to
@@ -35,6 +34,11 @@ export type RequireCustomerGuard = (
 export interface CustomerActorView {
   customerAccountId: string;
   organizationId: string | null;
+  /**
+   * The administrator who opened this session on the customer's behalf, or
+   * `null` / absent for the customer's own session.
+   */
+  impersonatorAdminUserId?: string | null;
 }
 
 /**
@@ -187,6 +191,17 @@ export async function registerCustomersSelfRoutes(
     async (request, reply) => {
       const actor = resolveCustomerActor(request);
       const body = changePasswordRequestSchema.parse(request.body);
+      // The password is the account holder's to change, as on
+      // `POST /api/v1/me/password`. A session an administrator opened on the
+      // customer's behalf is refused before the current password is looked
+      // at, so it spends no attempt either.
+      if ((actor.impersonatorAdminUserId ?? null) !== null) {
+        throw new HttpError(
+          403,
+          ERROR_CODES.IMPERSONATION_NOT_PERMITTED,
+          'Only the account holder can change this. It cannot be changed from a session opened on their behalf.',
+        );
+      }
       await customerAuthService.changePassword(
         actor.customerAccountId,
         body.currentPassword,
@@ -247,25 +262,6 @@ export async function registerCustomersSelfRoutes(
     },
   );
 
-  // ── Address book (US2) — retired ──────────────────────────────────────
-  //
-  // `specs/173-b2c-address-book-merge/` release 1 (OD-3, OD-5, OD-8): the
-  // personal address book is retired for everyone. Every former endpoint
-  // answers `410 CUSTOMER_ADDRESS_BOOK_RETIRED` — reads included, since the
-  // book they served no longer exists for its customer — and the one book is
-  // the Organization's, at `/api/v1/organizations/mine/addresses`. The
-  // customer guard still runs first, so an anonymous caller is told to sign in
-  // rather than about a book. Release 2 removes these routes.
-  for (const [method, url] of [
-    ['GET', '/api/v1/me/customer/addresses'],
-    ['POST', '/api/v1/me/customer/addresses'],
-    ['PATCH', '/api/v1/me/customer/addresses/:addressId'],
-    ['DELETE', '/api/v1/me/customer/addresses/:addressId'],
-    ['PUT', '/api/v1/me/customer/addresses/:addressId/default'],
-  ] as const) {
-    app.route({ method, url, preHandler: requireCustomer, handler: async () => addressBookRetired() });
-  }
-
   // ── Default payment / delivery method; address defaults read (US2) ──────
 
   // GET /api/v1/me/customer/defaults
@@ -286,25 +282,17 @@ export async function registerCustomersSelfRoutes(
     { preHandler: requireCustomer, schema: { body: updateCustomerDefaultsRequestSchema } },
     async (request) => {
       const actor = resolveCustomerActor(request);
+      // FR-010 — an address default lives in the Organization book, where it
+      // is set. The schema is strict, so a body naming `billingAddressId` or
+      // `shippingAddressId` is a validation error rather than ignored
+      // (`specs/173-b2c-address-book-merge/` release 2).
       const body = updateCustomerDefaultsRequestSchema.parse(request.body);
-      // FR-010 — an address default lives in the Organization book now, where
-      // it is set; naming one here, even as `null`, is a personal-book write.
-      if (body.billingAddressId !== undefined || body.shippingAddressId !== undefined) {
-        addressBookRetired();
-      }
       const updated = await customerDefaultsService.setForCustomer(
         actor.customerAccountId,
         await organizationOf(actor),
         {
           paymentMethodId: body.paymentMethodId,
           deliveryMethodId: body.deliveryMethodId,
-        },
-        {
-          customerAccountId: actor.customerAccountId,
-          ...(typeof request.headers['user-agent'] === 'string'
-            ? { userAgent: request.headers['user-agent'] }
-            : {}),
-          ipAddress: request.ip,
         },
       );
       return { data: updated };

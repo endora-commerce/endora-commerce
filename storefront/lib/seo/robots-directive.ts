@@ -19,7 +19,7 @@
  * they were before this existed.
  */
 
-import type { RobotsPolicyRead } from './crawler-policy';
+import type { ListingRobotsPolicy, RobotsPolicyRead } from './crawler-policy';
 
 /** The three directives a default can add. */
 export type RobotsDirective = 'noindex' | 'nofollow' | 'noindex, nofollow';
@@ -93,43 +93,28 @@ export function robotsDirectiveFromHeader(value: string | null | undefined): Rob
 }
 
 /**
- * The paths that were this middleware's whole population before the default
- * robots policy widened its matcher — written as that matcher was, so that
- * "document" keeps meaning exactly what it meant.
- *
- * A document gets the reachability gate, `x-pathname` and the `503` rewrite.
- * Everything else the middleware now sees — public files, `/robots.txt`,
- * `/llms.txt`, `/sitemap.xml`, `/manifest.webmanifest`, `/_next/image` — is there for the
- * response header alone and must not be gated: an image is not a page, and
- * rewriting one to the outage notice would answer a `<img>` with HTML.
+ * The request header the middleware hands the channel's rule for filtered listings to the render in
+ * (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §4): from how many filters a
+ * category or catalogue listing is `noindex, follow`. Absent: no such rule.
  */
-const DOCUMENT_PATH =
-  /^\/((?!_next\/static|_next\/image|favicon.ico|manifest.webmanifest|robots.txt|sitemap.xml|.*\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|map|woff|woff2|ttf|eot)$).*)$/;
+export const FILTERED_LISTINGS_REQUEST_HEADER = 'x-robots-filtered-listings';
 
 /**
- * The files this storefront has come to serve since, at addresses that
- * matcher took for documents because nothing was there. Exact addresses, kept
- * apart from the pattern so that the pattern stays the matcher it was.
- *
- * `/llms.txt` (`app/llms.txt/route.ts`) is handled as `/robots.txt` is. Gated
- * as a document, a process holding the channel's last-known `llms.txt` would
- * answer the outage notice — a web page — instead of serving it while the
- * backend is down.
+ * Hand the rule to the render, or make sure nothing is handed to it: written **or deleted** on every
+ * request, as {@link forwardRobotsDefault} does, so a client never chooses it.
  */
-const FILES_SINCE: ReadonlySet<string> = new Set(['/llms.txt']);
-
-/**
- * The route handlers that are not pages and must not be treated as one, at
- * exact addresses. Issue #1279: the two ends of a federated customer sign-in
- * (`app/auth/federated/start/route.ts`, `app/auth/federated/complete/route.ts`)
- * answer a redirect, never a page. As documents they would be prefixed with a
- * language, and on a store closed to anonymous visitors the returning buyer —
- * who has no session until `complete` sets it — would be sent to the sign-in
- * page instead of being signed in. Both stay channel-stamped like any file.
- */
-const HANDLERS_SINCE: ReadonlySet<string> = new Set(['/auth/federated/start', '/auth/federated/complete']);
-
-/** Whether `pathname` is a document rather than a file. See {@link DOCUMENT_PATH}. */
-export function isDocumentPath(pathname: string): boolean {
-  return !FILES_SINCE.has(pathname) && !HANDLERS_SINCE.has(pathname) && DOCUMENT_PATH.test(pathname);
+export function forwardListingPolicy(headers: Headers, read: RobotsPolicyRead): void {
+  const count = read.kind === 'value' ? (read.value.listings?.noindexFromFilterCount ?? null) : null;
+  if (count === null) headers.delete(FILTERED_LISTINGS_REQUEST_HEADER);
+  else headers.set(FILTERED_LISTINGS_REQUEST_HEADER, String(count));
 }
+
+/** The rule a listing's render reads back; `undefined` for anything but a whole number from 1. */
+export function listingPolicyFromHeaders(get: (name: string) => string | null): ListingRobotsPolicy | undefined {
+  const value = get(FILTERED_LISTINGS_REQUEST_HEADER);
+  if (value === null || !/^[1-9][0-9]{0,8}$/.test(value)) return undefined;
+  return { noindexFromFilterCount: Number(value) };
+}
+
+/** Whether `pathname` is a document rather than a file: the contracts' own, shared with the backend's redirect checks (issue #2707). */
+export { isStorefrontDocumentPath as isDocumentPath } from '@endora-commerce/contracts/storefront-locale-path';

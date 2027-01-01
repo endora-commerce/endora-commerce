@@ -13,7 +13,7 @@ type BelowMinimumReportLine = Extract<QuickOrderBuildReportLine, { reason: 'belo
  */
 export type QuickOrderBuildRejection = { sku: string; quantity: number } & (
   | ({ reason?: 'below_minimum' } & Pick<BelowMinimumReportLine, 'productName' | 'kind' | 'minimum' | 'packagingUnitName'>)
-  | { reason: 'refused'; code: string }
+  | { reason: 'refused'; code: string; message?: string | undefined }
   | { reason: 'product_not_found' }
 );
 import type { ConversionSkip } from './api/shopping-lists';
@@ -37,6 +37,10 @@ export function quickOrderRejectionLabel(
       .replace('{total}', formatCount(row.productTotal, locale))
       .replace('{count}', formatCount(row.minimum, locale));
   }
+  // Issue #3410 — more than one product has this SKU in a different letter case.
+  if (row.reason === 'product_not_found' && row.ambiguousLetterCase === true) {
+    return t('quickOrder.reason.ambiguousLetterCase');
+  }
   return t(`quickOrder.reason.${row.reason}` as MessageKey);
 }
 
@@ -44,8 +48,9 @@ export function quickOrderRejectionLabel(
  * One line a quick-order build left out of the cart, by its reason (feature 155; feature 194):
  *
  *  - `below_minimum` — "Anchor bolt (BOLT-1) × 5 — Below the minimum (10 pcs)";
- *  - `refused` — "QUOTE-1 × 1 — <the commerce error sentence for its code>", or the generic
- *    `quickOrder.build.refused` for a code the storefront's table does not name, never the code;
+ *  - `refused` — "QUOTE-1 × 1 — <the commerce error sentence for its code>"; for a code the
+ *    storefront's table does not name, the build's own `message` (issue #2143), else the generic
+ *    `quickOrder.build.refused`, never the code;
  *  - `product_not_found` — "GONE-9 × 3 — Product not found", the import's own words for an unknown
  *    SKU (`quickOrder.reason.product_not_found`), so an unavailable product reads as one.
  *
@@ -69,7 +74,7 @@ export function quickOrderBuildRejectionText(line: QuickOrderBuildRejection, loc
     return fill(t('quickOrder.build.rejectedLine'), {
       product: line.sku,
       quantity,
-      reason: t(key ?? 'quickOrder.build.refused'),
+      reason: key ? t(key) : (line.message ?? t('quickOrder.build.refused')),
     });
   }
   const reason =
@@ -184,7 +189,7 @@ function emptyReport<T>(): CarriedReport<T> {
 const toBase64Url = (payload: CarriedReport<unknown>): string =>
   Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 
-function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) => T | null): string {
+export function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) => T | null): string {
   const kept: T[] = [];
   for (const line of lines.slice(0, REPORT_CAP)) {
     const projected = project(line);
@@ -201,7 +206,7 @@ function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) =>
   return encoded;
 }
 
-function decodeCarried<T>(
+export function decodeCarried<T>(
   value: string | undefined | null,
   guard: (line: unknown) => line is T,
   normalise: (line: T) => T = (line) => line,
@@ -266,6 +271,9 @@ export function isConversionSkip(value: unknown): value is CarriedConversionSkip
     (skip.reason === 'product_archived' ||
       skip.reason === 'variant_unavailable' ||
       skip.reason === 'product_not_found' ||
+      skip.reason === 'composite_product' ||
+      skip.reason === 'variant_required' ||
+      skip.reason === 'out_of_stock' ||
       skip.reason === 'below_minimum') &&
     (skip.minimum === undefined || Number.isInteger(skip.minimum))
   );

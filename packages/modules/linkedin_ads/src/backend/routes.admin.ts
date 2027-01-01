@@ -8,15 +8,11 @@ import {
   LINKEDIN_ADS_READ_PERMISSION,
   LINKEDIN_ADS_WRITE_PERMISSION,
 } from '../manifest.js';
-import type {
-  LinkedInAuditContext,
-  LinkedInConversionMappingsService,
-} from './services/conversion-mappings.service.js';
+import type { LinkedInConversionMappingsService } from './services/conversion-mappings.service.js';
 
 export interface LinkedInAdsAdminDeps {
   mappings: LinkedInConversionMappingsService;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
-  resolveAuditContext: (req: FastifyRequest) => LinkedInAuditContext;
 }
 
 /**
@@ -24,13 +20,14 @@ export interface LinkedInAdsAdminDeps {
  * CRUD plus the closed action catalogue that drives the admin picker.
  *
  * Per-channel Settings (Partner ID, consent, server-side, access token) are
- * managed through the generic Settings admin surface, not here.
+ * managed through the generic Settings admin surface, not here. The writes run
+ * as Commands (issue #2474), which name the acting admin from the request.
  */
 export async function registerLinkedInAdsAdminRoutes(
   app: FastifyInstance,
   deps: LinkedInAdsAdminDeps,
 ): Promise<void> {
-  const { mappings, requireAdmin, resolveAuditContext } = deps;
+  const { mappings, requireAdmin } = deps;
   const BASE = '/api/v1/admin/linkedin-ads';
 
   app.get(
@@ -56,7 +53,7 @@ export async function registerLinkedInAdsAdminRoutes(
     { preHandler: requireAdmin(LINKEDIN_ADS_WRITE_PERMISSION) },
     async (request, reply) => {
       const body = createLinkedInConversionMappingSchema.parse(request.body);
-      const created = await mappings.create(body, resolveAuditContext(request));
+      const created = await mappings.create(body);
       return reply.status(201).send({ data: created });
     },
   );
@@ -66,11 +63,7 @@ export async function registerLinkedInAdsAdminRoutes(
     { preHandler: requireAdmin(LINKEDIN_ADS_WRITE_PERMISSION) },
     async (request) => {
       const body = updateLinkedInConversionMappingSchema.parse(request.body);
-      const updated = await mappings.update(
-        request.params.id,
-        body,
-        resolveAuditContext(request),
-      );
+      const updated = await mappings.update(request.params.id, body);
       return { data: updated };
     },
   );
@@ -79,7 +72,7 @@ export async function registerLinkedInAdsAdminRoutes(
     `${BASE}/conversion-mappings/:id`,
     { preHandler: requireAdmin(LINKEDIN_ADS_WRITE_PERMISSION) },
     async (request, reply) => {
-      await mappings.remove(request.params.id, resolveAuditContext(request));
+      await mappings.remove(request.params.id);
       return reply.status(204).send();
     },
   );

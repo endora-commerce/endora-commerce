@@ -166,3 +166,121 @@ describe('cart page — the rejection of the previous basket (issue #650)', () =
     expect(html).not.toContain('role="alert"');
   });
 });
+
+describe('cart page — the buyer changed organization (issue #3375)', () => {
+  const skipped = [{ productId: 'p-gone', productName: 'Retired bolt', reason: 'not_purchasable' as const }];
+  it.each([
+    ['en-US', 1, false, 'We moved the products in your cart; the prices and availability are those of your new organization.'],
+    ['pl-PL', 1, false, 'Produkty z koszyka przenieśliśmy; obowiązują dla nich ceny i dostępność nowej organizacji.'],
+    ['en-US', 0, false, 'The products in your previous cart cannot be bought there.'],
+    ['pl-PL', 0, false, 'Produktów z poprzedniego koszyka nie można w niej kupić.'],
+    ['en-US', 0, true, 'Your previous cart was made from a quote for your previous organization, so it was not moved.'],
+    ['pl-PL', 0, true, 'Poprzedni koszyk powstał z oferty dla poprzedniej organizacji, dlatego nie został przeniesiony.'],
+  ])('says in %s what came along (%i lines, quote: %s)', async (l, carriedLineCount, quoteLeftBehind, sentence) => {
+    locale = l;
+    cart = {
+      ...summary(carriedLineCount > 0 ? [line('1', 1)] : []),
+      previousOrganization: { carriedLineCount, quoteLeftBehind, skippedLines: quoteLeftBehind ? [] : skipped },
+    };
+    const html = await render();
+    expect(html).toContain(sentence);
+    expect(html.includes('Retired bolt')).toBe(!quoteLeftBehind);
+  });
+
+  it.each([
+    ['en-US', 'Your role in the new organization does not allow creating a cart, so the products in your previous cart were not moved.'],
+    ['pl-PL', 'Twoja rola w nowej organizacji nie pozwala tworzyć koszyków, dlatego produkty z poprzedniego koszyka nie zostały przeniesione.'],
+  ])('says in %s that the new role may not create a cart', async (l, sentence) => {
+    locale = l;
+    cart = {
+      ...summary([]),
+      previousOrganization: { carriedLineCount: 0, quoteLeftBehind: false, skippedLines: [], creationNotAllowed: true },
+    };
+    expect(await render()).toContain(sentence);
+  });
+});
+
+describe('cart page — an approved cart back with its approver', () => {
+  it.each([
+    ['en-US', 'The coupon SPRING no longer applies', 'Your cart is awaiting approval in your organization.'],
+    ['pl-PL', 'Kupon SPRING już nie obowiązuje', 'Twój koszyk oczekuje na akceptację w Twojej organizacji.'],
+  ])('names the coupon that stopped applying, in %s', async (l, why, waiting) => {
+    locale = l;
+    const pending: CartSummary = { ...summary([line('1', 1)]), approvalStatus: 'pending', primaryCta: 'awaiting_approval' };
+    cart = pending;
+    expect(await render()).toContain(waiting);
+    cart = {
+      ...pending,
+      approvalReturn: { cause: 'coupon_dropped', code: 'SPRING', reason: 'expired', returnedAt: '2026-12-28T09:00:00.000Z' },
+    };
+    expect(await render()).toContain(why);
+  });
+
+  // Issue #3633
+  it.each([
+    ['en-US', 'prices_updated', 'Prices in your cart have changed since it was approved.'],
+    ['pl-PL', 'prices_updated', 'Ceny w Twoim koszyku zmieniły się po akceptacji.'],
+  ] as const)('says why the system returned it, in %s (%s)', async (l, cause, why) => {
+    locale = l;
+    cart = {
+      ...summary([line('1', 1)]),
+      approvalStatus: 'pending',
+      primaryCta: 'awaiting_approval',
+      approvalReturn: { cause, returnedAt: '2026-12-28T09:00:00.000Z' },
+    };
+    expect(await render()).toContain(why);
+  });
+
+  it.each([
+    ['en-US', 'If you change it, the approval is withdrawn', 'Your cart was changed after it was approved, so the approval was withdrawn.', 'Submit for approval'],
+    ['pl-PL', 'Jeśli go zmienisz, akceptacja zostanie wycofana', 'Twój koszyk zmienił się po akceptacji, więc akceptacja została wycofana.', 'Zgłoś do akceptacji'],
+  ])('warns before a change of an approved cart, and says after it that the cart must be sent again, in %s', async (l, before, after, submit) => {
+    locale = l;
+    const approved: CartSummary = { ...summary([line('1', 1)]), approvalStatus: 'approved', primaryCta: 'checkout' };
+    cart = approved;
+    const warned = await render();
+    expect(warned).toContain(before);
+    expect(warned).not.toContain(after);
+    cart = {
+      ...approved,
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' },
+    };
+    const withdrawn = await render();
+    expect(withdrawn).toContain(after);
+    expect(withdrawn).toContain(submit);
+    expect(withdrawn).not.toContain(before);
+  });
+});
+
+// `specs/225-cart-approval-limit/` FR-018.
+describe('cart page — the organization’s approval limit', () => {
+  it.each([
+    ['en-US', 'Carts up to PLN\u00a0500.00 net need no approval.'],
+    ['pl-PL', 'Koszyki do 500,00\u00a0zł netto nie wymagają akceptacji.'],
+  ])('is named to the buyer it applies to, in %s', async (l, sentence) => {
+    locale = l;
+    cart = { ...summary([line('1', 1)]), approvalStatus: 'not_required', approvalLimit: { amount: 500, currency: 'PLN' } };
+    expect(await render()).toContain(sentence);
+    cart = { ...cart, approvalLimit: null };
+    expect(await render()).not.toContain(sentence);
+  });
+
+  it.each([
+    ['en-US', 'Submit for approval'],
+    ['pl-PL', 'Zgłoś do akceptacji'],
+  ])('a cart over it once its coupon came off says both, in %s', async (l, submit) => {
+    locale = l;
+    cart = {
+      ...summary([line('1', 1)]),
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalLimit: { amount: 500, currency: 'PLN' },
+      couponDroppedThisRead: { code: 'SPRING', reason: 'expired' },
+    };
+    const html = await render();
+    expect(html).toMatch(/SPRING[^<]*/);
+    expect(html).toContain(submit);
+  });
+});

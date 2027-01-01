@@ -6,10 +6,11 @@
  * profile bodies, and every writer `customer_accounts` registers with
  * `ctx.fieldSets` is proven by its own Command: the Command is that action's,
  * supplies hook data, and the writer's projection of that hook data returns
- * every key it claims to write. The two registrations are rule-check-only
- * writers (D-300.33): skipped as buyer self-service when the storefront says
- * so, bound when a system caller does not — the rule check itself is proven on
- * the real bus in `backend/test/unit/customer_accounts/`.
+ * every key it claims to write. The two self-registrations are no writers
+ * since D-300.96 (issue #2023): their child `customer_account.create` writes the
+ * account and is held to the rule, inheriting the registration's buyer
+ * self-service claim — proven on the real bus in
+ * `backend/test/unit/customer_accounts/`.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -29,10 +30,6 @@ import { makeSetCustomerCustomFieldValuesCommand } from '../commands/customer-ac
 import { makeUpdateCustomerAccountProfileCommand } from '../commands/customer-account-profile.commands.js';
 import { makeRegisterSocialCommand } from '../commands/customer-account-register-social.command.js';
 import { makeRegisterStandaloneCommand } from '../commands/customer-account-register-standalone.command.js';
-import {
-  CUSTOMER_ACCOUNT_REGISTER_SOCIAL_RULE_CHECK,
-  CUSTOMER_ACCOUNT_REGISTER_STANDALONE_RULE_CHECK,
-} from '../commands/customer-account-registration.rule-check.js';
 import type { CustomerAccount } from '../entities/customer-account.entity.js';
 import { toCustomerAccountRecord } from '../services/customer-account-ports.js';
 import { customerAccountFieldSetRegistration } from './customer-account-field-set.js';
@@ -87,10 +84,18 @@ async function createCommand(grant: boolean = false) {
   return prepared.command({ organizationId: ORG_ID, organizationRoleId: ROLE_ID });
 }
 
+/** A preparation the builders below only read the id of: neither Command is run here. */
+const PREPARED = {
+  customerAccountId: ACCOUNT_ID,
+  command: () => {
+    throw new Error('not run here');
+  },
+};
+
 function standalone(options: { buyerSelfService?: true } = {}) {
   return makeRegisterStandaloneCommand(
     { personalOrganizations: provisioning },
-    { email: 'ada@example.test', firstName: 'Ada', lastName: 'Lovelace', passwordHash: 'hashed' },
+    { email: 'ada@example.test', firstName: 'Ada', lastName: 'Lovelace', account: PREPARED },
     options.buyerSelfService ? { buyerSelfService: GRANTS.grantOf('customer_account.register_standalone') } : {},
   );
 }
@@ -98,7 +103,7 @@ function standalone(options: { buyerSelfService?: true } = {}) {
 function social() {
   return makeRegisterSocialCommand(
     { personalOrganizations: provisioning, buyerSelfService: GRANTS.grantOf('customer_account.register_social') },
-    { customerAccountId: ACCOUNT_ID, email: 'ada@example.test', passwordHash: 'hashed', salesChannelId: CHANNEL, preferredLanguage: null },
+    { account: PREPARED, email: 'ada@example.test', salesChannelId: CHANNEL },
   );
 }
 
@@ -117,11 +122,11 @@ describe('CUSTOMER_ACCOUNT_FIELD_SET agrees with the account’s admin write bod
 describe('the writers customer_accounts registers (T048, I-5)', () => {
   it('lists every bus write of a field of the set as a writer, except the erasure (D-300.54)', () => {
     expect(customerAccountFieldSetRegistration.set).toBe(CUSTOMER_ACCOUNT_FIELD_SET);
+    // D-300.96 (issue #2023) — the self-registrations write no account row:
+    // their child `customer_account.create` does, and is the writer.
     expect(customerAccountFieldSetRegistration.writers.map((candidate) => candidate.on.action).sort()).toEqual([
       'customer.custom_fields.update',
       'customer_account.create',
-      'customer_account.register_social',
-      'customer_account.register_standalone',
       'customer_account.update_profile',
     ]);
   });
@@ -146,8 +151,6 @@ describe('the writers customer_accounts registers (T048, I-5)', () => {
         command: makeSetCustomerCustomFieldValuesCommand({ customerAccountId: ACCOUNT_ID, merge: async (current) => current, toRecord }),
         result: account(),
       },
-      'customer_account.register_standalone': { command: standalone({ buyerSelfService: true }), result: account() },
-      'customer_account.register_social': { command: social(), result: { id: ACCOUNT_ID, organizationId: ORG_ID } },
     });
   });
 
@@ -161,31 +164,10 @@ describe('the writers customer_accounts registers (T048, I-5)', () => {
     }
   });
 
-  it('registers both registrations as rule-check-only creates that no module may hook (D-300.33)', () => {
-    for (const [action, ref] of [
-      ['customer_account.register_standalone', CUSTOMER_ACCOUNT_REGISTER_STANDALONE_RULE_CHECK],
-      ['customer_account.register_social', CUSTOMER_ACCOUNT_REGISTER_SOCIAL_RULE_CHECK],
-    ] as const) {
-      const registration = writer(action);
-      expect(registration.on).toBe(ref);
-      expect(registration.ruleCheckOnly, action).toBe(true);
-      expect(registration.mode, action).toBe('create');
-      expect([...registration.writes].sort(), action).toEqual(['email', 'firstName', 'lastName']);
-      expect(hookable.has(action), action).toBe(false);
-    }
-  });
-
-  it('projects a registration’s profile as the record it wrote, with no before-state', () => {
-    expect(writer('customer_account.register_standalone').project(standalone().hookData!(account()))).toEqual({
-      before: null,
-      after: { email: 'ada@example.test', firstName: 'Ada', lastName: 'Lovelace' },
-    });
-    // A federated sign-in carries no name: the account is written with empty
-    // ones, and the projection says so rather than leaving them out.
-    expect(writer('customer_account.register_social').project(social().hookData!({ id: ACCOUNT_ID, organizationId: ORG_ID }))).toEqual({
-      before: null,
-      after: { email: 'ada@example.test', firstName: '', lastName: '' },
-    });
+  it('registers no rule-check-only writer: the registrations declare no hook data (D-300.96)', () => {
+    expect(customerAccountFieldSetRegistration.writers.filter((candidate) => candidate.ruleCheckOnly === true)).toEqual([]);
+    expect(standalone().hookData).toBeUndefined();
+    expect(social().hookData).toBeUndefined();
   });
 
   it('names only the profile fields a profile edit changed', () => {
@@ -238,9 +220,9 @@ describe('who declares a write buyer self-service (D-300.10 as amended by D-300.
 });
 
 describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
-  it('lists exactly the rule-check-only writers this module registers', () => {
+  it('lists exactly the rule-check-only writers this module registers: none since D-300.96', () => {
     const ruleCheckOnly = customerAccountFieldSetRegistration.writers.filter((candidate) => candidate.ruleCheckOnly === true).map((candidate) => candidate.on.action);
     expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
-    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual(['customer_account.register_social', 'customer_account.register_standalone']);
+    expect([...(manifest.ruleCheckActions ?? [])]).toEqual([]);
   });
 });

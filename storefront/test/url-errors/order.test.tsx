@@ -20,10 +20,10 @@ const order = {
   organizationId: 'org-1',
   status: 'new',
   paymentStatus: 'failed',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'card', name: {}, kind: 'gateway' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'card', name: 'Payment', kind: 'gateway' },
   items: [],
   subtotal: 100,
   taxTotal: 23,
@@ -72,7 +72,7 @@ vi.mock('../../lib/api/orders', async () => {
     cloneOrderToQuote: refuse,
   };
 });
-vi.mock('../../lib/api/returns', () => ({ getReturnable: async () => ({ eligible: false, lines: [] }) }));
+vi.mock('../../lib/api/returns', () => ({ getWithdrawalAvailability: async () => ({ available: false }), getReturnable: async () => ({ eligible: false, lines: [] }) }));
 vi.mock('../../lib/api/invoices', () => ({
   listMyOrderInvoices: async () => [],
   invoiceDownloadUrl: () => '#',

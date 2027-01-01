@@ -174,11 +174,11 @@ export function RoleEditorForm({
       <RolePermissionsFields groups={groups} granted={granted} locale={locale} t={t} />
       <div className="b2b-auth__actions flex flex-wrap items-center gap-3">
         <CartSubmitButton
-          className="btn btn--dark min-h-11"
+          className="btn btn--dark min-h-touch"
           label={role ? t('account.roles.editor.save') : t('account.roles.editor.create')}
           pendingLabel={role ? t('account.roles.editor.saving') : t('account.roles.editor.creating')}
         />
-        <LocalizedLink href={cancelHref} className="btn btn--ghost min-h-11">
+        <LocalizedLink href={cancelHref} className="btn btn--ghost min-h-touch">
           {t('account.common.cancel')}
         </LocalizedLink>
       </div>

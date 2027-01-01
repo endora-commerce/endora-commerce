@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
+import { CUSTOMER_ACCOUNT_CREATED_EVENT } from '@endora-commerce/contracts';
 import type {
+  CartShoppingListRegistryPort,
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
@@ -12,8 +14,10 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { shoppingListsModule, type ShoppingListsModuleOptions } from './plugin.js';
 import { ShoppingListService } from './services/shopping-list-service.js';
+import { createCartShoppingLists } from './services/cart-shopping-lists.js';
 import { ShoppingListItem } from './entities/shopping-list-item.entity.js';
 import { ShoppingList } from './entities/shopping-list.entity.js';
 import { ShoppingListOrganizationMergeParticipant } from './merge/organization-merge-participant.js';
@@ -37,10 +41,8 @@ import { ShoppingListOrganizationMergeParticipant } from './merge/organization-m
  * One name stays a composition's, and it is a genuine cross-module reach this
  * module must not make directly: the RFQ service it converts a list into.
  *
- * The third is gone. `exposeShoppingListService` was a contribution pointing
- * *outward*, and T136 inverted it: `carts` owns the bridge now and this module
- * provides `shoppingListService` as an ordinary port, which is what the comment
- * here predicted would happen when `carts` converted.
+ * The third is gone. `carts` owns the bridge its basket reaches the lists
+ * through, and this module registers itself there at boot (issue #3111).
  *
  * The cart write surface is read as a port for the same reason — and deleting
  * the degraded copy this module used to build is the substantive half of that
@@ -70,16 +72,21 @@ export interface ShoppingListsCradle {
   readonly cartWritePort: CartWritePort;
   /** This module's one service; the subscription below reads it per event. */
   readonly shoppingListService: ShoppingListService;
-  /** Contribution outward: `carts` reads the service through this until it converts. */
+  /**
+   * Contribution point: hands this module's service to the composition. Nothing here needs it since issue
+   * #3111; a composition that still contributes it is still called.
+   *
+   * @deprecated since 0.117.0; use `cartShoppingListRegistry` instead.
+   */
   readonly shoppingListServiceSink: (service: ShoppingListService) => void;
   readonly shoppingLists: ReturnType<typeof shoppingListsModule>;
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ shoppingListsCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   const permissions = lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort');
   ctx.di.register({
-    // Contribution point, defaulted to a no-op: a composition with no `carts`
-    // save-to-list bridge simply never asks for the service.
     shoppingListServiceSink: ctx
       .asFunction((): ShoppingListsCradle['shoppingListServiceSink'] => () => undefined)
       .singleton(),
@@ -131,8 +138,8 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
-   * Eagerly provision a "Default" shopping list when an org-attached customer is
-   * created — registration, admin direct-create, invitation accept — so the list
+   * Eagerly provision a "Default" shopping list when a customer account is
+   * created, whichever way (issue #2654: a private customer's too), so the list
    * exists immediately instead of only on first storefront read. `ensureDefault`
    * is idempotent, so a redundant event is harmless.
    *
@@ -140,7 +147,7 @@ export function registerModule(ctx: ModuleContext): void {
    * `shopping_lists` still created rows in its own tables while every route that
    * could show them refused (issue #107).
    */
-  ctx.subscribe('customer_account.created.v1', async (payload) => {
+  ctx.subscribe(CUSTOMER_ACCOUNT_CREATED_EVENT, async (payload) => {
     const { customerAccountId, organizationId } = payload as {
       customerAccountId: string;
       organizationId: string;
@@ -148,6 +155,13 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx
       .cradle<ShoppingListsCradle>()
       .shoppingListService.ensureDefault({ customerAccountId, organizationId });
+  });
+
+  // Issue #3111 — the basket saves a line to a list and takes a list in, in every composition. A contribution
+  // hook, without a presence probe: `carts` asks at every use.
+  const cartShoppingLists = createCartShoppingLists(() => ctx.cradle<ShoppingListsCradle>().shoppingListService);
+  ctx.onBoot(() => {
+    lazyPort<CartShoppingListRegistryPort>(ctx, 'cartShoppingListRegistry').register('shopping_lists', cartShoppingLists);
   });
 
   // `specs/192-organization-merge/` T051 — this module's part of an

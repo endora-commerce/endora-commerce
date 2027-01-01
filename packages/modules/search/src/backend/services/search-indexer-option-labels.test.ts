@@ -97,10 +97,13 @@ function indexer(loads: { listByFlag: number }): SearchIndexer {
     categories: {
       listAssignmentsForProducts: async () => [],
       listProductIdsInSubtree: async () => [PRODUCT_ID, PRODUCT_ID, PRODUCT_ID],
+      listProductIdsInSubtrees: async () => [PRODUCT_ID, PRODUCT_ID, PRODUCT_ID],
     },
     channelMembership: {
       listEntityIdsForChannel: async () => ({ entityIds: [PRODUCT_ID], total: 1 }),
       listChannelsForEntity: async () => channels.map((c) => ({ id: c.id })),
+      // Spec 202 — `upsertProduct` is `syncProducts` of one id, which asks per channel.
+      filterEntityIdsInChannel: async (_channelId: string, _type: string, ids: readonly string[]) => [...ids],
     },
     availability: {
       describeChannelAvailability: async () =>

@@ -1,16 +1,12 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { FastifyRequest } from 'fastify';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import { MetaConfigService } from './services/meta-config.service.js';
-import {
-  MetaCustomEventMappingsService,
-  type MetaAuditContext,
-} from './services/custom-event-mappings.service.js';
+import { MetaCustomEventMappingsService } from './services/custom-event-mappings.service.js';
 import { registerMetaAdsAdminRoutes } from './routes.admin.js';
 import { registerMetaAdsStorefrontRoutes } from './routes.storefront.js';
 import { MetaCustomEventMapping } from './entities/meta-custom-event-mapping.entity.js';
@@ -36,11 +32,10 @@ import { MetaCustomEventMapping } from './entities/meta-custom-event-mapping.ent
  * The same shape is in `linkedin_ads`, `google_analytics` and
  * `google_tag_manager`; the first is converted alongside this one.
  *
- * `auditLog` stops being optional. It is the append-only sink for mapping
- * changes — the record of who altered the pixel's event mapping — and an
- * optional audit sink defaults to *not recording*. Both roots passed one, so
- * nothing was lost; this is the ninth time in this transition that shape has
- * been removed rather than the ninth incident.
+ * The mapping writes run as Commands on the required `commandBus` (issue
+ * #2474), which records each write's audit entry — the record of who altered
+ * the pixel's event mapping — and names the acting admin itself; the audit
+ * writer and the actor resolver this module once took are gone.
  */
 
 interface MetaAdsServices {
@@ -52,11 +47,9 @@ interface MetaAdsServices {
 
 export interface MetaAdsCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  readonly commandBus: CommandBus;
   readonly settingsReadPort: SettingsReadPort;
   readonly requireAdmin: RequireAdminFactory;
-  /** How this composition names the acting admin; `null` for a non-admin caller. */
-  readonly adminAuditActorResolver: (request: FastifyRequest) => MetaAuditContext;
   readonly metaAdsServices: MetaAdsServices;
 }
 
@@ -64,7 +57,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     metaAdsServices: ctx
       .asFunction(
-        ({ emFactory, auditLogService }: MetaAdsCradle): MetaAdsServices => {
+        ({ emFactory, commandBus }: MetaAdsCradle): MetaAdsServices => {
           const revalidator = new StorefrontRevalidator({
             baseUrl: process.env['STOREFRONT_BASE_URL'],
             secret: process.env['REVALIDATE_SECRET'],
@@ -74,7 +67,7 @@ export function registerModule(ctx: ModuleContext): void {
           };
           const mappings = new MetaCustomEventMappingsService(
             emFactory,
-            auditLogService,
+            commandBus,
             invalidateConfig,
           );
           const configService = new MetaConfigService(
@@ -95,14 +88,12 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   ctx.routes(async (app) => {
-    const { metaAdsServices, requireAdmin, adminAuditActorResolver } =
-      ctx.cradle<MetaAdsCradle>();
+    const { metaAdsServices, requireAdmin } = ctx.cradle<MetaAdsCradle>();
     metaAdsServices.revalidator.setLogger(app.log);
     await registerMetaAdsStorefrontRoutes(app, { configService: metaAdsServices.configService });
     await registerMetaAdsAdminRoutes(app, {
       mappings: metaAdsServices.mappings,
       requireAdmin,
-      resolveAuditContext: adminAuditActorResolver,
     });
   });
 }

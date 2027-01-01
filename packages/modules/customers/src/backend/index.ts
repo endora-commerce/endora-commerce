@@ -3,7 +3,8 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { AuditPort, AuditRedactionPort } from '@endora-commerce/platform/kernel';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import {
+  type PersonalOrganizationReadPort, ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
   Actor,
@@ -26,7 +27,9 @@ import type {
   CustomerAccountPreferencePort,
   CustomerAccountReadPort,
   CustomerAuthPort,
+  CustomerAccountValueChangeReadPort,
   CustomerGroupReadPort,
+  PermissionReadPort,
   CustomerPasswordResetPort,
   DefaultPreferencePort,
   EmailDefaultsRegistryPort,
@@ -36,10 +39,14 @@ import type {
   OrderListPort,
   OrderReadPort,
   OrganizationDetailsPort,
+  OrganizationMailChannelPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
+  CustomerEmailVerificationPort,
+  CustomerSignInCompletionPort,
   PersonalOrganizationPort,
   RfqCustomerPort,
+  CommunicationConsentPort,
   TemplateEmailPort,
   VatValidator,
 } from '@endora-commerce/contracts';
@@ -54,6 +61,7 @@ import {
   currentSalesChannel,
   lazyPort,
   deferRequireAdmin,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -61,9 +69,8 @@ import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { CUSTOMERS_SETTING_CODES } from '../manifest.js';
 import { customersModule, type CustomersModuleOptions } from './plugin.js';
-import { startAddressBookRetirement } from './workers/address-book-retirement-worker.js';
+import { removeRetiredAddressBookQueue } from './workers/retired-address-book-queue.js';
 import { startAnonymizationSweep } from './workers/anonymization-sweep-worker.js';
-import { CustomerAddress } from './entities/customer-address.entity.js';
 import { ADMIN_PASSWORD_RESET_DEFAULT } from './email-templates/transactional-defaults.js';
 import { ADMIN_PASSWORD_RESET_EMAIL_CODE } from './services/admin-password-reset-email.js';
 
@@ -111,9 +118,10 @@ import { ADMIN_PASSWORD_RESET_EMAIL_CODE } from './services/admin-password-reset
 /** What `customers` resolves from the container, and the names it owns. */
 export interface CustomersCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
   /** Platform-owned, beside the writer (issue #844); the retention sweep's. */
   readonly auditRedactionService: AuditRedactionPort;
+  /** The kernel's audit port: the customer's change history (issue #3627). */
+  readonly auditLogService: AuditPort;
   readonly settingsReadPort: SettingsReadPort;
   readonly salesChannelResolutionPort: SalesChannelResolutionPort;
   readonly requireAdmin: RequireAdminFactory;
@@ -149,8 +157,8 @@ export interface CustomersCradle {
   readonly processRunsWorkers: boolean;
   /**
    * The connection a module may build a BullMQ queue on; `undefined` is a
-   * composition that wants no queues, and neither the address-book retirement
-   * job's consumer nor the anonymization sweep's is then built.
+   * composition that wants no queues: the anonymization sweep's consumer is
+   * then not built, and the retired address-book queue is left alone.
    */
   readonly moduleQueueRedis: Redis | undefined;
   readonly customers: ReturnType<typeof customersModule>;
@@ -274,16 +282,15 @@ export function registerModule(ctx: ModuleContext): void {
     );
 
   // `specs/173-b2c-address-book-merge/` release 1 removed
-  // `customerAddressReadPort`: the personal address book is retired, and its
-  // one consumer, `quick_order`, reads the Organization book only (#769).
+  // `customerAddressReadPort` and release 2 the personal address book itself:
+  // every customer's one book is their Organization's (#769).
 
   ctx.di.register({
     customers: ctx
       .asFunction(
-        ({ emFactory, auditLogService, auditRedactionService }: CustomersCradle) =>
+        ({ emFactory, auditRedactionService, auditLogService }: CustomersCradle) =>
           customersModule({
             emFactory,
-            auditLogService,
             auditRedactionService,
             // Every one of these is another module's gated port and is stored by
             // the constructor, so a singleton may not hold one directly.
@@ -336,6 +343,8 @@ export function registerModule(ctx: ModuleContext): void {
               ctx,
               'organizationDetailsPort',
             ),
+            customerSignInCompletionPort: lazyPort<CustomerSignInCompletionPort>(ctx, 'customerSignInCompletionPort'),
+            customerEmailVerificationPort: lazyPort<CustomerEmailVerificationPort>(ctx, 'customerEmailVerificationPort'),
             personalOrganizationPort: lazyPort<PersonalOrganizationPort>(
               ctx,
               'personalOrganizationPort',
@@ -348,8 +357,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `addresses`' read: the customer's Organization book, every
             // customer's one address book (`specs/173-b2c-address-book-merge/`).
             addressReadPort: lazyPort<AddressReadPort>(ctx, 'addressReadPort'),
-            // …and its write: the release-1 retirement job moves B2C rows
-            // through it, and the retention sweep anonymizes with it (OD-7).
+            // …and its write: the retention sweep anonymizes with it (OD-7).
             addressServicePort: lazyPort<AddressServicePort>(ctx, 'addressServicePort'),
             customFieldValues: lazyPort<CustomFieldValuePort>(ctx, 'customFieldValueService'),
             // `specs/193-admin-form-extensions/` D-300.56 — the definitions
@@ -365,6 +373,16 @@ export function registerModule(ctx: ModuleContext): void {
             // (`specs/157-custom-fields-list-filters/`).
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             rfqService: lazyPort<RfqCustomerPort>(ctx, 'rfqService'),
+            // Issue #3627 — the customer's change history: the platform's audit log for what
+            // happened, `customer_accounts`' value store for the values.
+            history: {
+              auditLog: auditLogService,
+              adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+              permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+              valueChanges: lazyPort<CustomerAccountValueChangeReadPort>(ctx, 'customerAccountValueChangeReadPort'),
+              customerGroups: lazyPort<CustomerGroupReadPort>(ctx, 'customerGroupReadPort'),
+            },
+            communicationConsentPort: lazyPort<CommunicationConsentPort>(ctx, 'communicationConsentPort'),
             // Issue #108 — `organizations`' scope, not a private copy of its
             // wiring. The copy this replaces omitted the optional subtree deps,
             // so feature 056's roll-up was skipped for every block / unblock /
@@ -420,8 +438,14 @@ export function registerModule(ctx: ModuleContext): void {
             // the port's own contract: a switched-off `quick_order` answers 503
             // `MODULE_DISABLED` at the seam rather than half a set of defaults.
             defaultPreferencePort: lazyPort<DefaultPreferencePort>(ctx, 'defaultPreferencePort'),
-            storefrontBaseUrl: cradle().storefrontBaseUrl,
-            linkChannel: () => cradle().salesChannelResolutionPort.getSystemDefault(),
+            storefrontAddressFor: createStorefrontAddressResolver(
+              (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+              cradle().storefrontBaseUrl,
+            ),
+            linkChannel: async (organizationId) =>
+              cradle().salesChannelResolutionPort.getById(
+                await lazyPort<OrganizationMailChannelPort>(ctx, 'organizationMailChannelPort').mailChannelIdFor(organizationId),
+              ),
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
             resolveCustomerActor: (req: FastifyRequest) => cradle().customerActorResolver(req),
@@ -429,6 +453,7 @@ export function registerModule(ctx: ModuleContext): void {
               cradle().customerModerationActorResolver(req),
             // The three reads that used to be a root's, one of them exercised
             // by no test at all — see the note above.
+            personalOrganizationReadPort: lazyPort<PersonalOrganizationReadPort>(ctx, 'personalOrganizationReadPort'),
             resolveAllowRegistrationWithoutOrganization: () =>
               readChannelSetting(
                 CUSTOMERS_SETTING_CODES.ALLOW_REGISTRATION_WITHOUT_ORGANIZATION,
@@ -452,31 +477,23 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await cradle().customers.plugin(app);
 
-    // `specs/173-b2c-address-book-merge/` release 1 — the one-time job that
-    // retires the personal address book (plan R-1). Attached here, where
-    // `app.log` exists and a `BACKEND_ROLE=worker` process reaches it, and
-    // through `ctx.worker` — `defineModuleWorker('customers', …)` — so it runs
-    // only while this module is present. Built only where the host says this
-    // process consumes queues and offers a connection; the shared test server
-    // says neither and drives the service directly.
-    await startAddressBookRetirement({
+    // `specs/173-b2c-address-book-merge/` release 2 — the release-1 job that
+    // retired the personal address book is gone with its table, and nothing
+    // consumes its queue. What a release-1 process left there is removed at
+    // each boot of a process that consumes queues, so it does not sit in Redis
+    // for good; a failure is logged and the boot goes on.
+    await removeRetiredAddressBookQueue({
       processRunsWorkers: cradle().processRunsWorkers,
       moduleQueueRedis: cradle().moduleQueueRedis,
-      retirement: cradle().customers.handle().addressBookRetirement,
       log: ctx.log,
-      attach: (worker) => ctx.worker(worker, { logger: app.log }),
-      onClose: (close) => {
-        app.addHook('onClose', close);
-      },
     });
 
     // The clock of the retention sweep (issue #677): a daily Job Scheduler and
     // its consumer. Until this call existed nothing ran
     // `AnonymizationSweepWorker.sweep()` at all, so a deleted account kept its
     // personal data past `customers.deletion_retention_days` indefinitely.
-    // Attached and gated exactly as the job above: through `ctx.worker`, so no
-    // tick runs while this module is off, and only where this process consumes
-    // queues.
+    // Attached through `ctx.worker`, so no tick runs while this module is off,
+    // and only where this process consumes queues.
     await startAnonymizationSweep({
       processRunsWorkers: cradle().processRunsWorkers,
       moduleQueueRedis: cradle().moduleQueueRedis,
@@ -530,7 +547,9 @@ export function registerModule(ctx: ModuleContext): void {
  * which is the third source of `check:module-boundary`'s `table→owner` map and
  * the package pass of `check-entity-tenant-classification`. A missing array is
  * answered with `[]` — zero entities registered, no error anywhere.
+ *
+ * Empty since `specs/173-b2c-address-book-merge/` release 2 dropped
+ * `customer_addresses`, this module's one table: the records it serves are
+ * other modules', read and written through their ports.
  */
-export const entities = [
-  CustomerAddress,
-];
+export const entities: readonly never[] = [];

@@ -103,7 +103,7 @@ describe('174 US7 — immediate actions keep the version (T144)', () => {
     const configurable = await fx.product({ channels: [channel], type: 'configurable' });
     await check(configurable, async () => {
       const base = `/api/v1/admin/catalog/products/${configurable}/variants`;
-      const created = await inject('POST', base, { sku: `T144-V-${fx.run}`, variantAttributeValues: { color: 'red' } });
+      const created = await inject('POST', base, { sku: `T144-V-${fx.run}`, variantAttributeValues: {} });
       expect(created.statusCode, created.body).toBe(201);
       const variantId = (created.json() as { data: { id: string } }).data.id;
       expect((await inject('PATCH', `${base}/${variantId}`, { stockLevel: 3 })).statusCode).toBeLessThan(300);

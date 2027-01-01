@@ -15,6 +15,8 @@ import { isRecordId } from '../../../../lib/record-id';
 import { getServerContext } from '../../../../lib/server-context';
 import { getProductBySlug } from '../../../../lib/api/catalog';
 import { ClearListButton } from '../../../../components/shopping-lists/ClearListButton';
+import { ShoppingListProductCell, shoppingListVariantText } from '../../../../components/shopping-lists/ShoppingListProductCell';
+import { resolveShoppingListProducts } from '../../../../lib/account/shopping-list-products';
 import {
   type CarriedConversionSkip,
   type CarriedReport,
@@ -25,28 +27,24 @@ import {
 } from '../../../../lib/batchReport';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { shoppingListDisplayName } from '../../../../lib/shopping-list-name';
-import { format } from '../../../../lib/i18n/format';
 import { richText } from '../../../../lib/account/labels';
 import { readShoppingListEdits, shoppingListEditorKey } from '../../../../lib/account/shopping-list-edits';
 import { ShoppingListEditor } from '../../../../components/shopping-lists/ShoppingListEditor';
+import { cartApprovalWithdrawnNotice } from '../../../../components/CartApprovalWithdrawnNotice';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { SHOPPING_LIST_ERRORS } from '../../../../lib/account/shopping-list-errors';
 import { rfqConversionRedirect } from '../../../../lib/account/shopping-list-conversion';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
-
-/** Minimal product info shown for a shopping-list row. */
-interface ResolvedProduct {
-  name: string;
-  sku: string;
-  slug: string;
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.shoppingLists.heading'), robots: { index: false, follow: false } };
 }
 
 /**
@@ -96,7 +94,7 @@ export default async function ShoppingListDetailPage({
   const canEdit = abilities.editShoppingLists;
   const notFound = (
     <div>
-      <h2>{t('account.shoppingList.notFound.heading')}</h2>
+      <h1>{t('account.shoppingList.notFound.heading')}</h1>
       <p className="b2b-auth__error">{t('account.shoppingList.notFound.body')}</p>
     </div>
   );
@@ -111,10 +109,6 @@ export default async function ShoppingListDetailPage({
     throw err;
   }
 
-  // Resolve each item's product so the table can show a name + SKU and link to
-  // the product card (the item row only carries the product UUID). The detail
-  // endpoint accepts an id or a slug; failures (archived / removed) fall back
-  // to the raw id so the row still renders.
   /** A counted sentence of this page — "Added 3 items to your cart." — in the page's language. */
   const counted = (base: string, raw: string | undefined): string => t.plural(base, Number(raw ?? 0));
   // Feature 155 (FR-011) — which rows the conversion left out, and why (a minimum included).
@@ -122,22 +116,28 @@ export default async function ShoppingListDetailPage({
   const cartSkipReport = sp.cartAdded !== undefined ? decodeConversionSkips(sp.cartSkips) : { lines: [], more: 0 };
   // Issue #1161 — the quote-request conversion names its skipped rows the same way, each with its reason.
   const rfqSkipReport = sp.rfqAdded !== undefined ? decodeConversionSkips(sp.rfqSkips) : { lines: [], more: 0 };
-  const uniqueProductIds = [...new Set(list.items.map((it) => it.productId))];
-  const resolvedEntries = await Promise.all(
-    uniqueProductIds.map(async (pid): Promise<[string, ResolvedProduct | null]> => {
-      try {
-        const product = await getProductBySlug(pid, ctx);
-        return [pid, { name: product.name, sku: product.sku, slug: product.slug }];
-      } catch {
-        return [pid, null];
-      }
-    }),
+  // Each line's product, read once, for its name, SKU and link. Only a 404 reads as no longer
+  // available; any other failure fails the page (review of #3409).
+  const productsById = await resolveShoppingListProducts(
+    list.items.map((it) => it.productId),
+    (id) => getProductBySlug(id, ctx),
+    locale,
   );
-  const productsById = new Map<string, ResolvedProduct | null>(resolvedEntries);
+
+  /** A skipped line as the table below names it: the product, and the variant that was saved. */
+  const skippedLineName = (skip: CarriedConversionSkip): string => {
+    const product = productsById.get(skip.productId);
+    if (!product) return t('cart.line.unknownProduct');
+    const variantId = list.items.find((it) => it.id === skip.itemId)?.variantId;
+    const variant = product.variants.find((candidate) => candidate.id === variantId);
+    return variant ? `${product.name} (${shoppingListVariantText(variant, t)})` : product.name;
+  };
+
+  const approvalNotice = Number(sp.cartAdded) > 0 ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;
 
   return (
     <>
-      <h2>{shoppingListDisplayName(list, t)}</h2>
+      <h1>{shoppingListDisplayName(list, t)}</h1>
       <p>
         <LocalizedLink href="/shopping-lists" className="b2b-account__link b2b-account__link--standalone">{t('account.shoppingList.backToLists')}</LocalizedLink>
       </p>
@@ -151,11 +151,12 @@ export default async function ShoppingListDetailPage({
             : ''}
         </p>
       ) : null}
+      {approvalNotice}
       <ConversionSkipReport
         id="list-cart-skips"
         heading={t('shoppingList.skip.heading')}
         report={cartSkipReport}
-        productName={(productId) => productsById.get(productId)?.name ?? t('cart.line.unknownProduct')}
+        lineName={skippedLineName}
         locale={locale}
       />
       {sp.rfqAdded !== undefined && Number(sp.rfqAdded) > 0 ? (
@@ -185,7 +186,7 @@ export default async function ShoppingListDetailPage({
         id="list-rfq-skips"
         heading={t('shoppingList.skip.rfqHeading')}
         report={rfqSkipReport}
-        productName={(productId) => productsById.get(productId)?.name ?? t('cart.line.unknownProduct')}
+        lineName={skippedLineName}
         locale={locale}
       />
 
@@ -212,7 +213,7 @@ export default async function ShoppingListDetailPage({
         canConvertToQuote={abilities.convertListToQuote}
         qtyErrorItemId={sp.qtyError ?? null}
         nameError={sp.error === 'NAME_REQUIRED'}
-        heading={<h3 className="mt-10 mb-4">{t('account.common.items')}</h3>}
+        heading={<h2 className="mt-10 mb-4">{t('account.common.items')}</h2>}
         empty={
           <p className="muted">
             {richText(t('account.shoppingList.empty'), {
@@ -224,7 +225,7 @@ export default async function ShoppingListDetailPage({
           id: it.id,
           quantity: it.quantity,
           note: it.note ?? null,
-          product: <ProductCell product={productsById.get(it.productId) ?? null} productId={it.productId} variantId={it.variantId} t={t} />,
+          product: <ShoppingListProductCell product={productsById.get(it.productId) ?? null} variantId={it.variantId} t={t} />,
         }))}
         saveListAction={saveListAction}
         removeAction={removeAction}
@@ -242,38 +243,6 @@ export default async function ShoppingListDetailPage({
   );
 }
 
-/** A line's product: its name and SKU linking to its page, or the id of one that no longer resolves. */
-function ProductCell({
-  product,
-  productId,
-  variantId,
-  t,
-}: {
-  product: ResolvedProduct | null;
-  productId: string;
-  variantId: string | null;
-  t: ReturnType<typeof tForLocale>;
-}): ReactNode {
-  return (
-    <>
-      {product ? (
-        <LocalizedLink href={`/p/${product.slug}`} className="b2b-account__link b2b-account__link--stacked">
-          <span className="font-medium">{product.name}</span>
-          <span className="text-xs text-fg-soft">{format(t('account.common.sku'), { sku: product.sku })}</span>
-        </LocalizedLink>
-      ) : (
-        <span className="text-fg-soft">{productId.slice(0, 8)}</span>
-      )}
-      {variantId ? (
-        <span className="text-xs text-fg-soft">
-          {' · '}
-          {format(t('account.shoppingList.variant'), { id: variantId.slice(0, 8) })}
-        </span>
-      ) : null}
-    </>
-  );
-}
-
 /**
  * Feature 155 (FR-011) / issue #1161 — the rows a conversion left out, each with its product and
  * the reason it was skipped, below the conversion's counted sentence. Renders nothing for an
@@ -283,14 +252,14 @@ function ConversionSkipReport({
   id,
   heading,
   report,
-  productName,
+  lineName,
   locale,
 }: {
   id: string;
   /** The section's heading, in the page's language. */
   heading: string;
   report: CarriedReport<CarriedConversionSkip>;
-  productName: (productId: string) => string;
+  lineName: (skip: CarriedConversionSkip) => string;
   locale: string;
 }): ReactNode {
   if (report.lines.length === 0) return null;
@@ -299,13 +268,13 @@ function ConversionSkipReport({
       aria-labelledby={id}
       className="b2b-auth__warning my-[12px] rounded-md px-[16px] py-[12px] text-[14px]"
     >
-      <h3 id={id} className="m-0 mb-1 text-[14px] font-semibold">
+      <h2 id={id} className="m-0 mb-1 text-[14px] font-semibold">
         {heading}
-      </h3>
+      </h2>
       <ul className="m-0 pl-5 text-[13px]">
         {report.lines.map((skip) => (
           <li key={skip.itemId}>
-            <strong>{productName(skip.productId)}</strong>
+            <strong>{lineName(skip)}</strong>
             {' — '}
             {shoppingListSkipLabel(skip, locale)}
           </li>

@@ -1,5 +1,6 @@
 import {
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
+  QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
@@ -21,6 +22,7 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
  *   - quote_requests.consolidate_lines_on_conversion (boolean, default false, per sales channel)
  *   - quote_requests.line_attribute_columns (string_list of catalog.attribute keys, default [], all channels)
  *   - quote_requests.kind_attribute (string, one single-select catalog.attribute key, default '', all channels)
+ *   - quote_requests.visibility (string enum everyone | own, default everyone, all channels)
  */
 
 export const QUOTE_REQUESTS_SETTING_CODES = {
@@ -33,6 +35,7 @@ export const QUOTE_REQUESTS_SETTING_CODES = {
   CONSOLIDATE_LINES_ON_CONVERSION: 'quote_requests.consolidate_lines_on_conversion',
   LINE_ATTRIBUTE_COLUMNS: 'quote_requests.line_attribute_columns',
   KIND_ATTRIBUTE: 'quote_requests.kind_attribute',
+  VISIBILITY: QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
 } as const;
 
 export const DEFAULT_QUOTE_REQUESTS_EXPIRY_DAYS = 0;
@@ -55,6 +58,17 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'quote_requests',
       valueType: 'boolean',
       defaultValue: true,
+    },
+    {
+      // `specs/222-quote-request-visibility/` — read by `services/quote-visibility.ts`, platform-wide.
+      code: QUOTE_REQUESTS_SETTING_CODES.VISIBILITY,
+      name: 'Who sees a quote request',
+      description:
+        'Which quote requests an administrator sees: "everyone" — every administrator who handles quote requests sees all of them; "own" — only those they created, those assigned to them and those of the organizations they are assigned to. Holders of "See every quote request" see all of them either way. A sales representative never sees more than the organizations they reach.',
+      groupCode: 'quote_requests',
+      valueType: 'string',
+      enumOptions: ['everyone', 'own'],
+      defaultValue: 'everyone',
     },
     {
       code: QUOTE_REQUESTS_SETTING_CODES.EXPIRY_DAYS,
@@ -278,6 +292,13 @@ const QUOTE_NOTIFICATION_EMAILS = [
     variables: [...CUSTOMER_COMMON, V.reason],
   },
   {
+    code: 'quote_request_customer_variant_completed',
+    name: 'Quote completed by the seller (customer)',
+    group: 'quote_requests',
+    description: 'Sent to the customer side when a sales representative sets the last missing variant of a quote the customer was waiting for.',
+    variables: [...CUSTOMER_COMMON, V.validUntil],
+  },
+  {
     code: 'quote_request_operator_submitted',
     name: 'New quote request (operator)',
     group: 'quote_requests',
@@ -358,7 +379,9 @@ export const manifest = defineModuleManifest({
    * install and migration order: `cartWritePort` is the quote-to-cart
    * conversion (the write that used to be `em.create(Cart, …)` from inside this
    * module), and `orderReadPort` is the `order.created.v1` reactor reading the
-   * order that names the quote request it completes. Both fail closed, and both
+   * order that names the quote request it completes, and the VAT rates of an
+   * ordered quote (issue #3166), which are asked for only while `orders` is
+   * present. The conversion and the reactor fail closed, and both
    * owners are the ones that would have to be off for the path to be reachable
    * at all — a conversion with no cart module has nowhere to convert to.
    */
@@ -380,7 +403,20 @@ export const manifest = defineModuleManifest({
         'The order.created.v1 reactor reads the order that names the quote request it ' +
         'completes. Declaring it closes a cycle through carts. The seam fails closed, and ' +
         'the event that triggers it cannot be emitted by an absent orders module, so the ' +
-        'acknowledged edge adds no refusal that was reachable before.',
+        'acknowledged edge adds no refusal that was reachable before. The detail, the lists and ' +
+        'the PDF of a quote that became an order read the VAT rates of its order lines as well ' +
+        '(issue #3166), and ask only while orders is present: without it the quote shows its net ' +
+        'amounts and says its VAT is not known.',
+    },
+    {
+      moduleId: 'orders',
+      port: 'orderQuoteSourcePort',
+      reason:
+        'specs/219-quote-base-document/ (research R-06): sharing a quote based on another one closes the ' +
+        'base under the lock order placement takes before it relies on a quote, so the share asks orders ' +
+        'for that lock on its own transaction. Declaring it closes a cycle through carts, as for ' +
+        'orderReadPort. The seam fails closed: with orders absent, a share that would close its base ' +
+        'fails and writes nothing rather than closing it without the lock; a share that keeps it open never asks.',
     },
   ],
   // This module offers two of its events to outbound webhooks by pushing their
@@ -394,7 +430,7 @@ export const manifest = defineModuleManifest({
       name: 'relatedPayerLinkReadPort',
       kind: 'degrades-without',
       whenAbsent:
-        'A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself.',
+        'A quote request has no linked payer: its only payer candidate is the branch itself. An order placed from a quote naming another payer is stopped.',
       reason:
         'Not `dependencies`: related_payers depends on orders → carts → quote_requests, so the edge would close a ' +
         'cycle, and the payer module would become a dead switch. Every read asks `effectiveState.isPresent` in ' +
@@ -480,10 +516,34 @@ export const manifest = defineModuleManifest({
         '(`specs/179-rfq-and-customer-notifications/` FR-012, FR-060). Nothing in this module fails closed on it, ' +
         'and no table of that owner is referenced from this module’s schema.',
     },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'quote lines are not checked against a visibility category, and the line catalogue and accessory suggestions are not narrowed',
+      reason:
+        'Spec 202 (T084, FR-041, FR-042; research R-23 decision 2). The operator create and modify ' +
+        'Commands ask the port whether the administrator may quote each new or variant-changed line, ' +
+        'and the port raises the refusal. Spec 208 (R-7): the two line-catalogue routes ask the same ' +
+        'port (`checkLines`) which lines the administrator may see and answer a neutral entry for the ' +
+        'others; accessory suggestions (R-10) ask it which requested products and which accessories the ' +
+        'administrator may see. `product_visibility_rules` is deactivatable and off by ' +
+        'default: presence is probed in front of the port (`index.ts`), absent reads as the system ' +
+        'scope, and a call made while present is never caught. No command hook is involved.',
+    },
   ],
   settings,
   // Feature 073 (Constitution XVII) — the operator's activation control.
-  activation: { settingCode: 'quote_requests.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass below are gated with the module (issue #3914).
+  activation: { settingCode: 'quote_requests.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /**
+   * `specs/189-command-middleware/` D-296.13 — the removal of an anonymised customer's own texts
+   * (issue #3914), run from `customer_account.anonymized.v1` and the daily pass, with no field set
+   * behind it.
+   */
+  erasureActions: ['quote_request.erase_customer_texts'],
   /**
    * The error codes this module owns — feature 090 Phase 3
    * (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`
@@ -587,7 +647,9 @@ export const manifest = defineModuleManifest({
     // `specs/192-quote-request-draft-share/` (research R-8) — `share`: a share
     // refused while a line has no agreed price; `details.lines` names them.
     { code: 'QUOTE_INCOMPLETE', tokens: ['share'] },
-    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable'] },
+    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable', 'superseded'] },
+    // Issue #3309 — raised by `orders` at placement; a quote is what it is about.
+    { code: 'QUOTE_PAYER_NOT_USABLE', tokens: ['not_usable', 'not_permitted', 'choose_in_cart', 'mismatch'] },
     { code: 'RFQ_ALREADY_CLAIMED' },
     { code: 'RFQ_EMPTY' },
     { code: 'RFQ_EXPIRED' },
@@ -630,6 +692,21 @@ export const manifest = defineModuleManifest({
       tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
     },
     { code: 'RFQ_CHANNEL_MISMATCH', tokens: ['unnamed'] },
+    // `specs/219-quote-base-document/` — the base-document chain. Minted by this feature;
+    // owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },
+    { code: 'RFQ_SUPERSEDED' },
+    { code: 'RFQ_BASE_QUOTE_ACCEPTED' },
+    { code: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE' },
+    // Issue #3558 — a quote line of a product sold in variants that names none. Minted by this
+    // issue; owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'QUOTE_LINE_VARIANT_MISSING' },
+    { code: 'QUOTE_LINE_HAS_VARIANT' },
+    { code: 'QUOTE_AWAITING_SELLER' },
+    // Issue #943 — a quote request write that carries lines past its body limit (413). Minted by
+    // this issue; owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'QUOTE_REQUEST_TOO_LARGE' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries
@@ -662,7 +739,34 @@ export const manifest = defineModuleManifest({
    * advisory.
    */
   permissions: [
-    { code: 'rfqs:handle', label: 'Handle quote requests', requires: ['price_lists:read'] },
+    {
+      code: 'rfqs:handle',
+      label: 'Handle quote requests',
+      // Issue #177 — the list's organization and customer filters list through
+      // `customers:read`, and the product pickers on the create and detail
+      // screens through `catalog:read`.
+      requires: ['price_lists:read', 'customers:read', 'catalog:read'],
+    },
+    {
+      // Issue #3238 — the reads alone: every admin `GET` that writes nothing answers either this
+      // code or `rfqs:handle`; the writes, the create screen and the PDF stay on `rfqs:handle`.
+      // The list's organization and contact filters list through `customers:read`, and the
+      // quote screen reads the customer's current price of a line with no stored reference
+      // through `price_lists:read` (it shows none without it). The product pickers that need
+      // `catalog:read` are on the create screen and under Modify, which this code does not open.
+      code: 'rfqs:read',
+      label: 'View quote requests',
+      requires: ['price_lists:read', 'customers:read'],
+    },
+    {
+      // `specs/222-quote-request-visibility/` — lifts the module setting `quote_requests.visibility`,
+      // never the Organization reach. No route asks for it: `services/quote-visibility.ts` reads it.
+      // Issue #3238 — it widens what either code reads, so a read-only role holds it beside
+      // `rfqs:read` and a handling role beside `rfqs:handle`; the read code is advised first.
+      code: 'rfqs:see_all',
+      label: 'See every quote request regardless of the visibility setting',
+      requiresAnyOf: [['rfqs:read', 'rfqs:handle']],
+    },
   ],
   /**
    * The buyer action this module gates for an Organization's members
@@ -854,7 +958,8 @@ export const manifest = defineModuleManifest({
    */
   hookableActions: Object.values(QUOTE_REQUEST_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   /**
-   * The two negotiation-policy side tables (feature 146), declared so the
+   * The two negotiation-policy side tables (feature 146), and the record of the accounts whose
+   * texts were removed (issue #3914), declared so the
    * platform verifies their shape at `migrate` and at boot
    * (`specs/187-side-table-extensions/` FR-032): each primary key is a
    * cascading foreign key to its host's, and each entity follows its host's
@@ -865,6 +970,7 @@ export const manifest = defineModuleManifest({
   extends: [
     { entity: 'organizations.Organization', table: 'quote_request_org_policies' },
     { entity: 'customer_accounts.CustomerAccount', table: 'quote_request_account_policies' },
+    { entity: 'customer_accounts.CustomerAccount', table: 'quote_request_customer_erasures' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
@@ -875,7 +981,9 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openInbox.description',
       icon: 'Inbox',
       targetRoute: '/quote-requests',
-      requiredPermission: 'rfqs:handle',
+      // Issue #3451 — offered to a reader as well as a handler, the two codes
+      // the list's `GET` accepts (`requireAdminAny`) and its sidebar entry names.
+      requiredPermission: ['rfqs:read', 'rfqs:handle'],
       keywords: ['rfq', 'quote', 'inbox'],
       keywordsKey: 'actions.openInbox.keywords',
       weight: 310,

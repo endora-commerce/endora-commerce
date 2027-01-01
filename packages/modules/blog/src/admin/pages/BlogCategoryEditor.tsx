@@ -14,9 +14,9 @@ import {
   SaveButtonGroup,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { AssetFieldPicker, ContentLanguageTabs, ScopePicker, UnsavedChangesHint, type ScopePickerValue } from '@endora-commerce/admin-kit/components';
+import { AssetFieldPicker, contentLanguageFallback, ContentLanguageTabs, ScopePicker, UnsavedChangesHint, type ScopePickerValue } from '@endora-commerce/admin-kit/components';
 import { isDraftEqual } from '@endora-commerce/admin-kit/lib';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { PageBuilderEditor } from '@endora-commerce/mod-cms/admin-ui';
 import {
   PageBuilderEditorLayout,
@@ -101,6 +101,7 @@ function emptyCanvas(): Data {
 
 export function BlogCategoryEditor(): ReactNode {
   const t = useTranslation('blog');
+  const { language: adminLanguage } = useTranslationContext();
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const [searchParams] = useSearchParams();
@@ -111,11 +112,13 @@ export function BlogCategoryEditor(): ReactNode {
   const [category, setCategory] = useState<BlogCategoryDetail | null>(null);
   const [parentId, setParentId] = useState<string | null>(initialParentId);
   const [form, setForm] = useState<FormState>(blankForm);
+  // A new one starts in the language the administrator works in; the picker still changes it.
+  const [newLanguage] = useState(() => contentLanguageFallback([], adminLanguage)[0] ?? 'en-US');
   const [scope, setScope] = useState<ScopePickerValue>({
     salesChannelIds: [],
-    languages: ['en-US'],
+    languages: [newLanguage],
   });
-  const [activeLanguage, setActiveLanguage] = useState<string | null>('en-US');
+  const [activeLanguage, setActiveLanguage] = useState<string | null>(newLanguage);
   const [draftDescription, setDraftDescription] = useState<Data | null>(null);
   // Whether the canvas holds something the server does not: the description
   // request is sent only then, so saving a slug does not rewrite an untouched
@@ -171,11 +174,11 @@ export function BlogCategoryEditor(): ReactNode {
     if (!isNew) return;
     setCategory(null);
     setForm(blankForm);
-    setScope({ salesChannelIds: [], languages: ['en-US'] });
-    setActiveLanguage('en-US');
+    setScope({ salesChannelIds: [], languages: [newLanguage] });
+    setActiveLanguage(newLanguage);
     setDraftDescription(null);
     setDescriptionDirty(false);
-  }, [isNew]);
+  }, [isNew, newLanguage]);
 
   /**
    * Another language's fields and description: its unsaved edits when it has any,
@@ -353,7 +356,7 @@ export function BlogCategoryEditor(): ReactNode {
   const discard = (): void => {
     if (!category) {
       setForm(blankForm);
-      setScope({ salesChannelIds: [], languages: ['en-US'] });
+      setScope({ salesChannelIds: [], languages: [newLanguage] });
       return;
     }
     const lang = activeLanguage ?? category.languages[0] ?? 'en-US';
@@ -438,6 +441,8 @@ export function BlogCategoryEditor(): ReactNode {
           <PageBuilderEditor
             data={draftDescription}
             contentKey={`${category.id}:${activeLanguage}`}
+            // Issue #2961 — what the canvas completes while it loads is not an edit.
+            onLoadNormalized={setDraftDescription}
             onChange={(next) => {
               setDraftDescription(next);
               setDescriptionDirty(true);

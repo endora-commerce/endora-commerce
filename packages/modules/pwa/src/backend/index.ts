@@ -8,6 +8,7 @@ import type {
   CustomerAccountReadPort,
   CustomerGroupReadPort,
   CustomerPushPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationDetailsPort,
   SettingWriteValidatorRegistryPort,
@@ -23,12 +24,12 @@ import type {
   SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { pwaModule, type PwaModuleOptions, type PwaModuleResult } from './plugin.js';
 import { createIconAssetValidator } from './services/icon-asset-validator.js';
 import {
   createAssetUrlResolver,
   createChannelCodeResolver,
-  createDefaultChannelIdResolver,
   type PwaCrossModulePorts,
 } from './services/cross-module-context.js';
 import { PushMessageDelivery } from './entities/push-message-delivery.entity.js';
@@ -55,10 +56,9 @@ import { PwaOrganizationMergeParticipant, type PwaMergeParticipantDeps } from '.
  *    `AssetUploadStream`, `AssetDetail` satisfies `{ id: string }` — and the
  *    second is `assetReadPort.resolveUrls` (D-223; it was `getAsset(id).url`
  *    until issue #685, a detail that walks every page for its "used by" list).
- *  - `defaultChannelId` and `channelCodeForId` are the kernel's own
- *    `salesChannelResolutionPort`, a **platform** name (Constitution XII), so
- *    they add nothing to this module's manifest. The second replaces a root's
- *    hand-written `em.findOne(SalesChannel, { id })`, which is what `getById`
+ *  - `channelCodeForId` is the kernel's own `salesChannelResolutionPort`, a
+ *    **platform** name (Constitution XII), so it adds nothing to this
+ *    module's manifest. It replaces a root's hand-written `em.findOne(SalesChannel, { id })`, which is what `getById`
  *    already is.
  *  - `resolveAuditContext` was byte-identical to `adminAuditActorResolver`,
  *    which the platform contributes in `compose-app.ts` and whose own comment
@@ -126,6 +126,8 @@ export interface PwaCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ pwaCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // `specs/192-organization-merge/` T053 — this module's part of an
   // Organization merge, under the key its manifest declares.
   const mergeDeps = (): PwaMergeParticipantDeps => ctx.cradle<PwaMergeParticipantDeps>();
@@ -178,7 +180,6 @@ export function registerModule(ctx: ModuleContext): void {
           // this member cost nothing but the deletion of two closures.
           assetUpload: ports.assets,
           resolveAssetUrl: createAssetUrlResolver(ports.assetReads),
-          defaultChannelId: createDefaultChannelIdResolver(ports.channels),
           channelCodeForId: createChannelCodeResolver(ports.channels),
           // The platform's contribution, read through the cradle per request so
           // a deployment that supplies its own still wins.
@@ -188,6 +189,7 @@ export function registerModule(ctx: ModuleContext): void {
           // reads (and, for the system default channel, `customerPushPort`).
           statusPush: {
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            orderLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
             channels: ports.channels,
             translate: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
           },

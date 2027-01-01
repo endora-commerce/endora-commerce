@@ -5,6 +5,7 @@ import { LanguageService } from '../../../../packages/modules/languages/src/back
 
 import { Language } from '../../helpers/package-entities.js';
 import { runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
+import { languagesTransactionBoundCommandBus } from '../../helpers/languages-command-bus.js';
 
 /**
  * T015 / T016 / T017 / T019 / T023 — LanguageService extended invariants
@@ -30,7 +31,7 @@ describe('LanguageService — extended invariants', () => {
 
   beforeEach(async () => {
     em = await db.beginTx();
-    service = new LanguageService(() => em);
+    service = new LanguageService(() => em, languagesTransactionBoundCommandBus(() => em));
   });
 
   afterEach(async () => {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
-import { nextActionSchema } from './orders.js';
-import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
+import { nextActionSchema, placeOrderRequestSchema } from './orders.js';
+import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 
 /**
  * Quick-order contracts (feature 039). The quick-order page lets buyers
@@ -114,6 +114,12 @@ export const rejectedQuickOrderItemSchema = z.object({
   minimum: z.number().int().positive().optional(),
   /** Feature 155 — on `below_minimum`: the file total the verdict used. */
   productTotal: z.number().int().nonnegative().optional(),
+  /**
+   * Issue #3410 — on `product_not_found`: `true` when the SKU matched nothing as written and more
+   * than one product or variant has it in a different letter case, so none was chosen. Absent
+   * otherwise.
+   */
+  ambiguousLetterCase: z.boolean().optional(),
 });
 export type RejectedQuickOrderItem = z.infer<typeof rejectedQuickOrderItemSchema>;
 
@@ -124,6 +130,11 @@ export const quickOrderImportSummarySchema = z.object({
   truncated: z.boolean(),
   /** Feature 155 — operator's import only: recognised rows carrying a `warning`. */
   warningCount: z.number().int().nonnegative().optional(),
+  /**
+   * Issue #3384 — `true` when the file has no usable `sku,quantity` header row; its rows, if any,
+   * are each rejected as `malformed_row`. Absent otherwise.
+   */
+  missingHeader: z.boolean().optional(),
 });
 export type QuickOrderImportSummary = z.infer<typeof quickOrderImportSummarySchema>;
 
@@ -169,6 +180,9 @@ export const QUICK_ORDER_PREVIEW_TTL_SECONDS = 60 * 60;
  */
 export const QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 
+/** The longest sentence a kept `refused` verdict carries. */
+export const QUICK_ORDER_PREVIEW_MESSAGE_MAX = 300;
+
 const previewNotAddedVariantsSchema = z.discriminatedUnion('reason', [
   z.object({
     reason: z.literal('below_minimum'),
@@ -180,6 +194,8 @@ const previewNotAddedVariantsSchema = z.discriminatedUnion('reason', [
   z.object({
     reason: z.literal('refused'),
     code: z.string().max(64).regex(QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN),
+    /** Issue #2143 — the build's sentence for the code, for a storefront that does not know it. */
+    message: z.string().max(QUICK_ORDER_PREVIEW_MESSAGE_MAX).optional(),
   }),
 ]);
 
@@ -232,8 +248,26 @@ export const quickOrderPreviewSchema = z.object({
   recognized: z.array(quickOrderPreviewRecognizedItemSchema),
   rejected: z.array(rejectedQuickOrderItemSchema),
   summary: quickOrderPreviewSummarySchema,
+  /**
+   * Issue #943 — the file lines the last step of a cart build gave a verdict (a line it did not
+   * add for a reason other than a full cart), so the step's report names those lines and no
+   * others: not the import's own rejected rows, and not a line an earlier step left out. At most
+   * one build's worth (`REQUEST_LINE_ITEMS_MAX`). The storefront writes it after a step and drops
+   * it on any other write; nothing else reads it.
+   */
+  stepVerdictLines: z.array(z.number().int().positive()).max(REQUEST_LINE_ITEMS_MAX).optional(),
 });
 export type QuickOrderPreview = z.infer<typeof quickOrderPreviewSchema>;
+
+/**
+ * Issue #3855 — the preview as `GET /api/v1/quick-order/preview` answers it: the stored one, and on a line of a
+ * variant the buyer can see, its label in the request's language. The label is read with the
+ * preview and never stored; a `PUT` that sends it back has it ignored.
+ */
+export const quickOrderPreviewReadSchema = quickOrderPreviewSchema.extend({
+  recognized: z.array(quickOrderPreviewRecognizedItemSchema.extend({ variantLabel: z.string().optional() })),
+});
+export type QuickOrderPreviewRead = z.infer<typeof quickOrderPreviewReadSchema>;
 
 // --- Build (confirmed import → Cart or Quote Request) ----------------------
 
@@ -248,12 +282,25 @@ export const quickOrderBuildLineSchema = z.object({
 export type QuickOrderBuildLine = z.infer<typeof quickOrderBuildLineSchema>;
 
 /**
- * Feature 155 (FR-038, research R20) — the most items a build accepts, either target.
- * Enforced by `QuickOrderBuildService.build` as its first step (`422 VALIDATION_FAILED`,
+ * Feature 155 (FR-038, research R20) — the most items a build to the cart accepts. Enforced by
+ * `QuickOrderBuildService.build` as its first step (`422 VALIDATION_FAILED`,
  * `details: { code: 'too_many_items', maximum }`), deliberately not by a schema `.max()`,
- * which would answer 400.
+ * which would answer 400. A build to a quote request has its own bound,
+ * {@link QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS} (issue #943).
  */
 export const QUICK_ORDER_BUILD_MAX_ITEMS = REQUEST_LINE_ITEMS_MAX;
+
+/**
+ * Issue #943 — the most items a build to a quote request accepts: as many lines as one quote
+ * request holds, so a list of up to 1,000 lines becomes one quote request. Refused as
+ * {@link QUICK_ORDER_BUILD_MAX_ITEMS} is, with `maximum` naming this value.
+ */
+export const QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS = QUOTE_REQUEST_LINE_ITEMS_MAX;
+
+/** Issue #943 — the most items a build to `target` accepts. */
+export function quickOrderBuildMaxItems(target: QuickOrderTarget): number {
+  return target === 'quote_request' ? QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS : QUICK_ORDER_BUILD_MAX_ITEMS;
+}
 
 export const quickOrderBuildRequestSchema = z.object({
   target: quickOrderTargetSchema,
@@ -269,6 +316,11 @@ const reportLineBase = {
   productId: uuidSchema,
   variantId: uuidSchema.nullable(),
   quantity: z.number().int().positive(),
+  /**
+   * Issue #2143 — why the line was not added, in the language of the response, for a client that has no wording of
+   * its own for the reason. Absent when the module has no sentence for it.
+   */
+  message: z.string().optional(),
 };
 
 /**
@@ -340,6 +392,14 @@ export const quickOrderSearchResultSchema = z.object({
   slug: z.string(),
   status: z.enum(['active', 'inactive']),
   matchedOn: z.array(quickOrderSearchMatchSchema).optional(),
+  /** Issue #3558 — sold in variants: it is added as one of them, from `variants` or its product page. */
+  variantRequired: z.boolean(),
+  /**
+   * Issue #3855 — the product's variants whose own SKU matched, each with its label in the request's language
+   * ("Colour: Blue · Size: M"; its SKU when its values have no names). Not all its variants: at
+   * most 10, and none while the search text is part of the product's SKU. Absent when there is none.
+   */
+  variants: z.array(z.object({ variantId: uuidSchema, sku: z.string(), label: z.string() })).optional(),
 });
 export type QuickOrderSearchResult = z.infer<typeof quickOrderSearchResultSchema>;
 
@@ -411,14 +471,41 @@ export const quickOrderOneClickEligibilitySchema = z.object({
     ])
     .nullable()
     .optional(),
+  /**
+   * Issue #3892 — what the order of the product, variant, quantity and unit asked about would cost
+   * now, gross: `goods − discount + delivery + paymentSurcharge = total`. Computed as the placement
+   * computes it. `null`: it cannot be computed, see `totalRefusal`. Absent: not asked for (no
+   * `quantity`), or the buyer is not offered one-click buying.
+   */
+  total: z
+    .object({
+      goods: z.number().finite(),
+      discount: z.number().finite().nonnegative(),
+      delivery: z.number().finite().nonnegative(),
+      paymentSurcharge: z.number().finite().nonnegative(),
+      total: z.number().finite().nonnegative(),
+      currency: z.string().length(3),
+    })
+    .nullable()
+    .optional(),
+  /** Why `total` is `null`: the error code the placement would refuse this order with. */
+  totalRefusal: z.string().optional(),
 });
 export type QuickOrderOneClickEligibility = z.infer<typeof quickOrderOneClickEligibilitySchema>;
 
 export const quickOrderOneClickRequestSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
+  /** Pieces, or units when `packagingUnitId` is set, as in `POST /cart/items`. Absent: the smallest order. */
   quantity: lineQuantitySchema.optional(),
+  /** Order by a packaging unit of the product, as in `POST /cart/items`. */
+  packagingUnitId: uuidSchema.optional(),
   idempotencyKey: z.string().max(200).optional(),
+  /**
+   * Issue #3892 — the total the buyer was shown, as in `POST /orders`: an order that costs more is
+   * refused with `409 ORDER_TOTAL_INCREASED` and the total it costs now. Absent: nothing is compared.
+   */
+  expectedTotal: placeOrderRequestSchema.shape.expectedTotal,
 });
 export type QuickOrderOneClickRequest = z.infer<typeof quickOrderOneClickRequestSchema>;
 
@@ -443,7 +530,13 @@ export type QuickOrderOneClickResponse = z.infer<typeof quickOrderOneClickRespon
 // sit in different modules by design.
 // ---------------------------------------------------------------------------
 
-/** Who is writing a preference, for the audit entry. */
+/**
+ * Who is writing a preference, for the audit entry. Nothing in this repository
+ * reads it since `DefaultPreferencePort.upsert` lost the parameter that took it
+ * (issue #2536).
+ *
+ * @deprecated since 0.117.0; no replacement: the Command Bus takes the actor and the request details from the request.
+ */
 export interface PreferenceAuditContext {
   actorAdminUserId?: string | null;
   customerAccountId?: string | null;
@@ -497,18 +590,9 @@ export type PreferenceActor =
  */
 export interface DefaultPreferencePort {
   resolveForCustomer(customerAccountId: string): Promise<QuickOrderResolvedDefaults>;
-  upsert(
-    actor: PreferenceActor,
-    input: QuickOrderPreferenceUpsert,
-    /**
-     * Ignored: the write runs as the `quick_order.default_preference.update`
-     * Command, and the Command Bus takes the audit entry's actor and request
-     * details from the request (issue #2474). The parameter is removed in a
-     * later breaking release, under `specs/conventions/contract-surface.md`;
-     * until then pass any value.
-     *
-     * @deprecated since 0.116.0; no replacement: the Command Bus takes the actor and the request details from the request.
-     */
-    audit: PreferenceAuditContext,
-  ): Promise<QuickOrderPreference>;
+  /**
+   * Runs as the `quick_order.default_preference.update` Command: the Command
+   * Bus takes the audit entry's actor and request details from the request.
+   */
+  upsert(actor: PreferenceActor, input: QuickOrderPreferenceUpsert): Promise<QuickOrderPreference>;
 }

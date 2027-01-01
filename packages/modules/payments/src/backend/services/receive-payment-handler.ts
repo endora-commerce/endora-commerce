@@ -7,10 +7,12 @@ import {
   decimalText,
   hasAtMostTwoDecimals,
   roundHalfUp,
+  settlementMismatchesOf,
   type ReceivePayment,
   type ReceivePaymentSettlementMismatch,
 } from '@endora-commerce/contracts';
 import type {
+  OrderAmountDueReadPort,
   OrderCommandPort,
   OrderTransitionOutcome,
   PaymentMethodReadPort,
@@ -124,6 +126,10 @@ export interface ReceivePaymentResult {
 
 /** Where a differing settlement is kept on the attempt, beside `refundAnomaly`. */
 export const SETTLEMENT_MISMATCH_KEY = 'settlementMismatch';
+/** Every difference, oldest first; the key above keeps the latest (issue #3765). */
+export const SETTLEMENT_MISMATCHES_KEY = 'settlementMismatches';
+/** A provider that repeats itself with ever different amounts must not grow the row without end. */
+const SETTLEMENT_MISMATCHES_KEPT = 20;
 
 /**
  * Compare what a provider reported settling with what the attempt was owed.
@@ -135,27 +141,42 @@ export const SETTLEMENT_MISMATCH_KEY = 'settlementMismatch';
  * equal the stored `100.00`; trailing zeros are not significant. A currency
  * code is compared case-insensitively, since providers differ in case.
  *
+ * `due` is what is left to pay for an order whose returns lowered it (issue #3757): the report is
+ * then compared with it. A payment opened before the return still takes the first amount, so that
+ * one is a match too.
+ *
  * Answers `null` on a match.
  */
 function settlementDifference(
   payment: Payment,
   input: ReceivePayment,
+  due: string | null,
 ): Omit<ReceivePaymentSettlementMismatch, 'recordedAt'> | null {
   const notifiedAmount = input.amount === undefined ? null : decimalText(input.amount);
   const notifiedCurrency = input.currency === undefined ? null : input.currency;
-  const amountDiffers = notifiedAmount !== null && compareDecimals(notifiedAmount, payment.amount) !== 0;
+  const amountDiffers =
+    notifiedAmount !== null &&
+    compareDecimals(notifiedAmount, payment.amount) !== 0 &&
+    (due === null || compareDecimals(notifiedAmount, due) !== 0);
   const currencyDiffers =
     notifiedCurrency !== null && notifiedCurrency.toUpperCase() !== payment.currency.toUpperCase();
   if (!amountDiffers && !currencyDiffers) return null;
   return {
     amountDiffers,
     currencyDiffers,
-    expectedAmount: payment.amount,
+    expectedAmount: due ?? payment.amount,
     expectedCurrency: payment.currency,
     notifiedAmount,
     notifiedCurrency,
     externalReference: input.externalReference ?? null,
   };
+}
+
+/** What was reported in another amount stays on record, whatever comes later: that money arrived somewhere (issue #3765). */
+function mismatchesKept(details: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return Object.fromEntries(
+    [SETTLEMENT_MISMATCH_KEY, SETTLEMENT_MISMATCHES_KEY].filter((key) => details?.[key] !== undefined).map((key) => [key, details![key]]),
+  );
 }
 
 /** Whether the attempt already carries this very difference (a repeated notification). */
@@ -268,6 +289,8 @@ export class ReceivePaymentHandler {
     /** Where a refused transition is recorded; see {@link SettlementLogger}. */
     private readonly log: SettlementLogger,
     private readonly events?: PaymentEventBus,
+    /** Issue #3757 — what is left to pay once a return lowered it. Read before the settlement transaction. */
+    private readonly orderAmountDue?: OrderAmountDueReadPort,
   ) {}
 
   async receive(input: ReceivePayment): Promise<ReceivePaymentResult> {
@@ -282,6 +305,7 @@ export class ReceivePaymentHandler {
     // amount or currency differs from what was owed moves no status at all: it
     // only records the difference on the attempt's own `providerDetails`, as
     // `reflectRefund` records a refund it could not apply.
+    const due = await this.#amountDue(input);
     const em = this.emFactory();
     const result = await em.transactional(async (tx) => {
       const payment = await this.resolvePayment(tx, input);
@@ -336,15 +360,18 @@ export class ReceivePaymentHandler {
           );
         }
       }
-      const difference = input.outcome === 'success' ? settlementDifference(payment, input) : null;
+      const difference = input.outcome === 'success' ? settlementDifference(payment, input, due) : null;
       if (difference) {
-        const recorded = payment.providerDetails?.[SETTLEMENT_MISMATCH_KEY];
-        const repeat = sameDifference(recorded, difference);
-        const mismatch: ReceivePaymentSettlementMismatch = repeat
-          ? recorded
-          : { ...difference, recordedAt: new Date().toISOString() };
+        const recorded = settlementMismatchesOf(payment.providerDetails);
+        const repeated = recorded.find((entry) => sameDifference(entry, difference));
+        const repeat = repeated !== undefined;
+        const mismatch: ReceivePaymentSettlementMismatch = repeated ?? { ...difference, recordedAt: new Date().toISOString() };
         if (!repeat) {
-          payment.providerDetails = { ...(payment.providerDetails ?? {}), [SETTLEMENT_MISMATCH_KEY]: mismatch };
+          payment.providerDetails = {
+            ...(payment.providerDetails ?? {}),
+            [SETTLEMENT_MISMATCH_KEY]: mismatch,
+            [SETTLEMENT_MISMATCHES_KEY]: [...recorded, mismatch].slice(-SETTLEMENT_MISMATCHES_KEPT),
+          };
           await tx.flush();
         }
         return {
@@ -371,10 +398,14 @@ export class ReceivePaymentHandler {
       if (input.outcome === 'success') {
         payment.status = 'paid';
         payment.paidAt = new Date();
+        // Issue #3757 — the attempt took what was due, so that is what was received and can be refunded.
+        if (due !== null && input.amount !== undefined && compareDecimals(decimalText(input.amount), due) === 0) {
+          payment.amount = due;
+        }
         if (input.externalReference !== undefined) {
           payment.externalReference = input.externalReference ?? null;
         }
-        if (input.providerDetails) payment.providerDetails = input.providerDetails;
+        if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
         applied = await this.orderPaymentStatus.applyPaymentStatus(tx, {
           orderId: payment.orderId,
           paymentStatus: 'paid',
@@ -385,7 +416,7 @@ export class ReceivePaymentHandler {
       } else {
         payment.status = 'failed';
         payment.failureReason = input.failureReason ?? null;
-        if (input.providerDetails) payment.providerDetails = input.providerDetails;
+        if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
         // Feature 085 (FR-001) — the decline is recorded on the money axis
         // too. The lifecycle status alone could not say it: the method's
         // `status_on_failure` is operator-configurable, so two orders sitting
@@ -587,6 +618,25 @@ export class ReceivePaymentHandler {
   }
 
   /**
+   * Issue #3575 — announce the payment of an order placed with nothing to pay, whose row
+   * placement opened as paid. Any other order is left alone: its payment announces itself.
+   */
+  async announceSettledAtPlacement(orderId: string): Promise<void> {
+    const payment = await this.emFactory().findOne(Payment, { orderId, status: 'paid', amount: '0.00' });
+    if (!payment) return;
+    const method = await this.paymentMethodRead.findById(payment.paymentMethodId);
+    this.events?.emit('payment.received.v1', {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      orderId,
+      paymentId: payment.id,
+      adapter: method?.adapter ?? '',
+      externalReference: null,
+      attemptNo: payment.attemptNo,
+    });
+  }
+
+  /**
    * Reflect a gateway refund onto the Payment + Order (feature 049). Driven by
    * the `charge.refunded` webhook for BOTH Dashboard- and platform-initiated
    * refunds. `refundedAmount` is the gateway's cumulative total, so this is
@@ -760,6 +810,19 @@ export class ReceivePaymentHandler {
       );
     }
     return null;
+  }
+
+  /**
+   * Issue #3757 — what is left to pay for the order of a reported success, when its returns lowered it
+   * and the reported amount is not the attempt's own; `null` otherwise. Asked outside the settlement
+   * transaction, because the answer is read on other connections.
+   */
+  async #amountDue(input: ReceivePayment): Promise<string | null> {
+    if (input.outcome !== 'success' || input.amount === undefined) return null;
+    const payment = await this.resolvePayment(this.emFactory(), input);
+    if (!payment || payment.status === 'paid' || compareDecimals(decimalText(input.amount), payment.amount) === 0) return null;
+    const amountDue = await this.orderAmountDue?.findByOrderId(payment.orderId);
+    return amountDue && amountDue.due > 0 ? roundHalfUp(amountDue.due) : null;
   }
 
   private async resolvePayment(

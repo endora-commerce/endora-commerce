@@ -16,6 +16,14 @@ export const uuidSchema = z.string().uuid();
 export type Uuid = z.infer<typeof uuidSchema>;
 
 /**
+ * A UUID a write names, canonicalised at ingress: the database reads a UUID in either case, so the
+ * request carries it lower-case and an audit entry, a hook payload, a stored selection or an undo
+ * record names the row one way (spec 202). Still refuses any form other than hyphenated
+ * 8-4-4-4-12.
+ */
+export const canonicalUuidSchema = uuidSchema.toLowerCase();
+
+/**
  * The one spelling of a `uuid`'s shape as a regular-expression source,
  * unanchored and matching either case without a flag, for a pattern that has
  * to find a uuid *inside* a longer value — an asset address, a `kind:id` token

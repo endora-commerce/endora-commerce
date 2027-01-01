@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-admin-notifications",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "In-app notification feed surfaced in the admin top-nav bell. Generic so any module can write entries.",
@@ -58,12 +58,12 @@
   "devDependencies": {
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.13",
-    "@mikro-orm/decorators": "^7.2.13",
-    "@mikro-orm/migrations": "^7.2.13",
-    "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.20.7",
-    "fastify": "^5.12.8",
+    "@mikro-orm/core": "^7.2.16",
+    "@mikro-orm/decorators": "^7.2.16",
+    "@mikro-orm/migrations": "^7.2.16",
+    "@mikro-orm/postgresql": "^7.2.16",
+    "@types/node": "^22.20.8",
+    "fastify": "^5.12.10",
     "typescript": "^6.0.3",
     "zod": "^4.6.7"
   }

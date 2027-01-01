@@ -1,5 +1,4 @@
 import { Invoice } from '../../helpers/package-entities.js';
-import { randomUUID } from 'crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -22,6 +21,7 @@ import { setSellerSettings } from '../invoices/helpers.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 
 /**
@@ -178,7 +178,7 @@ describe('returns — the settlement ordering law (D-91)', () => {
     await withModuleOff('credit_limits', 'deactivated', async () => {
       const res = await settle(id, {
         resolutionType: 'credit',
-        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60 }],
+        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60, deductionReason: 'Opened packaging' }],
         createCorrectiveInvoice: false,
       });
       expect(res.statusCode).toBe(503);
@@ -197,8 +197,8 @@ describe('returns — the settlement ordering law (D-91)', () => {
     await withModuleOff('invoices', 'deactivated', async () => {
       const res = await settle(id, {
         resolutionType: 'refund',
-        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60 }],
-        refundPaymentMethodId: randomUUID(),
+        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60, deductionReason: 'Opened packaging' }],
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: true,
       });
       expect(res.statusCode).toBe(503);
@@ -225,7 +225,7 @@ describe('returns — the settlement ordering law (D-91)', () => {
     await withModuleOff('invoices', 'deactivated', async () => {
       const refused = await settle(id, {
         resolutionType: 'credit',
-        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60 }],
+        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60, deductionReason: 'Opened packaging' }],
         createCorrectiveInvoice: true,
       });
       expect(refused.statusCode).toBe(503);
@@ -237,7 +237,7 @@ describe('returns — the settlement ordering law (D-91)', () => {
 
     const retried = await settle(id, {
       resolutionType: 'credit',
-      lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60 }],
+      lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60, deductionReason: 'Opened packaging' }],
       createCorrectiveInvoice: true,
     });
     expect(retried.statusCode).toBe(200);
@@ -270,8 +270,8 @@ describe('returns — the settlement ordering law (D-91)', () => {
     const res = await settle(id, {
       resolutionType: 'credit',
       lines: [
-        { returnCaseItemId: itemId, approvedRefundAmount: 60 },
-        { returnCaseItemId: itemId, approvedRefundAmount: 40 },
+        { returnCaseItemId: itemId, approvedRefundAmount: 60, deductionReason: 'Opened packaging' },
+        { returnCaseItemId: itemId, approvedRefundAmount: 40, deductionReason: 'Opened packaging' },
       ],
     });
     expect(res.statusCode).toBe(400);
@@ -293,7 +293,7 @@ describe('returns — the settlement ordering law (D-91)', () => {
     });
     const res = await settle(id, {
       resolutionType: 'credit',
-      lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60 }],
+      lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60, deductionReason: 'Opened packaging' }],
     });
     expect(res.statusCode).toBe(422);
     await expectNothingSettled(id, orderId, { itemId, untouchedAmount: 100 });

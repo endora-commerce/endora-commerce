@@ -15,12 +15,12 @@ import {
   type CartPlacementApplyPort,
   type CreditLimitPort,
   type InventoryReservationApplyPort,
-  type InvoicePlacementApplyPort,
   type PaymentPlacementApplyPort,
   type PromotionUsageFinalizer,
 } from './services/order-service.js';
 import { OrderStatusGraphService } from './services/order-status-graph-service.js';
 import { OrderTransitionService } from './services/order-transition-service.js';
+import type { OrderStockSettings } from './services/order-stock-settings.js';
 import { applyStatusAsOutcome } from './services/order-status-outcome.js';
 import type { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderListService } from './services/order-list-service.js';
@@ -32,6 +32,7 @@ import { OrderCloneToQuoteService } from './services/order-clone-to-quote-servic
 import { OrderAccessService } from './services/order-access-service.js';
 import { OrderConfirmationService } from './services/order-confirmation-service.js';
 import { OrderCreationAdminService } from './services/order-creation-admin-service.js';
+import type { OrderLineVisibility } from './services/admin-product-visibility.js';
 import { CustomerOrderCancellationService } from './services/order-cancellation-service.js';
 import { OrderApiIntakeService } from './services/order-api-intake-service.js';
 import { registerOrdersExternalRoutes } from './routes.external.js';
@@ -39,6 +40,7 @@ import type { OrganizationConfirmationEmailsPort } from '../ports/organization-c
 import type {
   AddressReadPort,
   AddressServicePort,
+  CreditAvailabilityReadPort,
   CustomFieldCarryPort,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
@@ -46,6 +48,7 @@ import type {
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CustomerAccountReadPort,
   DeliveryMethodReadPort,
   FulfilmentStrategy,
@@ -53,6 +56,8 @@ import type {
   InventoryStockReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
+  OrderTransferDetailsPort,
+  WithdrawalFunctionReadPort,
   LinePricePort,
   LinePricesPort,
   OrderStatusRegistry,
@@ -62,6 +67,7 @@ import type {
   RelatedPayerPolicyPort,
   PaymentAdapterRegistryPort,
   PaymentMethodReadPort,
+  ProductDisplayModePort,
   QuoteRequestReadPort,
   PromotionApplyPort,
   RfqCustomerPort,
@@ -69,11 +75,14 @@ import type {
 } from '@endora-commerce/contracts';
 import { createBusinessIdGenerator } from './services/business-id-generator.js';
 import { registerOrderRoutes } from './routes.js';
+import { OrderAmountDueService } from './services/order-amount-due-service.js';
+import { OrderOverpaymentReturnService } from './services/order-overpayment-return-service.js';
+import { OrderRefundMarkService, type OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
 // Feature 035 — shipping-method adapter framework + shipment lifecycle.
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { OrdersTranslate } from './orders-prose.js';
+import type { OrdersTranslate, OrdersTranslatePlural } from './orders-prose.js';
 
 /**
  * Composition root for the commerce surface — carts + orders + invoice
@@ -103,6 +112,12 @@ export interface OrdersModuleOptions {
   auditLogService?: AuditPort;
   /** Feature 055 — validates + persists Order custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
+  /**
+   * Spec 202 (T081, research R-23 decision 3) — the admin create, preview, reorder and
+   * clone-to-quote line check against the administrator's visibility category. Required: the
+   * module's presence is decided inside it (`degrades-without`), never by leaving it out.
+   */
+  productVisibility: OrderLineVisibility;
   /** Feature 157 — the admin list's custom-field filters (offered fields and one condition). */
   customFieldListFilter?: CustomFieldListFilterPort;
   /** Feature 034 — mailer for the order-confirmation e-mail (best-effort, post-commit). */
@@ -115,6 +130,7 @@ export interface OrdersModuleOptions {
   getTransactionalEmailSender?: () => import('@endora-commerce/contracts').TransactionalEmailSender | undefined;
   /** Optional CreditLimit driver — wired by the credit_limits module composition root. */
   creditLimit?: CreditLimitPort;
+  creditAvailability?: CreditAvailabilityReadPort;
   /**
    * Feature 075 — the order-confirmation e-mail's two adapter-rendered lines.
    *
@@ -186,6 +202,8 @@ export interface OrdersModuleOptions {
    * create path resolve from the modules that own the rows (feature 075).
    */
   catalogProductRead: CatalogProductReadPort;
+  /** The URL keys the buyer's order detail links its lines by. */
+  catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /**
    * Feature 163 — `catalog`'s availability answer: placement refuses a line
    * whose product is no longer available at the order's (channel, language)
@@ -194,6 +212,7 @@ export interface OrdersModuleOptions {
   catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   customerAccountRead: CustomerAccountReadPort;
   /**
@@ -232,12 +251,10 @@ export interface OrdersModuleOptions {
    */
   invoiceRead: () => InvoiceReadPort | null;
   invoicePdf: () => InvoicePdfPort | null;
-  /**
-   * The proforma placement opens (feature 080, T048). An accessor for the same
-   * reason the two above are: the module is switchable, this one is not, and
-   * with invoicing off placement opens no document and changes nothing else.
-   */
-  invoicePlacementApply: () => InvoicePlacementApplyPort | null;
+  /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
+  orderTransferDetails: () => OrderTransferDetailsPort | null;
+  /** `returns`' withdrawal form, for the confirmation e-mail; `null` while that module is off. */
+  withdrawalFunction: () => WithdrawalFunctionReadPort | null;
   /**
    * `quote_requests`' row read model, for the one question placement has of it:
    * may this order name the request its basket was seeded from
@@ -373,13 +390,36 @@ export interface OrdersModuleOptions {
    * instance.
    */
   transitionEffects: OrderTransitionEffectService;
+  /**
+   * Issue #3841 — which statuses count as sent and whether sent pieces leave the stock. The
+   * manifest defaults when absent.
+   */
+  stockSettings?: OrderStockSettings;
+  /** Issue #3841 — whether `inventory` is present, asked per admin order read. Absent = present. */
+  inventoryPresent?: () => boolean;
+  /** Issue #2904 — what the *refunded* mark is judged against, from `payments` and `returns`. */
+  refundMarkFacts: OrderRefundMarkFacts;
+  /** The zone a sales channel reads its dates in (issue #3765). */
+  channelTimeZone: (salesChannelId: string) => Promise<string>;
   /** The module's logger; the transition engine warns through it. */
   log?: PlatformLogger;
   /**
    * This module's bundle, from which the in-code order confirmation takes its
-   * sentences in the channel's language (issue #95). Absent, English.
+   * sentences in the order's language (issue #95). Absent, English.
    */
   translate?: OrdersTranslate;
+  /**
+   * The `core` bundle, from which the order e-mail takes its totals and
+   * address labels in the order's language (issue #2457). Absent, the
+   * built-in English or Polish.
+   */
+  translateCore?: OrdersTranslate;
+  /** This module's bundle by count, for the sentence under the first lines of a long order (issue #3670). */
+  translatePlural?: OrdersTranslatePlural;
+  /** The order's page in the shop it was placed in, `null` when its address is not known (issue #3670). */
+  orderPageUrl?: (orderId: string, channelId: string | null, language: string) => Promise<string | null>;
+  /** `price_lists`' display mode, by which the order e-mail shows net or gross rows (issue #904). Absent, net. */
+  displayModes?: ProductDisplayModePort;
   /**
    * Feature 027 §R5 — Redis client used by the cart-pricing-recompute
    * cache. When provided alongside `pricingService`, every full-cart
@@ -531,8 +571,14 @@ export function commerceModule(options: OrdersModuleOptions) {
         resolveTaxRate: options.resolveTaxRate,
         transitionEffects: options.transitionEffects,
         commandBus: options.commandBus,
+        statusGraph: () => orderStatusGraphService.loadGraph(),
+        ...(options.creditAvailability ? { creditAvailability: options.creditAvailability } : {}),
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
+        ...(options.translateCore ? { translateCore: options.translateCore } : {}),
+        ...(options.translatePlural ? { translatePlural: options.translatePlural } : {}),
+        ...(options.orderPageUrl ? { orderPageUrl: options.orderPageUrl } : {}),
+        ...(options.displayModes ? { displayModes: options.displayModes } : {}),
         neighbours: {
           organizationDetails: options.organizationDetails,
           organizationRestriction: options.organizationRestriction,
@@ -546,7 +592,8 @@ export function commerceModule(options: OrdersModuleOptions) {
           inventory: options.inventory,
           cartPlacementApply: options.cartPlacementApply,
           cartRead: options.cartRead,
-          invoicePlacementApply: options.invoicePlacementApply,
+          orderTransferDetails: options.orderTransferDetails,
+          withdrawalFunction: options.withdrawalFunction,
           quoteRequestRead: options.quoteRequestRead,
           customFieldCarry: options.customFieldCarry,
           paymentPlacementApply: options.paymentPlacementApply,
@@ -576,6 +623,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.commandBus,
       options.transitionEffects,
       options.log,
+      options.stockSettings,
     );
     // Feature 043 — hand the configured transition engine to composition so the
     // orders prompt-action tools reuse it (guards + cancel side-effects).
@@ -641,11 +689,14 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.resolveReorderEnabled,
       options.mailer,
       options.getTransactionalEmailSender,
+      options.productVisibility,
     );
     const orderCloneToQuoteService = new OrderCloneToQuoteService(
       options.emFactory,
       () => options.getRfqService?.() ?? null,
       options.organizationPermissions,
+      options.catalogProductRead,
+      options.productVisibility,
     );
     const orderCreationAdminService = new OrderCreationAdminService(
       options.emFactory,
@@ -658,13 +709,32 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.mailer,
       options.getTransactionalEmailSender,
       options.customFieldValues,
+      options.productVisibility,
       options.log,
+      options.orderPageUrl,
     );
 
     if (options.exposeOrderService) options.exposeOrderService(orderService);
     if (options.exposeOrderCommentService) options.exposeOrderCommentService(orderCommentService);
 
+    const orderAmountDue = new OrderAmountDueService({ emFactory: options.emFactory, facts: options.refundMarkFacts });
     await registerOrderRoutes(app, {
+      orderRefundMarkService: new OrderRefundMarkService({
+        emFactory: options.emFactory,
+        commandBus: options.commandBus,
+        events: options.eventBus as OrderEventBus,
+        facts: options.refundMarkFacts,
+        ...(options.stockSettings ? { sentStatuses: () => options.stockSettings!.sentStatusCodes() } : {}),
+        amountDue: orderAmountDue,
+      }),
+      orderAmountDue,
+      ...(options.stockSettings ? { orderStockSettings: options.stockSettings } : {}),
+      ...(options.inventoryPresent ? { inventoryPresent: options.inventoryPresent } : {}),
+      orderOverpaymentReturns: new OrderOverpaymentReturnService({
+        commandBus: options.commandBus,
+        amountDue: orderAmountDue,
+        timeZone: options.channelTimeZone,
+      }),
       orderService,
       orderStatusGraphService,
       orderTransitionService,
@@ -675,6 +745,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       orderReorderService,
       orderCloneToQuoteService,
       orderCreationAdminService,
+      productVisibility: options.productVisibility,
       customerOrderCancellation,
       purchaseConversion: options.purchaseConversion,
       ...(options.log ? { log: options.log } : {}),
@@ -685,6 +756,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       pricingService: options.pricingService,
       resolveTaxRate: options.resolveTaxRate,
       catalogProductRead: options.catalogProductRead,
+      catalogUrlKeys: options.catalogUrlKeys,
       catalogProductAvailability: options.catalogProductAvailability,
       customerAccountRead: options.customerAccountRead,
       organizationDetails: options.organizationDetails,

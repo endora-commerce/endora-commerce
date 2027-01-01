@@ -14,6 +14,7 @@ import {
   makeCreateOnBehalfCommand,
   makeModifyQuoteRequestCommand,
   makeSetQuoteRequestCustomFieldValuesCommand,
+  planModifiedLines,
   type QuoteRequestAdminCommandDeps,
   type QuoteRequestOperator,
 } from './quote-request-admin-commands.js';
@@ -40,8 +41,8 @@ const INELIGIBLE = '00000000-0000-4000-8000-0000000004a3';
 const ORG = randomUUID();
 const CHANNEL = randomUUID();
 const PRODUCT = randomUUID();
-const OPERATOR: QuoteRequestOperator = { adminUserId: ADMIN, roleLabel: 'Platform administrator' };
-const SYSTEM: QuoteRequestOperator = { adminUserId: null, roleLabel: 'System' };
+const OPERATOR: QuoteRequestOperator = { kind: 'admin', adminUserId: ADMIN, roleLabel: 'Platform administrator' };
+const SYSTEM: QuoteRequestOperator = { kind: 'system', adminUserId: null, roleLabel: 'System' };
 
 type Row = Record<string, unknown>;
 
@@ -92,6 +93,9 @@ class FakeEm {
   }
 }
 
+/** Issue #3558 — the variants of every product in these cases. */
+const LINE_VARIANTS = ['0e8a3b2c-1111-4222-8333-abcdefabcd01', '0e8a3b2c-1111-4222-8333-abcdefabcd02'] as const;
+
 function harness() {
   const em = new FakeEm();
   const entries: RecordAuditInput[] = [];
@@ -115,6 +119,7 @@ function harness() {
   const appended: Array<Record<string, unknown>> = [];
   const recorded: Array<Record<string, unknown>> = [];
   const deps = {
+    quoteVisibility: { sees: async () => true },
     salesRepAssignment: { canSeeOrganization: async () => false },
     // Issue #1906 — every administrator but INELIGIBLE may be the assignee here.
     assigneeEligibility: vi.fn(async (adminUserId: string) => adminUserId !== INELIGIBLE),
@@ -136,8 +141,15 @@ function harness() {
     channelMembership: { listChannelsForEntity: async () => [{ id: CHANNEL, active: true }] },
     catalogProducts: {
       findByIds: async (ids: string[]) => ids.map((id) => ({ id, name: 'Product', slug: 'product', archivedAt: null })),
+      // Every product has the two variants the line cases name.
+      listVariantsByProductIds: async (ids: string[]) => ids.flatMap((parentProductId) => LINE_VARIANTS.map((id) => ({ id, parentProductId }))),
     },
-    rfqService: { generateBusinessId: async () => 'QR-000192', lineNames: async () => new Map<string, string>() },
+    rfqService: { generateBusinessId: vi.fn(async () => 'QR-000192'), lineNames: async () => new Map<string, string>(),
+      // Issue #3558 — a variant is named "Label of <id>".
+      lineVariantLabels: async (ids: ReadonlyArray<string | null | undefined>) => new Map(ids.flatMap((id) => (id ? [[id, `Label of ${id}`]] : []))),
+    },
+    // Spec 202 — the line check passes every line unless a case says otherwise.
+    productVisibility: { assertLinesInCategory: vi.fn(async () => {}) },
     revisionService: {
       byNumber: vi.fn(async () => null),
       record: vi.fn(async () => ({ id: randomUUID(), itemsSnapshot: [] })),
@@ -229,8 +241,11 @@ describe('quote_request.approve', () => {
     expect(h.entries[0]).toMatchObject({
       actorAdminUserId: null,
       stateBefore: { status: 'Pending' },
-      stateAfter: { status: 'Approved', source: 'erp.sync' },
+      // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+      callerSource: 'erp.sync',
+      stateAfter: { status: 'Approved' },
     });
+    expect(h.entries[0]!.stateAfter).not.toHaveProperty('source');
     expect(quote.assignedAdminUserId).toBe(OTHER_ADMIN);
     expect(h.appended[0]).toMatchObject({ eventType: 'approved', actor: { adminUserId: null, roleLabel: 'System' } });
     expect(onlyAllowedKeys(h.entries)).toEqual([]);
@@ -316,7 +331,7 @@ describe('quote_request.cancel', () => {
 });
 
 describe('quote_request.assign', () => {
-  it('records the assignee before and after, and notifies nobody', async () => {
+  it('records the assignee before and after, notifies nobody and announces rfq.assigned.v1', async () => {
     const h = harness();
     const quote = seedQuote(h.em);
 
@@ -333,7 +348,8 @@ describe('quote_request.assign', () => {
       stateAfter: { assignedAdminUserId: ADMIN },
     });
     expect(h.recorded).toEqual([]);
-    expect(h.emitted).toEqual([]);
+    // `specs/209-quote-led-crm/` T039a — the one event is the in-process `rfq.assigned.v1`.
+    expect(h.emitted.map((event: { name: string }) => event.name)).toEqual(['rfq.assigned.v1']);
   });
 
   it('clears the assignee with null', async () => {
@@ -403,6 +419,7 @@ describe('quote_request.custom_fields.update', () => {
           expectedVersion: null,
           source: 'pim',
           merge: async (current) => ({ ...current, tender: 'S1824-CF' }),
+          quoteVisibility: { sees: async () => true },
           salesRepAssignment: h.deps.salesRepAssignment,
         }),
       ),
@@ -414,7 +431,8 @@ describe('quote_request.custom_fields.update', () => {
     expect(h.entries[0]).toMatchObject({
       action: 'quote_request.custom_fields.update',
       stateBefore: null,
-      stateAfter: { changedCustomFields: ['tender'], source: 'pim' },
+      callerSource: 'pim',
+      stateAfter: { changedCustomFields: ['tender'] },
     });
     expect(JSON.stringify(h.entries)).not.toContain('S1824-CF');
     expect(h.recorded).toEqual([]);
@@ -431,6 +449,7 @@ describe('quote_request.custom_fields.update', () => {
           operator: SYSTEM,
           expectedVersion: null,
           merge: async (current) => ({ ...current }),
+          quoteVisibility: { sees: async () => true },
           salesRepAssignment: h.deps.salesRepAssignment,
         }),
       ),
@@ -453,6 +472,7 @@ describe('quote_request.custom_fields.update', () => {
             merge: async () => {
               throw refusal;
             },
+            quoteVisibility: { sees: async () => true },
             salesRepAssignment: h.deps.salesRepAssignment,
           }),
         ),
@@ -505,8 +525,10 @@ describe('quote_request.create_on_behalf — an unshared quote (192)', () => {
     expect(h.entries).toHaveLength(1);
     expect(h.entries[0]).toMatchObject({
       action: 'quote_request.create_on_behalf',
-      stateAfter: { status: 'Created from admin', sharedWithCustomer: false, shareValidityDays: 30 },
+      // Issue #470 (owner ruling) — the days are named, never recorded.
+      stateAfter: { status: 'Created from admin', sharedWithCustomer: false, changedFields: ['shareValidityDays'] },
     });
+    expect(h.entries[0]?.stateAfter).not.toHaveProperty('shareValidityDays');
   });
 
   it.each([
@@ -596,6 +618,118 @@ describe('quote_request.modify — validity and the revised notification (192)',
     expect(at).toBeGreaterThanOrEqual(before + 7 * 86_400_000);
     expect(at).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
     expect(h.recorded.map((r) => r['change'])).toEqual(['revised']);
+  });
+});
+
+describe('spec 202 — the operator’s lines against the visibility category (T084, R-23 decision 2)', () => {
+  const [V1, V2] = LINE_VARIANTS;
+  const P = '0e8a3b2c-1111-4222-8333-abcdefabcd0a';
+  const OTHER = '0e8a3b2c-1111-4222-8333-abcdefabcd0b';
+  const row = (id: string, productId: string, variantId: string | null) => ({ id, productId, variantId }) as never;
+  const stored = { plain: row('row-plain', P, null), v1: row('row-v1', P, V1) };
+
+  describe('modify: which lines are checked, and on which variant (Q2, Q4)', () => {
+    it('an unpaired line is checked on its own variant, or none', () => {
+      expect(
+        planModifiedLines([{ productId: P, variantId: V2 }, { productId: OTHER }], [P, OTHER], [null, null], []).map((l) => [l.checked, l.variantId]),
+      ).toEqual([
+        [true, V2],
+        [true, null],
+      ]);
+    });
+
+    it('a paired line with its variant key absent, or the same variant (any case), is not checked', () => {
+      const planned = planModifiedLines(
+        [{ productId: P }, { productId: P, variantId: V1.toUpperCase() }],
+        [P, P],
+        [stored.v1, stored.v1],
+        [stored.v1],
+      );
+      expect(planned.map((l) => [l.checked, l.variantId?.toLowerCase() ?? null])).toEqual([
+        [false, V1],
+        [false, V1],
+      ]);
+    });
+
+    it('a paired line whose variant changes is checked on the new variant', () => {
+      const planned = planModifiedLines([{ productId: P, variantId: V2 }], [P], [stored.v1], [stored.v1]);
+      expect(planned.map((l) => [l.checked, l.variantId])).toEqual([[true, V2]]);
+      // A variant named on a stored variant-less line is a change too.
+      expect(planModifiedLines([{ productId: P, variantId: V1 }], [P], [stored.plain], [stored.plain])[0]).toMatchObject({ checked: true, variantId: V1 });
+    });
+
+    it('a split-off line is new: checked, on the variant it inherits when it names none', () => {
+      const planned = planModifiedLines(
+        [{ productId: P }, { productId: P, splitFromId: 'row-v1' }, { productId: P, splitFromId: 'row-v1', variantId: V2 }],
+        [P, P, P],
+        [stored.v1, null, null],
+        [stored.v1],
+      );
+      expect(planned.map((l) => [l.checked, l.variantId, l.row === null ? null : (l.row as { id: string }).id])).toEqual([
+        [false, V1, 'row-v1'],
+        [true, V1, 'row-v1'],
+        [true, V2, 'row-v1'],
+      ]);
+    });
+
+    it('a split naming a row of another product is a plain new line', () => {
+      const planned = planModifiedLines([{ productId: OTHER, splitFromId: 'row-v1' }], [OTHER], [null], [stored.v1]);
+      expect(planned).toEqual([{ row: null, variantId: null, checked: true }]);
+    });
+  });
+
+  describe('create: every line, before anything is numbered or written', () => {
+    const body = {
+      organizationId: ORG,
+      customerAccountId: randomUUID(),
+      salesChannelId: CHANNEL,
+      items: [
+        { productId: PRODUCT, quantity: 2 },
+        { productId: PRODUCT, variantId: V1, quantity: 1 },
+      ],
+    } as never;
+
+    it('asks for the operator with items.<i>, and a refusal numbers and writes nothing', async () => {
+      const h = harness();
+      const refusal = Object.assign(new Error('refused'), { statusCode: 422, code: 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY' });
+      const assertLinesInCategory = vi.fn(async () => {
+        throw refusal;
+      });
+      const deps = { ...h.deps, isPlatformAdmin: () => true, productVisibility: { assertLinesInCategory } } as QuoteRequestAdminCommandDeps;
+      await expect(asAdmin(() => h.commandBus.run(makeCreateOnBehalfCommand(deps, { operator: OPERATOR, body })))).rejects.toBe(refusal);
+      expect(assertLinesInCategory).toHaveBeenCalledWith(OPERATOR, [
+        { productId: PRODUCT, variantId: null, path: 'items.0' },
+        { productId: PRODUCT, variantId: V1, path: 'items.1' },
+      ]);
+      expect(h.deps.rfqService.generateBusinessId).not.toHaveBeenCalled();
+      expect(h.em.table(QuoteRequest.name)).toEqual([]);
+      expect(h.em.table(QuoteRequestItem.name)).toEqual([]);
+      expect(h.entries).toEqual([]);
+    });
+
+    it('refuses before the catalogue is read, so a missing or archived product is not told apart from a hidden one (FR-088)', async () => {
+      const h = harness();
+      const refusal = Object.assign(new Error('refused'), { statusCode: 422, code: 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY' });
+      const findByIds = vi.fn(async () => []);
+      const deps = {
+        ...h.deps,
+        isPlatformAdmin: () => true,
+        catalogProducts: { findByIds, listVariantsByProductIds: async () => [] },
+        productVisibility: { assertLinesInCategory: vi.fn(async () => { throw refusal; }) },
+      } as QuoteRequestAdminCommandDeps;
+      await expect(asAdmin(() => h.commandBus.run(makeCreateOnBehalfCommand(deps, { operator: OPERATOR, body })))).rejects.toBe(refusal);
+      expect(findByIds).not.toHaveBeenCalled();
+    });
+
+    it('with no administrator (a worker on the port) asks as the named system', async () => {
+      const h = harness();
+      const deps = { ...h.deps, isPlatformAdmin: () => true };
+      await asSystem(() => h.commandBus.run(makeCreateOnBehalfCommand(deps, { operator: SYSTEM, body })));
+      expect(h.deps.productVisibility.assertLinesInCategory).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'system' }),
+        expect.any(Array),
+      );
+    });
   });
 });
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
+  PRODUCT_URL_KEY_MAX,
   productKeyResolutionSchema,
   productPath,
   type ProductKeyResolution,
@@ -223,6 +224,15 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
 
   // -- Feature 167 (FR-024, research R-9): a key of another channel language ----
 
+  // Issue #2741 — a key as long as the column holds reaches the route; the router
+  // used to refuse any parameter over 100 characters before the handler ran.
+  it('serves a key of 160 characters, the longest a key may be', async () => {
+    const key = `${'a'.repeat(PRODUCT_URL_KEY_MAX - run.length - 1)}-${run}`;
+    expect(key).toHaveLength(PRODUCT_URL_KEY_MAX);
+    const p = await insertProduct(key);
+    await expectServed(key, c1, 'en-US', p);
+  });
+
   it('redirects (not permanently) a current key of another channel language to the key of L', async () => {
     const p = await insertProduct(k('grinder'));
     await putKeys(p, {
@@ -290,6 +300,44 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
     }
     // An L redirect is not a key of another language.
     await expectAbsent(k('mlotek-1'), c1, 'en-US');
+  });
+
+  // -- Issue #2686: a case variant of a key (parity with spec 214's category resolve) ----------
+
+  // Keys are stored in their canonical lower-case form (`productSlugSchema`, `normaliseUrlKey`), so
+  // a key that differs from one only in letter case names that key's product and can collide with
+  // no other. It is never served: it answers what its canonical spelling answers, as a redirect.
+  it('redirects a case variant of a current key permanently to the effective key at (C, L)', async () => {
+    const p = await insertProduct(k('spanner'));
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('klucz-nasadowy')) });
+
+    // The effective key itself, in another case.
+    await expectRedirect(k('spanner').toUpperCase(), c1, 'en-US', k('spanner'));
+    await expectRedirect(k('Klucz-Nasadowy'), c1, 'pl-PL', k('klucz-nasadowy'));
+    await expectRedirect(k('Klucz-Nasadowy'), c2, 'pl-PL', k('klucz-nasadowy'));
+    // The exact spelling is unchanged.
+    await expectServed(k('klucz-nasadowy'), c1, 'pl-PL', p);
+  });
+
+  it('a case variant answers what its canonical spelling answers: a former key 308, another language 307', async () => {
+    const p = await insertProduct(k('chisel'));
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('dluto-1')) });
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('dluto-2')) });
+
+    // A former key, in another case: straight to the current key, permanently.
+    await expectRedirect(k('DLUTO-1'), c1, 'pl-PL', k('dluto-2'));
+    // A key of another channel language, in another case: the temporary redirect it has anyway.
+    await expectCrossLanguageRedirect(k('Dluto-2'), c1, 'en-US', k('chisel'));
+  });
+
+  it('a case variant of no key, or of an unavailable product, answers the absent body', async () => {
+    await expectAbsent(k('Nobody-Holds-This-Either'), c1, 'en-US');
+
+    const p = await insertProduct(k('file'));
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('pilnik')) });
+    await setChannelStatus(h.em(), p, [c2.id], 'inactive');
+    await expectAbsent(k('Pilnik'), c2, 'pl-PL');
+    await expectRedirect(k('Pilnik'), c1, 'pl-PL', k('pilnik'));
   });
 
   it('answers the absent body, never a redirect, for a product unavailable at (C, L)', async () => {
@@ -421,7 +469,7 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
       });
       expect(res.statusCode, res.body).toBe(200);
       return (res.json() as {
-        data: { slug: string; paths: { canonical: string; alternates: Array<{ languageCode: string; path: string }>; xDefault: string } };
+        data: { slug: string; paths: { canonical: string; alternates: Array<{ languageCode: string; path: string }>; xDefault: string | null } };
       }).data;
     };
 
@@ -464,6 +512,37 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
     } finally {
       await sql(`delete from product_channel_language_scopes where product_id = ?`, [p]);
     }
+
+    // Issue #3040 — a product closed to anonymous visitors is closed to them in every language: a
+    // buyer is given no address at all, never some of them, so the language switcher does not take
+    // a language they may open for a missing one.
+    const buyersOnly = await insertProduct(k('buyers-only'), { restrictedTo: [TEST_ORGANIZATION_ID] });
+    for (const language of ['en-US', 'pl-PL']) {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/catalog/products/${buyersOnly}`,
+        headers: { 'x-sales-channel': c1.code, 'accept-language': language },
+        ...buyer,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: { paths: unknown } }).data.paths).toMatchObject({ alternates: [], xDefault: null });
+    }
+
+    // Spec 217 — no x-default when the default language's version is not open to anonymous
+    // visitors: that address answers 404, so nothing points at it (as the sitemap does).
+    await sql(
+      `insert into product_channel_language_scopes (product_id, sales_channel_id, language_code, status, created_at, updated_at)
+       values (?, ?, 'en-US', 'inactive', now(), now())`,
+      [p, c1.id],
+    );
+    try {
+      const withoutDefault = await pdp(c1, 'pl-PL');
+      expect(withoutDefault.paths.alternates).toEqual([{ languageCode: 'pl-PL', path: `/pl/p/${k('klucz')}` }]);
+      expect(withoutDefault.paths.xDefault).toBeNull();
+    } finally {
+      await sql(`delete from product_channel_language_scopes where product_id = ?`, [p]);
+    }
+    expect((await pdp(c1, 'pl-PL')).paths.xDefault).toBe(`/p/${k('wrench')}`);
 
     // `changedSince` keeps the listing on the Postgres path (a text query may go to the index).
     const listing = await h.app.inject({

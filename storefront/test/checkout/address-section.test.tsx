@@ -56,6 +56,57 @@ describe('AddressSection', () => {
     // No saved picker when there are no saved addresses.
     expect(html).not.toContain('name="deliveryAddressId"');
   });
+
+  it('asks for the whole new address but not for the phone, which its label calls optional', () => {
+    const html = renderToString(
+      <AddressSection
+        deliveryAddresses={[]}
+        billingAddresses={[]}
+        locale="en-US"
+        countries={[{ code: 'PL', label: 'Poland' }]}
+      />,
+    );
+    const control = (name: string): string => new RegExp(`<(?:input|select)[^>]*name="${name}"[^>]*>`).exec(html)?.[0] ?? '';
+    for (const name of ['recipientName', 'street', 'postalCode', 'city', 'country']) {
+      expect(control(`delivery_${name}`), name).toContain('required');
+    }
+    expect(html).toMatch(/<label[^>]*>Phone \(optional\)<\/label>/);
+    expect(control('delivery_phone')).not.toContain('required');
+  });
+});
+
+describe('AddressSection — every field has a visible name and tells the browser what it holds', () => {
+  const labelled = (html: string): Array<[string, string | undefined, string | undefined]> =>
+    [...html.matchAll(/<(?:input|select)[^>]*>/g)]
+      .map(([tag]) => tag)
+      .filter((tag) => /name="(?:delivery_|billing_|billingCompanyName|billingTaxId)/.test(tag))
+      .map((tag) => {
+        const attr = (name: string): string | undefined => new RegExp(`${name}="([^"]*)"`, 'i').exec(tag)?.[1];
+        const label = new RegExp(`<label for="${attr('id')}"[^>]*>([^<]+)</label>`).exec(html)?.[1];
+        return [attr('name')!, label, attr('autocomplete')];
+      });
+
+  it('for a new address and the company data', () => {
+    const html = renderToString(
+      <AddressSection
+        deliveryAddresses={[]}
+        billingAddresses={[]}
+        organizationName="Acme Sp. z o.o."
+        locale="en-US"
+        countries={[{ code: 'PL', label: 'Poland' }]}
+      />,
+    );
+    expect(labelled(html)).toEqual([
+      ['delivery_recipientName', 'Recipient name', 'shipping name'],
+      ['delivery_street', 'Street and number', 'shipping street-address'],
+      ['delivery_postalCode', 'Postal code', 'shipping postal-code'],
+      ['delivery_city', 'City', 'shipping address-level2'],
+      ['delivery_country', 'Country', 'shipping country'],
+      ['delivery_phone', 'Phone (optional)', 'shipping tel'],
+      ['billingCompanyName', 'Company name', 'billing organization'],
+      ['billingTaxId', 'Tax ID (NIP)', undefined],
+    ]);
+  });
 });
 
 /**

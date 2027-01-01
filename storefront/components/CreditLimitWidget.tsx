@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
 import type { CreditLimitView } from '../lib/api/credit-limit';
 import { formatMoney } from '../lib/i18n/money';
+import { format } from '../lib/i18n/format';
 import { tForLocale } from '../lib/i18n/messages';
 import { richText } from '../lib/account/labels';
 import { LocalizedLink } from '../lib/i18n/localized-link';
+import { TableScroll } from './TableScroll';
+import { formatDayAndTime } from '../lib/i18n/moment';
 
 /**
  * Credit limit summary widget (T219). Used by Account and Checkout to
@@ -17,10 +20,20 @@ export interface CreditLimitWidgetProps {
   showReservations?: boolean;
   /** The page language (e.g. `pl-PL`): the widget's copy, dates and amounts. */
   locale: string;
+  /** The store's time zone (`ServerContext.timeZone`). */
+  timeZone: string;
+  /**
+   * Issue #3383 — whether this member may open *Orders we pay for* (`showsPaidOrders`). An
+   * order a related buyer placed on this limit is the buyer's: it opens there, never under
+   * `/orders`, and without this it shows its number unlinked.
+   */
+  paidOrdersLinked?: boolean;
+  /** The heading's level: `h2` where the widget stands directly under the page's own heading. */
+  as?: 'h2' | 'h3';
 }
 
 export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
-  const { limit, locale } = props;
+  const { limit, locale, timeZone, as: Heading = 'h3' } = props;
   const t = tForLocale(locale);
   const money = (amount: number): string => formatMoney(amount, limit.currency, locale);
   // The Organization's count, not the list's length: the list holds only the
@@ -34,7 +47,7 @@ export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
 
   return (
     <section className="rounded-md border border-line bg-surface p-[16px]">
-      <h3 className="m-0 mb-2 text-[1rem]">{t('account.creditLimit.heading')}</h3>
+      <Heading className="m-0 mb-2 text-[1rem]">{t('account.creditLimit.heading')}</Heading>
       <p className="m-0 mb-2">
         {richText(t('account.creditLimit.available'), {
           available: <strong>{money(limit.availableAmount)}</strong>,
@@ -53,32 +66,50 @@ export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
         />
       </div>
       {props.showReservations && limit.activeReservations.length > 0 ? (
-        <table className="b2b-account__table mt-3">
-          <thead>
-            <tr>
-              <th>{t('account.creditLimit.col.order')}</th>
-              <th>{t('account.creditLimit.col.reserved')}</th>
-              <th>{t('account.creditLimit.col.since')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {limit.activeReservations.map((r) => (
-              <tr key={r.orderId}>
-                <td>
-                  {/* Issue #661 — the number the buyer knows from `/orders`, opening
-                      the order; the short id only for a server that predates it.
-                      The account tables' link class: a storefront link inherits
-                      the text colour (issue #1178). */}
-                  <LocalizedLink href={`/orders/${r.orderId}`} className="b2b-account__link">
-                    {r.orderBusinessId ?? r.orderId.slice(0, 8)}
-                  </LocalizedLink>
-                </td>
-                <td>{money(r.amount)}</td>
-                <td>{new Date(r.createdAt).toLocaleString(locale)}</td>
+        <TableScroll label={t('account.creditLimit.heading')}>
+          <table className="b2b-account__table mt-3">
+            <thead>
+              <tr>
+                <th>{t('account.creditLimit.col.order')}</th>
+                <th>{t('account.creditLimit.col.reserved')}</th>
+                <th>{t('account.creditLimit.col.since')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {limit.activeReservations.map((r) => (
+                <tr key={r.orderId}>
+                  <td>
+                    {/* Issue #661 — the number the buyer knows from `/orders`, opening
+                        the order; the short id only for a server that predates it.
+                        The account tables' link class: a storefront link inherits
+                        the text colour (issue #1178). */}
+                    {r.placedByOrganizationName ? (
+                      // Issue #3383 — an order a related buyer placed on this limit.
+                      <>
+                        {props.paidOrdersLinked ? (
+                          <LocalizedLink href={`/paid-orders/${r.orderId}`} className="b2b-account__link">
+                            {r.orderBusinessId ?? r.orderId.slice(0, 8)}
+                          </LocalizedLink>
+                        ) : (
+                          (r.orderBusinessId ?? r.orderId.slice(0, 8))
+                        )}
+                        <small className="block text-subtle">
+                          {format(t('account.creditLimit.placedBy'), { name: r.placedByOrganizationName })}
+                        </small>
+                      </>
+                    ) : (
+                      <LocalizedLink href={`/orders/${r.orderId}`} className="b2b-account__link">
+                        {r.orderBusinessId ?? r.orderId.slice(0, 8)}
+                      </LocalizedLink>
+                    )}
+                  </td>
+                  <td>{money(r.amount)}</td>
+                  <td>{formatDayAndTime(r.createdAt, locale, timeZone)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       ) : null}
     </section>
   );

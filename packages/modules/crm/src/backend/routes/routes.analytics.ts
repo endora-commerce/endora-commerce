@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import {
   OpportunityAnalyticsQuerySchema,
+  OpportunityStalledNowQuerySchema,
+  OpportunityStallOutcomesQuerySchema,
+  OpportunityStallTrendQuerySchema,
   OpportunityTimeInStatusQuerySchema,
   TopOpportunitiesQuerySchema,
 } from '@endora-commerce/contracts';
@@ -21,6 +24,10 @@ export interface AnalyticsRoutesDeps {
  * assignee; tenant scope is ambient, so a confined manager's figures are over
  * their Organizations. Each answers `{ data, timeZone }`: the figure and the
  * reporting time zone its days were counted in (issues #474, #475).
+ *
+ * `specs/224-crm-stalled-opportunities/` adds three stall figures under the same gate
+ * (`contracts/admin-api.md` §4): *stalled now*, which takes no range, and the trend and the
+ * outcomes of the stalls recorded in a range.
  */
 export async function registerCrmAnalyticsRoutes(
   app: FastifyInstance,
@@ -56,5 +63,23 @@ export async function registerCrmAnalyticsRoutes(
     '/api/v1/admin/crm/analytics/average-value',
     { preHandler: requireAdmin('crm:analytics') },
     async (request) => await analytics.averageValue(OpportunityAnalyticsQuerySchema.parse(request.query ?? {})),
+  );
+
+  app.get(
+    '/api/v1/admin/crm/analytics/stalled-now',
+    { preHandler: requireAdmin('crm:analytics'), config: { request: { query: OpportunityStalledNowQuerySchema } } },
+    async (request) => await analytics.stalledNow(OpportunityStalledNowQuerySchema.parse(request.query ?? {})),
+  );
+
+  app.get(
+    '/api/v1/admin/crm/analytics/stall-trend',
+    { preHandler: requireAdmin('crm:analytics'), config: { request: { query: OpportunityStallTrendQuerySchema } } },
+    async (request) => await analytics.stallTrend(OpportunityStallTrendQuerySchema.parse(request.query ?? {})),
+  );
+
+  app.get(
+    '/api/v1/admin/crm/analytics/stall-outcomes',
+    { preHandler: requireAdmin('crm:analytics'), config: { request: { query: OpportunityStallOutcomesQuerySchema } } },
+    async (request) => await analytics.stallOutcomes(OpportunityStallOutcomesQuerySchema.parse(request.query ?? {})),
   );
 }

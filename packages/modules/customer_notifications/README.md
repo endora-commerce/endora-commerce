@@ -33,9 +33,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
-- `bullmq` ^5
+- `bullmq` ^6
 - `fastify` ^5.11.0
-- `ioredis` ^5
+- `ioredis` ^6
 - `zod` ^4
 
 ## What the tarball carries

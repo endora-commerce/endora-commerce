@@ -207,6 +207,13 @@ odrzucane, lista wczytuje się ponownie, a ekran o tym informuje. Dokładnie
 jeden status jest **statusem początkowym** — tym, w którym zaczyna nowa
 szansa — i musi to być status otwarty.
 
+Nazwa statusu jest wymagana; obok niej status można nazwać w każdym języku
+włączonym na ekranie **Języki**, w osobnym polu dla każdego języka, z których
+każde jest opcjonalne. Czytelnik widzi status w swoim języku, potem pod nazwą
+zapisaną dla tego samego języka podstawowego, potem pod jego nazwą, potem po
+angielsku, a na końcu pod kodem. Nazwa zapisana w języku, który nie jest już
+włączony, nadal jest widoczna, a zapis ją zachowuje.
+
 Przejście to skierowany krok z jednego statusu do drugiego. Szansa może
 wykonać tylko skonfigurowany krok, więc zbiór przejść wyznacza to, co kontrolka
 statusu proponuje handlowcowi. Status zamykający może mieć
@@ -236,7 +243,7 @@ usunąć ten. Usunięcie statusu usuwa razem z nim jego przejścia i mapowania.
 
 | Metoda + ścieżka | Uprawnienie | Cel |
 | --- | --- | --- |
-| `GET /api/v1/admin/crm/workflow` | `crm:read` | Skonfigurowane statusy wraz z liczbą szans w każdym z nich, przejścia między nimi, mapowania statusów zamówień oraz statusy liczone do wartości wyliczanej. |
+| `GET /api/v1/admin/crm/workflow` | `crm:read` | Skonfigurowane statusy wraz z liczbą szans w każdym z nich, przejścia między nimi, mapowania statusów zamówień, statusy liczone do wartości wyliczanej oraz status, który ustawia udostępnienie oferty (`quoteSharedStatusCode`). |
 | `POST /api/v1/admin/crm/statuses` | `crm:configure` | Dodanie statusu. |
 | `PATCH /api/v1/admin/crm/statuses/:code` | `crm:configure` | Zmiana nazwy lub koloru statusu, zmiana jego rodzaju albo oznaczenie go jako początkowego. |
 | `PUT /api/v1/admin/crm/statuses/order` | `crm:configure` | Zmiana kolejności statusów: `{ orderedCodes }` wymienia każdy skonfigurowany status dokładnie raz, w nowej kolejności. Wszystko inne — kod, który nie jest skonfigurowany (usunięty lub przemianowany w międzyczasie), pominięty status, status podany dwa razy — daje `409` `ORDER_STALE`: lista się zmieniła, więc wczytaj ją ponownie. |
@@ -263,7 +270,7 @@ ją ponownie.
 
 | Metoda + ścieżka | Uprawnienie | Cel |
 | --- | --- | --- |
-| `GET /api/v1/admin/crm/opportunities` | `crm:read` | Lista z wyszukiwaniem (tytuł, numer, nazwa organizacji), filtrami według statusu, stanu (`open` / `won` / `lost`), organizacji, handlowca, etykiet, kanału sprzedaży i daty utworzenia, z sortowaniem i stronicowaniem. |
+| `GET /api/v1/admin/crm/opportunities` | `crm:read` | Lista z wyszukiwaniem (tytuł, numer, nazwa organizacji), filtrami według statusu, stanu (`open` / `won` / `lost`), organizacji, handlowca, etykiet, kanału sprzedaży i daty utworzenia, `stalled` i `overdue` (`true` / `false`), z sortowaniem i stronicowaniem. Każde podsumowanie ma `stall`, gdy szansa utknęła, i `overdue: true`, gdy jest po terminie. |
 | `POST /api/v1/admin/crm/opportunities` | `crm:write` | Utworzenie szansy. |
 | `GET /api/v1/admin/crm/opportunities/:id` | `crm:read` | Jedna szansa wraz ze statusami, do których może przejść, powiązanymi zamówieniami i każdą odrzuconą zmianą zamówienia. |
 | `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edycja. Odczytaną wersję należy przesłać w nagłówku `If-Match`; nieaktualna jest odrzucana kodem `409`, a nagłówek, który nie jest wersją — w cudzysłowie, jak podaje ją `ETag`, albo bez — kodem `400`. Edycja, która niczego nie zmienia — każde przesłane pole jest równe zapisanemu albo nie przesłano żadnego — dostaje w odpowiedzi szansę taką, jaka jest: wersja się nie zmienia, `ETag` również, a historia zmian nie dostaje wpisu. |
@@ -979,6 +986,102 @@ do szansy niedostępnej dla pytającej osoby — jest odrzucany jak plik, który
 istnieje. Jeśli plik zniknął z biblioteki mediów, jego załącznik nadal jest na
 liście, pod dawną nazwą, bez odnośnika.
 
+## Utknięte szanse
+
+Szansa sprzedażowa **utknęła**, gdy jest w jednym otwartym statusie dłużej, niż
+pozwala **próg alertu** tego statusu. Status nie ma progu, dopóki ktoś mu go nie
+nada, i tylko jego szanse mogą utknąć: szansa w statusie bez progu albo w
+statusie wygranym, przegranym lub zamkniętym nigdy nie jest utknięta.
+
+**Dzień to okres 24 godzin** liczony od chwili, w której szansa weszła w status
+— nie dzień kalendarzowy i nie dzień roboczy. Próg 7 zostaje przekroczony
+dokładnie 7 × 24 godziny po wejściu szansy w status, bez względu na porę dnia i
+zmianę czasu w międzyczasie. Wyjście ze statusu i powrót do niego zaczyna
+liczenie od nowa; nic innego tego nie robi — edycja szansy, notatka, wydarzenie
+czy zmiana handlowca go nie przerywają.
+
+Szansa jest **po terminie**, gdy jest otwarta, a jej przewidywana data
+zamknięcia minęła w strefie czasowej raportów (zob. [Analityka](#analityka)).
+To co innego niż utknięcie: szansa może być jednym, oboma albo żadnym.
+
+### Ustawianie progu
+
+W **CRM → Konfiguracja → Statusy i przejścia** edytuj otwarty status i wpisz
+**Próg alertu (dni)** — liczbę całkowitą od 1 do 365; puste pole oznacza brak
+alertu. To samo okno przyjmuje **Prawdopodobieństwo wygranej (%)** statusu, od 0
+do 100, którym w analityce ważona jest wartość utkniętych szans (zob.
+[Analityka utknięć](#stall-analytics)); puste pole oznacza brak i żadna wartość
+nie jest za nie zgadywana. Żadne z tych pól nie
+jest dostępne dla statusu wygranego, przegranego ani zamkniętego, a zmiana
+statusu na taki czyści oba. Tabela statusów pokazuje próg w kolumnie **Próg
+alertu**.
+
+Ustawienie albo zmiana progu nie wysyła alertów o szansach, które już go
+przekroczyły: od razu są oznaczone jako utknięte i zapisane po cichu.
+
+### Gdzie to widać
+
+- **Lista** i **tablica** pokazują oznaczenie *Utknęła* — klepsydrę i słowa
+  „Utknęła · 12 dni (limit 7 dni)” obok statusu na liście, „Utknęła · 12 dni”
+  na karcie — oraz oznaczenie *Po terminie od*. Ikona ⓘ obok **Tylko utknięte**
+  mówi, czym jest dzień.
+- **Tylko utknięte** i **Tylko po terminie** zawężają listę i tablicę; oba są
+  zapisywane w adresie i w zapisanych widokach.
+- Kolumna tablicy, której status ma próg, podaje, ile jej szans utknęło,
+  licząc to, co przepuszczają filtry.
+- **Ekran szansy** pokazuje oba oznaczenia obok tytułu i statusu, z tą samą
+  ikoną ⓘ.
+- Strona **Utknięte szanse sprzedażowe** (`/crm/opportunities/stalled`,
+  otwierana z palety poleceń) to lista pokazująca tylko utknięte szanse; zamiast
+  przełącznika *Tylko utknięte* ma odnośnik **Wszystkie szanse sprzedażowe** do
+  pełnej listy, z zachowaniem pozostałych filtrów. Widok zapisany na tej stronie
+  zachowuje *Tylko utknięte*. Gdy nic nie utknęło, strona to mówi — a dopóki
+  żaden otwarty status nie ma progu, mówi, że żaden go nie ma, z odnośnikiem do
+  konfiguracji statusów dla tych, którzy mogą ją zmieniać. W trybie prowadzonym
+  ofertą listy nie ma: użyj przełącznika *Tylko utknięte* na tablicy.
+
+W trybie prowadzonym ofertą szansa, której oferta zakończyła się — odrzucona,
+anulowana, porzucona, wygasła, zastąpiona nowszą ofertą albo zamieniona na
+zamówienie — bez przesunięcia szansy, nie jest utknięta: czeka na ofertę, a nie
+na człowieka.
+
+### Kto dostaje powiadomienie
+
+Co 15 minut moduł sprawdza, które szanse utknęły, zapisuje każdą raz na dany
+pobyt w statusie i dodaje jeden wpis w **dzwonku powiadomień** jednej osoby —
+e-maila nie ma:
+
+- osobie, do której szansa jest przypisana, jeśli jest aktywna, ma `crm:read`
+  i nadal widzi organizację szansy;
+- w przeciwnym razie domyślnemu opiekunowi organizacji — osobie, którą
+  wybrałaby dziś reguła domyślnego przypisania — na tych samych trzech
+  warunkach; jej wpis mówi, że nie jest przypisany nikt, kto może się szansą
+  zająć;
+- w przeciwnym razie nikomu, i to też jest zapisywane.
+
+Szansa jest ogłaszana raz na pobyt w statusie. Zmiana handlowca w czasie, gdy
+szansa jest utknięta, nikogo ponownie nie powiadamia; nowy handlowiec widzi
+oznaczenie. Gdy w jednym sprawdzeniu utknie więcej niż pięć szans jednej osoby,
+dostaje ona jeden wpis zbiorczy, który otwiera utknięte szanse, jakie ta osoba
+może zobaczyć — stronę *Utknięte szanse sprzedażowe*, która w trybie
+prowadzonym ofertą prowadzi do tablicy z włączonym *Tylko utknięte*.
+
+Nikt nie jest powiadamiany o utknięciu, które nastąpiło przed ustawieniem
+progu, ani o takim, które wykryto ponad 24 godziny po fakcie — gdy CRM albo
+zadanie przez jakiś czas nie działało; oba są zapisywane po cichu. Wpis,
+którego nadal nie udało się dodać 24 godziny po utknięciu — bo dzwonek wciąż
+zawodził — też jest zapisywany po cichu i nigdy nie zostaje wysłany później. Gdy dzwonek
+powiadomień jest wyłączony, utknięcia są zapisywane, ale nikt nie jest o nich
+powiadamiany, ani wtedy, ani później. Gdy CRM jest wyłączony, nic nie jest
+sprawdzane; po ponownym włączeniu najbliższe sprawdzenie nadrabia zaległości na
+tych samych zasadach.
+
+### Filtry dat na liście i tablicy
+
+Filtry **Utworzone od** i **Utworzone do** na liście i tablicy liczą dni w
+strefie czasowej raportów, tak jak ekran analityki: data obejmuje cały dzień,
+od północy do północy, w tej strefie.
+
 ## Wydarzenia i przypomnienia
 
 **Wydarzenie** to coś zaplanowanego dla szansy sprzedażowej — rozmowa,
@@ -1097,9 +1200,9 @@ minutach.
 
 **E-mail** to mail transakcyjny **Event reminder** (`crm_event_reminder`).
 Zawiera te same trzy informacje co wpis w dzwonku — nazwę wydarzenia, jego
-początek i numer szansy — i jest napisany w języku Admin UI odbiorcy: po
-polsku, gdy odbiorca wybrał polski, a w pozostałych przypadkach po angielsku.
-Wysyłany jest z oprawą wspólną dla całej platformy, a nie z oprawą kanału
+początek i numer szansy — i jest napisany w języku Admin UI odbiorcy, o ile
+ten język jest włączony na ekranie **Języki**, a po angielsku, gdy nie jest
+albo gdy odbiorca nie zapisał języka. Wysyłany jest z oprawą wspólną dla całej platformy, a nie z oprawą kanału
 sprzedaży.
 
 **E-mail prowadzi do wydarzenia, gdy adres panelu administracyjnego jest
@@ -1371,7 +1474,7 @@ dostęp tylko do wybranych organizacji, dostaje wskaźniki wyłącznie dla nich.
 | Wskaźnik | Co oznacza | Które szanse są liczone |
 | --- | --- | --- |
 | Średni czas obsługi szansy | Średni czas od utworzenia szansy do jej zamknięcia. Podawany łącznie dla wszystkich zamkniętych szans oraz osobno dla wygranych i przegranych. | Zamknięte w wybranym zakresie. Szansa otwarta ponownie nie jest liczona, dopóki nie zostanie znów zamknięta. |
-| Średni czas w statusie | Jak długo szansa pozostaje w statusie: od zmiany, która ją do niego wprowadziła, do jej następnej zmiany — średnio dla każdego wejścia w ten status. Szansa, która nadal jest w statusie, jest liczona do chwili obecnej. Można wybrać pokazywane statusy albo zobaczyć wszystkie. | Każde wejście w status, które nastąpiło w wybranym zakresie. |
+| Średni czas w statusie | Jak długo szansa pozostaje w statusie: od zmiany, która ją do niego wprowadziła, do jej następnej zmiany — średnio dla każdego wejścia w ten status. Szansa, która nadal jest w statusie, jest liczona do chwili obecnej. Można wybrać pokazywane statusy albo zobaczyć wszystkie. Status z progiem alertu pokazuje też ten próg — zaznaczony na wykresie — i liczbę pobytów dłuższych od niego. | Każde wejście w status, które nastąpiło w wybranym zakresie. |
 | Najskuteczniejsi handlowcy | Ile szans każdy handlowiec zamknął jako wygrane i ile były warte — za cały zakres oraz miesiąc po miesiącu (miesiące kalendarzowe, w strefie czasowej raportów). Handlowiec to osoba, do której szansa jest przypisana **teraz**: szansa przypisana komuś innemu już po wygranej liczy się obecnej osobie. | Zamknięte jako wygrane w wybranym zakresie i przypisane do kogoś. |
 | Najcenniejsze szanse | Dziesięć szans o najwyższej wartości, każda z odnośnikiem do szansy. Można wybrać, czy zakres dotyczy daty utworzenia, czy daty zamknięcia. | Utworzone — albo zamknięte — w wybranym zakresie i mające wartość. |
 | Średnia wartość szansy | Średnia wartość szansy sprzedażowej. | Utworzone w wybranym zakresie i mające wartość. |
@@ -1404,7 +1507,7 @@ z wyprzedzeniem.
 | Metoda + ścieżka | Uprawnienie | Cel |
 | --- | --- | --- |
 | `GET /api/v1/admin/crm/analytics/handling-time` | `crm:analytics` | `averageSeconds` i `closedCount` oraz ta sama para dla `won` i dla `lost`. |
-| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | Wiersz dla każdego statusu: `statusCode`, `averageSeconds`, `sampleCount`. Powtórzony parametr `statusCode=` wybiera statusy; bez niego — wszystkie statusy przepływu w jego kolejności. |
+| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | Wiersz dla każdego statusu: `statusCode`, `averageSeconds`, `sampleCount`, `thresholdDays` (dzisiejszy próg alertu statusu, `null` bez progu) i `overThresholdCount` (ile pobytów było dłuższych od niego, `null` bez progu). Powtórzony parametr `statusCode=` wybiera statusy; bez niego — wszystkie statusy przepływu w jego kolejności. |
 | `GET /api/v1/admin/crm/analytics/rep-effectiveness` | `crm:analytics` | Wiersz dla każdego miesiąca kalendarzowego i handlowca: `month` (`YYYY-MM`), `adminUser`, `wonCount` oraz `wonValue` dla każdej waluty. |
 | `GET /api/v1/admin/crm/analytics/top-opportunities` | `crm:analytics` | Szanse o najwyższej wartości: `limit` (domyślnie 10, najwyżej 100) **dla każdej waluty**, w kolejności walut, a potem od najwyższej. `basis=created`, o ile nie podano `basis=closed`. |
 | `GET /api/v1/admin/crm/analytics/average-value` | `crm:analytics` | Wiersz dla każdej waluty: `currency`, `average`, `count`. |
@@ -1418,6 +1521,67 @@ sprawdzana przed portem w `services/reporting-time-zone.ts`) oraz opcjonalnie
 swoim początkiem, odpowiedzią jest 422. Każdy odpowiada `{ data, timeZone }`:
 wskaźnikiem i nazwą IANA strefy, w której liczono jego dni i miesiące.
 Wskaźnik, dla którego nie ma czego uśredniać, ma wartość `null`, a nie zero.
+
+### Analityka utknięć {#stall-analytics}
+
+Pod pozostałymi wskaźnikami sekcja **Utknięte szanse sprzedażowe** pokazuje, jak
+szanse utykają (co znaczy *utknięta* i *po terminie*, opisuje
+[Utknięte szanse](#utknięte-szanse)). Dzień oznacza tu
+ten sam okres 24 godzin liczony od chwili, w której szansa weszła w status.
+
+| Wskaźnik | Co oznacza | Które szanse są liczone |
+| --- | --- | --- |
+| Utknięte teraz | Ile otwartych szans utknęło, ile jest po terminie, a ile jedno i drugie, wraz z ich wartością. | Otwarte szanse w ich **obecnym** stanie. Zakres go nie zawęża; kanał sprzedaży i handlowiec — tak. |
+| Utknięcia w czasie | Ile szans utknęło dzień po dniu — miesiąc po miesiącu dla zakresu dłuższego niż 62 dni — osobno te, które przekroczyły próg, i te zapisane bez powiadomienia, wraz z ich wartością w chwili utknięcia. | Każde utknięcie zapisane w zakresie. Szansa, która utknęła dwa razy, jest liczona dwa razy. |
+| Po utknięciu | Co się stało z każdą szansą, która utknęła: wygrana, przegrana, zamknięta bez wyniku, przeszła do innego statusu (albo wyszła ze statusu i do niego wróciła) albo nadal tkwi w tym samym pobycie. | Każda szansa z utknięciem zapisanym w zakresie, raz, według jej pierwszego utknięcia w nim i jej ówczesnej wartości. |
+
+*Utknięte teraz* i *Po utknięciu* można podzielić według **statusu**,
+**handlowca**, **źródła** albo **organizacji**; wybrany podział należy do
+danego wskaźnika i nie zmienia pozostałych. W *Utknięte teraz* status i
+handlowiec są obecne. W *Po utknięciu* są to te, które szansa miała **w chwili
+utknięcia** — szansa przypisana potem komuś innemu zostaje przy handlowcu, u
+którego utknęła, i filtr handlowca też wybiera według niego — a źródło i
+organizacja są obecne: po scaleniu dwóch organizacji utknięcie liczy się
+organizacji, do której szansa należy teraz. Podział według organizacji
+pokazuje 50 organizacji z największą liczbą szans i mówi, gdy jest ich więcej;
+sumy obejmują wszystkie.
+
+**Wartość ważona.** Obok wartości wskaźnik pokazuje wartość **ważoną**:
+wartość × prawdopodobieństwo wygranej statusu — obecne prawdopodobieństwo
+statusu w *Utknięte teraz*, a w pozostałych dwóch to zapisane w chwili
+utknięcia. Obejmuje tylko szanse, których status ma prawdopodobieństwo, i podaje,
+ile ich nie ma. Dopóki żaden status we wskaźniku nie ma prawdopodobieństwa,
+wartości ważonej nie ma wcale — nie jest to 0 — a wskaźnik to mówi, z
+odnośnikiem do przepływu dla tego, kto może go zmienić. Dopóki żaden status nie
+ma progu alertu, nic nie może utknąć: wskaźniki mówią to zamiast „nic nie
+utknęło”, z tym samym odnośnikiem, a *Utknięcia w czasie* zacieniają dni przed
+pierwszym zapisanym utknięciem jako niezapisywane. Wartości są podawane dla każdej waluty osobno, jak wszędzie na tym
+ekranie.
+
+**Czego nie pokaże historia sprzed zapisywania utknięć.** Utknięcie jest
+zapisywane od chwili, gdy moduł je sprawdza, więc *Utknięcia w czasie* i *Po
+utknięciu* zaczynają się od pierwszego zapisanego utknięcia: sekcja podaje
+„Utknięcia są zapisywane od …” z jego datą, a przed pierwszym utknięciem mówi,
+że jeszcze nic nie zapisano. Dla wcześniejszego czasu żadne utknięcie nie jest
+dopisywane: gdy statusy szans nie miały progów, nic nie powie, czy pobyt utknął
+według progu obowiązującego wtedy, kiedy zostałby zauważony, kto dostałby
+powiadomienie ani ile szansa była wtedy warta. Wcześniejsze pobyty pokazuje
+tylko *Średni czas w statusie*, który mierzy każdy pobyt względem progu, jaki
+status ma **dziś**, i to mówi. Późniejsza zmiana progu zmienia tę kolumnę, nigdy
+już zapisanego utknięcia.
+
+Kierownik, który ma dostęp tylko do wybranych organizacji, i handlowiec, który
+sięga tylko do przypisanych mu organizacji, widzą wskaźniki utknięć wyłącznie
+dla tych organizacji, jak każdy inny wskaźnik. Gdy CRM jest wyłączony, trzy
+punkty odpowiadają 503.
+
+| Metoda + ścieżka | Uprawnienie | Cel |
+| --- | --- | --- |
+| `GET /api/v1/admin/crm/analytics/stalled-now` | `crm:analytics` | `groupBy` (`status`, o ile nie podano `assignee`, `source` albo `organization`), opcjonalnie `salesChannelId` i `assignedAdminUserId`, bez zakresu. Wiersz dla każdej grupy: `key` (`kind`, `id`, `name`), `stalled` i `overdue` (`count` oraz `values`: `currency`, `total`, `weighted`, `unweightedCount`), `both` (`count`); dalej `totals` i `truncated`. |
+| `GET /api/v1/admin/crm/analytics/stall-trend` | `crm:analytics` | Zakres i filtry pozostałych wskaźników. `bucket` (`day` albo `month`), `firstRecordedAt` (najwcześniejsze utknięcie widoczne dla czytającego, `null` przed pierwszym) i wiersz dla każdego okresu z utknięciem: `period` (`YYYY-MM-DD` albo `YYYY-MM`), `crossed`, `silent`. |
+| `GET /api/v1/admin/crm/analytics/stall-outcomes` | `crm:analytics` | Zakres i filtry pozostałych wskaźników oraz `groupBy`. Wiersz dla każdej grupy: `key`, dalej `won`, `lost`, `closed`, `movedOn`, `stillStalled`; potem `totals` i `truncated`. |
+
+Każdy odpowiada `{ data, timeZone }`, jak pozostałe wskaźniki.
 
 ## Zapytania ofertowe i wartość wyliczana
 
@@ -1436,10 +1600,11 @@ nieuzgodnione**. Zapytanie ofertowe bez żadnej ceny jest pokazywane jako `—` 
 nic nie dodaje do wyliczanej wartości.
 **Zapytanie ofertowe pokazuje moduł Zapytania ofertowe**: powiązanie zapytania
 i lista zapytań do powiązania wymagają `rfqs:handle` — uprawnienia, z którym
-ten moduł odczytuje zapytanie — oprócz `crm:write`; bez niego odpowiedzią jest
-`403`. Osoba, która czyta szansę bez `rfqs:handle`, widzi, że zapytanie
-ofertowe jest powiązane, i nic poza tym; jest ono na liście jako niedostępne.
-Usunięcie powiązania wymaga tylko `crm:write`.
+ten moduł zmienia zapytanie — oprócz `crm:write`; bez niego odpowiedzią jest
+`403`. Osoba, która czyta szansę bez `rfqs:read` i bez `rfqs:handle`, widzi, że
+zapytanie ofertowe jest powiązane, i nic poza tym; jest ono na liście jako
+niedostępne. Osoba z samym `rfqs:read` widzi powiązane zapytanie, ale nie może
+powiązać nowego. Usunięcie powiązania wymaga tylko `crm:write`.
 Przełącznik „podążaj za statusem szansy” nic dla niego nie znaczy: zapytanie
 ofertowe zachowuje własny status.
 
@@ -1529,8 +1694,9 @@ pustej konfiguracji wartość wyliczana wynosi 0.
 | `PUT /api/v1/admin/crm/value-counting-statuses` | `crm:configure` | Zastąpienie zbioru: `{ "order": ["paid", "completed"], "quoteRequest": ["Approved"] }`. |
 
 `order` zawiera kody statusów zamówień; `quoteRequest` — dowolne z `Created
-from admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`.
-Bieżący zbiór to `valueCountingStatuses` w odpowiedzi
+from admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`,
+`Superseded`. Oferta `Superseded` liczy się tylko wtedy, gdy ten status jest
+wybrany; jego pojawienie się nie zmienia zapisanego zbioru. Bieżący zbiór to `valueCountingStatuses` w odpowiedzi
 `GET /api/v1/admin/crm/workflow`.
 
 Punkt końcowy odpowiada **202**: zbiór jest zapisany, a każda szansa z
@@ -1577,8 +1743,8 @@ Na ekranie szansy sprzedażowej:
   uprawnienia `crm:write` wyszukuje zapytania ofertowe organizacji po numerze
   i wiąże je albo odłącza. Wyszukiwarka podpowiada zapytania otwarte; zamknięte
   znajdziesz, wpisując jego pełny numer. Powiązanie wymaga także
-  `rfqs:handle`; bez niego sekcja informuje o tym, zamiast pokazywać
-  wyszukiwarkę.
+  `rfqs:handle` (`rfqs:read` nie wystarcza); bez niego sekcja informuje o tym,
+  zamiast pokazywać wyszukiwarkę.
 - **Wartość**, w panelu informacji po prawej — kwota oraz informacja, czy
   jest *wpisana ręcznie*, czy jest to *wartość wyliczana*; jeden przycisk przełącza między nimi. Przy wartości
   wyliczanej widać każdy dokument **pominięty** w sumie, wraz z powodem, oraz
@@ -1599,8 +1765,8 @@ i wyjaśnia dlaczego, a ekran przepływu proponuje wyłącznie statusy zamówie�
 
 Dwa ustawienia sprawiają, że CRM sam otwiera szansę sprzedażową. Oba są
 domyślnie **wyłączone**, a włącza się je na ekranie **Ustawienia** platformy,
-w grupie *CRM*. Ich nazwy są tam wyłącznie po angielsku: ustawienia platformy
-nie mają jeszcze tłumaczonych etykiet.
+w grupie *CRM*. Ich nazwy, opisy i nagłówek grupy są wyświetlane w języku
+administratora.
 
 | Ustawienie | Gdy jest włączone |
 | --- | --- |
@@ -1646,6 +1812,156 @@ jego złożenie zostanie ogłoszone.
 Szansa dla zapytania ofertowego nie ma kanału sprzedaży, a jej ustawienie jest
 odczytywane dla całej platformy, nie dla kanału: moduł Zapytań ofertowych nie
 publikuje kanału, w którym zapytanie zostało przesłane.
+
+## Tryb prowadzony ofertą: jedna szansa sprzedażowa na ofertę {#quote-led-mode}
+
+W trybie prowadzonym ofertą każda sprzedaż zaczyna się od oferty (zapytania ofertowego). Każda
+nowa oferta dostaje własną szansę sprzedażową, tworzoną i przesuwaną przez system, a operator
+prowadzi sprzedaż na stronie samej oferty. Tryb to ustawienie `crm.quote_led_mode` (*Jedna szansa
+sprzedażowa na ofertę (tryb prowadzony ofertą)*) w grupie *CRM* na ekranie **Ustawienia**
+platformy. Domyślnie jest **wyłączone**, obowiązuje dla całej platformy i wymaga modułu Zapytań
+ofertowych.
+
+Dopóki jest wyłączone, CRM działa dokładnie tak, jak opisuje to reszta tej strony. Nic z tej
+sekcji nie zaczyna działać, zanim administrator go nie włączy.
+
+### Co robi tryb
+
+- **Każda oferta utworzona od tej chwili dostaje jedną szansę sprzedażową**: oferta przesłana
+  przez klienta, oferta zapisana albo utworzona i udostępniona przez administratora, oferta
+  utworzona przez inny moduł, *Klonuj do oferty* z zamówienia i *Prześlij ponownie* klienta.
+  Szansa jest powiązana tylko z tą ofertą, a oferta nigdy nie dostaje drugiej.
+- **Istniejące oferty nie dostają żadnej** — ani teraz, ani później. Włączenie trybu niczego dla
+  nich nie tworzy.
+- Szansa przejmuje z oferty organizację, kontakt (konto klienta oferty), płatnika, walutę, kanał
+  sprzedaży, projekt oraz wartości pól niestandardowych, których pole istnieje dla szans pod tym
+  samym kodem. Jej tytuł to numer oferty i nazwa organizacji, a wartość jest wyliczana z oferty i z
+  zamówienia złożonego na jej podstawie, liczonych raz.
+- **Właścicielem jest operator przypisany do oferty**, a gdy go nie ma — operator, który ofertę
+  utworzył, a gdy i tego nie ma — domyślna reguła przypisania organizacji (zapytanie klienta,
+  *Klonuj do oferty*). Właściciel podąża za każdym późniejszym przepisaniem oferty, a kontakt,
+  nabywca, płatnik i powiązania z projektami podążają za ofertą w ciągu minuty. Każda zmiana
+  trafia do historii szansy.
+- Ustawienie `crm.auto_create_from_quote_requests` nie jest czytane, gdy tryb jest włączony: tryb
+  je obejmuje, o czym mówi ekran ustawień. `crm.auto_create_from_orders` nadal działa dla zamówień
+  złożonych nie z oferty.
+- Oferta, dla której nie udało się utworzyć szansy (bez waluty albo po błędzie), i tak powstaje.
+  Błąd jest zapisywany w logu w całości i ponawiany w tle, z rosnącą przerwą, przez najwyżej dobę;
+  strona oferty pokazuje, że nie ma ona zapisu sprzedaży.
+
+### Na stronie oferty
+
+Operator, który może otworzyć ofertę i ma `crm:read`, widzi na niej zakładki szansy: *Wydarzenia*
+(z przypomnieniami), *Notatki*, *Wiadomości*, *Załączniki*, historię zmian CRM i każdą inną
+zakładkę, którą moduł dodaje do ekranu szansy. Działają jak na ekranie szansy: `crm:write` dodaje
+i zmienia, wzmianki i przypomnienia działają tak samo. Panel boczny oferty pokazuje etap,
+właściciela, wartość, tagi i pola niestandardowe szansy; tagi i pola niestandardowe edytuje się
+tam. Panel podąża za ofertą bez przeładowania strony: kilka sekund po jej udostępnieniu, zmianie,
+zatwierdzeniu albo anulowaniu na tej stronie pokazuje nowy etap, właściciela i wartość. Operator bez `crm:read` widzi stronę oferty tak, jak bez CRM.
+
+**Załączniki szansy są prywatne.** Operator może dołączyć tam dowolny plik, także oryginalne
+zapytanie klienta. Żadna notatka, wiadomość, załącznik ani nazwa załącznika nie trafia do klienta:
+ani do sklepu, ani do e-maila do klienta, ani do PDF oferty, ani do webhooka.
+
+### Czego operatorzy już nie robią
+
+- Nie ma *Nowej szansy*: pozycja *Szanse sprzedażowe* w menu bocznym zmienia się w **Tablicę
+  ofert**, paleta poleceń zamiast listy, tablicy i *Nowej szansy* proponuje *Tablicę ofert*, a
+  lista szans otwiera tablicę. Odnośnik do szansy oferty — wzmianka, panele organizacji i
+  zamówienia, paleta — otwiera jej ofertę. Operator, który nie może otwierać ofert, widzi numer
+  oferty bez odnośnika. Tablica, oba panele, kalendarz i analityka nazywają ofertę
+  *Oferta #2* i nie pokazują numeru szansy; szansa bez oferty zachowuje własny numer.
+- Serwer odmawia, z `409` i kodem `CRM_QUOTE_LED_MANAGED` (`details.code` nazywa czynność):
+  utworzenia szansy (`create`), powiązania z nią dokumentu (`link`), a w przypadku szansy oferty
+  także zmiany właściciela (`owner`), wpisania wartości ręcznie (`value`), zmiany pola, którym
+  zarządza oferta (`managed_field`), przeniesienia do etapu zamykającego lub z niego
+  (`closing_stage`), przeniesienia do etapu, który ustawia wyzwalacz `shared` (`shared_stage`), i
+  usunięcia (`delete`). Tablica nie proponuje tych przeniesień na karcie oferty. Oferta wysłana
+  klientowi poza sklepem, na przykład jako PDF e-mailem, nie przesuwa karty: trzeba ją też udostępnić.
+- Szansa, która istniała przed włączeniem trybu, jest **klasyczna** i nadal można z nią pracować:
+  edytować, przepisywać, przesuwać i zamykać ręcznie. Odmawia się dla niej tylko `create` i `link`.
+- Tablica, kalendarz i analityka zostają. Szansa w etapie rodzaju *zamknięta — bez wyniku* nie
+  liczy się w analityce ani jako wygrana, ani jako przegrana.
+
+### Etapy podążają za ofertą: wyzwalacze ofert
+
+Postęp oferty przesuwa jej szansę według **mapowania wyzwalaczy**, na zakładce *Wyzwalacze ofert*
+w **CRM → Konfiguracja** (`crm:configure`):
+
+| Wyzwalacz | Kiedy działa | Etap zakładany przy włączeniu |
+| --- | --- | --- |
+| `shared` | operator udostępnia ofertę albo pierwszy raz odpowiada na zapytanie klienta | *Oferta udostępniona* (otwarty) |
+| `accepted` | klient akceptuje albo operator zatwierdza | *Wygrana* |
+| `converted` | z oferty zostaje złożone zamówienie | *Wygrana* |
+| `rejected` | klient odrzuca ofertę | *Przegrana* |
+| `canceled` | operator anuluje ofertę, którą klient widział | *Przegrana* |
+| `draft_discarded` | operator anuluje nigdy nieudostępniony szkic | *Szkic odrzucony* (bez wyniku) |
+| `superseded` | oferta zostaje zamknięta ze statusem *Zastąpione* przez udostępnienie nowszej oferty utworzonej na jej bazie | *Zastąpiona* (bez wyniku) |
+| `expired` | oferta wygasa | *Oferta wygasła* (przegrana) |
+
+Inny moduł może dodać własny wyzwalacz. Wyzwalacz bez etapu niczego nie przesuwa. Każde
+przesunięcie nazywa swój wyzwalacz w historii szansy; przesunięcie, na które workflow nie pozwala,
+jest zapisywane i pomijane. Wyzwalacz nigdy nie otwiera ponownie zamkniętej szansy, a pierwszy
+osiągnięty etap zamykający — przez wyzwalacz albo przez mapowanie statusów zamówień — jest
+ostateczny.
+
+**Pierwsze włączenie zakłada to, czego brakuje**, jeden raz: etapy *Oferta udostępniona*,
+*Wygrana*, *Przegrana*, *Oferta wygasła*, *Zastąpiona* i *Szkic odrzucony*, powyższe mapowanie oraz
+przejścia z każdego otwartego etapu, których mapowanie potrzebuje. Etap, który już istnieje pod
+tym samym kodem, jest używany i nie jest zmieniany. Wyłączenie i ponowne włączenie trybu niczego
+nie zakłada, nawet jeśli założony etap usunięto. Etapu, na który wskazuje wyzwalacz, nie można
+usunąć (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**`superseded` w instalacji, która włączyła tryb, zanim ten wyzwalacz powstał: zmapuj go ręcznie.**
+Tylko pierwsze włączenie mapuje `superseded` na etap *Zastąpiona*. Tam, gdzie tryb był już raz
+włączony — zanim ten wyzwalacz doszedł — etap istnieje, ale wyzwalacz pozostaje niezmapowany, a
+szansa zastąpionej oferty nie przesuwa się, dopóki administrator nie zmapuje go na zakładce
+*Wyzwalacze ofert*. Tak samo jest, gdy istnieje etap o kodzie `superseded` innego rodzaju niż
+*zamknięta — bez wyniku*: zakładanie zostawia wyzwalacz niezmapowany.
+
+**Oferta utworzona na podstawie innej** (zob. stronę modułu Zapytania ofertowe) dostaje własną szansę,
+jak każda nowa oferta, i nigdy nie dołącza do szansy swojej oferty bazowej. Gdy jej udostępnienie
+zamyka ofertę bazową, wyzwalacz `superseded` przesuwa szansę oferty bazowej, jeden raz; pominięte
+przesunięcie zostaje później zastosowane przez nadrabianie w tle, na podstawie statusu oferty.
+Szansa już zamknięta — także wygrana, dla oferty zaakceptowanej przez klienta — nie jest
+przesuwana.
+
+**Zamknięta — bez wyniku** to czwarty rodzaj etapu, obok otwartego, wygranej i przegranej: zamyka
+szansę ani jako wygraną, ani jako przegraną (*Zastąpiona*, *Szkic odrzucony*). Etap tego rodzaju
+można utworzyć tylko przy włączonym trybie.
+
+### Wyłączenie trybu i ponowne włączenie
+
+- **Wyłączenie**: nic nie jest usuwane, zamykane, przepisywane ani odłączane. Każda oferta
+  zachowuje swoją szansę, która staje się zwykłą szansą: jest na liście, przesuwa się ją, zamyka i
+  przepisuje ręcznie, a wyzwalacze już jej nie przesuwają. Strona oferty pokazuje panel boczny
+  opisany w *Szansa na ekranie zamówienia i zapytania ofertowego* i żadnych zakładek CRM. Oferty
+  utworzone przy wyłączonym trybie nie dostają szansy — ani wtedy, ani później.
+- **Ponowne włączenie**: wcześniejsze pary znów są szansami ofert, a to, co zrobiono z nimi przy
+  wyłączonym trybie (inny dokument, wartość wpisana ręcznie, zamknięcie), zostaje. Nowe oferty
+  dostają szanse.
+- **Przy wyłączonym module CRM** tryb nie działa: żadna szansa nie powstaje, strona oferty nie
+  pokazuje niczego z CRM, a dla ofert utworzonych w tym czasie nic nie powstaje także później.
+
+### Dla integratorów
+
+- Każda zmiana statusu wysyła `crm.opportunity.status_changed.v2` obok `.v1`, a zamykająca —
+  `crm.opportunity.closed.v2` obok `.v1`, bez względu na tryb. Zobacz *Powiadamianie innych
+  systemów: webhooki*.
+- `GET /api/v1/admin/crm/quote-requests/:quoteRequestId/pairing` (`crm:read`) odpowiada szansą
+  oferty: `state` `off` przy wyłączonym trybie, `none`, `created` z `opportunityId` albo stan
+  parowania, które jeszcze czeka, nie powiodło się, zostało pominięte, porzucone albo odłączone.
+  Klasyczna szansa powiązana z ofertą to `none` z `legacy: true`.
+- `GET` i `PUT /api/v1/admin/crm/quote-trigger-mappings` (`crm:configure`) czytają i ustawiają
+  mapowanie. Przy wyłączonym trybie albo bez Zapytań ofertowych obie odpowiadają
+  `409 CRM_QUOTE_LED_OFF`.
+- Odpowiedzi o szansie dostają `quoteRequest` i `quoteLed: true` dla szansy oferty w trybie oraz
+  `payerOrganization`, gdy ma płatnika. Odpowiedzi o klasycznej szansie się nie zmieniają.
+- Rodzaj etapu w API administracyjnym (`kind` statusu, filtr `state` listy, `closedKind`) może
+  mieć wartość `closed`. Klient spotka ją dopiero, gdy operator utworzy taki etap w trybie.
+- `opportunityCommandPort.applyQuoteTrigger(quoteRequestId, trigger)` stosuje wyzwalacz
+  zarejestrowany przez inny moduł i zwraca wynik. Siedem wbudowanych wyzwalaczy działa tylko na
+  podstawie zdarzeń samej oferty.
 
 ## Tworzenie zamówienia albo zapytania ofertowego z poziomu szansy
 
@@ -1717,7 +2033,8 @@ etykiet, notatka, wiadomość, załącznik i wydarzenie.
 Każdy wpis mówi, **kiedy**, **co** (`action`), **kto** (`actor`) oraz jaki był
 stan **przed** i **po**:
 
-- `actor.kind` ma wartość `admin` z identyfikatorem i imieniem osoby albo
+- `actor.kind` ma wartość `admin` z identyfikatorem i imieniem osoby, `customer`
+  dla zmiany, którą klient zrobił w sklepie, bez podania kto, albo
   `system` — nikt nie zrobił tego ręcznie: szansę przesunęło zamówienie albo
   szansa została utworzona automatycznie;
 - zmiana statusu zawiera `before.status` i `after.status`, przyczynę
@@ -1970,7 +2287,7 @@ albo którego nie możesz zobaczyć — *Produkt niedostępny* /
 *Projekt niedostępny* — zarówno w zapisanym tekście, jak i w polu otwartym
 do edycji; to, czego nie widzisz, jest zapisywane z powrotem bez zmian. Nazwę
 widzi tylko osoba, która mogłaby otworzyć sam cel: numer zamówienia wymaga
-`orders:read`, numer zapytania ofertowego — `rfqs:handle`, numer zadania —
+`orders:read`, numer zapytania ofertowego — `rfqs:read` albo `rfqs:handle`, numer zadania —
 `tasks:read`, numer szansy sprzedażowej — `crm:read`, numer projektu —
 `projects:read` i widoczności samego projektu, a nazwa produktu —
 `catalog:read`.
@@ -1996,9 +2313,9 @@ Projekty** — tę samą, którą oferują moduły Projekty i Zadania:
   tego modułu;
 - **Projekty** — każdy, który możesz zobaczyć, po numerze albo tytule;
 - każda grupa poza *Szansami sprzedażowymi* tylko dla roli, która ma także
-  uprawnienie, z jakim czyta ją jej moduł — `orders:read`, `rfqs:handle`,
+  uprawnienie, z jakim czyta ją jej moduł — `orders:read`, `rfqs:read` albo `rfqs:handle`,
   `tasks:read`, `projects:read` — i tylko wtedy, gdy ten moduł jest włączony.
-  Rola bez żadnego z tych czterech uprawnień nie widzi przycisku, a więc nie
+  Rola bez żadnego z tych uprawnień nie widzi przycisku, a więc nie
   widzi też grupy *Szanse sprzedażowe*.
 
 Znacznik wpisany albo wklejony ręcznie jest zapisywany bez żadnego z tych
@@ -2012,7 +2329,7 @@ klawiatury:
 | Wpisz | Aby wspomnieć | Dostępne dla |
 | --- | --- | --- |
 | `@` | **osobę** — użytkownika Admin UI, który może czytać szanse sprzedażowe | każdego, kto pisze tekst |
-| `@@` | **dokument** — zamówienie albo zapytanie ofertowe organizacji tej szansy, zadanie, szansę sprzedażową albo projekt — z pogrupowanej listy opisanej wyżej | każdemu, kto pisze tekst — grupa szans sprzedażowych jest oferowana zawsze; zamówienia, zapytania ofertowe, zadania i projekty tylko roli, która ma także odpowiednio `orders:read`, `rfqs:handle`, `tasks:read` albo `projects:read` |
+| `@@` | **dokument** — zamówienie albo zapytanie ofertowe organizacji tej szansy, zadanie, szansę sprzedażową albo projekt — z pogrupowanej listy opisanej wyżej | każdemu, kto pisze tekst — grupa szans sprzedażowych jest oferowana zawsze; zamówienia, zapytania ofertowe, zadania i projekty tylko roli, która ma także odpowiednio `orders:read`, `rfqs:read` albo `rfqs:handle`, `tasks:read` albo `projects:read` |
 | `@@@` | **produkt** | roli, która ma także `catalog:read` |
 
 Wpisz `@` na początku tekstu albo po spacji, a lista otworzy się **tam, gdzie
@@ -2123,10 +2440,21 @@ ponawiane, widoczne na liście wysyłek.
 | `crm.opportunity.created.v1` | szansa zostaje utworzona — ręcznie albo automatycznie |
 | `crm.opportunity.status_changed.v1` | szansa przechodzi do innego statusu, bez względu na to, co ją przesunęło |
 | `crm.opportunity.closed.v1` | szansa wchodzi w status, który ją zamyka — jako wygraną albo przegraną |
+| `crm.opportunity.status_changed.v2` | obok każdego `status_changed.v1`, z rodzajem etapu `closed` i przyczyną `quote_trigger` takimi, jakie są |
+| `crm.opportunity.closed.v2` | obok każdego `closed.v1`; `outcome` może mieć wartość `closed` (ani wygrana, ani przegrana) |
 
 Zamknięcie jako wygrana i jako przegrana to **jedno** zdarzenie: o tym, które,
 mówi `outcome`. Przejście do statusu zamykającego wysyła zarówno
 `status_changed`, jak i `closed`.
+
+**`.v1` i `.v2`.** Zdarzenia `.v2` niosą te same pola co `.v1`, czytane bez projekcji zgodności
+wstecznej: `fromKind`/`toKind` może mieć wartość `closed`, `cause` — `quote_trigger` (wtedy
+`causeTrigger` i `causeQuoteRequestId` nazywają wyzwalacz i ofertę), a `reasonKind` mówi, skąd
+pochodzi `reason` wyzwalacza: `operator_cancellation`, `trigger` (zdanie samego wyzwalacza) albo
+`customer_rejection`, którego tekst nigdy nie jest wysyłany (`reason` to `null`). `.v1` się nie
+zmienia: etap `closed` czyta się tam jako `lost`, a `quote_trigger` jako `system`. Oba są wysyłane
+bez względu na tryb prowadzony ofertą; jeśli tryb nigdy nie był włączony, `.v2` nie niesie
+niczego, czego nie mogłoby nieść `.v1`.
 
 **Wysyłane jest samo zdarzenie**, dokładnie z tymi polami i żadnym innym:
 
@@ -2323,8 +2651,9 @@ widoczną niezależnie od otwartej karty.
 **Panel boczny ekranu zapytania ofertowego zawiera taki sam panel**, dla zapytania
 ofertowego: pokazuje szansę, z którą jest ono powiązane, albo — osobie z
 `crm:write` — *Powiąż z szansą* i *Utwórz szansę*, które niosą zapytanie
-ofertowe zamiast zamówienia. Kto jest na tym ekranie, ma `rfqs:handle`, którego
-wymaga powiązanie zapytania ofertowego. Gdy moduł Zapytań ofertowych jest
+ofertowe zamiast zamówienia. Powiązanie zapytania ofertowego wymaga `rfqs:handle`:
+osoba czytająca zapytanie z samym `rfqs:read` widzi powiązaną szansę i nie dostaje
+żadnej z tych akcji. Gdy moduł Zapytań ofertowych jest
 wyłączony, nie ma ani tego ekranu, ani panelu; panel zamówienia działa bez
 zmian.
 
@@ -2335,7 +2664,7 @@ wywołujący nie może zobaczyć, daje `404 CRM_DOCUMENT_NOT_FOUND` — tę sam�
 odpowiedź w obu przypadkach, niezależnie od tego, czy jest powiązane. Rodzaj
 inny niż rodzaj dokumentu daje `422`.
 `…/documents/quote_request/{quoteRequestId}/opportunity` odpowiada tak samo dla
-zapytania ofertowego i wymaga `crm:read` oraz `rfqs:handle`; gdy moduł Zapytań
+zapytania ofertowego i wymaga `crm:read` oraz `rfqs:read` albo `rfqs:handle`; gdy moduł Zapytań
 ofertowych jest wyłączony, odpowiada `503 MODULE_DISABLED` — każdemu. Formularz
 tworzenia przyjmuje w adresie `linkDocumentKind=order` albo `quote_request` i
 `linkDocumentId=<id dokumentu>` obok `organizationId`.
@@ -2539,7 +2868,7 @@ osobną transakcją.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod pisany małymi literami, nazywający integrację (`erp`,
-  `crm.connector`, najwyżej 64 znaki), zapisywany jako `source` we wpisie
+  `crm.connector`, najwyżej 64 znaki), zapisywany w polu `callerSource` wpisu
   audytu obok aktora. Każda inna wartość kończy się odmową
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
   Historia zmian szansy go nie pokazuje; dziennik audytu tak.
@@ -2589,8 +2918,9 @@ szansy.
 - **Edycja, która trafi na równoczesną zmianę pól dodatkowych**, jest ponownie
   walidowana i powtarzana. Hooki działają raz, dla próby, która zapisuje.
 - **Edycja, która niczego nie zmienia**, nie tworzy wpisu i nie zmienia wersji,
-  ale jej hooki `beforeCommit` nadal się uruchamiają, a wiersze outboxa nadal
-  są zapisywane, z pustymi `changedFields` i `changedCustomFields`.
+  ale jej hooki `beforeCommit` nadal się uruchamiają, z pustymi `changedFields`
+  i `changedCustomFields`. Handler `afterCommit` dostaje powiadomienie tylko
+  wtedy, gdy taki hook zgłosił własny zapis.
 - **Żaden inny zapis CRM nie jest dostępny dla hooków** — zmiana statusu,
   przypisanie, etykiety, powiązania, notatki i wiadomości, wydarzenia,
   załączniki i usunięcie. Hook zarejestrowany na którymś z nich jest odrzucany
@@ -2640,7 +2970,7 @@ Szansa otwiera się z samym `crm:read` — wtedy powiązane zamówienie albo
 zapytanie ofertowe jest na liście jako niedostępne, a zamówienia i produkty
 wspomniane w tekstach nie są nazywane. `orders:read` pokazuje powiązane albo
 wspomniane zamówienie i pozwala je powiązać; `rfqs:handle` robi to samo dla
-zapytania ofertowego; `catalog:read` nazywa wspomniany produkt. Dokument
+zapytania ofertowego, a `rfqs:read` je pokazuje, nie pozwalając go powiązać; `catalog:read` nazywa wspomniany produkt. Dokument
 pominięty w wartości wyliczanej jest nazywany na tej samej zasadzie. Sama
 wartość jest własną liczbą szansy i widzi ją każdy, kto może czytać szansę.
 
@@ -2660,7 +2990,7 @@ której się wybiera.
 | `GET /api/v1/admin/crm/lookups/mentionable?q=…&organizationId=…` | `crm:write` | Aktywni administratorzy z uprawnieniem `crm:read` — osoby, które można wspomnieć w tekście: `id`, `name`. |
 | `GET /api/v1/admin/crm/lookups/contacts?organizationId=…&q=…` | `crm:write` | Członkowie jednej organizacji widocznej dla pytającego: `id`, `name`, `email`. |
 | `GET /api/v1/admin/crm/lookups/quote-requests?organizationId=…&q=…` | `crm:write` i `rfqs:handle` | Zapytania ofertowe jednej organizacji widocznej dla pytającego, które można powiązać: otwarte oraz to, którego numer wpisano w całości. `id`, `number`, `status`. Gdy moduł Zapytania ofertowe jest wyłączony, odpowiedzią jest `503`. |
-| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | Lista dokumentów pod `@@`: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, najwyżej dziesięć w grupie, w tej kolejności. Zamówienia i zapytania ofertowe organizacji szansy (`organizationId=…` zamiast tego, zanim szansa powstanie); zadania, szanse sprzedażowe i projekty widoczne dla pytającego, z tytułem w `sublabel`. Grupa `opportunity` jest obecna zawsze; każda inna tylko dla pytającego z odpowiednio `orders:read`, `rfqs:handle`, `tasks:read` albo `projects:read` i tylko wtedy, gdy jej moduł jest włączony. Szansa niedostępna dla pytającego daje `404`. Ten sam kształt co `GET /api/v1/admin/projects/lookups/documents` modułu Projekty. |
+| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | Lista dokumentów pod `@@`: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, najwyżej dziesięć w grupie, w tej kolejności. Zamówienia i zapytania ofertowe organizacji szansy (`organizationId=…` zamiast tego, zanim szansa powstanie); zadania, szanse sprzedażowe i projekty widoczne dla pytającego, z tytułem w `sublabel`. Grupa `opportunity` jest obecna zawsze; każda inna tylko dla pytającego z odpowiednio `orders:read`, `rfqs:read` albo `rfqs:handle`, `tasks:read` albo `projects:read` i tylko wtedy, gdy jej moduł jest włączony. Szansa niedostępna dla pytającego daje `404`. Ten sam kształt co `GET /api/v1/admin/projects/lookups/documents` modułu Projekty. |
 
 Waluty proponowane przy tworzeniu szansy to te, w których sprzedają aktywne
 kanały sprzedaży.
@@ -2685,6 +3015,7 @@ wyłącznie po angielsku.
 | `crm.enabled` | włączone | Przełącznik opisany powyżej. |
 | `crm.auto_create_from_orders` | wyłączone | Każde zamówienie złożone od tej chwili dostaje własną szansę. Ustawienie może być różne dla kanałów sprzedaży; decyduje kanał zamówienia. |
 | `crm.auto_create_from_quote_requests` | wyłączone | Każde zapytanie ofertowe utworzone od tej chwili — przesłane przez klienta albo przygotowane przez administratora — dostaje własną szansę. Wymaga włączonego modułu Zapytań ofertowych. |
+| `crm.quote_led_mode` | wyłączone | Tryb prowadzony ofertą: każda oferta utworzona od tej chwili dostaje jedną szansę sprzedażową, tworzoną i przesuwaną przez system (zobacz *Tryb prowadzony ofertą: jedna szansa sprzedażowa na ofertę*). Obowiązuje dla całej platformy. Wymaga modułu Zapytań ofertowych. |
 | `crm.board_card_fields` | numer, organizacja, wartość, handlowiec, etykiety | Pola widoczne na karcie na tablicy, w kolejności, jako lista odwołań do pól. Zmieniaj je na karcie **Karta na tablicy** ekranu **CRM → Konfiguracja**, która proponuje istniejące pola, a nie tutaj. |
 
 Wydarzenia, przypomnienia i kalendarz nie dodają żadnego ustawienia. E-mail z
@@ -2796,6 +3127,52 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Opis | nie |
 
 Wynik pokazuje numer i tytuł, organizację oraz status, a jego wybranie otwiera szansę sprzedażową. Szanse sprzedażowe pojawiają się dla roli z uprawnieniem `crm:read`, w zakresie organizacji administratora. Gdy CRM jest wyłączony, nie są przeszukiwane ani widoczne na ekranie konfiguracji; ich konfiguracja zostaje zachowana.
+
+## Gdy konto klienta zostaje zanonimizowane {#when-a-customer-is-anonymised}
+
+Anonimizacja konta klienta usuwa też teksty z szans sprzedażowych. Szanse, ich statusy, wartości, daty
+i powiązania zostają.
+
+**W szansach organizacji osobistej**, gdy wszystkie jej konta są zanonimizowane, znikają teksty, które
+administratorzy napisali o tej osobie:
+
+- notatki i wiadomości wewnętrzne wraz z rekordami, do których się odwołują;
+- opis szansy;
+- nazwy i opisy wydarzeń; wydarzenie zostaje pod neutralną nazwą, a przypomnienia w powiadomieniach panelu
+  wymieniają tylko szansę;
+- powody wpisane przy zmianie statusu przez administratora albo przez klienta, który odrzucił ofertę;
+- w tytule, który zaczyna się od numeru powiązanego zamówienia lub zapytania ofertowego i myślnika,
+  wszystko po numerze, bo automatycznie utworzona szansa ma tam nazwę organizacji. Znika też to, co
+  administrator zmienił w tej części.
+
+**W szansach firmy** znika jeden tekst: powód, który zanonimizowany klient podał, odrzucając ofertę.
+Reszta zostaje.
+
+**Zostają, więc sprawdź je samodzielnie, gdy ktoś prosi o usunięcie swoich danych:**
+
+- pliki załączone do szansy;
+- tytuły wpisane ręcznie;
+- tagi i [pola niestandardowe](#pola-niestandardowe);
+- wykonane już dostarczenia webhooków, które zawierają tytuł i powód wpisany przez administratora. Są
+  przechowywane domyślnie przez 365 dni; skraca to ustawienie `webhooks.delivery_retention_days`;
+- powód skopiowany do zmiany statusu powiązanego zamówienia, bo należy do historii zamówienia;
+- przypomnienia o wydarzeniach wysłane już e-mailem.
+
+Teksty, które administratorzy dopiszą w tych szansach po anonimizacji, też zostają. Nie wpisuj tam danych
+tej osoby.
+
+Organizacja, której jedyne konto jest usunięte, ale niezanonimizowane, zachowuje teksty, bo konto można
+jeszcze przywrócić.
+
+Usunięty tekst wygląda tak, jakby go nie podano, także w historii zmian. Formularz edycji
+szansy albo wydarzenia, który administrator miał otwarty, zostaje odrzucony z kodem `409`, więc tekstu nie da
+się zapisać z powrotem.
+
+Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych, zanim ta
+funkcja powstała, oraz wtedy, gdy ten moduł, Zapytania ofertowe albo Powiadomienia panelu były wyłączone; zob. *Dane osobowe
+w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik audytu zapisuje
+`crm.opportunity.erase_personal_texts` na organizacji i `crm.opportunity.erase_decline_reasons` na koncie,
+z samymi liczbami, bez tekstów.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { ApiError, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { roleLabel } from '../../lib/role-label.js';
 import { AssetFieldPicker, ContentLanguageTabs, StickyFormActions } from '@endora-commerce/admin-kit/components';
 import {
   Button,
@@ -195,7 +196,7 @@ function ProfileDetails(): ReactNode {
                 <Input id="me-email" value={me.adminUser.email} disabled />
               </FormField>
               <FormField label={t('profile.field.role')}>
-                <Input id="me-role" value={me.role?.name ?? '—'} disabled />
+                <Input id="me-role" value={me.role ? roleLabel(t, me.role) : '—'} disabled />
               </FormField>
               <FormField label={t('profile.field.firstName')}>
                 <Input

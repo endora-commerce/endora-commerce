@@ -6,7 +6,7 @@ import {
   type CurrencySeedPort,
   type DictionaryReferenceRegistryPort,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   lazyPort,
   type ModuleContext,
@@ -46,7 +46,7 @@ import { registerCurrencyRoutes } from './routes.js';
 export interface CurrenciesCradle {
   readonly emFactory: () => EntityManager;
   readonly requireAdmin: RequireAdminFactory;
-  readonly auditLogService: AuditPort;
+  readonly commandBus: CommandBus;
   readonly eventBus: { emit: (event: string, payload: unknown) => void };
   readonly currencyService: CurrencyService;
   readonly currencyReferenceRegistry: DictionaryReferenceRegistryPort;
@@ -55,7 +55,7 @@ export interface CurrenciesCradle {
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     currencyService: ctx
-      .asFunction(({ emFactory, auditLogService }: CurrenciesCradle) => {
+      .asFunction(({ emFactory, commandBus }: CurrenciesCradle) => {
         // Announce, do not call. Whoever caches currency data subscribes and
         // drops its own; this module does not learn who they are, which is
         // what keeps the dependency graph acyclic and the module detachable
@@ -63,7 +63,9 @@ export function registerModule(ctx: ModuleContext): void {
         const announce = async (): Promise<void> => {
           ctx.cradle<CurrenciesCradle>().eventBus.emit(CURRENCY_CHANGED_EVENT, {});
         };
-        return new CurrencyService(emFactory, announce, auditLogService, () =>
+        // Every write runs as a Command on `commandBus` (issue #2474), which
+        // records its one audit entry; the service holds no audit writer.
+        return new CurrencyService(emFactory, commandBus, announce, () =>
           ctx.cradle<CurrenciesCradle>().currencyReferenceRegistry,
         );
       })

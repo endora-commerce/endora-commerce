@@ -1,7 +1,8 @@
 import '@endora-commerce/cms-components/styles.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Puck, type Config, type ComponentConfig, type Data, type PuckAction } from '@puckeditor/core';
-import '@puckeditor/core/puck.css';
+// Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
+import '@puckeditor/core/no-external.css';
 import { Eye, Monitor, Smartphone } from 'lucide-react';
 import {
   applyEmailRowLayoutPreset,
@@ -10,16 +11,23 @@ import {
   defaultEmailBuilderConfig,
   EmailBrandingPreviewProvider,
   EmailEmbedsProvider,
+  EmailPreviewMessagesProvider,
   filterEmailPaletteByVariables,
   findEmailRowById,
+  isAutomaticProductHref,
+  newsletterLayoutTexts,
   replaceEmailRowInData,
   renderDirectives,
   renderEmailHtml,
+  renderWithUnsubscribeLink,
   sampleOrderDiscountsText,
   sampleOrderSummaryText,
   useEmailBrandingPreview,
+  withCatalogLinks,
   type EmailBlockRenderers,
+  type EmailCatalogLinks,
   type EmailEmbeds,
+  type EmailLayoutTexts,
   type EmailRenderEmbeds,
   type EmailRowLayoutPresetId,
   type EmailRowProps,
@@ -29,8 +37,10 @@ import {
   buildPaletteCategories,
   contextAdmits,
   countComponentNames,
+  contentDefaultsFromBundle,
   filterConfigByContext,
   PageBuilderContentLocaleProvider,
+  useContentLocale,
   type PageBuilderContext,
 } from '@endora-commerce/page-builder-core';
 import { withMissingBlockPlaceholders } from '@endora-commerce/cms-components';
@@ -38,14 +48,15 @@ import { useBlockContributions } from '@endora-commerce/admin-kit/zones';
 import {
   hasInvalidColumnPlacement,
   PUCK_LEGACY_DND,
-  PUCK_LEGACY_VIEWPORTS,
+  EMAIL_INITIAL_UI,
+  EMAIL_VIEWPORTS,
   shouldRevertPuckAction,
   toPuckItemArray,
   withPuckLegacySideBar,
 } from '@endora-commerce/page-builder-core/editor';
-import type { CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
+import { categoryHasSlug, pickLocalized, type CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
 import { Button } from '@endora-commerce/admin-kit/ui';
-import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
+import { apiClient, cn, pickLocalizedEntry } from '@endora-commerce/admin-kit/lib';
 import {
   createImageAssetField,
   createImageSourceField,
@@ -56,8 +67,11 @@ import {
   createProductSlugField,
   createProductSlugsField,
 } from '../chrome/CatalogPickers.js';
+import { fetchStoredProducts } from '../chrome/stored-products.js';
 import { PageBuilderColorPaletteProvider } from '../chrome/ColorPaletteProvider.js';
 import { PageBuilderHeaderActions } from '../chrome/PageBuilderHeaderActions.js';
+import { useLoadCompletionFilter } from '../chrome/load-completion.js';
+import { usePuckChrome, withRootNameLabel } from '../chrome/puck-chrome.js';
 import { PageBuilderOverlayBridge } from '../chrome/PageBuilderOverlayBridge.js';
 import {
   getPageBuilderColorPalette,
@@ -66,7 +80,7 @@ import {
 import { getEmailBranding } from './email-templates-api.js';
 import { fetchAssetDetail, ModalDialog } from '@endora-commerce/admin-kit/components';
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext, useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { emailRichTextContentField, emailHtmlFromRichContent } from './EmailRichTextField.js';
 import { emailTextareaWithVariablesField } from './EmailVariableFields.js';
 import { createEmailBuilderEditorPlugin } from './email-builder-plugin.js';
@@ -74,18 +88,25 @@ import { useEmailVariables, type EmailVariableItem } from './EmailVariablesProvi
 import { EmailBuilderActionBar } from './EmailBuilderActionBar.js';
 import { EmailRowLayoutPicker } from './EmailRowLayoutPicker.js';
 import {
+  previewOrderLabelsFrom,
+  usePreviewCoreMessages,
+  type PreviewOrderLabels,
+} from './preview-order-labels.js';
+import {
   composeEmailBlocks,
   EmailBlockRenderersProvider,
   loadEmailBlockRenderers,
   useEmailBlockRenderers,
   type LoadedEmailBlockRenderers,
 } from './email-block-editor-config.js';
+import { withEmailFieldLabels } from './email-field-labels.js';
 
 export type EmailPreviewWidth = 600 | 320;
 
 const emptyData: Data = { root: { props: {} }, content: [] };
+const NO_PREVIEW_MESSAGES: Readonly<Record<string, string>> = {};
 const CANVAS_WIDTH: EmailPreviewWidth = 600;
-const emailBuilderPlugins = withPuckLegacySideBar([createEmailBuilderEditorPlugin()]);
+const emailBuilderPlugin = createEmailBuilderEditorPlugin();
 
 /** A contribution that was ignored or failed is the operator's console's to know. */
 function reportBlockContribution(message: string): void {
@@ -120,15 +141,31 @@ export interface EmailEmbedCodeOption {
 export interface EmailEditorPaneProps {
   data: Data;
   onChange: (data: Data) => void;
+  /**
+   * Issue #3034 — takes the document the canvas completes by itself while it
+   * loads (a block's `resolveData`: the logo's address, a table's padded rows).
+   * Nobody edited anything, so a host that compares its draft with the stored
+   * document must not hear it as an edit. Without this handler it reaches
+   * `onChange`, as it always has.
+   */
+  onLoadNormalized?: (data: Data) => void;
   editorKey: string;
   builderContext?: PageBuilderContext;
+  /** The blocks *Insert block* offers. A host that embeds none leaves it out, and the block is not offered. */
   blockOptions?: EmailEmbedCodeOption[];
+  /** The templates *Insert template* offers, in the same way. */
+  templateOptions?: EmailEmbedCodeOption[];
   embeds?: EmailEmbeds;
   /** Block/template trees for expanding EmailInsert* in HTML preview. */
   embedTrees?: EmailRenderEmbeds;
   /** Active content language — localizes built-in order sample strings / headers. */
   previewLanguage?: string | null;
   salesChannelId?: string | null;
+  /**
+   * The document is a block other e-mails embed. Its preview gets no unsubscribe
+   * line, which a newsletter send adds to a whole e-mail without the link.
+   */
+  fragment?: boolean;
   /** Optional extra sample context (merged into preview variables). */
   previewExtras?: Record<string, unknown>;
   /** Save current canvas as an email template (TE templates store). */
@@ -137,6 +174,62 @@ export interface EmailEditorPaneProps {
   onListTemplatesForApply?: () => Promise<Array<{ id: string; label: string }>>;
   /** Load a template layout to replace the canvas. */
   onResolveTemplateLayout?: (templateId: string) => Data | Promise<Data>;
+  /**
+   * Issue #3238 — opens the e-mail for an operator who may read it and not
+   * change it. The canvas still renders and the preview still opens; nothing
+   * else that changes the document is offered or reaches the host: no block
+   * palette, no drag and drop, no field edits, no row layout actions, no
+   * template or Clear canvas entries, no undo or redo shortcuts, and no
+   * `onChange` or `onLoadNormalized` call, so a host has nothing to save.
+   */
+  readOnly?: boolean;
+}
+
+/** What Puck lets a read-only operator do to a block: nothing. */
+const READ_ONLY_PERMISSIONS = { drag: false, duplicate: false, delete: false, edit: false, insert: false } as const;
+
+/** Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y — Puck's undo and redo shortcuts. */
+function isHistoryShortcut(event: KeyboardEvent): boolean {
+  return (event.ctrlKey || event.metaKey) && (event.code === 'KeyZ' || event.code === 'KeyY');
+}
+
+/**
+ * Keeps the undo and redo shortcuts from Puck while the pane is read-only.
+ * Puck listens on the page's document and on the canvas frame's, so the
+ * shortcut is stopped on the way down, at each window, before either sees it.
+ */
+function useBlockedHistoryShortcuts(active: boolean, container: React.RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    if (!active) return undefined;
+    const stop = (event: KeyboardEvent): void => {
+      if (!isHistoryShortcut(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const windows = new Set<Window>();
+    const attach = (target: Window | null | undefined): void => {
+      if (!target || windows.has(target)) return;
+      windows.add(target);
+      target.addEventListener('keydown', stop, true);
+    };
+    const attachFrames = (): void => {
+      container.current?.querySelectorAll('iframe').forEach((frame) => {
+        attach(frame.contentWindow);
+        frame.addEventListener('load', () => attach(frame.contentWindow));
+      });
+    };
+    attach(window);
+    attachFrames();
+    const observer =
+      typeof MutationObserver === 'undefined' || !container.current
+        ? null
+        : new MutationObserver(attachFrames);
+    if (observer && container.current) observer.observe(container.current, { childList: true, subtree: true });
+    return () => {
+      observer?.disconnect();
+      windows.forEach((target) => target.removeEventListener('keydown', stop, true));
+    };
+  }, [active, container]);
 }
 
 const PREVIEW_PLACEHOLDER_LOGO = 'https://placehold.co/160x48?text=Logo';
@@ -152,10 +245,29 @@ function previewUnsubscribeUrl(builderContext: PageBuilderContext): Record<strin
   return builderContext === 'newsletter' ? { unsubscribeUrl: PREVIEW_UNSUBSCRIBE_URL } : {};
 }
 
-function pickLanguageTree(content: Record<string, unknown>): PuckDataTree | null {
-  const raw = content['pl-PL'] ?? content['en-US'] ?? Object.values(content)[0] ?? null;
-  if (!raw || typeof raw !== 'object') return null;
-  return raw as PuckDataTree;
+/** The default footer's reason, which a newsletter send words for itself (issue #3736). */
+function previewLayoutTexts(builderContext: PageBuilderContext, language: string): { layoutTexts?: EmailLayoutTexts } {
+  return builderContext === 'newsletter' ? { layoutTexts: newsletterLayoutTexts(language) } : {};
+}
+
+
+/** The stored trees of the e-mail blocks and templates: by code, then by content language. */
+export interface StoredEmailEmbeds {
+  blocks: Record<string, Record<string, PuckDataTree>>;
+  templates: Record<string, Record<string, PuckDataTree>>;
+}
+
+/** Each embed's tree for `language` (issue #2602): exact, primary, English, then any. */
+export function emailEmbedsIn(stored: StoredEmailEmbeds, language: string | null | undefined): EmailRenderEmbeds {
+  const pick = (trees: Record<string, Record<string, PuckDataTree>>): Record<string, PuckDataTree> => {
+    const picked: Record<string, PuckDataTree> = {};
+    for (const [code, content] of Object.entries(trees)) {
+      const tree = pickLocalizedEntry(content, language);
+      if (tree) picked[code] = tree;
+    }
+    return picked;
+  };
+  return { blocks: pick(stored.blocks), templates: pick(stored.templates) };
 }
 
 /**
@@ -165,17 +277,31 @@ function pickLanguageTree(content: Record<string, unknown>): PuckDataTree | null
 function EmbedPreviewHtml({
   content,
   builderContext,
+  nested,
 }: {
   content: Record<string, unknown>;
   builderContext: PageBuilderContext;
+  nested?: StoredEmailEmbeds;
 }): React.ReactElement {
   const { logoUrl } = useEmailBrandingPreview();
   // The contributed renderers the pane loaded (feature 141): an embedded block
   // or template may hold a module's block, and it has to draw here as it does
   // in the message.
   const blockRenderers = useEmailBlockRenderers();
-  const tree = pickLanguageTree(content);
-  const raw = renderEmailHtml(tree, { document: false, blockRenderers });
+  // The language being edited (the pane names it to the canvas); outside a
+  // pane, the admin's.
+  const { language: adminLanguage } = useTranslationContext();
+  const contentLocale = useContentLocale();
+  // Issue #2602 — the edited language's tree: exact, primary, English, then any.
+  const language = contentLocale ?? adminLanguage;
+  const tree = pickLocalizedEntry(content as Record<string, PuckDataTree>, language);
+  const raw = renderEmailHtml(withCatalogLinks(tree, PREVIEW_LINKS), {
+    document: false,
+    language,
+    ...previewLayoutTexts(builderContext, language),
+    blockRenderers,
+    ...(nested ? { embeds: withCatalogLinks(emailEmbedsIn(nested, language), PREVIEW_LINKS) } : {}),
+  });
   const html = renderDirectives(
     raw,
     {
@@ -245,8 +371,13 @@ function SandboxedEmailHtml({ html }: { html: string }): React.ReactElement {
  * Canvas preview of an embedded block or template. `builderContext` is the
  * editor's: the sample Unsubscribe link is drawn for `'newsletter'` only.
  */
-function previewNode(content: Record<string, unknown>, builderContext: PageBuilderContext = 'email'): ReactNode {
-  return <EmbedPreviewHtml content={content} builderContext={builderContext} />;
+function previewNode(
+  content: Record<string, unknown>,
+  builderContext: PageBuilderContext = 'email',
+  /** What the previewed tree embeds itself, such as a template's header and footer blocks. */
+  nested?: StoredEmailEmbeds,
+): ReactNode {
+  return <EmbedPreviewHtml content={content} builderContext={builderContext} {...(nested ? { nested } : {})} />;
 }
 
 const STOREFRONT_BASE_URL = (
@@ -261,12 +392,13 @@ function toAbsoluteStorefrontUrl(pathOrUrl: string): string {
 }
 
 /**
- * A category's name in the editor's language: categories keep their per-language map (feature 174,
- * `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * A category's name in the language being edited: categories keep their per-language map (feature
+ * 174, `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * Issue #2602 — `pickLocalized`'s order (exact, primary, English, any name), not Polish first.
  */
-function pickCategoryName(name: Record<string, string> | string, fallback: string): string {
+function pickCategoryName(name: Record<string, string> | string, fallback: string, language: string): string {
   if (typeof name === 'string') return name || fallback;
-  return name['pl-PL'] ?? name['en-US'] ?? Object.values(name)[0] ?? fallback;
+  return pickLocalized(name, language) || fallback;
 }
 
 /** Feature 174 (FR-031) — the product's Global name, else the fallback. */
@@ -280,18 +412,11 @@ async function resolveProductForCard(slug: string): Promise<{
   title: string;
   sku: string;
   imageSrc: string;
-  href: string;
 }> {
   if (!slug) {
-    return { productId: '', productSlug: '', title: 'Select a product', sku: '', imageSrc: '', href: '' };
+    return { productId: '', productSlug: '', title: 'Select a product', sku: '', imageSrc: '' };
   }
-  const params = new URLSearchParams();
-  params.set('q', slug);
-  params.set('pageSize', '10');
-  const res = await apiClient.get<{
-    data: Array<{ id: string; slug: string; name: string; sku: string }>;
-  }>(`/api/v1/admin/catalog/products?${params.toString()}`);
-  const product = res.data.find((p) => p.slug === slug) ?? res.data[0];
+  const [product] = await fetchStoredProducts([slug]);
   if (!product) {
     return {
       productId: '',
@@ -299,7 +424,6 @@ async function resolveProductForCard(slug: string): Promise<{
       title: slug,
       sku: '',
       imageSrc: '',
-      href: toAbsoluteStorefrontUrl(`/p/${slug}`),
     };
   }
   let imageSrc = '';
@@ -326,35 +450,33 @@ async function resolveProductForCard(slug: string): Promise<{
     title: productTitle(product.name, product.slug),
     sku: product.sku,
     imageSrc,
-    href: toAbsoluteStorefrontUrl(`/p/${product.slug}`),
   };
 }
 
-async function resolveCategoryForGrid(slug: string): Promise<{
+async function resolveCategoryForGrid(slug: string, language: string): Promise<{
   categoryId: string;
   categorySlug: string;
   title: string;
-  href: string;
   imageSrc: string;
 }> {
   if (!slug) {
-    return { categoryId: '', categorySlug: '', title: '', href: '', imageSrc: '' };
+    return { categoryId: '', categorySlug: '', title: '', imageSrc: '' };
   }
   const res = await apiClient.get<{
     data: Array<{
       id: string;
       slug: string;
+      formerSlugs?: string[];
       name: Record<string, string> | string;
       mainImageAssetId?: string | null;
     }>;
   }>('/api/v1/admin/catalog/categories');
-  const category = res.data.find((c) => c.slug === slug);
+  const category = res.data.find((c) => categoryHasSlug(c, slug));
   if (!category) {
     return {
       categoryId: '',
       categorySlug: slug,
       title: slug,
-      href: toAbsoluteStorefrontUrl(`/c/${slug}`),
       imageSrc: '',
     };
   }
@@ -370,13 +492,44 @@ async function resolveCategoryForGrid(slug: string): Promise<{
   return {
     categoryId: category.id,
     categorySlug: category.slug,
-    title: pickCategoryName(category.name, category.slug),
-    href: toAbsoluteStorefrontUrl(`/c/${category.slug}`),
+    title: pickCategoryName(category.name, category.slug, language),
     imageSrc,
   };
 }
 
-function withEditorFields(base: Config): Config {
+/**
+ * A product card's link as it is stored (issue #3269): the one the author typed, or none for the
+ * product's own page, whose address is built when the e-mail is sent, for its channel and language.
+ * An address the builder wrote before that is dropped. `last` is what the card held before this
+ * change, `null` when the document is opened.
+ */
+function productCardLink(
+  props: Record<string, unknown>,
+  last: Record<string, unknown> | null,
+): { href: string; hrefTyped: boolean } {
+  const href = typeof props['href'] === 'string' ? props['href'] : '';
+  const typed = href !== '' && (props['hrefTyped'] === true || (last !== null && last['href'] !== href));
+  if (isAutomaticProductHref({ ...props, hrefTyped: typed })) return { href: '', hrefTyped: false };
+  return { href: toAbsoluteStorefrontUrl(href), hrefTyped: true };
+}
+
+/** The id a product grid already holds for `slug`, for a product no longer found by that key. */
+function storedProductId(items: unknown, slug: string): string {
+  const stored = (Array.isArray(items) ? (items as Array<Record<string, unknown>>) : []).find(
+    (item) => item?.['productSlug'] === slug,
+  );
+  return typeof stored?.['productId'] === 'string' ? stored['productId'] : '';
+}
+
+/**
+ * Stands for every product and category link in a preview, so the button is drawn as it is in the
+ * message. The real address depends on the sales channel, and a preview opens no link.
+ */
+const PREVIEW_LINK = { get: (): string => '#' };
+const PREVIEW_LINKS: EmailCatalogLinks = { products: PREVIEW_LINK, categories: PREVIEW_LINK };
+
+/** `language` is the one being edited: the category grid names its cards in it. */
+function withEditorFields(base: Config, language: string): Config {
   const components: Record<string, ComponentConfig> = { ...(base.components ?? {}) };
 
   const patchTextarea = (name: string, fieldKey: string): void => {
@@ -460,8 +613,9 @@ function withEditorFields(base: Config): Config {
         ...productCard.fields,
         productSlug: createProductSlugField(),
       },
-      resolveData: async ({ props }) => {
+      resolveData: async ({ props }, { lastData }: { lastData?: { props?: Record<string, unknown> } | null }) => {
         const slug = typeof props.productSlug === 'string' ? props.productSlug : '';
+        const link = productCardLink(props, lastData?.props ?? null);
         if (!slug) {
           return {
             props: {
@@ -470,27 +624,26 @@ function withEditorFields(base: Config): Config {
               title: 'Select a product',
               sku: '',
               imageSrc: '',
-              href: typeof props.href === 'string' ? props.href : '',
+              ...link,
             },
           };
         }
         try {
           const resolved = await resolveProductForCard(slug);
           const priceOverride = typeof props.price === 'string' ? props.price : '';
-          const hrefOverride = typeof props.href === 'string' ? props.href : '';
+          const sameProduct = !lastData || lastData.props?.['productSlug'] === slug;
           return {
             props: {
               ...props,
               productSlug: slug,
-              productId: resolved.productId,
+              // The slug finds no product: it was deleted, or its key was changed where nothing recorded it.
+              productId: resolved.productId || (sameProduct ? props.productId : '') || '',
               title: resolved.title,
               sku: resolved.sku,
               imageSrc: resolved.imageSrc,
               // Keep author price override when set; otherwise leave blank for B2B.
               price: priceOverride,
-              href: hrefOverride
-                ? toAbsoluteStorefrontUrl(hrefOverride)
-                : resolved.href,
+              ...link,
             },
           };
         } catch {
@@ -522,12 +675,12 @@ function withEditorFields(base: Config): Config {
               ...props,
               productSlugs: slugs,
               items: items.map((item) => ({
-                productId: item.productId,
+                productId: item.productId || storedProductId(props.items, item.productSlug),
                 productSlug: item.productSlug,
                 title: item.title,
                 sku: item.sku,
                 price: '',
-                href: item.href,
+                href: '',
                 imageSrc: item.imageSrc,
               })),
             },
@@ -555,12 +708,12 @@ function withEditorFields(base: Config): Config {
           return { props: { ...props, categorySlugs: [], items: [] } };
         }
         try {
-          const items = await Promise.all(slugs.map((slug) => resolveCategoryForGrid(slug)));
+          const items = await Promise.all(slugs.map((slug) => resolveCategoryForGrid(slug, language)));
           return {
             props: {
               ...props,
               categorySlugs: slugs,
-              items,
+              items: items.map((item) => ({ ...item, href: '' })),
             },
           };
         } catch {
@@ -573,15 +726,32 @@ function withEditorFields(base: Config): Config {
   return { ...base, components };
 }
 
-function mergeEmbedSelects(base: Config, blockOptions: EmailEmbedCodeOption[]): Config {
+const INSERT_BLOCK = 'transactional_emails.EmailInsertBlock';
+const INSERT_TEMPLATE = 'transactional_emails.EmailInsertTemplate';
+
+function mergeEmbedSelects(
+  base: Config,
+  blockOptions: EmailEmbedCodeOption[] | undefined,
+  templateOptions: EmailEmbedCodeOption[] | undefined,
+): Config {
   const components: Record<string, ComponentConfig> = { ...(base.components ?? {}) };
-  const insertBlock = components['transactional_emails.EmailInsertBlock'];
-  if (insertBlock) {
-    components['transactional_emails.EmailInsertBlock'] = {
+  const insertBlock = components[INSERT_BLOCK];
+  if (insertBlock && blockOptions) {
+    components[INSERT_BLOCK] = {
       ...insertBlock,
       fields: {
         ...insertBlock.fields,
         code: { type: 'select', label: 'Block', options: [{ label: '—', value: '' }, ...blockOptions] },
+      },
+    } as ComponentConfig;
+  }
+  const insertTemplate = components[INSERT_TEMPLATE];
+  if (insertTemplate && templateOptions) {
+    components[INSERT_TEMPLATE] = {
+      ...insertTemplate,
+      fields: {
+        ...insertTemplate.fields,
+        code: { ...insertTemplate.fields?.code, type: 'select', options: [{ label: '—', value: '' }, ...templateOptions] },
       },
     } as ComponentConfig;
   }
@@ -667,14 +837,12 @@ export function buildPreviewHtml(
   previewLanguage?: string | null,
   blockRenderers: EmailBlockRenderers = {},
   builderContext: PageBuilderContext = 'email',
+  /** The order labels in the edited language (issue #2457); absent, the built-in ones. */
+  orderLabels?: PreviewOrderLabels,
+  /** `EmailEditorPaneProps.fragment`. */
+  fragment = false,
 ): string {
   const language = previewLanguage || 'en-US';
-  const raw = renderEmailHtml((data ?? emptyData) as never, {
-    document: true,
-    language,
-    blockRenderers,
-    ...(embedTrees ? { embeds: embedTrees } : {}),
-  });
   const fromDescriptors = buildSampleVariableContext(
     variables.map((v) => ({ key: v.key, sampleValue: v.sampleValue ?? v.snippet })),
     {
@@ -690,9 +858,9 @@ export function buildPreviewHtml(
   }
   // Always localize built-in order money lines for the active editor language —
   // catalogue sampleValue is English-only.
-  order['summaryText'] = sampleOrderSummaryText(language);
+  order['summaryText'] = sampleOrderSummaryText(language, orderLabels?.totals);
   if (typeof order['discountsText'] !== 'string' || order['discountsText'] === '  none') {
-    order['discountsText'] = sampleOrderDiscountsText(language);
+    order['discountsText'] = sampleOrderDiscountsText(language, orderLabels?.totals);
   }
   fromDescriptors['order'] = order;
   if (
@@ -701,28 +869,50 @@ export function buildPreviewHtml(
   ) {
     fromDescriptors['unsubscribeUrl'] = PREVIEW_UNSUBSCRIBE_URL;
   }
-  return renderDirectives(raw, fromDescriptors, { escape: true });
+  const render = (content: PuckDataTree): string =>
+    renderDirectives(
+      renderEmailHtml(content, {
+        document: true,
+        language,
+        blockRenderers,
+        ...previewLayoutTexts(builderContext, language),
+        ...(orderLabels ? { orderLabels: { summaryColumns: orderLabels.summaryColumns } } : {}),
+        ...(embedTrees ? { embeds: withCatalogLinks(embedTrees, PREVIEW_LINKS) } : {}),
+      }),
+      fromDescriptors,
+      { escape: true },
+    );
+  const content = withCatalogLinks((data ?? emptyData) as unknown as PuckDataTree, PREVIEW_LINKS);
+  if (builderContext !== 'newsletter' || fragment) return render(content);
+  return renderWithUnsubscribeLink(content, String(fromDescriptors['unsubscribeUrl']), render, { escape: true });
 }
 
 export function EmailEditorPane({
   data,
   onChange,
+  onLoadNormalized,
   editorKey,
   builderContext = 'email',
-  blockOptions = [],
+  blockOptions,
+  templateOptions,
   embeds: embedsProp,
   embedTrees: embedTreesProp,
   previewLanguage = null,
   salesChannelId = null,
+  fragment = false,
   previewExtras = {},
   onSaveAsTemplate,
   onListTemplatesForApply,
   onResolveTemplateLayout,
+  readOnly = false,
 }: EmailEditorPaneProps): React.ReactElement {
   const { variables } = useEmailVariables();
   // `core`, not `cms` — the page-builder chrome this pane renders owns no module
   // knowledge and its copy ships in `_i18n`'s bundle (feature 091 P5a, R-1).
   const tChrome = useTranslation('core');
+  const chrome = usePuckChrome('email');
+  const plugins = useMemo(() => withPuckLegacySideBar([emailBuilderPlugin], chrome.sideBarLabel), [chrome.sideBarLabel]);
+  const viewports = useMemo(() => chrome.nameViewports(EMAIL_VIEWPORTS), [chrome]);
   const [embeds, setEmbeds] = useState<EmailEmbeds>(embedsProp ?? { blocks: {}, templates: {} });
   const [embedTrees, setEmbedTrees] = useState<EmailRenderEmbeds>(
     embedTreesProp ?? { blocks: {}, templates: {} },
@@ -735,7 +925,29 @@ export function EmailEditorPane({
   const [descriptor, setDescriptor] = useState<CmsPageBuilderDescriptor | null>(null);
   /** `false` until the descriptor fetch has answered, either way. */
   const [descriptorSettled, setDescriptorSettled] = useState(false);
-  const { t: translateInScope } = useTranslationContext();
+  const { t: translateInScope, language: adminLanguage } = useTranslationContext();
+  /** Issue #2602 — the language the canvas names records in: the edited one, else the admin's. */
+  const canvasLanguage = previewLanguage || adminLanguage;
+  /**
+   * Issue #2457 — the `core` bundle of the language being edited: the order
+   * labels of the preview and the order blocks' canvas hints. `null` while it
+   * loads, when the built-in labels stand in.
+   */
+  const previewCoreMessages = usePreviewCoreMessages(previewLanguage);
+  const previewOrderLabels = useMemo(
+    () => previewOrderLabelsFrom(previewCoreMessages),
+    [previewCoreMessages],
+  );
+  /**
+   * Issue #2557 — what the builder seeds into the e-mail (the read-more
+   * summary) is read from the `core` bundle in the e-mail's language, any
+   * enabled language; the built-in en/pl table answers until it has been read.
+   */
+  const contentIn = useTranslationIn('core', previewLanguage);
+  const contentDefault = useMemo(
+    () => (contentIn.ready ? contentDefaultsFromBundle(contentIn, previewLanguage) : undefined),
+    [contentIn, previewLanguage],
+  );
   /**
    * The e-mail renderers the present modules contribute (feature 141, contract
    * R4.3). `null` until the factories have settled, so a stored contributed
@@ -749,8 +961,27 @@ export function EmailEditorPane({
   >([]);
   const knownRowIdsRef = useRef<Set<string>>(collectEmailRowIds(data ?? emptyData));
   const lastValidDataRef = useRef(data ?? emptyData);
+  // A host mounts the pane before the document has arrived and hands it over
+  // under a new `editorKey` (and again on a language switch). Puck remounts on
+  // that key; what the pane knows about the document has to follow it in the
+  // same render, before Puck reports anything — or the rows already in the
+  // document read as new at the first change, and an action is judged against
+  // the empty canvas.
+  const seededKeyRef = useRef(editorKey);
+  if (seededKeyRef.current !== editorKey) {
+    seededKeyRef.current = editorKey;
+    knownRowIdsRef.current = collectEmailRowIds(data ?? emptyData);
+    lastValidDataRef.current = data ?? emptyData;
+    if (rowLayoutPickerForId !== null) setRowLayoutPickerForId(null);
+  }
+
+  const canvasRef = useRef<HTMLDivElement>(null);
+  useBlockedHistoryShortcuts(readOnly, canvasRef);
+
+  const loadCompletion = useLoadCompletionFilter(`${editorKey}:${canvasEpoch}`);
 
   const applyCanvasData = (next: Data): void => {
+    loadCompletion.markEdited();
     knownRowIdsRef.current = collectEmailRowIds(next);
     lastValidDataRef.current = next;
     onChange(next);
@@ -759,6 +990,8 @@ export function EmailEditorPane({
 
   const handleEditorChange = useCallback(
     (next: Data) => {
+      // Issue #3238 — a read-only pane reports nothing: there is nothing to save.
+      if (readOnly) return;
       if (hasInvalidColumnPlacement(next)) {
         // Remount to last good tree — EmailColumn must stay inside EmailRow.
         setCanvasEpoch((n) => n + 1);
@@ -775,6 +1008,10 @@ export function EmailEditorPane({
       }
       knownRowIdsRef.current = nextRowIds;
       lastValidDataRef.current = next;
+      if (onLoadNormalized && loadCompletion.isLoadCompletion()) {
+        onLoadNormalized(next);
+        return;
+      }
       onChange(next);
 
       if (newRowId) {
@@ -782,15 +1019,16 @@ export function EmailEditorPane({
         window.setTimeout(() => setRowLayoutPickerForId(rowId), 0);
       }
     },
-    [onChange],
+    [onChange, onLoadNormalized, loadCompletion, readOnly],
   );
 
-  const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data }): PuckAction | false => {
+  const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data; ui: { itemSelector?: unknown } }): PuckAction | false => {
+    loadCompletion.noteAction(action);
     if (shouldRevertPuckAction(action, appState.data, lastValidDataRef.current)) {
       return false;
     }
     return action;
-  }, []);
+  }, [loadCompletion]);
 
   const applyRowLayout = useCallback(
     (rowId: string, presetId: EmailRowLayoutPresetId): void => {
@@ -806,11 +1044,12 @@ export function EmailEditorPane({
       });
       lastValidDataRef.current = next;
       knownRowIdsRef.current = collectEmailRowIds(next);
+      loadCompletion.markEdited();
       onChange(next);
       setCanvasEpoch((n) => n + 1);
       setRowLayoutPickerForId(null);
     },
-    [onChange],
+    [onChange, loadCompletion],
   );
 
   useEffect(() => {
@@ -926,8 +1165,8 @@ export function EmailEditorPane({
   }, [fullscreen]);
 
   const composed = useMemo(() => {
-    const withFields = withEditorFields(defaultEmailBuilderConfig);
-    const withEmbeds = mergeEmbedSelects(withFields, blockOptions);
+    const withFields = withEditorFields(defaultEmailBuilderConfig, canvasLanguage);
+    const withEmbeds = mergeEmbedSelects(withFields, blockOptions, templateOptions);
     const byContext = filterConfigByContext(withEmbeds, builderContext);
     // Feature 141 — every declared block the bundle does not draw: the renderer
     // its module contributes, or an editor built from its declared fields. The
@@ -938,10 +1177,19 @@ export function EmailEditorPane({
       declared,
       renderers: contributed?.renderers ?? {},
       owners: contributed?.owners ?? {},
+      labelOf: (entry) => {
+        if (!entry.labelKey) return undefined;
+        const label = translateInScope(entry.ownerModule, entry.labelKey);
+        return label === `${entry.ownerModule}.${entry.labelKey}` ? undefined : label;
+      },
       previewSentence: translateInScope(previewScope, 'pageBuilder.blockPreview.unavailable'),
       language: previewLanguage || 'en-US',
       report: reportBlockContribution,
     });
+    if (!blockOptions) delete blocks.components[INSERT_BLOCK];
+    if (!templateOptions) delete blocks.components[INSERT_TEMPLATE];
+    // Issue #3198 — a block's field labels in the admin's language.
+    const components = withEmailFieldLabels(blocks.components, declared, translateInScope);
     // Feature 096, T302/T305 — the sections come from the modules that declared
     // them, merged and presence-filtered by the server, and are resolved for
     // `builderContext` through `contextAdmits`. That last part is what keeps the
@@ -953,7 +1201,7 @@ export function EmailEditorPane({
     // module owns.
     const sectioned: Config = {
       ...byContext,
-      components: blocks.components,
+      components,
       categories: buildPaletteCategories(
         descriptor?.components ?? [],
         descriptor?.categories ?? [],
@@ -964,7 +1212,7 @@ export function EmailEditorPane({
             const resolved = translateInScope(owner, section.titleKey);
             return resolved === `${owner}.${section.titleKey}` ? section.key : resolved;
           },
-          renderable: new Set(Object.keys(blocks.components)),
+          renderable: new Set(Object.keys(components)),
         },
       ),
     } as Config;
@@ -984,19 +1232,24 @@ export function EmailEditorPane({
             filtered,
             storedBlockNamesKey === '' ? [] : storedBlockNamesKey.split('\n'),
           );
-    return { config: degraded, blockRenderers: blocks.blockRenderers };
+    return { config: withRootNameLabel(degraded, chrome.rootNameLabel), blockRenderers: blocks.blockRenderers };
   }, [
     blockOptions,
     builderContext,
+    canvasLanguage,
+    chrome.rootNameLabel,
     contributed,
     declared,
     descriptor,
     previewLanguage,
     storedBlockNamesKey,
+    templateOptions,
     translateInScope,
     variables,
   ]);
-  const config = composed.config;
+  // Issue #3034 — every resolver reports why it ran, so the canvas's own completion on load is
+  // told from an edit.
+  const config = useMemo(() => loadCompletion.wrapConfig(composed.config), [composed.config, loadCompletion]);
 
   const previewHtml = useMemo(
     () =>
@@ -1009,8 +1262,21 @@ export function EmailEditorPane({
         previewLanguage,
         composed.blockRenderers,
         builderContext,
+        previewOrderLabels,
+        fragment,
       ),
-    [data, variables, logoUrl, previewExtras, embedTrees, previewLanguage, composed.blockRenderers, builderContext],
+    [
+      data,
+      variables,
+      logoUrl,
+      previewExtras,
+      embedTrees,
+      previewLanguage,
+      composed.blockRenderers,
+      builderContext,
+      previewOrderLabels,
+      fragment,
+    ],
   );
 
   return (
@@ -1026,21 +1292,27 @@ export function EmailEditorPane({
           style={{ ['--email-preview-width' as string]: `${CANVAS_WIDTH}px` }}
         >
           <EmailBrandingPreviewProvider value={{ logoUrl }}>
+           <EmailPreviewMessagesProvider value={previewCoreMessages ?? NO_PREVIEW_MESSAGES}>
             <EmailEmbedsProvider value={embeds}>
              <EmailBlockRenderersProvider value={composed.blockRenderers}>
-              <div className="email-builder-pane" data-preview-width={CANVAS_WIDTH}>
+              <div ref={canvasRef} className="email-builder-pane" data-preview-width={CANVAS_WIDTH}>
                 {/* Issue #1684 — what the builder seeds into the e-mail is in its language. */}
-                <PageBuilderContentLocaleProvider locale={previewLanguage}>
+                <PageBuilderContentLocaleProvider locale={previewLanguage} contentDefault={contentDefault}>
                 <Puck
                   key={`${editorKey}:${canvasEpoch}`}
                   config={config}
                   data={data ?? emptyData}
                   onChange={handleEditorChange}
                   onAction={handlePuckAction}
-                  plugins={emailBuilderPlugins}
-                  viewports={PUCK_LEGACY_VIEWPORTS}
+                  {...(readOnly ? { permissions: READ_ONLY_PERMISSIONS } : {})}
+                  dictionary={chrome.dictionary}
+                  plugins={plugins}
+                  viewports={viewports}
+                  ui={EMAIL_INITIAL_UI}
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
+                    // Issue #3238 — a read-only pane offers no blocks to add.
+                    ...(readOnly ? { drawer: () => <></> } : {}),
                     drawerItem: ({
                       name,
                       children,
@@ -1052,7 +1324,7 @@ export function EmailEditorPane({
                       label?: string;
                       children: ReactNode;
                       parentAction: ReactNode;
-                    }) => <EmailBuilderActionBar {...props} />,
+                    }) => <EmailBuilderActionBar {...props} readOnly={readOnly} />,
                     componentOverlay: (props: {
                       children: ReactNode;
                       hover: boolean;
@@ -1068,10 +1340,10 @@ export function EmailEditorPane({
                         fullscreen={fullscreen}
                         onToggleFullscreen={(): void => setFullscreen((f) => !f)}
                         currentData={data ?? emptyData}
-                        onClearCanvas={(): void => applyCanvasData(emptyData)}
-                        {...(onSaveAsTemplate ? { onSaveAsTemplate } : {})}
-                        {...(onListTemplatesForApply ? { onListTemplatesForApply } : {})}
-                        {...(onResolveTemplateLayout
+                        {...(readOnly ? {} : { onClearCanvas: (): void => applyCanvasData(emptyData) })}
+                        {...(!readOnly && onSaveAsTemplate ? { onSaveAsTemplate } : {})}
+                        {...(!readOnly && onListTemplatesForApply ? { onListTemplatesForApply } : {})}
+                        {...(!readOnly && onResolveTemplateLayout
                           ? {
                               onApplyTemplate: async (templateId: string): Promise<void> => {
                                 const next = await onResolveTemplateLayout(templateId);
@@ -1101,6 +1373,7 @@ export function EmailEditorPane({
               </div>
              </EmailBlockRenderersProvider>
             </EmailEmbedsProvider>
+           </EmailPreviewMessagesProvider>
           </EmailBrandingPreviewProvider>
         </div>
 

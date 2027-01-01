@@ -9,7 +9,11 @@ import { manifest } from '../manifest.js';
 describe('forms manifest', () => {
   it('is an operator-toggleable module, on by default (Principle XVII, R-23)', () => {
     expect(manifest.id).toBe('forms');
-    expect(manifest.activation).toEqual({ settingCode: 'forms.enabled', default: true });
+    expect(manifest.activation).toEqual({
+      settingCode: 'forms.enabled',
+      default: true,
+      keepsPersonalDataWhileOff: true,
+    });
   });
 
   it('binds only the eight non-deactivatable owners it reads (research R-2, T001 a)', () => {

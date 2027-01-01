@@ -15,10 +15,11 @@ import {
   type DocumentItem,
   type DocumentItemDivider,
   type DocumentItemSection,
+  type DocumentSectionTexts,
   type DocumentValue,
   type DocumentValueFormat,
 } from '@endora-commerce/contracts';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationIn, type TranslateIn } from '@endora-commerce/admin-kit/i18n';
 import { useCollection, useDocumentLanguage } from './collections-context.js';
 import { asList, asRecord, opOf, text, type Entry } from './shared.js';
 
@@ -56,6 +57,34 @@ const numOf = (value: unknown, fallback: number): number => {
 const flagOf = (value: unknown, fallback: boolean): boolean =>
   value === true || value === 'true' ? true : value === false || value === 'false' ? false : fallback;
 
+/**
+ * The section heading and item count as the PDF prints them for `language`:
+ * the bundle's wording through {@link useTranslationIn} once that language's
+ * bundle answers, the built-in English/Polish table until then — and where the
+ * bundle has no word. The table is the PDF's own last answer too, so a bundle
+ * the editor cannot read never leaves the canvas in another language than the
+ * PDF. The count is written as the layout's language writes a number, as the
+ * renderer does.
+ */
+function layoutSectionTexts(inLayout: TranslateIn, language: string): DocumentSectionTexts {
+  const builtIn = documentSectionTexts(language);
+  if (!inLayout.ready) return builtIn;
+  const otherItems = inLayout('itemsTable.otherItems');
+  return {
+    otherItems: otherItems === 'document_templates.itemsTable.otherItems' ? builtIn.otherItems : otherItems,
+    itemCount(count) {
+      let formatted = String(count);
+      try {
+        formatted = new Intl.NumberFormat(language || 'en-US').format(count);
+      } catch {
+        // A language code Intl does not accept: the plain number.
+      }
+      const sentence = inLayout.plural('itemsTable.itemCount', count, { count: formatted });
+      return sentence === 'document_templates.itemsTable.itemCount' ? builtIn.itemCount(count) : sentence;
+    },
+  };
+}
+
 function formatOf(column: Entry, field: DocumentFieldDefinition | undefined): DocumentValueFormat {
   return { ...((field?.defaultFormat ?? {}) as DocumentValueFormat), ...(asRecord(column['format']) as DocumentValueFormat) };
 }
@@ -63,6 +92,9 @@ function formatOf(column: Entry, field: DocumentFieldDefinition | undefined): Do
 export function ItemsTableCanvas(props: Props): ReactNode {
   const t = useTranslation('document_templates');
   const language = useDocumentLanguage();
+  // Issue #2582 — the table's own texts in the layout's language, from the same
+  // bundle keys the PDF reads them from (`facility-texts.ts`).
+  const inLayout = useTranslationIn('document_templates', language);
   const collection = useCollection(props['collection']);
   const fontSize = numOf(props['fontSize'], 9) + 2;
   const border = colorOf(props['borderColor'], '#cbd5e1');
@@ -113,8 +145,8 @@ export function ItemsTableCanvas(props: Props): ReactNode {
 
   const detail = asRecord(props['detailRow']);
   const detailOn = flagOf(detail['enabled'], false);
-  const detailText = (item: DocumentItem): string =>
-    asList(detail['entries'])
+  const entriesText = (entries: unknown, separator: string, item: DocumentItem): string =>
+    asList(entries)
       .flatMap((entry) => {
         const path = text(entry['field']);
         const field = byPath.get(path);
@@ -126,7 +158,13 @@ export function ItemsTableCanvas(props: Props): ReactNode {
         const label = text(entry['label']).trim();
         return [label ? `${label}: ${formatted}` : formatted];
       })
-      .join(text(detail['separator'], ' · '));
+      .join(separator);
+  const detailText = (item: DocumentItem): string => entriesText(detail['entries'], text(detail['separator'], ' · '), item);
+  /** Issue #3418 — the entries under a column's value, in the same cell, as the PDF prints them. */
+  const underValue = (column: Entry, item: DocumentItem): ReactNode => {
+    const under = entriesText(column['under'], ' · ', item);
+    return under ? <div style={{ color: '#475569', fontSize: fontSize - 1 }}>{under}</div> : null;
+  };
 
   const totalsOf = (summary: Readonly<Record<string, DocumentValue>>) =>
     asList(props['totals']).flatMap((entry) => {
@@ -157,6 +195,7 @@ export function ItemsTableCanvas(props: Props): ReactNode {
         {columns.map((entry, c) => (
           <td key={c} style={cellStyle(entry.hidden, alignOf(entry))}>
             {cell(entry, item)}
+            {underValue(entry.column, item)}
           </td>
         ))}
       </tr>,
@@ -215,7 +254,7 @@ export function ItemsTableCanvas(props: Props): ReactNode {
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   if (drawSections) {
-    const texts = documentSectionTexts(language);
+    const texts = layoutSectionTexts(inLayout, language);
     const otherItems = text(grouping?.['otherItemsLabel']).trim() || texts.otherItems;
     const showItemCount = flagOf(grouping?.['showItemCount'], true);
     for (const section of sampleSections) {

@@ -11,7 +11,7 @@ import type {
   OpportunityWorkflow,
   PropagationOutcome,
 } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -43,7 +43,8 @@ import {
   type BoardFilters,
 } from '../lib/board-fields.js';
 import { errorMessage, isRefusedOutcome, workflowStatusLabel } from '../lib/labels.js';
-import { withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
+import { opportunityLinkText, withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
+import { QuoteLedNotice, useQuoteLedNoticeReason } from '../components/QuoteLedNotice.js';
 import { useAddressSearch, useOpportunityAddress } from '../lib/use-opportunity-address.js';
 
 /** A move the server refused: which card, where to, and the server's own sentence. */
@@ -103,6 +104,10 @@ function relocate(
       items: column.items.filter((item) => item.id !== itemId),
       count: Math.max(0, column.count - 1),
       valueTotals: shiftTotals(column.valueTotals, found, -1),
+      // A stalled card that leaves takes its stall with it; where it lands its stay starts afresh.
+      ...(found.stall && column.stalledCount !== undefined
+        ? { stalledCount: Math.max(0, column.stalledCount - 1) }
+        : {}),
     };
   });
   const card = moved;
@@ -110,7 +115,8 @@ function relocate(
   return without.map((column) => {
     if (column.status.code !== toCode) return column;
     const items = [...column.items];
-    items.splice(Math.min(index, items.length), 0, { ...card, status: column.status });
+    const { stall: _left, ...moved } = card;
+    items.splice(Math.min(index, items.length), 0, { ...moved, status: column.status });
     return {
       ...column,
       items,
@@ -166,6 +172,10 @@ export function OpportunityBoardPage(): ReactNode {
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
   const canConfigure = hasPermission('crm:configure');
+  const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
+  // The quote's create screen asks for `rfqs:handle`; `rfqs:read` opens a quote, not a new one (issue #3238).
+  const canCreateQuotes = hasPermission('rfqs:handle');
+  const noticeReason = useQuoteLedNoticeReason();
   const { address, update, setView } = useOpportunityAddress();
 
   const [workflow, setWorkflow] = useState<OpportunityWorkflow | null>(null);
@@ -196,7 +206,7 @@ export function OpportunityBoardPage(): ReactNode {
     try {
       setWorkflow(await crmApi.getWorkflow());
     } catch (failure) {
-      setWorkflowError(errorMessage(failure, t('board.error')));
+      setWorkflowError(errorMessage(failure, t('board.error'), t));
     }
   }, [t]);
 
@@ -249,7 +259,7 @@ export function OpportunityBoardPage(): ReactNode {
       setColumns(viewOf(board));
     } catch (failure) {
       if (current !== sequence.current) return;
-      setError(errorMessage(failure, t('board.error')));
+      setError(errorMessage(failure, t('board.error'), t));
     } finally {
       if (current === sequence.current) setLoading(false);
     }
@@ -344,7 +354,7 @@ export function OpportunityBoardPage(): ReactNode {
             ? [
                 {
                   opportunityId: item.id,
-                  number: item.number,
+                  number: opportunityLinkText(item, item.number, t),
                   status: moved.status.name,
                   outcomes: refused,
                 },
@@ -353,16 +363,16 @@ export function OpportunityBoardPage(): ReactNode {
             : others;
         });
         if (announce) {
-          setNotice(t('board.move.done', { title: item.title, status: moved.status.name }));
+          setNotice(t('board.move.done', { title: opportunityLinkText(item, item.title, t), status: moved.status.name }));
         }
       } catch (failure) {
         setColumns((previous) =>
           previous ? relocate(previous, item.id, fromCode, Math.max(0, index ?? 0)) : previous,
         );
         setMoveRefusal({
-          title: item.title,
+          title: opportunityLinkText(item, item.title, t),
           status: target?.name ?? toCode,
-          reason: errorMessage(failure, t('board.move.error')),
+          reason: errorMessage(failure, t('board.move.error'), t),
         });
         // 409 other than a veto says the Opportunity is not where this board
         // had it: show what is true now. A veto changed nothing.
@@ -479,10 +489,14 @@ export function OpportunityBoardPage(): ReactNode {
   return (
     <>
       <PageHeader
-        title={t('opportunity.list.title')}
+        // `specs/209-quote-led-crm/` FR-032, Q3 — in quote-led mode the board is the *Quotes board*
+        // and the one view: the list is withdrawn, and a sale starts with a quote (FR-030).
+        title={quoteLed ? t('nav.quotesBoard.label') : t('opportunity.list.title')}
+        // Checkpoint B — why a quote card stops short of the closing columns, said before a drag.
+        {...(quoteLed ? { description: t('quoteLed.board.closingNote') } : {})}
         actions={
           <>
-            <ViewModeToggle mode="board" onChange={setView} />
+            {quoteLed ? null : <ViewModeToggle mode="board" onChange={setView} />}
             {canConfigure ? (
               <Button variant="outline" className="min-h-11 sm:min-h-9" asChild>
                 <Link to="/crm/workflow#board-card">
@@ -491,7 +505,17 @@ export function OpportunityBoardPage(): ReactNode {
                 </Link>
               </Button>
             ) : null}
-            {canWrite ? (
+            {quoteLed && canCreateQuotes ? (
+              // Checkpoint B — in quote-led mode a sale starts with a quote: the primary action
+              // is the quote's create screen (Fitts, Jakob: where "New" always was).
+              <Button className="min-h-11 sm:min-h-9" asChild>
+                <Link to="/quote-requests/new">
+                  <Plus aria-hidden="true" />
+                  {t('quoteLed.createNotice.action')}
+                </Link>
+              </Button>
+            ) : null}
+            {canWrite && !quoteLed ? (
               <Button className="min-h-11 sm:min-h-9" asChild>
                 <Link to="/crm/opportunities/new">
                   <Plus aria-hidden="true" />
@@ -502,6 +526,12 @@ export function OpportunityBoardPage(): ReactNode {
           </>
         }
       />
+
+      {quoteLed && noticeReason === 'create' ? (
+        // FR-030 — arrived from a create address: in quote-led mode a sale starts with a quote.
+        <QuoteLedNotice text={t('quoteLed.createNotice')} />
+      ) : null}
+      {quoteLed && noticeReason === 'list' ? <QuoteLedNotice text={t('quoteLed.listNotice')} /> : null}
 
       <Card className="mb-4">
         <CardContent className="space-y-4">
@@ -660,11 +690,16 @@ export function OpportunityBoardPage(): ReactNode {
             columns={lanes}
             cardFields={shownFields}
             targetsOf={targetsOf}
+            quoteSharedStatusCode={workflow?.quoteSharedStatusCode ?? null}
             canWrite={canWrite}
             movingIds={movingIds}
             refusedOrders={refusedOrders}
             filtered={filtered}
             onMove={(item, toCode, via): Promise<void> => move(item, toCode, via === 'menu')}
+            onQuoteStageRefused={(item, to, reason): void => {
+              setNotice('');
+              setMoveRefusal({ title: opportunityLinkText(item, item.title, t), status: to.name, reason });
+            }}
             onShowMore={(statusCode): void => void showMore(statusCode)}
           />
         </div>

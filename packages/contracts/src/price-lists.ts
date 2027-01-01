@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ProductResolvedPrice } from './catalog.js';
+import type { ProductResolvedPrice, ProductType } from './catalog.js';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { priceSourceSchema, type PriceSource } from './price-books.js';
 
@@ -460,6 +460,43 @@ export interface ListingPriceOrderPort {
   pageDisplayMode(input: { context: ListingPriceViewerContext }): Promise<DisplayMode>;
 }
 
+/**
+ * Container name: `pricingService`. Owner: `price_lists`.
+ *
+ * The slice a listing narrowed by a **price range** asks for (issue #3437):
+ * whether a product's stored price for one viewer lies in the range, as a
+ * condition the caller places in its own statement, so the page, the count and
+ * the facets are cut from the matching products. `ListingPriceOrderPort` cannot
+ * give it: it answers ids in price order, and the listing's order is the caller's.
+ *
+ * What {@link ListingPriceOrderPort} says of visibility holds here: the condition
+ * may pass products the viewer must never see, and the caller's statement narrows
+ * them by its own predicates. A product whose price the viewer is not shown never
+ * passes.
+ *
+ * The stored prices follow a price change within a minute or so. A caller that
+ * renders a price checks the live one against the range.
+ *
+ * **Owner off:** fails closed, like {@link ListingPriceOrderPort}.
+ */
+export interface ListingPriceRangePort {
+  /**
+   * A boolean condition on one product, for the statement built right after this
+   * call. `sql` takes the caller's product id column (`p."id"`); `?` in it binds
+   * `params` in order. `null` while this viewer's prices are not stored yet: they
+   * are asked for, and the caller decides on live prices meanwhile.
+   */
+  productPricedWithinCondition(input: {
+    context: ListingPriceViewerContext;
+    /**
+     * Inclusive decimal bounds of the unit price at quantity 1, in the viewer's
+     * currency: of the net price, or with `grossAtRate` (a VAT rate as a fraction)
+     * of the gross one a card shows at that rate, `grossUnitPriceHalfUp`.
+     */
+    amountRange: { min?: string; max?: string; grossAtRate?: number };
+  }): Promise<{ sql: (productId: string) => string; params: string[] } | null>;
+}
+
 /** Who the ordering is resolved for — the rule dimensions, and nothing else. */
 export interface ListingPriceViewerContext {
   salesChannel: { id: string; defaultCurrency: string };
@@ -587,11 +624,29 @@ export interface ListingPriceOrderQuery {
   restrictToProductIds?: readonly string[] | undefined;
   /** Inclusive bounds on the resolved amount, as decimal strings. */
   amountRange?: { min?: string; max?: string } | undefined;
+  /**
+   * Issue #3438 — order by the gross price, `amount × (1 + rate)` before rounding, for a page whose
+   * cards show gross prices at more than one VAT rate. Rows then carry {@link ListingPriceOrderRow.gross}.
+   *
+   * The provider answers in net order, with no `gross` on the rows, while it does not know the type of
+   * every product, and for a walk that began that way (`after` without a `gross`).
+   */
+  gross?: ListingPriceGrossOrder | undefined;
+}
+
+/** What {@link ListingPriceOrderQuery.gross} orders by. */
+export interface ListingPriceGrossOrder {
+  /** The rate of each product type as a fraction; a type left out is charged none. */
+  rates: Readonly<Partial<Record<ProductType, number>>>;
+  /** Inclusive bounds on the gross as a card shows it. They replace `amountRange` in gross order only. */
+  range?: { min?: string; max?: string } | undefined;
 }
 
 export interface ListingPriceOrderCursor {
   amount: string;
   productId: string;
+  /** The row's {@link ListingPriceOrderRow.gross}: the walk is in gross order. */
+  gross?: string | undefined;
 }
 
 export interface ListingPriceOrderRow {
@@ -601,6 +656,8 @@ export interface ListingPriceOrderRow {
   currency: string;
   priceListId: string;
   isSale: boolean;
+  /** The exact gross the row was ordered by, unrounded; absent in net order. */
+  gross?: string | undefined;
 }
 
 export interface ListingPriceOrderChunk {
@@ -838,8 +895,9 @@ export interface BuyerLinePriceAnswer {
  * A `null` channel prices on the system-default channel; with none, which a
  * booted deployment never has, it throws the platform's `NoSystemDefaultChannel`
  * (`500 INTERNAL`, issue #636).
- * The implementation resolves in bounded chunks, and callers send lines in
- * chunks.
+ * The implementation reads the products in bounded chunks and prices the whole
+ * query in one batch, resolving the buyer's pricing context once (issue #943);
+ * callers send lines in chunks of at most a quote request's worth.
  *
  * **No authority check**: the caller passes the owner of a quote request it
  * has already authorised. The HTTP probe, which serves arbitrary admin input,
@@ -944,3 +1002,135 @@ export interface OrganizationPriceBookRecord {
   /** Chain depth of the nearest member; `null` for a customer-group book. */
   depth: number | null;
 }
+
+// --- Catalogue reference price (spec 202, contracts/ports.md §3) -------------
+
+/**
+ * The book a currency's catalogue price is read from (`specs/202-product-visibility-rules/`
+ * FR-001, RQ-1 A): a regular, everyone book of the currency, bound to the named channel.
+ * No designation ⇒ the currency's base book.
+ */
+export interface CatalogueDesignation {
+  priceListId: string;
+  salesChannelId: string;
+}
+
+const designationWindowSchema = z.object({
+  startsAt: isoDateTimeSchema.nullable(),
+  endsAt: isoDateTimeSchema.nullable(),
+});
+
+/**
+ * Why a designated book does or does not price the currency now. `not_active` and
+ * `outside_schedule` are accepted at designation and only make the book "not in force";
+ * the other reasons refuse the designation (RQ-1 A). Not in force ⇒ the currency has no
+ * catalogue price (FR-007), applied by the caller at read time.
+ */
+export const designationNotInForceReasonSchema = z.enum([
+  'not_found',
+  'currency_mismatch',
+  'not_regular',
+  'audience_restricted',
+  'not_on_channel',
+  'not_active',
+  'outside_schedule',
+]);
+export type DesignationNotInForceReason = z.infer<typeof designationNotInForceReasonSchema>;
+
+export const designationStatusSchema = z.discriminatedUnion('inForce', [
+  z.object({ inForce: z.literal(true), window: designationWindowSchema }),
+  z.object({
+    inForce: z.literal(false),
+    reason: designationNotInForceReasonSchema,
+    window: designationWindowSchema.nullable(),
+  }),
+]);
+export type DesignationStatus = z.infer<typeof designationStatusSchema>;
+
+/** One priced line of a product at its catalogue price: the product itself, or one variant. */
+export interface CatalogueReferenceLine {
+  variantId: string | null;
+  /** The engine's four-place decimal string; `null` = unpriced (0 is a price). */
+  amount: string | null;
+}
+
+/**
+ * Container name: `catalogueReferencePricePort`. Owner: `price_lists`. A capability
+ * port beside `pricingService` (`specs/202-product-visibility-rules/` research R-4).
+ *
+ * The catalogue price of a product in one currency: the pricing engine's own resolver run
+ * over a **fixed profile** `[base book, designated book]` — quantity 1, no buyer, now. The
+ * designated book stands where it has a row; the base book where it is silent (OQ-1 b).
+ * Sale books are never in the profile. There is no second resolver (FR-006).
+ *
+ * **Owner off:** `price_lists` is non-deactivatable, so the gate never refuses in
+ * practice; were it off, resolving the port would throw `ModuleDisabledError` and a caller
+ * must fail closed (no catalogue price), never read "priced".
+ */
+export interface CatalogueReferencePricePort {
+  /**
+   * One entry per requested product; `lines` is the product itself when it has no variants,
+   * else one per variant. Answers the designation **as if in force** — its status and window
+   * are not read; the caller applies {@link CatalogueReferencePricePort.designationStatus}.
+   * A deleted book contributes no rows (base stands). A product that does not exist is absent
+   * from the map.
+   */
+  resolve(input: {
+    currencyCode: string;
+    designation: CatalogueDesignation | null;
+    productIds: readonly string[];
+  }): Promise<ReadonlyMap<string, ReadonlyArray<CatalogueReferenceLine>>>;
+  designationStatus(input: { currencyCode: string } & CatalogueDesignation): Promise<DesignationStatus>;
+  /** Many at once, in one statement — same order as the input. */
+  designationStatuses(
+    input: ReadonlyArray<{ currencyCode: string } & CatalogueDesignation>,
+  ): Promise<ReadonlyArray<DesignationStatus>>;
+  /**
+   * Durable watermark of price changes (TM-7 (5)): moves on every write or status flip that
+   * emits {@link CATALOGUE_PRICES_CHANGED_EVENT}. Opaque; compare for equality only.
+   */
+  changeWatermark(): Promise<string>;
+  /** Regular, everyone books of the currency in any status (draft / scheduled included). */
+  designatableBooks(
+    currencyCode: string,
+  ): Promise<ReadonlyArray<{ priceListId: string; name: string; salesChannelIds: string[] }>>;
+}
+
+/** EventBus name of {@link CataloguePricesChangedEventSchema}. */
+export const CATALOGUE_PRICES_CHANGED_EVENT = 'price_lists.catalogue_prices_changed';
+
+/**
+ * Emitted by the writing process, after commit, once per pricing-generation bump that can move a
+ * price; a changed category cannot, so it is not announced here (listen to `category.updated.v1`)
+ * (`specs/202-product-visibility-rules/` contracts/events-and-errors.md §1). Names only — no
+ * amounts. **A hint only** (TM-12): a consumer validates it, never copies a value from it, and
+ * re-reads prices through {@link CatalogueReferencePricePort}.
+ */
+export const CataloguePricesChangedEventSchema = z.object({
+  eventId: z.string().min(1),
+  occurredAt: isoDateTimeSchema,
+  change: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('all') }),
+    z.object({ kind: z.literal('channels'), channelIds: z.array(uuidSchema) }),
+    z.object({
+      kind: z.literal('books'),
+      books: z.array(
+        z.object({
+          bookId: uuidSchema,
+          currencyCodes: z.array(CURRENCY),
+          isSystem: z.boolean(),
+          /** `null` = every row of the book, or rows selecting by category / attribute. */
+          productIds: z.array(uuidSchema).nullable(),
+        }),
+      ),
+    }),
+    z.object({
+      kind: z.literal('products'),
+      productIds: z.array(uuidSchema),
+      currencyCodes: z.array(CURRENCY).optional(),
+    }),
+    z.object({ kind: z.literal('categories'), categoryIds: z.array(uuidSchema) }),
+    z.object({ kind: z.literal('attributes'), attributeKeys: z.array(z.string()) }),
+  ]),
+});
+export type CataloguePricesChangedEvent = z.infer<typeof CataloguePricesChangedEventSchema>;

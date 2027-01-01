@@ -130,6 +130,7 @@ function makeHarness(check: FieldRuleCheck = nameRule) {
   hooks.seal(composition());
   const checked: FieldRuleCheckContext[] = [];
   hooks.useFieldRuleCheck({
+    permissionChecker: () => undefined,
     fieldRuleCheck: (action) =>
       action === 'widget.update'
         ? (ctx) => {

@@ -9,7 +9,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { RECORD_OWNER, type LinkedRecordOwners } from './linked-records.js';
 import type { OwnerReadCheck, OwnerReadChecks } from './owner-read-permissions.js';
-import { isUuid, projectNotFound, type ProjectAccess, type VisibleProjectRow } from './project-access.js';
+import { isUuid, type ProjectAccess, type VisibleProjectRow } from './project-access.js';
 import type { ProjectReadService } from './project-read-service.js';
 import { PROJECT_TASK_CONTEXT_TYPE, type ProjectTasks } from './project-tasks.js';
 
@@ -27,8 +27,8 @@ import { PROJECT_TASK_CONTEXT_TYPE, type ProjectTasks } from './project-tasks.js
  *
  * The answer is the Project's summary, read through `ProjectAccess`: a record
  * in no Project and one in a Project the caller may not see are one answer,
- * 404 `PROJECT_NOT_FOUND` (FR-020, US5 sc.5), so the panel renders nothing for
- * either.
+ * `null` (FR-020, US5 sc.5), so the panel renders nothing for either. It is no
+ * error status: most records are in no Project (issue #3242).
  */
 
 export interface RecordProjectServiceDeps {
@@ -43,12 +43,10 @@ export interface RecordProjectServiceDeps {
 export class RecordProjectService {
   constructor(private readonly deps: RecordProjectServiceDeps) {}
 
-  async projectOf(kind: ProjectPanelRecordKind, recordId: string): Promise<ProjectSummary> {
+  async projectOf(kind: ProjectPanelRecordKind, recordId: string): Promise<ProjectSummary | null> {
     const projectId = kind === 'task' ? await this.#ofTask(recordId) : await this.#ofLinked(kind, recordId);
-    if (projectId === null) throw projectNotFound();
-    const visible = await this.deps.access.findVisible(projectId);
-    if (!visible) throw projectNotFound();
-    return this.deps.read.summary(visible);
+    const visible = projectId === null ? null : await this.deps.access.findVisible(projectId);
+    return visible === null ? null : this.deps.read.summary(visible);
   }
 
   async #ofLinked(kind: Exclude<ProjectPanelRecordKind, 'task'>, recordId: string): Promise<string | null> {
@@ -76,12 +74,29 @@ export class RecordProjectService {
     return projectId === null ? null : this.deps.access.findVisible(projectId);
   }
 
+  /**
+   * `projectReadPort.findLinkByRecord` (`specs/209-quote-led-crm/` research R-08): the link
+   * holding a record, under the same reach as {@link findByRecord} — `null` for a record in no
+   * Project and for one in a Project out of sight alike.
+   */
+  async findLinkByRecord(kind: ProjectRecordKind, recordId: string): Promise<{ projectId: string; linkId: string } | null> {
+    if (!isUuid(recordId)) return null;
+    const link = await this.#link(kind, recordId);
+    if (link === null) return null;
+    return (await this.deps.access.findVisible(link.projectId)) === null ? null : link;
+  }
+
   async #linkedProjectId(kind: ProjectRecordKind, recordId: string): Promise<string | null> {
+    return (await this.#link(kind, recordId))?.projectId ?? null;
+  }
+
+  async #link(kind: ProjectRecordKind, recordId: string): Promise<{ projectId: string; linkId: string } | null> {
     const rows = (await this.deps.emFactory().execute(
-      `select l."project_id" from "project_links" l where l."record_kind" = ? and l."record_id" = ?`,
+      `select l."id", l."project_id" from "project_links" l where l."record_kind" = ? and l."record_id" = ?`,
       [kind, recordId],
-    )) as Array<{ project_id: string }>;
-    return rows[0]?.project_id ?? null;
+    )) as Array<{ id: string; project_id: string }>;
+    const row = rows[0];
+    return row === undefined ? null : { projectId: row.project_id, linkId: row.id };
   }
 
   async #ofTask(taskId: string): Promise<string | null> {

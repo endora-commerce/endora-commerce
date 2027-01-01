@@ -23,8 +23,11 @@ import {
  * After anything that can move that text the status column is re-derived and
  * **written** (one `update … where id = any(?)` per status, system actor):
  *
- *   - after a bundle change — the boot reconcile, `module:install`
- *     (`adminI18nReconciler.install`) and `i18n:reload` (`reloadAll`);
+ *   - after a bundle change — the boot reconcile, the composed module's
+ *     one-module reconcile (`adminI18nReconciler.install`) and `i18n:reload`
+ *     (`reloadAll`). `module:install` is not one of them: its lifecycle
+ *     participant refreshes the bundles only, and the statuses follow at the
+ *     next boot or `i18n:reload` (spec 206 FR-041, amended — issue #2483);
  *   - after an instance override write, for the channel overrides beneath it
  *     (`OverrideStatusDeriver.run({ namespace, key, language })`, which WP-3's
  *     Commands call after commit);
@@ -307,7 +310,7 @@ describe('the composed module re-derives after every bundle change (FR-041)', ()
     }
   }, 60_000);
 
-  it('after module:install', async () => {
+  it('after adminI18nReconciler.install of one module', async () => {
     modulePath = V1;
     const composed = await compose();
     try {

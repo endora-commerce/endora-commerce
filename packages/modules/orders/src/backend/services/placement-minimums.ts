@@ -152,18 +152,59 @@ export function belowMinimumLinesOf(
 export async function availableOnly(
   availability: Pick<CatalogProductAvailabilityPort, 'filterAvailable' | 'effectiveOrderRules'>,
   products: CatalogProductRecord[],
-  scope: { channelId: string; languageCode: string | null; organizationId: string },
+  scope: {
+    channelId: string;
+    languageCode: string | null;
+    organizationId: string;
+    /**
+     * `specs/202-product-visibility-rules/` FR-090, FR-091 — the products today's answer drops
+     * that are asked a second time with `admitRuleExcluded`: absent from the channel only because
+     * its website rule leaves them out, judged as if they were on it. Placement passes
+     * {@link quoteBoundProductIds} of the vouched quote; admin order create every basket product.
+     * Absent or empty: today's answer.
+     */
+    admitRuleExcludedIds?: ReadonlySet<string>;
+  },
 ): Promise<CatalogProductRecord[]> {
   if (products.length === 0) return products;
-  const available = await availability.filterAvailable(
-    products.map((p) => p.id),
-    {
+  const ask = (ids: string[], admitRuleExcluded: boolean) =>
+    availability.filterAvailable(ids, {
       channelId: scope.channelId,
       languageCode: scope.languageCode,
       audience: customerAudience(scope.organizationId),
-    },
+      ...(admitRuleExcluded ? { admitRuleExcluded: true as const } : {}),
+    });
+  const available = new Set(
+    await ask(
+      products.map((p) => p.id),
+      false,
+    ),
   );
+  const admit = scope.admitRuleExcludedIds;
+  const dropped = admit && admit.size > 0 ? products.filter((p) => !available.has(p.id) && admit.has(p.id)).map((p) => p.id) : [];
+  if (dropped.length > 0) {
+    for (const id of await ask(dropped, true)) available.add(id);
+  }
   const kept = products.filter((p) => available.has(p.id));
   if (kept.length === 0) return kept;
   return withChannelOrderRules(kept, await availability.effectiveOrderRules(kept.map((p) => p.id), scope.channelId));
+}
+
+/**
+ * `specs/202-product-visibility-rules/` FR-090 — the products of the basket lines bound to the
+ * **vouched** source quote (`QuoteRequestSourceAssessment.sourceQuoteRequestId`, issue #167): a
+ * line whose `quoteRequestId` is that quote's. A refused vouch (`null`) names none, and a line with
+ * no quote is never matched by it.
+ *
+ * Invariant: the binding is by product, not by line — the availability read is per product, so a
+ * product named here is kept on every line of the basket. Only the accepted-quote seeding writes
+ * `quoteRequestId`, and it writes one quote's lines only, so a product on a bound line and on an
+ * unbound one is not reachable today.
+ */
+export function quoteBoundProductIds(
+  items: ReadonlyArray<{ productId: string; quoteRequestId?: string | null | undefined }>,
+  vouchedQuoteRequestId: string | null,
+): Set<string> {
+  if (vouchedQuoteRequestId === null) return new Set();
+  return new Set(items.filter((item) => item.quoteRequestId === vouchedQuoteRequestId).map((item) => item.productId));
 }

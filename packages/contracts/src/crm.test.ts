@@ -45,7 +45,8 @@ describe('§1 opportunities', () => {
   });
 
   it('list query: rejects an unknown state, sort and assignee token', () => {
-    rejects(crm.OpportunityListQuerySchema, { state: 'closed' });
+    // `closed` is a stage kind since 209 (FR-053) and filters like the others.
+    rejects(crm.OpportunityListQuerySchema, { state: 'archived' });
     rejects(crm.OpportunityListQuerySchema, { sort: 'title' });
     rejects(crm.OpportunityListQuerySchema, { assignedAdminUserId: 'nobody' });
   });
@@ -155,10 +156,12 @@ describe('§4 workflow configuration', () => {
       defaultName: 'In delivery',
       kind: 'open',
     });
+    // `closed` is a stage kind since 209 (FR-053); the service refuses it while
+    // quote-led mode is off (`closed_kind_not_offered`), not the schema.
     rejects(crm.CreateOpportunityStatusRequestSchema, {
       code: 'in_delivery',
       defaultName: 'In delivery',
-      kind: 'closed',
+      kind: 'archived',
     });
     rejects(crm.CreateOpportunityStatusRequestSchema, {
       code: 'in_delivery',
@@ -171,6 +174,22 @@ describe('§4 workflow configuration', () => {
   it('update status: accepts a partial body and refuses a code change', () => {
     accepts(crm.UpdateOpportunityStatusRequestSchema, { weight: 35, isInitial: true });
     rejects(crm.UpdateOpportunityStatusRequestSchema, { code: 'renamed' });
+  });
+
+  // Issue #2583 (owner ruling of 2026-12-15) — a status is named in any translation language, not
+  // only English and Polish; a name is never empty, and a key is a language code, not a sentence.
+  it('status name: accepts any language code, German and a regional one included', () => {
+    const name = { en: 'In delivery', pl: 'W dostawie', de: 'In Lieferung', 'pt-BR': 'Em entrega' };
+    accepts(crm.CreateOpportunityStatusRequestSchema, {
+      code: 'in_delivery',
+      name,
+      defaultName: 'In delivery',
+      kind: 'open',
+    });
+    accepts(crm.UpdateOpportunityStatusRequestSchema, { name });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { de: '' } });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { d: 'In Lieferung' } });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { ['x'.repeat(17)]: 'In Lieferung' } });
   });
 
   it('transitions: accepts add/remove edge lists; rejects a self-edge', () => {
@@ -207,6 +226,13 @@ describe('§4 workflow configuration', () => {
       quoteRequest: ['Approved', 'Completed'],
     });
     rejects(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: ['approved'] });
+  });
+
+  it('219 — Superseded is a quote status value, selectable among those that count', () => {
+    expect(crm.QUOTE_REQUEST_STATUS_VALUES).toContain('Superseded');
+    expect(crm.QUOTE_REQUEST_STATUS_VALUES).toHaveLength(7);
+    accepts(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: ['Superseded'] });
+    accepts(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: [...crm.QUOTE_REQUEST_STATUS_VALUES] });
   });
 });
 
@@ -476,6 +502,8 @@ describe('opportunityStatusEventName', () => {
       CLOSED: 'crm.opportunity.closed.v1',
       ASSIGNED: 'crm.opportunity.assigned.v1',
       DOCUMENT_LINKED: 'crm.opportunity.document_linked.v1',
+      STATUS_CHANGED_V2: 'crm.opportunity.status_changed.v2',
+      CLOSED_V2: 'crm.opportunity.closed.v2',
     });
   });
 });
@@ -563,15 +591,20 @@ describe('outbound webhook event schemas (events-and-ports.md §6)', () => {
     ['crm.opportunity.status_changed.v1', crm.OpportunityStatusChangedEventV1Schema, statusChanged],
     ['crm.opportunity.created.v1', crm.OpportunityCreatedEventV1Schema, created],
     ['crm.opportunity.closed.v1', crm.OpportunityClosedEventV1Schema, closed],
+    // `specs/209-quote-led-crm/` (AQ-1 = A) — the v2 successors, offered beside v1.
+    ['crm.opportunity.status_changed.v2', crm.OpportunityStatusChangedEventV2Schema, statusChanged],
+    ['crm.opportunity.closed.v2', crm.OpportunityClosedEventV2Schema, closed],
   ] as const;
 
-  it('names exactly the three offered event types, each with its schema', () => {
+  it('names exactly the five offered event types, each with its schema', () => {
     expect(Object.keys(crm.CRM_WEBHOOK_EVENT_SCHEMAS).sort()).toEqual(offered.map(([name]) => name).sort());
     for (const [name, schema] of offered) expect(crm.CRM_WEBHOOK_EVENT_SCHEMAS[name]).toBe(schema);
     expect(crm.CRM_WEBHOOK_EVENT_TYPES).toEqual([
       crm.CRM_EVENTS.STATUS_CHANGED,
       crm.CRM_EVENTS.CREATED,
       crm.CRM_EVENTS.CLOSED,
+      crm.CRM_EVENTS.STATUS_CHANGED_V2,
+      crm.CRM_EVENTS.CLOSED_V2,
     ]);
   });
 
@@ -621,7 +654,7 @@ describe('outbound webhook event schemas (events-and-ports.md §6)', () => {
     );
   });
 
-  it('holds no free text: no title, description, note or message body in any of the three', () => {
+  it('holds no free text: no title, description, note or message body in any of the five', () => {
     const FREE_TEXT = ['title', 'description', 'body', 'note', 'message', 'comment', 'name'];
     for (const [name, schema] of offered) {
       for (const field of FREE_TEXT) {
@@ -1066,5 +1099,433 @@ describe('§3 links — issue #456, how far a Quote Request is agreed', () => {
     // An Order link, and an unavailable one, carry none.
     expect(crm.OpportunityLinkSchema.parse(link).agreement).toBeUndefined();
     rejects(crm.OpportunityLinkSchema, { ...link, agreement: 'some' });
+  });
+});
+
+describe('209 — stage kind and cause (events-and-ports.md §3, research R-01)', () => {
+  it('the stage kind has four members; the legacy kind keeps three', () => {
+    for (const kind of ['open', 'won', 'lost', 'closed']) accepts(crm.opportunityStageKindSchema, kind);
+    rejects(crm.opportunityStageKindSchema, 'archived');
+    expect(crm.opportunityStatusKindSchema.options).toEqual(['open', 'won', 'lost']);
+    rejects(crm.opportunityStatusKindSchema, 'closed');
+    expect(crm.opportunityClosedKindSchema.options).toEqual(['won', 'lost']);
+  });
+
+  it('the stage transition cause has four members', () => {
+    for (const cause of ['manual', 'order_status', 'system', 'quote_trigger']) {
+      accepts(crm.opportunityStageTransitionCauseSchema, cause);
+    }
+    rejects(crm.opportunityStageTransitionCauseSchema, 'webhook');
+  });
+
+  it('the legacy projection reads closed as lost and quote_trigger as system', () => {
+    expect(crm.legacyStatusKind('open')).toBe('open');
+    expect(crm.legacyStatusKind('won')).toBe('won');
+    expect(crm.legacyStatusKind('lost')).toBe('lost');
+    expect(crm.legacyStatusKind('closed')).toBe('lost');
+    expect(crm.legacyTransitionCause('manual')).toBe('manual');
+    expect(crm.legacyTransitionCause('order_status')).toBe('order_status');
+    expect(crm.legacyTransitionCause('system')).toBe('system');
+    expect(crm.legacyTransitionCause('quote_trigger')).toBe('system');
+  });
+
+  it('the admin shapes carry the stage kind: a stage, a summary closed as closed, the list state filter', () => {
+    accepts(crm.OpportunityStatusRefSchema, { code: 'done', name: 'Done', color: '#000000', kind: 'closed' });
+    accepts(crm.CreateOpportunityStatusRequestSchema, { code: 'done', defaultName: 'Done', kind: 'closed' });
+    rejects(crm.CreateOpportunityStatusRequestSchema, { code: 'done', defaultName: 'Done', kind: 'archived' });
+    accepts(crm.UpdateOpportunityStatusRequestSchema, { kind: 'closed' });
+    expect(crm.opportunityStateSchema.options).toEqual(['open', 'won', 'lost', 'closed']);
+    expect(crm.OpportunityWorkflowStatusSchema.shape.kind.options).toEqual(['open', 'won', 'lost', 'closed']);
+    expect(crm.OpportunitySummarySchema.shape.closedKind.unwrap().options).toEqual(['won', 'lost', 'closed']);
+  });
+});
+
+describe('209 — webhook events v2 (events-and-ports.md §5; AQ-1 = A, SEC-1 = A)', () => {
+  const envelope = { eventId: 'evt-1', occurredAt: '2026-12-08T12:00:00.000Z' };
+  const statusChangedV1 = {
+    ...envelope,
+    opportunityId: UUID_A,
+    number: 'OPP-000123',
+    organizationId: UUID_B,
+    salesChannelId: null,
+    from: 'new',
+    to: 'won',
+    fromKind: 'open',
+    toKind: 'won',
+    actor: { kind: 'admin', adminUserId: UUID_A },
+    cause: 'manual',
+    reason: null,
+  };
+  const closedV1 = { ...envelope, opportunityId: UUID_A, organizationId: UUID_B, outcome: 'won', value: null, currency: 'PLN' };
+
+  it('names the two v2 events beside v1 and offers all five to webhooks', () => {
+    expect(crm.CRM_EVENTS.STATUS_CHANGED_V2).toBe('crm.opportunity.status_changed.v2');
+    expect(crm.CRM_EVENTS.CLOSED_V2).toBe('crm.opportunity.closed.v2');
+    expect(crm.CRM_WEBHOOK_EVENT_TYPES).toEqual([
+      crm.CRM_EVENTS.STATUS_CHANGED,
+      crm.CRM_EVENTS.CREATED,
+      crm.CRM_EVENTS.CLOSED,
+      crm.CRM_EVENTS.STATUS_CHANGED_V2,
+      crm.CRM_EVENTS.CLOSED_V2,
+    ]);
+    expect(crm.CRM_WEBHOOK_EVENT_SCHEMAS[crm.CRM_EVENTS.STATUS_CHANGED_V2]).toBe(crm.OpportunityStatusChangedEventV2Schema);
+    expect(crm.CRM_WEBHOOK_EVENT_SCHEMAS[crm.CRM_EVENTS.CLOSED_V2]).toBe(crm.OpportunityClosedEventV2Schema);
+  });
+
+  it('v1 is unchanged: three kinds, three causes, won/lost outcome (old fixtures still parse)', () => {
+    accepts(crm.OpportunityStatusChangedEventV1Schema, statusChangedV1);
+    rejects(crm.OpportunityStatusChangedEventV1Schema, { ...statusChangedV1, toKind: 'closed' });
+    rejects(crm.OpportunityStatusChangedEventV1Schema, { ...statusChangedV1, cause: 'quote_trigger' });
+    rejects(crm.OpportunityStatusChangedEventV1Schema, { ...statusChangedV1, reasonKind: 'trigger' });
+    accepts(crm.OpportunityClosedEventV1Schema, closedV1);
+    rejects(crm.OpportunityClosedEventV1Schema, { ...closedV1, outcome: 'closed' });
+  });
+
+  it('status_changed.v2 accepts the true kind, cause and trigger', () => {
+    const schema = crm.OpportunityStatusChangedEventV2Schema;
+    accepts(schema, statusChangedV1);
+    accepts(schema, {
+      ...statusChangedV1,
+      toKind: 'closed',
+      actor: { kind: 'system' },
+      cause: 'quote_trigger',
+      causeQuoteRequestId: UUID_B,
+      causeTrigger: 'draft_discarded',
+    });
+    rejects(schema, { ...statusChangedV1, toKind: 'archived' });
+    rejects(schema, { ...statusChangedV1, cause: 'webhook' });
+    rejects(schema, { ...statusChangedV1, causeQuoteRequestId: 'not-a-uuid' });
+    rejects(schema, { ...statusChangedV1, causeTrigger: 'x'.repeat(65) });
+    rejects(schema, { ...statusChangedV1, causeTrigger: '' });
+  });
+
+  it('status_changed.v2: a customer-caused move carries reason null and a reasonKind code (SEC-1 = A)', () => {
+    const schema = crm.OpportunityStatusChangedEventV2Schema;
+    for (const reasonKind of ['customer_rejection', 'operator_cancellation', 'trigger']) {
+      accepts(schema, { ...statusChangedV1, cause: 'quote_trigger', causeTrigger: 'rejected', reason: null, reasonKind });
+    }
+    rejects(schema, { ...statusChangedV1, reasonKind: 'customer_text' });
+    expect(Object.keys(crm.OpportunityStatusChangedEventV1Schema.shape)).not.toContain('reasonKind');
+  });
+
+  it('closed.v2 accepts closed beside won and lost', () => {
+    const schema = crm.OpportunityClosedEventV2Schema;
+    for (const outcome of ['won', 'lost', 'closed']) accepts(schema, { ...closedV1, outcome });
+    rejects(schema, { ...closedV1, outcome: 'open' });
+  });
+
+  it('both v2 events are strict and hold no free text', () => {
+    for (const [schema, payload] of [
+      [crm.OpportunityStatusChangedEventV2Schema, statusChangedV1],
+      [crm.OpportunityClosedEventV2Schema, closedV1],
+    ] as const) {
+      rejects(schema, { ...payload, title: 'Leaked' });
+      rejects(schema, { ...payload, anythingElse: 1 });
+      for (const field of ['title', 'description', 'body', 'note', 'message', 'comment', 'name']) {
+        expect(Object.keys(schema.shape)).not.toContain(field);
+      }
+    }
+  });
+});
+
+describe('209 — quote triggers (events-and-ports.md §7–§8)', () => {
+  it('names the eight built-in triggers, superseded between draft_discarded and expired (219)', () => {
+    expect(crm.BUILT_IN_QUOTE_TRIGGERS).toEqual([
+      'shared',
+      'accepted',
+      'converted',
+      'rejected',
+      'canceled',
+      'draft_discarded',
+      'superseded',
+      'expired',
+    ]);
+    for (const code of crm.BUILT_IN_QUOTE_TRIGGERS) accepts(crm.quoteTriggerCodeSchema, code);
+  });
+
+  it('a trigger code is a snake_case string, not an enum, at most 64 characters', () => {
+    accepts(crm.quoteTriggerCodeSchema, 'acme_signed_off');
+    accepts(crm.quoteTriggerCodeSchema, 'a'.repeat(64));
+    rejects(crm.quoteTriggerCodeSchema, 'a'.repeat(65));
+    rejects(crm.quoteTriggerCodeSchema, 'Signed');
+    rejects(crm.quoteTriggerCodeSchema, '1st');
+    rejects(crm.quoteTriggerCodeSchema, 'signed-off');
+  });
+});
+
+describe('209 — admin shapes of quote-led mode (admin-api.md §2–§3, data-model.md §6)', () => {
+  const summary = {
+    id: UUID_A,
+    number: 'OPP-000123',
+    title: 'Quote Q-1',
+    organization: { id: UUID_B, name: 'Acme' },
+    status: { code: 'new', name: 'New', color: '#000000', kind: 'open' },
+    assignee: null,
+    value: null,
+    valueMode: 'computed',
+    currency: 'PLN',
+    salesChannelId: null,
+    expectedCloseDate: null,
+    tags: [],
+    closedAt: null,
+    closedKind: null,
+    createdAt: '2026-12-08T12:00:00.000Z',
+    updatedAt: '2026-12-08T12:00:00.000Z',
+  };
+
+  it('an old summary still parses, and the three additive fields are accepted', () => {
+    accepts(crm.OpportunitySummarySchema, summary);
+    accepts(crm.OpportunitySummarySchema, {
+      ...summary,
+      closedKind: 'closed',
+      payerOrganization: { id: UUID_A, name: 'Acme HQ' },
+      quoteRequest: { id: UUID_B, businessId: 'Q-2026-0001' },
+      quoteLed: true,
+    });
+    rejects(crm.OpportunitySummarySchema, { ...summary, quoteLed: false });
+    rejects(crm.OpportunitySummarySchema, { ...summary, quoteRequest: { id: 'x', businessId: 'Q-1' } });
+    for (const field of ['payerOrganization', 'quoteRequest', 'quoteLed']) {
+      expect(crm.OpportunityDetailSchema.shape).toHaveProperty(field);
+    }
+  });
+
+  it('pairing: every state, the opportunity id and the legacy flag; strict', () => {
+    for (const state of ['off', 'none', 'created', 'pending', 'failed', 'skipped', 'abandoned', 'detached']) {
+      accepts(crm.QuoteLedPairingResponseSchema, { data: { state } });
+    }
+    accepts(crm.QuoteLedPairingResponseSchema, { data: { state: 'created', opportunityId: UUID_A } });
+    accepts(crm.QuoteLedPairingResponseSchema, { data: { state: 'none', opportunityId: UUID_A, legacy: true } });
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'unknown' } });
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'none', legacy: false } });
+    // No pairing reply ever carries the stored error (admin-api.md §5).
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'failed', lastError: 'boom' } });
+    rejects(crm.QuoteLedPairingResponseSchema, { data: { state: 'failed', lastErrorCode: 'X' } });
+  });
+
+  it('trigger mapping: GET lists triggers and mappings; PUT replaces the set', () => {
+    accepts(crm.QuoteTriggerMappingsResponseSchema, {
+      data: {
+        triggers: [
+          { code: 'shared', label: 'Shared with the customer', owner: 'crm', builtIn: true },
+          { code: 'acme_signed_off', label: 'Signed off', owner: 'acme', builtIn: false },
+        ],
+        mappings: [{ triggerCode: 'shared', opportunityStatusCode: 'proposal' }],
+      },
+    });
+    accepts(crm.SetQuoteTriggerMappingsRequestSchema, { mappings: [] });
+    accepts(crm.SetQuoteTriggerMappingsRequestSchema, {
+      mappings: [{ triggerCode: 'accepted', opportunityStatusCode: 'won' }],
+    });
+    rejects(crm.SetQuoteTriggerMappingsRequestSchema, {});
+    rejects(crm.SetQuoteTriggerMappingsRequestSchema, {
+      mappings: [{ triggerCode: 'Accepted', opportunityStatusCode: 'won' }],
+    });
+    rejects(crm.SetQuoteTriggerMappingsRequestSchema, {
+      mappings: [{ triggerCode: 'accepted', opportunityStatusCode: 'won', extra: 1 }],
+    });
+  });
+});
+
+describe('224 — stalled opportunities (PR 1)', () => {
+  const status = { code: 'offer_sent', defaultName: 'Offer sent', kind: 'open' as const };
+
+  it('status create/update: accepts an idle threshold of 1 … 365 days or null; refuses 0, 366, 1.5 and a string', () => {
+    for (const days of [1, 365, null]) {
+      accepts(crm.CreateOpportunityStatusRequestSchema, { ...status, stallThresholdDays: days });
+      accepts(crm.UpdateOpportunityStatusRequestSchema, { stallThresholdDays: days });
+    }
+    for (const days of [0, 366, 1.5, '7']) {
+      rejects(crm.CreateOpportunityStatusRequestSchema, { ...status, stallThresholdDays: days });
+      rejects(crm.UpdateOpportunityStatusRequestSchema, { stallThresholdDays: days });
+    }
+  });
+
+  it('status create/update: accepts a win probability of 0 … 100 or null; refuses -1, 101 and 50.5', () => {
+    for (const probability of [0, 100, null]) {
+      accepts(crm.CreateOpportunityStatusRequestSchema, { ...status, winProbability: probability });
+      accepts(crm.UpdateOpportunityStatusRequestSchema, { winProbability: probability });
+    }
+    for (const probability of [-1, 101, 50.5]) {
+      rejects(crm.CreateOpportunityStatusRequestSchema, { ...status, winProbability: probability });
+      rejects(crm.UpdateOpportunityStatusRequestSchema, { winProbability: probability });
+    }
+  });
+
+  it('workflow status: parses with and without the threshold, its moment and the probability', () => {
+    const base = { ...status, name: {}, isInitial: false, weight: 100, color: '#64748b', inUseCount: 0 };
+    accepts(crm.OpportunityWorkflowStatusSchema, base);
+    const parsed = crm.OpportunityWorkflowStatusSchema.parse({
+      ...base,
+      stallThresholdDays: 7,
+      stallThresholdSetAt: '2026-12-27T10:00:00.000Z',
+      winProbability: 40,
+    });
+    expect(parsed.stallThresholdDays).toBe(7);
+    expect(parsed.winProbability).toBe(40);
+    accepts(crm.OpportunityWorkflowStatusSchema, {
+      ...base,
+      stallThresholdDays: null,
+      stallThresholdSetAt: null,
+      winProbability: null,
+    });
+  });
+
+  const summary = {
+    id: UUID_A,
+    number: 'OPP-1',
+    title: 'Acme',
+    organization: { id: UUID_B, name: 'Acme' },
+    status: { code: 'offer_sent', name: 'Offer sent', color: '#64748b', kind: 'open' },
+    assignee: null,
+    value: null,
+    valueMode: 'manual',
+    currency: 'PLN',
+    salesChannelId: null,
+    expectedCloseDate: null,
+    tags: [],
+    closedAt: null,
+    closedKind: null,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+  };
+
+  it('summary: parses with and without the stall and overdue marks', () => {
+    accepts(crm.OpportunitySummarySchema, summary);
+    const parsed = crm.OpportunitySummarySchema.parse({
+      ...summary,
+      stall: {
+        enteredAt: '2026-12-01T10:00:00.000Z',
+        thresholdDays: 7,
+        stalledSince: '2026-12-08T10:00:00.000Z',
+      },
+      overdue: true,
+    });
+    expect(parsed.stall?.thresholdDays).toBe(7);
+    expect(parsed.overdue).toBe(true);
+    rejects(crm.OpportunitySummarySchema, { ...summary, overdue: false });
+    rejects(crm.OpportunitySummarySchema, {
+      ...summary,
+      stall: { enteredAt: summary.createdAt, thresholdDays: 0, stalledSince: summary.createdAt },
+    });
+  });
+
+  it('list and board queries: stalled / overdue parse to booleans; anything else is refused', () => {
+    for (const schema of [crm.OpportunityListQuerySchema, crm.OpportunityBoardQuerySchema]) {
+      const on = schema.parse({ stalled: 'true', overdue: 'true' });
+      expect(on.stalled).toBe(true);
+      expect(on.overdue).toBe(true);
+      const off = schema.parse({ stalled: 'false', overdue: 'false' });
+      expect(off.stalled).toBe(false);
+      expect(off.overdue).toBe(false);
+      const absent = schema.parse({});
+      expect(absent.stalled).toBeUndefined();
+      expect(absent.overdue).toBeUndefined();
+      rejects(schema, { stalled: 'yes' });
+      rejects(schema, { overdue: '1' });
+    }
+  });
+
+  it('board column: parses with and without stalledCount; refuses a negative one', () => {
+    const column = {
+      status: summary.status,
+      count: 1,
+      valueTotals: [],
+      items: [summary],
+      hasMore: false,
+    };
+    accepts(crm.OpportunityBoardColumnSchema, column);
+    expect(crm.OpportunityBoardColumnSchema.parse({ ...column, stalledCount: 3 }).stalledCount).toBe(3);
+    rejects(crm.OpportunityBoardColumnSchema, { ...column, stalledCount: -1 });
+  });
+});
+
+describe('224 — stall analytics (PR 2, admin-api.md §4)', () => {
+  const value = { currency: 'PLN', total: '1200.00', weighted: '480.00', unweightedCount: 0 };
+  const bucket = { count: 2, values: [value] };
+  const empty = { count: 0, values: [] };
+
+  it('time in status: a row parses with and without the threshold and the count over it', () => {
+    const row = { statusCode: 'proposal', averageSeconds: 3600, sampleCount: 4 };
+    accepts(crm.OpportunityTimeInStatusRowSchema, row);
+    const parsed = crm.OpportunityTimeInStatusRowSchema.parse({ ...row, thresholdDays: 7, overThresholdCount: 3 });
+    expect(parsed.thresholdDays).toBe(7);
+    expect(parsed.overThresholdCount).toBe(3);
+    accepts(crm.OpportunityTimeInStatusRowSchema, { ...row, thresholdDays: null, overThresholdCount: null });
+    rejects(crm.OpportunityTimeInStatusRowSchema, { ...row, thresholdDays: 7, overThresholdCount: -1 });
+  });
+
+  it('a value is per currency; weighted is nullable and says how many rows carry no probability', () => {
+    accepts(crm.OpportunityStallValueSchema, value);
+    accepts(crm.OpportunityStallValueSchema, { ...value, weighted: null, unweightedCount: 2 });
+    rejects(crm.OpportunityStallValueSchema, { ...value, weighted: undefined });
+    rejects(crm.OpportunityStallValueSchema, { currency: 'PLN', total: '1.00', weighted: null, unweightedCount: -1 });
+  });
+
+  it('groupBy is one of the four dimensions and defaults to status', () => {
+    for (const groupBy of ['status', 'assignee', 'source', 'organization']) {
+      expect(crm.OpportunityStalledNowQuerySchema.parse({ groupBy }).groupBy).toBe(groupBy);
+    }
+    expect(crm.OpportunityStalledNowQuerySchema.parse({}).groupBy).toBe('status');
+    rejects(crm.OpportunityStalledNowQuerySchema, { groupBy: 'channel' });
+    const outcomes = crm.OpportunityStallOutcomesQuerySchema.parse({ from: '2026-12-01', to: '2026-12-31' });
+    expect(outcomes.groupBy).toBe('status');
+    rejects(crm.OpportunityStallOutcomesQuerySchema, { from: '2026-12-01', to: '2026-12-31', groupBy: 'month' });
+    // Stalled now is now: it takes no range, and the trend takes one.
+    accepts(crm.OpportunityStalledNowQuerySchema, { salesChannelId: UUID_A, assignedAdminUserId: UUID_B });
+    rejects(crm.OpportunityStallTrendQuerySchema, { from: '2026-12-01' });
+  });
+
+  it('stalled now: an envelope of rows by group key, totals and the truncation flag', () => {
+    const answer = {
+      data: {
+        groupBy: 'assignee',
+        rows: [
+          { key: { kind: 'assignee', id: UUID_A, name: 'Anna' }, stalled: bucket, overdue: empty, both: { count: 0 } },
+          { key: { kind: 'assignee', id: null, name: '' }, stalled: empty, overdue: bucket, both: { count: 1 } },
+        ],
+        totals: { stalled: bucket, overdue: bucket, both: { count: 1 } },
+        truncated: false,
+      },
+      timeZone: 'Europe/Warsaw',
+    };
+    accepts(crm.OpportunityStalledNowResponseSchema, answer);
+    rejects(crm.OpportunityStalledNowResponseSchema, {
+      ...answer,
+      data: { ...answer.data, rows: [{ ...answer.data.rows[0], key: { kind: 'channel', id: null, name: '' } }] },
+    });
+    rejects(crm.OpportunityStalledNowResponseSchema, { ...answer, data: { ...answer.data, truncated: undefined } });
+  });
+
+  it('stall trend: a day or month bucket, the first recorded fact, crossed and silent per period', () => {
+    const answer = {
+      data: {
+        bucket: 'day',
+        firstRecordedAt: '2026-12-28T10:00:00.000Z',
+        rows: [{ period: '2026-12-28', crossed: bucket, silent: empty }],
+      },
+      timeZone: 'UTC',
+    };
+    accepts(crm.OpportunityStallTrendResponseSchema, answer);
+    accepts(crm.OpportunityStallTrendResponseSchema, {
+      data: { bucket: 'month', firstRecordedAt: null, rows: [] },
+      timeZone: 'UTC',
+    });
+    rejects(crm.OpportunityStallTrendResponseSchema, { ...answer, data: { ...answer.data, bucket: 'week' } });
+  });
+
+  it('stall outcomes: the five outcomes per group and in the totals', () => {
+    const outcomes = { won: bucket, lost: empty, closed: empty, movedOn: bucket, stillStalled: empty };
+    const answer = {
+      data: {
+        groupBy: 'status',
+        rows: [{ key: { kind: 'status', id: 'proposal', name: 'Proposal' }, ...outcomes }],
+        totals: outcomes,
+        truncated: true,
+      },
+      timeZone: 'UTC',
+    };
+    accepts(crm.OpportunityStallOutcomesResponseSchema, answer);
+    const { stillStalled: _dropped, ...incomplete } = outcomes;
+    rejects(crm.OpportunityStallOutcomesResponseSchema, { ...answer, data: { ...answer.data, totals: incomplete } });
   });
 });

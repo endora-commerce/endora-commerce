@@ -32,6 +32,7 @@ import type { ScopedValuesData } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
 
 import { KnownIconNameSchema } from './admin-actions.js';
+import { SurfaceSettingConditionSchema } from './settings.js';
 import { blockNameRe } from './cms.js';
 import type { InvoiceKind } from './invoices.js';
 import type { OrganizationStatus } from './organizations.js';
@@ -279,8 +280,25 @@ export const AdminZoneNameSchema = z.enum([
    * `backend/scripts/ledgers/cross-module-imports/catalog.ts`. A host cannot
    * hand copy to a contributor it does not know, so the two `catalog` strings
    * go with the import and the control renders `price_lists`' own.
+   *
+   * `price_lists`' display-mode row is its contributor. Issue #2680 had
+   * `sales_channels`' channel membership here too until part 3b moved it to
+   * `category.editor.immediate`: it writes at once, so it sits after the Save
+   * row rather than among what the Save covers.
    */
   'category.editor.after',
+  /**
+   * The category editor's sections that write at once, after its Save row.
+   *
+   * Mounted **once** per open category, after the editor's form and its main
+   * image, outside what the Save covers (issue #2680, part 3b). A contribution
+   * here writes through its own module's routes the moment the operator acts and
+   * shows `ImmediateBadge`; it joins no save session, so the props carry none.
+   * Props: {@link CategoryEditorImmediateZoneProps}.
+   *
+   * `sales_channels`' channel membership is its contributor.
+   */
+  'category.editor.immediate',
   /**
    * The end of the product editor's Pricing tab.
    *
@@ -383,8 +401,10 @@ export const AdminZoneNameSchema = z.enum([
    */
   'organization.detail.after',
   /**
-   * The stack of panels on the organization detail's Overview tab, directly
-   * under the host's moderation panel (issue #2550).
+   * The stack of panels on the organization detail's Overview tab: directly
+   * under the host's moderation panel while the organization awaits
+   * verification, is blocked or was rejected (issue #2550), and first on the
+   * tab for an active one, whose moderation section then closes the tab.
    *
    * Mounted **once** per organization, on `organization.detail.after`'s terms:
    * every contribution is a **section** of the tab's card (the zone's default
@@ -427,10 +447,10 @@ export const AdminZoneNameSchema = z.enum([
    * Each contribution is a whole tab — a button with a label and an optional
    * count, plus one panel — declared with `recordTabComponent` and carrying
    * {@link RecordTabDeclarationSchema} data in `tab`. `organizations` draws the
-   * strip, splices the contributed run after its last tab (Sales, or Tax when
-   * Sales is not offered), and owns `?tab=`, where Overview is the bare
+   * strip, splices the contributed run after its last tab (History),
+   * and owns `?tab=`, where Overview is the bare
    * address; the contributions order themselves by weight, then module id. The
-   * screen's five own tabs are reserved by the zone's {@link RECORD_TAB_HOSTS}
+   * screen's own tabs are reserved by the zone's {@link RECORD_TAB_HOSTS}
    * declaration. Not to be confused with `organization.detail.sales`, which
    * fills the body of the host's own Sales tab (OQ-5 = A).
    *
@@ -479,6 +499,27 @@ export const AdminZoneNameSchema = z.enum([
    * contributor and gains no edge.
    */
   'customer.detail.tabs',
+  /**
+   * What else ends with the account, asked in the dialog that deletes a customer.
+   *
+   * Mounted **once**, below the dialog's question, while the dialog is open.
+   * Props: {@link CustomerDeleteChoicesZoneProps} — the customer's id and the
+   * dialog's **own** save session, not the customer screen's. A contribution
+   * that stages a choice with `useSaveParticipant` is written after the
+   * deletion, through its own module's route; a choice that fails stays in the
+   * dialog, which says so and offers to try again. A contribution with nothing
+   * to ask renders nothing and stages nothing. The deletion's own route knows
+   * none of this. `customers` names no contributor and gains no edge.
+   */
+  'customer.delete.choices',
+  /**
+   * What else ends with a member's account, asked in the dialog that removes a member on the
+   * organization detail (issue #3115): `customer.delete.choices`, one screen over, and on its terms.
+   *
+   * Mounted **once**, while the dialog is open. Props: {@link CustomerDeleteChoicesZoneProps}, where
+   * `customerId` is the member's account. `organizations` names no contributor and gains no edge.
+   */
+  'organization.member.remove.choices',
   /**
    * The **body** of the order detail's Payment tab.
    *
@@ -602,6 +643,21 @@ export const AdminZoneNameSchema = z.enum([
    * `quote_requests` names no contributor and gains no edge.
    */
   'quote_request.detail.tabs',
+  /**
+   * The record a quote request being created comes from — the one that
+   * opened its create screen — named on that screen.
+   *
+   * Mounted **once**, at the top of the create screen, and only while the
+   * screen was opened from another record (`?originType=&originId=`,
+   * `specs/143-crm-sales-opportunities/` US10). `quote_requests` hands the
+   * origin on unread, as it does on the create request, so the module that
+   * owns the origin type is the one that can name the record, and say whether
+   * a link follows: `projects` answers `projects_project`. A contribution
+   * renders nothing for an origin type that is not its own, and nothing when
+   * it cannot read the record. Props: {@link QuoteRequestCreateOriginZoneProps}.
+   * `quote_requests` names no contributor and gains no edge.
+   */
+  'quote_request.create.origin',
   /**
    * The stack of panels an Opportunity's detail screen ends with.
    *
@@ -802,6 +858,25 @@ export const AdminZoneNameSchema = z.enum([
    */
   'product.content.editor',
   /**
+   * The editor of one filter landing page version's Page Builder document — its
+   * introduction or its footer — one language at a time
+   * (`specs/218-filter-landing-pages/` research R-6, `contracts/admin-api.md` §6).
+   *
+   * Mounted by `filter_landing_pages`' landing page editor
+   * (`FilterLandingPageEditor.tsx`) once per slot of the language on screen, and
+   * named from the host's own words (Z14): the record is the *filter landing
+   * page*, the place is its *content editor*. Props:
+   * {@link FilterLandingPageContentEditorZoneProps}.
+   *
+   * **The direction of `category.content.editor`, for the same reason.**
+   * `filter_landing_pages` owns the documents, their storage and their one save;
+   * the module that owns a Page Builder contributes the canvas and reports edits
+   * through `onChange`. `cms` is switchable, so the host names no module and
+   * compiles against none: with no contributor it shows its own sentence, and the
+   * stored documents stay stored. The contributor never saves.
+   */
+  'filter_landing_page.content.editor',
+  /**
    * Below the field of one setting on the Settings screen.
    *
    * Mounted **once per setting row** by `settings`' row editor
@@ -852,6 +927,35 @@ export const AdminZoneNameSchema = z.enum([
    * with no editable field.
    */
   'settings.setting.input',
+  /**
+   * The form that edits one **structured setting** on the Settings screen
+   * (issue #3777): a `json` setting, which is otherwise edited as JSON text.
+   *
+   * Offered by `settings`' row editor for **every** `json` setting (a secret
+   * is a type of its own and never one), in the place where the JSON box would
+   * be. Props: {@link SettingsSettingEditorZoneProps}. The module that declared
+   * the setting contributes the form and narrows itself with
+   * `match: { settingCode: '…' }`; `settings` names no contributor and gains no
+   * edge. The first contributor is `returns`' form for `returns.return_address`.
+   *
+   * **The contributor reports, the host saves** — the contract of
+   * `settings.setting.input`. The form calls `onChange` with the next value and
+   * never writes through an API of its own, so the row's draft, the page's one
+   * Save and the settings write path (its type checks, the owning module's
+   * write validator, the audit) are unchanged. A refused save's
+   * `details[].path` come back as `errors`, keyed by path.
+   *
+   * Unlike `settings.setting.input` it is editable in a sales-channel view: a
+   * structured setting may differ per channel, and `channelCode` says which
+   * value is shown.
+   *
+   * **The JSON box stays** where no form can show the stored value without
+   * losing part of it: with nothing contributed, when the stored text is not a
+   * JSON object (or nothing), and when the form calls `onUnsupportedValue`
+   * because the object is not one it edits. A stored value is never replaced
+   * unseen.
+   */
+  'settings.setting.editor',
   /**
    * The panels other modules add about a Task, last in its sidebar.
    *
@@ -968,6 +1072,34 @@ export const AdminZoneNameSchema = z.enum([
    * only that form. Props: {@link ProfileSecurityZoneProps}.
    */
   'profile.security',
+  /**
+   * A role's row in the role list (`admin_users`' `AdminRolesPage`): extra facts about the role
+   * shown under its name and code — `specs/202-product-visibility-rules/` FR-024, research R-14.
+   *
+   * Mounted **once per role row**, inside the row's button, so a contribution renders **text
+   * only**: no link, button or other control (a control inside a button is nested interactive
+   * content). Read-only; it writes nothing, so it carries no save session. Props:
+   * {@link AdminRoleZoneProps}.
+   */
+  'admin_users.roles.list.columns',
+  /**
+   * Beside the role editor's form (`admin_users`' `AdminRolesPage`): panels about the open role
+   * that other modules own — `specs/202-product-visibility-rules/` FR-024, research R-14.
+   *
+   * Mounted **once** per open, saved role (never for a role not yet created). Read-only: a
+   * contribution links to its own screen to change anything, so the editor's one Save is
+   * unaffected and the zone carries no save session. Props: {@link AdminRoleZoneProps}.
+   */
+  'admin_users.roles.editor.aside',
+  /**
+   * Beside the role editor's permission list (`admin_users`' `AdminRolesPage`): a note about what
+   * the codes currently ticked do in another module — issue #3238.
+   *
+   * Mounted for a saved role and for one not yet created, with the codes the draft holds, and not
+   * while the role has full access. Read-only text: it writes nothing and carries no save
+   * session. Props: {@link AdminRolePermissionsZoneProps}.
+   */
+  'admin_users.roles.editor.permissions',
 ])
 
 export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
@@ -1068,7 +1200,7 @@ export const RECORD_TAB_HOSTS = {
   // (`packages/modules/customers/src/admin/lib/customer-detail-tabs.ts`).
   'customer.detail.tabs': {
     hostModule: 'customers',
-    reservedIds: ['profile', 'activity'],
+    reservedIds: ['profile', 'activity', 'history'],
     defaultTab: 'profile',
     saveSession: true,
     slotForms: ['customer_account.edit'],
@@ -1105,7 +1237,7 @@ export const RECORD_TAB_HOSTS = {
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
   'organization.detail.tabs': {
     hostModule: 'organizations',
-    reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
+    reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales', 'history'],
     defaultTab: 'overview',
     saveSession: true,
     slotForms: ['organization.edit'],
@@ -1279,16 +1411,33 @@ export interface InvoiceDetailZoneProps {
  * A zone mounted once at the end of the category editor's form, before its save
  * row (feature 180, FR-052).
  *
- * The entity's own id and nothing else, which is what the one contribution
- * reads: `DisplayModeOverrideRow` takes a scope and a target id, and the scope
- * is the contributor's constant — `catalog`'s editor is always editing a
- * category.
+ * The category's id, the editor's Save, and a way to open another category in
+ * the editor. `price_lists`' `DisplayModeOverrideRow` takes a scope and a target
+ * id, and the scope is the contributor's constant — `catalog`'s editor is always
+ * editing a category. `openCategory` serves a contributor that links to other
+ * categories, as `sales_channels`' channel membership does from
+ * `category.editor.immediate` (issue #2680).
  */
 export interface CategoryEditorZoneProps {
   readonly categoryId: string;
   /** Feature 180 — the category editor's Save (FR-002, FR-050). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * Issue #2680 — opens that category in the editor, through the editor's unsaved-changes
+   * guard. A link a contributor renders to another category calls this instead of navigating,
+   * and carries `data-own-unsaved-guard` so the operator is asked once, by the editor. Optional:
+   * a host that cannot open a category in place leaves it out, and the contributor links to the
+   * category tree instead.
+   */
+  readonly openCategory?: (categoryId: string) => void;
 }
+
+/**
+ * A zone mounted once after the category editor's Save row, for the sections that write at once
+ * (issue #2680, part 3b): the category editor's props without the save session, which such a
+ * section never joins.
+ */
+export type CategoryEditorImmediateZoneProps = Omit<CategoryEditorZoneProps, 'saveSession'>;
 
 /**
  * A zone mounted once on the category content screen, around one language's
@@ -1306,6 +1455,29 @@ export interface CategoryContentEditorZoneProps {
   /** The content language being edited — a key of the stored envelope. */
   readonly language: string;
   /** That language's Page Builder document, or `null` when none is stored. */
+  readonly data: unknown;
+  /** Reports the edited document. The host saves; the contributor never does. */
+  readonly onChange: (data: unknown) => void;
+}
+
+/**
+ * A zone mounted on the filter landing page editor, around one slot's Page
+ * Builder document in one language (`specs/218-filter-landing-pages/`
+ * `contracts/admin-api.md` §6).
+ *
+ * {@link CategoryContentEditorZoneProps}' terms plus the slot: the document is
+ * `unknown` on both sides of the seam, the host re-mounts the zone per language
+ * and slot, and the host holds the draft and saves both documents with the rest
+ * of the page in one request.
+ */
+export interface FilterLandingPageContentEditorZoneProps {
+  /** The landing page, or `null` while it is being created. */
+  readonly landingPageId: string | null;
+  /** Which of the version's two documents: above the product grid or below it. */
+  readonly slot: 'intro' | 'footer';
+  /** The content language of the version being edited. */
+  readonly language: string;
+  /** That slot's Page Builder document, or `null` when none is stored. */
   readonly data: unknown;
   /** Reports the edited document. The host saves; the contributor never does. */
   readonly onChange: (data: unknown) => void;
@@ -1344,6 +1516,17 @@ export interface SalesChannelEditorZoneProps {
   readonly saveSession: EditorSaveSessionHandle;
 }
 
+/** A role-screen zone: the role it is about (`admin_users.roles.*`, spec 202 R-14). */
+export interface AdminRoleZoneProps {
+  readonly roleId: string;
+}
+
+/** Props of `admin_users.roles.editor.permissions` — issue #3238. */
+export interface AdminRolePermissionsZoneProps {
+  /** The permission codes ticked in the editor, saved or not, sorted. */
+  readonly permissions: readonly string[];
+}
+
 /**
  * A zone mounted once at the end of an organization's detail screen.
  *
@@ -1362,11 +1545,17 @@ export interface OrganizationDetailZoneProps {
   readonly organizationId: string;
   /** Feature 180 — the organization screen's one Save (FR-002, FR-060). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * How many times the page has changed the organization's addresses since it opened (issue #1294).
+   * A panel that lists them reads them again when it changes; absent where the host passes none.
+   */
+  readonly addressesRevision?: number;
 }
 
 /**
  * A zone mounted once on an organization detail's Overview tab, under the
- * moderation panel (`organization.detail.overview`, issue #2550).
+ * moderation panel unless the organization is active, and first on the tab
+ * when it is (`organization.detail.overview`, issue #2550).
  *
  * {@link OrganizationDetailZoneProps} plus the organization's current status:
  * the one fact a panel there needs to decide whether it has anything to say —
@@ -1408,6 +1597,13 @@ export interface CustomerDetailZoneProps {
   readonly saveSession: EditorSaveSessionHandle;
 }
 
+/** The zones in the dialogs that delete a customer and remove a member: `customer.delete.choices`, `organization.member.remove.choices`. */
+export interface CustomerDeleteChoicesZoneProps {
+  readonly customerId: string;
+  /** The dialog's one confirm button: the deletion first, then every staged choice. */
+  readonly saveSession: EditorSaveSessionHandle;
+}
+
 /**
  * A zone mounted once as the body of the order detail's Payment tab.
  *
@@ -1433,6 +1629,32 @@ export interface OrderDetailZoneProps {
  */
 export interface QuoteRequestDetailZoneProps {
   readonly quoteRequestId: string;
+}
+
+/**
+ * `quote_request.detail.sidebar` alone (`specs/219-quote-base-document/`, research
+ * R-10): beside the request's id, the id of the quote it is based on — passed
+ * only when the reader may read that quote, absent otherwise. The other two
+ * quote zones keep {@link QuoteRequestDetailZoneProps}.
+ *
+ * `quoteRequestVersion` is the request's version on screen: it grows when the
+ * screen writes the request or re-reads it changed, so a panel that shows what
+ * follows from the request knows to read again.
+ */
+export interface QuoteRequestDetailSidebarZoneProps extends QuoteRequestDetailZoneProps {
+  readonly baseQuoteRequestId?: string;
+  readonly quoteRequestVersion?: number;
+}
+
+/**
+ * The create screen of a quote request opened from another record
+ * (`quote_request.create.origin`): the origin's type and id, exactly as the
+ * screen was handed them and as it will send them on the create request. No
+ * request id exists yet, and the host reads neither value.
+ */
+export interface QuoteRequestCreateOriginZoneProps {
+  readonly originType: string;
+  readonly originId: string;
 }
 
 /**
@@ -1596,6 +1818,43 @@ export interface SettingsSettingInputZoneProps {
   readonly describedById: string | undefined;
 }
 
+/**
+ * The form that edits one structured (`json`) setting on the Settings screen.
+ *
+ * `settingCode` and `ownerModule` are props **because they are matched on**.
+ * `value` is the parsed draft — what is in the row now, saved or not — and is
+ * always a JSON object, or `null` when nothing is stored: the host shows the
+ * JSON box for any other value and never mounts the form with it.
+ */
+export interface SettingsSettingEditorZoneProps {
+  /** The row's setting code, e.g. `returns.return_address`. Matchable. */
+  readonly settingCode: string;
+  /** The module that declared the setting. Matchable. */
+  readonly ownerModule: string;
+  /** The sales channel whose value is shown and edited, or `null` for the whole shop's. */
+  readonly channelCode: string | null;
+  /** The draft, parsed: a JSON object, or `null` when nothing is stored. */
+  readonly value: Readonly<Record<string, unknown>> | null;
+  /** Reports the next value; the host keeps it as the row's draft and saves it. */
+  readonly onChange: (next: Readonly<Record<string, unknown>>) => void;
+  /** No `settings:write`, or a switched-off owner: show, do not edit. */
+  readonly readOnly: boolean;
+  /** The id of the row's description, for `aria-describedby`, or `undefined`. */
+  readonly describedById: string | undefined;
+  /**
+   * What the last refused save of this row said, by field: each `details[].path` of a `422
+   * VALIDATION_FAILED` (`name`, `address.city`) and its `issue`. Empty when the last save went
+   * through or none was refused. The issue is the server's text; a form words its own message.
+   */
+  readonly errors: Readonly<Record<string, string>>;
+  /**
+   * The form cannot show `value` without losing part of it (a key it does not know, a value of
+   * the wrong type). The host then shows the JSON box for this stored value instead of the form,
+   * so nothing is overwritten unseen. Call it while rendering nothing for that value.
+   */
+  readonly onUnsupportedValue: () => void;
+}
+
 /** A zone mounted beside one field of the product editor. */
 export interface ProductEditorFieldZoneProps {
   readonly productId: string;
@@ -1653,6 +1912,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.list.actions': ProductListActionsZoneProps;
   'invoice.detail.after': InvoiceDetailZoneProps;
   'category.editor.after': CategoryEditorZoneProps;
+  'category.editor.immediate': CategoryEditorImmediateZoneProps;
   // Reused, not aliased: a props type is the shape the mount carries, and two
   // places in one editor that both carry a product id carry the same shape.
   'product.editor.pricing.after': ProductEditorZoneProps;
@@ -1661,18 +1921,24 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.editor.tabs': ProductEditorTabZoneProps;
   'sales_channel.editor.after': SalesChannelEditorZoneProps;
   'organization.detail.after': OrganizationDetailZoneProps;
+  'admin_users.roles.list.columns': AdminRoleZoneProps;
+  'admin_users.roles.editor.aside': AdminRoleZoneProps;
+  'admin_users.roles.editor.permissions': AdminRolePermissionsZoneProps;
   'organization.detail.overview': OrganizationDetailOverviewZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
   'customer.detail.tabs': CustomerDetailZoneProps;
+  'customer.delete.choices': CustomerDeleteChoicesZoneProps;
+  'organization.member.remove.choices': CustomerDeleteChoicesZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;
   'order.detail.tabs': OrderDetailZoneProps;
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
-  'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
+  'quote_request.detail.sidebar': QuoteRequestDetailSidebarZoneProps;
   'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
+  'quote_request.create.origin': QuoteRequestCreateOriginZoneProps;
   'opportunity.detail.after': OpportunityDetailZoneProps;
   'opportunity.detail.sidebar': OpportunityDetailZoneProps;
   'opportunity.detail.tabs': OpportunityDetailZoneProps;
@@ -1682,8 +1948,10 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'ledger.section.tabs': LedgerSectionTabsZoneProps;
   'category.content.editor': CategoryContentEditorZoneProps;
   'product.content.editor': ProductContentEditorZoneProps;
+  'filter_landing_page.content.editor': FilterLandingPageContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
   'settings.setting.input': SettingsSettingInputZoneProps;
+  'settings.setting.editor': SettingsSettingEditorZoneProps;
   'task.detail.after': TaskDetailZoneProps;
   'task.detail.tabs': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;
@@ -1745,6 +2013,12 @@ export const AdminNavDeclarationSchema = z.object({
   /** Order within the section. Ties are broken by module id, so it is stable. */
   weight: z.number().int(),
   requiredPermission: PermissionRequirementSchema.optional(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`; a
+   * flag the session does not carry reads as its declared default, `false` (`surfaceConditionHolds`).
+   * The flag must be a boolean setting declared `surfaceFlag: true` (`whenSetting-undeclared`).
+   */
+  whenSetting: SurfaceSettingConditionSchema.optional(),
 });
 
 /**
@@ -1859,8 +2133,45 @@ export const AdminZoneContributionSchema = z.object({
     .optional(),
   /** The tab this contribution adds — on a record-tab zone, and only there. */
   tab: RecordTabDeclarationSchema.optional(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`,
+   * decided with presence and permission before any chunk is touched; a flag the session does not
+   * carry reads as its declared default, `false` (`surfaceConditionHolds`).
+   */
+  whenSetting: SurfaceSettingConditionSchema.optional(),
+  /**
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT17 — this contribution adds
+   * no tab of its own: it draws, in its record-tab zone's strip, the visible tabs of the
+   * record-tab zone `from`, with props its `resolve` chunk derives from this zone's. Declared with
+   * the kit's `recordTabForward()`. One level: a forward of a forward is ignored.
+   */
+  forward: z.object({ from: z.enum(RECORD_TAB_ZONE_NAMES) }).strict().optional(),
 }).superRefine((contribution, context) => {
   const tabZone = isRecordTabZoneName(contribution.zone);
+  if (contribution.forward !== undefined) {
+    if (!tabZone) {
+      context.addIssue({
+        code: 'custom',
+        path: ['forward'],
+        message: `'${contribution.zone}' is not a record-tab zone; only a record-tab zone forwards tabs`,
+      });
+    }
+    if (contribution.forward.from === contribution.zone) {
+      context.addIssue({
+        code: 'custom',
+        path: ['forward', 'from'],
+        message: `A forward of '${contribution.zone}' cannot draw its own zone's tabs`,
+      });
+    }
+    if (contribution.tab !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['tab'],
+        message: 'A forward draws the tabs of the zone it forwards from and declares no tab of its own',
+      });
+    }
+    return;
+  }
   if (tabZone && contribution.tab === undefined) {
     context.addIssue({
       code: 'custom',
@@ -1960,7 +2271,28 @@ export type AdminNavDeclaration = z.infer<typeof AdminNavDeclarationSchema>;
  */
 export type AdminCountFactory = () => Promise<{ readonly default: unknown }>;
 
-/** A contribution a module makes into a zone another module's screen renders. */
+/**
+ * A lazily-loaded availability probe for a record tab (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md`
+ * RT16). Structural, on {@link AdminComponentFactory}'s terms: the kit's `recordTabComponent()`
+ * constrains the default export to `(props: AdminZoneProps<Z>, signal: AbortSignal) => Promise<boolean>`.
+ */
+export type AdminAvailabilityFactory = () => Promise<{ readonly default: unknown }>;
+
+/**
+ * A lazily-loaded props resolver for a record-tab forward (RT17). Structural: the kit's
+ * `recordTabForward()` constrains the default export to
+ * `(props: AdminZoneProps<To>, signal: AbortSignal) => Promise<AdminZoneProps<From> | null>`.
+ */
+export type AdminForwardResolverFactory = () => Promise<{ readonly default: unknown }>;
+
+/**
+ * A contribution a module makes into a zone another module's screen renders.
+ *
+ * One shape for a panel, a record tab and a record-tab forward (RT17), so a reader of `component`
+ * written before forwards existed keeps compiling: a forward's `component` is a factory that
+ * rejects, and the kit never calls it — it draws the tabs of `forward.from` with the props
+ * `resolve` derives instead.
+ */
 export interface AdminZoneContribution extends z.infer<typeof AdminZoneContributionSchema> {
   readonly component: AdminComponentFactory;
   /**
@@ -1969,6 +2301,14 @@ export interface AdminZoneContribution extends z.infer<typeof AdminZoneContribut
    * permission, so a tab nobody may see downloads nothing (091 FR-013).
    */
   readonly count?: AdminCountFactory;
+  /**
+   * RT16 — whether the tab is drawn for this record, for a contribution to a record-tab zone: a
+   * chunk imported only for a tab that passed presence, permission, `whenSetting` and `match`,
+   * run once per props value; the tab is drawn only after it answers `true`.
+   */
+  readonly available?: AdminAvailabilityFactory;
+  /** RT17 — a forward's props resolver; present exactly when `forward` is. */
+  readonly resolve?: AdminForwardResolverFactory;
 }
 
 /**

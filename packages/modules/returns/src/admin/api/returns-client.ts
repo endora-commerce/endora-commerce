@@ -1,20 +1,37 @@
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import type {
+  PaymentNotRecordedChoice,
   AdminEraseGuestDataResult,
   AdminReturnsListResponse,
   BulkTransitionResult,
   ReturnCaseCommentDto,
+  ClosedCaseRefund,
+  ReturnRefundPayout,
+  ClosedCaseRefundStatementRequest,
+  CorrectionReplacement,
+  SettlementRequest,
+  ReturnCaseCorrectiveInvoice,
   ReturnCaseDetail,
   ReturnDeliveryMethodDto,
   ReturnReasonDto,
   RecordAlternativeConsentRequest,
+  MarkConsumerWithdrawalRequest,
+  WithdrawalReceivedAtRequest,
+  RecordRefundAccountRequest,
+  RefundAccount,
+  RefundAccountsKept,
   ReturnNotificationHealth,
+  ReturnWithdrawalReadiness,
   ReturnCaseClauseDto,
   CreateReturnCaseClauseRequest,
   ReturnStatusGraphResponse,
   SalesChannelListResponse,
   SettlementPrefill,
+  SettlementPreview,
   SettlementResult,
+  SetDeliveryRefusedRequest,
+  WithdrawalAcknowledgementSendResult,
+  WithdrawalAcknowledgementText,
 } from '@endora-commerce/contracts';
 
 import type { DeliveryMethodOption } from '../labels.js';
@@ -29,6 +46,7 @@ export interface RefundPaymentMethodOption {
   id: string;
   code: string;
   name: Record<string, string>;
+  kind?: string;
 }
 /** A return shipment as the case's shipments endpoint returns it. */
 export interface ReturnShipmentRow {
@@ -39,6 +57,29 @@ export interface ReturnShipmentRow {
 }
 
 const unwrap = <T>(p: Promise<Wrap<T>>): Promise<T> => p.then((r) => r.data);
+
+/** What the settlement form sends. */
+export interface SettlementBody {
+  resolutionType: string;
+  lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number; deductionKind?: 'fee' | 'damages'; deductionReason?: string }>;
+  refundPaymentMethodId?: string;
+  createCorrectiveInvoice?: boolean;
+  /** Issue #876 — the delivery and surcharge refunds of a consumer's completing withdrawal. */
+  deliveryRefundAmount?: number;
+  surchargeRefundAmount?: number;
+  /** 180 FR-B33a — how an off-platform case was settled outside the platform. */
+  resolutionNote?: string;
+  /** Issue #2903 — what the operator checked themselves. */
+  nothingDoneEarlier?: true;
+  refundNotMade?: true;
+  refundMade?: { reference: string; date: string } | undefined;
+  /** Issue #3757 — what became of the money of an order with no recorded payment. */
+  paymentNotRecorded?: PaymentNotRecordedChoice;
+  /** Issue #3859 — the payout the page showed; the settlement refuses another. */
+  payoutAmount?: number;
+  /** Issue #3412 — finish a started settlement whose corrective invoice is refused now. */
+  withoutCorrectiveInvoice?: SettlementRequest['withoutCorrectiveInvoice'];
+}
 
 /** Typed admin client for the returns module (feature 046). */
 export const returnsClient = {
@@ -75,27 +116,72 @@ export const returnsClient = {
   // Settlement
   settlementPrefill: (id: string): Promise<SettlementPrefill> =>
     unwrap(apiClient.get<Wrap<SettlementPrefill>>(`/api/v1/admin/returns/${id}/settlement`)),
-  settle: (
-    id: string,
-    body: {
-      resolutionType: string;
-      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number }>;
-      refundPaymentMethodId?: string;
-      createCorrectiveInvoice?: boolean;
-      /** Issue #876 — the delivery and surcharge refunds of a consumer's completing withdrawal. */
-      deliveryRefundAmount?: number;
-      surchargeRefundAmount?: number;
-      /** 180 FR-B33a — how an off-platform case was settled outside the platform. */
-      resolutionNote?: string;
-    },
-  ): Promise<SettlementResult> =>
+  settle: (id: string, body: SettlementBody): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
+  /** Issue #3859 — what settling the case so would come to; nothing is written. */
+  previewSettlement: (id: string, body: SettlementBody): Promise<SettlementPreview> =>
+    unwrap(apiClient.post<Wrap<SettlementPreview>>(`/api/v1/admin/returns/${id}/settlement/preview`, body)),
+  /** Issue #905 — `paidOut: false` takes the confirmation back. */
+  recordRefundPayout: (id: string, paidOut: boolean): Promise<ReturnRefundPayout> =>
+    unwrap(apiClient.put<Wrap<ReturnRefundPayout>>(`/api/v1/admin/returns/${id}/refund-payout`, { paidOut })),
+  /** Issue #905 — *Send the confirmation again*: one try of the withdrawal's acknowledgement. */
+  sendWithdrawalAcknowledgement: (id: string): Promise<WithdrawalAcknowledgementSendResult> =>
+    unwrap(apiClient.post<Wrap<WithdrawalAcknowledgementSendResult>>(`/api/v1/admin/returns/${id}/withdrawal-acknowledgement/send`, {})),
+  /** Issue #905 — the acknowledgement as text, for the shop to send or print itself. */
+  withdrawalAcknowledgementText: (id: string): Promise<WithdrawalAcknowledgementText> =>
+    unwrap(apiClient.get<Wrap<WithdrawalAcknowledgementText>>(`/api/v1/admin/returns/${id}/withdrawal-acknowledgement/text`)),
+  /** Issue #3419 — the unconfirmed refund of a case that has ended; `null` when there is nothing to say. */
+  closedCaseRefund: (id: string): Promise<ClosedCaseRefund | null> =>
+    unwrap(apiClient.get<Wrap<ClosedCaseRefund | null>>(`/api/v1/admin/returns/${id}/refund-statement`)),
+  stateClosedCaseRefund: (id: string, body: ClosedCaseRefundStatementRequest): Promise<ClosedCaseRefund> =>
+    unwrap(apiClient.post<Wrap<ClosedCaseRefund>>(`/api/v1/admin/returns/${id}/refund-statement`, body)),
+  /** Issue #2754 — issue a complaint's corrective invoice that failed after the order's VAT invoice. */
+  issueCorrectiveInvoice: (id: string): Promise<ReturnCaseCorrectiveInvoice> =>
+    unwrap(apiClient.post<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice`, {})),
+  /** Issue #3412 — the document that replaces a corrective invoice still to be issued. */
+  replaceCorrectiveInvoice: (id: string, body: CorrectionReplacement): Promise<ReturnCaseCorrectiveInvoice> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice/replacement`, body)),
+  /** Issue #2787 (PR 3) — issue a debit note the settlement could not: it failed, or invoices was off. */
+  issueDebitNote: (id: string): Promise<NonNullable<ReturnCaseDetail['debitNote']>> =>
+    unwrap(apiClient.post<Wrap<NonNullable<ReturnCaseDetail['debitNote']>>>(`/api/v1/admin/returns/${id}/debit-note`, {})),
+
+  /** Issue #2787 — mark a return's parcel refused and never delivered, or clear the mark, before settlement. */
+  setDeliveryRefused: (id: string, deliveryRefused: boolean): Promise<ReturnCaseDetail> =>
+    unwrap(
+      apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/delivery-refused`, {
+        deliveryRefused,
+      } satisfies SetDeliveryRefusedRequest),
+    ),
 
   // The consumer's consent to another resolution (issue #905)
   recordAlternativeConsent: (id: string, body: RecordAlternativeConsentRequest): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.post<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`, body)),
   revokeAlternativeConsent: (id: string): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`)),
+
+  // The deadline to reimburse a consumer's withdrawal (issue #905)
+  setWithdrawalReceivedAt: (id: string, body: WithdrawalReceivedAtRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/withdrawal-received-at`, body)),
+  /** `null` puts the case back into the deadline. */
+  setReimbursementExclusion: (id: string, reason: string | null): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/reimbursement-exclusion`, { reason })),
+  setGoodsNotExpected: (id: string, reason: string | null): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/goods-not-expected`, { reason })),
+  // A return marked as a consumer's withdrawal (issue #3722); sent again, it corrects the mark.
+  markConsumerWithdrawal: (id: string, body: MarkConsumerWithdrawalRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/consumer-withdrawal-mark`, body)),
+  unmarkConsumerWithdrawal: (id: string): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/consumer-withdrawal-mark`)),
+  // The account a consumer's refund goes to (issue #905). Reading the whole number is recorded.
+  // Issue #905 — how many of a customer's cases would keep their refund account number if the account were erased now.
+  refundAccountsKept: (customerAccountId: string): Promise<RefundAccountsKept> =>
+    unwrap(apiClient.get<Wrap<RefundAccountsKept>>(`/api/v1/admin/returns/customer-accounts/${customerAccountId}/refund-accounts-kept`)),
+  refundAccount: (id: string): Promise<RefundAccount> =>
+    unwrap(apiClient.get<Wrap<RefundAccount>>(`/api/v1/admin/returns/${id}/refund-account`)),
+  recordRefundAccount: (id: string, body: RecordRefundAccountRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`, body)),
+  clearRefundAccount: (id: string): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`)),
 
   /**
    * The payment methods a refund can name, so the settlement form offers names
@@ -149,6 +235,10 @@ export const returnsClient = {
   /** Where the new-case e-mail goes to nobody (`specs/180-off-platform-complaints/` D-7). */
   notificationHealth: (): Promise<ReturnNotificationHealth> =>
     unwrap(apiClient.get<Wrap<ReturnNotificationHealth>>('/api/v1/admin/returns/notification-health')),
+
+  /** Whether private customers have nothing they could withdraw from (issue #905). */
+  withdrawalReadiness: (): Promise<ReturnWithdrawalReadiness> =>
+    unwrap(apiClient.get<Wrap<ReturnWithdrawalReadiness>>('/api/v1/admin/returns/withdrawal-readiness')),
 
   /**
    * The channels' names, for the "no recipient" alert. The list belongs to

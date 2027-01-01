@@ -24,7 +24,7 @@ interface ActionRow {
   description_key: string | null;
   icon: string;
   target_route: string;
-  required_permission: string | null;
+  required_permissions: string[] | null;
   keywords: string[];
   weight: number;
   version: number;
@@ -63,7 +63,7 @@ function buildService(state: { activated: boolean; version: number }): AdminActi
         description_key: null,
         icon: 'Package',
         target_route: '/blog',
-        required_permission: null,
+        required_permissions: null,
         keywords: [],
         weight: 100,
         version: 3,
@@ -129,7 +129,7 @@ describe('admin_actions — the snapshot is keyed to the presence generation', (
           description_key: null,
           icon: 'Package',
           target_route: '/blog',
-          required_permission: null,
+          required_permissions: null,
           keywords: [],
           weight: 100,
           version: 3,

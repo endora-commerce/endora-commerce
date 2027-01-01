@@ -21,6 +21,7 @@ import {
 import type { ErrorEnvelopeOptions } from './error-envelope.js';
 import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS, LOG_SERIALIZERS } from './log-redaction.js';
 import { prettyTransport } from './pretty-transport.js';
+import { DEFAULT_REQUEST_LIMIT, parseRequestLimit } from './request-limit.js';
 import { parseTrustedProxy, toFastifyTrustProxy, type TrustedProxy } from './trusted-proxy.js';
 import { makeRequestOriginHook, normaliseBrowserOrigins } from './request-origin.js';
 import {
@@ -41,6 +42,21 @@ import {
 export type ModulePlugin = (app: FastifyInstance) => Promise<void> | void;
 
 /**
+ * Issue #2741 — the longest named path parameter the router passes to a route.
+ * Longer ones are answered `414 FST_ERR_MAX_PARAM_LENGTH` before any hook or
+ * handler runs; Fastify's default of 100 refused catalogue URL keys, which may
+ * be 160 characters long (`products.slug`, `varchar(160)`).
+ *
+ * The router measures the parameter after percent-decoding it, in UTF-16 code
+ * units, so the length of the encoded form does not count: a 160-character
+ * Cyrillic key is 960 characters on the wire and 160 here. A character outside
+ * the Basic Multilingual Plane is two code units, so 160 × 2 covers any
+ * 160-character key whatever its script. A route still checks its own bound;
+ * this only decides whether the request reaches it.
+ */
+export const MAX_PARAM_LENGTH = 320;
+
+/**
  * Fastify bootstrap — the single entry point used by `src/index.ts` (production) and by
  * test/helpers/test-server.ts (contract tests). All cross-cutting concerns (helmet, cookie
  * parsing, rate limiting, Zod validation, error envelope, request id, OpenAPI) are wired
@@ -52,14 +68,17 @@ export interface BuildServerOptions {
   sessionCookieSecret: string;
   /** Visible in the generated OpenAPI document. */
   openApi: OpenApiMetadata;
-  /** Test overrides — bypass rate limits so contract tests are not flaky. */
+  /**
+   * Switches the request limiter off (`true`) or keeps it on (`false`). For tests
+   * and harnesses: **with this and `rateLimitMax` both omitted, the server reads
+   * `BACKEND_RATE_LIMIT_DISABLED` / `BACKEND_RATE_LIMIT_MAX` itself**, so an entry
+   * point has nothing to wire. With either given, neither variable is read.
+   */
   disableRateLimit?: boolean;
   /**
-   * Optional per-IP request budget (requests per minute). When omitted, the
-   * default is 1000/min — high enough that local SSR dev (which can fire
-   * 10+ backend calls per page render across layout hooks, cart, /me,
-   * upsells, etc.) does not trip the limiter on every navigation.
-   * Production composition can pass a tighter ceiling via env.
+   * Requests one client address may make a minute, over both variables above.
+   * 1000 when neither an option nor a variable names it. Every page the
+   * storefront renders is read from its server's one address.
    */
   rateLimitMax?: number;
   /** Business-module route registrations, invoked after cross-cutting hooks are installed. */
@@ -128,6 +147,8 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     // See BuildServerOptions.trustedProxy — `false` unless a deployment names
     // the hop it trusts.
     trustProxy: trustedProxy === undefined ? false : toFastifyTrustProxy(trustedProxy),
+    // Under `routerOptions`: the top-level `maxParamLength` emits FSTDEP022.
+    routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
     // Request logging stays on through Fastify's default. Do not pass
     // `disableRequestLogging` (issue #2329): Fastify 5 emits FSTDEP023 whenever
     // it is set, even to the default; use `logController` if it ever needs to
@@ -174,8 +195,10 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     // `Content-Language` carries the language the error envelope answered in
     // (feature 083, D-139 § 8.2). Without it here, a cross-origin storefront or
     // admin build cannot read the header at all, which is the whole point of
-    // echoing it.
-    exposedHeaders: ['X-Request-Id', 'ETag', 'Content-Language'],
+    // echoing it. `Retry-After` is the pause a `429` or a `503 MODULE_DISABLED`
+    // asks for (issue #3742): not CORS-safelisted, so a cross-origin client that
+    // retries could only guess it.
+    exposedHeaders: ['X-Request-Id', 'ETag', 'Content-Language', 'Retry-After'],
   });
   await app.register(cookie, { secret: options.sessionCookieSecret });
   // A state-changing request that carries cookies is answered only from this
@@ -185,11 +208,17 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   // registers is outside it.
   app.addHook('onRequest', makeRequestOriginHook(normaliseBrowserOrigins(corsOrigins)));
 
-  if (options.disableRateLimit !== true) {
-    await app.register(rateLimit, {
-      max: options.rateLimitMax ?? 1000,
-      timeWindow: '1 minute',
+  let requestLimit = options.disableRateLimit === true ? null : (options.rateLimitMax ?? DEFAULT_REQUEST_LIMIT);
+  if (options.disableRateLimit === undefined && options.rateLimitMax === undefined) {
+    const fromEnv = parseRequestLimit({
+      max: process.env['BACKEND_RATE_LIMIT_MAX'],
+      disabled: process.env['BACKEND_RATE_LIMIT_DISABLED'],
     });
+    requestLimit = fromEnv.max;
+    for (const warning of fromEnv.warnings) app.log.warn(warning);
+  }
+  if (requestLimit !== null) {
+    await app.register(rateLimit, { max: requestLimit, timeWindow: '1 minute' });
   }
 
   // Stamp X-Request-Id on every response so clients and the audit log can correlate.

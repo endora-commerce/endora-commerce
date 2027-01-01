@@ -65,20 +65,40 @@ until it does not, while exiting with `0`:
    published at that version. Any problem is reported in one message, and nothing is written.
 2. In every `package.json` of the instance — the root, `backend/`, `admin/` and `docs/` — and in
    the storefront beside it, it moves each package of the release to the new version. An exact
-   pin stays exact and `^` stays `^`. No other line changes.
-3. In each `pnpm-lock.yaml` it drops the entries that name a package of the release at another
+   pin stays exact and `^` stays `^`. No other line changes, except the ranges in step 3.
+3. In the instance's root `package.json` it raises each `@mikro-orm/*` range, and
+   the `ioredis` range, that is lower than the one the new platform declares. See
+   [MikroORM and ioredis](#mikro-orm-and-ioredis).
+4. In each `pnpm-lock.yaml` it drops the entries that name a package of the release at another
    version, so pnpm resolves them again — including the peers it installed by itself.
-4. It runs `pnpm install` and `pnpm run setup` in the instance, then `pnpm install` in the
+5. It runs `pnpm install` and `pnpm run setup` in the instance, then `pnpm install` in the
    storefront. Each command is printed before it runs.
 
 Already at the version you asked for, it says so and changes nothing.
+
+### MikroORM and ioredis {#mikro-orm-and-ioredis}
+
+The instance declares `@mikro-orm/*` and `ioredis` in its root `package.json`, and the packages of
+the release use the versions installed for it. From release `0.118.0` the command keeps them together. It is the CLI
+of the release you are **leaving** that does this, so an upgrade from an older release still moves
+these ranges by hand.
+
+- The command reads from the registry what the new platform declares, and raises a lower range to
+  it: `^6` becomes `^7.2.11`, an exact pin stays exact. Each change is in the output and in the
+  dry run.
+- A range that is already the same or newer stays as it is. A newer one is named in the output.
+- A package of these that the platform does not declare is named and stays as it is.
+- A range the command cannot compare — `>=6`, a tag, `file:` — stops the upgrade before anything is
+  written. The message says which range to write instead.
+- If the registry does not answer, the upgrade also stops before anything is written.
 
 ### What it leaves alone
 
 - **Packages that are not part of the release.** Which packages belong to it is decided by the
   release itself, not by the `@endora-commerce/` scope, so a module versioned on its own outside
   the release, and every third-party package, keeps the range you wrote. Each scoped package it
-  skips is named in the output.
+  skips is named in the output. MikroORM and `ioredis` are the exception: see
+  [above](#mikro-orm-and-ioredis).
 - **A dependency that is not a version range** — `file:`, `link:`, `workspace:`, a tag. It is
   named, and kept.
 - **The storefront's own files.** The storefront is your repository; only its release packages

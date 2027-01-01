@@ -113,19 +113,19 @@ describe('order placement carries the sales channel', () => {
   });
 
   it('placeOneClickOrder sends X-Sales-Channel', async () => {
-    await placeOneClickOrder('session', { productId: 'product' }, ON_CHANNEL_B);
+    await placeOneClickOrder('session', { productId: 'product', quantity: 1 }, ON_CHANNEL_B);
 
     const request = requestTo('/api/v1/quick-order/one-click');
     expect(request.method).toBe('POST');
     expect(request.headers['X-Sales-Channel']).toBe('b2b-eu');
   });
 
-  it('getOneClickEligibility asks for the channel the buyer is on', async () => {
-    await getOneClickEligibility('session', 'product', ON_CHANNEL_B);
+  it('getOneClickEligibility asks for the channel and variant the buyer selected', async () => {
+    await getOneClickEligibility('session', 'product', ON_CHANNEL_B, 'variant');
 
-    expect(
-      requestTo('/api/v1/quick-order/one-click/eligibility').headers['X-Sales-Channel'],
-    ).toBe('b2b-eu');
+    const request = requestTo('/api/v1/quick-order/one-click/eligibility');
+    expect(request.headers['X-Sales-Channel']).toBe('b2b-eu');
+    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({ productId: 'product', variantId: 'variant' });
   });
 
   /**

@@ -1,22 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ProjectRoleListResponseSchema, ProjectRoleResponseSchema, type ProjectDetail, type ProjectRole } from '@endora-commerce/contracts';
+import {
+  ProjectDetailResponseSchema,
+  ProjectRoleListResponseSchema,
+  ProjectRoleResponseSchema,
+  type ProjectDetail,
+  type ProjectRole,
+} from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { seedCrmAdmin } from '../../helpers/seed-crm.js';
+import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { callProjects, deleteProjects, errorShape, getProject } from '../../integration/projects/helpers.js';
 
 /**
- * The shared contract of the two configuration dictionaries of `projects` —
+ * The shared contract of the configuration dictionaries of `projects` —
  * Project Roles and loss reasons (`specs/163-projects-and-tasks/`, User Story
- * 4; `contracts/admin-api.md` §2.5). Both have one shape (`data-model.md`
- * §2.1) and one set of routes, so one body of cases runs against each, from
- * `roles.contract.test.ts` and `loss-reasons.contract.test.ts`; what differs —
- * how a Project uses a row, and how it shows one — is passed in.
+ * 4; `contracts/admin-api.md` §2.5), and Organization roles
+ * (`specs/223-project-value-and-parties/` FR-026). All have one shape
+ * (`data-model.md` §2.1) and one set of routes, so one body of cases runs
+ * against each, from `roles.contract.test.ts`, `loss-reasons.contract.test.ts`
+ * and `organization-roles.contract.test.ts`; what differs — how a Project
+ * uses a row, and how it shows one — is passed in.
  *
  * Reading is `projects:read`; adding, renaming, archiving, restoring and
  * deleting are `projects:configure`. Seeded rows are renamable and archivable,
@@ -25,14 +34,18 @@ import { callProjects, deleteProjects, errorShape, getProject } from '../../inte
  * stays on the Projects that use it.
  */
 export interface DictionaryContractSpec {
-  /** `/roles` or `/loss-reasons`, under `/api/v1/admin/projects`. */
-  path: '/roles' | '/loss-reasons';
-  table: 'project_roles' | 'project_loss_reasons';
+  /** `/roles`, `/loss-reasons` or `/organization-roles`, under `/api/v1/admin/projects`. */
+  path: '/roles' | '/loss-reasons' | '/organization-roles';
+  table: 'project_roles' | 'project_loss_reasons' | 'project_organization_roles';
   /** The audit `objectType` of the dictionary's Commands. */
-  objectType: 'project_role' | 'project_loss_reason';
+  objectType: 'project_role' | 'project_loss_reason' | 'project_organization_role';
   /** The audit action prefix: `<prefix>.create`, `.update`, `.archive`, `.restore`, `.delete`. */
-  actionPrefix: 'projects.role' | 'projects.loss_reason';
-  /** The seeded rows, in order, with their names in both admin languages. */
+  actionPrefix: 'projects.role' | 'projects.loss_reason' | 'projects.organization_role';
+  /**
+   * The seeded rows, in order, with their names in both admin languages — none
+   * for a list the platform ships empty (Organization roles); the cases about
+   * seeded rows then do not apply.
+   */
   seeded: ReadonlyArray<{ code: string; en: string; pl: string }>;
   /** Make a Project use row `id`; answers the Project's id. */
   use: (h: BackendServerHandle, id: string) => Promise<string>;
@@ -48,6 +61,8 @@ type Person = { cookies: { b2b_session: string }; adminUserId: string; undo: () 
 
 export function describeDictionaryContract(spec: DictionaryContractSpec): void {
   const { path } = spec;
+
+  const seeded = spec.seeded.length > 0;
 
   describe(`projects (contract) — §2.5 ${path}`, () => {
     let h: BackendServerHandle;
@@ -140,7 +155,7 @@ export function describeDictionaryContract(spec: DictionaryContractSpec): void {
       });
     });
 
-    describe('the seeded rows', () => {
+    describe.runIf(seeded)('the seeded rows', () => {
       it('are listed first, in order, with a name in every admin language, as system rows', async () => {
         const rows = await list();
         const seeded = rows.slice(0, spec.seeded.length);
@@ -165,6 +180,51 @@ export function describeDictionaryContract(spec: DictionaryContractSpec): void {
         expect(row.position).toBeGreaterThan(Math.max(...before.map((r) => r.position)));
         expect((await list()).map((r) => r.id)).toContain(row.id);
         expect(await audit(row.id)).toEqual([`${spec.actionPrefix}.create`].sort());
+      });
+
+      it('stores a name in every language the body carries, German included (issue #2583)', async () => {
+        const name = { en: 'Pipe fitter', pl: 'Monter rur', de: 'Rohrleger', fr: 'Tuyauteur' };
+        const row = await add('Pipe fitter', name);
+        expect(row.name).toEqual(name);
+        expect((await list()).find((r) => r.id === row.id)?.name).toEqual(name);
+        const renamed = await callProjects(h, 'PATCH', `${path}/${row.id}`, {
+          payload: { name: { ...name, de: 'Rohrinstallateur' } },
+        });
+        expect(renamed.statusCode, renamed.body).toBe(200);
+        expect(ProjectRoleResponseSchema.parse(renamed.json()).data.name).toEqual({ ...name, de: 'Rohrinstallateur' });
+      });
+
+      // Issue #2583 — every read of a name follows `pickOperatorText`: the reader's language, then
+      // the row's default name, and only then the English name; the list and a Project alike.
+      it('a reader with no name in their language reads the default name before the English one, listed and on a Project', async () => {
+        const row = await add('Crane hire', { en: 'Crane rental', de: 'Kranverleih' });
+        const projectId = await spec.use(h, row.id);
+        createdProjects.push(projectId);
+        // An administrator's language is the stored preference, not a header: the
+        // administrator who made the Project reads it in Polish for this case.
+        const setLanguage = (language: string | null) =>
+          h
+            .em()
+            .getConnection()
+            .execute(`update "admin_users" set "preferred_language" = ? where "id" = ?`, [language, TEST_ADMIN_ID]);
+        const [{ preferred_language: before } = { preferred_language: null }] = (await h
+          .em()
+          .getConnection()
+          .execute(`select "preferred_language" from "admin_users" where "id" = ?`, [TEST_ADMIN_ID])) as Array<{
+          preferred_language: string | null;
+        }>;
+        await setLanguage('pl');
+        try {
+          const listed = await callProjects(h, 'GET', path);
+          expect(listed.statusCode, listed.body).toBe(200);
+          expect(ProjectRoleListResponseSchema.parse(listed.json()).data.find((r) => r.id === row.id)?.label).toBe('Crane hire');
+
+          const project = await callProjects(h, 'GET', `/${projectId}`);
+          expect(project.statusCode, project.body).toBe(200);
+          expect(spec.shown(ProjectDetailResponseSchema.parse(project.json()).data, row.id)).toMatchObject({ name: 'Crane hire' });
+        } finally {
+          await setLanguage(before);
+        }
       });
 
       it('a code another row holds gets a suffix; the code is never asked for', async () => {
@@ -207,7 +267,7 @@ export function describeDictionaryContract(spec: DictionaryContractSpec): void {
         expect(await audit(row.id)).toEqual([`${spec.actionPrefix}.create`, `${spec.actionPrefix}.update`].sort());
       });
 
-      it('renames a seeded row', async () => {
+      it.runIf(seeded)('renames a seeded row', async () => {
         const [first] = spec.seeded;
         const id = await seededId(first!.code);
         try {
@@ -279,7 +339,7 @@ export function describeDictionaryContract(spec: DictionaryContractSpec): void {
         ].sort());
       });
 
-      it('a seeded row is archivable and restorable', async () => {
+      it.runIf(seeded)('a seeded row is archivable and restorable', async () => {
         const id = await seededId(spec.seeded[spec.seeded.length - 1]!.code);
         try {
           expect((await callProjects(h, 'POST', `${path}/${id}/archive`)).statusCode).toBe(200);
@@ -306,7 +366,7 @@ export function describeDictionaryContract(spec: DictionaryContractSpec): void {
     });
 
     describe(`DELETE ${path}/:id`, () => {
-      it('refuses a seeded row — 409 PROJECT_DICTIONARY_ENTRY_SYSTEM — and it stays', async () => {
+      it.runIf(seeded)('refuses a seeded row — 409 PROJECT_DICTIONARY_ENTRY_SYSTEM — and it stays', async () => {
         for (const seeded of spec.seeded) {
           const id = await seededId(seeded.code);
           const response = await callProjects(h, 'DELETE', `${path}/${id}`);

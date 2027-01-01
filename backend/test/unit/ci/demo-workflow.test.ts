@@ -109,7 +109,7 @@ function namesDemoEnvironment(job: WorkflowJob): boolean {
   );
 }
 
-const BUILD = JOBS.find((job) => job.runLines.some((line) => line.startsWith('docker build')));
+const BUILD = JOBS.find((job) => job.runLines.some((line) => /\bdocker buildx build\b/.test(line)));
 const DEPLOY = JOBS.find((job) => job.runLines.some((line) => line.includes('deploy/compose.prod.yml')));
 
 describe('the demo workflow exists and reads as two jobs', () => {
@@ -117,7 +117,7 @@ describe('the demo workflow exists and reads as two jobs', () => {
   it('parses a build job and a deploy job', () => {
     expect(WORKFLOW, '.github/workflows/demo.yml does not exist').not.toBe('');
     expect(JOBS.length, 'the reader found no job in demo.yml').toBeGreaterThanOrEqual(2);
-    expect(BUILD, 'no job runs `docker build`').toBeDefined();
+    expect(BUILD, 'no job runs `docker buildx build`').toBeDefined();
     expect(DEPLOY, 'no job ships deploy/compose.prod.yml').toBeDefined();
     expect(BUILD).not.toBe(DEPLOY);
   });
@@ -216,6 +216,38 @@ describe('no fork and no unmerged code can reach the deploy credential (FR-102)'
   });
 });
 
+/** Each image build of the build job, its continuation lines joined. */
+function imageBuilds(): readonly { command: string }[] {
+  return BUILD!.runLines
+    .join('\n')
+    .replace(/\s*\\\n\s*/g, ' ')
+    .split('\n')
+    .filter((line) => /\bdocker buildx build\b/.test(line))
+    .map((command) => ({ command }));
+}
+
+describe('one failed upload does not lose the images (issue #2831)', () => {
+  it('builds and pushes each image in one command, tried a bounded number of times', () => {
+    expect(imageBuilds()).toHaveLength(3);
+    for (const { command } of imageBuilds()) {
+      expect(command).toMatch(/^scripts\/retry\.sh [2-5] \d+ docker buildx build --push /);
+    }
+    // The daemon's own upload is the one that kept failing.
+    expect(BUILD!.runLines.join('\n')).not.toMatch(/docker push/);
+  });
+
+  it('pushes from a builder of its own, pinned, made before the first image', () => {
+    const body = configurationOf(BUILD!);
+    const created = body.indexOf('docker buildx create');
+    expect(created).toBeGreaterThan(-1);
+    expect(created).toBeLessThan(body.indexOf('docker buildx build'));
+    // With the default driver `buildx build --push` uploads through the daemon.
+    expect(body).toMatch(/--driver docker-container/);
+    expect(body).toMatch(/ --use /);
+    expect(body).toMatch(/image=moby\/buildkit:v[\d.]+@sha256:[0-9a-f]{64}/);
+  });
+});
+
 describe('the deploy (FR-100, FR-104, FR-106)', () => {
   it('waits for the build, and never cancels a deploy in flight', () => {
     const body = configurationOf(DEPLOY!);
@@ -244,9 +276,7 @@ describe('the deploy (FR-100, FR-104, FR-106)', () => {
     const build = configurationOf(BUILD!);
     expect(build).toMatch(/^ {6}REGISTRY_IMAGE:\s*ghcr\.io\/\$\{\{ github\.repository \}\}\s*$/m);
     expect(build).toMatch(/^ {6}IMAGE_TAG:\s*\$\{\{ github\.sha \}\}\s*$/m);
-    const pushed = BUILD!.runLines.flatMap(
-      (line) => /^docker push "\$REGISTRY_IMAGE\/([a-z]+):\$IMAGE_TAG"$/.exec(line)?.[1] ?? [],
-    );
+    const pushed = imageBuilds().map(({ command }) => / -t "\$REGISTRY_IMAGE\/([a-z]+):\$IMAGE_TAG" \.$/.exec(command)?.[1]);
     expect([...pushed].sort()).toEqual(['admin', 'backend', 'storefront']);
     const deploy = configurationOf(DEPLOY!);
     expect(deploy).toMatch(/^ {6}REGISTRY_IMAGE:\s*ghcr\.io\/\$\{\{ github\.repository \}\}\s*$/m);

@@ -5,6 +5,7 @@ import {
   ERROR_CODES,
   type DisplayMode,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
 } from '@endora-commerce/contracts';
 
 import { CatalogQueryService, type CatalogQueryContext, type ListProductsParams } from './catalog-query.service.js';
@@ -36,7 +37,10 @@ function build(mode: DisplayMode) {
     pricedProductIds: vi.fn(async () => {
       throw new Error('a page that may not show prices must not be narrowed by them');
     }),
-  } as unknown as ListingPriceOrderPort;
+    productPricedWithinCondition: vi.fn(async () => {
+      throw new Error('a page that may not show prices must not be narrowed by them');
+    }),
+  } as unknown as ListingPriceOrderPort & ListingPriceRangePort;
   const emFactory = (): EntityManager => {
     throw new Error('the refusal comes before any read');
   };

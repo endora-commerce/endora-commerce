@@ -32,6 +32,7 @@ import {
   seedCrmSalesRep,
   crmValueChangeOf,
 } from '../../helpers/seed-crm.js';
+import { assetsLibraryTransactionBoundCommandBus } from '../../helpers/assets-library-command-bus.js';
 
 /**
  * Files attached to an Opportunity (User Story 5;
@@ -204,6 +205,7 @@ describe('crm attachments', () => {
           // The number, not the title: whoever is deleting a file in the
           // library need not be somebody who may read the Opportunity.
           label: `Sales opportunity ${opportunity.number}`,
+          message: { key: 'assetReferences.opportunity', params: { number: opportunity.number } },
           // The asset the reference points at (feature 166, research R-6).
           assetId: file.id,
         },
@@ -249,6 +251,8 @@ describe('crm attachments', () => {
             tenantContext: () => ({ actor: { kind: 'system' } }),
           }),
           loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+          // Issue #2474 — the library's writes are Commands; this suite calls it with no request around it.
+          commandBus: assetsLibraryTransactionBoundCommandBus(() => h.em()),
         });
 
       async function bootCrmInto(own: AssetReferenceRegistry): Promise<void> {

@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  pickLocalized,
+  pickOperatorText,
   type AdminUserReadPort,
   type AdminUserRecord,
   type CustomFieldFilters,
@@ -13,6 +13,7 @@ import {
   type ProjectListQuery,
   type ProjectListResponse,
   type ProjectLossReason,
+  type ProjectOrganizationRole,
   type ProjectRole,
   type ProjectStage,
   type ProjectStageEntry,
@@ -149,6 +150,16 @@ export interface ProjectReadServiceDeps {
   customFieldListFilter: CustomFieldListFilterPort;
 }
 
+/** A Project's Organization and the role it holds there, named (`specs/223-project-value-and-parties/` FR-030). */
+interface OrganizationLinkRow {
+  project_id: string;
+  organization_id: string;
+  role_id: string | null;
+  role_name: Record<string, string> | null;
+  role_default_name: string | null;
+  role_archived: boolean | null;
+}
+
 interface CurrentStageRow {
   id: string;
   name: string;
@@ -231,7 +242,7 @@ export class ProjectReadService {
    * reach and invisible Projects are excluded by `visibleProjectSql`, so a
    * page, the next one and the total are exact.
    */
-  async list(query: ProjectListQuery): Promise<ProjectListResponse> {
+  async list(query: ProjectListQuery, language?: string): Promise<ProjectListResponse> {
     const sort: SortKey = query.sort ?? 'createdAt';
     const where: string[] = [];
     const params: unknown[] = [];
@@ -335,7 +346,7 @@ export class ProjectReadService {
     const hasMore = rows.length > query.limit;
     const items = hasMore ? rows.slice(0, query.limit) : rows;
     return {
-      items: await this.#summaries(items),
+      items: await this.#summaries(items, language),
       nextCursor: hasMore ? encodeCursor(sort, items[items.length - 1]!) : null,
       total: Number(counted[0]?.n ?? 0),
     };
@@ -488,8 +499,13 @@ export class ProjectReadService {
     return this.#dictionary('project_loss_reasons', activeOnly, language);
   }
 
+  /** `GET /projects/organization-roles` (`specs/223-project-value-and-parties/` FR-026) — as the two above. */
+  async organizationRoles(activeOnly: boolean, language: string): Promise<ProjectOrganizationRole[]> {
+    return this.#dictionary('project_organization_roles', activeOnly, language);
+  }
+
   async #dictionary(
-    table: 'project_roles' | 'project_loss_reasons',
+    table: 'project_roles' | 'project_loss_reasons' | 'project_organization_roles',
     activeOnly: boolean,
     language: string,
   ): Promise<ProjectRole[]> {
@@ -503,7 +519,7 @@ export class ProjectReadService {
       code: row.code,
       name: row.name,
       defaultName: row.default_name,
-      label: pickLocalized(row.name, language) || row.default_name,
+      label: pickOperatorText(row.name, language, row.default_name) || row.default_name,
       isSystem: row.is_system,
       archivedAt: iso(row.archived_at),
       position: row.position,
@@ -612,7 +628,7 @@ export class ProjectReadService {
       references,
       customFieldValues,
     ] = await Promise.all([
-        this.#summaries([row]),
+        this.#summaries([row], language),
         this.#stages(row.id),
         em.execute(
           `select m."from_stage_id", m."to_stage_id" from "project_stage_moves" m where m."project_id" = ?`,
@@ -687,7 +703,7 @@ export class ProjectReadService {
       viewers: viewerRows.map((v) => ({ id: v.admin_user_id, name: nameOf(v.admin_user_id) })),
       template: templateRows[0] ? { id: templateRows[0].id, name: templateRows[0].name } : null,
       lostStageId: row.lost_stage_id,
-      lossReason: loss ? { id: loss.id, name: pickLocalized(loss.name, language) || loss.default_name } : null,
+      lossReason: loss ? { id: loss.id, name: pickOperatorText(loss.name, language, loss.default_name) || loss.default_name } : null,
       lossComment: row.loss_comment,
       stages,
       moves,
@@ -703,7 +719,7 @@ export class ProjectReadService {
           .filter((role) => role.member_id === member.id)
           .map((role) => ({
             id: role.id,
-            name: pickLocalized(role.name, language) || role.default_name,
+            name: pickOperatorText(role.name, language, role.default_name) || role.default_name,
             archived: role.archived_at !== null,
           })),
         addedAt: new Date(member.added_at).toISOString(),
@@ -741,8 +757,14 @@ export class ProjectReadService {
     return Number(rows[0]?.n ?? 0);
   }
 
-  /** Summaries of rows `ProjectAccess` let through — their children read by those ids only. */
-  async #summaries(rows: readonly VisibleProjectRow[]): Promise<ProjectSummary[]> {
+  /**
+   * Summaries of rows `ProjectAccess` let through — their children read by those ids only.
+   * An Organization's role (`specs/223-project-value-and-parties/` FR-030) is named in
+   * `language` through `pickOperatorText` (issue #2583) — the default name before
+   * English, and the default name when no language is given; it is read with the
+   * Organizations, one statement for the page.
+   */
+  async #summaries(rows: readonly VisibleProjectRow[], language?: string): Promise<ProjectSummary[]> {
     if (rows.length === 0) return [];
     const em = this.deps.emFactory();
     const ids = uuidArray(rows.map((row) => row.id));
@@ -758,10 +780,14 @@ export class ProjectReadService {
         [timeZone, ids],
       ) as Promise<CurrentStageRow[]>,
       em.execute(
-        `select po."project_id", po."organization_id" from "project_organizations" po
+        `select po."project_id", po."organization_id", po."role_id",
+                r."name" as "role_name", r."default_name" as "role_default_name",
+                (r."archived_at" is not null) as "role_archived"
+           from "project_organizations" po
+           left join "project_organization_roles" r on r."id" = po."role_id"
           where po."project_id" = any(?::uuid[])`,
         [ids],
-      ) as Promise<Array<{ project_id: string; organization_id: string }>>,
+      ) as Promise<OrganizationLinkRow[]>,
       em.execute(
         `select pm."project_id", pm."admin_user_id" from "project_members" pm
            join "project_member_roles" pmr on pmr."member_id" = pm."id"
@@ -794,7 +820,18 @@ export class ProjectReadService {
           : null,
         organizations: organizationLinks
           .filter((link) => link.project_id === row.id)
-          .map((link) => ({ id: link.organization_id, name: organizationName.get(link.organization_id) ?? '' }))
+          .map((link) => ({
+            id: link.organization_id,
+            name: organizationName.get(link.organization_id) ?? '',
+            role:
+              link.role_id === null
+                ? null
+                : {
+                    id: link.role_id,
+                    name: pickOperatorText(link.role_name, language ?? '', link.role_default_name) || (link.role_default_name ?? ''),
+                    archived: link.role_archived === true,
+                  },
+          }))
           .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
         value:
           row.value_amount !== null && row.value_currency !== null

@@ -30,6 +30,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Module | Binding | What it means |
 | --- | --- | --- |
 | `_i18n` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `admin_roles` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `assets_library` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `email` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -37,15 +38,17 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `credentials` | no | degrades-without `credentialsService` — Page Builder translation reports itself unavailable; every other CMS function keeps working. |
+| `seo` | no | contributes-to `seoSitemapSourceRegistry` |
+| `url_redirects` | no | contributes-to `urlAddressSourceRegistry` |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `cms.brand` | Edit brand settings | `cms.read` |
+| `cms.brand` | Edit brand settings | `cms.read`, `assets.read` |
 | `cms.read` | View CMS content | — |
 | `cms.translate` | Translate Page Builder content with AI | — |
-| `cms.write` | Edit CMS content | — |
+| `cms.write` | Edit CMS content | `assets.read`, `cms.read` |
 
 ## Command palette
 
@@ -54,6 +57,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `new-page` | `/cms/pages/new` | `cms.write` |
 | `open-blocks` | `/cms/blocks` | `cms.read` |
 | `open-cms-brand` | `/cms/brand` | `cms.read` |
+| `open-cms-footer` | `/cms/footer` | `cms.read` |
 | `open-contact-form-settings` | `/settings` | `settings:read` |
 | `open-hooks` | `/cms/hooks` | `cms.read` |
 | `open-page-builder-translation-settings` | `/settings` | `settings:read` |

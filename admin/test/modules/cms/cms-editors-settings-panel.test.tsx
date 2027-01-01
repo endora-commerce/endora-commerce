@@ -4,12 +4,14 @@ import { resolve } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createCmsPageRequestSchema } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, withSession } from '../../helpers/render-with-session';
+import { withPreferences } from '../../helpers/app-shell-preferences';
 import { orphanLabels } from '../../helpers/orphan-labels';
 import { withLocalStorage } from '../../helpers/with-local-storage';
 import { withViewportWidth } from '../../helpers/with-viewport-width';
-import { PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY } from '../../../../packages/page-builder-admin/src/chrome/PageBuilderEditorLayout';
 import { PageEditor } from '../../../../packages/modules/cms/src/admin/editors/PageEditor';
 import { BlockEditor } from '../../../../packages/modules/cms/src/admin/editors/BlockEditor';
 import { TemplateEditor } from '../../../../packages/modules/cms/src/admin/editors/TemplateEditor';
@@ -30,7 +32,8 @@ import { TemplateEditor } from '../../../../packages/modules/cms/src/admin/edito
  */
 vi.mock('../../../../packages/modules/cms/src/admin/components/PageBuilderEditor', () => ({
   // Issue #1461 — the stub can emit a canvas change: an edit, or a reseed equal to what is stored.
-  PageBuilderEditor: ({ onChange }: { onChange?: (data: unknown) => void }): ReactElement => (
+  // Issue #2961 — or report what it completed by itself while loading, as the real one does.
+  PageBuilderEditor: ({ onChange, onLoadNormalized = onChange }: { onChange?: (data: unknown) => void; onLoadNormalized?: (data: unknown) => void }): ReactElement => (
     <div data-testid="canvas-stub">
       canvas
       <button type="button" onClick={() => onChange?.({ root: { props: {} }, content: [{ type: 'Hero', props: { id: 'h1' } }] })}>
@@ -38,6 +41,9 @@ vi.mock('../../../../packages/modules/cms/src/admin/components/PageBuilderEditor
       </button>
       <button type="button" onClick={() => onChange?.({ root: { props: {} }, content: [] })}>
         reseed-canvas
+      </button>
+      <button type="button" onClick={() => onLoadNormalized?.({ root: { props: {} }, content: [{ type: 'Hero', props: { id: 'h1', level: 2 } }] })}>
+        complete-on-load
       </button>
     </div>
   ),
@@ -75,6 +81,13 @@ function copy(key: string): string {
   if (!value) throw new Error(`cms/i18n/en.json carries no "${key}"`);
   return value;
 }
+
+/** Issue #3134 — the page editor reads the session's permissions; these screens hold every one. */
+const EDITOR_SESSION = { session: adminSession({ permissions: ['*'] }) };
+/** The same administrator, who put the panel away on a wide screen (issue #482). */
+const PANEL_PUT_AWAY = {
+  session: withPreferences(EDITOR_SESSION.session, { pageBuilderSettingsPanel: { wide: 'closed' } }),
+};
 
 const channel = {
   id: 'channel-1',
@@ -143,13 +156,16 @@ const screens: Screen[] = [
   },
 ];
 
-function renderEditor(screenUnderTest: Screen, id: string): void {
+function renderEditor(screenUnderTest: Screen, id: string, session = EDITOR_SESSION): void {
   renderWithI18n(
+    withSession(
     <MemoryRouter initialEntries={[`${screenUnderTest.path}/${id}`]}>
       <Routes>
         <Route path={`${screenUnderTest.path}/:id`} element={screenUnderTest.element} />
       </Routes>
     </MemoryRouter>,
+    session,
+    ),
     { cms: en, core: coreEn },
   );
 }
@@ -277,9 +293,8 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
   });
 
   it('reopens a collapsed panel when the server refuses the save', async () => {
-    window.localStorage.setItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY, '0');
-    vi.spyOn(apiClient, 'patch').mockRejectedValue(new Error('Code is already taken'));
-    renderEditor(screenUnderTest, 'entity-1');
+    const patch = vi.spyOn(apiClient, 'patch').mockRejectedValue(new Error('Code is already taken'));
+    renderEditor(screenUnderTest, 'entity-1', PANEL_PUT_AWAY);
 
     // An existing entity honours the remembered choice.
     await screen.findByRole('heading', { level: 1, name: 'Stored entity' });
@@ -292,7 +307,7 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
     });
     expect(screen.getByRole('complementary', { name: shell('settings') })).toBeTruthy();
     // Opened by the screen, not chosen by the operator: the preference stands.
-    expect(window.localStorage.getItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY)).toBe('0');
+    expect(patch).not.toHaveBeenCalledWith('/api/v1/admin/me/preferences', expect.anything());
   });
 });
 
@@ -366,11 +381,14 @@ describe('PageEditor breadcrumb settings (feature 163)', () => {
 
   function renderEdited(): void {
     renderWithI18n(
+      withSession(
       <MemoryRouter initialEntries={['/cms/pages/entity-2']}>
         <Routes>
           <Route path="/cms/pages/:id" element={<PageEditor />} />
         </Routes>
       </MemoryRouter>,
+      EDITOR_SESSION,
+      ),
       { cms: en, core: coreEn },
     );
   }
@@ -582,11 +600,14 @@ describe('PageEditor page fields, one card per language (#1513)', () => {
 
   function renderTranslated(): void {
     renderWithI18n(
+      withSession(
       <MemoryRouter initialEntries={['/cms/pages/entity-3']}>
         <Routes>
           <Route path="/cms/pages/:id" element={<PageEditor />} />
         </Routes>
       </MemoryRouter>,
+      EDITOR_SESSION,
+      ),
       { cms: en, core: coreEn },
     );
   }
@@ -669,6 +690,22 @@ describe('PageEditor page fields, one card per language (#1513)', () => {
     expect((within(seo).getByLabelText(label('pageEditor.languageVersion.metaTitle', 'en-US')) as HTMLInputElement).value).toBe('EN title');
     fireEvent.click(screen.getByRole('tab', { name: 'pl-PL' }));
     expect((within(settings).getByLabelText(label('pageEditor.languageVersion.metaTitle', 'pl-PL')) as HTMLInputElement).value).toBe('PL title');
+  });
+
+  it('takes in each meta field exactly as many characters as a page can hold', async () => {
+    renderTranslated();
+    const settings = await loaded();
+    const page = { name: 'P', slug: 'p', salesChannelIds: ['00000000-0000-4000-8000-0000000000c1'], languages: ['en-US'] };
+    for (const [key, field] of [
+      ['metaTitle', 'title'],
+      ['metaDescription', 'description'],
+      ['metaKeywords', 'keywords'],
+    ] as const) {
+      const { maxLength } = within(settings).getByLabelText(label(`pageEditor.languageVersion.${key}`, 'en-US')) as HTMLInputElement;
+      const accepts = (length: number): boolean =>
+        createCmsPageRequestSchema.safeParse({ ...page, meta: { 'en-US': { [field]: 'x'.repeat(length) } } }).success;
+      expect([maxLength > 0, accepts(maxLength), accepts(maxLength + 1)], key).toEqual([true, true, false]);
+    }
   });
 
   it('opens the first language on its own translation fields when it carries one, never the page fields', async () => {
@@ -774,12 +811,15 @@ describe('PageEditor page fields, one card per language (#1513)', () => {
 describe.each(screens)('$name — unsaved changes', (screenUnderTest) => {
   function renderWithList(): void {
     renderWithI18n(
+      withSession(
       <MemoryRouter initialEntries={[`${screenUnderTest.path}/entity-1`]}>
         <Routes>
           <Route path={`${screenUnderTest.path}/:id`} element={screenUnderTest.element} />
           <Route path={screenUnderTest.path} element={<p>List screen</p>} />
         </Routes>
       </MemoryRouter>,
+      EDITOR_SESSION,
+      ),
       { cms: en, core: coreEn },
     );
   }
@@ -824,6 +864,15 @@ describe.each(screens)('$name — unsaved changes', (screenUnderTest) => {
     fireEvent.click(within(dialog).getByRole('button', { name: ux('stay') }));
     expect(screen.queryByText('List screen')).toBeNull();
     expect(nameField().value).toBe('Renamed');
+  });
+
+  it('what the canvas completes while it loads is not unsaved, and an edit after it is (#2961)', async () => {
+    renderWithList();
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'complete-on-load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit-canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
   });
 
   it('a canvas edit is unsaved too, and Discard leaves for where the link pointed', async () => {

@@ -6,6 +6,7 @@ import { parseOrThrow } from './routes.admin.js';
 import type { DeliveryConfigService } from './services/delivery/delivery-config.service.js';
 import type { DeliveryService } from './services/delivery/delivery.service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RefuseRestrictedProductFeedAction } from './product-visibility-refusal.js';
 
 /**
  * Delivery admin surface — feature 070.
@@ -37,6 +38,11 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 export interface ProductFeedsDeliveryRoutesDeps {
   requireAdmin: RequireAdminFactory;
+  /**
+   * Spec 202 (FR-087, TM-22) — refuses a restricted administrator the delivery target update.
+   * The connection test, the read, the removal and the attempts list are not refused.
+   */
+  refuseRestricted: RefuseRestrictedProductFeedAction;
   config: DeliveryConfigService;
   delivery: DeliveryService;
 }
@@ -62,11 +68,22 @@ export async function registerProductFeedsDeliveryRoutes(
     return reply.send({ data: await deps.config.view(id) });
   });
 
-  app.put('/api/v1/admin/product-feeds/:id/delivery', write, async (request, reply) => {
-    const { id } = parseOrThrow(idParamsSchema, request.params);
-    const body = parseOrThrow(upsertFeedDeliveryRequestSchema, request.body ?? {});
-    return reply.send({ data: await deps.config.upsert(id, body) });
-  });
+  // Spec 202 (FR-087, P2, TM-22) — the refusal is second, after the write permission and before
+  // the params, the body and the destination check, so its answer is the same for any feed and body.
+  app.put(
+    '/api/v1/admin/product-feeds/:id/delivery',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_delivery_update'),
+      ],
+    },
+    async (request, reply) => {
+      const { id } = parseOrThrow(idParamsSchema, request.params);
+      const body = parseOrThrow(upsertFeedDeliveryRequestSchema, request.body ?? {});
+      return reply.send({ data: await deps.config.upsert(id, body) });
+    },
+  );
 
   app.delete('/api/v1/admin/product-feeds/:id/delivery', write, async (request, reply) => {
     const { id } = parseOrThrow(idParamsSchema, request.params);

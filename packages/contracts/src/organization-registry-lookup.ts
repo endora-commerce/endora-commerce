@@ -155,6 +155,45 @@ export const registryLookupResponseSchema = z.object({
 export type RegistryLookupResponse = z.infer<typeof registryLookupResponseSchema>;
 export type RegistryLookupResult = RegistryLookupResponse['data'];
 
+// --- Admin: POST /api/v1/admin/organizations/registry-lookup -----------------
+
+/**
+ * *Fetch company data* on the admin *New organization* form: the same lookup,
+ * behind the create's own permission, answered in the form's field names. The
+ * request is the public lookup's; the answer carries no `lookupId`, because an
+ * operator's create does not persist a registration snapshot.
+ */
+export const adminRegistryLookupRequestSchema = registryLookupRequestSchema;
+export type AdminRegistryLookupRequest = RegistryLookupRequest;
+
+export const adminRegistryLookupCompanySchema = z.object({
+  /** The registry's legal name, for the form's *Name*; null when the registry gave none. */
+  name: z.string().nullable(),
+  street: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  city: z.string().nullable(),
+  /** Picker form: GR, not EL. */
+  country: z.string().length(2),
+  vatStatus: registryVatStatusSchema,
+  activityStatus: registryActivityStatusSchema,
+});
+export type AdminRegistryLookupCompany = z.infer<typeof adminRegistryLookupCompanySchema>;
+
+export const adminRegistryLookupResponseSchema = z.object({
+  data: z.object({
+    status: registryLookupStatusSchema,
+    /** The normalised identifier the lookup used; null when invalid. */
+    normalizedTaxId: z.string().nullable(),
+    /** The country the lookup used (an EU prefix may have changed it). Picker form. */
+    country: z.string().length(2),
+    /** The registry the company data came from; null unless found. */
+    source: registrySourceSchema.nullable(),
+    /** Non-null only when found. */
+    company: adminRegistryLookupCompanySchema.nullable(),
+  }),
+});
+export type AdminRegistryLookupResponse = z.infer<typeof adminRegistryLookupResponseSchema>;
+
 // --- Admin: GET /api/v1/admin/organizations/:id/vat-validations item ---------
 
 /** The Polish-sources mode a lookup ran under (owner decision OD-5). */
@@ -234,8 +273,11 @@ export const organizationTaxIdValidationRecordSchema = z.object({
   errorKind: z.string().nullable(),
   requestedByAdminUserId: z.string().nullable(),
   createdAt: isoDateTimeSchema,
-  /** `admin` — an administrator's "Validate now"; `registration` — the lookup a self-registration carried. */
-  origin: z.enum(['admin', 'registration']),
+  /**
+   * `admin` — an administrator's "Validate now"; `registration` — the lookup a self-registration carried;
+   * `retry` — an automatic attempt after a lookup the registry did not answer (issue #1878).
+   */
+  origin: z.enum(['admin', 'registration', 'retry']),
   registryDetails: registryDetailsSchema.nullable(),
   submittedValues: submittedCompanyValuesSchema.nullable(),
   /** Computed on read; `null` for an admin row, `[]` for a registration row that matches. */

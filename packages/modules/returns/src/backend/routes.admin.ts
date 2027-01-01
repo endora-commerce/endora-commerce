@@ -9,6 +9,7 @@ import {
   createReturnSavedViewRequestSchema,
   createReturnShipmentRequestSchema,
   recordAlternativeConsentRequestSchema,
+  recordRefundAccountRequestSchema,
   returnDeliveryMethodCreateSchema,
   returnDeliveryMethodUpdateSchema,
   returnReasonCreateSchema,
@@ -16,20 +17,40 @@ import {
   returnStatusCreateSchema,
   returnStatusUpdateSchema,
   returnTransitionsSetSchema,
+  closedCaseRefundStatementRequestSchema,
+  refundPayoutRequestSchema,
+  markConsumerWithdrawalRequestSchema,
+  goodsNotExpectedRequestSchema,
+  reimbursementExclusionRequestSchema,
+  withdrawalReceivedAtRequestSchema,
   settlementRequestSchema,
+  setDeliveryRefusedRequestSchema,
   updateReturnSavedViewRequestSchema,
   createReturnCaseClauseRequestSchema,
   updateReturnCaseClauseRequestSchema,
   adminEraseGuestDataRequestSchema,
   type AdminEraseGuestDataResult,
+  type RefundAccountsKept,
   type ReturnNotificationHealth,
+  type ReturnWithdrawalReadiness,
+  type WithdrawalAcknowledgementSendResult,
+  type WithdrawalAcknowledgementText,
+  correctionReplacementSchema,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
 import type { ReturnCaseService } from './services/return-case-service.js';
 import type { ReturnAuthorizationService } from './services/return-authorization-service.js';
 import type { ReturnCommentService } from './services/return-comment-service.js';
+import type { ClosedCaseRefundService } from './services/closed-case-refund-service.js';
+import type { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
+import type { ConsumerWithdrawalMarkService } from './services/consumer-withdrawal-mark-service.js';
+import type { ReturnReimbursementService } from './services/return-reimbursement-service.js';
+import type { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
+import type { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
+import type { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
+import type { ReturnDebitNoteService } from './services/return-debit-note-service.js';
 import type { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import type { ReturnShipmentService } from './services/return-shipment-service.js';
 import type { ReturnReasonService } from './services/return-reason-service.js';
@@ -54,7 +75,19 @@ export interface ReturnsAdminRoutesDeps {
   authorizationService: ReturnAuthorizationService;
   commentService: ReturnCommentService;
   settlementService: ReturnSettlementService;
+  /** Issue #3419 — the unconfirmed refund of a case that has ended. */
+  closedCaseRefundService: ClosedCaseRefundService;
+  refundPayoutService: ReturnRefundPayoutService;
+  reimbursementService: ReturnReimbursementService;
+  withdrawalMarkService: ConsumerWithdrawalMarkService;
   consentService: ReturnConsentService;
+  refundAccountService: ReturnRefundAccountService;
+  /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
+  deliveryRefusedService: ReturnDeliveryRefusedService;
+  /** Issue #2754 — the operator's *Issue corrective invoice* on a complaint whose correction waits or failed. */
+  correctiveInvoiceService: ReturnCorrectiveInvoiceService;
+  /** Issue #2787 (PR 3) — the operator's *Issue debit note* on a case whose note failed or was unavailable. */
+  debitNoteService: Pick<ReturnDebitNoteService, 'issueForCase'>;
   deliveryMethodService: ReturnDeliveryMethodService;
   shipmentService: ReturnShipmentService;
   reasonService: ReturnReasonService;
@@ -65,12 +98,18 @@ export interface ReturnsAdminRoutesDeps {
   graphService: ReturnStatusGraphService;
   /** `specs/180-off-platform-complaints/` D-7 — where the new-case e-mail goes to nobody. */
   notificationHealth: () => Promise<ReturnNotificationHealth>;
+  /** Issue #905 — whether private customers have nothing they could withdraw from. */
+  withdrawalReadiness: () => Promise<ReturnWithdrawalReadiness>;
   attachmentService: ReturnAttachmentService;
   clauseService: ReturnClauseService;
   /** A sentence of this module's bundle in a language — the CSV export's wording. */
   translate: (key: string, language: string) => Promise<string>;
   /** `specs/181-guest-complaints/` A3 — Command `return_case.tracking_link.reissue`. */
   reissueTrackingLink: (caseId: string) => Promise<{ trackingVersion: number }>;
+  /** Issue #905 — Command `return_case.withdrawal_acknowledgement.send`: the operator's *Send the confirmation again*. */
+  sendAcknowledgementAgain: (caseId: string) => Promise<WithdrawalAcknowledgementSendResult>;
+  /** Issue #905 — the acknowledgement as text, for the shop to send or print itself. */
+  acknowledgementTextOf: (caseId: string) => Promise<WithdrawalAcknowledgementText>;
   /** `specs/181-guest-complaints/` A5 — Command `return_case.guest_data.erase` (trigger `request`). */
   eraseGuestData: (caseId: string) => Promise<AdminEraseGuestDataResult>;
   requireAdmin: RequireAdmin;
@@ -86,7 +125,11 @@ export async function registerReturnsAdminRoutes(
     authorizationService,
     commentService,
     settlementService,
+    closedCaseRefundService,
     consentService,
+    refundAccountService,
+    deliveryRefusedService,
+    correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,
     reasonService,
@@ -96,6 +139,7 @@ export async function registerReturnsAdminRoutes(
     transitions,
     graphService,
     notificationHealth,
+    withdrawalReadiness,
     attachmentService,
     clauseService,
     translate,
@@ -190,6 +234,10 @@ export async function registerReturnsAdminRoutes(
   // R-22). A static segment, so the router prefers it to `/:id`.
   app.get('/api/v1/admin/returns/notification-health', { preHandler: requireAdmin('returns:read') }, async () => {
     return { data: await notificationHealth() };
+  });
+  // Issue #905 — read by the warning of the list and of the status configuration screen.
+  app.get('/api/v1/admin/returns/withdrawal-readiness', { preHandler: requireAdmin('returns:read') }, async () => {
+    return { data: await withdrawalReadiness() };
   });
 
   // --- Clauses (`specs/180-off-platform-complaints/` admin-api.md §B5) --------
@@ -354,6 +402,20 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  // --- The acknowledgement of a withdrawal (issue #905) ----
+  // Sending it again is a case action, so `returns:write`; the body is `{}`. Its text is what the case
+  // detail already shows to `returns:read`, put as the e-mail puts it.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/withdrawal-acknowledgement/send',
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => ({ data: await deps.sendAcknowledgementAgain(request.params.id) }),
+  );
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/withdrawal-acknowledgement/text',
+    { preHandler: requireAdmin('returns:read') },
+    async (request) => ({ data: await deps.acknowledgementTextOf(request.params.id) }),
+  );
+
   // --- A guest's case (`specs/181-guest-complaints/` admin-api.md A3) ----------
   // A case action like any other, so `returns:write` (research R-10). The body is `{}`.
   app.post<{ Params: { id: string } }>(
@@ -404,6 +466,81 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  // Issue #3859 — what the settlement would come to. It writes nothing, and asks for the settlement's
+  // permission because it takes the settlement's body.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/settlement/preview',
+    { preHandler: requireAdmin('returns:write'), schema: { body: settlementRequestSchema } },
+    async (request) => {
+      const data = await settlementService.preview(request.params.id, settlementRequestSchema.parse(request.body));
+      return { data };
+    },
+  );
+
+  // Issue #3419 — a refund nothing confirms, on a case that has ended since: what
+  // is known of it, and the operator's one statement of its outcome. The write is
+  // `payments`' Command, `payment.refund_stated_made` or `…_not_made`.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/refund-statement',
+    { preHandler: requireAdmin('returns:read') },
+    async (request) => ({ data: await closedCaseRefundService.read(request.params.id) }),
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/refund-statement',
+    { preHandler: requireAdmin('returns:write'), schema: { body: closedCaseRefundStatementRequestSchema } },
+    async (request) => ({
+      data: await closedCaseRefundService.state(request.params.id, closedCaseRefundStatementRequestSchema.parse(request.body)),
+    }),
+  );
+
+  // Issue #905 — an operator confirms that they sent the refund's money, or takes
+  // that back. The Command `return_case.refund_payout.record`.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/refund-payout',
+    { preHandler: requireAdmin('returns:write'), schema: { body: refundPayoutRequestSchema } },
+    async (request) => ({
+      data: await deps.refundPayoutService.record(request.params.id, refundPayoutRequestSchema.parse(request.body).paidOut),
+    }),
+  );
+
+  // Issue #2754 — a complaint's correction that waits for the order's first
+  // VAT invoice, failed after it, or was left `not_due` by 0.115.0: issued
+  // through the Command `return_case.corrective_invoice.record`. An issued one
+  // answers as it is; one with no invoice to correct yet answers its outcome.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/corrective-invoice',
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      const data = await correctiveInvoiceService.issueForCase(request.params.id);
+      return { data };
+    },
+  );
+
+  // Issue #3412 — the document that stands in for a correction still to be
+  // issued, entered under the permission that issues it.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/corrective-invoice/replacement',
+    { preHandler: requireAdmin('returns:write'), schema: { body: correctionReplacementSchema } },
+    async (request) => {
+      const body = correctionReplacementSchema.parse(request.body);
+      const data = await correctiveInvoiceService.replaceForCase(request.params.id, body);
+      return { data };
+    },
+  );
+
+  // Issue #2787 (PR 3) — a debit note the settlement could not issue: it
+  // failed, or `invoices` was off. Issued through `invoices`' debit notes and
+  // recorded by the Command `return_case.debit_note.record`.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/debit-note',
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      const data = await deps.debitNoteService.issueForCase(request.params.id);
+      return { data };
+    },
+  );
+
   // --- The consumer's consent to another resolution (issue #905, design D1)
   // Both are Commands; the route answers the case detail, as the other case
   // actions do.
@@ -422,6 +559,106 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       await consentService.revoke(request.params.id);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The deadline to reimburse a consumer's withdrawal (issue #905, design D2)
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/withdrawal-received-at',
+    { preHandler: requireAdmin('returns:write'), schema: { body: withdrawalReceivedAtRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setReceivedAt(request.params.id, withdrawalReceivedAtRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/reimbursement-exclusion',
+    { preHandler: requireAdmin('returns:write'), schema: { body: reimbursementExclusionRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setExclusion(request.params.id, reimbursementExclusionRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/goods-not-expected',
+    { preHandler: requireAdmin('returns:write'), schema: { body: goodsNotExpectedRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setGoodsNotExpected(request.params.id, goodsNotExpectedRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- A return marked as a consumer's withdrawal (issue #3722)
+  const WITHDRAWAL_MARK = '/api/v1/admin/returns/:id/consumer-withdrawal-mark';
+  app.put<{ Params: { id: string } }>(
+    WITHDRAWAL_MARK,
+    { preHandler: requireAdmin('returns:write'), schema: { body: markConsumerWithdrawalRequestSchema } },
+    async (request) => {
+      await deps.withdrawalMarkService.mark(request.params.id, markConsumerWithdrawalRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+  app.delete<{ Params: { id: string } }>(
+    WITHDRAWAL_MARK,
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      await deps.withdrawalMarkService.unmark(request.params.id);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The account a consumer's refund goes to (issue #905) ------------------
+  // The case detail shows the number masked. The whole one is read here, by those who settle, and
+  // each read leaves an audit entry.
+  const REFUND_ACCOUNT = '/api/v1/admin/returns/:id/refund-account';
+  app.get<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write') },
+    async (request, reply) => {
+      const data = await refundAccountService.read(request.params.id);
+      reply.header('cache-control', 'no-store');
+      return { data };
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write'), schema: { body: recordRefundAccountRequestSchema } },
+    async (request) => {
+      await refundAccountService.record(request.params.id, recordRefundAccountRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+  // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+  // until 30 days after payout) — what the dialog that deletes a customer says of it.
+  app.get<{ Params: { customerAccountId: string } }>(
+    '/api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept',
+    { preHandler: requireAdmin('returns:read') },
+    async (request): Promise<{ data: RefundAccountsKept }> => ({
+      data: { count: await refundAccountService.keptOnErasure(request.params.customerAccountId) },
+    }),
+  );
+  app.delete<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      await refundAccountService.clear(request.params.id);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The refused parcel (issue #2787) -------------------------------------
+  // *Parcel refused — never delivered*, set or cleared until the case is
+  // settled; a case action like any other, so `returns:write`. Answers the
+  // case detail.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/delivery-refused',
+    { preHandler: requireAdmin('returns:write'), schema: { body: setDeliveryRefusedRequestSchema } },
+    async (request) => {
+      const body = setDeliveryRefusedRequestSchema.parse(request.body);
+      await deliveryRefusedService.set(request.params.id, body.deliveryRefused);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

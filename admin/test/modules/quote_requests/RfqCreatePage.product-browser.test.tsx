@@ -12,6 +12,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { branchSearchAnswer, chooseBranchAndContact, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, PRICE_RESOLVE_PATH, resolvedLines, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Feature 145, User Story 3 (FR-030…FR-036, research R-11): on **Create quote
@@ -25,8 +26,9 @@ import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../
  * screen's test does), so a missing key fails here instead of passing as its name.
  *
  * **The server is a small fake**: the catalogue list filters, counts and paginates
- * what the picker asks for; the price explanation (`POST …/price-books/resolve`) answers per product, customer and
- * quantity, with a few products resolving to nothing.
+ * what the picker asks for; the price explanation (`POST …/price-books/resolve`) answers every line of a call
+ * per product, customer and quantity, under the line's key and in the reverse of the order asked (issue #3742),
+ * with a few products resolving to nothing.
  */
 
 const getSpy = vi.fn();
@@ -172,7 +174,7 @@ function priceFor(productId: string, customerId: string, quantity: number): stri
   return (quantity >= 5 ? base - 1 : base).toFixed(2);
 }
 
-/** Products whose resolution is held until the test releases it. */
+/** Products whose price call is held until the test releases it — the whole call, every line of it. */
 let held = new Map<string, () => void>();
 let holdNext: Set<string> = new Set();
 
@@ -183,21 +185,19 @@ interface ResolveCall {
   quantity: number;
 }
 
+/** The price calls made so far (issue #3742: one call asks about many lines). */
+function resolveRequests(): ResolveBody[] {
+  return postSpy.mock.calls.filter(([path]) => path === PRICE_RESOLVE_PATH).map(([, body]) => body as ResolveBody);
+}
+
+/** Every line the price calls asked about, in the order asked, with the buyer it was asked for. */
 function resolveCalls(): ResolveCall[] {
-  return postSpy.mock.calls
-    .filter(([path]) => path === '/api/v1/admin/price-books/resolve')
-    .map(([, body]) => {
-      const request = body as {
-        buyer: { organizationId?: string; customerAccountId?: string };
-        lines: Array<{ productId: string; quantity: number }>;
-      };
-      return {
-        productId: request.lines[0]?.productId ?? '',
-        organizationId: request.buyer.organizationId ?? null,
-        customerAccountId: request.buyer.customerAccountId ?? null,
-        quantity: request.lines[0]?.quantity ?? 0,
-      };
-    });
+  return resolvedLines(postSpy.mock.calls).map((line) => ({
+    productId: line.productId,
+    organizationId: line.buyer.organizationId ?? null,
+    customerAccountId: line.buyer.customerAccountId ?? null,
+    quantity: line.quantity,
+  }));
 }
 
 // ---------------------------------------------------------------- rig
@@ -241,14 +241,20 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string, request: { buyer: { customerAccountId?: string }; lines: Array<{ key: string; productId: string; quantity: number }> }) => {
-    if (path !== '/api/v1/admin/price-books/resolve') return Promise.resolve({ data: { id: 'new-rfq-1' } });
-    const line = request.lines[0]!;
-    const amount = priceFor(line.productId, request.buyer.customerAccountId ?? '', line.quantity);
-    const body = { data: [{ key: line.key, price: amount === null ? null : { amount, currency: 'PLN', source: 'buyer' } }] };
-    if (holdNext.has(line.productId)) {
-      holdNext.delete(line.productId);
-      return new Promise((resolveHeld) => held.set(line.productId, () => resolveHeld(body)));
+  postSpy.mockImplementation((path: string, request: ResolveBody) => {
+    if (path !== PRICE_RESOLVE_PATH) return Promise.resolve({ data: { id: 'new-rfq-1' } });
+    const answer = answerEveryLine(
+      request,
+      (line) => priceFor(line.productId, request.buyer.customerAccountId ?? '', line.quantity),
+      'PLN',
+      'buyer',
+    );
+    // Answered in the reverse of the order asked: a price lands on its line by key, never by position.
+    const body = { data: [...answer.data].reverse() };
+    const heldProduct = request.lines.find((line) => holdNext.has(line.productId))?.productId;
+    if (heldProduct !== undefined) {
+      holdNext.delete(heldProduct);
+      return new Promise((resolveHeld) => held.set(heldProduct, () => resolveHeld(body)));
     }
     return Promise.resolve(body);
   });
@@ -323,13 +329,13 @@ function lineNames(): string[] {
 const qtyInput = (name: string): HTMLInputElement =>
   screen.getByRole('textbox', { name: `${tr('rfqCreate.field.quantity')} ${name}` }) as HTMLInputElement;
 const priceInput = (name: string): HTMLInputElement =>
-  screen.getByRole('spinbutton', { name: `${tr('rfqCreate.field.agreedUnitPrice')} ${name}` }) as HTMLInputElement;
+  screen.getByRole('textbox', { name: `${tr('rfqCreate.field.agreedUnitPrice')} ${name}` }) as HTMLInputElement;
 
 const submitButton = (): HTMLElement => screen.getByRole('button', { name: tr('rfqCreate.submit') });
 /** `specs/192` — *Create and share*; this file's bundle is `core` only, so the module's key is its placeholder. */
 const shareButton = (): HTMLElement => screen.getByRole('button', { name: 'quote_requests.create.share' });
 /** Issue #2001 — the total is money: the amount and the chosen channel's currency (the fixture's PLN). */
-const totalText = (amount: string): string => `${tr('rfqCreate.total')}: ${amount} PLN`;
+const totalText = (amount: string): string => `${tr('rfqCreate.total')}: PLN ${amount}`;
 
 async function retype(user: User, input: HTMLElement, value: string): Promise<void> {
   await user.clear(input);
@@ -415,12 +421,16 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     expect(within(lineRow('Widget 04')).getByText('SKU-A04')).toBeInTheDocument();
     for (const name of WIDGETS_1_TO_10) expect(qtyInput(name)).toHaveValue('1');
 
-    await waitFor(() => expect(priceInput('Widget 10')).toHaveValue(10));
+    await waitFor(() => expect(priceInput('Widget 10')).toHaveValue('10.00'));
     for (const name of WIDGETS_1_TO_10) {
-      expect(priceInput(name)).toHaveValue(name === 'Widget 03' || name === 'Widget 07' ? null : 10);
+      expect(priceInput(name)).toHaveValue(name === 'Widget 03' || name === 'Widget 07' ? '' : '10.00');
     }
+    // Issue #3742 — one confirm, one price call: the ten lines travel together, each under its own key.
+    expect(resolveRequests()).toHaveLength(1);
     const calls = resolveCalls();
     expect(calls).toHaveLength(10);
+    expect(calls.map((c) => c.productId)).toEqual(Array.from({ length: 10 }, (_, i) => `a${pad(i + 1)}`));
+    expect(new Set(resolveRequests()[0]!.lines.map((line) => line.key)).size).toBe(10);
     expect(calls[0]).toEqual({ productId: 'a01', organizationId: ORG_1, customerAccountId: '00000000-0000-4000-8000-0000000c0001', quantity: 1 });
     // Eight priced lines of 10.00 at quantity 1.
     expect(screen.getByText(totalText('80.00'))).toBeInTheDocument();
@@ -431,17 +441,17 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     renderPage();
     await waitForCustomer('Jan Kowalski');
     await addThroughPicker(user, ['Widget 01', 'Widget 02']);
-    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue(10));
+    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue('10.00'));
 
     await retype(user, priceInput('Widget 02'), '15');
     await retype(user, qtyInput('Widget 01'), '5');
     await retype(user, qtyInput('Widget 02'), '5');
 
-    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(9));
+    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue('9.00'));
     expect(resolveCalls().filter((c) => c.productId === 'a01').map((c) => c.quantity)).toContain(5);
     // The hand-typed price is not re-resolved, and not overwritten.
     expect(resolveCalls().filter((c) => c.productId === 'a02').map((c) => c.quantity)).toEqual([1]);
-    expect(priceInput('Widget 02')).toHaveValue(15);
+    expect(priceInput('Widget 02')).toHaveValue('15');
   });
 
   it('clears a prefilled price when its quantity becomes invalid, and resolves it again once the quantity is valid (FR-033, FR-034)', async () => {
@@ -449,21 +459,21 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     renderPage();
     await waitForCustomer('Jan Kowalski');
     await addThroughPicker(user, ['Widget 01', 'Widget 02']);
-    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue(10));
+    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue('10.00'));
     await retype(user, priceInput('Widget 02'), '15');
 
     // A resolved price is the answer for a quantity; with no valid quantity it is no
     // one's answer, so it is not left on screen as if it were.
     await retype(user, qtyInput('Widget 01'), '0');
-    expect(priceInput('Widget 01')).toHaveValue(null);
+    expect(priceInput('Widget 01')).toHaveValue('');
     expect(within(lineRow('Widget 01')).getByText(tr('rfqCreate.line.quantityInvalid'))).toBeInTheDocument();
     expect(submitButton()).toBeDisabled();
     // A hand-typed price is the operator's and stays.
     await retype(user, qtyInput('Widget 02'), '');
-    expect(priceInput('Widget 02')).toHaveValue(15);
+    expect(priceInput('Widget 02')).toHaveValue('15');
 
     await retype(user, qtyInput('Widget 01'), '5');
-    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(9));
+    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue('9.00'));
   });
 
   it('appends an add once, and prefills only its lines, when two confirms land in the same tick', async () => {
@@ -480,9 +490,10 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
       add.click();
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue(10));
+    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue('10.00'));
 
     expect(lineNames()).toEqual(['Widget 01', 'Widget 02']);
+    expect(resolveRequests()).toHaveLength(1);
     expect(resolveCalls().map((c) => c.productId)).toEqual(['a01', 'a02']);
   });
 
@@ -498,7 +509,7 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     held.get('a01')!();
     await waitFor(() => expect(resolveCalls()).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 0));
-    expect(priceInput('Widget 01')).toHaveValue(12.5);
+    expect(priceInput('Widget 01')).toHaveValue('12.5');
   });
 
   it('updates the running total on every price and quantity edit (sc. 4, FR-035)', async () => {
@@ -522,7 +533,7 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     renderPage();
     await waitForCustomer('Jan Kowalski');
     await addThroughPicker(user, ['Widget 01', 'Widget 02', 'Widget 03']);
-    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue(10));
+    await waitFor(() => expect(priceInput('Widget 02')).toHaveValue('10.00'));
 
     expect(within(lineRow('Widget 03')).getByText(tr('rfqCreate.line.priceMissing'))).toBeInTheDocument();
     expect(priceInput('Widget 03')).not.toHaveAttribute('aria-invalid');
@@ -595,12 +606,12 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     renderPage(null);
     await addThroughPicker(user, ['Widget 01', 'Widget 02']);
 
-    expect(priceInput('Widget 01')).toHaveValue(null);
+    expect(priceInput('Widget 01')).toHaveValue('');
     expect(resolveCalls()).toEqual([]);
 
     await chooseCustomer(user, 'Jan Kowalski');
-    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(10));
-    expect(priceInput('Widget 02')).toHaveValue(10);
+    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue('10.00'));
+    expect(priceInput('Widget 02')).toHaveValue('10.00');
   });
 
   it('clears and re-resolves every price not typed by hand when the customer changes (research R-11)', async () => {
@@ -608,13 +619,13 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     renderPage();
     await waitForCustomer('Jan Kowalski');
     await addThroughPicker(user, ['Widget 01', 'Widget 02', 'Widget 03']);
-    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(10));
+    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue('10.00'));
     await retype(user, priceInput('Widget 02'), '15');
 
     await chooseCustomer(user, 'Anna Nowak');
-    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(20));
-    expect(priceInput('Widget 02')).toHaveValue(15);
-    expect(priceInput('Widget 03')).toHaveValue(null);
+    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue('20.00'));
+    expect(priceInput('Widget 02')).toHaveValue('15');
+    expect(priceInput('Widget 03')).toHaveValue('');
     // Once per line not typed by hand, on the new customer's channel once it is
     // read — never first without a channel (feature 163, owner decision 2026-10-29 "A").
     expect(resolveCalls().filter((c) => c.customerAccountId === '00000000-0000-4000-8000-0000000c0002').map((c) => c.productId).sort()).toEqual([
@@ -625,8 +636,8 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     // A customer for whom nothing resolves: the previous customer's price does not survive.
     await chooseCustomer(user, 'Ewa Zielinska');
     await waitFor(() => expect(resolveCalls().filter((c) => c.customerAccountId === '00000000-0000-4000-8000-0000000c0003')).toHaveLength(2));
-    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(null));
-    expect(priceInput('Widget 02')).toHaveValue(15);
+    await waitFor(() => expect(priceInput('Widget 01')).toHaveValue(''));
+    expect(priceInput('Widget 02')).toHaveValue('15');
     expect(within(lineRow('Widget 01')).getByText(tr('rfqCreate.line.priceMissing'))).toBeInTheDocument();
   });
 
@@ -637,7 +648,7 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     renderPage('00000000-0000-4000-8000-0000000c0004');
     expect(await screen.findByText(tr('rfqCreate.noOrgWarning'))).toBeInTheDocument();
     await addThroughPicker(user, ['Widget 01']);
-    expect(priceInput('Widget 01')).toHaveValue(null);
+    expect(priceInput('Widget 01')).toHaveValue('');
     expect(submitButton()).toBeDisabled();
     expect(resolveCalls().some((c) => c.customerAccountId === '00000000-0000-4000-8000-0000000c0004')).toBe(false);
   });

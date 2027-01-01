@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  CATALOG_HOOKABLE_ACTIONS,
   PRODUCT_FIELD_SET,
   PRODUCT_FORMS,
   PRODUCT_HOOKABLE_ACTIONS as PRODUCT,
@@ -35,6 +36,7 @@ import {
 } from '../commands/product-hook-data.js';
 import { scopedValuesCopyCommand, scopedValuesSaveCommand, type ScopedValuesCommandDeps } from '../commands/scoped-values.commands.js';
 import { Product } from '../entities/product.entity.js';
+import { NO_PRODUCT_HIDDEN } from '../services/admin-product-visibility.js';
 import { CatalogAdminService } from '../services/catalog-admin.service.js';
 import { runScopedImport, type ScopedImportDeps } from '../services/scoped-values-import.js';
 import type { ScopedSavePlan } from '../services/scoped-values-save.service.js';
@@ -42,9 +44,9 @@ import { UrlKeyService } from '../services/url-key.service.js';
 import { ProductScopesService, planProductScopeWrite, type ProductScopeWriteState } from '../services/product-scopes.service.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK,
+  PRODUCT_BULK_UPDATE_SCOPED_STATUS_RULE_CHECK,
   PRODUCT_DUPLICATE_RULE_CHECK,
   PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK,
-  PRODUCT_SCOPES_UPDATE_RULE_CHECK,
   PRODUCT_URL_KEYS_UPDATE_RULE_CHECK,
   productFieldSetRegistration,
   productFieldSetRegistrationWith,
@@ -206,6 +208,11 @@ const SCOPES_REQUEST = {
   global: { publishFrom: '2026-12-01T00:00:00.000Z' },
 };
 
+/** The bulk edit's channel status of one product: one Channel and one Channel × language status. */
+const BULK_STATUS_REQUEST = {
+  channels: [{ channelId: CHANNEL, status: 'active' as const, languageStatuses: [{ languageCode: 'pl-PL', status: 'inactive' as const }] }],
+};
+
 /**
  * A scoped Command after its run. The scopes it saved are what `run` collects, so before a run
  * its real hook data is `{ productId, scopes: [] }`. The projection is handed that very object,
@@ -213,13 +220,15 @@ const SCOPES_REQUEST = {
  * (`scopedValuesHookScope`) makes for a plan; the real object's shape is asserted first, so a
  * change to it fails here rather than being papered over.
  */
-function afterRun<T>(command: Command<T>, scopes: readonly ProductScopedValuesHookScope[]): Command<T> {
+function afterRun<T>(command: Command<T>, scopes: readonly ProductScopedValuesHookScope[], statusData = true): Command<T> {
   const original = command.hookData!;
   return {
     ...command,
     hookData: (result: T): ProductScopedValuesHookData => {
       const real = original(result) as ProductScopedValuesHookData;
-      expect(real).toEqual({ productId: P1, scopes: [] });
+      // `products` is `specs/202-product-visibility-rules/` T049's status data, beside this ref's keys,
+      // on the writers that can write a status; the copy to channels copies no status, so has none.
+      expect(real).toEqual({ productId: P1, scopes: [], ...(statusData ? { products: [] } : {}) });
       return { ...real, scopes };
     },
   };
@@ -246,8 +255,11 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
       ['product.duplicate', 'create', true, true],
       ['product.scoped_values.copy_to_channels', 'update', true, true],
       ['product.url_keys.update', 'update', true, true],
-      // WP-P3 (T112): the per-channel scope write, a scoped update.
-      ['product.scopes.update', 'update', true, true],
+      // WP-P3 (T112): the per-channel scope write, a scoped update — hookable for
+      // `specs/202-product-visibility-rules/` T049; the bulk edit's channel status under its own
+      // unhookable action is the rule-check-only one (FR-113).
+      ['product.scopes.update', 'update', true, false],
+      ['product.bulk_update.scoped_status', 'update', true, true],
     ]);
     expect(productFieldSetRegistration.writers.slice(0, 4).map((writer) => writer.on)).toEqual(Object.values(PRODUCT));
   });
@@ -259,7 +271,7 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
       PRODUCT_DUPLICATE_RULE_CHECK,
       PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK,
       PRODUCT_URL_KEYS_UPDATE_RULE_CHECK,
-      PRODUCT_SCOPES_UPDATE_RULE_CHECK,
+      PRODUCT_BULK_UPDATE_SCOPED_STATUS_RULE_CHECK,
     ].map((ref) => ref.action);
     for (const action of local) {
       expect(Object.values(PRODUCT).map((ref) => ref.action)).not.toContain(action);
@@ -304,18 +316,22 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
     } as never);
     const keys = refusingBus();
     await new UrlKeyService(() => ({}) as EntityManager, {} as never, keys.bus as unknown as CommandBus)
-      .update(P1, { globalKey: 'Drill', channelKeys: [{ channelId: CHANNEL, languageCode: 'pl-PL', key: 'wiertarka' }] } as never)
+      .update(P1, { globalKey: 'Drill', channelKeys: [{ channelId: CHANNEL, languageCode: 'pl-PL', key: 'wiertarka' }] } as never, NO_PRODUCT_HIDDEN)
       .catch(() => undefined);
     const scopesWrite = refusingBus();
     await new ProductScopesService(() => ({}) as EntityManager, {} as never, scopesWrite.bus as unknown as CommandBus)
       .writeStatus(P1, SCOPES_REQUEST)
+      .catch(() => undefined);
+    const bulkStatus = refusingBus();
+    await new ProductScopesService(() => ({}) as EntityManager, {} as never, bulkStatus.bus as unknown as CommandBus)
+      .writeStatusForBulkEdit(P1, BULK_STATUS_REQUEST)
       .catch(() => undefined);
 
     expectFieldSetWriters(productFieldSetRegistration, {
       'product.create': { command: created.commands.find((c) => c.action === PRODUCT.create.action)!, result: product() },
       'product.update': { command: updated.commands.find((c) => c.action === PRODUCT.update.action)!, result: product() },
       'product.scoped_values.save': {
-        command: afterRun(scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined), SCOPES),
+        command: afterRun(scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined, NO_PRODUCT_HIDDEN), SCOPES),
         result: scopedResult,
       },
       'product.scoped_values.import': {
@@ -326,7 +342,7 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
       // Before its run the duplicate has copied nothing: its own hook data is the Global copy alone.
       'product.duplicate': { command: duplicated.commands.find((c) => c.action === PRODUCT_DUPLICATE_RULE_CHECK.action)!, result: product() },
       'product.scoped_values.copy_to_channels': {
-        command: afterRun(copy, [savedScope({ level: 'channel_language', channelId: OTHER_CHANNEL, languageCode: 'pl-PL' })]),
+        command: afterRun(copy, [savedScope({ level: 'channel_language', channelId: OTHER_CHANNEL, languageCode: 'pl-PL' })], false),
         result: { overwrites: [], applied: 1, version: '2', changedFields: ['name'] },
       },
       'product.url_keys.update': { command: keys.commands[0]!, result: urlKeyEffects() },
@@ -334,12 +350,17 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
         command: afterRun(scopesWrite.commands[0]!, planProductScopeWrite(scopeState(), SCOPES_REQUEST).hookScopes),
         result: { changedFields: ['scopedStatus', 'publicationWindow', 'audience'], warnings: [] },
       },
+      // The bulk edit's channel status carries no status hook data: nothing may hook it (FR-113).
+      'product.bulk_update.scoped_status': {
+        command: afterRun(bulkStatus.commands[0]!, planProductScopeWrite(scopeState(), BULK_STATUS_REQUEST).hookScopes, false),
+        result: { changedFields: ['scopedStatus'], warnings: [] },
+      },
     });
   });
 
   it('projects the scoped Commands’ own hook data before a run as no scope at all', () => {
     const body: SaveScopedValuesRequest = { scope: { channelId: CHANNEL }, version: '1', changes: { name: 'Wiertarka' } } as never;
-    const save = scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined);
+    const save = scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined, NO_PRODUCT_HIDDEN);
     const writer = productFieldSetRegistration.writers.find((candidate) => candidate.on.action === PRODUCT.scopedValuesSave.action)!;
     expect(writer.project(save.hookData!({ state: {} as never, scope: { level: 'channel', channelId: CHANNEL }, changedFields: [], warnings: [] }))).toEqual([]);
   });
@@ -507,9 +528,9 @@ describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
     expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
     expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([
       'product.bulk_update.item',
+      'product.bulk_update.scoped_status',
       'product.duplicate',
       'product.scoped_values.copy_to_channels',
-      'product.scopes.update',
       'product.url_keys.update',
     ]);
   });
@@ -534,6 +555,21 @@ describe('the writer WP-P3 registers (T112, D-300.35, D-300.36, R-27.2)', () => 
       ],
       // The channel's own spelling of the language.
       [`channel:${CHANNEL}/pl-PL`, { status: 'inactive' }, ['status']],
+    ]);
+  });
+
+  it('is the hookable product.scopes.update (spec 202 T049), not a rule-check-only writer', () => {
+    expect(writer.on).toBe(CATALOG_HOOKABLE_ACTIONS.productScopesUpdate);
+    expect(writer.ruleCheckOnly).toBeUndefined();
+    expect((manifest.hookableActions ?? []).map((declaration) => declaration.action)).toContain('product.scopes.update');
+  });
+
+  it('the bulk edit’s channel status projects the status it changed, per scope, as a rule-check-only writer (FR-113)', () => {
+    const bulk = productFieldSetRegistration.writers.find((candidate) => candidate.on === PRODUCT_BULK_UPDATE_SCOPED_STATUS_RULE_CHECK)!;
+    expect(bulk.ruleCheckOnly).toBe(true);
+    expect(bulk.project({ productId: P1, scopes: planProductScopeWrite(scopeState(), BULK_STATUS_REQUEST).hookScopes })).toEqual([
+      { scope: `channel:${CHANNEL}`, after: { status: 'active' }, changed: ['status'] },
+      { scope: `channel:${CHANNEL}/pl-PL`, after: { status: 'inactive' }, changed: ['status'] },
     ]);
   });
 

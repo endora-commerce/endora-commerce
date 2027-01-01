@@ -16,11 +16,12 @@ import {
   useConfirmDialog,
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EmptyState, Input, Label, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
 import type { SettingGroupRowDto } from '@endora-commerce/contracts';
 import { settingsClient } from '../api/settings-client.js';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useSettingLabels } from '../components/setting-label.js';
 import { SettingsSectionTabs } from '../components/SettingsSectionTabs.js';
 /**
  * Settings groups page — feature 004 / US2.
@@ -35,9 +36,14 @@ import { SettingsSectionTabs } from '../components/SettingsSectionTabs.js';
  * open above the rows (Hick), and *Rename* / *Delete* sit in the row's
  * overflow menu, *Delete* last and confirmed (Fitts — destructive actions get
  * distance).
+ *
+ * Creating, renaming and deleting a group take `settings:write` (issue #3238):
+ * without it the list is read-only, with no *New group* and no row actions.
  */
 export function GroupsPage(): ReactNode {
   const t = useTranslation('settings');
+  const canWrite = useAuth().hasPermission('settings:write');
+  const labels = useSettingLabels();
   const { confirm, confirmDialog } = useConfirmDialog();
   // Issue #313 — the group being renamed, in a dialog rather than `prompt()`.
   const [renaming, setRenaming] = useState<SettingGroupRowDto | null>(null);
@@ -110,7 +116,7 @@ export function GroupsPage(): ReactNode {
     <>
       <ListPage
         title={t('groups.page.title')}
-        actions={newGroupButton('default')}
+        actions={canWrite ? newGroupButton('default') : null}
         tabs={<SettingsSectionTabs />}
         load={load}
         onRetry={() => void refresh()}
@@ -119,7 +125,7 @@ export function GroupsPage(): ReactNode {
           <EmptyState
             icon={<FolderTree size={20} />}
             title={t('groups.list.empty')}
-            action={newGroupButton('outline')}
+            action={canWrite ? newGroupButton('outline') : null}
           />
         ) : (
           <Table>
@@ -129,31 +135,35 @@ export function GroupsPage(): ReactNode {
                 <TableHead>{t('groups.column.name')}</TableHead>
                 <TableHead>{t('groups.column.ownerModule')}</TableHead>
                 <TableHead>{t('groups.column.settings')}</TableHead>
-                <TableHead className="w-12 text-right">
-                  <span className="sr-only">{t('groups.column.actions')}</span>
-                </TableHead>
+                {canWrite ? (
+                  <TableHead className="w-12 text-right">
+                    <span className="sr-only">{t('groups.column.actions')}</span>
+                  </TableHead>
+                ) : null}
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((g) => (
                 <TableRow key={g.code}>
                   <TableCell className="font-mono text-xs">{g.code}</TableCell>
-                  <TableCell>{g.name}</TableCell>
+                  <TableCell>{labels.groupName(g)}</TableCell>
                   <TableCell className="text-xs">{g.ownerModule}</TableCell>
                   <TableCell>{g.settingCount}</TableCell>
-                  <TableCell className="text-right">
-                    <RowActionMenu
-                      label={t('groups.rowActions', { code: g.code })}
-                      disabled={g.isSystemProtected}
-                      title={g.isSystemProtected ? t('groups.action.protected') : undefined}
-                    >
-                      <RowActionMenuItem onSelect={() => setRenaming(g)}>{t('groups.action.rename')}</RowActionMenuItem>
-                      <RowActionMenuSeparator />
-                      <RowActionMenuItem destructive onSelect={() => void onDelete(g.code)}>
-                        {t('groups.action.delete')}
-                      </RowActionMenuItem>
-                    </RowActionMenu>
-                  </TableCell>
+                  {canWrite ? (
+                    <TableCell className="text-right">
+                      <RowActionMenu
+                        label={t('groups.rowActions', { code: g.code })}
+                        disabled={g.isSystemProtected}
+                        title={g.isSystemProtected ? t('groups.action.protected') : undefined}
+                      >
+                        <RowActionMenuItem onSelect={() => setRenaming(g)}>{t('groups.action.rename')}</RowActionMenuItem>
+                        <RowActionMenuSeparator />
+                        <RowActionMenuItem destructive onSelect={() => void onDelete(g.code)}>
+                          {t('groups.action.delete')}
+                        </RowActionMenuItem>
+                      </RowActionMenu>
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>
@@ -292,25 +302,30 @@ function RenameGroupDialog(props: {
   const { group, onClose, onRename } = props;
   const t = useTranslation('settings');
   const tc = useTranslation('core');
-  const [name, setName] = useState(group.name);
+  const labels = useSettingLabels();
+  /** What the owning module calls the group; saving it, or nothing, gives the module's names back. */
+  const moduleName = labels.moduleGroupName(group);
+  const byModule = group.ownerModule !== 'manual';
+  const [name, setName] = useState(() => labels.groupName(group));
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputId = useId();
   const missingId = useId();
+  const hintId = useId();
 
   const submit = async (e?: FormEvent): Promise<void> => {
     e?.preventDefault();
     if (busy) return;
     const trimmed = name.trim();
-    if (!trimmed) {
+    if (!trimmed && !byModule) {
       setMissing(true);
       return;
     }
     setError(null);
     setBusy(true);
     try {
-      await onRename(trimmed);
+      await onRename(byModule && trimmed === moduleName ? '' : trimmed);
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('groups.renameDialog.failed'));
       setBusy(false);
@@ -344,10 +359,10 @@ function RenameGroupDialog(props: {
           <Label htmlFor={inputId}>{t('groups.renameDialog.name')}</Label>
           <Input
             id={inputId}
-            required
+            required={!byModule}
             value={name}
             aria-invalid={missing ? true : undefined}
-            aria-describedby={missing ? missingId : undefined}
+            aria-describedby={[missing ? missingId : null, byModule ? hintId : null].filter(Boolean).join(' ') || undefined}
             onChange={(e) => {
               setName(e.target.value);
               if (e.target.value.trim()) setMissing(false);
@@ -356,6 +371,11 @@ function RenameGroupDialog(props: {
           {missing ? (
             <p id={missingId} className="text-xs text-destructive">
               {t('groups.renameDialog.nameMissing')}
+            </p>
+          ) : null}
+          {byModule ? (
+            <p id={hintId} className="text-xs text-muted-foreground">
+              {t('groups.renameDialog.allLanguages', { name: moduleName })}
             </p>
           ) : null}
         </div>

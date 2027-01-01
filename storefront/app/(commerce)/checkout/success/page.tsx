@@ -1,5 +1,8 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { getMyOrder } from '../../../../lib/api/orders';
+import { getOrderTransferDetails } from '../../../../lib/api/invoices';
+import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
@@ -11,6 +14,7 @@ import {
   resolvePostPaymentLanding,
 } from '../../../../lib/payments/post-payment-landing';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Checkout Success Page (feature 036, US1). Shows the customer-facing business
@@ -27,7 +31,9 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
  * recorded as failed is forwarded to the failure page rather than thanked
  * again. Authenticated, transactional → noindex.
  */
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('checkout.success.title'), robots: { index: false, follow: false } };
+}
 
 export default async function CheckoutSuccessPage({
   searchParams,
@@ -93,6 +99,12 @@ export default async function CheckoutSuccessPage({
   // a claim the platform hands out once — see
   // `lib/analytics/purchase-conversion.ts`.
   const purchase = purchaseTrackingPayload(order);
+  // As the order page does: an order with nothing left to pay is not told of a transfer, also when
+  // the platform cannot say how to make one (issue #3575).
+  const transfer =
+    order.paymentMethod.kind === 'bank_transfer' && order.paymentStatus === 'awaiting_payment'
+      ? await getOrderTransferDetails(session, order.id)
+      : null;
   return (
     <>
       {/* Feature 049 — GA4 purchase (no-op unless Enhanced Ecommerce is on). */}
@@ -101,7 +113,10 @@ export default async function CheckoutSuccessPage({
         businessId={order.businessId}
         orderId={order.id}
         paymentKind={order.paymentMethod.kind}
+        paymentStatus={order.paymentStatus}
+        payerName={order.payer?.name ?? null}
         locale={locale}
+        transfer={transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
       />
     </>
   );

@@ -34,6 +34,7 @@ import {
   applyUpdateOption,
   assertCustomerInputAndAdminAccess,
   assertListFilterSupported,
+  assertWebAddressAllowed,
   assertOptionsRule,
   assertValueTypeOffered,
   CustomFieldDefinitionError,
@@ -249,6 +250,7 @@ export class CustomFieldDefinitionService implements DefinitionSource, CustomFie
     assertValueTypeOffered(input.entityType, input.valueType);
     assertOptionsRule(input.valueType, input.options);
     assertListFilterSupported(input.entityType, input.listFilter);
+    assertWebAddressAllowed(input.key, input.valueType, input.webAddress);
     const existing = await this.emFactory().findOne(CustomFieldDefinition, {
       entityType: input.entityType,
       key: input.key,
@@ -266,6 +268,7 @@ export class CustomFieldDefinitionService implements DefinitionSource, CustomFie
     const current = await this.emFactory().findOne(CustomFieldDefinition, { id });
     if (!current) throw new CustomFieldDefinitionError('not_found', `Custom field ${id} not found.`);
     assertListFilterSupported(current.entityType, patch.listFilter);
+    assertWebAddressAllowed(current.key, patch.valueType ?? current.valueType, patch.webAddress);
 
     // FR-010: changing valueType while values exist is rejected.
     if (patch.valueType !== undefined && patch.valueType !== current.valueType && this.valueService) {

@@ -176,7 +176,7 @@ Manifest fields:
 
 Soft-uninstall preserves data: settings rows are removed, the registry row keeps `state = 'uninstalled'`, schema and data tables are untouched. Re-installing the same module reuses already-applied migrations and finishes in seconds — but it does **not** bring the configuration back: the settings the sweep deleted are recreated from the manifest defaults, the module's activation choice included. Pausing a module without losing its configuration is what `module:disable` is for.
 
-Hard-uninstall (`--hard`, which also requires `--force` outside a terminal) additionally reverts the module's migrations and deletes the registry row. In an instance the migrations to revert are read from the installed packages' own migration registry — the one the instance's `mikro-orm.config` is built from — and an overlay module owns none; `pnpm run migrate` followed by `pnpm run module:install <id>` brings a hard-uninstalled module back, with empty tables. In this repository: The migrations to revert are resolved from `MIGRATION_REGISTRY` (`backend/src/db/migrations-registry.generated.ts`) by their declared `moduleId`, sorted ascending, and reverted in reverse order — see [Database Migrations](../architecture/migrations.md#module-uninstall-migration-revert). A module that owns no registered migration logs a warning and reverts nothing; hard-uninstall then relies on its `uninstallHook`.
+Hard-uninstall (`--hard`, which also requires `--force` outside a terminal) additionally reverts the module's migrations and deletes the registry row. In an instance the migrations to revert are read from the installed packages' own migration registry — the one the instance's `mikro-orm.config` is built from — and an overlay module owns none; `pnpm run migrate` followed by `pnpm run module:install <id>` brings a hard-uninstalled module back, with empty tables. **Never use `--hard` on `payments`, `invoices` or `credit_limits` while a settlement of a return is started**: the record of what was paid is deleted and cannot be restored. Finish the settlement first; after a normal uninstall, install the module again and finish it. In this repository: The migrations to revert are resolved from `MIGRATION_REGISTRY` (`backend/src/db/migrations-registry.generated.ts`) by their declared `moduleId`, sorted ascending, and reverted in reverse order — see [Database Migrations](../architecture/migrations.md#module-uninstall-migration-revert). A module that owns no registered migration logs a warning and reverts nothing; hard-uninstall then relies on its `uninstallHook`.
 
 ## How disable works (feature gating without restart)
 
@@ -189,6 +189,20 @@ When a module is disabled the platform inactivates three layers via wrappers:
 The refused module is named in `details.module` on **every** `MODULE_DISABLED` response, not only the route gate: the id travels on `ModuleDisabledError` itself, so a port resolution and a `requireModuleEnabled` call answer the same shape. It has to be `details` rather than a field beside `code`, because the error envelope replaces an operator-visible message with the registered sentence for its **code**, and `MODULE_DISABLED` is one code for every gated port in the platform — the module id is what turns "Module Disabled." into a sentence an operator can act on, and `errors.MODULE_DISABLED` interpolates `{module}` out of exactly that detail.
 
 The enabled set is cached per process and refreshed via Redis pub/sub on the `b2b:module:state-changed` channel; cache lookups are O(1) in-memory (~50 µs).
+
+## Personal data in a switched-off module {#personal-data-while-off}
+
+**A switched-off module postpones its erasure duty until it is switched on again.** Its erasure work stops with everything else it runs: it does not hear that a customer account was anonymised, and its erasure passes wait. So the personal data of a customer who deleted their account meanwhile stays in that module. Nothing shows it while the module is off. The module's **next erasure pass after it is switched on again** removes it, because that pass looks for every anonymised account, not only the ones it was told about.
+
+To honour an erasure request quickly for such a module, switch it on and let its next erasure pass run. When you switch off a module that keeps personal data, the confirmation on **Platform → Modules** says so.
+
+A module declares this in its manifest, beside its activation control:
+
+```typescript
+activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
+```
+
+Declare it when the module stores customers' personal data and erases it on anonymisation or on a retention period. The field is optional and means nothing on a `nonDeactivatable` module, which is never off; `defineModuleManifest` refuses it there. The module's own guide names this section instead of restating the rule.
 
 ## Adding a new module — walkthrough
 

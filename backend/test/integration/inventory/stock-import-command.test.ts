@@ -30,7 +30,7 @@ describe('InventoryStockImportService — one Command per run [real DB]', () => 
   beforeAll(async () => {
     h = await setupBackendServer();
     const commandBus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
-    service = new InventoryStockImportService(commandBus, new CatalogProductReadService(h.em));
+    service = new InventoryStockImportService(commandBus, new CatalogProductReadService(h.em), h.em);
   });
 
   afterAll(async () => {
@@ -76,15 +76,9 @@ describe('InventoryStockImportService — one Command per run [real DB]', () => 
     expect(levels[0]?.onHand).toBe(7);
   });
 
-  it('refuses the whole run when one SKU does not resolve, and audits nothing', async () => {
+  it('stores the other rows when one SKU does not resolve, and names that one (issue #3558)', async () => {
     const product = await h.em().findOneOrFail(Product, { sku: 'EXAMPLE-SIMPLE-001' });
     const beforeAudit = await auditCount();
-    const beforeLevel = await h.em().findOneOrFail(StockLevel, {
-      productId: product.id,
-      warehouseId: DEFAULT_WAREHOUSE_ID,
-      variantId: null,
-    });
-    const beforeOnHand = beforeLevel.onHand;
 
     const report = await run('unknown sku', () =>
       service.importStockLevels([
@@ -93,14 +87,23 @@ describe('InventoryStockImportService — one Command per run [real DB]', () => 
       ]),
     );
 
-    expect(report.imported).toBe(0);
+    expect(report.imported).toBe(1);
     expect(report.errors).toEqual([{ index: 1, reason: 'unknown product_sku: SI-NO-SUCH-SKU' }]);
     const reloaded = await h.em().findOneOrFail(StockLevel, {
       productId: product.id,
       warehouseId: DEFAULT_WAREHOUSE_ID,
       variantId: null,
     });
-    expect(reloaded.onHand).toBe(beforeOnHand);
+    expect(reloaded.onHand).toBe(999);
+    expect(await auditCount()).toBe(beforeAudit + 1);
+  });
+
+  it('stores and audits nothing when no row resolves', async () => {
+    const beforeAudit = await auditCount();
+    expect(await run('only unknown skus', () => service.importStockLevels([{ productSku: 'SI-NO-SUCH-SKU', onHand: 1 }]))).toEqual({
+      imported: 0,
+      errors: [{ index: 0, reason: 'unknown product_sku: SI-NO-SUCH-SKU' }],
+    });
     expect(await auditCount()).toBe(beforeAudit);
   });
 

@@ -28,6 +28,7 @@ const EXPECTED_CODES = [
   'quote_request_customer_revised',
   'quote_request_customer_approved',
   'quote_request_customer_canceled',
+  'quote_request_customer_variant_completed',
   'quote_request_operator_submitted',
   'quote_request_operator_resubmitted',
 ];
@@ -44,6 +45,7 @@ const EXTRA: Record<string, string[]> = {
   quote_request_customer_revised: ['quote.validUntil', 'quote.revisionNumber'],
   quote_request_customer_approved: ['quote.validUntil'],
   quote_request_customer_canceled: ['reason'],
+  quote_request_customer_variant_completed: ['quote.validUntil'],
   quote_request_operator_submitted: ['actor.name', 'quote.lineCount'],
   quote_request_operator_resubmitted: ['actor.name', 'quote.lineCount', 'quote.previousNumber'],
 };
@@ -95,6 +97,16 @@ describe('the eleven quote request notification e-mails', () => {
     }
   });
 
+  it('name the reader in the greeting only where the next sentence does not say who acted (#3822)', () => {
+    for (const code of EXPECTED_CODES.filter((entry) => entry.startsWith('quote_request_customer_'))) {
+      const { languages } = QUOTE_NOTIFICATION_EMAIL_DEFAULTS[code as keyof typeof QUOTE_NOTIFICATION_EMAIL_DEFAULTS].defaultContent as { languages: object };
+      for (const [language, content] of Object.entries(languages)) {
+        const named = namedVariables(JSON.stringify(content));
+        expect(named.has('customer.name'), `${code} ${language}`).toBe(!named.has('actor.name'));
+      }
+    }
+  });
+
   it.each(EXPECTED_CODES.flatMap((code) => LANGUAGES.map((language) => [code, language] as const)))(
     '%s (%s): a subject, a body, and every declared variable used — and nothing undeclared',
     (code, language) => {
@@ -105,7 +117,9 @@ describe('the eleven quote request notification e-mails', () => {
       expect(content).toBeTruthy();
       const used = namedVariables(`${subject}\n${JSON.stringify(content)}`);
       const declared = notificationEntries.find((entry) => entry.code === code)!.variables.map((v) => v.key);
-      for (const key of declared) expect(used.has(key), `${code} ${language} uses ${key}`).toBe(true);
+      // The reader's name stays declared for a shop's own template; the default says it once (#3822).
+      const unused = code.startsWith('quote_request_customer_') && used.has('actor.name') ? ['customer.name'] : [];
+      expect(declared.filter((key) => !used.has(key)), `${code} ${language}`).toEqual(unused);
       for (const key of used) expect(declared, `${code} ${language} names ${key}`).toContain(key);
     },
   );

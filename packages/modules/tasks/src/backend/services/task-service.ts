@@ -33,7 +33,7 @@ import {
   type TaskWorkflow,
   type UpdateTaskBody,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { TaskAdminSearchQuery, TaskAdminSearchRow } from '../admin-search-provider.js';
@@ -48,7 +48,6 @@ import {
 } from '../domain/list-cursor.js';
 import type { TaskStatusGraph } from '../domain/task-status-graph.js';
 import type { TaskPriority } from '../entities/task-priority.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   actingAdminUserId,
   isSomeoneElsesPrivate,
@@ -60,6 +59,7 @@ import {
 } from './task-access.js';
 import type { TaskHierarchyService } from './hierarchy-service.js';
 import type { TaskAudience, TaskAudienceFacts, TaskMentionService } from './mention-service.js';
+import { givenName, personNamer } from './person-name.js';
 import type { TaskPriorityService } from './priority-service.js';
 import type { TaskRecordLinkService } from './record-link-service.js';
 import type { TaskReferenceService } from './reference-service.js';
@@ -155,7 +155,7 @@ export interface TaskServiceDeps {
   /** Record links: validated before a create, resolved per reader on the detail (R-16). */
   links: Pick<TaskRecordLinkService, 'assertLinkable' | 'linksOf'>;
   /** The reminders of a Task the reader may be shown: their own and those naming them (R-17). */
-  reminders: (taskId: string) => Promise<TaskReminder[]>;
+  reminders: (taskId: string, language: TranslationLanguage) => Promise<TaskReminder[]>;
   /** The kernel's audit port — a deleted Task's former sub-tasks each get an entry (FR-029). */
   auditLog: AuditPort;
   /** `tasks.time_zone` — the calendar a date-only due date is counted in (research R-17). */
@@ -200,10 +200,6 @@ function assigneesAfter(current: readonly string[], change: AssigneeChange | nul
   if (!change) return [...current];
   if ('set' in change) return [...change.set];
   return [...current.filter((who) => !change.remove.includes(who)), ...change.add];
-}
-
-function personName(person: Pick<AdminUserRecord, 'firstName' | 'lastName' | 'email'>): string {
-  return `${person.firstName} ${person.lastName}`.trim() || person.email;
 }
 
 function isActive(admin: AdminUserRecord): boolean {
@@ -637,7 +633,7 @@ export class TaskService {
    * custom-field values fit their definitions.
    */
   async create(body: CreateTaskBody, language: TranslationLanguage): Promise<TaskDetail> {
-    return this.#detail(await this.createTask(body), language);
+    return this.#detail(await this.createTask(body, {}, language), language);
   }
 
   /**
@@ -645,9 +641,9 @@ export class TaskService {
    * (`specs/186-aggregate-ports/` R-22.1): the checks, the Command, and — after
    * its commit — the assignees and the people the description mentions told.
    * Answers the Task as written. Needs an administrator behind the call, its
-   * Creator (R-23.2).
+   * Creator (R-23.2). `language` words a refusal that names a person.
    */
-  async createTask(body: CreateTaskBody, caller: CallerOptions = {}): Promise<TaskRow> {
+  async createTask(body: CreateTaskBody, caller: CallerOptions = {}, language: TranslationLanguage = 'en'): Promise<TaskRow> {
     requireActingAdmin('A Task is created by an administrator.');
     const context = body.context ?? null;
     const isDraft = body.draft ?? false;
@@ -661,7 +657,7 @@ export class TaskService {
     const assigneeIds = [...new Set(body.assigneeIds ?? [])];
     if (isPrivate) assertPrivateAssignees(assigneeIds, actingAdminUserId());
     await assertMayBeAssigned(this.deps.adminUsers, this.deps.permissions, assigneeIds);
-    await assertAssigneesSeeContext(this.deps.contexts, this.deps.adminUsers, context, assigneeIds);
+    await assertAssigneesSeeContext(this.deps.contexts, this.deps.adminUsers, context, assigneeIds, language, this.deps.translate);
     const priorityCode = body.priorityCode ?? null;
     await this.deps.priorities.assertKnown(priorityCode);
     const tagIds = [...new Set(body.tagIds ?? [])];
@@ -750,7 +746,7 @@ export class TaskService {
    * so a refusal leaves the rest of the request unwritten.
    */
   async update(id: string, body: UpdateTaskBody, language: TranslationLanguage): Promise<TaskDetail> {
-    return this.#detail(await this.updateTask(id, body), language);
+    return this.#detail(await this.updateTask(id, body, {}, language), language);
   }
 
   /**
@@ -758,13 +754,19 @@ export class TaskService {
    * (`specs/186-aggregate-ports/` R-23.1): the checks, the Commands in the
    * order above with the caller's options on each, and — after the last — the
    * people newly assigned or mentioned told. Answers the Task as written.
+   * `language` words a refusal that names a person.
    */
-  async updateTask(id: string, body: UpdateTaskBody, caller: CallerOptions = {}): Promise<TaskRow> {
+  async updateTask(
+    id: string,
+    body: UpdateTaskBody,
+    caller: CallerOptions = {},
+    language: TranslationLanguage = 'en',
+  ): Promise<TaskRow> {
     const row = await this.deps.access.loadVisible(id);
     this.deps.access.assertMayChange(row);
     await this.#checkContextChange(row, body.context);
     const assignees = assigneeChangeOf(body);
-    await this.#checkAssignees(row, assignees, body.context);
+    await this.#checkAssignees(row, assignees, body.context, language);
     const privacyChange = await this.#checkPrivacy(row, { private: body.private, context: body.context }, assignees);
     const priorityChange = await this.#checkPriority(row, body.priorityCode);
     if (body.tagIds !== undefined) await this.deps.tags.assertKnown(body.tagIds);
@@ -886,6 +888,7 @@ export class TaskService {
     row: TaskRow,
     assignees: AssigneeChange | null,
     context: TaskContext | null | undefined,
+    language: TranslationLanguage = 'en',
   ): Promise<void> {
     if (assignees) {
       await assertMayBeAssigned(this.deps.adminUsers, this.deps.permissions, 'set' in assignees ? assignees.set : assignees.add);
@@ -895,7 +898,14 @@ export class TaskService {
       context != null && (context.contextType !== row.context_type || context.contextId !== row.context_id);
     if (contextAfter && (assignees || movesRecord)) {
       const current = movesRecord ? ((await this.#assigneeIds([row.id])).get(row.id) ?? []) : [];
-      await assertAssigneesSeeContext(this.deps.contexts, this.deps.adminUsers, contextAfter, assigneesAfter(current, assignees));
+      await assertAssigneesSeeContext(
+        this.deps.contexts,
+        this.deps.adminUsers,
+        contextAfter,
+        assigneesAfter(current, assignees),
+        language,
+        this.deps.translate,
+      );
     }
   }
 
@@ -942,7 +952,7 @@ export class TaskService {
     if (body.startOn !== undefined && body.startOn !== row.start_on) fields.startOn = body.startOn;
     if (body.context !== undefined && !sameContext(body.context, row)) fields.context = body.context;
     if (Object.keys(fields).length === 0) return [];
-    const reminders = { timeZone: await this.deps.timeZone(), auditLog: this.deps.auditLog };
+    const reminders = { timeZone: await this.deps.timeZone() };
     return (await this.#run(caller, updateTaskCommand(row.id, fields, reminders))).mentioned;
   }
 
@@ -1097,7 +1107,7 @@ export class TaskService {
     };
     const candidates = (await this.deps.adminUsers.listAll({ activeOnly: true }))
       .filter((admin) => isActive(admin) && (only === null || admin.id === only))
-      .map((admin) => ({ id: admin.id, name: personName(admin), email: admin.email }))
+      .map((admin) => ({ id: admin.id, name: givenName(admin) || admin.email, email: admin.email }))
       .filter(
         (option) =>
           needle === '' ||
@@ -1244,10 +1254,10 @@ export class TaskService {
       Promise.resolve(actingAdminUserId()),
     ]);
     const [references, customFieldValues, links, reminders] = await Promise.all([
-      this.deps.references.resolve(row.description),
+      this.deps.references.resolve(row.description, language),
       this.deps.customFields.project('task', row.custom_field_values ?? {}),
       this.deps.links.linksOf(row.id),
-      this.deps.reminders(row.id),
+      this.deps.reminders(row.id, language),
     ]);
     const held = me === null ? [] : await this.deps.permissions.listPermissions(me);
     const contextAvailable = summary!.context?.available ?? false;
@@ -1270,7 +1280,7 @@ export class TaskService {
       attachmentsCount: counts.attachments,
       commentsCount: counts.comments,
       reminders,
-      createdBy: creator ? { id: creator.id, name: personName(creator) } : null,
+      createdBy: creator ? { id: creator.id, name: (await personNamer([creator], language, this.deps.translate))(creator) } : null,
       publishedAt: iso(row.published_at),
       completedAt: iso(row.completed_at),
       permissions: {
@@ -1356,6 +1366,7 @@ export class TaskService {
     if (rows.length === 0) return [];
     const facts = await this.#facts(rows, scope);
     const people = await this.#people([...new Set([...facts.assignees.values()].flat())]);
+    const nameOf = await personNamer(people.values(), language, this.deps.translate);
     const descriptions = await this.#describe(rows);
     let unavailable: string | null = null;
     const contextOf = async (row: TaskRow): Promise<TaskContextSummary | null> => {
@@ -1390,7 +1401,7 @@ export class TaskService {
         closed,
         assignees: (facts.assignees.get(row.id) ?? []).flatMap((id) => {
           const person = people.get(id);
-          return person ? [{ id: person.id, name: personName(person), active: isActive(person) }] : [];
+          return person ? [{ id: person.id, name: nameOf(person), active: isActive(person) }] : [];
         }),
         dueOn: row.due_on,
         dueAt: iso(row.due_at),

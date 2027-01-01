@@ -1,9 +1,7 @@
-import type { ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort, AuditRedactionPort, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import type { AuditRedactionPort, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { CustomerRegistrationService } from './services/customer-registration-service.js';
-import { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import { CustomerDefaultsService } from './services/customer-defaults-service.js';
 import {
   CustomerAuthorityService,
@@ -16,6 +14,7 @@ import { CustomerDeletionService } from './services/customer-deletion-service.js
 import { CustomerPresenceService } from './services/customer-presence-service.js';
 import { AnonymizationSweepWorker } from './workers/anonymization-sweep-worker.js';
 import type {
+  PersonalOrganizationReadPort,
   AddressReadPort,
   AddressServicePort,
   AuthSessionPort,
@@ -45,7 +44,10 @@ import type {
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   PersonalOrganizationPort,
+  CustomerEmailVerificationPort,
+  CustomerSignInCompletionPort,
   RfqCustomerPort,
+  CommunicationConsentPort,
   VatValidator,
 } from '@endora-commerce/contracts';
 import { registerCustomersRegisterRoutes } from './routes.register.js';
@@ -58,6 +60,7 @@ import {
   registerCustomersAdminRoutes,
   type RequireAdminGuard,
   type ResolveModerationActor,
+  type CustomersAdminDeps,
 } from './routes.admin.js';
 
 /**
@@ -148,6 +151,8 @@ export interface CustomersModuleOptions {
    */
   organizationDetailsPort: OrganizationDetailsPort;
   personalOrganizationPort: PersonalOrganizationPort;
+  customerSignInCompletionPort: CustomerSignInCompletionPort;
+  customerEmailVerificationPort: CustomerEmailVerificationPort;
   /**
    * `organizations`' role read (`specs/170-organization-roles/` WP-02b): the
    * target's predefined role an account moved to a company lands on (owner
@@ -164,9 +169,9 @@ export interface CustomersModuleOptions {
    */
   addressReadPort: AddressReadPort;
   /**
-   * `addresses`' published write (`specs/173-b2c-address-book-merge/`): the
-   * retirement job moves B2C personal-book rows through it, and the retention
-   * sweep anonymizes a scrubbed personal Organization's addresses with it.
+   * `addresses`' published write (`specs/173-b2c-address-book-merge/` OD-7):
+   * the retention sweep anonymizes a scrubbed personal Organization's
+   * addresses with it.
    */
   addressServicePort: AddressServicePort;
   /**
@@ -184,6 +189,8 @@ export interface CustomersModuleOptions {
   salesRepVisibility: SalesRepVisibility;
   requireCustomer: RequireCustomerGuard;
   resolveCustomerActor: ResolveCustomerActor;
+  /** Issue #905 — whether the shop has a private customer at all. */
+  personalOrganizationReadPort: PersonalOrganizationReadPort;
   /** Reads `customers.allow_registration_without_organization` for the request's channel. */
   resolveAllowRegistrationWithoutOrganization: () => Promise<boolean>;
   /**
@@ -203,7 +210,10 @@ export interface CustomersModuleOptions {
    */
   orderReadPort: OrderReadPort;
   rfqService: RfqCustomerPort;
-  auditLogService: AuditPort;
+  /** `customer_accounts`' consent register, for the customer's record (issue #2986). */
+  communicationConsentPort: Pick<CommunicationConsentPort, 'history' | 'proofKeeping'>;
+  /** What the customer's change history is read from (issue #3627). */
+  history: CustomersAdminDeps['history'];
   /**
    * The platform-owned audit redaction (issue #844): the retention sweep
    * erases the anonymised subject's audit history through it.
@@ -247,9 +257,9 @@ export interface CustomersModuleOptions {
    */
   emailDeliveryAnonymizationPort: EmailDeliveryAnonymizationPort;
   /** Base URL for the storefront set-password link in reset emails. */
-  storefrontBaseUrl: string;
+  storefrontAddressFor: CustomersAdminDeps['storefrontAddressFor'];
   /** Feature 167 — the channel admin-sent storefront links are composed for (system default). */
-  linkChannel?: () => Promise<ChannelUrlFacts | null>;
+  linkChannel?: CustomersAdminDeps['linkChannel'];
   /** Reads `customers.deletion_retention_days`. */
   resolveDeletionRetentionDays: () => Promise<number>;
   /** Reads `customers.presence_freshness_minutes`. */
@@ -282,8 +292,6 @@ export interface CustomersModuleOptions {
 export interface CustomersModuleHandle {
   registrationService: CustomerRegistrationService;
   anonymizationSweepWorker: AnonymizationSweepWorker;
-  /** The release-1 personal-address-book retirement (`specs/173-b2c-address-book-merge/`). */
-  addressBookRetirement: AddressBookRetirementService;
   /**
    * Exposed so the sales-rep scope this module *uses* can be asserted (issue
    * #108). The defect it closes was invisible to `tsc` and to every route test,
@@ -303,13 +311,6 @@ export function customersModule(options: CustomersModuleOptions): {
     resolveAllowRegistrationWithoutOrganization:
       options.resolveAllowRegistrationWithoutOrganization,
     buyerSelfService: options.registrationBuyerSelfService,
-  });
-  const addressBookRetirement = new AddressBookRetirementService({
-    emFactory: options.emFactory,
-    accounts: options.customerAccountReadPort,
-    organizations: options.organizationDetailsPort,
-    addresses: options.addressServicePort,
-    auditLog: options.auditLogService,
   });
   const customerDefaultsService = new CustomerDefaultsService(
     options.defaultPreferencePort,
@@ -346,13 +347,13 @@ export function customersModule(options: CustomersModuleOptions): {
     authorityService,
     options.addressServicePort,
     options.resolveDeletionRetentionDays,
-    addressBookRetirement,
     options.cartAnonymizationPort,
     options.emailDeliveryAnonymizationPort,
     {
       redaction: options.auditRedactionService,
       addressReads: options.addressReadPort,
-      retiredAddressBook: addressBookRetirement,
+      // Issue #3585 — the personal organization of an account anonymized under older rules.
+      organizations: options.organizationDetailsPort,
     },
   );
   const presenceService = new CustomerPresenceService(
@@ -371,7 +372,12 @@ export function customersModule(options: CustomersModuleOptions): {
   );
 
   const plugin: ModuleAttach = async (app) => {
-    await registerCustomersRegisterRoutes(app, { registrationService });
+    await registerCustomersRegisterRoutes(app, {
+      registrationService,
+      personalOrganizations: options.personalOrganizationReadPort,
+      signInCompletion: options.customerSignInCompletionPort,
+      emailVerification: options.customerEmailVerificationPort,
+    });
     await registerCustomersSelfRoutes(app, {
       accounts: options.customerAccountReadPort,
       organizationRoles: options.organizationRoleReadPort,
@@ -394,10 +400,11 @@ export function customersModule(options: CustomersModuleOptions): {
       queryService,
       orgAssignmentService,
       organizationAddresses: options.addressReadPort,
-      addressBookRetirement,
       cartQueryService: options.cartQueryPort,
       orderList: options.orderList,
       rfqService: options.rfqService,
+      history: options.history,
+      communicationConsents: options.communicationConsentPort,
       vatValidator: options.vatValidator,
       impersonationService: options.impersonationPort,
       deletionService,
@@ -405,7 +412,7 @@ export function customersModule(options: CustomersModuleOptions): {
       passwordResetService,
       mailer: options.mailer,
       ...(options.templateEmail ? { templateEmail: options.templateEmail } : {}),
-      storefrontBaseUrl: options.storefrontBaseUrl,
+      storefrontAddressFor: options.storefrontAddressFor,
       ...(options.linkChannel ? { linkChannel: options.linkChannel } : {}),
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
       ...(options.schemaExtensionReads ? { schemaExtensionReads: options.schemaExtensionReads } : {}),
@@ -416,6 +423,6 @@ export function customersModule(options: CustomersModuleOptions): {
 
   return {
     plugin,
-    handle: () => ({ registrationService, anonymizationSweepWorker, addressBookRetirement, authorityService }),
+    handle: () => ({ registrationService, anonymizationSweepWorker, authorityService }),
   };
 }

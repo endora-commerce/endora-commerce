@@ -4,6 +4,7 @@ import type {
   AdminSearchProviderQuery,
   TranslationLanguage,
 } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 
 /**
  * What the Task record type offers admin global search
@@ -61,10 +62,12 @@ export function createTaskAdminSearchProvider(deps: TaskAdminSearchProviderDeps)
         fields: query.fields,
         limit: query.limit,
       });
+      // Any enabled translation language (#2557); one that is not enabled reads English.
+      const language = messageLanguageOf(query.language);
       const statuses = [...new Set(rows.map((row) => row.status))];
       const labels = new Map(
         await Promise.all(
-          statuses.map(async (status) => [status, await deps.statusLabel(status, query.language)] as const),
+          statuses.map(async (status) => [status, await deps.statusLabel(status, language)] as const),
         ),
       );
       return {

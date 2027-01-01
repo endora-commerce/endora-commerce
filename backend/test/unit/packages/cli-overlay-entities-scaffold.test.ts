@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OVERLAY_SCAFFOLD_PROBE_PREFIX } from '../../helpers/temp-fixture-dirs.js';
 
 import {
   buildScaffoldSpec,
@@ -141,7 +142,7 @@ describe('the platform discovers it from a deployment root', () => {
   beforeAll(() => {
     // Under `backend/` so its bare specifiers resolve through the backend's
     // `node_modules`, as an instance's do through its own.
-    root = mkdtempSync(join(BACKEND_ROOT, 'test', '.overlay-scaffold-probe-'));
+    root = mkdtempSync(join(BACKEND_ROOT, 'test', OVERLAY_SCAFFOLD_PROBE_PREFIX));
     for (const probe of probes) {
       for (const file of probe.files) {
         const path = join(root, keyOf(probe.spec.id, file));

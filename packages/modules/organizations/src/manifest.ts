@@ -464,6 +464,16 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'newsletter',
+      name: 'newsletterAccountSubscriptionPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the e-mail to a removed member says nothing about the newsletter',
+      reason:
+        'Issue #3115. The worker that tells a removed member asks whether `newsletter` is present, then whether ' +
+        'the account has a running subscription and where it ends. Not `dependencies`: this module is the ' +
+        'non-deactivatable tenancy root, so the edge would make `newsletter.enabled` a dead switch.',
+    },
+    {
       moduleId: 'credentials',
       name: 'configurationTypeRegistry',
       kind: 'contributes-to',
@@ -681,15 +691,12 @@ export const manifest = defineModuleManifest({
    * (`appShell.nav.organizations`, `appShell.palette.sub.customerAccounts`),
    * moved into this module's own bundle.
    *
-   * **`customers:read` and not the row's any-of pair.**
-   * `ModuleActionSchema.requiredPermission` is a single string, and either code
-   * alone opens `/organizations` — the gate is
+   * **Both codes, as the row carried them** (issue #3603). Either code alone
+   * opens `/organizations` — the gate is
    * `requireAdminAny(['customers:read', 'customers:manage'])`, which is the
-   * sufficiency `check:action-route-permissions` reads. The narrowing is real
-   * for a role holding only `customers:manage` and is recorded where the row
-   * used to stand; the sidebar entry keeps the pair, because
-   * `AdminNavDeclaration.requiredPermission` takes the whole
-   * `PermissionRequirement`.
+   * sufficiency `check:action-route-permissions` reads — and since issue #3451
+   * an action may list several codes, any one of which offers it. A role
+   * holding only `customers:manage` finds the entry, as it finds the sidebar's.
    */
   actions: [
     {
@@ -698,7 +705,7 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openOrganizations.description',
       icon: 'Building2',
       targetRoute: '/organizations',
-      requiredPermission: 'customers:read',
+      requiredPermission: ['customers:read', 'customers:manage'],
       keywords: ['org', 'orgs', 'customer', 'organization'],
       keywordsKey: 'actions.openOrganizations.keywords',
       weight: 220,
@@ -712,7 +719,8 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openModerationQueue.description',
       icon: 'Building2',
       targetRoute: '/organizations/moderation',
-      requiredPermission: 'customers:read',
+      // Issue #3603 — the list's own pair, as `open-organizations`.
+      requiredPermission: ['customers:read', 'customers:manage'],
       keywords: ['moderation', 'pending', 'verification', 'approve', 'queue'],
       keywordsKey: 'actions.openModerationQueue.keywords',
       weight: 215,
@@ -842,6 +850,13 @@ export const manifest = defineModuleManifest({
         { key: 'verifyUrl', label: 'Verification link', sampleValue: 'https://shop.example/verify?token=…' },
       ],
     },
+    // Issue #3174 — a private customer's address, after registration, on *Send again* and after a change.
+    {
+      code: 'customer_email_verification',
+      name: 'Email verification (customer)',
+      group: 'organizations',
+      variables: [{ key: 'verifyUrl', label: 'Verification link', sampleValue: 'https://shop.example/verify?token=…' }],
+    },
     {
       code: 'organization_invitation',
       name: 'Organization invitation',
@@ -851,7 +866,7 @@ export const manifest = defineModuleManifest({
         { key: 'inviterName', label: 'Inviter name', sampleValue: 'Anna Nowak' },
         { key: 'roleLabel', label: 'Role', sampleValue: 'Member' },
         { key: 'acceptUrl', label: 'Accept link', sampleValue: 'https://shop.example/invitations/…/accept' },
-        { key: 'expiresOn', label: 'Expiry date', sampleValue: '2026-07-15' },
+        { key: 'expiresOn', label: 'Expiry date', sampleValue: 'July 15, 2026' },
       ],
     },
     // Issue #1371 — the self-service reset (`POST /api/v1/auth/password-reset/request`)
@@ -882,7 +897,12 @@ export const manifest = defineModuleManifest({
           sampleValue: 'Awaiting verification',
           sampleValueKey: 'emails.newOrgRegistration.sample.statusLabel',
         },
-        { key: 'linkPath', label: 'Admin link', sampleValue: '/organizations/…' },
+        {
+          key: 'adminUrl',
+          label: 'Link to the organization in the admin panel (empty when ADMIN_BASE_URL is not set)',
+          sampleValue: 'https://admin.example.com/organizations/…',
+        },
+        { key: 'linkPath', label: 'Path of the organization in the admin panel', sampleValue: '/organizations/…' },
       ],
     },
     // The two moderation outcomes a buyer is told about. Both reached the
@@ -931,7 +951,7 @@ export const manifest = defineModuleManifest({
         { key: 'registrantName', label: 'Registrant name', sampleValue: 'Jan Kowalski' },
         { key: 'registrantEmail', label: 'Registrant e-mail', sampleValue: 'jan@example.com' },
         { key: 'reviewUrl', label: 'Review link', sampleValue: 'https://shop.example/organization/members' },
-        { key: 'expiresOn', label: 'Expiry date', sampleValue: '2026-12-15' },
+        { key: 'expiresOn', label: 'Expiry date', sampleValue: 'December 15, 2026' },
       ],
     },
     {
@@ -958,6 +978,19 @@ export const manifest = defineModuleManifest({
       group: 'organizations',
       variables: [
         { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+      ],
+    },
+    // Issue #3115 — to the person an administrator or an operator removed from the company.
+    {
+      code: 'organization_member_removed',
+      name: 'Member removed (customer)',
+      group: 'organizations',
+      offAfterUpgrade: true,
+      variables: [
+        { key: 'organizationName', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'accountClosed', label: 'Set when the customer account was closed too', sampleValue: 'true' },
+        { key: 'newsletterEmail', label: 'Address of a newsletter subscription that goes on', sampleValue: 'anna@example.com' },
+        { key: 'unsubscribeUrl', label: 'Newsletter unsubscribe link', sampleValue: 'https://shop.example/newsletter/unsubscribe?token=…' },
       ],
     },
     // The registration reply is the same for every tax ID; a tax ID that
@@ -1099,6 +1132,8 @@ export const manifest = defineModuleManifest({
     { code: 'ORGANIZATION_HAS_CHILDREN', tokens: ['has_children'] },
     { code: 'ORGANIZATION_SUSPENDED' },
     { code: 'ORGANIZATION_TAX_ID_EXISTS' },
+    // Issue #3292 — a new Polish tax id whose last digit does not match.
+    { code: 'ORGANIZATION_TAX_ID_INVALID' },
     // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
     { code: 'ORGANIZATION_JOIN_REQUEST_LIMIT' },
     { code: 'ORGANIZATION_JOIN_REQUEST_OPEN' },
@@ -1285,6 +1320,9 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationTaxIdValidation', property: 'organizationId', disposition: 'kept' },
           // `specs/188-policy-points/` — why the loser was approved or held stays its own history.
           { entity: 'OrganizationModerationEvaluation', property: 'organizationId', disposition: 'kept' },
+          // Issue #1031 — the loser's past values stay its own history; what the survivor took
+          // over is a row of the survivor, which the finalize writes.
+          { entity: 'OrganizationValueChange', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
           // `specs/191-membership-join-requests/` — an approval keeps where it placed the person.

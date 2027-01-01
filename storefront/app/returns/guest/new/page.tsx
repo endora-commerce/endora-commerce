@@ -7,14 +7,18 @@ import { StorefrontApiError } from '../../../../lib/api/client';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { RETURNS_ATTEMPT_COOKIE, decodeReturnsAttempt } from '../../../../lib/returns/returnForm';
+import { RETURNS_ATTEMPT_COOKIE, attemptFor } from '../../../../lib/returns/returnForm';
+import { GUEST_FORM_PATH } from '../../../../lib/returns/guest';
 import { getServerContext } from '../../../../lib/server-context';
 import { getReturnsGuestSession, getSessionCookie } from '../../../../lib/session';
 import { OffPlatformForm } from '../../../../components/returns/OffPlatformForm';
 import { GuestDisabledNotice } from '../../../../components/returns/GuestNotices';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('returns.elsewhere.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The guest's complaint form, `/returns/guest/new` (`specs/181-guest-complaints/` US1
@@ -56,7 +60,7 @@ export default async function GuestComplaintFormPage({
     throw error;
   }
 
-  const attempt = decodeReturnsAttempt((await cookies()).get(RETURNS_ATTEMPT_COOKIE)?.value);
+  const attempt = attemptFor((await cookies()).get(RETURNS_ATTEMPT_COOKIE)?.value, GUEST_FORM_PATH, params.error !== undefined);
   const errors = attempt && attempt.errors.length > 0 ? attempt.errors : params.error ? [params.error] : [];
   return (
     <OffPlatformForm

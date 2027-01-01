@@ -59,6 +59,7 @@ export class CustomerNotification {
   @Property({ type: 'string', length: 64 })
   kind!: string;
 
+  // merge-participation: no-host-reference — producers name their own records (quote_request, related_payer_request, related_payer_link, organization_join_request); the Organization is organizationId, declared re_point. A producer naming an Organization or Project here must have this module declare it first
   @Property({ type: 'string', length: 64, nullable: true })
   subjectType?: string | null;
 

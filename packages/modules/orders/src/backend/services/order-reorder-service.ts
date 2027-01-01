@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
+import { ERROR_CODES, isUuidShape, type ReorderUnavailableReason } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Order } from '../entities/order.entity.js';
 import type {
@@ -19,16 +19,19 @@ import {
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { loadArrangedOrderLines } from './order-line-order.js';
 import { OrderAccessService } from './order-access-service.js';
+import { assertOrderLinesFor, orderLineRefs, type OrderLineCheck, type OrderLineVisibility } from './admin-product-visibility.js';
 
 export interface ReorderUnavailableItem {
   productId: string;
   variantId?: string | null;
-  reason: 'discontinued' | 'out_of_catalog_scope' | 'out_of_stock' | 'no_price';
+  reason: ReorderUnavailableReason;
 }
 
 export interface ReorderResult {
   cartId: string;
   checkoutUrl: string;
+  /** How many of the order's lines are in the basket now. */
+  addedCount: number;
   unavailableItems: ReorderUnavailableItem[];
 }
 
@@ -65,6 +68,8 @@ export class OrderReorderService {
     private readonly resolveReorderEnabled?: (salesChannelId: string) => Promise<boolean>,
     private readonly mailer?: EmailMailerPort,
     private readonly getTransactionalEmailSender?: () => TransactionalEmailSender | undefined,
+    /** Spec 202 (T081a, FR-039) — the operator's line check; absent, an operator's reorder is refused. */
+    private readonly productVisibility?: OrderLineVisibility,
   ) {
     this.#access = new OrderAccessService(organizationPermissions);
   }
@@ -72,7 +77,15 @@ export class OrderReorderService {
   async reorder(
     orderId: string,
     ctx: ReorderContext,
-    opts: { notifyCustomer?: boolean } = {},
+    opts: {
+      notifyCustomer?: boolean;
+      /**
+       * Spec 202 (FR-039, review 3a) — whom the order's lines are checked against a visibility
+       * category for: the administrator the admin route names, or `{ kind: 'buyer' }` for the
+       * buyer's reorder. Required; `notifyCustomer` has no say in it.
+       */
+      lineCheck: OrderLineCheck;
+    },
   ): Promise<ReorderResult> {
     // The marker that used to sit here is gone with the write it exempted
     // (feature 075): this method no longer touches `carts`' tables at all — it
@@ -97,6 +110,10 @@ export class OrderReorderService {
 
     // Feature 159 — the lines in the order's display order.
     const items = (await loadArrangedOrderLines(em, orderId)).lines;
+    // Spec 202 (FR-039, research R-23 decision 3) — an operator's reorder is refused for a line
+    // outside their visibility category, `items.<i>` being the line's index in this display
+    // order (every line, before any is set aside as discontinued), and nothing is seeded.
+    await assertOrderLinesFor(this.productVisibility, opts.lineCheck, orderLineRefs(items));
     const productIds = [...new Set(items.map((it) => it.productId))];
     // `liveOnly` is the soft-delete half of the predicate; the other half is
     // archiving (feature 163, FR-019): an archived product is `discontinued`
@@ -173,7 +190,18 @@ export class OrderReorderService {
       { dropUnorderable: true },
     );
     for (const line of cart.unorderable ?? []) {
-      unavailableItems.push({ productId: line.productId, variantId: line.variantId, reason: 'no_price' });
+      unavailableItems.push({
+        productId: line.productId,
+        variantId: line.variantId,
+        // Issue #3376 — a set of an earlier order, whose contents nobody chose.
+        // Issue #3558 — nor is a variant chosen for a line of an earlier order that names none.
+        reason:
+          line.reason === 'composite'
+            ? 'composite_product'
+            : line.reason === 'variant_required' || line.reason === 'variant_unavailable' || line.reason === 'out_of_stock'
+              ? line.reason
+              : 'no_price',
+      });
     }
 
     if (opts.notifyCustomer) await this.notify(em, order);
@@ -181,6 +209,7 @@ export class OrderReorderService {
     return {
       cartId: cart.cart.id,
       checkoutUrl: `/checkout?cartId=${cart.cart.id}&reorderOf=${order.id}`,
+      addedCount: items.length - unavailableItems.length,
       unavailableItems,
     };
   }
@@ -202,6 +231,7 @@ export class OrderReorderService {
         orderId: order.id,
         code: 'reorder_created',
         to: customer.email,
+        buyerLanguage: customer.preferredLanguage,
         messageId: `order_reorder:${order.id}`,
         variables: { order: { sourceBusinessId: order.businessId, id: order.id } },
         meta: { sourceOrderId: order.id, kind: 'order_reorder' },

@@ -4,6 +4,8 @@ import {
   type EmailBlockFailureReporter,
   type EmailBlockRenderers,
 } from '@endora-commerce/email-components/render/block-renderers';
+import type { EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
+import type { EmailOrderLabelOverrides } from '@endora-commerce/email-components/render/order-labels';
 import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
@@ -30,6 +32,13 @@ export interface RenderTransactionalEmailInput {
   readonly blockRenderers?: () => EmailBlockRenderers;
   /** Told about a contributed block that threw; the message still renders. */
   readonly onBlockFailure?: EmailBlockFailureReporter;
+  /**
+   * The order labels resolved in the message's language (issue #2457); a field
+   * absent here is `email-components`' built-in label for `language`.
+   */
+  readonly orderLabels?: EmailOrderLabelOverrides;
+  /** The default footer in the message's language and the shop's name (issue #3076). */
+  readonly layoutTexts?: EmailLayoutTexts;
 }
 
 /**
@@ -44,7 +53,16 @@ export function renderTransactionalEmail(
 ): RenderedTransactionalEmail {
   const ctx: Record<string, unknown> = {
     ...input.variables,
-    branding: { logoUrl: input.branding.logoUrl, accentColor: input.branding.accentColor },
+    branding: {
+      logoUrl: input.branding.logoUrl,
+      accentColor: input.branding.accentColor,
+      shopName: input.layoutTexts?.shopName ?? '',
+    },
+  };
+  // The name goes in as a variable, so nothing an operator typed is read as a directive.
+  const layoutTexts: EmailLayoutTexts = {
+    ...input.layoutTexts,
+    ...(input.layoutTexts?.shopName ? { shopName: '{{var branding.shopName}}' } : {}),
   };
   const contributed = emailBlockRendering(input.blockRenderers?.(), input.onBlockFailure);
   const html = renderDirectives(
@@ -52,6 +70,8 @@ export function renderTransactionalEmail(
       embeds: input.embeds,
       accentColor: input.branding.accentColor,
       language: input.language,
+      ...(input.orderLabels ? { orderLabels: input.orderLabels } : {}),
+      layoutTexts,
       ...contributed,
     }),
     ctx,
@@ -62,6 +82,8 @@ export function renderTransactionalEmail(
       embeds: input.embeds,
       accentColor: input.branding.accentColor,
       language: input.language,
+      ...(input.orderLabels ? { orderLabels: input.orderLabels } : {}),
+      layoutTexts,
       ...contributed,
     }),
     ctx,

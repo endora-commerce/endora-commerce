@@ -45,7 +45,7 @@ const settings = defineModuleSettingsManifest({
       code: CUSTOMERS_SETTING_CODES.DELETION_RETENTION_DAYS,
       name: 'Customer deletion retention window (days)',
       description:
-        'Number of days a deleted Customer account can be restored before its personal data is permanently anonymized. Default 365 (1 year).',
+        'Number of days a deleted Customer account can be restored before its personal data is permanently anonymized. The proof of the customer\'s e-mail consents is kept for six more years. Default 365 (1 year).',
       groupCode: 'customers',
       valueType: 'number',
       defaultValue: 365,
@@ -110,8 +110,7 @@ export const manifest = defineModuleManifest({
   // the buyer's **organisation's** addresses, and this module used to query
   // that module's table itself. It reads `addressReadPort` now — and, since
   // `specs/173-b2c-address-book-merge/`, writes through `addressServicePort`:
-  // the release-1 job moves B2C personal-book rows into the personal
-  // Organization's book, and the retention sweep anonymizes that book. Binding,
+  // the retention sweep anonymizes a personal Organization's book. Binding,
   // and unremarkably so — `addresses` is non-deactivatable, so the edge has no
   // absent state to declare a degrade for.
   //
@@ -200,14 +199,11 @@ export const manifest = defineModuleManifest({
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   /**
-   * Three codes this module raises.
+   * The codes this module raises.
    *
-   * **`CUSTOMER_ADDRESS_BOOK_RETIRED`** (`specs/173-b2c-address-book-merge/`
-   * release 1, OD-8) — every former personal-address-book endpoint answers
-   * `410 Gone` with it, for every caller. Its sentence is in this module's
-   * bundle, in both languages (`errors.CUSTOMER_ADDRESS_BOOK_RETIRED`). It
-   * replaced `CUSTOMER_ADDRESS_NOT_FOUND`, which nothing raises any more, and
-   * goes itself in release 2, with the stub routes.
+   * `CUSTOMER_ADDRESS_BOOK_RETIRED` (`specs/173-b2c-address-book-merge/`
+   * release 1, OD-8) was the `410` of the retired personal address book's
+   * endpoints; release 2 removed the routes and the code with the book.
    *
    * **`REGISTRATION_REQUIRES_ORGANIZATION` is T2, not T1** (D-129's sweep,
    * `specs/090-module-owned-error-codes/d129-sweep.md`). Its noun is a
@@ -234,7 +230,6 @@ export const manifest = defineModuleManifest({
     // write when a stored customer field is keyed `extensions` and slot values
     // are sent; `details` are `{ key }`, no `code`.
     { code: 'CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN' },
-    { code: 'CUSTOMER_ADDRESS_BOOK_RETIRED' },
     { code: 'PREFERRED_LANGUAGE_NOT_OFFERED' },
     { code: 'REGISTRATION_REQUIRES_ORGANIZATION' },
   ],

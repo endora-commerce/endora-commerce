@@ -11,6 +11,7 @@ import { manifest } from '../../../../packages/modules/catalog/dist/manifest.js'
 import { ProductScopesService } from '../../../../packages/modules/catalog/dist/backend/services/product-scopes.service.js';
 import { CatalogAdminService, type CatalogEventBus } from '../../../../packages/modules/catalog/dist/backend/services/catalog-admin.service.js';
 import { CatalogBulkUpdateService } from '../../../../packages/modules/catalog/dist/backend/services/catalog-bulk-update.service.js';
+import { SYSTEM_PRODUCT_SCOPE } from '../../../../packages/modules/catalog/dist/backend/services/admin-product-visibility.js';
 import { productFieldSetRegistration } from '../../../../packages/modules/catalog/dist/backend/forms/product-field-set.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -19,9 +20,10 @@ import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/sco
 /**
  * `specs/193-admin-form-extensions/` WP-P3, T112 (D-300.35, D-300.36, FR-113,
  * FR-124) — `product.scopes.update`, the Availability section's per-channel
- * write (`PATCH …/products/:id/scopes`, and per product the bulk scoped-status
- * edit), is a scoped rule-check-only writer of the product field set's
- * `status`, on a real database: a tightened status is held at Channel and at
+ * write (`PATCH …/products/:id/scopes`; per product, the bulk scoped-status edit
+ * runs the same write as `product.bulk_update.scoped_status` since
+ * `specs/202-product-visibility-rules/` amended D-300.36), is a scoped writer of
+ * the product field set's `status`, on a real database: a tightened status is held at Channel and at
  * Channel × language, and a refusal rolls the whole write back — no scope row,
  * no audit entry. A `writePermission` on status is asked of a write that
  * changes a status, and of no other.
@@ -76,7 +78,9 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
   /**
    * The bulk edit as `catalog` composes it (`CatalogBulkUpdateService`), every Command of it on the
    * one rule-checked bus: each product's `product.bulk_update.item`, then its channel memberships,
-   * then its scoped status through `product.scopes.update` — three writes, each its own transaction.
+   * then its scoped status through `product.bulk_update.scoped_status` (the scopes write under the
+   * bulk edit's own action, `specs/202-product-visibility-rules/` amended D-300.36) — three writes,
+   * each its own transaction.
    */
   function bulkUnder(overrides: readonly FieldOverride[]): CatalogBulkUpdateService {
     const em = (): EntityManager => h.orm.em.fork();
@@ -166,8 +170,8 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
   });
 
   /**
-   * Issue #2114 (follow-up of #2093) — the bulk edit of a channel status runs `product.scopes.update`
-   * per product, so a tightened status refuses that product's scope write and reports the product
+   * Issue #2114 (follow-up of #2093) — the bulk edit of a channel status runs the scopes write per
+   * product (as `product.bulk_update.scoped_status`), so a tightened status refuses that product's scope write and reports the product
    * failed; the other products still change. A bulk edit is not one write: what the same request
    * set before the scope write — the product's own fields (`product.bulk_update.item`) and its
    * channel memberships — is committed already and stays. Only the status write is rolled back.
@@ -181,7 +185,8 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
 
     const runBulk = (overrides: readonly FieldOverride[], productIds: string[], fields: Record<string, unknown>) =>
       withSystemScopeActingFor(TEST_ADMIN_ID, '2114 bulk scoped status under a field rule', () =>
-        bulkUnder(overrides).bulkUpdate({ productIds, fields } as never),
+        // Spec 202 (`202-product-visibility-rules`) — the operator's product read scope: unnarrowed here.
+        bulkUnder(overrides).bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds, fields } as never),
       );
 
     it('fails the product whose channel status the rule refuses, and keeps what the bulk edit wrote before it', async () => {
@@ -199,9 +204,10 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
         reason: 'validation_failed',
         details: { code: ERROR_CODES.FIELD_RULE_VIOLATION },
       });
-      // The status write is rolled back: no scope row, no `product.scopes.update` entry.
+      // The status write is rolled back: no scope row, no scope-write audit entry under either action.
       expect(await channelStatusAt(product, second)).toBeUndefined();
       expect(await auditsFor(product)).toBe(0);
+      expect(await auditsFor(product, 'product.bulk_update.scoped_status')).toBe(0);
       // What committed before it stays: the product's own field and the channel membership.
       expect(await visibilityOf(product)).toBe('logged_in_only');
       expect(await auditsFor(product, 'product.bulk_update.item')).toBe(1);

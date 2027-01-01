@@ -17,7 +17,7 @@ import {
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { useAuth } from '@endora-commerce/admin-kit/lib';
+import { useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { blogClient } from '../api/blog-client.js';
 import { loadErrorMessage } from '../components/list-errors.js';
@@ -25,11 +25,6 @@ import { TagDialog } from '../components/TagDialog.js';
 
 /** `GET /api/v1/admin/blog/tags` serves at most 100 tags a page. */
 const MAX_PAGE_SIZE = 100;
-
-function pickName(name: Record<string, string> | undefined | null, fallback: string): string {
-  if (!name) return fallback;
-  return name['en-US'] ?? Object.values(name)[0] ?? fallback;
-}
 
 const rowId = (row: { id: string }): string => row.id;
 
@@ -46,6 +41,8 @@ type Notice = { kind: 'done' | 'blocked'; text: string };
  */
 export function BlogTagListPage(): ReactNode {
   const t = useTranslation('blog');
+  // Issue #2602 — a post's, tag's or category's name in the admin's language.
+  const pickName = useAdminName();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('blog.write');
   const { confirm, confirmDialog } = useConfirmDialog();

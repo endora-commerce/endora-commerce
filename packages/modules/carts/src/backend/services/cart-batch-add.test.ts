@@ -15,7 +15,9 @@ import {
   type ProductDisplayModePort,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError, SalesChannel } from '@endora-commerce/platform/kernel';
+import type { Command } from '@endora-commerce/platform/commands';
 import { Cart } from '../entities/cart.entity.js';
+import { CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { CART_MAX_LINES, CartService, type CustomerContext } from './cart-service.js';
 
@@ -123,7 +125,8 @@ interface Rig {
     findById: ReturnType<typeof vi.fn>;
     listPackagingUnitsByProductIds: ReturnType<typeof vi.fn>;
   };
-  audits: unknown[];
+  /** The Commands the line writes ran, by action (issue #2474). */
+  audits: string[];
   availability: CatalogProductAvailabilityPort;
   channelReads: { getById: ReturnType<typeof vi.fn> };
 }
@@ -147,9 +150,12 @@ function rig(
   const items: Row[] = options.items ?? [];
   const writes = { flushes: 0, created: 0 };
   const products = options.products ?? PRODUCTS;
+  const history: Row[] = [];
+  const entityOf = new WeakMap<Row, unknown>();
   const tableOf = (entity: unknown): Row[] => {
     if (entity === Cart) return carts;
     if (entity === CartItem) return items;
+    if (entity === CartAuditEntry) return history;
     throw new Error(`carts queried an entity it does not own: ${String(entity)}`);
   };
   const em = {
@@ -165,17 +171,42 @@ function rig(
       writes.created += 1;
       const row: Row = { id: randomUUID(), ...data };
       if (entity === Cart) row['sourceQuoteRequestId'] ??= null;
+      // The entity's own default, which the cart's history reads by.
+      if (entity === CartAuditEntry) row['occurredAt'] ??= new Date();
+      entityOf.set(row, entity);
       return row;
     },
     // Returns the manager, as MikroORM's does, so `persist(row).flush()` is
     // this `persist` and this `flush`.
     persist: (row: Row): EntityManager => {
-      const table = 'cartId' in row ? items : carts;
+      const table = tableOf(entityOf.get(row) ?? ('cartId' in row ? CartItem : Cart));
       if (!table.includes(row)) table.push(row);
       return em;
     },
     flush: async () => {
       writes.flushes += 1;
+    },
+    // Opening a basket (issue #3097), and `lockCart`'s `lock_timeout`.
+    execute: async (statement: string, params: unknown[]) => {
+      if (statement.includes('lock_timeout')) return [];
+      if (!statement.includes('insert into "carts"')) throw new Error(`unexpected statement: ${statement}`);
+      const [id, customerAccountId, organizationId, anonymousCartToken, salesChannelId] = params;
+      writes.created += 1;
+      carts.push({
+        id: id as string,
+        customerAccountId,
+        organizationId,
+        anonymousCartToken,
+        salesChannelId,
+        status: 'active',
+        sourceQuoteRequestId: null,
+      });
+      return [{ id }];
+    },
+    findOneOrFail: async (entity: unknown, where: Record<string, unknown>) => {
+      const row = tableOf(entity).find((candidate) => matches(candidate, where));
+      if (!row) throw new Error('not found');
+      return row;
     },
     remove: (row: Row) => {
       for (const table of [carts, items]) {
@@ -196,6 +227,8 @@ function rig(
     findById: vi.fn(options.findById ?? (async (id: string) => products.get(id) ?? null)),
     findPackagingUnitInProduct: async (productId: string, unitId: string) =>
       UNITS.find((u) => u.id === unitId && u.productId === productId) ?? null,
+    listVariantsByProductIds: async (ids: readonly string[]) =>
+      [RED, BLUE].filter(() => ids.includes(A)).map((id) => ({ id, parentProductId: A })),
     listPackagingUnitsByProductIds: vi.fn(async (ids: readonly string[]) =>
       UNITS.filter((u) => ids.includes(u.productId)),
     ),
@@ -268,8 +301,15 @@ function rig(
   } as unknown as CatalogProductAvailabilityPort;
   // Asked only when no price list holds the product (issue #236).
   const displayModes: ProductDisplayModePort = { resolveDisplayMode: async () => 'gross_only' };
-  const audits: unknown[] = [];
-  const auditService = { record: async (entry: unknown) => void audits.push(entry) };
+  // The Command Bus: runs each Command on the rig's manager, its children
+  // through `ctx.run`, and records its action as the bus records its entry.
+  const audits: string[] = [];
+  const execute = async <T>(command: Command<T>): Promise<T> => {
+    const outcome = await command.run({ em, actor: {} as never, run: execute });
+    if (!outcome.skipAudit) audits.push(command.action);
+    return outcome.result;
+  };
+  const commandBus = { run: execute };
   const channelReads = {
     getById: vi.fn(async (id: string) => {
       const defaultLanguage = options.channelDefaultLanguages?.[id];
@@ -284,8 +324,7 @@ function rig(
     organizations,
     displayModes,
     availability,
-    undefined,
-    auditService as never,
+    commandBus,
     undefined,
     channelReads as never,
   );
@@ -443,6 +482,30 @@ describe('addItems — resolution first (F1, FR-035)', () => {
     expect(r.writes).toEqual({ flushes: 0, created: 0 });
   });
 
+  it('a batch refused as a whole writes nothing for a line without a price, nor past the line cap', async () => {
+    const unpriced = rig({
+      carts: [existingCart()],
+      resolveLinePrice: async ({ product: p }) =>
+        p.id === B
+          ? { amount: '10.00', currency: 'PLN', priceListId: 'pl-1', isSale: false, bracketStartQuantity: 1, displayMode: 'gross_only' }
+          : null,
+    });
+    const whole = { onLineError: 'throw', onBelowMinimum: 'throw' } as const;
+    const lines = [
+      { productId: B, quantity: 1 },
+      { productId: C, quantity: 10 },
+    ];
+    await expect(unpriced.service.addItems(ACTOR, lines, whole)).rejects.toMatchObject({ code: ERROR_CODES.CART_PRODUCT_UNPRICED });
+    expect(unpriced.items).toHaveLength(0);
+
+    const held = Array.from({ length: CART_MAX_LINES - 1 }, (_, at) => ({
+      id: `held-${at}`, cartId: 'cart-1', productId: `other-${at}`, variantId: null, packagingUnitId: null, quantity: 1,
+    }));
+    const full = rig({ carts: [existingCart()], items: [...held] });
+    await expect(full.service.addItems(ACTOR, lines, whole)).rejects.toMatchObject({ code: ERROR_CODES.CART_LINE_CAP_EXCEEDED });
+    expect(full.items).toHaveLength(CART_MAX_LINES - 1);
+  });
+
   it('a quantity below one is a resolution failure like addItem\'s', async () => {
     const r = rig({ carts: [existingCart()] });
     const result = await r.service.addItems(ACTOR, [{ productId: B, quantity: 0 }], { onLineError: 'report' });
@@ -458,6 +521,80 @@ describe('addItems — resolution first (F1, FR-035)', () => {
         },
       },
     ]);
+  });
+});
+
+// ── a cart closed while the batch is written ────────────────────────────────
+
+describe('addItems — a cart closed before a line is written', () => {
+  /** The order of the cart closes it, which empties it, while the first line of `closesAt` is priced. */
+  function closingRig(closesAt: string, atPricing = 1): Rig {
+    let closed = false;
+    let pricings = 0;
+    const r: Rig = rig({
+      carts: [existingCart()],
+      items: [{ id: 'held', cartId: 'cart-1', productId: C, variantId: null, packagingUnitId: null, quantity: 5 }],
+      resolveLinePrice: async ({ product: p }) => {
+        if (p.id === closesAt) pricings += 1;
+        if (pricings === atPricing && !closed) {
+          closed = true;
+          r.carts[0]!['status'] = 'completed';
+          r.items.splice(0, r.items.length, ...r.items.filter((i) => i['cartId'] !== 'cart-1'));
+        }
+        return { amount: '10.00', currency: 'PLN', priceListId: 'pl-1', isSale: false, bracketStartQuantity: 1, displayMode: 'gross_only' };
+      },
+    });
+    return r;
+  }
+
+  it('the rest of the batch goes into the next cart', async () => {
+    const r = closingRig(A);
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: B, quantity: 1 },
+        { productId: A, variantId: RED, quantity: 10 },
+      ],
+      { onLineError: 'throw' },
+    );
+    expect(result.outcomes.map((o) => o.status)).toEqual(['added', 'added']);
+    expect(r.carts).toHaveLength(2);
+    const next = r.carts[1]!.id;
+    expect(result.cart.id).toBe(next);
+    expect(r.items.map((i) => [i['cartId'], i['productId']])).toEqual([[next, A]]);
+  });
+
+  it('the rest is judged against the minimums with the next cart', async () => {
+    const r = closingRig(C);
+    // 5 held + 5 reach the minimum of 10 in the first cart; 5 alone do not in the next.
+    const result = await r.service.addItems(ACTOR, [{ productId: C, quantity: 5 }], { onLineError: 'report' });
+    expect(result.outcomes).toMatchObject([{ index: 0, status: 'below_minimum', minimum: 10 }]);
+    expect(r.items).toHaveLength(0);
+  });
+
+  it("'throw' reports a line below a minimum there once a line was written", async () => {
+    // Its first pricing is the whole batch's, asked before anything is written.
+    const r = closingRig(C, 2);
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: B, quantity: 1 },
+        { productId: C, quantity: 5 },
+      ],
+      { onLineError: 'throw', onBelowMinimum: 'throw' },
+    );
+    expect(result.outcomes).toMatchObject([
+      { index: 0, status: 'added' },
+      { index: 1, status: 'below_minimum', minimum: 10 },
+    ]);
+  });
+
+  it("'throw' still refuses the batch there while nothing was written", async () => {
+    const r = closingRig(C);
+    await expect(
+      r.service.addItems(ACTOR, [{ productId: C, quantity: 5 }], { onLineError: 'throw', onBelowMinimum: 'throw' }),
+    ).rejects.toMatchObject({ statusCode: 422, code: ERROR_CODES.PRODUCT_BELOW_MINIMUM_QUANTITY });
+    expect(r.items).toHaveLength(0);
   });
 });
 
@@ -597,7 +734,7 @@ describe('addItems — two passes with the cart (D1, FR-006a)', () => {
       ACTOR,
       [
         { productId: B, quantity: 1 },
-        { productId: A, quantity: 2 },
+        { productId: A, variantId: RED, quantity: 2 },
         { productId: UNKNOWN, quantity: 1 },
         { productId: B, quantity: 2 },
       ],
@@ -611,7 +748,7 @@ describe('addItems — two passes with the cart (D1, FR-006a)', () => {
     ]);
     // The two B lines share (product, variant, unit) and so one cart line, as addItem bumps.
     expect(r.items.map((i) => [i.productId, i.quantity])).toEqual([[B, 3]]);
-    expect(r.audits).toHaveLength(2);
+    expect(r.audits).toEqual(['cart.line_added', 'cart.line_added']);
   });
 });
 
@@ -626,7 +763,7 @@ describe('addItems — the add step and the error modes', () => {
         [
           { productId: B, quantity: 1 },
           { productId: Q, quantity: 1 },
-          { productId: B, quantity: 1, variantId: RED },
+          { productId: A, quantity: 10, variantId: RED },
         ],
         { onLineError: 'throw' },
       ),
@@ -641,7 +778,7 @@ describe('addItems — the add step and the error modes', () => {
       [
         { productId: B, quantity: 1 },
         { productId: Q, quantity: 1 },
-        { productId: B, quantity: 1, variantId: RED },
+        { productId: A, quantity: 10, variantId: RED },
       ],
       { onLineError: 'report' },
     );
@@ -661,6 +798,25 @@ describe('addItems — the add step and the error modes', () => {
       },
       { index: 2, status: 'added' },
     ]);
+  });
+
+  it('a product sold in variants is refused without one, and so is a variant of another product (#3558)', async () => {
+    const r = rig({ carts: [existingCart()] });
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: A, quantity: 10 },
+        { productId: B, quantity: 1, variantId: RED },
+        { productId: B, quantity: 1 },
+      ],
+      { onLineError: 'report' },
+    );
+    expect(result.outcomes).toMatchObject([
+      { index: 0, status: 'failed', error: { status: 422, code: ERROR_CODES.PRODUCT_VARIANT_REQUIRED, details: { productId: A } } },
+      { index: 1, status: 'failed', error: { status: 422, code: ERROR_CODES.PRODUCT_VARIANT_NOT_FOUND, details: { variantId: RED } } },
+      { index: 2, status: 'added' },
+    ]);
+    expect(r.items.map((i) => i.productId)).toEqual([B]);
   });
 
   it('a switched-off catalogue is rethrown in either mode, never reported as a line', async () => {

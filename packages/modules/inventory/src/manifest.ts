@@ -192,6 +192,11 @@ export const manifest = defineModuleManifest({
   // owner is non-deactivatable, so the declaration buys install and migration
   // order rather than a flip-time refusal.
   dependencies: [
+    // `_i18n` owns `adminI18nService`, from which the low-stock alert's fallback
+    // text is written in the system-default channel's language (issue #2581). It
+    // declares `activation.nonDeactivatable`, so the edge costs no operator an
+    // activation control.
+    '_i18n',
     'audit_logs',
     'auth',
     'catalog',
@@ -217,6 +222,33 @@ export const manifest = defineModuleManifest({
         'effectively present, so an absent contributor costs the host nothing and an ' +
         'absent host holds a table nobody walks. Declaring the edge would make an ' +
         'optional assistant undeactivatable for as long as stock is tracked.',
+    },
+    {
+      // `specs/219-erp-stock-sync/` FR-020, FR-024.
+      moduleId: 'api_keys',
+      name: 'requireApiKey',
+      kind: 'refuses-without',
+      whenAbsent:
+        'an ERP can no longer push stock: the stock synchronisation endpoints answer 503 until API keys are switched back on',
+      reason:
+        'The gate on `/api/v1/external/inventory/stock-syncs`, the only caller of which is a machine holding an ' +
+        '`inventory:write` key. Not `dependencies`: that would make API keys impossible to switch off while stock ' +
+        'is tracked, and an operator who has no integration must keep that switch. Not `degrades-without` with a ' +
+        '401 either: an ERP reads 401 as a revoked key and stops, while 503 says the door is shut on purpose and ' +
+        'to come back. No other surface of this module reads the gate.',
+    },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the inventory admin lists and the set-stock assistant tool are not narrowed by role: every ' +
+        'administrator sees and addresses every product, exactly as before the feature',
+      reason:
+        'Spec 202 (T052, FR-083, FR-081). The stock lists embed the caller\'s product predicate and ' +
+        'the set-stock tool asks whether the product is hidden. `product_visibility_rules` is ' +
+        'deactivatable and off by default: presence is probed in front of the port (`index.ts`), ' +
+        'absent reads as the system scope, and a call made while present is never caught.',
     },
   ],
   /**
@@ -254,11 +286,14 @@ export const manifest = defineModuleManifest({
     { code: 'inventory:write', label: 'Manage stock and warehouses' },
   ],
   /**
-   * The thirteen error codes this module owns — feature 090 Phase 3
+   * The error codes this module owns — feature 090 Phase 3
    * (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`
    * §1.1). This is where the sentence for each is looked up from: `errors.<CODE>`
-   * in this module's own `i18n/{en,pl}.json`, which already holds all thirteen in
+   * in this module's own `i18n/{en,pl}.json`, which holds every one of them in
    * both languages.
+   *
+   * The six `STOCK_SYNC_*` codes are new with `specs/219-erp-stock-sync/` and
+   * owned here from the start; the paragraph below is about the rest.
    *
    * The list is answer-preserving, not a judgement (§6.2 and §6.5): it is exactly
    * what the prefix chain that used to route error codes sent here, copied from
@@ -290,11 +325,21 @@ export const manifest = defineModuleManifest({
     { code: 'CHANNEL_WAREHOUSE_NOT_FOUND' },
     { code: 'STOCK_IMPORT_INVALID_FILE' },
     { code: 'STOCK_LEVEL_NOT_FOUND' },
-    { code: 'STOCK_UNAVAILABLE' },
+    // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
+    { code: 'STOCK_SYNC_DUPLICATE_SKU' },
+    { code: 'STOCK_SYNC_EMPTY' },
+    { code: 'STOCK_MODE_CHANGED' },
+    { code: 'STOCK_SYNC_INCOMPLETE' },
+    { code: 'STOCK_SYNC_NOT_FOUND' },
+    { code: 'STOCK_SYNC_NOT_OPEN' },
+    { code: 'STOCK_SYNC_SNAPSHOT_INVALID' },
+    { code: 'STOCK_VARIANTS_CHANGED' },
+    { code: 'STOCK_UNAVAILABLE', tokens: ['no_warehouse_for_organization'] },
     { code: 'THRESHOLDS_INVALID' },
     { code: 'WAREHOUSE_CANNOT_DELETE_DEFAULT' },
     { code: 'WAREHOUSE_CODE_TAKEN' },
     { code: 'WAREHOUSE_HAS_STOCK' },
+    { code: 'FULFILMENT_WAREHOUSE_ORDER_REQUIRED' },
     { code: 'WAREHOUSE_INVALID_CODE' },
     { code: 'WAREHOUSE_IS_DEFAULT_FOR_CHANNELS' },
     { code: 'WAREHOUSE_NOT_FOUND' },
@@ -302,7 +347,12 @@ export const manifest = defineModuleManifest({
   settings,
   // Feature 073 (Constitution XVII) — the operator's activation control.
   demo,
-  activation: { settingCode: 'inventory.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
+  // module is off waits for its next pass after it is switched on again.
+  activation: { settingCode: 'inventory.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /** Issue #3935 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
+  erasureActions: ['availability_notification.erase_for_account'],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   // Feature 047 — admin-editable transactional emails owned by this module.
@@ -316,6 +366,33 @@ export const manifest = defineModuleManifest({
         { key: 'product.sku', label: 'Product SKU', sampleValue: 'WID-001' },
         { key: 'cumulativeOnHand', label: 'Cumulative on-hand', sampleValue: '3' },
         { key: 'threshold', label: 'Threshold', sampleValue: '5' },
+      ],
+    },
+    {
+      code: 'low_stock_digest',
+      name: 'Low stock after a stock update',
+      group: 'inventory',
+      variables: [
+        { key: 'digest.productCount', label: 'Number of products', sampleValue: '2' },
+        {
+          key: 'digest.productList',
+          label: 'The products, one per line: name (SKU): on-hand / threshold',
+          sampleValue: 'Widget (WID-001): 0 / 5\nGadget (GAD-002): 3 / 10',
+        },
+        { key: 'digest.moreCount', label: 'Products left out of the list (empty when none)', sampleValue: '12' },
+      ],
+    },
+    {
+      code: 'stock_sync_variants',
+      name: 'Stock of variants after a stock synchronisation',
+      group: 'inventory',
+      variables: [
+        { key: 'sync.warehouse', label: 'Warehouse code', sampleValue: 'MAIN' },
+        { key: 'sync.stockLeftElsewhere', label: 'Products that still share their stock because another warehouse has stock of them (empty when none)', sampleValue: 'TEE-001' },
+        { key: 'sync.partialProducts', label: 'Products that still share their stock because a variant was missing (empty when none)', sampleValue: 'TEE-002, TEE-003' },
+        { key: 'sync.ignoredProductQuantities', label: 'Products whose own quantity was not used (empty when none)', sampleValue: 'TEE-004' },
+        { key: 'sync.variantsNotInRun', label: 'Variants that were missing and were set to 0 (empty when none)', sampleValue: 'TEE-005-RED' },
+        { key: 'sync.switchedToPerVariant', label: 'Products whose variants have their own stock from now on (empty when none)', sampleValue: 'TEE-006' },
       ],
     },
     {
@@ -445,6 +522,11 @@ export const recentActivity = defineModuleRecentActivity({
       action: 'stock_level.bulk_import',
       icon: 'Upload',
       labelKey: 'activity.verb.stock_level.bulk_import',
+    },
+    {
+      action: 'stock_sync.complete',
+      icon: 'Boxes',
+      labelKey: 'activity.verb.stock_sync.complete',
     },
     {
       action: 'low_stock_threshold.create',

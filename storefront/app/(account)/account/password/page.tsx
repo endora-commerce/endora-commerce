@@ -6,13 +6,16 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { PASSWORD_ERRORS } from '../../../../lib/account/settings-errors';
 import { getServerContext } from '../../../../lib/server-context';
 import { tForLocale } from '../../../../lib/i18n/messages';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.password.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Change password (T154 / FR-040). Re-uses `POST /api/v1/me/password` —
@@ -32,7 +35,7 @@ export default async function ChangePasswordPage({
 
   return (
     <>
-      <h2>{t('account.password.heading')}</h2>
+      <h1>{t('account.password.heading')}</h1>
       {params.status === 'updated' ? (
         <p className="b2b-auth__success">{t('account.password.updated')}</p>
       ) : null}

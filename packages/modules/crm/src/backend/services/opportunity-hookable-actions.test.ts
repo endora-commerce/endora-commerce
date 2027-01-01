@@ -243,7 +243,9 @@ describe('opportunityCommandPort forwards options.extensions to the hookable Com
       ['crm.opportunity.update', { externalId: 'E-2' }],
       ['crm.opportunity.update', { externalId: 'E-3' }],
     ]);
-    expect(h.audits[0]?.stateAfter).toMatchObject({ source: 'erp.sync' });
+    // Issue #2672 — the caller's code is the entry's own column; the state's `source` stays the
+    // Opportunity's origin.
+    expect(h.audits[0]).toMatchObject({ callerSource: 'erp.sync', stateAfter: { source: 'manual' } });
   });
 
   it('an unclaimed key is the bus’s 422 COMMAND_EXTENSION_UNCLAIMED, before anything is written', async () => {

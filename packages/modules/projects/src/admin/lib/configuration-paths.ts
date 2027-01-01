@@ -16,6 +16,8 @@ export const PROJECT_TEMPLATES_PATH = PROJECT_CONFIGURATION_PATH;
 export const PROJECT_TEMPLATE_NEW_PATH = `${PROJECT_CONFIGURATION_PATH}/templates/new`;
 export const PROJECT_ROLES_PATH = `${PROJECT_CONFIGURATION_PATH}/roles`;
 export const PROJECT_LOSS_REASONS_PATH = `${PROJECT_CONFIGURATION_PATH}/loss-reasons`;
+/** `specs/223-project-value-and-parties/` FR-026 — what an Organization does in a Project. */
+export const PROJECT_ORGANIZATION_ROLES_PATH = `${PROJECT_CONFIGURATION_PATH}/organization-roles`;
 
 /** One Template's editor; `new` is the create form's. */
 export function projectTemplatePath(id: string): string {

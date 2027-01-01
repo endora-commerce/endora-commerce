@@ -374,8 +374,9 @@ export class RfqExpiryWorker {
       // answered, the seller may have revised or dated an offer, or another
       // consumer may have expired it. `skip locked` does two jobs: two
       // consumers sweeping at once split the requests rather than queue, and a
-      // transition that holds the row (`underRowLock`) is left to finish —
-      // this pass skips the request and the next one finds it as it then is.
+      // transition that holds the row (a Command, after `lockUnchangedRow`) is
+      // left to finish — this pass skips the request and the next one finds it
+      // as it then is.
       const rows = this.dueRequests(pass.now, pass.rule);
       const locked = await em.execute<
         Array<{ last_activity_at: Date | string; expiry_days: number | string }>

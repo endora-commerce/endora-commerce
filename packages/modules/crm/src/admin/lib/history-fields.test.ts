@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { withoutCallerSource } from './history-fields.js';
+import { recordHistoryChanges } from '@endora-commerce/admin-kit/components';
+import { SILENT_HISTORY_FIELDS, withoutCallerSource } from './history-fields.js';
 
 /**
  * `specs/186-aggregate-ports/` R-21.7 — an `opportunityCommandPort` caller's
@@ -29,5 +30,18 @@ describe('withoutCallerSource', () => {
       before: { number: 'OPP-1' },
       after: null,
     });
+  });
+
+  // Issue #1989: `opportunityCommandPort.unlink(…, { source })` records `after: { source }`,
+  // which this tab strips to `{}`; the admin route records `after: null`. One removal, one drawing.
+  it('draws a link removed through the port as the same removal through the route', () => {
+    const before = { linkId: 'l-1', documentKind: 'order', documentId: 'o-1', syncStatus: 'linked' };
+    const changes = (after: unknown) =>
+      recordHistoryChanges(
+        withoutCallerSource({ action: 'crm.opportunity.link_remove', before, after }),
+        SILENT_HISTORY_FIELDS,
+      );
+    expect(changes({ source: 'erp' })).toEqual(changes(null));
+    expect(changes(null).every((change) => !('before' in change))).toBe(true);
   });
 });

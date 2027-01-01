@@ -12,7 +12,8 @@ import {
 } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 let CH: string;
 
@@ -167,23 +168,26 @@ describe('returns — the default refund recomputed at settlement (#874, #875)',
   }
 
   /** Settle with each line approved at `amounts[i]`, or at the default the case was created with. */
-  function settle(
+  async function settle(
     c: OpenCase,
     opts: { amounts?: number[]; resolutionType?: 'refund' | 'credit' | 'replacement' | 'repair' } = {},
   ) {
     const resolutionType = opts.resolutionType ?? 'refund';
     const movesMoney = resolutionType === 'refund' || resolutionType === 'credit';
+    const lines = c.items.map((it, i) => ({
+      returnCaseItemId: it.id,
+      approvedRefundAmount: movesMoney ? (opts.amounts?.[i] ?? it.defaultRefundAmount) : 0,
+    }));
     return h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/returns/${c.id}/settlement`,
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType,
-        lines: c.items.map((it, i) => ({
-          returnCaseItemId: it.id,
-          approvedRefundAmount: movesMoney ? (opts.amounts?.[i] ?? it.defaultRefundAmount) : 0,
-        })),
-        ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+        // Issue #2787 (PR 3) — a line the operator lowered says what it withheld;
+        // one approved at a default, even one the recompute moved, withholds nothing.
+        lines: movesMoney && opts.amounts ? await withDeductionReasons(h, c.id, lines) : lines,
+        ...(resolutionType === 'refund' ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
       },
     });
   }
@@ -395,8 +399,15 @@ describe('returns — the default refund recomputed at settlement (#874, #875)',
       await receive(complaint);
       await settled(complaint, { amounts: [12.32] });
       const ret = await openCase(o.orderId, [{ orderItemId: o.items[0]!, quantity: 1 }]);
+      const again = await openCase(o.orderId, [{ orderItemId: o.items[0]!, quantity: 1 }], 'complaint');
+      // Issue #921 — a complaint names no earlier one: its amount is a price reduction of its own.
+      expect((await prefill(again))[0]).not.toHaveProperty('earlierComplaints');
+      await reject(again);
       await receive(ret);
+      // A complaint without money is not named, and nothing is once the return is settled.
+      expect((await prefill(ret))[0]).toMatchObject({ earlierComplaints: [{ returnCaseId: complaint.id, amount: 12.32 }] });
       await settled(ret);
+      expect((await prefill(ret))[0]).not.toHaveProperty('earlierComplaints');
       expect(await refundOf(ret)).toBe('12.32');
       expect(await leftPaid(o.orderId, o.total)).toBe('12.30');
     });
@@ -456,7 +467,14 @@ describe('returns — the default refund recomputed at settlement (#874, #875)',
       await settled(complaint, { amounts: [6.15] });
       const ret = await openCase(o.orderId, [{ orderItemId: o.items[0]!, quantity: 1 }]);
       await receive(ret);
-      expect(await prefill(ret)).toEqual([expect.objectContaining({ defaultRefundAmount: 11.03, approvedRefundAmount: 11.03 })]);
+      expect(await prefill(ret)).toEqual([
+        expect.objectContaining({
+          defaultRefundAmount: 11.03,
+          approvedRefundAmount: 11.03,
+          // Issue #921 — the form names the complaint that may be about the same unit.
+          earlierComplaints: [{ returnCaseId: complaint.id, reference: expect.any(String), amount: 6.15 }],
+        }),
+      ]);
       await settled(ret, { amounts: [4.88] });
       expect(await refundOf(ret)).toBe('4.88');
       expect(await stored(ret)).toEqual([['11.03', '1.29', '4.88']]);

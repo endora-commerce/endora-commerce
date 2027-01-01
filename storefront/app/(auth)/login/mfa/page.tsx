@@ -16,16 +16,20 @@ import {
   MFA_STEP_ERRORS,
   signInErrorParam,
 } from '../../../../lib/auth/sign-in-errors';
+import { isTwoStepNotSetUp } from '../../../../lib/auth/mfa-errors';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { tForLocale } from '../../../../lib/i18n/messages';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.mfa.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Storefront second-step screen (feature 042, US1). Reached only after the
@@ -71,6 +75,11 @@ async function verifyAction(formData: FormData): Promise<void> {
   try {
     result = await verifyCustomerMfa({ challengeId, code });
   } catch (err) {
+    if (isTwoStepNotSetUp(err)) {
+      // Issue #3221 — no code can be checked here; the password alone signs in.
+      await clearMfaChallengeCookie();
+      return await localeRedirect(`/login?error=MFA_NOT_SET_UP&next=${encodeURIComponent(next)}`);
+    }
     const errorCode = signInErrorParam(err, 'MFA_VERIFY_FAILED');
     if (errorCode === CHANNEL_NOT_PERMITTED_ERROR) {
       // `specs/154-sales-channel-access/` — the account may not use this store.
@@ -90,9 +99,9 @@ async function verifyAction(formData: FormData): Promise<void> {
   await clearMfaChallengeCookie();
   // Issue #368 — the backend merged the signed-out basket on this call; as on
   // the password step, drop the drained anonymous cookie and flash the notice.
-  if (result.cartMerge?.outcome === 'adopted' || result.cartMerge?.outcome === 'merged') {
+  if (result.basketMerge?.outcome === 'adopted' || result.basketMerge?.outcome === 'merged') {
     await clearAnonCartCookie();
-    await setCartMergeFlash(result.cartMerge.outcome);
+    await setCartMergeFlash(result.basketMerge.outcome);
   }
   return await localeRedirect(next);
 }

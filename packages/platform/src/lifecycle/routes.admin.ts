@@ -32,6 +32,8 @@ import {
   type ModuleActivationResponse,
   type ModuleDeactivationImpact,
   type ModuleListResponse,
+  type ModulePresence,
+  type SurfaceFlags,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '../commands/index.js';
 import type { ApiInterceptorRegistry } from '../http/interceptors/index.js';
@@ -47,6 +49,7 @@ import type { ModuleLifecycleOrchestrator } from './services/orchestrator.js';
 import { effectiveState, toModulePresenceDto } from '../kernel/lifecycle/effective-state.js';
 import { rethrowIfModuleDisabled } from '../kernel/lifecycle/plugin-helpers.js';
 import {
+  activationBlockers,
   makeSetActivationCommand,
   propagateActivationChange,
   type ActivationPropagation,
@@ -72,7 +75,12 @@ import { localizeModuleListItem, type ModuleBundleTranslate } from './module-tex
  * Wire shape for one module. The conjunction is computed once, in the kernel,
  * because a second surface reports a module's presence too (issue #96).
  */
-const toPresenceDto = toModulePresenceDto;
+function toPresenceDto(state: Parameters<typeof toModulePresenceDto>[0]): ModulePresence {
+  const presence = toModulePresenceDto(state);
+  if (!presence.deactivatable || !state.platformAvailable) return presence;
+  const blockedBy = activationBlockers(state.moduleId, !state.operatorActivated);
+  return blockedBy.length === 0 ? presence : { ...presence, activationBlockedBy: blockedBy };
+}
 
 export interface LifecycleAdminDeps {
   orchestrator: ModuleLifecycleOrchestrator;
@@ -139,6 +147,13 @@ export interface ModulePresenceAdminDeps {
    * refuses the switch-off.
    */
   mfaDeactivationGuard: MfaDeactivationGuardPort;
+  /**
+   * `specs/209-quote-led-crm/` R-11 — the declared surface flags' global values
+   * (`./surface-flags.ts`, which never throws). Omitted in a composition that
+   * reads no settings: the payload then carries none, and every surface
+   * conditioned on a flag stays hidden.
+   */
+  surfaceFlags?: () => Promise<SurfaceFlags>;
 }
 
 /**
@@ -233,6 +248,7 @@ export function registerModulePresenceRoutes(
     async (): Promise<AdminModulePresenceResponse> => ({
       modules: effectiveState.all().map(toPresenceDto),
       degraded: effectiveState.isDegraded(),
+      surfaceFlags: deps.surfaceFlags === undefined ? {} : await deps.surfaceFlags(),
     }),
   );
 

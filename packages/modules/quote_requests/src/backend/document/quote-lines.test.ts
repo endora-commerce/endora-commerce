@@ -1,9 +1,11 @@
+import { singleRateVat } from '../services/quote-vat.js';
 import { describe, expect, it, vi } from 'vitest';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import type { CatalogAttributeView, DocumentValue, QuoteRequestDocumentData } from '@endora-commerce/contracts';
 import { createQuoteLinesCollection, quoteLineDividers, quoteLineItems, quoteLineSections, quoteSummary } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
 import { formatDocumentValue, isValidSectionPartition, placeDocumentDividers } from '@endora-commerce/contracts';
-import { QUOTE_DOCUMENT_TEXTS } from './texts.js';
+import { QUOTE_DOCUMENT_TEXTS } from '../../document/texts.js';
 import { summarize } from '../services/summarize.js';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
@@ -46,6 +48,7 @@ const data = (lines: Line[], taxRate = 0.23): QuoteRequestDocumentData => ({
     status: 'Approved',
     revisionNumber: 2,
     createdAt: '2026-10-01T10:00:00.000Z',
+    issuedAt: '2026-10-01T10:00:00.000Z',
     submittedAt: null,
     approvedAt: null,
     expiresAt: null,
@@ -314,7 +317,7 @@ describe('SC-008 — the PDF totals equal the quote screens’ (summarize)', () 
     ['120 lines', many],
   ];
   it.each(cases)('%s', (_label, lines) => {
-    const screen = summarize(rfq, lines.map(entity), { taxRate: 0.23 });
+    const screen = summarize(rfq, lines.map(entity), { vat: singleRateVat(0.23) });
     const pdf = quoteSummary(data(lines));
     const net = pdf['netTotal'];
     if (screen.totalAtAgreedPrice === null) {
@@ -524,5 +527,63 @@ describe('208 — the description value and the separator dividers', () => {
     const quote = { ...data([line({ lineDescription: typed })]), separators: [{ ...sep('S', null, 0), title: typed }] };
     expect(quoteLineItems(quote)[0]!.values['lineDescription']).toEqual({ kind: 'text', value: typed });
     expect(quoteLineDividers(quote)[0]!.label).toBe(typed);
+  });
+});
+
+/** Issue #2582 — the catalogue's names in any enabled language, from this module's bundle. */
+describe('the lines collection — names in any enabled language (issue #2582)', () => {
+  it('labels the fields and totals in German from the bundle, English where it has no word', async () => {
+    const unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    try {
+      const german: Readonly<Record<string, string>> = {
+        'documentTexts.fields.unitPrice': 'Preis nach Rabatt',
+        'documentTexts.totals.netTotal': 'Summe netto',
+        'documentTexts.attributeSample': 'Beispiel',
+      };
+      const translate = vi.fn(async (key: string, language: string) =>
+        language === 'de' && german[key] ? german[key] : `quote_requests.${key}`,
+      );
+      const collection = createQuoteLinesCollection({
+        attributes: async () => [{ key: 'brand', label: {}, labelDefault: 'Brand', isVisibleOnProductPage: true } as unknown as CatalogAttributeView],
+        translate,
+      });
+      const fields = await collection.fields('de-DE');
+      expect(fields.find((f) => f.path === 'unitPrice')?.label).toBe('Preis nach Rabatt');
+      expect(fields.find((f) => f.path === 'sku')?.label).toBe('SKU');
+      expect(fields.find((f) => f.path === 'attributes.brand')?.sampleValue).toEqual({ kind: 'text', value: 'Beispiel' });
+      expect((await collection.summaryFields!('de-DE')).find((f) => f.path === 'netTotal')?.label).toBe('Summe netto');
+    } finally {
+      unregister();
+    }
+  });
+});
+
+/** Issue #3166 — a quote that became an order prints the VAT its order was placed with. */
+describe('the lines collection — the VAT of an ordered quote (issue #3166)', () => {
+  const priced = (taxRate: number): Partial<Line> => ({ quantity: 1, agreedUnitPrice: 100, taxRate });
+  const ordered = (taxRateStatus: 'mixed' | 'unknown', lines: Line[]): QuoteRequestDocumentData => {
+    const base = data(lines, 0);
+    return { ...base, quote: { ...base.quote, taxRateStatus } };
+  };
+
+  it('prints each line at its own rate, the VAT summed per rate and no single rate', () => {
+    const doc = ordered('mixed', [line(priced(0.23)), line(priced(0.08))]);
+    expect(quoteLineItems(doc).map(({ values }) => [values['vatRate'], values['lineVat'], values['lineGross']])).toEqual([
+      [{ kind: 'percent', value: 23 }, money(23), money(123)],
+      [{ kind: 'percent', value: 8 }, money(8), money(108)],
+    ]);
+    expect(quoteSummary(doc)).toMatchObject({ netTotal: money(200), vatRate: null, vatTotal: money(31), grossTotal: money(231) });
+  });
+
+  it('prints net amounts and no VAT where the order’s rates cannot be read', () => {
+    const doc = ordered('unknown', [line(priced(0))]);
+    expect(quoteLineItems(doc)[0]!.values).toMatchObject({
+      lineNet: money(100),
+      vatRate: null,
+      lineVat: null,
+      lineGross: null,
+      unitGrossPrice: null,
+    });
+    expect(quoteSummary(doc)).toMatchObject({ netTotal: money(100), vatRate: null, vatTotal: null, grossTotal: null });
   });
 });

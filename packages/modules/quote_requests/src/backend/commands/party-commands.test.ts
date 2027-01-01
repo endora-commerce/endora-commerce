@@ -44,6 +44,8 @@ function rig(
     expectedVersion?: number | null;
     /** Whether the quote's assignee reaches an Organization (`assigneeEligibility`). */
     assigneeReaches?: (organizationId: string) => boolean;
+    /** `specs/219-quote-base-document/` — what the chain read after the row lock answers. */
+    chain?: { base: string | null; derived: boolean };
   } = {},
 ) {
   const quote = Object.assign(new QuoteRequest(), {
@@ -59,13 +61,16 @@ function rig(
     version: 3,
     ...(options.quote ?? {}),
   });
+  const chainRead = vi.fn(async () => [options.chain ?? { base: null, derived: false }]);
   const em = {
     findOne: vi.fn(async () => quote),
     execute: vi.fn(async () => [{ version: quote.version }]),
     flush: vi.fn(async () => undefined),
+    getConnection: () => ({ execute: chainRead }),
   };
   const entry = { id: 'evt', eventType: 'parties-changed', payload: {}, createdAt: new Date() };
   const deps = {
+    quoteVisibility: { sees: async () => true },
     salesRepAssignment: { canSeeOrganization: vi.fn(async (_admin: string, organizationId: string) => options.canSee?.(organizationId) ?? true) },
     isPlatformAdmin: () => false,
     assigneeEligibility: vi.fn(async (_admin: string, organizationId: string) => options.assigneeReaches?.(organizationId) ?? true),
@@ -98,7 +103,7 @@ function rig(
   };
   const command = makeChangeQuoteRequestPartiesCommand(deps as never, {
     quoteRequestId: QUOTE,
-    operator: { adminUserId: ADMIN, roleLabel: 'Sales representative' },
+    operator: { kind: 'admin', adminUserId: ADMIN, roleLabel: 'Sales representative' },
     expectedVersion: options.expectedVersion ?? null,
     body: (options.body ?? { customerAccountId: OTHER_MEMBER }) as never,
   });
@@ -134,9 +139,11 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
       revisionId: 'rev-1',
     });
     expect(r.deps.notificationService.record).not.toHaveBeenCalled();
-    expect(out).toMatchObject({
-      before: { customerAccountId: BRANCH_MEMBER, organizationId: BRANCH, payerOrganizationId: ROOT, version: 3 },
-      after: { customerAccountId: OTHER_MEMBER, organizationId: BRANCH, payerOrganizationId: ROOT, version: 4 },
+    // Issue #470 (`audit-state.md` §2) — the payer by id, the version and the names of what
+    // changed; never the quote's own branch or contact.
+    expect({ before: out.before, after: out.after }).toEqual({
+      before: { payerOrganizationId: ROOT, version: 3 },
+      after: { payerOrganizationId: ROOT, version: 4, changedFields: ['customerAccountId'] },
     });
   });
 
@@ -172,6 +179,44 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
     expect(r.quote.organizationId).toBe(OTHER_BRANCH);
     expect(r.deps.partyCandidates.resolve).toHaveBeenCalledWith(OTHER_BRANCH, CHANNEL);
     expect(r.deps.channelMembership.listChannelsForEntity).toHaveBeenCalledWith('organization', OTHER_BRANCH);
+  });
+
+  it('a branch and contact change names both fields, sorted (#470)', async () => {
+    const r = rig({ body: { organizationId: OTHER_BRANCH, customerAccountId: OTHER_BRANCH_MEMBER } });
+    const out = await r.command.run(r.ctx);
+    expect(out.after).toMatchObject({ changedFields: ['customerAccountId', 'organizationId'] });
+    expect(out.before).not.toHaveProperty('changedFields');
+    for (const state of [out.before, out.after]) {
+      expect(state).not.toHaveProperty('organizationId');
+      expect(state).not.toHaveProperty('customerAccountId');
+    }
+    expect(JSON.stringify([out.before, out.after])).not.toMatch(new RegExp(`${BRANCH}|${OTHER_BRANCH}|${BRANCH_MEMBER}|${OTHER_BRANCH_MEMBER}`));
+  });
+
+  it('219 — a branch change of a quote with a base, or with derived quotes, is refused after the row lock; nothing moves (T020)', async () => {
+    for (const chain of [
+      { base: OTHER_BRANCH, derived: false },
+      { base: null, derived: true },
+    ]) {
+      const r = rig({ body: { organizationId: OTHER_BRANCH, customerAccountId: OTHER_BRANCH_MEMBER }, chain });
+      expect(await refusal(r.command.run(r.ctx))).toMatchObject({ statusCode: 409, code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' });
+      expect(r.quote.organizationId).toBe(BRANCH);
+      expect(r.quote.version).toBe(3);
+      // The row lock came first: the chain was read in a statement after it.
+      expect(r.em.execute).toHaveBeenCalled();
+    }
+  });
+
+  it('219 — a contact change of a linked quote passes; a quote the caller cannot see is 404, never the refusal (T020)', async () => {
+    const contact = rig({ body: { customerAccountId: OTHER_MEMBER }, chain: { base: OTHER_BRANCH, derived: true } });
+    await contact.command.run(contact.ctx);
+    expect(contact.quote.customerAccountId).toBe(OTHER_MEMBER);
+    const hidden = rig({
+      body: { organizationId: OTHER_BRANCH, customerAccountId: OTHER_BRANCH_MEMBER },
+      chain: { base: OTHER_BRANCH, derived: true },
+      canSee: (id) => id !== BRANCH,
+    });
+    expect(await refusal(hidden.command.run(hidden.ctx))).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
   });
 
   it('a branch change whose assignee does not reach the new branch is refused RFQ_ASSIGNEE_NOT_ELIGIBLE (fix round item 8)', async () => {
@@ -283,13 +328,13 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
  * notification; a set payer or a branch with no preset writes nothing.
  */
 describe('quote_request.fill_parties (T041)', () => {
-  function fillRig(options: { payer?: string | null; preset?: string | null } = {}) {
+  function fillRig(options: { payer?: string | null; preset?: string | null; status?: string } = {}) {
     const quote = Object.assign(new QuoteRequest(), {
       id: QUOTE,
       organizationId: BRANCH,
       customerAccountId: BRANCH_MEMBER,
       salesChannelId: CHANNEL,
-      status: 'Approved',
+      status: options.status ?? 'Approved',
       sharedWithCustomer: true,
       payerOrganizationId: options.payer === undefined ? null : options.payer,
       payerFixedAt: null,
@@ -332,6 +377,9 @@ describe('quote_request.fill_parties (T041)', () => {
     });
     expect(r.em.execute).toHaveBeenCalledTimes(1);
     expect(outcome).toMatchObject({ before: { payerOrganizationId: null, version: 5 }, after: { payerOrganizationId: ROOT, version: 6 } });
+    // Issue #470 (owner ruling) — and the name of what it filled.
+    expect(outcome.after).toEqual({ payerOrganizationId: ROOT, version: 6, changedFields: ['payerOrganizationId'] });
+    expect(outcome.before).toEqual({ payerOrganizationId: null, version: 5 });
   });
 
   it('a payer already set writes nothing and reads no candidates (idempotent)', async () => {
@@ -349,6 +397,16 @@ describe('quote_request.fill_parties (T041)', () => {
     const outcome = await r.command.run(r.ctx);
     expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'branch_not_found' }, skipAudit: true });
     expect(r.deps.eventService.append).not.toHaveBeenCalled();
+  });
+
+  it('a Superseded quote keeps its empty payer: no entry, no version, no audit row (spec 219, FR-057)', async () => {
+    const r = fillRig({ status: 'Superseded' });
+    const outcome = await r.command.run(r.ctx);
+    expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'superseded' }, skipAudit: true });
+    expect(r.quote.payerOrganizationId).toBeNull();
+    expect(r.quote.version).toBe(5);
+    expect(r.deps.eventService.append).not.toHaveBeenCalled();
+    expect(r.em.execute).not.toHaveBeenCalled();
   });
 
   it('several payer links (no preset) leave the payer empty and write nothing', async () => {

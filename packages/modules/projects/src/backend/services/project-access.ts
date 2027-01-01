@@ -84,6 +84,10 @@ export const PROJECT_ACCESS_READERS: Readonly<Record<string, string>> = {
     'Deleting a loss reason asks whether any Project was lost for it: one `exists` across every ' +
     'Project, answered as a yes or no to a `projects:configure` holder, who learns no Project, id ' +
     'or count from it.',
+  'services/organization-role-service.ts':
+    'Deleting an Organization role asks whether any Project’s Organization holds it ' +
+    '(`specs/223-project-value-and-parties/` FR-026): one `exists` across every Project, answered as a ' +
+    'yes or no to a `projects:configure` holder, who learns no Project, id or count from it.',
   'services/link-service.ts':
     'Every read and write starts from `loadVisible`; links and Organizations are read by that ' +
     'Project’s id. The holder of an already-linked record is looked up by record to name it, and is ' +
@@ -114,6 +118,11 @@ export const PROJECT_ACCESS_READERS: Readonly<Record<string, string>> = {
     'pointer to another Project’s row reads nothing.',
   'services/project-audit-references.ts':
     'Labels the audit rows of only the Projects `visibleIds` hands back for the reader, by those ids.',
+  'services/order-project-link-service.ts':
+    'The order join (`specs/223-project-value-and-parties/` research R-3): the subscriber asks, in its one ' +
+    'insert, whether the order\'s Organization is on any Project with a linked quote, and writes only the ' +
+    'order\'s id; the scheduled pass, in the system scope its worker enters, reads and settles its own ' +
+    '`project_order_joins` rows. Which Project an order joins is asked of `LinkService`, which links it.',
   'services/stage-alert-service.ts':
     'The deadline-alert sweep, run in the system scope its worker enters: it claims the alerts due ' +
     'today across every Project and reads the Members of a claimed Project by that id only. Nobody ' +

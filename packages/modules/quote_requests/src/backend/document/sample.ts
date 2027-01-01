@@ -1,5 +1,5 @@
 import type { QuoteRequestDocumentData } from '@endora-commerce/contracts';
-import { quoteDocumentTexts } from './texts.js';
+import { quoteDocumentTexts, type QuoteDocumentTexts } from '../../document/texts.js';
 
 /**
  * The fictitious quote the template editor draws over and the preview prints
@@ -8,12 +8,16 @@ import { quoteDocumentTexts } from './texts.js';
  * an address, a customer, a representative, two details and a validity date —
  * and two line groups with one line in none (feature 159). Names are invented;
  * product names are kept language-neutral, group names are in the language.
+ * `texts` are the sample's words in that language — the document type reads
+ * them from this module's bundle (issue #2582); absent, the built-in table's.
  */
 const SAMPLE_GROUP_FASTENERS = '00000000-0000-4000-8000-000000000301';
 const SAMPLE_GROUP_MOUNTING = '00000000-0000-4000-8000-000000000302';
 
-export function sampleQuoteRequestData(language: string): QuoteRequestDocumentData {
-  const texts = quoteDocumentTexts(language).sample;
+export function sampleQuoteRequestData(
+  language: string,
+  texts: QuoteDocumentTexts['sample'] = quoteDocumentTexts(language).sample,
+): QuoteRequestDocumentData {
   return {
     generatedAt: '2026-10-17T10:00:00.000Z',
     quote: {
@@ -21,6 +25,7 @@ export function sampleQuoteRequestData(language: string): QuoteRequestDocumentDa
       businessId: 'QR-000153',
       status: 'Approved',
       revisionNumber: 2,
+      issuedAt: '2026-10-16T13:30:00.000Z',
       createdAt: '2026-10-10T09:00:00.000Z',
       submittedAt: '2026-10-10T09:05:00.000Z',
       approvedAt: '2026-10-16T14:00:00.000Z',

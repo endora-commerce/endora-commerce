@@ -142,7 +142,7 @@ beforeEach(() => {
     const id = path.slice(EVENTS_PATH.length + 1);
     const before = events.find((event) => event.id === id);
     if (!before) return Promise.reject(new Error(`unexpected PATCH ${path}`));
-    const { remindAt, ...rest } = body;
+    const { remindAt, expectedUpdatedAt: _read, ...rest } = body;
     // Only the members the body names: an absent one is not "set to undefined".
     const named = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
     const after = OpportunityEventSchemaOf({
@@ -682,7 +682,7 @@ describe('Event dialog — editing and deleting', () => {
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     expect(patchSpy.mock.calls[0]).toEqual([
       `${EVENTS_PATH}/${eventId(5)}`,
-      { name: 'Contract signing at the depot' },
+      { name: 'Contract signing at the depot', expectedUpdatedAt: '2026-10-05T10:00:00.000Z' },
     ]);
     await waitFor(() => expect(listed(panel, 'upcoming')).toContain('Contract signing at the depot'));
     expect(getCalls(EVENTS_PATH)).toBe(2);
@@ -690,6 +690,18 @@ describe('Event dialog — editing and deleting', () => {
     expect(
       within(panel).getByText(en('events.saved.updated', { name: 'Contract signing at the depot' })),
     ).toHaveAttribute('role', 'status');
+  });
+
+  it('says that the Event was changed in the meantime, keeps what was typed and reads the list again', async () => {
+    patchSpy.mockImplementation(() =>
+      Promise.reject(new ApiError(409, { error: { code: 'VERSION_CONFLICT', message: 'The event was changed in the meantime.' } })),
+    );
+    const dialog = await openEdit(await renderTab(), 'Contract signing');
+    await userEvent.type(field(dialog, 'name'), ' again');
+    await save(dialog);
+    expect(await within(dialog).findByText(en('events.error.conflict'))).toBeInTheDocument();
+    expect(field(dialog, 'name')).toHaveValue('Contract signing again');
+    await waitFor(() => expect(getCalls(EVENTS_PATH)).toBe(2));
   });
 
   it('sends nothing at all when nothing changed', async () => {
@@ -717,6 +729,7 @@ describe('Event dialog — editing and deleting', () => {
       endsAt: '2026-10-10T22:00:00.000Z',
       timeZone: WARSAW,
       remindAt: null,
+      expectedUpdatedAt: expect.any(String),
     });
   });
 
@@ -744,7 +757,7 @@ describe('Event dialog — editing and deleting', () => {
     await userEvent.type(field(dialog, 'name'), 'First call');
     await save(dialog);
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
-    expect(patchSpy.mock.calls[0]?.[1]).toEqual({ name: 'First call' });
+    expect(patchSpy.mock.calls[0]?.[1]).toEqual({ name: 'First call', expectedUpdatedAt: expect.any(String) });
   });
 
   it('asks before deleting, naming the Event, then deletes and reads both again', async () => {

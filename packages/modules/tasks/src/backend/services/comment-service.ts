@@ -3,13 +3,14 @@ import {
   ERROR_CODES,
   type AdminUserReadPort,
   type TaskComment as TaskCommentView,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { TaskComment } from '../entities/task-comment.entity.js';
 import { TaskReference } from '../entities/task-reference.entity.js';
 import { TASK_AUDIT_OBJECT_TYPE } from './task-history-service.js';
+import { personNamer } from './person-name.js';
 import { actingAdminUserId, isUuid, type TaskAccess, type TaskRow } from './task-access.js';
 import { newlyMentioned, type TaskAudience, type TaskMentionService } from './mention-service.js';
 import { tellAfterCommit, type TaskNotifier } from './task-notifier.js';
@@ -21,6 +22,8 @@ export interface TaskCommentServiceDeps {
   access: Pick<TaskAccess, 'loadVisible' | 'assertMayChange'>;
   /** `admin_users`' port — lazy, resolved per call, never captured. */
   adminUsers: AdminUserReadPort;
+  /** A sentence of this module's bundle in the reader's language. */
+  translate: (key: string, language: TranslationLanguage) => Promise<string>;
   /** Whether somebody else may see the Task — asked of every recipient. */
   audience: TaskAudience;
   notifier: Pick<TaskNotifier, 'commented'>;
@@ -65,15 +68,21 @@ export class TaskCommentService {
   constructor(private readonly deps: TaskCommentServiceDeps) {}
 
   /** The thread, oldest first — a deleted comment in its place, empty. */
-  async list(taskId: string): Promise<TaskCommentView[]> {
+  async list(taskId: string, language: TranslationLanguage): Promise<TaskCommentView[]> {
     const task = await this.deps.access.loadVisible(taskId);
     const rows = await this.deps
       .emFactory()
       .find(TaskComment, { taskId: task.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
-    return this.#render(rows);
+    return this.#render(rows, language);
   }
 
-  async add(taskId: string, body: string, caller: CallerOptions = {}): Promise<TaskCommentView> {
+  async add(
+    taskId: string,
+    body: string,
+    caller: CallerOptions = {},
+    /** The language the answer names people in; a caller that reads no names leaves it out. */
+    language: TranslationLanguage = 'en',
+  ): Promise<TaskCommentView> {
     const author = this.#author();
     const task = await this.deps.access.loadVisible(taskId);
     this.deps.access.assertMayChange(task);
@@ -105,11 +114,16 @@ export class TaskCommentService {
         await this.deps.notifier.commented({ targetAdminUserId: recipient, taskId: task.id, number: task.number });
       });
     }
-    return this.#renderOne(written);
+    return this.#renderOne(written, language);
   }
 
   /** Edit a comment. Its author only. */
-  async update(taskId: string, commentId: string, body: string): Promise<TaskCommentView> {
+  async update(
+    taskId: string,
+    commentId: string,
+    body: string,
+    language: TranslationLanguage,
+  ): Promise<TaskCommentView> {
     const task = await this.deps.access.loadVisible(taskId);
     this.deps.access.assertMayChange(task);
     const saved: { mentioned: string[] } = { mentioned: [] };
@@ -130,7 +144,7 @@ export class TaskCommentService {
       },
     });
     await this.#tellMentioned(task, saved.mentioned);
-    return this.#renderOne(comment);
+    return this.#renderOne(comment, language);
   }
 
   /** Delete a comment: its row stays, emptied and marked, and refers to nothing any more. */
@@ -210,22 +224,21 @@ export class TaskCommentService {
     return addressed;
   }
 
-  async #renderOne(row: TaskComment): Promise<TaskCommentView> {
-    const [rendered] = await this.#render([row]);
+  async #renderOne(row: TaskComment, language: TranslationLanguage): Promise<TaskCommentView> {
+    const [rendered] = await this.#render([row], language);
     if (!rendered) throw new Error('tasks: a written comment produced no rendering.');
     return rendered;
   }
 
-  async #render(rows: readonly TaskComment[]): Promise<TaskCommentView[]> {
+  async #render(rows: readonly TaskComment[], language: TranslationLanguage): Promise<TaskCommentView[]> {
     if (rows.length === 0) return [];
     const [authors, references] = await Promise.all([
       this.deps.adminUsers.findByIds([...new Set(rows.map((row) => row.authorAdminUserId))]),
       // One resolution for the whole thread; a deleted comment refers to nothing.
-      this.deps.references.resolveMany(rows.map((row) => (row.deletedAt ? null : row.body))),
+      this.deps.references.resolveMany(rows.map((row) => (row.deletedAt ? null : row.body)), language),
     ]);
-    const names = new Map(
-      authors.map((admin) => [admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email]),
-    );
+    const nameOf = await personNamer(authors, language, this.deps.translate);
+    const names = new Map(authors.map((admin) => [admin.id, nameOf(admin)]));
     return rows.map((row, index) => {
       const name = names.get(row.authorAdminUserId);
       return {

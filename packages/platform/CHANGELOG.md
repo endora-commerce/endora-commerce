@@ -1,5 +1,376 @@
 # @endora-commerce/platform
 
+## 0.117.0
+
+### Minor Changes
+
+- 334a426: `SettingsReadPort.getMany` takes an optional third argument, `options?: SettingsReadOptions` (exported from `@endora-commerce/platform/kernel`). With `options.em`, a MikroORM `EntityManager` such as the caller's write transaction, the read is made on that entity manager, past the settings cache, and nothing it reads is cached. `settings` drops its cache only after a write commits, so a caller that has waited for that write under a lock reads the committed value this way rather than the value the cache may still hold.
+
+  Additive: without the argument `getMany` reads through the cache as before, and an implementation of the port that ignores it still type-checks.
+
+- f4367cd: `BACKEND_RATE_LIMIT_MAX` and `BACKEND_RATE_LIMIT_DISABLED` now work on every instance. They were documented, but an instance made with `endora new instance` did not read them, so its limit was always 1000 requests a minute from one client address.
+
+  - `@endora-commerce/platform`: `buildServer` reads both variables itself when its caller passes neither `rateLimitMax` nor `disableRateLimit`; a passed option still wins. An instance needs no change in its own code. An unset or empty limit stays 1000. A limit that is not a positive whole number is reported by a warning at start, and 1000 applies. `true` and `1` switch the limiter off, as before; any other value except `false` and `0` is reported and leaves it on.
+  - `@endora-commerce/cli`: the `compose.prod.yml` and `.env.prod.example` of a new instance carry `BACKEND_RATE_LIMIT_MAX`.
+
+  An instance that already sets one of the variables gets it applied from this release on: check the value before the upgrade. All pages the storefront renders count as one client, so a shop with much traffic sets a higher limit; the deployment checklist says how to pick it.
+
+- 8febbec: Postgres deadlock (`40P01`) and serialization failure (`40001`) map to a
+  retryable `409 TRANSACTION_CONFLICT` at the HTTP error boundary, with EN/PL
+  sentences, logged once at `warn` instead of as an unhandled error. Lock order
+  stays the primary fix; the Command Bus does not retry.
+
+### Patch Changes
+
+- d7985b1: Issue #2741 — `buildServer` now passes a named path parameter of up to 320 characters to its route,
+  measured after percent-decoding, instead of Fastify's default of 100. A route parameter longer than
+  100 characters used to be answered `414 FST_ERR_MAX_PARAM_LENGTH` before any hook or handler ran, so
+  `GET /api/v1/catalog/products/resolve/:key` could not resolve a product URL key of 101–160 characters.
+  A 160-character key now reaches the route in any script, and the length of its percent-encoded form
+  does not count. A parameter longer than 320 characters is still refused with `414`.
+- 394b053: `module:status` and the other `module:*` commands of an instance print the refusal of a malformed overlay migration as one message and exit 1, as the API and `migrate` do. They used to print the error with its stack trace.
+- ecd6d55: `endora new module`, run inside an instance, lists `pnpm -C backend run build` before `pnpm run module:install`. Every `module:*` command refuses an overlay module that was never compiled, so the first command the scaffold used to print always stopped with exit code 65. The step that translates `i18n/pl.json` now comes before the build too, because the build is what copies the translations to where the installation reads them. That refusal now names the same command, in place of `pnpm run build`: the root build goes on to the admin and stops there while `divergence.ts` has no reason for the port or the screen a new module adds.
+- 7978be2: The server and the worker can be started at the same moment on the first start after an upgrade. Both register the modules the release adds, and before this the slower one could stop with a duplicate key on `module_registrations_pkey`. The slower one now leaves the row it finds as it is and reads its state. The seed of the system CMS hooks is fixed the same way.
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/contracts@0.117.0
+
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: `effectiveState.onPresenceInstalled(listener)` (`specs/202-product-visibility-rules/`): a module may be told of every presence install in its process — the refresh on a `b2b:module:state-changed` message, the degraded-mode timer, a test seam — and read its own presence there. Level-triggered and synchronous, like the registry cache's own listeners it forwards to; answers the unsubscribe. For a module that must remember it was off in a process, because its gated subscribers dropped work meanwhile.
+- f3c2d7c: An error envelope's detail entry may carry its `path` alone: `issue` is optional in `errorDetailSchema` (`@endora-commerce/contracts`) and in `HttpError`'s `details` array arm (`@endora-commerce/platform`). A refusal that must name only where a line is — `PRODUCT_NOT_IN_VISIBILITY_CATEGORY` (`specs/202-product-visibility-rules/`) — no longer needs a cast to leave the explanation out. Every envelope valid before is valid after; a reader of `details[i].issue` now sees `string | undefined`. The storefront's refusal hint names a path-only entry by its path alone.
+- f3c2d7c: Channel-membership governors (`specs/202-product-visibility-rules/` research R-10). A module may contribute a governor for the channels whose membership it decides — it resolves `salesChannelMembershipGovernors` from a boot hook and calls `register({ moduleId, entityTypes, governs(em, channelId) })`, which returns an opaque write token; the registry is sealed after boot, one governor per module id, and a governor of a switched-off module governs nothing. `SalesChannelMembershipPort` mutations gain the optional `onGoverned: 'skip' | 'refuse'` (default `skip`), `governorToken` and `source` options and report `skippedGovernedChannelIds`: a pair on a governed channel is skipped, refused with the new `409 CHANNEL_MEMBERSHIP_GOVERNED` (declared by `sales_channels`, translated, naming the rule), or written only with the governing token, which alone also records `source` in the membership audit row. The at-least-one-channel floor is waived only for a token write and for a request that named a governed channel which was skipped; a fallback onto a governed default is no fallback. With no governor registered every mutation behaves as before. Both composition roots compose and seal the registry, and contribute only a frozen register-only facade, so `seal`, `tokenModule` and `governing` are not reachable from the container.
+- f3c2d7c: `SalesChannelMembershipPort.isGoverned(entityType, channelId, { em? })` (`specs/202-product-visibility-rules/` FR-059): whether a channel's membership of an entity type is decided by a governor, and the rule's label — `null` when not governed or the governing module is off; a governor that throws propagates. `sales_channels` asks it before a channel delete with `fallbackToDefault=true` rebinds product orphans to the system default: when the default is governed, the delete is refused with `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS` before any write, naming the rule but never counting the products (the count would include products the caller may not see); a composition without the membership port refuses the rebind rather than skip the check. The refusal without `fallbackToDefault` lists the orphaned entity types instead of their ids: a count for each type except products, which are only named (`issue: 'orphaned'`), since a count would include products the caller may not see.
+- f3c2d7c: `SalesChannelMembershipPort` gains `addManyToChannel` and `removeManyFromChannel`: the set-based form of `addToChannel` / `removeFromChannel` for many entities of one type on one channel (`specs/202-product-visibility-rules/` R-11). Per entity the outcome is the single call's — one governor decision for the channel, the same bridge rows, one audit row and one `sales_channels.membership_changed` event per changed entity, the at-least-one-channel floor and its fallback — and the result lists the changed ids (`MembershipBatchResult`, exported from `@endora-commerce/platform/kernel`). A floor refusal is decided before any row is deleted, so a refused batch writes nothing. A batch is all or nothing: enlisted in the caller's open transaction when `options.em` has one, otherwise in a transaction of its own, after whose commit the cache drops run and the events are emitted. Ids are compared case-insensitively — lower-cased and deduplicated up front, so `changedIds` holds each entity once, in lower case. The single-entity methods are unchanged; an implementation of the port outside the platform must add the two methods.
+- 7f945fa: A `core` migration adds the nullable `settings.reference_source` and `settings.reference_filter` columns. The `Setting` entity carries `referenceSource` and `referenceFilter`, and the manifest reconciler inserts them and keeps them in sync with the manifest on every boot. Rolling the migration back requires rolling the code back too, because the entity and the reconciler name both columns.
+- cf6a91c: `_lifecycle` registers `surfaceFlagsReadPort`, the reader the module-presence payload's
+  `surfaceFlags` are built from, so a server-side consumer (the command palette) judges
+  `whenSetting` against the same values (`specs/209-quote-led-crm/` T057).
+- 30c1a96: `GET /api/v1/admin/module-presence` carries `surfaceFlags`: the global value of every boolean
+  setting a present module declares `surfaceFlag: true` (`specs/209-quote-led-crm/` R-11). A flag
+  whose read fails is logged with the full error and left out, and is then judged by its declared
+  default, `false`; the route never fails on it.
+- f722f67: `composeModules` refuses a composition that is given a `commandHookRegistry` with a `fieldSlotHook` declaring `projects`, but no `formRegistry`. It throws before the boot phase, naming each module and hook. Before, such a composition sealed without error and never applied the projection: the slot value was stored, but the core field it replaces was never derived from it. A root that passes a form registry, as every production root does, is unaffected. A root that now refuses either passes a `formRegistry` or drops `projects` from the `fieldSlotHook`.
+- 2c3993f: `@endora-commerce/platform/kernel` exports `messageLanguageOf(tag)`, the language a message composed
+  outside a request is worded in: the tag's primary language when it is an enabled translation
+  language, English otherwise. It reads the enabled set on every call, so a deactivated language's
+  overrides are never applied.
+- ae19cc9: **Breaking change.** The composition no longer registers `inventoryAdminAuditContext`, and nothing replaces it. It resolved the acting administrator of an `inventory` admin request for that module's hand-written audit-log entries; every one of those writes is now a Command (issue #2474), and the Command Bus resolves the actor, the IP address and the user agent from the request itself. A module or overlay that resolved `inventoryAdminAuditContext` from the container now fails to resolve it: run its write as a Command through `commandBus.run(...)` instead, or read the acting administrator from the request's actor.
+- dac0dc1: `composition.dispose()` now waits for the event handlers that are already running before it disposes the container. Before, a handler still running at shutdown failed on its first resolution of a port or `em` (awilix 14 refuses uncached resolutions while a container disposes), and its write, notification or enqueued job was lost without redelivery.
+
+  - `EventBus.drain({ timeoutMs })` is new. From the call on, the bus starts no dispatch: an event emitted afterwards, including one a running handler emits, is logged and not delivered. A dispatch already started runs its remaining handlers, and the drain waits for it, bounded by `timeoutMs` (10 seconds by default). When the bound is hit, the handlers still running are logged and returned by event name and subscriber, and an unfinished dispatch skips the handlers it has not reached. The bus does not reopen.
+  - `EventBus.on(eventName, handler, { subscriber })` takes an optional third argument that names the subscription in those log lines. `ctx.subscribe` passes the module id. Without it, the handler's function name is used.
+  - `composition.dispose()` now runs in this order: drain the workers, drain the event bus, drop the modules' subscriptions, dispose the container, close Redis and the ORM. `app.close()` does not drain the bus, because HTTP requests still in flight there emit events that are still delivered.
+
+  For module authors: a handler must not count on a follow-up event it emits during shutdown. See the kernel page's _Shutdown order_.
+
+- 3a61e36: An audit-log entry caused by a customer no longer records the IP address or the user agent; every entry written in a request records its `requestId`.
+
+  - `CommandBus.run` leaves `ipAddress` and `userAgent` null when the resolved actor is a customer acting for themselves, and when the actor is the system — a Command run under `withSystemScope` or `withOrgScope` — inside a request made in a customer's session. An admin user, also while impersonating a customer, and an API key keep both, and so does a system actor inside their requests or outside any request. `requestId` is recorded as before.
+  - `recordAuditFromContext` follows the same rule, a write with no ambient context counting as the system: for a customer-caused entry it drops an `ipAddress` the caller passes. `AuditFromContextInput` gains an optional `requestId`, which defaults to the id of the request in flight.
+  - `AuditPort.record` and `recordWithin` (`AuditLogService`) fill `requestId` from the request in flight when the call names none, and keep a value the call passes, `null` included. They never fill `ipAddress` or `userAgent`.
+  - `AttemptThrottleProfile` gains an optional `auditAddress`. The throttle's `…authentication_throttled` entry records the address the attempt came from only when it is `true`; the default is `false`. The log line keeps the address either way. The administrator profile in `@endora-commerce/mod-admin-users` sets it to `true`; the customer profile in `@endora-commerce/mod-customer-accounts` sets it to `false`, so `customer_account.authentication_throttled` records no address.
+  - The `@endora-commerce/mod-audit-logs` module page describes which columns an entry records.
+
+  To find the network details of a customer-caused entry, join its `requestId` to the request log. Entries recorded before the upgrade are unchanged; no migration, no setting.
+
+- 2858fe7: An audit-log entry written while handling a request that identifies nobody — no session and no API key — no longer records the IP address or the user agent, unless its object type is one a composed module declares to keep them.
+
+  - `CommandBus.run` leaves `ipAddress` and `userAgent` null on an entry with no actor written in such a request, or outside any request, unless the entry's `objectType` is in the composed manifests' `keepNetworkDetailsObjectTypes`. The anonymous storefront flows are covered: `organization.register` and the entries written with it, `organization.email_verified` with the `customer_account.email_verified` it runs, and the other public ones. A request made with a session or an API key, an unbound one included, behaves as before. `requestId` is recorded as before.
+  - `recordAuditFromContext` follows the same rule and reads no manifest, so in such a request it leaves both null for every object type, an `ipAddress` the caller passes included.
+  - `ModuleManifest` (`@endora-commerce/contracts`) gains an optional `keepNetworkDetailsObjectTypes`, a list of audit object types. `@endora-commerce/mod-admin-users` lists `admin_user`. List only the object type of a platform-global principal, never a customer account, an Organization or a tenant's record.
+  - `composeTestServer` (`@endora-commerce/test-kit`) composes its Command Bus with the list, as `composeApp` does.
+  - The `@endora-commerce/mod-audit-logs` module page describes the rule.
+
+  Entries recorded before the upgrade are unchanged; no migration, no setting. To find the address of such an entry, join its `requestId` to the request log.
+
+- c17c7fb: `@endora-commerce/platform/kernel` exports `enabledTranslationLanguages()`, the enabled translation languages as a sorted list: English and Polish always, plus every language active on the Languages screen (the set `_i18n` registers through `registerTranslationLanguageProvider`). It reads that set on every call. Use it where every enabled language must be covered; to judge one code, `isEnabledTranslationLanguage(code)` is unchanged.
+- bd05b02: Issue #2672, issue #1961 — the code an aggregate-port caller names itself with (`options.source`) is recorded in its own audit-log column instead of the after-state, where it replaced a record field named `source`.
+
+  - New `Command.callerSource?: string`. The Command Bus records it as the entry's `callerSource` on every entry the Command writes (including one that holds only hook notes), refuses a value that does not match `aggregateCommandSourceSchema` with `422 VALIDATION_FAILED` before the Command runs, and does not hand it to child Commands. `RecordAuditInput.callerSource` and `AuditLogEntry.callerSource` carry it.
+  - New migration `Migration20261217T194428CoreAuditCallerSource` adds the nullable `audit_log_entries.caller_source varchar(64)` column. Existing entries are not rewritten.
+  - `withCallerOptions`, `assertCallerSource` and the `CallerOptions` type are exported from `@endora-commerce/platform/commands`. `withCallerOptions(command, { source, extensions })` returns the Command with `callerSource` and `extensions` set; it no longer wraps `run`, so a removal's `null` after-state stays `null`.
+  - `AuditLogService.record` and `recordWithin` refuse a `RecordAuditInput.callerSource` that does not match `aggregateCommandSourceSchema` with the same `422 VALIDATION_FAILED`, before anything is created or persisted; `null` and an absent value are recorded as before.
+
+- 1ac806e: `awilix` moves from 13 to 14. awilix 14 refuses every resolution of something not already built while a container is disposing, and rejects a second `dispose()` while the first runs. The composition's shutdown is reordered around that:
+
+  - `app.close()` now drains every worker a module attached through `ctx.worker`, including those attached inside a `ctx.routes` body, in a `preClose` hook — before the modules' `onClose` hooks close their producer queues, and while the container still resolves. An in-flight job (a webhook delivery recording itself, for one) finishes instead of failing and being retried.
+  - `composition.dispose()` drains the workers again, drops the modules' event-bus subscriptions, disposes the container and then closes Redis and the ORM. It is idempotent: a second call while the first runs waits for the same shutdown.
+  - `ComposedModules.workers()` is new: the composition's live list of workers attached through `ctx.worker`. `sink.workers` stays the registration-pass copy.
+
+  For module authors: a registration's `.disposer(...)` should close only what that registration owns. Once the container is disposing it no longer builds anything new, so a disposer that resolves a service or a port through the container gets an `AwilixResolutionError`. The `webhooks` worker keeps its disposer as a backstop. See the kernel page's _Shutdown order_ and the 0.116.0 upgrade notes.
+
+- db66572: An organization merge preview counts only the products the requesting administrator sees.
+
+  - `MergePreviewInput` gains an optional `viewer: MergeViewer` (`{ adminUserId }`), and `MergeParticipantPreview` and the preview's participants (`recordMergePreviewSchema`) an optional `narrowed: true`. A participant may narrow `counts` and `deletedCounts` to what the viewer sees; its refusals, conflicts and warnings are never narrowed. A participant that ignores the viewer is unaffected.
+  - `RecordMergeService.preview(hostType, survivorId, loserId, options?)` takes an optional `{ viewer }`, passed to the participants only, never to the host. The runner's re-count and `organizationDetailsPort.previewMerge` pass none and keep totals.
+  - The `catalog` participant counts, for a viewer whose product visibility scope narrows, only the product audience lists of products they see, and answers `narrowed: true`; without a viewer, or for an unrestricted one, its statements and counts are unchanged. Its merge batches still move every row.
+  - `POST /api/v1/admin/organizations/:id/merge-preview` and the merge start count for the requesting administrator. The `organization.merge.start` audit entry records the counts that administrator was shown in `participantCounts`, and adds `participantCountsNarrowed`, the sorted module ids that narrowed, only when one did.
+
+- db66572: A merge record read by an administrator whose product visibility is restricted names the `catalog` step without its moved count.
+
+  - New `recordMergeStepViewSchema` and `recordMergeRecordViewSchema` (types `RecordMergeStepView`, `RecordMergeRecordView`): a merge record as an admin route answers it, where a step may leave out `movedCount` and carry `narrowed: true`. `organizationMergeViewSchema` (`OrganizationMergeView`) now extends `recordMergeRecordViewSchema`, so code that reads its steps' `movedCount` as a `number` must allow for its absence. `recordMergeStepSchema`, `RecordMergeRecord` and every port that returns a merge record keep the count.
+  - `MergeParticipant` gains the optional `countsNarrowedFor(viewer)`, and `RecordMergeService` gains `narrowForViewer(records, viewer)`: a step whose present participant answers `true` is answered without `movedCount` and with `narrowed: true`. The stored record keeps the full count.
+  - `GET /api/v1/admin/organization-merges/:mergeId`, the merge list and the start, resume and cancel answers apply it for the requesting administrator. Unrestricted administrators, and everyone while `product_visibility_rules` is off, get the records as before. The organization merge screen shows such a step without a count.
+
+### Patch Changes
+
+- e511c7a: Issue #1989 — documentation only. The JSDoc on `CommandOutcome.after` states that `null` is not a removal marker: a removal's after-state may come out as `{ source }` or `{ extensions }`, and a reader tells a removal by the entry's action. Each module's `withCallerOptions` notes that it turns a `null` after-state into `{ source }`. Behaviour is unchanged.
+- ef7551b: New module `@endora-commerce/mod-staff-announcements` (`staff_announcements`): announcements written
+  in the admin panel to all staff or to chosen roles, delivered to the notification bell, with an
+  optional acknowledgement ("I have read it") and a read report. It ships switched off
+  (`staff_announcements.enabled`), so installing it changes nothing until an operator turns it on.
+
+  `@endora-commerce/contracts` exports the module's schemas from `staff-announcements.ts` (the
+  audience union, the create / update / publish bodies, the detail, list, report and
+  _My announcements_ shapes, `STAFF_ANNOUNCEMENTS_PERMISSIONS`, `STAFF_ANNOUNCEMENTS_SETTING_CODES`,
+  `STAFF_ANNOUNCEMENT_ERROR_CODES`) and six error codes in `ERROR_CODES`:
+  `STAFF_ANNOUNCEMENT_INCOMPLETE`, `STAFF_ANNOUNCEMENT_NOT_DRAFT`, `STAFF_ANNOUNCEMENT_NOT_PUBLISHED`,
+  `STAFF_ANNOUNCEMENT_VERSION_CONFLICT`, `STAFF_ANNOUNCEMENT_WITHDRAWN`,
+  `STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED`. `Megaphone` joins the icons an admin action or a
+  sidebar entry may name, and `@endora-commerce/admin-kit` draws it.
+
+  `@endora-commerce/contracts` also carries the bell's port additions: `RecordAdminNotificationInput`
+  and `AdminNotificationRecord` gain an optional `sourceModuleId`, and `AdminNotificationRecordPort`
+  gains `removeBySubjectWithin(em, RemoveAdminNotificationsBySubjectInput)` and
+  `markReadBySubjectWithin(em, MarkAdminNotificationsReadBySubjectInput)`, both new exported input
+  types. An implementation of that port outside this repository must add the two methods.
+
+  `@endora-commerce/mod-admin-notifications`: a bell entry may name the module that wrote it
+  (`sourceModuleId` on `RecordAdminNotificationInput` and `AdminNotificationRecord`, column
+  `admin_notifications.source_module_id`). Such an entry is listed, counted and marked read — one or
+  all — only while that module is switched on; it comes back unread when the module does. Entries
+  without one behave as before, and no existing writer sets it. The record port gains two methods on
+  the caller's transaction, both scoped to the calling module's own entries by a required
+  `sourceModuleId`: `removeBySubjectWithin` (the personal entries about a subject — every
+  recipient's, one person's, or both — with their read cursors, broadcasts too only with
+  `includeBroadcasts: true`; refuses an input naming neither) and `markReadBySubjectWithin` (one
+  person's entries about one subject). The optional
+  `adminNotificationsModule()` composition now takes `presentModuleIds`.
+
+  `@endora-commerce/platform`: the generated first-party module list names
+  `staff_announcements` (`@endora-commerce/mod-staff-announcements`).
+
+- a0b13b8: The record merge's coverage now names three more references, each `kept`, so a merge leaves them as they are and reports them as declared:
+
+  - `@endora-commerce/platform`: `KERNEL_MERGE_PARTICIPATIONS` adds the command outbox's object column (`CommandOutboxEntry.objectId`, `objectType = 'organization'`) to the Organization logs, and a new Project entry keeps the audit log's and the outbox's object columns (`objectType = 'project'`).
+  - `@endora-commerce/mod-admin-notifications`: an admin notification whose subject is an Organization or a Project (`AdminNotification.subjectId`) stays on the merged-away record, which leads to the survivor.
+  - `@endora-commerce/mod-email`: a delivery record naming a Project (`EmailDelivery.documentId`, `documentType = 'project'`) stays as sent.
+
+  A `kept` participation writes nothing: no rows move during a merge.
+
+- bddf732: Add optional `labelKey` to `FieldDeclaration` and `AdminFormSection`. `FormLayoutDetail` now serves that host label as `fields[].core.label` and `sections[].label` (`EffectiveText` with `source: 'code'`). The label is not copied onto `EffectiveField.label` or into a code override layer.
+
+  `ORGANIZATION_FIELD_SET` and `ORGANIZATION_FORMS` name the keys the Organization screens already show. The form layout screen translates them for section titles, core field labels, the preview, and position choices. Option values stay the field and section keys.
+
+- f580898: `ModuleLifecycleOrchestrator` writes the `module.dependency_blocked` audit entry of a refused install, uninstall or disable through one private recorder. The entry, its `stateAfter`, its place before the `LifecycleError` and the error itself are unchanged.
+- fa9fe18: Issue #2483 — `install` of a module that is already installed (the refresh `module:install --all` runs on `endora upgrade --finish`) now publishes the module state change after its settings and lifecycle participants are refreshed, as a first install does. Running backends drop every in-process cache registered for a module state change — the `_i18n` translation snapshots among them — and serve the rows the refresh wrote without a restart. The registration row is untouched and no audit-log entry is written; a refresh that fails publishes nothing.
+- e2bde49: `module:install` on a module that is already installed now reconciles its settings and refreshes its lifecycle projections (translation bundles, command-palette actions) instead of returning before doing anything. In an instance every core module is an installed package, which the boot settings reconcile skips, so a setting a release added to an installed module's manifest was never written and the admin API answered `404 SETTING_NOT_REGISTERED` for it. `endora upgrade --finish` runs `module:install --all`, so an upgrade now registers those settings, and running it once on an instance already upgraded to 0.114.0 or 0.115.0 adds the ones it missed. Migrations and install hooks still run only on the first install, and the registration row is not changed. The command prints the settings it reconciled for such a module instead of "already installed (no-op)".
+- 1488312: A `tenant.escape_hatch` audit-log row — the record of a `withSystemScope(...)`, `withOrgScope(...)` or `enterSystemScope(...)` widening, with the object type `organization` or `tenant_scope` — records the IP address and the user agent by the rule the Command Bus and `recordAuditFromContext` follow.
+
+  - A widening made for a request that identifies nobody (no session and no API key), or for a request made in a customer's session, leaves `ipAddress` and `userAgent` null. `requestId` is recorded as before.
+  - A widening made for an administrator's request, also while impersonating a customer, or for an API key's request, keeps both, as before.
+  - The row reads no manifest's `keepNetworkDetailsObjectTypes`, as `recordAuditFromContext` does not: that list names object types of a platform-global principal, and an `organization` or `tenant_scope` row is never one.
+
+  Rows recorded before the upgrade are unchanged; no migration, no setting. To find the address of such a row, join its `requestId` to the request log.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [ef7551b]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [2858fe7]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

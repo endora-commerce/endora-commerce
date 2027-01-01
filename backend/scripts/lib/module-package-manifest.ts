@@ -347,6 +347,25 @@ const LAYER_SUBPATHS: ReadonlyArray<readonly [directory: string, subpath: string
   // consumers, never another module.
   [STOREFRONT_LAYER_DIRECTORY, `./${STOREFRONT_LAYER_DIRECTORY}`],
   [EMAIL_LAYER_DIRECTORY, `./${EMAIL_LAYER_DIRECTORY}`],
+  // A module's **neutral document layer** (issue #2582): React-free,
+  // dependency-free text and key maps that the module's own `./backend` and
+  // `./admin` both read — the first is `quote_requests`' built-in quote PDF
+  // texts, which the PDF prints and the template editor's canvas draws until
+  // the edited language's bundle has arrived, so the two cannot drift apart.
+  //
+  // A layer of its own for the reason `contracts` is one: both the backend and
+  // the admin layer read it, the two compile under two tsconfigs on purpose, and
+  // a module's admin layer does not reach into its own `src/backend/` (feature
+  // 091, R12). It is not React, so it compiles with the backend as `email` does
+  // and is **not** in {@link UI_PROGRAM_LAYER_DIRECTORIES}: the admin program
+  // type-checks it through the import, with no Node types, which is what keeps
+  // it free of the backend's runtime.
+  //
+  // **Deliberately NOT a member of {@link FOREIGN_CONSUMPTION_SUBPATHS}**: nothing
+  // outside the module reaches it. The general convention is
+  // `specs/conventions/module-composition.md` § *Backend, admin and the neutral
+  // layers* (issue #2745), and `check:module-layers` holds its import set.
+  ['document', './document'],
   // `specs/109-backend-test-kit/contracts/test-kit-package.md` R4.1, scheduled
   // as T014 and T015 of `specs/134-paid-module-extraction/`. A module's own test
   // doubles, fixtures and the tables its tests require emptied — the things that
@@ -1072,8 +1091,9 @@ export function emittedDeclarationSpecifiers(
  * `declare global` block. Measured over the packages this repository installs:
  * `@types/react` ships 2 global-scope files of 13, `@types/react-dom` 2
  * `declare global` blocks of 14 and `@types/node` 62 global files of 70, while
- * `@types/pdfmake`, `@types/nodemailer`, `@types/web-push`,
- * `@types/ssh2-sftp-client` and `@types/leaflet` ship none.
+ * `@types/pdfmake`, `@types/nodemailer`, `@types/web-push` and
+ * `@types/leaflet` ship none. (`ssh2-sftp-client` was in that list until its
+ * 13.0 bundled its own declarations, leaving no companion to judge.)
  *
  * `null` when the package could not be found or holds no declaration at all: a
  * types package this cannot read must never become an answer in either

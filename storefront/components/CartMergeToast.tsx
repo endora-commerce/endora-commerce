@@ -1,25 +1,27 @@
 import type { ReactNode } from 'react';
 import { tForLocale } from '../lib/i18n/messages';
-import { readAndClearCartMergeFlash } from '../lib/session';
+import { readCartMergeFlash } from '../lib/session';
 import { getServerContext } from '../lib/server-context';
+import { ForgetFlash } from './ForgetFlash';
 
 /**
  * Feature 037-cart-merge-on-login — post-login confirmation toast.
  *
  * Server component that reads the `b2b_cart_merge_flash` cookie on
- * render, deletes it in the same call (so the toast never reappears),
- * and renders the localized confirmation copy if the cookie was set.
+ * render and renders the localized confirmation copy if it was set.
+ * `ForgetFlash` drops the cookie once the browser shows the toast: a
+ * render may not change a cookie, and doing so failed every page until
+ * the cookie expired.
  * Returns `null` when there is no flash to show — including when the
  * merge had no observable effect (FR-018).
  *
  * The toast lives in the root layout so it shows on whichever page the
  * login redirect lands on (the default `/account`, or a custom `?next=`
- * target like `/cart`). The dismiss control is a plain `<form>` with a
- * server-action no-op: the cookie has already been cleared on this
- * render, so a refresh or interaction simply repaints without the toast.
+ * target like `/cart`). If the cookie could not be dropped, the toast
+ * shows again until the cookie expires, thirty seconds after sign-in.
  */
 export async function CartMergeToast(): Promise<ReactNode> {
-  const outcome = await readAndClearCartMergeFlash();
+  const outcome = await readCartMergeFlash();
   if (outcome === null) return null;
 
   const { locale } = await getServerContext();
@@ -36,6 +38,7 @@ export async function CartMergeToast(): Promise<ReactNode> {
       data-outcome={outcome}
     >
       <span>{message}</span>
+      <ForgetFlash name="cart-merge" />
     </div>
   );
 }

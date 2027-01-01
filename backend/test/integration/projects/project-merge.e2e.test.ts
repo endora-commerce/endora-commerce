@@ -419,6 +419,68 @@ describe('Project merge (US6)', () => {
     });
   });
 
+  describe('a field marked as a web address (`specs/223-project-value-and-parties/` FR-046)', () => {
+    const KEY = `merge_link_${randomUUID().slice(0, 8)}`;
+    let definitionId: string;
+
+    beforeAll(async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/custom-fields/definitions',
+        cookies: { b2b_session: 'stub-admin-session' },
+        payload: {
+          entityType: 'project',
+          key: KEY,
+          label: {},
+          labelDefault: KEY,
+          valueType: 'text',
+          required: false,
+          sortOrder: 0,
+          config: {},
+          options: [],
+          webAddress: true,
+        },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      definitionId = res.json().data.id;
+    });
+
+    afterAll(async () => {
+      await h.app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/custom-fields/definitions/${definitionId}`,
+        cookies: { b2b_session: 'stub-admin-session' },
+      });
+    });
+
+    /** A duplicate whose value was stored before the field was marked: written round the value service. */
+    async function pairWithStoredNonAddress(): Promise<[ProjectDetail, ProjectDetail]> {
+      const survivor = await project('Link P', []);
+      const loser = await project('Link Q', []);
+      await sql(`update "projects" set "custom_field_values" = ?::jsonb where "id" = ?`, [
+        JSON.stringify({ [KEY]: 'not an address' }),
+        loser.id,
+      ]);
+      return [survivor, loser];
+    }
+
+    it('refuses a start choosing the duplicate’s stored value that is not an address, naming the field', async () => {
+      const [survivor, loser] = await pairWithStoredNonAddress();
+      const res = await start(survivor.id, { loserId: loser.id, acknowledgeIrreversible: true, customFieldChoices: { [KEY]: 'loser' } });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json().error.code).toBe(ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID);
+      expect(res.json().error.details).toEqual([{ path: KEY, issue: expect.any(String) }]);
+      expect(await sql<unknown[]>(`select 1 from "record_merges" where "loser_id" = ?`, [loser.id])).toEqual([]);
+    });
+
+    it('starts with the default choice, which keeps the survivor’s value', async () => {
+      const [survivor, loser] = await pairWithStoredNonAddress();
+      const res = await start(survivor.id, { loserId: loser.id, acknowledgeIrreversible: true });
+      expect(res.statusCode, res.body).toBe(202);
+      await h.recordMergeRuntime.run(res.json().data.id);
+    });
+  });
+
   describe('a chain: C into A, then A into D', () => {
     it('re-points C to D, so a pointer is never more than one hop', async () => {
       const a = await project('Chain A', []);

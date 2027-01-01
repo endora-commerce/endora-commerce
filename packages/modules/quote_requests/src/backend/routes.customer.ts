@@ -6,6 +6,7 @@ import type {} from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   createQuoteRequestSchema,
+  customerQuoteRequestListQuerySchema,
   patchQuoteRequestSchema,
   acceptRevisionSchema,
   rejectRevisionSchema,
@@ -17,9 +18,9 @@ import {
   type OrganizationPermissionPort,
   isUuidShape,
   requestScopeLanguage,
-  supportedLanguageOf,
 } from '@endora-commerce/contracts';
 import type { RfqService, CustomerContext } from './services/rfq-service.js';
+import { QUOTE_REQUEST_CUSTOMER_BODY_LIMIT, quoteRequestBodyTooLarge } from './request-body-limits.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 
@@ -144,15 +145,20 @@ export async function registerQuoteRequestsCustomerRoutes(
     }
   };
 
-  // GET /api/v1/quote-requests — list visible Quote Requests for the caller
-  app.get('/api/v1/quote-requests', { preHandler: requireCustomer }, async (request) => {
-    const ctx = await resolveCustomerContext(request);
-    const data = await rfqService.listVisibleForCustomer(ctx);
-    return {
-      data,
-      pagination: { limit: 50, nextCursor: null, hasMore: false },
-    };
-  });
+  // GET /api/v1/quote-requests — list visible Quote Requests for the caller. `specs/225-quote-decline-reasons/`
+  // (R-12): `?section=current|closed` narrows it to one section and adds `counts`; without it, as before.
+  app.get(
+    '/api/v1/quote-requests',
+    { preHandler: requireCustomer, schema: { querystring: customerQuoteRequestListQuerySchema } },
+    async (request) => {
+      const ctx = await resolveCustomerContext(request);
+      const pagination = { limit: 50, nextCursor: null, hasMore: false } as const;
+      const { section } = customerQuoteRequestListQuerySchema.parse(request.query);
+      if (section === undefined) return { data: await rfqService.listVisibleForCustomer(ctx), pagination };
+      const { data, counts } = await rfqService.listSectionForCustomer(ctx, section);
+      return { data, pagination, counts };
+    },
+  );
 
   // GET /api/v1/quote-requests/:id — detail
   app.get<{ Params: { id: string } }>(
@@ -160,7 +166,7 @@ export async function registerQuoteRequestsCustomerRoutes(
     { preHandler: requireCustomer },
     async (request, reply) => {
       const ctx = await resolveCustomerContext(request);
-      const rfq = await rfqService.getForCustomer(request.params.id, ctx, { language: supportedLanguageOf(await request.responseLanguage()) });
+      const rfq = await rfqService.getForCustomer(request.params.id, ctx, { language: await request.responseLanguage() });
       setEtag(reply, rfq.version);
       return { data: rfq };
     },
@@ -169,7 +175,13 @@ export async function registerQuoteRequestsCustomerRoutes(
   // POST /api/v1/quote-requests — create + submit a new Quote Request
   app.post(
     '/api/v1/quote-requests',
-    { preHandler: [requireCustomer, mayCreateQuoteRequest], schema: { body: createQuoteRequestSchema } },
+    {
+      preHandler: [requireCustomer, mayCreateQuoteRequest],
+      schema: { body: createQuoteRequestSchema },
+      // Issue #943 — up to 1,000 lines: 4 MiB, past it `413 QUOTE_REQUEST_TOO_LARGE` (`request-body-limits.ts`).
+      bodyLimit: QUOTE_REQUEST_CUSTOMER_BODY_LIMIT,
+      errorHandler: quoteRequestBodyTooLarge,
+    },
     async (request, reply) => {
       const ctx = await resolveCustomerContext(request);
       await guardCanTransact(ctx.organizationId);
@@ -197,6 +209,8 @@ export async function registerQuoteRequestsCustomerRoutes(
     {
       preHandler: requireCustomer,
       schema: { body: patchQuoteRequestSchema },
+      bodyLimit: QUOTE_REQUEST_CUSTOMER_BODY_LIMIT,
+      errorHandler: quoteRequestBodyTooLarge,
       config: { rateLimit: DRAFT_EDIT_RATE_LIMIT },
     },
     async (request, reply) => {
@@ -257,7 +271,7 @@ export async function registerQuoteRequestsCustomerRoutes(
       // Into the basket of the storefront the buyer converts on
       // (`specs/154-sales-channel-access/`): a customer holds one per channel.
       const result = await rfqService.convertToOrder(request.params.id, ctx, getResolvedChannel(request).id, {
-        language: supportedLanguageOf(await request.responseLanguage()),
+        language: await request.responseLanguage(),
       });
       reply.code(200);
       return { data: result };

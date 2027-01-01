@@ -190,13 +190,15 @@ describe('validateOperatorLayout — what `set` refuses (T056, T089, FR-091, FR-
   });
 
   it('language-missing and too-long, per kind', () => {
-    expect(validate('widget.edit', [field({ key: 'kind', labels: { en: 'Kind' }, helps: { en: ' ', pl: 'x' } })])).toEqual([
+    // English alone is enough, and any other language may join it (issue #2599).
+    expect(validate('widget.edit', [field({ key: 'kind', labels: { en: 'Kind' }, helps: { en: 'Kind', de: 'Art' } })])).toEqual([]);
+    expect(validate('widget.edit', [field({ key: 'kind', labels: { pl: 'Rodzaj', de: 'Art' }, helps: { en: ' ', pl: 'x' } })])).toEqual([
       { path: 'fields.0.label', code: 'language-missing' },
       { path: 'fields.0.help', code: 'language-missing' },
     ]);
     expect(
       validate('widget.edit', [
-        field({ key: 'kind', labels: { en: 'x'.repeat(201), pl: 'ok' }, helps: { en: 'x'.repeat(280), pl: 'ok' }, placeholders: { en: 'ok', pl: 'x'.repeat(201) } }),
+        field({ key: 'kind', labels: { en: 'x'.repeat(201), pl: 'ok' }, helps: { en: 'x'.repeat(280), pl: 'ok' }, placeholders: { en: 'ok', de: 'x'.repeat(201) } }),
       ]),
     ).toEqual([
       { path: 'fields.0.label', code: 'too-long' },
@@ -451,12 +453,12 @@ describe('the effective forms serve slot rows (T094, field-overrides.md §2)', (
 
 describe('FormRegistry answers the operator layer from its sealed model', () => {
   it('validates, describes, lists and rekeys through the registry, and is empty before the seal', () => {
-    const before = new FormRegistry();
+    const before = new FormRegistry({ permissionChecker: () => undefined });
     expect(before.validateLayout('widget.edit', [field({ key: 'name', labels: BOTH })])).toEqual([{ path: 'formId', code: 'unknown-form' }]);
     expect(before.layoutForms([])).toEqual({ forms: [] });
 
     const present = new Set(['widgets', 'acme', 'acme_erp']);
-    const registry = new FormRegistry({ isPresent: (id) => present.has(id) });
+    const registry = new FormRegistry({ permissionChecker: () => undefined, isPresent: (id) => present.has(id) });
     const { writers: _writers, formats: _formats, ...input } = sealInput();
     registry.registerFieldSets('widgets', [
       { set: SET, writers: [{ on: { action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] } as never, mode: 'update', writes: ['name', 'code', 'vat'], project: () => ({ after: {}, changed: [] }) }] },
@@ -474,7 +476,7 @@ describe('FormRegistry answers the operator layer from its sealed model', () => 
 describe('the effective-forms memo follows the operator layer’s own cache (SC-008)', () => {
   it('reads the layer on every call and recomputes only when it answers a different array', async () => {
     let rows: FormLayoutOverrideRow[] = [];
-    const registry = new FormRegistry({ operatorLayer: () => ({ listAll: async () => rows }) });
+    const registry = new FormRegistry({ permissionChecker: () => undefined, operatorLayer: () => ({ listAll: async () => rows }) });
     const { writers: _w, formats: _f, ...input } = sealInput();
     registry.registerFieldSets('widgets', [
       { set: SET, writers: [{ on: { action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] } as never, mode: 'update', writes: ['name', 'code', 'vat'], project: () => ({ after: {}, changed: [] }) }] },
@@ -609,7 +611,7 @@ describe('family members on the operator layer (T065c, D-300.85, D-300.86)', () 
   describe('FormRegistry.liveFamilyMembers', () => {
     function registryWith(source: () => Promise<readonly string[]>, isPresent: (id: string) => boolean = all) {
       const warnings: Record<string, unknown>[] = [];
-      const registry = new FormRegistry({ isPresent, log: { warn: (object) => void warnings.push(object) } });
+      const registry = new FormRegistry({ permissionChecker: () => undefined, isPresent, log: { warn: (object) => void warnings.push(object) } });
       registry.registerFieldSets('items', [{ set: ITEM, writers: [], familyMembers: { 'attributeValues.*': source } }]);
       registry.seal(declarations());
       return { registry, warnings };
@@ -652,7 +654,64 @@ describe('family members on the operator layer (T065c, D-300.85, D-300.86)', () 
     it('answers undefined for an undeclared form, and before the seal', async () => {
       const { registry } = registryWith(() => Promise.resolve([]));
       expect(await registry.liveFamilyMembers('item.unknown', [row({ formId: 'item.unknown', fieldKey: 'attributeValues.color', labels: BOTH })])).toBeUndefined();
-      expect(await new FormRegistry().liveFamilyMembers('item.edit', [])).toBeUndefined();
+      expect(await new FormRegistry({ permissionChecker: () => undefined }).liveFamilyMembers('item.edit', [])).toBeUndefined();
     });
+  });
+});
+
+describe('host labels on the operator detail (issue #2463)', () => {
+  const SET = defineFieldSet({
+    id: 'gadget',
+    ownerModuleId: 'gadgets',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label'], labelKey: 'fields.name' },
+      { key: 'code', type: 'string', required: false, accepts: ['label'], labelKey: 'fields.code' },
+      { key: 'note', type: 'string', required: false, accepts: ['label'] },
+    ],
+  });
+  const FORM = defineAdminForm({
+    id: 'gadget.edit',
+    fieldSet: 'gadget',
+    mode: 'edit',
+    sections: [
+      { key: 'main', keys: ['name', 'code'], labelKey: 'forms.section.main' },
+      { key: 'more', keys: ['note'] },
+    ],
+  });
+
+  it('projects a field labelKey onto core and a section labelKey onto the section, not into code or the effective field', () => {
+    const sealed = sealForms({
+      fieldSets: [{ moduleId: 'gadgets', set: SET }],
+      adminForms: [{ moduleId: 'boards', form: FORM }],
+      formOverrides: [override('acme', { target: 'gadget.name', labelKey: 'overrides.name' })],
+      inputControls: [],
+      hookableActions: [],
+      moduleDependencies: { gadgets: [], boards: ['gadgets'], acme: ['gadgets'], custom_fields: [] },
+      permissionCodes: [],
+      origins: { gadgets: 'core', boards: 'core', acme: 'deployment', custom_fields: 'core' },
+      installedPackageNames: {},
+      writers: [],
+      formats: [],
+    });
+    const answer = FormLayoutDetailSchema.parse(operatorLayoutDetail(sealed, all, 'gadget.edit', [])!);
+    const host = { source: 'code' as const, module: 'gadgets', key: 'fields.name' };
+    expect(answer.sections).toEqual([
+      { key: 'main', keys: ['name', 'code'], label: { source: 'code', module: 'boards', key: 'forms.section.main' } },
+      { key: 'more', keys: ['note'] },
+    ]);
+    const name = answer.fields.find((field) => field.key === 'name')!;
+    expect(name.core).toEqual({ section: 'main', required: false, label: host });
+    expect(name.code).toEqual([
+      { module: 'acme', origin: 'deployment', kinds: ['label'], values: { label: { source: 'code', module: 'acme', key: 'overrides.name' } } },
+    ]);
+    const code = answer.fields.find((field) => field.key === 'code')!;
+    expect(code.core).toEqual({ section: 'main', required: false, label: { source: 'code', module: 'gadgets', key: 'fields.code' } });
+    expect(code.code).toEqual([]);
+    expect(answer.fields.find((field) => field.key === 'note')!.core).toEqual({ section: 'more', required: false });
+
+    const effective = computeEffectiveForms(sealed, all, []).forms.find((form) => form.id === 'gadget.edit')!;
+    expect(effective.fields.find((field) => field.key === 'name')!.label).toEqual({ source: 'code', module: 'acme', key: 'overrides.name' });
+    expect(effective.fields.find((field) => field.key === 'code')!.label).toBeUndefined();
+    expect(effective.fields.find((field) => field.key === 'note')!.label).toBeUndefined();
   });
 });

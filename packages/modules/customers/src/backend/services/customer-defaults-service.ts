@@ -2,7 +2,6 @@ import type {
   AddressReadPort,
   CustomerDefaults,
   DefaultPreferencePort,
-  PreferenceAuditContext,
 } from '@endora-commerce/contracts';
 
 /**
@@ -54,7 +53,6 @@ export class CustomerDefaultsService {
     customerAccountId: string,
     organizationId: string,
     patch: CustomerDefaultsPatch,
-    audit: PreferenceAuditContext,
   ): Promise<CustomerDefaults> {
     if (patch.paymentMethodId !== undefined || patch.deliveryMethodId !== undefined) {
       await this.preferences.upsert(
@@ -69,7 +67,6 @@ export class CustomerDefaultsService {
             ? { defaultDeliveryMethodId: patch.deliveryMethodId }
             : {}),
         },
-        audit,
       );
     }
     return this.getForCustomer(customerAccountId, organizationId);

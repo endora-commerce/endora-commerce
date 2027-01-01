@@ -146,7 +146,8 @@ describe('SalesChannelMembershipService drops the access cache before it emits',
       fallbackToDefault: true,
     });
     expect(result.fallbackAppliedToDefault).toBe(true);
-    expect(h.order).toEqual([`drop:${ORG}`, `${EMIT}:${ORG}:remove`]);
+    // The default channel gained it, and says so.
+    expect(h.order).toEqual([`drop:${ORG}`, `${EMIT}:${ORG}:remove`, `${EMIT}:${ORG}:add`]);
   });
 
   it('on bind-to-default', async () => {

@@ -104,7 +104,7 @@ describe('custom_fields — operator form layout [contract]', () => {
         method: 'PUT',
         url: `/api/v1/admin/custom-fields/forms/${FORM}`,
         cookies: ADMIN,
-        payload: { fields: [{ key: 'note', version: 0, labels: { de: 'Notiz' } }] },
+        payload: { fields: [{ key: 'note', version: 0, labels: { en: 'Note', German: 'Notiz' } }] },
       });
       expect(res.statusCode).toBe(400);
     });
@@ -174,7 +174,7 @@ describe('custom_fields — operator form layout [contract]', () => {
     beforeAll(async () => {
       const override = (value: Omit<FieldOverride, 'reason'>) => ({ moduleId: 'l1_acme', override: { reason: 'Fixture.', ...value } as FieldOverride });
       cache = new FormLayoutOverrideCache(async () => (await h.em().fork().find(FormLayoutOverride, { formId: { $like: 'l1_widget.%' } })).map(toRow), { publisher: h.redis });
-      registry = new FormRegistry({ isPresent: (id) => present.has(id), presenceVersion: () => present.size, operatorLayer: () => cache });
+      registry = new FormRegistry({ permissionChecker: () => undefined, isPresent: (id) => present.has(id), presenceVersion: () => present.size, operatorLayer: () => cache });
       registry.seal({
         fieldSets: [{ moduleId: 'l1_widgets', set: SET }],
         adminForms: [{ moduleId: 'l1_widgets', form: EDIT }],
@@ -247,6 +247,18 @@ describe('custom_fields — operator form layout [contract]', () => {
       expect(detail.slots).toEqual([
         { key: 'l1_erp.code', operator: expect.objectContaining({ hidden: true }), accepts: ['label', 'help', 'position', 'hidden'], status: 'active', notices: [] },
       ]);
+    });
+
+    it('PUT takes a text in any translation language, and needs English only (issue #2599)', async () => {
+      const labels = { en: 'Note', de: 'Notiz' };
+      const url = `/api/v1/admin/custom-fields/forms/${FORM}`;
+      const res = await call({ method: 'PUT', url, payload: { fields: [{ key: 'note', version: 0, labels }] } });
+      expect(res.statusCode).toBe(200);
+      const form = (await registry.effectiveForms()).response.forms.find((candidate) => candidate.id === FORM)!;
+      expect(form.fields.find((field) => field.key === 'note')).toMatchObject({ label: { source: 'operator', text: labels } });
+      const refused = await call({ method: 'PUT', url, payload: { fields: [{ key: 'l1_erp.code', version: 0, labels: { pl: 'Kod', de: 'Code' } }] } });
+      expect(refused.statusCode).toBe(422);
+      expect(refused.json().error.details).toEqual([{ path: 'fields.0.label', code: 'language-missing' }]);
     });
 
     it('PUT a slot key through the table, served as a slot row of the effective forms', async () => {

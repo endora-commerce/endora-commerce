@@ -13,6 +13,12 @@ partner-documentable scope of the live OpenAPI document
 (`/api/v1/catalog/…`) and customer-session endpoints (`/api/v1/orders…`) are
 not partner surfaces — they ignore API-key credentials entirely.
 
+That document lists the parameters and the request body of every
+`/api/v1/external/*` route, so a client can be generated from it. What is
+answered, and the headers, are on this page;
+[API contracts](../contracts/README.md#what-the-document-says-about-a-route)
+says what else the document contains and what it does not.
+
 ## Authentication
 
 Every `/api/v1/external/*` request must carry an API-key bearer token:
@@ -36,10 +42,10 @@ creation; only its SHA-256 hash is stored.
 | | Unbound key | Bound key |
 |---|---|---|
 | Identity | Platform credential (system context) | Acts **for one Organization** on one pinned Sales Channel via a designated service Customer Account |
-| Typical use | PIM sync, feed generation | Distributor integration: org-priced catalog, ordering |
+| Typical use | PIM sync, feed generation, ERP stock synchronisation | Distributor integration: org-priced catalog, ordering |
 | Catalog reads | The channel's prices for everyone (no organization); channel resolved from the `X-Sales-Channel` header / host / default | The Organization's effective prices, availability, and quantity price tiers; channel always the bound one |
 | Bulk pricing / orders | Refused (`403 API_KEY_NOT_BOUND`) | Allowed with the matching scope |
-| Allowed scopes | `catalog:read`, `catalog:write` | `catalog:read`, `orders:read`, `orders:write` (`catalog:write` is forbidden on bound keys) |
+| Allowed scopes | `catalog:read`, `catalog:write`, `inventory:write` | `catalog:read`, `orders:read`, `orders:write` (`catalog:write` and `inventory:write` are forbidden on bound keys) |
 | Expiry | Optional `expiresAt` | Optional `expiresAt` |
 
 The binding (Organization + Sales Channel + service Customer Account) is
@@ -54,6 +60,7 @@ See [`api_keys` module docs](../modules/api_keys.md) for the creation rules.
 | `catalog:write` | PIM by-SKU product upsert | Not grantable (creation rule) |
 | `orders:read` | Not grantable without a binding | External order list/detail |
 | `orders:write` | Not grantable without a binding | External order placement |
+| `inventory:write` | Full stock synchronisation (`/api/v1/external/inventory/stock-syncs`) | Not grantable (creation rule) |
 | `platform.api_description.read` | The API description (`GET /api/v1/_openapi.json`) | The API description (`GET /api/v1/_openapi.json`) |
 
 ### Channel pinning (bound keys)
@@ -83,6 +90,9 @@ Gate: `catalog:read`.
 - `GET /api/v1/external/catalog/products` — paginated list (`limit` 1–100,
   `cursor`), filters `categorySlug`, `q`, and `changedSince` (ISO 8601).
   Served from PostgreSQL deterministically (`x-search-backend: postgres`).
+  A request with `q` has 5 seconds in the database. One that needs longer
+  answers `503 CATALOG_LISTING_TIMED_OUT` without `data` or `pagination`: see
+  *A page that fails* below.
 - `GET /api/v1/external/catalog/products/:idOrSlug` — detail; for bound keys
   includes `priceTiers` (the Organization's quantity-tier ladder: the price at
   each quantity where one of the price books that apply to it starts a tier).
@@ -98,7 +108,11 @@ items additionally carry:
   the same price-book resolution as the cart (`null` when no price book prices
   the product for it);
 - `priceUnavailable: true` — marker when the org price could not be resolved;
-- `availability` — `{ band, inStock }`.
+- `availability` — `{ band, inStock }`, by the pieces an order on the bound channel
+  can still take: on hand less reserved, in the warehouses the Organization's orders take stock from.
+  `inStock` says whether pieces are there. When none is left and the product can be ordered all the
+  same (its **Allow ordering below stock (backorder)** and the channel's *Allow ordering below stock (negative stock)* are both on),
+  `availability` also carries `backorder: true`; without it the product is sold out.
 
 ### Incremental sync with `changedSince`
 
@@ -107,6 +121,15 @@ sync, poll with `changedSince=<last successful sync start>`. Always overlap
 the windows: record the timestamp **before** a sync run starts and pass that
 value on the next run, so updates that land while a run is in flight are never
 skipped. Deduplicate on product id.
+
+### A page that fails
+
+A list ends when a `200` answer has `pagination.cursor: null`, and only then. Any
+`5xx` answer, or none at all, says nothing about the products: wait as long as
+`Retry-After` says, or a few seconds without it, and send **the same request with the same `cursor`** again. The cursor
+stays valid. Do not start the walk over, and do not treat the products you have
+not read yet as removed. If a request with `q` keeps failing, narrow it: a longer
+`q`, a `categorySlug` or a `changedSince`.
 
 ## Bulk pricing
 
@@ -123,8 +146,8 @@ The response preserves line order. Each line resolves to either a priced entry
 `price_unavailable`. `priceListId` is the price book that priced the line and
 `bracketStartQuantity` the starting quantity of its quantity tier — the field
 names predate price books and are kept for compatibility. A line names a
-product SKU; a variant SKU is not looked up and answers
-`sku_not_in_assortment`. Per-line misses are data, not errors — a basket always
+SKU as an order line does (see *Idempotent ordering*): a product's, or that of
+the variant for a product sold in variants. Per-line misses are data, not errors — a basket always
 gets a total answer. More than 200 lines is a `422 VALIDATION_FAILED`.
 
 Guarantee: for any `(sku, quantity)` the returned amount equals what the cart
@@ -156,6 +179,12 @@ Idempotency-Key: acme-order-1001
 - Reusing a key with a **different** payload ⇒ `409 IDEMPOTENCY_KEY_REUSED`.
 - Addresses: pass existing organization address ids, or inline
   `deliveryAddress` / `billingAddress` objects.
+- A line's `sku` is a product's SKU. For a product sold in variants send **the
+  variant's SKU**: the assortment and the availability are the product's, the
+  price is the variant's. The SKU of such a product itself is accepted when it
+  has exactly one variant, and orders that variant; with several, or none, the
+  order is refused with `422 PRODUCT_VARIANT_REQUIRED`. The SKU of a deleted
+  variant is an unknown one.
 - Per-line refusals are a whole-order `422 ORDER_INTAKE_LINES_REFUSED` whose
   `details` is the array of per-line issues (`{ path, issue, sku }`, `issue`
   `SKU_NOT_IN_ASSORTMENT` or `PRICE_UNAVAILABLE`); nothing is persisted. Until
@@ -191,6 +220,166 @@ limit exceeded ⇒ the same credit-guard error; minimum order value, assortment,
 warehouse strategy, and automatic promotions all behave exactly as in the
 storefront. There is no override or bypass parameter.
 
+## Stock synchronisation {#stock-synchronisation}
+
+Gate: `inventory:write`, **unbound keys only**. An administrator can issue the
+scope only when their own role holds `inventory:write`.
+
+An ERP that holds the real stock pushes it **whole**: it starts a
+synchronisation, sends the stock in numbered batches and completes it. Nothing
+changes before the completion, and the completion applies everything in one
+transaction: every product named gets its quantity, and **every other product
+of the warehouse gets 0**. A run that breaks off changes nothing.
+
+:::warning A SKU is matched exactly
+A SKU that differs from the product's by letter case or by a space — `abc-1`
+or `ABC-1 ` for `ABC-1` — matches no product. It is reported in `unknownSkus`,
+and the product it was meant for counts as left out, **so its stock is set to
+0**. Send SKUs exactly as the platform holds them, and watch `unknownSkus`.
+:::
+
+```http
+POST /api/v1/external/inventory/stock-syncs
+{ "snapshotAt": "2026-12-22T10:00:00+01:00", "warehouseCode": "main", "sourceSystem": "erp" }
+
+PUT /api/v1/external/inventory/stock-syncs/{syncId}/batches/1
+{ "items": [ { "sku": "SKU-1", "quantity": 50 }, { "sku": "SKU-2", "quantity": 0 } ] }
+
+POST /api/v1/external/inventory/stock-syncs/{syncId}/complete
+{ "batchCount": 5 }
+
+GET /api/v1/external/inventory/stock-syncs/{syncId}
+```
+
+Every success body is `{ "data": … }`.
+
+### Start {#start}
+
+| Field | Type | |
+| --- | --- | --- |
+| `snapshotAt` | ISO 8601 with offset | Required. When the ERP **read** the stock, not when it sends it. At most 5 minutes in the future, and later than the last completed synchronisation of the warehouse |
+| `warehouseCode` | string | Optional; the Default warehouse when absent |
+| `sourceSystem` | system key | Optional. The key the integration that hands orders to the ERP records order references under (lower-case letters, digits, `_`, `-`, `.`, starting with a letter, at most 64). Without it no order allocation is released (see *Orders* below) |
+
+`201` answers `{ syncId, status: "open", snapshotAt, warehouseCode,
+sourceSystem, expiresAt, maxItemsPerBatch: 1000, maxBatches: 1000 }`.
+Starting a synchronisation **supersedes** an open one of the same warehouse;
+the old one is refused from then on. A synchronisation not completed within
+60 minutes of its start **expires** and changes nothing, ever.
+
+### Batches {#batches}
+
+`batchNumber` is `1`–`1000`; a batch carries `1`–`1000` items. Batches may
+arrive in any order and in parallel. Sending the same number again
+**replaces** that batch, so a retry after a timeout is safe.
+
+- `sku` matches the SKU of a product or of a variant exactly (no trimming, no
+  case folding). An unknown SKU does not fail the batch: it is listed in
+  `unknownSkus` and skipped.
+- `quantity` is an integer. A negative quantity is stored as 0; a fraction is
+  `400 VALIDATION_FAILED`.
+- One SKU twice in a batch, or in two batches, is
+  `422 STOCK_SYNC_DUPLICATE_SKU` with the SKUs in `details.skus`; the refused
+  batch stages nothing.
+
+`200` answers `{ syncId, batchNumber, received, recognised, unknownSkus }`.
+
+### Complete {#complete}
+
+`batchCount` is the number of batches sent; they must be exactly
+`1..batchCount`.
+
+- A batch missing, or one numbered above `batchCount`:
+  `409 STOCK_SYNC_INCOMPLETE` with `details.missingBatches` and
+  `details.unexpectedBatches`. Nothing changes and the synchronisation **stays
+  open**: send what is missing and complete again.
+- No SKU recognised at all: `422 STOCK_SYNC_EMPTY`, and the synchronisation
+  stays open — an empty or wrongly keyed run never sets a warehouse to 0.
+- Repeating a successful completion answers the same summary and applies
+  nothing again.
+- `409 TRANSACTION_CONFLICT` (a concurrent write got in the way) or a `5xx`
+  leaves the synchronisation open; repeat the completion.
+
+`200` answers the summary below with `status: "completed"`.
+
+### Status and summary {#status-and-summary}
+
+`GET …/stock-syncs/{syncId}` and a completion answer:
+
+```json
+{
+  "syncId": "…", "status": "completed", "snapshotAt": "…", "warehouseCode": "main",
+  "sourceSystem": "erp", "startedAt": "…", "expiresAt": "…", "completedAt": "…",
+  "receivedBatches": [1, 2, 3, 4, 5],
+  "counts": { "received": 4980, "recognised": 4975, "unknown": 5, "changed": 312, "zeroed": 7, "releasedAllocations": 3 },
+  "unknownSkus": ["…"],
+  "variantStock": {
+    "switchedToPerVariant": { "count": 1, "skus": ["SHIRT"] },
+    "stockLeftElsewhere": { "count": 0, "skus": [] },
+    "partialProducts": { "count": 0, "skus": [] },
+    "variantsNotInRun": { "count": 0, "skus": [] },
+    "ignoredProductQuantities": { "count": 0, "skus": [] }
+  }
+}
+```
+
+`status` is `open`, `completed`, `superseded` or `expired`. `received` counts
+the items staged, `recognised` the ones a product or a variant holds and `unknown` the rest;
+`unknownSkus` lists at most 100 of them, ascending. `changed` counts the stock
+levels of the products and variants named whose quantity changed, `zeroed` the levels of
+products and variants left out that went from a non-zero quantity to 0, and
+`releasedAllocations` the order allocations released (below); the three are 0
+until the synchronisation completed.
+
+### Products with variants {#products-with-variants}
+
+The variants of a product share its stock, or each has its own. Send the SKU of
+the product for shared stock, and the SKUs of **all** its variants to give each
+its own. The answer to a completion says in `variantStock` what was done; each
+list has a `count` and at most 100 SKUs.
+
+| Field | What it lists |
+| --- | --- |
+| `switchedToPerVariant` | Products whose stock was shared. The run named all their variants and no other warehouse had stock of them, so each variant has its own stock from now on, **in every warehouse** |
+| `stockLeftElsewhere` | Products with shared stock of which the run named all variants, and that have stock in another warehouse. **Nothing was switched**: the product has the sum of its variants in this warehouse, or the quantity sent under its own SKU. Give each variant its own stock in the product editor, or set the other warehouse to 0 |
+| `partialProducts` | Products with shared stock of which some variant was missing. **Nothing was switched**: the product has the sum of the variants named, or the quantity sent under its own SKU |
+| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They were **set to 0** in this warehouse. Send a variant that is sold out with the quantity 0 rather than leave it out |
+| `ignoredProductQuantities` | Products that count per variant and were sent only under their own SKU, with a quantity above 0. It was not used, and the variants kept theirs |
+
+A product that counts per variant and that the run leaves out, or sends under its
+own SKU with the quantity 0, has no stock in the warehouse: all its variants are
+set to 0.
+
+`variantStock` is `null` until the synchronisation completed.
+
+### Orders {#orders}
+
+The synchronisation writes the quantity on hand only. Orders placed on the
+platform stay deducted from it, so an order awaiting payment is not sold
+twice. An order the ERP already holds is in its figure already; when the
+synchronisation names a `sourceSystem`, the completion stops deducting every
+order whose external reference from that system is `synced` and was recorded
+at or before `snapshotAt`. An order accepted after `snapshotAt` stays deducted
+until the next synchronisation — where timing is uncertain the platform
+understates stock, never overstates it. Cancelling an order that was released
+this way gives nothing back on the platform; the ERP returns it with its next
+stock.
+
+### Refusals {#refusals}
+
+| Code | HTTP | Meaning |
+| --- | --- | --- |
+| `VALIDATION_FAILED` | 400 | Malformed body or path; `details` lists each `{ path, issue }` |
+| `WAREHOUSE_NOT_FOUND` | 404 | No warehouse with that `warehouseCode` |
+| `STOCK_SYNC_NOT_FOUND` | 404 | No such synchronisation |
+| `STOCK_SYNC_NOT_OPEN` | 409 | The synchronisation is `completed`, `superseded` or `expired` (`details.status`); start a new one |
+| `STOCK_SYNC_INCOMPLETE` | 409 | Batches missing or above `batchCount`; nothing changed, still open |
+| `TRANSACTION_CONFLICT` | 409 | A concurrent write blocked the request; nothing changed, send it again |
+| `STOCK_SYNC_DUPLICATE_SKU` | 422 | One SKU sent twice (`details.skus`) |
+| `STOCK_SYNC_EMPTY` | 422 | No SKU recognised; nothing changed, still open |
+| `STOCK_SYNC_SNAPSHOT_INVALID` | 422 | `snapshotAt` more than 5 minutes in the future, or not later than the last completed synchronisation of the warehouse |
+| `MODULE_DISABLED` | 503 | Stock management or API keys switched off on the platform |
+
 ## Webhooks (organization-scoped)
 
 Order events are delivered to webhook subscriptions (see the
@@ -214,6 +403,8 @@ retry semantics). Two facts matter for partners:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `UNAUTHORIZED` | 401 | Missing, invalid, revoked, or expired key |
+| `INTERNAL` | 500 | The server could not answer. A read may be sent again as it was, after a pause |
+| `CATALOG_LISTING_TIMED_OUT` | 503 | A product list with `q` took over 5 seconds. Send the same request again after the pause named in `Retry-After` |
 | `API_KEY_OUT_OF_SCOPE` | 403 | Key lacks the required scope (audited) |
 | `API_KEY_NOT_BOUND` | 403 | Bound-only endpoint called with an unbound key |
 | `API_KEY_CHANNEL_MISMATCH` | 403 | Bound key named a foreign sales channel |
@@ -225,4 +416,5 @@ retry semantics). Two facts matter for partners:
 | `PRICE_UNAVAILABLE` | 422 (per line) | No resolvable organization price |
 | `PRODUCT_NOT_FOUND` | 404 | A product in the assortment is not available to the Organization in the channel now |
 | `STOCK_UNAVAILABLE` | 409 | Insufficient stock at placement |
+| `STOCK_SYNC_*` | 404 / 409 / 422 | Stock synchronisation refusals — see *Stock synchronisation* |
 | `FORBIDDEN` (`organization_cannot_transact`) | 423 | Organization suspended / cannot transact |

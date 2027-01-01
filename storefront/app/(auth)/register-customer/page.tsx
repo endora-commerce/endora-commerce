@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { CartSubmitButton } from '../../../components/CartSubmitButton';
 import { registerStandaloneCustomer } from '../../../lib/api/auth';
 import { StorefrontApiError } from '../../../lib/api/client';
-import { setSessionCookie } from '../../../lib/session';
+import { clearAnonCartCookie, setCartMergeFlash, setSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
 import { NewsletterConsentRequiredError, subscribeNewsletter } from '../../../lib/api/newsletter';
 import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
@@ -12,13 +13,16 @@ import { localeRedirect } from '../../../lib/i18n/navigation';
 import { REGISTER_CUSTOMER_ERRORS } from '../../../lib/auth/auth-errors';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.registerCustomer.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Feature 040, US1 — standalone (org-less) customer registration. On success
@@ -121,7 +125,7 @@ export default async function RegisterCustomerPage({
           <NewsletterConsent channelCode={channelCode} ctx={ctx} />
         </div>
         <div className="b2b-auth__actions">
-          <button type="submit">{t('auth.common.createAccount')}</button>
+          <CartSubmitButton label={t('auth.common.createAccount')} pendingLabel={t('auth.common.creatingAccount')} />
         </div>
       </form>
       {signInHint}
@@ -173,6 +177,11 @@ async function registerCustomerAction(formData: FormData): Promise<void> {
   }
   if (result.sessionCookieValue) {
     await setSessionCookie(result.sessionCookieValue);
+    // Feature 037 — the new account took the signed-out basket over: say so, as after a sign-in.
+    if (result.basketMerge?.outcome === 'adopted' || result.basketMerge?.outcome === 'merged') {
+      await clearAnonCartCookie();
+      await setCartMergeFlash(result.basketMerge.outcome);
+    }
   }
   return await localeRedirect(notSubscribed ? '/account?newsletter=not-subscribed' : '/account');
 }

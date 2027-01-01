@@ -1,6 +1,10 @@
 import {
+  DEFAULT_SALES_CHANNEL_TIME_ZONE,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
   defineModuleManifest,
   defineModuleSettingsManifest,
+  SALES_CHANNEL_HOOKABLE_ACTIONS,
+  toHookableActionDeclaration,
 } from '@endora-commerce/contracts';
 
 /**
@@ -26,6 +30,17 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'sales_channels',
       valueType: 'string',
       defaultValue: '',
+    },
+    {
+      // Issue #2991 — one zone per channel for the pages, the e-mails and the quote and
+      // comparison PDFs. Edited on the channel's own page; `returns.time_zone` overrides
+      // it for counting return days.
+      code: SALES_CHANNEL_TIME_ZONE_SETTING,
+      name: 'Time zone',
+      description: 'IANA time zone of the dates customers see and of invoice dates. Do not change it on a day documents were issued.',
+      groupCode: 'sales_channels',
+      valueType: 'string',
+      defaultValue: DEFAULT_SALES_CHANNEL_TIME_ZONE,
     },
   ],
 });
@@ -64,6 +79,8 @@ export const manifest = defineModuleManifest({
   // answers that the administrator may see the file. The edge adds no order —
   // `settings` already declares `assets_library` — and closes no cycle.
   dependencies: ['assets_library', 'dictionaries', 'settings'],
+  // Issue #3268 — `catalog` keeps the products' URL keys in line with the languages a channel offers.
+  hookableActions: Object.values(SALES_CHANNEL_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base, and named by
   // ruling 1. Channel scoping is structural: Principle XII is non-negotiable,
@@ -158,8 +175,12 @@ export const manifest = defineModuleManifest({
    */
   errorCodes: [
     { code: 'CANNOT_MODIFY_SYSTEM_DEFAULT' },
+    // A manual membership write on a channel a website rule governs. Raised
+    // by the kernel's membership service; owned here by the domain noun (D-95.2).
+    { code: 'CHANNEL_MEMBERSHIP_GOVERNED' },
     { code: 'DUPLICATE_SALES_CHANNEL_CODE' },
-    { code: 'ENTITY_WOULD_HAVE_ZERO_CHANNELS' },
+    // A channel delete refused because the default is governed for products, or does not accept some.
+    { code: 'ENTITY_WOULD_HAVE_ZERO_CHANNELS', tokens: ['default_channel_governed', 'default_channel_refuses'] },
     { code: 'INACTIVE_SALES_CHANNEL' },
     { code: 'MISSING_SALES_CHANNEL_CONTEXT' },
     { code: 'SALES_CHANNEL_ATTRIBUTION_IMMUTABLE' },

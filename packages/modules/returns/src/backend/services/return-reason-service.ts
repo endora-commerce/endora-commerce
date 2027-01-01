@@ -2,8 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { ReturnReasonDto } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 
 /**
@@ -11,30 +10,17 @@ import { ReturnReason } from '../entities/return-reason.entity.js';
  *
  * Manages the return/complaint reason list. The storefront form reads the active
  * reasons (optionally filtered by case kind) in `weight` order.
+ *
+ * Every write is a Command (issue #2474, Constitution XIII): `return_reason.create`,
+ * `.update` and `.delete`, each recorded once by the Command Bus in the write's own
+ * transaction. A reason is platform-global (`@GlobalEntity`); its label is not
+ * recorded.
  */
 export class ReturnReasonService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly auditLog?: AuditPort,
+    private readonly commandBus: Pick<CommandBus, 'run'>,
   ) {}
-
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'return_reason',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
-  }
 
   /** All reasons (admin view), ordered by weight. */
   async listAll(): Promise<ReturnReasonDto[]> {
@@ -59,17 +45,22 @@ export class ReturnReasonService {
     isActive?: boolean | undefined;
     weight?: number | undefined;
   }): Promise<ReturnReasonDto> {
-    const em = this.emFactory();
-    const row = em.create(ReturnReason, {
+    // Built before the Command so its id is the audit entry's object.
+    const row = Object.assign(new ReturnReason(), {
       label: input.label,
       appliesTo: input.appliesTo,
       isActive: input.isActive ?? true,
       weight: input.weight ?? 100,
     });
-    em.persist(row);
-    this.#audit(em, 'return_reason.create', row.id, null, { appliesTo: row.appliesTo, isActive: row.isActive });
-    await em.flush();
-    return toDto(row);
+    return this.commandBus.run<ReturnReasonDto>({
+      action: 'return_reason.create',
+      objectType: OBJECT_TYPE,
+      objectId: row.id,
+      run: async ({ em }) => {
+        await em.persist(row).flush();
+        return { result: toDto(row), before: null, after: { appliesTo: row.appliesTo, isActive: row.isActive } };
+      },
+    });
   }
 
   async update(
@@ -81,31 +72,49 @@ export class ReturnReasonService {
       weight?: number | undefined;
     },
   ): Promise<ReturnReasonDto> {
-    const em = this.emFactory();
-    if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return reason not found.');
-    const row = await em.findOne(ReturnReason, { id });
-    if (!row) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return reason not found.');
-    if (patch.label !== undefined) row.label = patch.label;
-    if (patch.appliesTo !== undefined) row.appliesTo = patch.appliesTo;
-    if (patch.isActive !== undefined) row.isActive = patch.isActive;
-    if (patch.weight !== undefined) row.weight = patch.weight;
-    this.#audit(em, 'return_reason.update', row.id, null, {
-      appliesTo: row.appliesTo,
-      isActive: row.isActive,
-      weight: row.weight,
+    if (!isUuidShape(id)) throw notFound();
+    return this.commandBus.run<ReturnReasonDto>({
+      action: 'return_reason.update',
+      objectType: OBJECT_TYPE,
+      objectId: id,
+      run: async ({ em }) => {
+        const row = await em.findOne(ReturnReason, { id });
+        if (!row) throw notFound();
+        if (patch.label !== undefined) row.label = patch.label;
+        if (patch.appliesTo !== undefined) row.appliesTo = patch.appliesTo;
+        if (patch.isActive !== undefined) row.isActive = patch.isActive;
+        if (patch.weight !== undefined) row.weight = patch.weight;
+        await em.flush();
+        return {
+          result: toDto(row),
+          before: null,
+          after: { appliesTo: row.appliesTo, isActive: row.isActive, weight: row.weight },
+        };
+      },
     });
-    await em.flush();
-    return toDto(row);
   }
 
   async remove(id: string): Promise<void> {
-    const em = this.emFactory();
-    if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return reason not found.');
-    const row = await em.findOne(ReturnReason, { id });
-    if (!row) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return reason not found.');
-    this.#audit(em, 'return_reason.delete', row.id, { appliesTo: row.appliesTo }, null);
-    await em.remove(row).flush();
+    if (!isUuidShape(id)) throw notFound();
+    await this.commandBus.run<void>({
+      action: 'return_reason.delete',
+      objectType: OBJECT_TYPE,
+      objectId: id,
+      run: async ({ em }) => {
+        const row = await em.findOne(ReturnReason, { id });
+        if (!row) throw notFound();
+        const before = { appliesTo: row.appliesTo };
+        await em.remove(row).flush();
+        return { result: undefined, before, after: null };
+      },
+    });
   }
+}
+
+const OBJECT_TYPE = 'return_reason';
+
+function notFound(): HttpError {
+  return new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return reason not found.');
 }
 
 function toDto(r: ReturnReason): ReturnReasonDto {

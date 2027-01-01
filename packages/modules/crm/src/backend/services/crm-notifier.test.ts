@@ -67,6 +67,17 @@ const SENTENCES: Record<string, CrmNotificationText> = {
     number: 'OPP-000042',
     allDay: true,
   }),
+  'event reminder, the name removed': crmNotificationText.eventReminderErased('OPP-000042'),
+  // `specs/224-crm-stalled-opportunities/` `contracts/stall-detection.md` §4.
+  stalled: crmNotificationText.stalled({ number: 'OPP-000042', status: 'Offer sent', days: 7 }),
+  'stalled, nobody usable assigned': crmNotificationText.stalledUnassigned({
+    number: 'OPP-000042',
+    status: 'Offer sent',
+    days: 7,
+  }),
+  // A digest names no Opportunity; its count is the number the test looks for.
+  'stalled digest': crmNotificationText.stalledDigest({ count: 42, unassigned: 0 }),
+  'stalled digest, some with nobody usable assigned': crmNotificationText.stalledDigest({ count: 42, unassigned: 2 }),
 };
 
 describe('crmNotificationText', () => {
@@ -79,6 +90,13 @@ describe('crmNotificationText', () => {
       'event reminder, timed': 'Reminder: Demo at the warehouse, October 12, 2026, 10:00 AM (Europe/Warsaw) — opportunity OPP-000042',
       'event reminder, all day': 'Reminder: Offer deadline, all day on October 12, 2026 — opportunity OPP-000042',
       'automatic creation refused': 'No opportunity was created for OPP-000042',
+      'event reminder, the name removed': 'Reminder of an event — opportunity OPP-000042',
+      stalled: 'Opportunity OPP-000042 has passed the alert threshold of Offer sent (7 d)',
+      'stalled, nobody usable assigned':
+        'Opportunity OPP-000042 has passed the alert threshold of Offer sent (7 d) and nobody usable is assigned to it',
+      'stalled digest': '42 opportunities have stalled',
+      'stalled digest, some with nobody usable assigned':
+        '42 opportunities have stalled; nobody usable is assigned to 2 of them',
     });
   });
 
@@ -99,7 +117,7 @@ describe('crmNotificationText', () => {
     expect(placeholders(pl[text.titleMessage.key] as string)).toEqual(given);
     const filled = fill(pl[text.titleMessage.key] as string, text.titleMessage);
     expect(filled).not.toContain('{');
-    expect(filled).toContain('OPP-000042');
+    expect(filled).toMatch(/OPP-000042|42/);
   });
 
   it('gives each sentence a key of its own', () => {
@@ -215,5 +233,117 @@ describe('the refused automatic creation’s notice (D-300.60)', () => {
     const bellOff = record(['orders']);
     expect(await bellOff.notifier.notify(notice('order'))).toBe('not-present');
     expect(bellOff.recorded).toEqual([]);
+  });
+});
+
+describe('a link to a quote’s opportunity (`specs/209-quote-led-crm/` R-13, A-4)', () => {
+  const id = '00000000-0000-4000-8000-0000000000aa';
+  const eventId = '00000000-0000-4000-8000-0000000000ee';
+  const quoteRequestId = '00000000-0000-4000-8000-0000000000bb';
+
+  it('leads to the quote’s page, and to the Event on its CRM events tab', () => {
+    expect(opportunityLinkPath(id, {}, { quoteRequestId, mayOpen: true })).toBe(`/quote-requests/${quoteRequestId}`);
+    expect(opportunityLinkPath(id, { eventId }, { quoteRequestId, mayOpen: true })).toBe(
+      `/quote-requests/${quoteRequestId}?tab=crm.events&event=${eventId}`,
+    );
+  });
+
+  it('leads nowhere for a reader who may not open quotes — never to the CRM’s page instead', () => {
+    expect(opportunityLinkPath(id, {}, { quoteRequestId, mayOpen: false })).toBeNull();
+    expect(opportunityLinkPath(id, { eventId }, { quoteRequestId, mayOpen: false })).toBeNull();
+  });
+
+  it('is asked for the entry’s recipient, and a classic opportunity keeps the CRM’s page', async () => {
+    const recorded: Array<{ linkPath?: string | null }> = [];
+    const asked: Array<[string, string]> = [];
+    const notifier = createCrmNotifier(
+      { record: async (input: { linkPath?: string | null }) => { recorded.push(input); return {} as never; } } as never,
+      () => true,
+      async (opportunityId, adminUserId) => {
+        asked.push([opportunityId, adminUserId]);
+        return adminUserId === 'may-open' ? { quoteRequestId, mayOpen: true } : adminUserId === 'may-not' ? { quoteRequestId, mayOpen: false } : null;
+      },
+    );
+    const text = crmNotificationText.assigned('OPP-000042');
+    for (const targetAdminUserId of ['may-open', 'may-not', 'classic']) {
+      await notifier.notify({ kind: 'crm.opportunity.assigned', targetAdminUserId, opportunityId: id, ...text });
+    }
+    expect(asked).toEqual([[id, 'may-open'], [id, 'may-not'], [id, 'classic']]);
+    expect(recorded.map((entry) => entry.linkPath)).toEqual([
+      `/quote-requests/${quoteRequestId}`,
+      null,
+      `/crm/opportunities/${id}`,
+    ]);
+  });
+});
+
+describe('a stalled opportunity in the bell (`specs/224-crm-stalled-opportunities/` §4)', () => {
+  const id = '00000000-0000-4000-8000-0000000000aa';
+  const quoteRequestId = '00000000-0000-4000-8000-0000000000bb';
+
+  function recorder(present = true, quote: { quoteRequestId: string; mayOpen: boolean } | null = null) {
+    const recorded: Array<Record<string, unknown>> = [];
+    const notifier = createCrmNotifier(
+      { record: async (input: Record<string, unknown>) => { recorded.push(input); return {} as never; } } as never,
+      (moduleId) => present || moduleId !== 'admin_notifications',
+      async () => quote,
+    );
+    return { notifier, recorded };
+  }
+
+  it('an entry about one stay is about its opportunity and links as every CRM entry does', async () => {
+    const classic = recorder();
+    await classic.notifier.notify({
+      kind: 'crm.opportunity.stalled',
+      targetAdminUserId: 'rep',
+      opportunityId: id,
+      ...crmNotificationText.stalled({ number: 'OPP-1', status: 'Offer sent', days: 7 }),
+    });
+    expect(classic.recorded).toEqual([
+      expect.objectContaining({ kind: 'crm.opportunity.stalled', subjectType: 'crm_opportunity', subjectId: id, linkPath: `/crm/opportunities/${id}` }),
+    ]);
+    // A quote's opportunity in quote-led mode: the quote's page, or no page for a reader who may not open it.
+    for (const [mayOpen, linkPath] of [[true, `/quote-requests/${quoteRequestId}`], [false, null]] as const) {
+      const quoteLed = recorder(true, { quoteRequestId, mayOpen });
+      await quoteLed.notifier.notify({
+        kind: 'crm.opportunity.stalled_unassigned',
+        targetAdminUserId: 'rep',
+        opportunityId: id,
+        ...crmNotificationText.stalledUnassigned({ number: 'OPP-1', status: 'Offer sent', days: 7 }),
+      });
+      expect(quoteLed.recorded[0]).toMatchObject({ kind: 'crm.opportunity.stalled_unassigned', linkPath });
+    }
+  });
+
+  it('a digest is about its recipient and links to the stalled opportunities in either mode', async () => {
+    // The one address serves both modes: in quote-led mode the Admin UI opens the Quotes board from it.
+    const { notifier, recorded } = recorder();
+    expect(
+      await notifier.notify({
+        kind: 'crm.opportunity.stalled_digest',
+        targetAdminUserId: 'rep-7',
+        ...crmNotificationText.stalledDigest({ count: 7, unassigned: 0 }),
+      }),
+    ).toBe('recorded');
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        kind: 'crm.opportunity.stalled_digest',
+        subjectType: 'crm_opportunity_stall',
+        subjectId: 'rep-7',
+        linkPath: '/crm/opportunities/stalled',
+      }),
+    ]);
+  });
+
+  it('records nothing while the bell is off', async () => {
+    const { notifier, recorded } = recorder(false);
+    expect(
+      await notifier.notify({
+        kind: 'crm.opportunity.stalled_digest',
+        targetAdminUserId: 'rep-7',
+        ...crmNotificationText.stalledDigest({ count: 7, unassigned: 0 }),
+      }),
+    ).toBe('not-present');
+    expect(recorded).toEqual([]);
   });
 });

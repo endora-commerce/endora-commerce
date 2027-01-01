@@ -9,12 +9,19 @@ import { InvoiceNumberCounter } from '../entities/invoice-number-counter.entity.
 export type InvoiceKind = 'proforma' | 'invoice' | 'correction';
 
 /**
+ * A number series: one per invoice kind, and the debit notes' (issue #2787,
+ * PR 3) — a debit note is not an invoice, but its number is drawn the same
+ * way, per channel and year, from a setting of its own.
+ */
+export type NumberSeries = InvoiceKind | 'debit_note';
+
+/**
  * Resolves the format pattern for a (kind, salesChannel) — settings-backed in
  * production, but injectable so the formatter and counter can be unit-tested in
  * isolation.
  */
 export interface NumberPatternResolver {
-  resolvePattern(kind: InvoiceKind, salesChannelId: string): Promise<string>;
+  resolvePattern(kind: NumberSeries, salesChannelId: string): Promise<string>;
 }
 
 /**
@@ -28,17 +35,24 @@ export interface NumberPatternResolver {
  * `FV A12/2026` for both (`a1`, seq 2) and (`a`, seq 12) — see D-95.1
  * property 3.
  */
-const DEFAULT_PATTERNS: Record<InvoiceKind, string> = {
+const DEFAULT_PATTERNS: Record<NumberSeries, string> = {
   invoice: 'FV {seq}/{channel}/{YYYY}',
   proforma: 'PRO {seq}/{channel}/{YYYY}',
   correction: 'KOR {seq}/{channel}/{YYYY}',
+  debit_note: 'NK {seq}/{channel}/{YYYY}',
 };
 
-/** The pre-D-95 defaults, kept for the system-default channel (D-95.3 move 3). */
-export const PRE_CHANNEL_DEFAULT_PATTERNS: Record<InvoiceKind, string> = {
+/**
+ * The pre-D-95 defaults, kept for the system-default channel (D-95.3 move 3).
+ * The debit notes' series is new (issue #2787, PR 3); it takes the same shape,
+ * so a deployment's system-default channel numbers `NK 1/2026` beside
+ * `FV 1/2026`.
+ */
+export const PRE_CHANNEL_DEFAULT_PATTERNS: Record<NumberSeries, string> = {
   invoice: 'FV {seq}/{YYYY}',
   proforma: 'PRO {seq}/{YYYY}',
   correction: 'KOR {seq}/{YYYY}',
+  debit_note: 'NK {seq}/{YYYY}',
 };
 
 /**
@@ -47,14 +61,15 @@ export const PRE_CHANNEL_DEFAULT_PATTERNS: Record<InvoiceKind, string> = {
  * can therefore collide while their stored values differ, which is why the
  * collision predicate compares what would be *resolved* and never the raw row.
  */
-export function effectivePattern(kind: InvoiceKind, stored: string | null | undefined): string {
+export function effectivePattern(kind: NumberSeries, stored: string | null | undefined): string {
   return stored && stored.trim() ? stored : DEFAULT_PATTERNS[kind];
 }
 
 /** The render context. `channel` is required — see {@link formatInvoiceNumber}. */
 export interface InvoiceNumberContext {
   readonly seq: number;
-  readonly date: Date;
+  /** The day the document is dated, `YYYY-MM-DD`. */
+  readonly day: string;
   /** The discriminator `{channel}` renders: the channel `code`, uppercased. */
   readonly channel: string;
 }
@@ -77,14 +92,13 @@ export interface InvoiceNumberContext {
  * Pure — the collision predicate and the boot report both call it directly.
  */
 export function formatInvoiceNumber(pattern: string, ctx: InvoiceNumberContext): string {
-  const year = ctx.date.getFullYear();
-  const month = ctx.date.getMonth() + 1;
+  const [year = '', month = ''] = ctx.day.split('-');
   return pattern.replace(
     /\{(seq(?::(\d+))?|channel|YYYY|YY|MM)\}/g,
     (_m, token: string, pad?: string) => {
-      if (token === 'YYYY') return String(year);
-      if (token === 'YY') return String(year % 100).padStart(2, '0');
-      if (token === 'MM') return String(month).padStart(2, '0');
+      if (token === 'YYYY') return year;
+      if (token === 'YY') return year.slice(-2);
+      if (token === 'MM') return month;
       if (token === 'channel') return ctx.channel;
       // seq or seq:N
       if (pad) return String(ctx.seq).padStart(Number(pad), '0');
@@ -113,14 +127,15 @@ export class InvoiceNumberGenerator {
   /** Must run inside an open transaction (`em.transactional(...)`). */
   async next(
     tx: EntityManager,
-    kind: InvoiceKind,
+    kind: NumberSeries,
     salesChannelId: string,
-    issuedAt: Date,
+    /** `issuedOn` of the document: the year whose counter is drawn from is its year. */
+    issuedOn: string,
   ): Promise<string> {
     // command-coverage-ignore: gap-free sequence-counter increment under a row
     // lock, invoked within the audited issue()/createCorrection() transaction;
     // internal numbering bookkeeping, not a standalone audited write.
-    const periodYear = issuedAt.getFullYear();
+    const periodYear = Number(issuedOn.slice(0, 4));
     let counter = await tx.findOne(
       InvoiceNumberCounter,
       { salesChannelId, kind, periodYear },
@@ -135,7 +150,7 @@ export class InvoiceNumberGenerator {
     const pattern = await this.resolvePattern(kind, salesChannelId);
     return formatInvoiceNumber(pattern, {
       seq: counter.currentValue,
-      date: issuedAt,
+      day: issuedOn,
       channel: await this.resolveDiscriminator(tx, salesChannelId),
     });
   }
@@ -164,7 +179,7 @@ export class InvoiceNumberGenerator {
     return channelDiscriminator(channel.code);
   }
 
-  private async resolvePattern(kind: InvoiceKind, salesChannelId: string): Promise<string> {
+  private async resolvePattern(kind: NumberSeries, salesChannelId: string): Promise<string> {
     if (!this.patterns) return DEFAULT_PATTERNS[kind];
     try {
       return effectivePattern(kind, await this.patterns.resolvePattern(kind, salesChannelId));

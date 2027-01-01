@@ -1,7 +1,7 @@
 /**
- * `orders`' admin surface — four routes, three sidebar entries and one zone
- * contribution (feature 091: P4d for the contribution, Phase 4 batch 15 for
- * the rest;
+ * `orders`' admin surface — four routes, three sidebar entries and two zone
+ * contributions (feature 091: P4d for the first, Phase 4 batch 15 for the
+ * routes and the entries; issue #3133 for the order status list of a setting;
  * `specs/091-module-owned-admin-surfaces/contracts/admin-component-contribution.md`
  * §6).
  *
@@ -87,6 +87,9 @@ const READ_PERMISSION = 'orders:read';
  */
 const CREATE_PERMISSION = 'orders:write';
 
+/** The code the stock settlement screen and every route behind it enforce (issue #3898). */
+const STOCK_SETTLEMENT_PERMISSION = 'inventory:write';
+
 /** The module's landing route: the order roster. */
 const ROUTE_PATH = '/orders';
 
@@ -112,6 +115,15 @@ export const contributions: AdminContributions = {
       path: `${ROUTE_PATH}/statuses`,
       component: () => import('./pages/OrderStatusConfigPage.js'),
       requiredPermission: READ_PERMISSION,
+    },
+    {
+      // Issue #3898 — settling the stock of orders sent before the 0.118.0 upgrade. Not in the
+      // sidebar: the palette (`stock-settlement`), the inventory tab's "Sent, not yet taken off"
+      // figure and the notice on `orders.stock.consume_on_sent` lead here. Every route behind it is
+      // gated by `inventory:write`, which this module co-declares, so the screen opens on it too.
+      path: `${ROUTE_PATH}/stock-settlement`,
+      component: () => import('./pages/StockSettlementPage.js'),
+      requiredPermission: STOCK_SETTLEMENT_PERMISSION,
     },
     {
       path: `${ROUTE_PATH}/:id`,
@@ -172,6 +184,13 @@ export const contributions: AdminContributions = {
     zoneComponent('order.entry.tabs', () => import('./zones/OrderEntryStandardTab.js'), {
       weight: 100,
       requiredPermission: CREATE_PERMISSION,
+    }),
+    // Issue #3133 — the list of any reference setting whose source is this module's order statuses.
+    // It reads the status configuration, so it needs the code that opens it; without it the Settings
+    // row shows its own read-only fallback.
+    zoneComponent('settings.setting.input', () => import('./zones/OrderStatusReferenceInput.js'), {
+      match: { referenceSource: 'orders.status' },
+      requiredPermission: READ_PERMISSION,
     }),
   ],
 };

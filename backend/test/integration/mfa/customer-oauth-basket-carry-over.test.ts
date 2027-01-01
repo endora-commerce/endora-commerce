@@ -34,7 +34,7 @@ import {
  * Issue #1279 — the step runs in the storefront's exchange, not in the
  * provider's redirect to the API: that is the request that carries the
  * storefront host's `b2b_cart_anon`. The exchange clears the drained cookie and
- * answers `cartMerge`; the merge notice is the storefront's to write from it,
+ * answers `basketMerge`; the merge notice is the storefront's to write from it,
  * so the backend writes no `b2b_cart_merge_flash`.
  *
  * Writes are this file's own rows: the accounts are created by the sign-ins
@@ -67,8 +67,8 @@ function flashOf(res: LightMyRequestResponse): string | undefined {
   return res.cookies.find((c) => c.name === FLASH_COOKIE)?.value;
 }
 
-function cartMergeOf(res: LightMyRequestResponse): string | null {
-  return (res.json().data as { cartMerge: { outcome: string } | null }).cartMerge?.outcome ?? null;
+function basketMergeOf(res: LightMyRequestResponse): string | null {
+  return (res.json().data as { basketMerge: { outcome: string } | null }).basketMerge?.outcome ?? null;
 }
 
 describe('federated customer sign-in — the signed-out basket is carried over (#1188)', () => {
@@ -142,7 +142,7 @@ describe('federated customer sign-in — the signed-out basket is carried over (
     expect(res.json().data.redirectPath).toBe('/account');
     expect(sessionOf(res)).toBeTruthy();
     expect(anonCleared(res)).toBe(true);
-    expect(cartMergeOf(res)).toBe('adopted');
+    expect(basketMergeOf(res)).toBe('adopted');
     expect(flashOf(res)).toBeUndefined();
 
     const account = await h.em().fork().findOneOrFail(CustomerAccount, { email });
@@ -160,7 +160,7 @@ describe('federated customer sign-in — the signed-out basket is carried over (
     expect(res.statusCode, res.body).toBe(200);
     expect(sessionOf(res)).toBeTruthy();
     expect(anonCleared(res)).toBe(true);
-    expect(cartMergeOf(res)).toBe('merged');
+    expect(basketMergeOf(res)).toBe('merged');
     expect(flashOf(res)).toBeUndefined();
 
     const account = await h.em().fork().findOneOrFail(CustomerAccount, { email });
@@ -175,7 +175,7 @@ describe('federated customer sign-in — the signed-out basket is carried over (
     expect(res.statusCode, res.body).toBe(200);
     expect(sessionOf(res)).toBeTruthy();
     expect(res.cookies.some((c) => c.name === ANON_COOKIE)).toBe(false);
-    expect(cartMergeOf(res)).toBeNull();
+    expect(basketMergeOf(res)).toBeNull();
     expect(flashOf(res)).toBeUndefined();
   });
 
@@ -188,7 +188,7 @@ describe('federated customer sign-in — the signed-out basket is carried over (
     expect(res.statusCode, res.body).toBe(200);
     expect(sessionOf(res)).toBeTruthy();
     expect(anonCleared(res)).toBe(false);
-    expect(['adopted', 'merged']).not.toContain(cartMergeOf(res));
+    expect(['adopted', 'merged']).not.toContain(basketMergeOf(res));
     expect(flashOf(res)).toBeUndefined();
     const anonymous = await h.em().fork().findOne(Cart, { anonymousCartToken: anonToken });
     expect(anonymous?.customerAccountId ?? null).toBeNull();
@@ -203,7 +203,7 @@ describe('federated customer sign-in — the signed-out basket is carried over (
     expect(res.json().data.redirectPath).toBe('/account');
     expect(sessionOf(res)).toBeTruthy();
     expect(anonCleared(res)).toBe(false);
-    expect(cartMergeOf(res)).toBeNull();
+    expect(basketMergeOf(res)).toBeNull();
     expect(flashOf(res)).toBeUndefined();
   });
 });

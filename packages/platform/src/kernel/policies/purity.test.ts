@@ -26,6 +26,14 @@ const REF = definePolicyPoint({
 });
 const REASON = 'A fixture participant that tries to write while it decides.';
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe('the participant frame (188 T012)', () => {
   it('refuses CommandBus.run and EventBus.emit inside a participant, and traces write-attempt', async () => {
     const events = new EventBus();
@@ -131,7 +139,10 @@ describe('the participant frame (188 T012)', () => {
     const events = new EventBus();
     const bus = new CommandBus({} as never, {} as never, events);
     const ran: string[] = [];
-    let lateWrite: Promise<unknown> | undefined;
+    // The participant writes when the test lets it, which is after the evaluator answered: only the budget's
+    // own timer can end the evaluation, however busy the machine is (issue #3128).
+    const answered = deferred<void>();
+    const lateWrite = deferred<unknown>();
     const registry = new PolicyRegistry();
     const evaluator = registry.definePoint('owner', SLOW, { default: () => ({ ok: true }) });
     registry.registerParticipants('acme_slow', [
@@ -139,11 +150,12 @@ describe('the participant frame (188 T012)', () => {
         id: 'late-writer',
         point: SLOW,
         decide: async () => {
-          await new Promise((resolve) => setTimeout(resolve, POLICY_BUDGET_MIN_MS * 3));
-          lateWrite = bus
+          await answered.promise;
+          const write = bus
             .run({ action: 'acme.write', objectType: 'acme', objectId: null, run: async () => (ran.push('written'), undefined) } as never)
             .then(() => 'wrote', (error: unknown) => error);
-          await lateWrite;
+          lateWrite.resolve(write);
+          await write;
           return { ok: true };
         },
       },
@@ -158,8 +170,8 @@ describe('the participant frame (188 T012)', () => {
     );
     const result = await withSystemScope('purity test', () => evaluator.evaluate({}));
     expect(result.trace.find((e) => e.moduleId === 'acme_slow')).toMatchObject({ outcome: 'failed', failure: 'timeout' });
-    await new Promise((resolve) => setTimeout(resolve, POLICY_BUDGET_MIN_MS * 4));
-    expect(await lateWrite).toBeInstanceOf(PolicyParticipantWriteError);
+    answered.resolve();
+    expect(await lateWrite.promise).toBeInstanceOf(PolicyParticipantWriteError);
     expect(ran).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
 /**
- * `returns`' admin surface — five routes and one sidebar entry, declared by the
+ * `returns`' admin surface — six screens, a redirect and one sidebar entry, declared by the
  * module that owns them (feature 091, Phase 4, batch 8;
  * `specs/091-module-owned-admin-surfaces/contracts/admin-contribution.md`).
  *
@@ -13,7 +13,7 @@
  * component rather than a zone contribution: it takes data in and callbacks out
  * and holds no `orders` vocabulary. The shard is deleted rather than edited.
  *
- * **Five routes and one nav entry, and the four sub-screens deliberately have
+ * **One nav entry, and the four sub-screens deliberately have
  * none.** `/returns/statuses`, `/returns/reasons` and
  * `/returns/delivery-methods` are configuration surfaces reached from the list,
  * and `/returns/:id` is a row's detail; a nav entry is a landing surface, and
@@ -26,13 +26,13 @@
  * order is what the generated table preserves, and a `:id` route that matched
  * `statuses` first would render the detail screen over a configuration URL.
  *
- * **Both palette actions are already the manifest's** (`open-returns`,
+ * **The palette actions are the manifest's** (`open-returns`,
  * `return-statuses`), so nothing about the ⌘K surface moves here.
  *
  * **This entry exports data and nothing else** (R2); every component is a
  * dynamic-import factory (R6).
  */
-import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
+import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
 /** The module's landing route: the returns/RMA case list. */
 const LIST_ROUTE = '/returns';
@@ -75,6 +75,18 @@ export const contributions: AdminContributions = {
       requiredPermission: RETURNS_READ,
     },
     {
+      // Issue #3412 — the list on its *Correction to issue* filter, for the palette.
+      path: '/returns/corrections-to-issue',
+      component: () => import('./pages/CorrectionsToIssueRedirect.js'),
+      requiredPermission: RETURNS_READ,
+    },
+    {
+      // Issue #905 — the list on the withdrawals whose refund is due, for the palette.
+      path: '/returns/refund-due',
+      component: () => import('./pages/RefundDueRedirect.js'),
+      requiredPermission: RETURNS_READ,
+    },
+    {
       path: '/returns/:id',
       component: () => import('./pages/ReturnDetail.js'),
       requiredPermission: RETURNS_READ,
@@ -96,5 +108,19 @@ export const contributions: AdminContributions = {
       weight: 400,
       requiredPermission: RETURNS_READ,
     },
+  ],
+  zones: [
+    // An order's cases on the order's own screen, first in its sidebar: they change what is left of the order.
+    zoneComponent('order.detail.sidebar', () => import('./zones/OrderReturns.js'), { weight: 500, requiredPermission: RETURNS_READ }),
+    // Issue #905 — the dialog that deletes a customer says when a refund account number is kept for a payout.
+    zoneComponent('customer.delete.choices', () => import('./zones/CustomerDeleteRefundAccount.js'), {
+      weight: 200,
+      requiredPermission: RETURNS_READ,
+    }),
+    // Issue #3777 — the return address as a form on the Settings screen, in place of its JSON text.
+    // The Settings page gates the screen and its one Save; no permission of this module is asked.
+    zoneComponent('settings.setting.editor', () => import('./zones/ReturnAddressInput.js'), {
+      match: { settingCode: 'returns.return_address' },
+    }),
   ],
 };

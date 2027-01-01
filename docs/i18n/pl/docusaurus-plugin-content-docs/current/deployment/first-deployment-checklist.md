@@ -87,6 +87,23 @@ tabeli języków i dodać każdy język, którego nie zawierają dane początkow
 **Weryfikacja.** Pierwsze wyświetlenie strony w storefroncie jest w oczekiwanym języku bez użycia
 przełącznika języka, a ekran Languages pokazuje ten język jako domyślny.
 
+### A3. Oznaczenie platformy w sklepie
+
+**Dlaczego.** Każda strona sklepu ma znacznik `<meta name="generator" content="Endora Commerce">`,
+a każda odpowiedź sklepu nagłówek `X-Powered-By: Endora Commerce`, dzięki czemu narzędzia
+rozpoznające technologie stron (Wappalyzer, BuiltWith i podobne) rozpoznają sklep. Żadne z nich nie
+zawiera numeru wersji i żadne niczego nigdzie nie wysyła: oznaczenie jest jedynie odczytywane ze
+strony publicznej przez tego, kto ją odwiedza. Własny nagłówek Next.js, `X-Powered-By: Next.js`,
+pozostaje wyłączony.
+
+**Zrób (inżynier).** Oznaczenie jest domyślnie włączone. Jeśli klient nie chce, żeby sklep podawał
+swoją platformę, ustaw `STOREFRONT_GENERATOR_MARKER=off` przy budowaniu sklepu. Działają też
+`false`, `0` i `no`; każda inna wartość pozostawia je włączone. Wartość jest odczytywana podczas
+budowania, więc jej późniejsza zmiana wymaga ponownego zbudowania sklepu.
+
+**Sprawdź.** `curl -sI https://<sklep>/` pokazuje `X-Powered-By: Endora Commerce`, a `<head>`
+strony głównej zawiera znacznik generator, albo żadnego z nich, jeśli oznaczenie wyłączono.
+
 ---
 
 ## B. Środowisko i sekrety
@@ -137,7 +154,7 @@ znaki szesnastkowe dekodują się do 48 bajtów, a nie 32).
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, nie base64: wartość trafia bez kodowania do `DATABASE_URL`, gdzie `/` albo `+` psuje adres) | `docker compose` nie uruchamia stosu: `required variable POSTGRES_PASSWORD is missing a value`. Wartości domyślnej nie ma. | Każda wartość uruchamia stos, więc wartość skopiowana z przykładu albo z innego wdrożenia to hasło, które zna ktoś inny. |
 | `REDIS_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, z tego samego powodu: wartość trafia bez kodowania do `REDIS_URL`) | `docker compose` nie uruchamia stosu: `required variable REDIS_PASSWORD is missing a value`. `deploy/compose.prod.yml` uruchamia Redisa z `--requirepass` ustawionym na tę wartość, przekazuje backendowi `redis://:<hasło>@redis:6379`, a healthcheck Redisa uwierzytelnia się nią. | Jak przy `POSTGRES_PASSWORD`. Późniejsza zmiana działa od następnego `up -d`, jednocześnie dla Redisa i backendu: Redis nie przechowuje jej kopii w swoim wolumenie. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | Zobacz B2. | Wartość zastępcza albo krótsza niż 32 bajty zatrzymuje start w produkcji. Zobacz B2. |
-| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | Storefront serwuje strony, ale storefront produkcyjny odmawia zapisania ciasteczka rejestracji drugiego składnika, więc żaden kupujący nie zarejestruje drugiego składnika: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` To własny klucz storefrontu; backend nigdy go nie odczytuje. | Wartość zastępcza albo krótsza niż 32 bajty jest odrzucana w ten sam sposób. |
+| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | Storefront serwuje strony i ostrzega przy starcie (`Warning: STOREFRONT_COOKIE_SECRET is not set. …`), ale storefront produkcyjny odmawia zapisania ciasteczka rejestracji drugiego składnika, więc żaden kupujący nie włączy weryfikacji dwuetapowej, a logowanie, które musi ją skonfigurować, nie może się zakończyć. Kupujący czyta, że weryfikacja dwuetapowa jest niedostępna i że ma się skontaktować ze sklepem; log storefrontu podaje `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` To własny klucz storefrontu; backend nigdy go nie odczytuje. | Wartość zastępcza albo krótsza niż 32 bajty jest odrzucana w ten sam sposób. |
 
 **Wygeneruj klucze szyfrujące raz i je zachowaj.** Samo zastąpienie działającego
 `SETTINGS_SECRET_ENCRYPTION_KEY` albo `MFA_SECRET_ENCRYPTION_KEY` niczego nie szyfruje ponownie:
@@ -212,7 +229,9 @@ działa gdzie indziej.
 backend odmawia startu, dopóki jest pusty: `Refusing to start with NODE_ENV=production: no mail
 transport is configured`. Jedyna droga dalej bez serwera pocztowego to `MAIL_DRIVER=console`, przy
 którym e-maile weryfikujące konto, zaproszenia, potwierdzenia zamówień i faktury trafiają do logu
-kontenera i nigdzie indziej. To właściwe dla instancji demo, a niewłaściwe dla sklepu klienta.
+kontenera i nigdzie indziej. Sterownik konsolowy nadaje się do sklepu lokalnego albo demo bez
+prawdziwych danych klientów, bo zapisuje w logu całe wiadomości, razem z linkami; każdy inny sklep
+potrzebuje prawdziwego serwera pocztowego.
 
 **Do zrobienia (inżynier).** Ustaw `SMTP_URL` i `SMTP_FROM` na serwer pocztowy klienta i adres
 nadawcy, w domenie z SPF i DKIM zgodnymi z tym nadawcą. Zostaw `MAIL_DRIVER` pusty.
@@ -649,7 +668,7 @@ zindeksowanych dokumentów z liczbą produktów.
 **Dlaczego.** Adres klienta dociera do aplikacji tylko przez `X-Forwarded-For`, a backend ufa temu
 nagłówkowi tylko wtedy, gdy pochodzi od serwera, któremu kazano ufać — w przeciwnym razie
 `request.ip` dla każdego żądania to adres hosta nginx. Skutki są trzy: limit żądań na adres IP
-(1000/min) staje się jednym wspólnym limitem dla całego internetu; adres IP zapisywany w ważnych dla
+(G4) staje się jednym wspólnym limitem dla całego internetu; adres IP zapisywany w ważnych dla
 bezpieczeństwa wpisach audytu — zdarzeniach MFA, logowaniu administratora jako klient, wykonaniach
 poleceń asystenta AI — to adres serwera pośredniczącego, a nie osoby, która działała; a klucz limitu
 żądań do publicznego feedu produktowego dla nieuwierzytelnionych wywołań przestaje cokolwiek
@@ -678,6 +697,36 @@ wpis audytu MFA albo logowania jako klient: zapisany adres musi być twój, a ni
 pośredniczącego. Szybki test negatywny to `curl -H 'X-Forwarded-For: 1.2.3.4' https://<API_DOMAIN>/...`
 z zewnątrz — przy jednym zaufanym serwerze sfałszowany wpis jest pomijany, a zapisany adres nadal
 jest twój, bo nginx dopisuje za nim adres, z którego faktycznie przyszło połączenie.
+
+### G4. Dopasuj limit żądań do ruchu, który obsługuje sklep
+
+**Dlaczego.** Backend odpowiada na ograniczoną liczbę żądań na minutę z jednego adresu klienta:
+1000, jeśli nie ustawisz inaczej. Serwer sklepu odczytuje z backendu każdą stronę, którą renderuje,
+więc wszyscy odwiedzający i wszystkie roboty wyszukiwarek liczą się jako **jeden** klient. Po
+przekroczeniu limitu backend odpowiada `429`, a strony, które wymagają odczytu, nie działają do końca
+minuty.
+
+**Do zrobienia (inżynier).** Ustaw limit w `deploy/.env` na serwerze VPS jako dodatnią liczbę
+całkowitą:
+
+```bash
+BACKEND_RATE_LIMIT_MAX=12000
+```
+
+Wartość na początek to **10 żądań na odsłonę × liczba odsłon na sekundę, które sklep ma obsłużyć ×
+60**. Powyższe 12000 wystarcza na 20 odsłon na sekundę. Strony z pamięci podręcznej sklepu potrzebują
+mniej żądań, więc zostaje zapas; podnieś wartość przy dużym katalogu, który roboty czytają cały dzień.
+Limit chroni backend przed jednym zbyt aktywnym adresem, więc lepiej ustawić wartość dopasowaną niż
+bardzo dużą. Nie wyłączaj go: `BACKEND_RATE_LIMIT_DISABLED` służy do testów obciążeniowych.
+
+`compose.prod.yml` musi przekazać tę zmienną do kontenera backendu. Plik utworzony przed wersją
+0.117.0 tego nie robi: dodaj `BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}` obok
+`TRUSTED_PROXY_HOPS`.
+
+**Weryfikacja.** Po ponownym uruchomieniu usług
+`curl -sI https://<API_DOMAIN>/api/v1/storefront/sales-channel | grep -i x-ratelimit-limit`
+podaje twoją wartość. Jeśli nadal podaje 1000, poszukaj w dzienniku backendu ostrzeżenia o
+`BACKEND_RATE_LIMIT_MAX`: wartość, która nie jest dodatnią liczbą całkowitą, nie jest używana.
 
 ---
 

@@ -27,12 +27,14 @@ import {
 } from '../commands/document-template-commands.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
+import { QuoteRequestRevision } from '../entities/quote-request-revision.entity.js';
 import { loadArrangedQuoteLines, toLineGroup } from '../services/line-order.js';
 import { loadQuoteSeparators, orderSeparators, toSeparatorReply } from '../services/quote-separators.js';
 import type { AdminContext } from '../services/rfq-admin-service.js';
 import type { QuoteRequestOperator } from '../commands/quote-request-admin-commands.js';
 import { submissionRecordProposals } from '../services/draft-guard.js';
 import { adminCanSeeOrganization } from '../services/admin-org-visibility.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 import { formatQuoteDate } from './blocks/types.js';
 import type { QuoteDocumentDataBuilder } from './data-builder.js';
 
@@ -55,11 +57,14 @@ export interface QuoteRequestDocumentServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   readonly renderPort: () => Pick<DocumentRenderPort, 'render' | 'listChoices'>;
   readonly builder: QuoteDocumentDataBuilder;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   readonly sender: () => TransactionalEmailSender | undefined;
   readonly log: (message: string, context: Record<string, unknown>) => void;
+  /** The time zone a channel's dates are written in (issue #2991). */
+  readonly timeZone: (salesChannelId: string | null) => Promise<string>;
   /** Injectable for the contract suite; the product limit is `QUOTE_REQUEST_PDF_LIMITS`. */
   readonly maxAttachmentBytes?: () => number;
 }
@@ -83,10 +88,11 @@ export class QuoteRequestDocumentService {
     if (!isUuidShape(id)) throw notFound();
     const quote = await em.findOne(QuoteRequest, { id });
     if (!quote) throw notFound();
-    // Only a sales representative is narrowed (issue #957), as on the detail.
+    // The detail's two rules: a sales representative's reach (issue #957) and the visibility setting.
     if (!(await adminCanSeeOrganization(this.deps.salesRepScope, ctx.adminUserId, quote.organizationId))) {
       throw notFound();
     }
+    if (!(await this.deps.quoteVisibility.sees(quote))) throw notFound();
     return quote;
   }
 
@@ -97,6 +103,7 @@ export class QuoteRequestDocumentService {
   private commandDeps(choices?: DocumentTemplateChoices): DocumentCommandDeps {
     return {
       salesRepScope: this.deps.salesRepScope,
+      quoteVisibility: this.deps.quoteVisibility,
       listChoices: choices ? async () => choices : (salesChannelId) => this.listChoices(salesChannelId),
       sender: this.deps.sender,
       log: this.deps.log,
@@ -109,10 +116,11 @@ export class QuoteRequestDocumentService {
     const quote = await this.findVisible(em, ctx, id);
     const choices = await this.listChoices(quote.salesChannelId ?? null);
     const remembered = quote.documentTemplateId ?? null;
-    const [suggestedLanguage, requester] = await Promise.all([
-      this.deps.builder.suggestedLanguage(quote.salesChannelId),
-      this.deps.customerAccounts.findById(quote.customerAccountId),
-    ]);
+    const requester = await this.deps.customerAccounts.findById(quote.customerAccountId);
+    const suggestedLanguage = await this.deps.builder.suggestedLanguage(
+      quote.salesChannelId,
+      requester?.preferredLanguage,
+    );
     return {
       templates: choices.templates.map((template) => ({ ...template, languages: [...template.languages] })),
       rememberedTemplateId: remembered,
@@ -170,20 +178,28 @@ export class QuoteRequestDocumentService {
     }
     const templateId = input.templateId ?? quote.documentTemplateId ?? undefined;
 
-    const [arranged, events, separators] = await Promise.all([
+    const [arranged, events, separators, revision] = await Promise.all([
       loadArrangedQuoteLines(em, quote.id),
       em.find(QuoteRequestEvent, { quoteRequestId: quote.id }, { orderBy: { createdAt: 'asc' } }),
       // Spec 208 (FR-023) — printed as divider rows among the lines.
       loadQuoteSeparators(em, quote.id),
+      // Issue #3423 — the revision's day is the date the quote prints.
+      em.findOne(QuoteRequestRevision, { quoteRequestId: quote.id, revisionNumber: quote.currentRevisionNumber }),
     ]);
     const items = arranged.lines;
-    const language = input.language ?? (await this.deps.builder.suggestedLanguage(quote.salesChannelId));
+    const language =
+      input.language ??
+      (await this.deps.builder.suggestedLanguage(
+        quote.salesChannelId,
+        (await this.deps.customerAccounts.findById(quote.customerAccountId))?.preferredLanguage,
+      ));
     const data = await this.deps.builder.build({
       quote,
       lines: items,
       groups: arranged.groups.map(toLineGroup),
       separators: orderSeparators(separators, arranged.groups).map(toSeparatorReply),
       language,
+      revisedAt: revision?.createdAt ?? null,
       proposals: await submissionRecordProposals(em, items, events),
     });
 
@@ -268,7 +284,11 @@ export class QuoteRequestDocumentService {
           variables: {
             quote: {
               number: quote.businessId,
-              validUntil: formatQuoteDate(quote.expiresAt?.toISOString() ?? null, rendered.language),
+              validUntil: formatQuoteDate(
+                quote.expiresAt?.toISOString() ?? null,
+                rendered.language,
+                await this.deps.timeZone(quote.salesChannelId ?? null),
+              ),
             },
             customer: { name: data.buyer.customerName ?? '' },
             salesRep: { name: data.salesRep?.name ?? '', email: data.salesRep?.email ?? '' },

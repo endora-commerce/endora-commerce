@@ -12,9 +12,11 @@ import {
   type ResponsiveColumn,
   useConfirmDialog,
 } from '@endora-commerce/admin-kit/components';
-import { formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { isValidCronExpression } from '@endora-commerce/contracts';
 import { productFeedsClient, type ProductFeedDto } from '../api.js';
+import { CountValue } from '../components/CountValue.js';
 import { FeedSectionTabs } from '../components/FeedSectionTabs.js';
 import { FeedStatusBadge } from '../components/FeedStatusBadge.js';
 
@@ -50,6 +52,9 @@ export function ProductFeedsListPage(): ReactNode {
 
   const [feeds, setFeeds] = useState<ProductFeedDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Spec 202 FR-110 — why a row action did not happen (a refused generate), apart from the list's own
+  // load failure, which offers a retry.
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
 
@@ -81,11 +86,12 @@ export function ProductFeedsListPage(): ReactNode {
 
   const generate = async (feed: ProductFeedDto): Promise<void> => {
     setBusyId(feed.id);
+    setActionError(null);
     try {
       await productFeedsClient.generate(feed.id);
       await load();
-    } catch {
-      setError(t('feeds.loadFailed'));
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.envelope.error.message : t('feeds.loadFailed'));
     } finally {
       setBusyId(null);
     }
@@ -166,7 +172,9 @@ export function ProductFeedsListPage(): ReactNode {
       id: 'items',
       header: t('feeds.table.items'),
       hideOnMobile: true,
-      render: (row) => (row.publishedItemCount === null ? '—' : String(row.publishedItemCount)),
+      // Spec 202 FR-109 — a withheld count says so; `null` without the marker is "no file yet".
+      render: (row) =>
+        row.countsWithheld ? <CountValue value={null} /> : row.publishedItemCount === null ? '—' : String(row.publishedItemCount),
     },
     {
       id: 'nextRun',
@@ -177,7 +185,11 @@ export function ProductFeedsListPage(): ReactNode {
       // operator reading "every 15 minutes" needs to see it in the same glance.
       render: (row) => (
         <div className="flex flex-col gap-0.5">
-          <span>{row.nextRunAt ? formatDateTime(row.nextRunAt, language) : t('feeds.table.manualOnly')}</span>
+          {row.schedule !== null && !isValidCronExpression(row.schedule.cron) ? (
+            <span className="text-destructive">{t('feeds.table.scheduleNotValid')}</span>
+          ) : (
+            <span>{row.nextRunAt ? formatDateTime(row.nextRunAt, language) : t('feeds.table.manualOnly')}</span>
+          )}
           {row.scheduleTooTightWarning && (
             <span className="text-xs text-[var(--warn)]">
               {t('feeds.table.scheduleTooTight')}
@@ -217,15 +229,24 @@ export function ProductFeedsListPage(): ReactNode {
         tabs={<FeedSectionTabs />}
         count={t('feeds.count', { count: feeds?.length ?? 0 })}
         notice={
-          feeds !== null && error ? (
-            <Alert variant="destructive">
-              <AlertDescription className="flex items-center justify-between gap-3">
-                <span>{error}</span>
-                <Button size="sm" variant="outline" onClick={() => void load()}>
-                  {t('feeds.retry')}
-                </Button>
-              </AlertDescription>
-            </Alert>
+          feeds !== null && (error || actionError) ? (
+            <>
+              {actionError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+              )}
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription className="flex items-center justify-between gap-3">
+                    <span>{error}</span>
+                    <Button size="sm" variant="outline" onClick={() => void load()}>
+                      {t('feeds.retry')}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+            </>
           ) : null
         }
         load={listLoad}

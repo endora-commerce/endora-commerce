@@ -8,13 +8,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { CommandBus } from '@endora-commerce/platform/commands';
+import { CommandBus, withCallerOptions } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { OrderComment } from '../entities/order-comment.entity.js';
 import { Order } from '../entities/order.entity.js';
 import { ORDER_AUDIT_KEYS, makeSetOrderCustomFieldValuesCommand } from '../services/order-audit-state.js';
-import { withCallerOptions } from './caller-options.js';
 import { makeOrderCommentAddCommand, ORDER_COMMENT_ADD_ACTION } from './order-comment-add.command.js';
 import {
   makeOrderPaymentStatusTransitionCommand,
@@ -172,6 +171,73 @@ describe('order.status_transition (186 US4)', () => {
     expect(order.completedAt).toBeInstanceOf(Date);
   });
 
+  // Issue #3841 — the first entry into a sent status is stamped, and owes taking its pieces off.
+  it('stamps sentAt and records stock.consume when the order first enters a sent status', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'processing', to: 'shipment_sent' }),
+      ),
+    );
+
+    expect(order.sentAt).toBeInstanceOf(Date);
+    const [, , owed] = h.effects.record.mock.calls[0] as unknown as [unknown, unknown, Array<{ effect: string; reason: string }>];
+    expect(owed).toEqual([{ effect: 'stock.consume', reason: 'order_sent' }]);
+    // The audit entry stays `{ status }`.
+    expect(h.entries[0]?.stateAfter).toEqual({ status: 'shipment_sent' });
+  });
+
+  // The coordinator's ruling B: every entry from a status that is not sent owes the consume, which
+  // takes nothing twice; `sentAt` keeps its first stamp.
+  it('keeps sentAt and owes the consume again when an order already seen sent enters a sent status again', async () => {
+    const h = harness();
+    const sentAt = new Date('2026-12-01T10:00:00Z');
+    const order = seedOrder(h.em, { status: 'processing', sentAt } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'processing', to: 'shipment_sent' }),
+      ),
+    );
+
+    expect(order.sentAt).toBe(sentAt);
+    const [, , owed] = h.effects.record.mock.calls[0] as unknown as [unknown, unknown, Array<{ effect: string; reason: string }>];
+    expect(owed).toEqual([{ effect: 'stock.consume', reason: 'order_sent' }]);
+  });
+
+  it('leaves an order sent before the upgrade unstamped, and owes nothing, when it moves on to completed', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'shipment_sent' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'shipment_sent', to: 'completed' }),
+      ),
+    );
+
+    expect(order.sentAt ?? null).toBeNull();
+    expect(h.effects.record).not.toHaveBeenCalled();
+  });
+
+  it('follows the sent statuses the caller read from the setting', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand(
+          { effects: h.effects },
+          { orderId: order.id, from: 'processing', to: 'shipment_sent', sentStatusCodes: new Set(['dispatched', 'completed']) },
+        ),
+      ),
+    );
+
+    expect(order.sentAt ?? null).toBeNull();
+    expect(h.effects.record).not.toHaveBeenCalled();
+  });
+
   it('refuses an order that moved since the caller read it, recording nothing', async () => {
     const h = harness();
     const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);
@@ -226,7 +292,9 @@ describe('order.status_transition (186 US4)', () => {
       ),
     );
 
-    expect(h.entries[0]?.stateAfter).toEqual({ status: 'paid', source: 'payment' });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(h.entries[0]?.stateAfter).toEqual({ status: 'paid' });
+    expect(h.entries[0]?.callerSource).toBe('payment');
     expect(auditKeys(h.entries).filter((key) => !ORDER_AUDIT_KEYS.has(key))).toEqual([]);
   });
 });
@@ -236,12 +304,15 @@ describe('order.payment_status_transition (186 US4)', () => {
     const h = harness();
     const order = seedOrder(h.em);
 
-    const { owes } = await asAdmin(() =>
+    const { owes, from } = await asAdmin(() =>
       h.commandBus.run(makeOrderPaymentStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, to: 'paid' })),
     );
 
     expect(order.paymentStatus).toBe('paid');
     expect(owes).toBe(true);
+    // `specs/215-product-reviews/` T035d — the status read on the locked row, which the
+    // service announces `order.payment_status_changed.v1` from.
+    expect(from).toBe('awaiting_payment');
     expect(h.effects.record).toHaveBeenCalledTimes(1);
     expect(h.entries).toEqual([
       expect.objectContaining({
@@ -257,11 +328,12 @@ describe('order.payment_status_transition (186 US4)', () => {
     const h = harness();
     const order = seedOrder(h.em, { paymentStatus: 'paid' } as Partial<Order>);
 
-    const { owes } = await asAdmin(() =>
+    const { owes, from } = await asAdmin(() =>
       h.commandBus.run(makeOrderPaymentStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, to: 'paid' })),
     );
 
     expect(owes).toBe(false);
+    expect(from).toBe('paid');
     expect(h.effects.record).not.toHaveBeenCalled();
     expect(h.entries).toHaveLength(0);
   });

@@ -18,6 +18,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { channelUrlLanguageAliasSchema, channelUrlLanguageSchema } from './storefront-language-path.js';
+import { storefrontOriginOf } from './storefront-address.js';
 
 // ---------------------------------------------------------------------------
 // (1) Identity primitives
@@ -87,6 +88,8 @@ export const SalesChannelOptionSchema = z.object({
   code: SalesChannelCodeSchema,
   name: SalesChannelNameSchema,
   active: z.boolean(),
+  /** The channel of whatever names none. Only a route whose screen needs it says so. */
+  systemDefault: z.boolean().optional(),
 });
 export type SalesChannelOption = z.infer<typeof SalesChannelOptionSchema>;
 
@@ -334,8 +337,36 @@ export const PublicSalesChannelSchema = z.object({
   urlLanguages: z.array(channelUrlLanguageSchema).min(1),
   /** Primary subtags shared by several channel languages, answered 307 to one of them (FR-015). */
   urlLanguageAliases: z.array(channelUrlLanguageAliasSchema),
+  /**
+   * The origin of the channel's storefront (scheme, host and port, nothing else):
+   * `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`, by
+   * `configuredStorefrontOrigin`. Null when neither is configured or the
+   * configured value is not a usable origin. It is the origin the channel's
+   * sitemap lists, and the storefront resolves canonicals, alternates and
+   * structured data against it. Absent from a backend that predates it; the
+   * storefront then uses its own build-time origin.
+   */
+  storefrontOrigin: z
+    .string()
+    .url()
+    .refine((value) => storefrontOriginOf(value) === value, { message: 'Expected an origin' })
+    .nullable()
+    .optional(),
+  /**
+   * The IANA time zone the channel shows its dates in (`sales_channels.time_zone`, issue #2991).
+   * Absent from a backend that predates it; the storefront then uses the setting's default.
+   */
+  timeZone: z.string().optional(),
 });
 export type PublicSalesChannel = z.infer<typeof PublicSalesChannelSchema>;
+
+/**
+ * The stored shape of the `sales_channels.storefront_url` setting, for a module
+ * that reads it through `SettingsReadPort.get` and does not depend on Zod itself
+ * (issue #3912, `admin_users`). Whether the value is a usable address is
+ * `storefrontAddressFor`'s to decide, not this schema's.
+ */
+export const SalesChannelStorefrontUrlSettingSchema = z.string();
 
 /** Response envelope of `GET /api/v1/storefront/sales-channel`. */
 export const PublicSalesChannelResponseSchema = z.object({
@@ -414,8 +445,12 @@ export type SalesChannelAccessResponse = z.infer<typeof SalesChannelAccessRespon
  *    create or update, committed in the write's own transaction, with the
  *    channel snapshot before the write in `stateBefore` (`null` on create) and
  *    after it in `stateAfter`;
- *  - `LIFECYCLE_CHANGED` — `SalesChannelsService` for deactivate, activate and
- *    delete, through `AuditLogService.record`;
+ *  - `LIFECYCLE_CHANGED` — the lifecycle Commands
+ *    (`makeSetSalesChannelActiveCommand`, `makeDeleteSalesChannelCommand` in
+ *    `sales_channels`), through `CommandBus.run` since issue #2474: one row per
+ *    deactivate, activate or delete, committed in the write's own transaction,
+ *    with `stateBefore` null and `{ action, channelCode }` in `stateAfter`,
+ *    plus `rebindCount` on a delete;
  *  - `MEMBERSHIP_CHANGED` — the platform's `SalesChannelMembershipService`:
  *    co-transactional (`AuditPort.recordWithin`) when the caller passes its
  *    transaction's `em`, so the entry rolls back with the caller's write

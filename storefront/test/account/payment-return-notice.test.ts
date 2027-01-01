@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolvePaymentReturnNotice } from '../../lib/orders/payment-return-notice';
+import { paymentJustReceived, resolvePaymentReturnNotice } from '../../lib/orders/payment-return-notice';
 import { tForLocale } from '../../lib/i18n/messages';
 
 /**
@@ -58,6 +58,13 @@ describe('resolvePaymentReturnNotice', () => {
     expect(resolvePaymentReturnNotice('returned', 'paid')).toBeNull();
     expect(resolvePaymentReturnNotice('cancelled', 'deferred')).toBeNull();
     expect(resolvePaymentReturnNotice('failed', 'refunded')).toBeNull();
+  });
+
+  it('says that the payment is in, only to a buyer who is back from paying (#3822)', () => {
+    expect(paymentJustReceived('returned', 'paid')).toBe(true);
+    expect(paymentJustReceived('returned', 'awaiting_payment')).toBe(false);
+    expect(paymentJustReceived('cancelled', 'paid')).toBe(false);
+    expect(paymentJustReceived(undefined, 'paid')).toBe(false);
   });
 
   it('ignores a marker it does not recognise', () => {

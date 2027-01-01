@@ -12,6 +12,7 @@ import {
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { manifest as organizationsManifest } from '../../../../packages/modules/organizations/src/manifest.js';
 import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/188-policy-points/` — the organization moderation policy, measured
@@ -86,7 +87,7 @@ async function register(
     payload: {
       organization: {
         name: `Moderation 188 ${label} ${stamp}`,
-        taxId: options.taxId ?? `PL7${stamp}`,
+        taxId: options.taxId ?? `PL${uniqueNip()}`,
         registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
       },
       firstUser: { email, password: 'a-very-strong-password-123!', firstName: 'Anna', lastName: 'Nowak' },
@@ -134,7 +135,10 @@ describe('organization moderation policy — no contributed rule (188 T041)', ()
     const approved = entries.filter((entry) => entry.action === 'organization.approved');
     expect(approved).toHaveLength(1);
     expect(approved[0]!.actorAdminUserId ?? null).toBeNull();
-    expect(approved[0]!.stateAfter).toMatchObject({ status: 'active', approvedByAdminUserId: null, source: 'organizations.moderation' });
+    // Issue #2672 — the moderation's code is the entry's own column, not a key of the state.
+    expect(approved[0]!.stateAfter).toMatchObject({ status: 'active', approvedByAdminUserId: null });
+    expect(approved[0]!.stateAfter).not.toHaveProperty('source');
+    expect(approved[0]!.callerSource).toBe('organizations.moderation');
     const recorded = entries.filter((entry) => entry.action === 'organization.moderation.record_evaluation');
     expect(recorded).toHaveLength(1);
     expect(recorded[0]!.actorAdminUserId ?? null).toBeNull();
@@ -329,7 +333,7 @@ describe('organization moderation policy — contributed rules (188 T049, T061)'
     const recorded = (await auditEntries(h, organizationId)).find((entry) => entry.action === 'organization.moderation.record_evaluation');
     expect((recorded!.stateAfter as { reasonCodes: string[] }).reasonCodes).toContain('moderation_policy_fixture:registry:registry_validated');
     const approved = (await auditEntries(h, organizationId)).find((entry) => entry.action === 'organization.approved');
-    expect(approved!.stateAfter).toMatchObject({ source: 'organizations.moderation' });
+    expect(approved!.callerSource).toBe('organizations.moderation');
   });
 
   it('holds a failed lookup under auto, with only the holding reason', async () => {

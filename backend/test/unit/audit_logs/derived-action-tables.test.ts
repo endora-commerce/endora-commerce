@@ -156,6 +156,30 @@ describe('prompt_action.execute is no longer drift (D-163)', () => {
   });
 });
 
+describe('prompt_action.complete is declared beside execute (#2474)', () => {
+  // A delegated bulk prompt action's completion is its own Command now, not a
+  // second `prompt_action.execute` entry, so Recent activity has to carry it
+  // through the same four derivation points.
+  const ACTION = 'prompt_action.complete';
+
+  it('is in the catalog, classified to prompt_actions, in the response schema', () => {
+    expect(CATALOG.actions()).toContain(ACTION);
+    expect(CATALOG.descriptorFor(ACTION)?.moduleId).toBe('prompt_actions');
+    const item = buildRecentActivityResponseSchema(CATALOG).shape.data.element;
+    expect(item.shape.action.safeParse(ACTION).success).toBe(true);
+  });
+
+  it('carries a renderable icon and its verb key, shipped in en and pl', () => {
+    const descriptor = CATALOG.descriptorFor(ACTION);
+    expect(KnownIconNameSchema.safeParse(descriptor?.icon).success).toBe(true);
+    expect(descriptor?.labelKey).toBe('activity.verb.prompt_action.complete');
+    for (const language of ['en', 'pl'] as const) {
+      const bundle = bundleOf('prompt_actions', language);
+      expect(bundle['activity.verb.prompt_action.complete'], language).toBeTruthy();
+    }
+  });
+});
+
 /**
  * A registered module's translation bundle, wherever that module lives
  * (feature 080, T040b).

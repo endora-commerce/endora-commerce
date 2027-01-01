@@ -1,5 +1,7 @@
-import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind, RecordAdminNotificationInput } from '@endora-commerce/contracts';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import type { OpportunityLinkTargetOf, OpportunityQuoteTarget } from './opportunity-link-target.js';
 
 /** `not-present` is the operator's choice — the bell is switched off — never a failure. */
 export type CrmNotificationOutcome = 'recorded' | 'not-present';
@@ -9,6 +11,14 @@ export type CrmNotificationKind =
   | 'crm.opportunity.message'
   | 'crm.opportunity.mention'
   | 'crm.opportunity.event_reminder'
+  /**
+   * `specs/224-crm-stalled-opportunities/` — a stay passed its status's idle threshold: told to
+   * the assignee (`stalled`) or, with nobody usable assigned, to the Organization's default
+   * representative (`stalled_unassigned`), or many at once as one summary (`stalled_digest`).
+   */
+  | 'crm.opportunity.stalled'
+  | 'crm.opportunity.stalled_unassigned'
+  | 'crm.opportunity.stalled_digest'
   /**
    * `specs/193-admin-form-extensions/` D-300.60 — a field rule refused the
    * Opportunity a placed document was owed. About the document: it carries no
@@ -34,7 +44,11 @@ export interface CrmNotificationText {
   bodyMessage?: AdminNotificationMessage;
 }
 
-const message = (key: string, params: Record<string, string>, part: 'title' | 'body' = 'title'): AdminNotificationMessage => ({
+const message = (
+  key: string,
+  params: Record<string, string>,
+  part: 'title' | 'body' = 'title',
+): AdminNotificationMessage => ({
   scope: 'crm',
   key: `notifications.${key}.${part}`,
   params,
@@ -93,6 +107,39 @@ export const crmNotificationText = {
     body: `A field rule refused the opportunity created automatically for ${documentNumber}. Create it by hand once the rule allows it.`,
     bodyMessage: message('opportunityAutoCreateRefused', { documentNumber }, 'body'),
   }),
+  /**
+   * `specs/224-crm-stalled-opportunities/` — a stay passed its threshold. The number, the status's
+   * name and the threshold, nothing else (FR-027). `days` is the threshold; `d` reads in both
+   * languages, as a bell param cannot carry a pre-worded plural.
+   */
+  stalled: (stall: { number: string; status: string; days: number }): CrmNotificationText => ({
+    title: `Opportunity ${stall.number} has passed the alert threshold of ${stall.status} (${stall.days} d)`,
+    titleMessage: message('stalled', { number: stall.number, status: stall.status, days: String(stall.days) }),
+  }),
+  /** The same, told to the default representative because nobody usable is assigned (owner ruling on OQ-3). */
+  stalledUnassigned: (stall: { number: string; status: string; days: number }): CrmNotificationText => ({
+    title: `Opportunity ${stall.number} has passed the alert threshold of ${stall.status} (${stall.days} d) and nobody usable is assigned to it`,
+    titleMessage: message('stalledUnassigned', { number: stall.number, status: stall.status, days: String(stall.days) }),
+  }),
+  /** FR-026 — more than five at once for one person: one summary, saying how many reached them as default representative. */
+  stalledDigest: (digest: { count: number; unassigned: number }): CrmNotificationText =>
+    digest.unassigned > 0
+      ? {
+          title: `${digest.count} opportunities have stalled; nobody usable is assigned to ${digest.unassigned} of them`,
+          titleMessage: message('stalledDigestUnassigned', {
+            count: String(digest.count),
+            unassigned: String(digest.unassigned),
+          }),
+        }
+      : {
+          title: `${digest.count} opportunities have stalled`,
+          titleMessage: message('stalledDigest', { count: String(digest.count) }),
+        },
+  /** What a reminder says once the Event's name was removed (issue #3914). */
+  eventReminderErased: (number: string): CrmNotificationText => ({
+    title: `Reminder of an event — opportunity ${number}`,
+    titleMessage: message('eventReminderErased', { number }),
+  }),
   eventReminder: (event: { name: string; when: string; number: string; allDay: boolean }): CrmNotificationText => {
     const { name, when, number } = event;
     return event.allDay
@@ -109,7 +156,7 @@ export const crmNotificationText = {
 
 /** A bell entry about an Opportunity. */
 export interface CrmOpportunityNotification extends CrmNotificationText {
-  kind: Exclude<CrmNotificationKind, 'opportunity_auto_create_refused'>;
+  kind: Exclude<CrmNotificationKind, 'opportunity_auto_create_refused' | 'crm.opportunity.stalled_digest'>;
   /** The administrator the bell entry is for. */
   targetAdminUserId: string;
   opportunityId: string;
@@ -133,7 +180,19 @@ export interface CrmDocumentNotification extends CrmNotificationText {
   opportunityId?: never;
 }
 
-export type CrmNotification = CrmOpportunityNotification | CrmDocumentNotification;
+/**
+ * `specs/224-crm-stalled-opportunities/` FR-026 — one summary of many stalled Opportunities for
+ * one recipient. It names no Opportunity: it is about its recipient, and leads to the stalled
+ * opportunities its reader may see, in either mode — `/crm/opportunities/stalled`, which in
+ * quote-led mode opens the Quotes board with *Stalled only* on.
+ */
+export interface CrmStallDigestNotification extends CrmNotificationText {
+  kind: 'crm.opportunity.stalled_digest';
+  targetAdminUserId: string;
+  opportunityId?: never;
+}
+
+export type CrmNotification = CrmOpportunityNotification | CrmDocumentNotification | CrmStallDigestNotification;
 
 /** Where a document's admin page is, and the module it belongs to. */
 const DOCUMENT_PAGES: Readonly<Record<OpportunityDocumentKind, { readonly module: string; readonly path: (id: string) => string }>> = {
@@ -141,16 +200,55 @@ const DOCUMENT_PAGES: Readonly<Record<OpportunityDocumentKind, { readonly module
   quote_request: { module: 'quote_requests', path: (id) => `/quote-requests/${id}` },
 };
 
+/** Takes an Event's name out of the reminders the bell keeps, on the caller's transaction (issue #3914). */
+export interface CrmReminderNames {
+  /** With the bell off its entries cannot be reached: a later pass does them. */
+  isPresent(): boolean;
+  eraseWithin(em: EntityManager, opportunity: { readonly id: string; readonly number: string }): Promise<number>;
+}
+
+export function createCrmReminderNames(
+  adminNotifications: AdminNotificationRecordPort<EntityManager>,
+  isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
+): CrmReminderNames {
+  return {
+    isPresent: () => isPresent('admin_notifications'),
+    eraseWithin: (em, opportunity) =>
+      adminNotifications.rewordBySubjectWithin(em, {
+        subjectType: 'crm_opportunity',
+        subjectId: opportunity.id,
+        kind: 'crm.opportunity.event_reminder',
+        sourceModuleId: 'crm',
+        ...crmNotificationText.eventReminderErased(opportunity.number),
+      }),
+  };
+}
+
 export interface CrmNotifier {
-  notify(notification: CrmNotification): Promise<CrmNotificationOutcome>;
+  /** With `em` an entry about an Opportunity is written on the caller's transaction, and commits with it. */
+  notify(notification: CrmNotification, em?: EntityManager): Promise<CrmNotificationOutcome>;
 }
 
 /**
  * Where a bell entry about an Opportunity leads: its detail screen in the
  * Admin UI — on the Events tab with one Event marked, when the entry is about
  * an Event. A tab id is part of an address (`src/admin/pages/opportunity-detail/tabs.ts`).
+ *
+ * `specs/209-quote-led-crm/` research R-13 — an active quote's Opportunity
+ * (`quote`, resolved by `opportunity-link-target.ts`) is shown on its quote's
+ * page, on the quote's CRM events tab for an Event; for a reader who may not
+ * open quotes there is no link at all (`null`, A-4). Pure: the caller resolves.
  */
-export function opportunityLinkPath(opportunityId: string, about: { eventId?: string } = {}): string {
+export function opportunityLinkPath(
+  opportunityId: string,
+  about: { eventId?: string } = {},
+  quote: OpportunityQuoteTarget | null = null,
+): string | null {
+  if (quote) {
+    if (!quote.mayOpen) return null;
+    const page = `/quote-requests/${quote.quoteRequestId}`;
+    return about.eventId ? `${page}?tab=crm.events&event=${about.eventId}` : page;
+  }
   const path = `/crm/opportunities/${opportunityId}`;
   return about.eventId ? `${path}?tab=events&event=${about.eventId}` : path;
 }
@@ -189,12 +287,14 @@ export function bellTitle(sentence: string): string {
  * port through the value.
  */
 export function createCrmNotifier(
-  adminNotifications: AdminNotificationRecordPort,
+  adminNotifications: AdminNotificationRecordPort<EntityManager>,
   /** Whether a module is present — the platform's effective state; a test's own. */
   isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
+  /** `specs/209-quote-led-crm/` R-13 — where a link leads for the entry's recipient; absent, the CRM's page. */
+  linkTarget: OpportunityLinkTargetOf = async () => null,
 ): CrmNotifier {
   return {
-    async notify(notification: CrmNotification): Promise<CrmNotificationOutcome> {
+    async notify(notification: CrmNotification, em?: EntityManager): Promise<CrmNotificationOutcome> {
       if (!isPresent('admin_notifications')) return 'not-present';
       const text = {
         title: bellTitle(notification.title),
@@ -215,15 +315,33 @@ export function createCrmNotifier(
         });
         return 'recorded';
       }
-      await adminNotifications.record({
+      if (notification.kind === 'crm.opportunity.stalled_digest') {
+        await adminNotifications.record({
+          audience: 'admin_user',
+          targetAdminUserId: notification.targetAdminUserId,
+          kind: notification.kind,
+          subjectType: 'crm_opportunity_stall',
+          subjectId: notification.targetAdminUserId,
+          ...text,
+          linkPath: '/crm/opportunities/stalled',
+        });
+        return 'recorded';
+      }
+      const entry: RecordAdminNotificationInput = {
         audience: 'admin_user',
         targetAdminUserId: notification.targetAdminUserId,
         kind: notification.kind,
         subjectType: 'crm_opportunity',
         subjectId: notification.opportunityId,
         ...text,
-        linkPath: opportunityLinkPath(notification.opportunityId, notification.eventId ? { eventId: notification.eventId } : {}),
-      });
+        linkPath: opportunityLinkPath(
+          notification.opportunityId,
+          notification.eventId ? { eventId: notification.eventId } : {},
+          await linkTarget(notification.opportunityId, notification.targetAdminUserId),
+        ),
+      };
+      if (em) adminNotifications.recordWithin(em, entry);
+      else await adminNotifications.record(entry);
       return 'recorded';
     },
   };

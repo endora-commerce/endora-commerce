@@ -35,6 +35,7 @@ function generation(rate: number | null): FeedGenerationService {
     catalogUrlKeys: { effectiveKeys: async () => new Map() },
     resolvePublicImageUrls: async () => new Map(),
     resolveAvailability: async () => new Map(),
+    resolveVariantAvailability: async () => new Map(),
     resolveAnonymousPrice: async () =>
       new Map(Object.entries(PRODUCTS).map(([id, net]) => [id, { amount: net, isSale: false }])),
     // `null` is what the plugin's resolver answers for `source: 'none'`.

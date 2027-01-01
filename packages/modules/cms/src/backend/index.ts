@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
+import type { ChannelMemberEntityType, PermissionReadPort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import {
   ASSET_CHANGED_EVENT,
   CMS_CONTENT_CHANGED_EVENT,
@@ -43,7 +43,7 @@ import {
 import { CmsReservedSegmentRegistry } from './services/reserved-segment-registry.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import type { RequireAdminFactory, SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { channelLanguagePrefixes } from './services/channel-language-prefixes.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
@@ -53,9 +53,13 @@ import { cmsModule } from './plugin.js';
 import type { CmsAssetResolver } from './services/storefront-resolver.js';
 import { createAssetEmbedResolver } from './services/asset-embed-resolver.js';
 import { registerCmsAssetReferences } from './services/asset-references.js';
+import { createCmsSitemapChanges } from './services/cms-sitemap-changes.js';
+import { createCmsSitemapSource, type CmsSitemapSource } from './services/cms-sitemap-source.js';
+import { createCmsPageAddressSource } from './services/url-address-source.js';
 import { registerCmsLanguageReferences } from './services/cms-language-reference.js';
 import { CmsBlock } from './entities/cms-block.entity.js';
 import { CmsBrandTokens } from './entities/cms-brand-tokens.entity.js';
+import { CmsFooterPages } from './entities/cms-footer-pages.entity.js';
 import { CmsHookBlockAttachment } from './entities/cms-hook-block-attachment.entity.js';
 import { CmsHook } from './entities/cms-hook.entity.js';
 import { CmsPage } from './entities/cms-page.entity.js';
@@ -94,9 +98,8 @@ import { CmsTemplate } from './entities/cms-template.entity.js';
  * `settingsChannelResolver` — the system-default sales channel, falling back to
  * that same env value. Constitution XII says channel-scoped reads go through
  * the sanctioned accessor rather than a hand-rolled one, and the raw env read
- * is exactly the hand-rolled form. The palette is written with
- * `setValueForAllChannels`, so both spellings find the value; this makes the
- * read agree with the rest of the platform.
+ * is exactly the hand-rolled form. The palette is the exception: it is written
+ * with `setValueForAllChannels`, so it is read platform-wide (issue #3849).
  *
  * **The asset resolver stayed a contribution, and no longer does**
  * (`specs/110-instance-repository/` T118c). The reasoning written here was that
@@ -143,6 +146,8 @@ export interface CmsCradle {
   readonly eventBus: EventBus;
   /** Posts cache tags at the storefront's revalidate endpoint; see its registration. */
   readonly cmsStorefrontRevalidator: StorefrontRevalidator;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly cmsSitemapSource: CmsSitemapSource;
   readonly redis: Redis;
   readonly requireAdmin: RequireAdminFactory;
   readonly settingsReadPort: {
@@ -223,6 +228,9 @@ const contactFormRecipientsSchema = z.array(z.string());
 
 /** The translation settings are judged by `resolveTranslationConfig`, value by value. */
 const anySettingSchema = z.unknown();
+
+/** Which page a channel shows at `/`: a setting `settings` declares, naming one of this module's pages. */
+const HOMEPAGE_CMS_PAGE_SETTING_CODE = 'homepage_cms_page_slug';
 
 export function registerModule(ctx: ModuleContext): void {
   /**
@@ -429,12 +437,13 @@ export function registerModule(ctx: ModuleContext): void {
         });
 
         result.handle.setColorPaletteResolver(async (): Promise<CmsColorPalette> => {
-          const { settingsReadPort, settingsChannelResolver } = ctx.cradle<CmsCradle>();
+          const { settingsReadPort } = ctx.cradle<CmsCradle>();
           try {
-            const channelId = await settingsChannelResolver();
+            // Platform-wide, as the writer below stores it (issue #3849): read through a channel,
+            // that channel's own list would be offered and then saved for all of them.
             return await settingsReadPort.get(
               CMS_PAGE_BUILDER_SETTING_CODES.COLOR_PALETTE,
-              channelId,
+              null,
               cmsColorPaletteSchema,
             );
           } catch (err) {
@@ -674,6 +683,52 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
+   * `specs/213-url-redirects/` T042 — the `cms_page` address source for `url_redirects`' entity
+   * targets. A **contribution** hook: it pushes an inert source into the ungated registry and
+   * does nothing else, so it carries no presence probe; the registry enumerates only sources whose
+   * contributor is present, so with this module off a CMS page target is unknown, never missing.
+   */
+  ctx.onBoot(() => {
+    lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry').register(
+      createCmsPageAddressSource({
+        emFactory: () => ctx.cradle<CmsCradle>().emFactory(),
+        channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+      }),
+      'cms',
+    );
+  });
+
+  ctx.di.register({
+    cmsSitemapSource: ctx
+      .asFunction(({ emFactory }: CmsCradle) =>
+        createCmsSitemapSource({
+          emFactory,
+          settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
+        }),
+      )
+      .singleton(),
+  });
+
+  /**
+   * `specs/217-sitemap-index/` — the `cms` source of every channel's sitemap. A **contribution**
+   * hook, like the one above: it pushes an inert source and carries no presence probe.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(ctx.cradle<CmsCradle>().cmsSitemapSource);
+  });
+
+  /** `specs/217-sitemap-index/` (research R-4) — what changes those pages, reported by their owner. */
+  const sitemapChanges = createCmsSitemapChanges({
+    source: () => ctx.cradle<CmsCradle>().cmsSitemapSource,
+    homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
+  });
+  ctx.subscribe(CMS_CONTENT_CHANGED_EVENT, sitemapChanges.contentChanged);
+  ctx.subscribe('settings.value_changed', sitemapChanges.settingChanged);
+  ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
+
+  /**
    * A committed content change reaches the storefront's Data Cache.
    *
    * By the time the event is dispatched the write has committed and this
@@ -758,6 +813,7 @@ export function registerModule(ctx: ModuleContext): void {
 export const entities = [
   CmsBlock,
   CmsBrandTokens,
+  CmsFooterPages,
   CmsHookBlockAttachment,
   CmsHook,
   CmsPage,

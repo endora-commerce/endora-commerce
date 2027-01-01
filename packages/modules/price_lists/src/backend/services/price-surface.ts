@@ -2,13 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { ForeignKeyConstraintViolationException } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  compareDecimals,
+  decimalText,
   displayModeWithholdsAmounts,
+  grossUnitPriceHalfUp,
+  netRangeOfGrossUnitRange,
   type ListingPriceOrderChunk,
   type ListingPriceOrderQuery,
   type ListingPriceOrderRow,
+  type ListingPriceRangePort,
 } from '@endora-commerce/contracts';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
+import { PriceDisplayModeOverride } from '../entities/price-display-mode-override.entity.js';
 import type { BookLineAnswer, BookPricing, BookPricingViewer, ProfileListingAnswer } from './book-pricing.js';
+import { exactGross, netPositionOf, typeRates, type TypeRate } from './gross-order.js';
 import { compareDecimal } from './matrix-decimal.js';
 import type { PricedProductRef } from './pricing-service.interface.js';
 import type { PricingProfile } from './pricing-profile.js';
@@ -37,7 +44,9 @@ import { pgArray } from './sql-array.js';
  * profile** (`price_profiles` / `price_profile_prices`): the everyone profile
  * of a channel and currency holds every product it prices; a buyer profile
  * holds only the products whose quantity-1 answer differs from the everyone
- * profile's. A buyer's page is a **two-stream merge** — the buyer profile's
+ * profile's. The prices are net. Where the shop shows gross ones at several VAT
+ * rates, a page reads each product type by itself and merges by the exact gross
+ * (issue #3438, `gross-order.ts`). A buyer's page is a **two-stream merge** — the buyer profile's
  * rows, then the everyone profile's rows excluding the products the first
  * stream holds (a scalar probe per row) below the first stream's watermark —
  * so the sort costs two index-ordered streams whatever the number of books.
@@ -78,6 +87,14 @@ import { pgArray } from './sql-array.js';
 export const BUILD_CHUNK = 500;
 /** A stale profile restricted to at most this many products is ordered live. */
 const LIVE_ORDER_LIMIT = 5_000;
+/** Up to this many products priced in a range are named to the caller's statement by id. */
+const NAMED_IN_RANGE = 1_000;
+type PricedWithinRange = Parameters<ListingPriceRangePort['productPricedWithinCondition']>[0]['amountRange'];
+/** `grossUnitPriceHalfUp` in SQL, over an amount that is never negative; binds the rate as a fraction. */
+const grossUnitPriceSql = (amount: string): string =>
+  `round(${amount} * (1 + ?::numeric), case when ${amount} = round(${amount}, 2) then 2 else 4 end)`;
+/** The generation a profile serves, resolved in the reading statement; binds the profile id. */
+const SERVED = `(select "serving_generation" from "price_profiles" where "id" = ?)`;
 
 /** Pairs of builds whose coverage answer this process keeps. */
 const COVERAGE_MEMO_LIMIT = 10_000;
@@ -92,6 +109,9 @@ const REBUILD_PASSES = 1_000;
 /** Above this many products a change concerning a profile rebuilds it whole rather than marking each. */
 const PARTIAL_LIMIT = 10_000;
 
+/** Above this many display modes set on categories, a category change marks its subtree (issue #3323). */
+const CATEGORY_MODES_READ = 200;
+
 /** Marks (and refreshed rows) written or deleted per statement. */
 const MARK_CHUNK = 5_000;
 
@@ -105,6 +125,8 @@ interface ReadySurface {
   id: string;
   generation: number;
   revision: number;
+  /** Every row names its product type, so the surface can be read in gross order (issue #3438). */
+  typed: boolean;
 }
 
 /** One profile's work as a pass reads it, in one statement (a snapshot: marks committed later wait for the next pass). */
@@ -166,12 +188,14 @@ export interface PriceSurfaceDeps {
   /**
    * `catalog`'s category reads (Principle I: the marking asks the owner, never
    * its tables): which products a category row selects, which products a
-   * category event concerns, and the assignments a category row is matched on.
+   * category's display mode concerns, the assignments a category row is matched
+   * on, and a category's chain up to its root, itself first.
    */
   categories: {
     listProductIdsInCategory(categoryId: string): Promise<readonly string[]>;
-    listProductIdsInSubtree(categoryId: string): Promise<readonly string[]>;
+    listProductIdsInSubtrees(categoryIds: readonly string[]): Promise<readonly string[]>;
     listAssignmentsForProducts(productIds: readonly string[]): Promise<ReadonlyArray<{ productId: string; categoryId: string }>>;
+    ancestorsOf(categoryId: string): Promise<ReadonlyArray<{ id: string }>>;
   };
   /** A book's channel set, through the membership accessor (Principle XII). */
   bookChannels: (bookId: string) => Promise<readonly string[]>;
@@ -185,13 +209,14 @@ interface SurfaceRow {
   maxAmount: string;
   compareAt: string | null;
   sourceTier: 'base' | 'catalogue' | 'buyer' | 'sale';
+  productType: string | null;
 }
 
 /**
  * A surface row from a listing resolution — the one mapping of the worker's
  * build and of the read path's live ordering, so the two cannot drift.
  */
-function rowOf(productId: string, resolution: ProfileListingAnswer['resolution'] | undefined, maxAmount: string | null): SurfaceRow | null {
+function rowOf({ id: productId, type }: PricedProductRef, resolution: ProfileListingAnswer['resolution'] | undefined, maxAmount: string | null): SurfaceRow | null {
   const price = resolution?.price;
   if (!price) return null;
   return {
@@ -200,6 +225,7 @@ function rowOf(productId: string, resolution: ProfileListingAnswer['resolution']
     maxAmount: maxAmount ?? price.amount,
     compareAt: price.source === 'sale' ? price.compareAt : null,
     sourceTier: price.source,
+    productType: type ?? null,
   };
 }
 
@@ -212,7 +238,8 @@ function orderable(answer: BookLineAnswer | null): boolean {
   return answer !== null && answer.resolution.price !== null && !displayModeWithholdsAmounts(answer.displayMode);
 }
 
-function sameRow(a: SurfaceRow, b: SurfaceRow): boolean {
+/** Whether the two price a product alike; its type is the product's, not the price's. */
+function sameRow(a: Omit<SurfaceRow, 'productType'>, b: Omit<SurfaceRow, 'productType'>): boolean {
   return (
     compareDecimal(a.amount, b.amount) === 0 &&
     compareDecimal(a.maxAmount, b.maxAmount) === 0 &&
@@ -249,7 +276,78 @@ export class PriceSurface {
         throw err;
       }
     }
+    await this.requestRefresh();
+  }
+
+  /** Ask the worker to do what is marked; best effort. */
+  async requestRefresh(): Promise<void> {
     await this.deps.requestRebuild?.().catch(() => undefined);
+  }
+
+  /**
+   * Ask again for marks that wait (issue #3366). The request follows the commit that wrote them, so
+   * a process that ends in between, or a queue that refuses it, leaves them with no job.
+   */
+  async requestPending(): Promise<void> {
+    if (await this.hasPendingWork()) await this.requestRefresh();
+  }
+
+  /**
+   * The marks of a change inside the caller's transaction, so that both are kept or neither is
+   * (issue #3366: nothing later repairs a book whose marks were lost, because a change that moves no
+   * price marks nothing). The caller asks for the refresh once it has committed.
+   */
+  async markWithin(em: EntityManager, change: SurfaceChange): Promise<void> {
+    if (change.kind === 'none') return;
+    const within = (inner: EntityManager) => new PriceSurface({ ...this.deps, emFactory: () => inner });
+    try {
+      await em.transactional((inner) => within(inner).#mark(change));
+    } catch {
+      await within(em).#markEvery();
+    }
+  }
+
+  /**
+   * Issue #3323 — the products a change of these categories can put on the surface or take off it. A
+   * product is off it while the display mode that wins for it is `none`, and between two of its
+   * **own** categories the deeper one wins, then the lower order (`pickCategoryOverride`). So only a
+   * product assigned to a category set to `none` and to one set to another mode can change, and only
+   * when a changed category is one of the two or above one of them. A moved category is still above
+   * everything it took along, so the tree as it is now answers for the old place too.
+   *
+   * With many display modes set, asking for each chain costs more than it saves: the products of the
+   * changed subtrees are marked instead.
+   */
+  async #productsBetweenDisplayModes(categoryIds: readonly string[]): Promise<Set<string>> {
+    const modes = await this.deps
+      .emFactory()
+      .find(PriceDisplayModeOverride, { scope: 'category' }, { fields: ['targetId', 'mode'], limit: CATEGORY_MODES_READ + 1 });
+    const { categories } = this.deps;
+    if (modes.length > CATEGORY_MODES_READ) return new Set(await categories.listProductIdsInSubtrees(categoryIds));
+    const withheld = modes.filter((m) => displayModeWithholdsAmounts(m.mode)).map((m) => m.targetId);
+    const shown = modes.filter((m) => !displayModeWithholdsAmounts(m.mode)).map((m) => m.targetId);
+    const out = new Set<string>();
+    if (withheld.length === 0 || shown.length === 0) return out;
+
+    const changed = new Set(categoryIds);
+    const productsOf = new Map<string, Promise<readonly string[]>>();
+    const products = (id: string): Promise<readonly string[]> => {
+      const held = productsOf.get(id) ?? categories.listProductIdsInCategory(id);
+      productsOf.set(id, held);
+      return held;
+    };
+    for (const [own, others] of [
+      [withheld, shown],
+      [shown, withheld],
+    ] as const) {
+      for (const id of own) {
+        if (!(await categories.ancestorsOf(id)).some((c) => changed.has(c.id))) continue;
+        const inOwn = new Set(await products(id));
+        if (inOwn.size === 0) continue;
+        for (const other of others) for (const p of await products(other)) if (inOwn.has(p)) out.add(p);
+      }
+    }
+    return out;
   }
 
   async #markEvery(where = 'true', params: unknown[] = []): Promise<void> {
@@ -295,13 +393,15 @@ export class PriceSurface {
             await this.#retire(book.facts.map((f) => f.bookId));
             profiles = null;
           }
+          const { marks } = book;
+          if (marks === 'none') continue;
           profiles ??= await this.#profileRefs();
           if (profiles.length === 0) break;
           const facts: ResolvedBookFacts[] = [];
           for (const f of book.facts) {
             facts.push({ ...f, channelIds: f.channelIds ?? (f.live && !f.isSystem ? await currentChannels(f.bookId) : []) });
           }
-          const targets = targetsForBooks(facts, profiles);
+          const targets = targetsForBooks(facts, marks ? profiles.filter((p) => marks.channelIds.includes(p.channelId)) : profiles);
           if (targets.own.length === 0 && targets.shared.length === 0) continue;
           const selections =
             book.selections === 'stored'
@@ -317,11 +417,12 @@ export class PriceSurface {
         await this.#write(await this.#plan(targetsForProducts(profiles, change.currencyCodes), new Set(change.productIds)));
         return;
       }
-      case 'categories': {
-        const products = new Set<string>();
-        for (const categoryId of change.categoryIds) {
-          for (const id of await this.deps.categories.listProductIdsInSubtree(categoryId)) products.add(id);
-        }
+      case 'categories':
+      case 'category_tree': {
+        const products =
+          change.kind === 'categories'
+            ? new Set(await this.deps.categories.listProductIdsInSubtrees(change.categoryIds))
+            : await this.#productsBetweenDisplayModes(change.categoryIds);
         if (products.size === 0) return;
         const profiles = await this.#profileRefs();
         await this.#write(await this.#plan(targetsForProducts(profiles), products));
@@ -546,7 +647,111 @@ export class PriceSurface {
     // exclude would scan the everyone surface to find that out (an organization
     // with an all-products percentage, sorted against its discount).
     const covered = buyerServed !== null && (await this.#buyerCoversEveryone(buyerServed, everyoneReady));
-    return this.#twoStreams(query, everyoneReady, buyerServed, currency, covered);
+    // A walk that began by gross and met a surface without stored types would go on by net and could
+    // repeat products once; nothing takes the types from a built surface today.
+    const rates = everyoneReady.typed && buyerServed?.typed !== false ? grossRatesOf(query) : null;
+    return this.#twoStreams(query, rates, everyoneReady, buyerServed, currency, covered);
+  }
+
+  /**
+   * {@link ListingPriceRangePort.productPricedWithinCondition} for one viewer. A
+   * buyer's own row wins over the everyone row of the same product.
+   *
+   * Few matching products are named one by one, which lets the caller's statement
+   * start from them. More are gathered once and looked up in memory. Both forms
+   * leave Postgres nothing to estimate: placed as a plain `in (select …)`, a low
+   * estimate compared every product with every matching price (55 s for one count
+   * over 50 000 products), and a price read per product hid the cost of the
+   * caller's other joins with the same result.
+   */
+  async pricedWithinCondition(
+    range: PricedWithinRange,
+    viewer: BookPricingViewer,
+  ): Promise<{ sql: (productId: string) => string; params: string[] } | null> {
+    const profiles = await this.deps.books.profilesFor(viewer);
+    if (!profiles) return { sql: () => 'false', params: [] };
+    const { buyer, everyone } = profiles;
+    const everyoneReady = await this.#stored(everyone);
+    const buyerReady = buyer === everyone ? null : await this.#stored(buyer);
+    // Nothing stands in for a buyer's missing prices: the everyone price would
+    // leave out products their own price puts in the range.
+    if (everyoneReady === null || (buyer !== everyone && buyerReady === null)) return null;
+    const ids = [everyoneReady.id, ...(buyerReady === null ? [] : [buyerReady.id])];
+    const rows = this.#pricedWithinRows(range, everyoneReady.id, buyerReady?.id ?? null, await this.#withheldSince(ids));
+    const first = (await this.deps.emFactory().getConnection().execute(`${rows.sql} limit ?`, [...rows.params, NAMED_IN_RANGE + 1])) as Array<{ product_id: string }>;
+    if (first.length <= NAMED_IN_RANGE) {
+      return { sql: (productId) => `${productId} = any(?::uuid[])`, params: [pgArray(first.map((r) => r.product_id))] };
+    }
+    // `unnest(array(…))` keeps the lookup in memory whatever its size, and the `case` keeps it from
+    // being turned into a join. A build that swaps in before the caller's statement is read whole.
+    return {
+      sql: (productId) => `case when ${productId} in (select unnest(array(${rows.sql}))) then true else false end`,
+      params: rows.params,
+    };
+  }
+
+  /**
+   * The products withheld from every viewer (their display mode is `none`, issue
+   * #491) that the profiles may still store a price of, because they wait for the
+   * worker. A count or a facet reads no live price, so this keeps a price hidden a
+   * moment ago out of them. One statement while nothing waits.
+   */
+  async #withheldSince(profileIds: readonly string[]): Promise<string[]> {
+    const em = this.deps.emFactory();
+    const waiting = await em.execute<Array<{ id: string; stale: boolean }>>(
+      `select p."id", p."stale" from "price_profiles" p where p."id" = any(?::uuid[])
+          and (p."stale" or exists (select 1 from "price_profile_stale_products" m where m."profile_id" = p."id"))`,
+      [pgArray(profileIds)],
+    );
+    if (waiting.length === 0) return [];
+    const overrides = await em.find(PriceDisplayModeOverride, { scope: { $in: ['product', 'category'] }, mode: 'none' }, { fields: ['scope', 'targetId'] });
+    const ids = new Set<string>();
+    for (const o of overrides) {
+      if (o.scope === 'product') ids.add(o.targetId);
+      else for (const id of await this.deps.categories.listProductIdsInCategory(o.targetId)) ids.add(id);
+    }
+    if (ids.size === 0) return [];
+    let candidates = [...ids];
+    if (!waiting.some((p) => p.stale)) {
+      const marked = await em.execute<Array<{ product_id: string }>>(
+        `select distinct "product_id" from "price_profile_stale_products" where "profile_id" = any(?::uuid[]) and "product_id" = any(?::uuid[])`,
+        [pgArray(waiting.map((p) => p.id)), pgArray(candidates)],
+      );
+      candidates = marked.map((m) => m.product_id);
+    }
+    return this.deps.books.withheldAmong(candidates);
+  }
+
+  /** The products priced in the range: the buyer's own rows, and the everyone rows of the other products. */
+  #pricedWithinRows(
+    range: PricedWithinRange,
+    everyoneId: string,
+    buyerId: string | null,
+    withheld: readonly string[],
+  ): { sql: string; params: string[] } {
+    const params: string[] = [];
+    const net = range.grossAtRate === undefined ? range : netRangeOfGrossUnitRange(range, range.grossAtRate);
+    const rowsOf = (alias: string, id: string): string => {
+      params.push(id, id, net.min ?? '-Infinity', net.max ?? 'Infinity');
+      let priced =
+        `select ${alias}."product_id" from "price_profile_prices" ${alias} where ${alias}."profile_id" = ?` +
+        ` and ${alias}."generation" = ${SERVED} and ${alias}."amount" between ?::numeric and ?::numeric`;
+      if (range.grossAtRate !== undefined) {
+        params.push(decimalText(range.grossAtRate), range.min ?? '-Infinity', range.max ?? 'Infinity');
+        priced += ` and ${grossUnitPriceSql(`${alias}."amount"`)} between ?::numeric and ?::numeric`;
+      }
+      if (withheld.length === 0) return priced;
+      params.push(pgArray(withheld));
+      return `${priced} and (${alias}."product_id" in (select unnest(?::uuid[]))) is not true`;
+    };
+    if (buyerId === null) return { sql: rowsOf('e', everyoneId), params };
+    // The buyer's products are gathered once too: a buyer profile holds only those whose answer differs.
+    const sql =
+      `${rowsOf('b', buyerId)} union all ${rowsOf('e', everyoneId)}` +
+      ` and (e."product_id" in (select unnest(array(select x."product_id" from "price_profile_prices" x` +
+      ` where x."profile_id" = ? and x."generation" = ${SERVED})))) is not true`;
+    params.push(buyerId, buyerId);
+    return { sql, params };
   }
 
   /**
@@ -573,24 +778,37 @@ export class PriceSurface {
    * is registered and its build asked for; the request never builds.
    */
   async #served(profile: PricingProfile, query: ListingPriceOrderQuery): Promise<SurfaceAnswer> {
-    const held = await this.#profileRow(profile);
-    if (held && held.state === 'ready') return { id: held.id, generation: held.generation, revision: held.revision };
-    await this.#ensureRow(profile);
-    await this.deps.requestRebuild?.().catch(() => undefined);
+    const held = await this.#stored(profile);
+    if (held !== null) return held;
     if (query.restrictToProductIds !== undefined && query.restrictToProductIds.length <= LIVE_ORDER_LIMIT) return 'live';
     return 'missing';
   }
 
-  async #profileRow(profile: PricingProfile): Promise<{ id: string; state: string; generation: number; revision: number } | null> {
+  /** The profile's served surface; `null` for one never built, which is registered and its build asked for. */
+  async #stored(profile: PricingProfile): Promise<ReadySurface | null> {
+    const held = await this.#profileRow(profile);
+    if (held && held.state === 'ready') return held;
+    await this.#ensureRow(profile);
+    await this.deps.requestRebuild?.().catch(() => undefined);
+    return null;
+  }
+
+  async #profileRow(profile: PricingProfile): Promise<(ReadySurface & { state: string }) | null> {
     const [row] = await this.deps
       .emFactory()
-      .execute<Array<{ id: string; state: string; serving_generation: number; revision: number }>>(
-        `select "id", "state", "serving_generation", "revision" from "price_profiles"
+      .execute<Array<{ id: string; state: string; serving_generation: number; revision: number; product_types_stored: boolean }>>(
+        `select "id", "state", "serving_generation", "revision", "product_types_stored" from "price_profiles"
           where "sales_channel_id" = ? and "currency_code" = ? and "precedence_version" = ? and "key_hash" = ?`,
         [profile.channelId, profile.currencyCode, profile.precedenceVersion, profile.key],
       );
     if (!row) return null;
-    return { id: row.id, state: row.state, generation: Number(row.serving_generation), revision: Number(row.revision) };
+    return {
+      id: row.id,
+      state: row.state,
+      generation: Number(row.serving_generation),
+      revision: Number(row.revision),
+      typed: row.product_types_stored,
+    };
   }
 
   /**
@@ -655,15 +873,9 @@ export class PriceSurface {
   /** The everyone surface a buyer profile is stored against — built first when it has none. */
   async #everyoneServed(everyone: PricingProfile): Promise<ReadySurface> {
     const held = await this.#profileRow(everyone);
-    if (held && held.state === 'ready') return { id: held.id, generation: held.generation, revision: held.revision };
+    if (held && held.state === 'ready') return held;
     const id = await this.#build(everyone, null);
-    const [row] = await this.deps
-      .emFactory()
-      .execute<Array<{ serving_generation: number; revision: number }>>(
-        `select "serving_generation", "revision" from "price_profiles" where "id" = ?`,
-        [id],
-      );
-    return { id, generation: Number(row?.serving_generation ?? 0), revision: Number(row?.revision ?? 0) };
+    return (await this.#profileRow(everyone)) ?? { id, generation: 0, revision: 0, typed: false };
   }
 
   /**
@@ -726,7 +938,7 @@ export class PriceSurface {
         let rows = chunk
           .map((p) => {
             const answer = listed.get(p.id);
-            return rowOf(p.id, answer?.resolution, answer?.maxAmount ?? null);
+            return rowOf(p, answer?.resolution, answer?.maxAmount ?? null);
           })
           .filter((r): r is SurfaceRow => r !== null);
         if (base) {
@@ -761,7 +973,7 @@ export class PriceSurface {
    * connection of its own, never the build's — the everyone rows were committed
    * by an earlier build or refresh, and the build's connection is busy writing.
    */
-  async #servedRows(everyone: ReadySurface, chunk: readonly PricedProductRef[]): Promise<Map<string, SurfaceRow>> {
+  async #servedRows(everyone: ReadySurface, chunk: readonly PricedProductRef[]): Promise<Map<string, Omit<SurfaceRow, 'productType'>>> {
     const rows = await this.deps.emFactory().execute<
       Array<{ product_id: string; amount: string; max_amount: string; compare_at: string | null; source_tier: SurfaceRow['sourceTier'] }>
     >(
@@ -780,15 +992,15 @@ export class PriceSurface {
           maxAmount: String(r.max_amount),
           compareAt: r.compare_at === null ? null : String(r.compare_at),
           sourceTier: r.source_tier,
-        } satisfies SurfaceRow,
+        } satisfies Omit<SurfaceRow, 'productType'>,
       ]),
     );
   }
 
   async #insertRows(em: EntityManager, id: string, generation: number, rows: readonly SurfaceRow[]): Promise<void> {
     await em.execute(
-      `insert into "price_profile_prices" ("profile_id", "generation", "product_id", "amount", "max_amount", "compare_at", "source_tier")
-       select ?, ?, * from unnest(?::uuid[], ?::numeric[], ?::numeric[], ?::numeric[], ?::varchar[])`,
+      `insert into "price_profile_prices" ("profile_id", "generation", "product_id", "amount", "max_amount", "compare_at", "source_tier", "product_type")
+       select ?, ?, * from unnest(?::uuid[], ?::numeric[], ?::numeric[], ?::numeric[], ?::varchar[], ?::varchar[])`,
       [
         id,
         generation,
@@ -797,6 +1009,7 @@ export class PriceSurface {
         pgArray(rows.map((r) => r.maxAmount)),
         pgArray(rows.map((r) => r.compareAt)),
         pgArray(rows.map((r) => r.sourceTier)),
+        pgArray(rows.map((r) => r.productType)),
       ],
     );
   }
@@ -829,6 +1042,8 @@ export class PriceSurface {
         await this.#buildOnce(id, profile, everyone !== null, everyoneServed, due);
         return id;
       } catch (err) {
+        // A presence answer from a port the pass reaches is never a vanished product.
+        rethrowIfModuleDisabled(err);
         if (!isVanishedProduct(err)) throw err;
         if (attempt >= VANISHED_ATTEMPTS) throw new ProductsVanished(`price surface: products vanished under the build of ${id}`);
       }
@@ -889,12 +1104,14 @@ export class PriceSurface {
       const next = Number(current?.serving_generation ?? 0) + 1;
       await em.execute(`delete from "price_profile_prices" where "profile_id" = ? and "generation" = ?`, [id, next]);
       let written = 0;
+      let typed = true;
       await this.#rowsOf(
         profile,
         products,
         everyoneServed,
         async (rows) => {
           written += rows.length;
+          typed &&= rows.every((r) => r.productType !== null);
           await this.#insertRows(em, id, next, rows);
         },
         leftovers,
@@ -906,9 +1123,10 @@ export class PriceSurface {
       await em.execute(
         `update "price_profiles"
             set "state" = 'ready', "serving_generation" = ?, "built_at" = now(), "revision" = "revision" + 1,
+                "product_types_stored" = ?,
                 "stale" = "stale" and "marked_at" is distinct from ?::timestamptz
           where "id" = ?`,
-        [next, cutoff, id],
+        [next, typed, cutoff, id],
       );
       await em.execute(`delete from "price_profile_prices" where "profile_id" = ? and "generation" <> ?`, [id, next]);
       if (due) await this.#clearMarks(em, due.marks);
@@ -951,6 +1169,8 @@ export class PriceSurface {
         await this.#refreshOnce(due, profile, ids, everyoneServed);
         return;
       } catch (err) {
+        // A presence answer from a port the pass reaches is never a vanished product.
+        rethrowIfModuleDisabled(err);
         if (!isVanishedProduct(err)) throw err;
         if (attempt >= VANISHED_ATTEMPTS) throw new ProductsVanished(`price surface: products vanished under the refresh of ${due.id}`);
       }
@@ -1004,7 +1224,10 @@ export class PriceSurface {
       for (let start = 0; start < rows.length; start += MARK_CHUNK) {
         await this.#insertRows(em, due.id, generation, rows.slice(start, start + MARK_CHUNK));
       }
-      await em.execute(`update "price_profiles" set "revision" = "revision" + 1 where "id" = ?`, [due.id]);
+      await em.execute(
+        `update "price_profiles" set "revision" = "revision" + 1, "product_types_stored" = "product_types_stored" and ? where "id" = ?`,
+        [rows.every((r) => r.productType !== null), due.id],
+      );
       await this.#clearMarks(em, due.marks);
     });
   }
@@ -1020,6 +1243,8 @@ export class PriceSurface {
    */
   async #twoStreams(
     query: ListingPriceOrderQuery,
+    /** The rates of a gross order; `null` for the net one, which is one read of all types. */
+    rates: readonly TypeRate[] | null,
     everyone: ReadySurface,
     buyer: ReadySurface | null,
     currency: string,
@@ -1029,99 +1254,112 @@ export class PriceSurface {
     const em = this.deps.emFactory();
     const desc = query.direction === 'desc';
     const dir = desc ? 'desc' : 'asc';
-    const filters = (alias: string, params: unknown[]): string => {
-      const out: string[] = [];
-      if (query.after) {
-        out.push(`(${alias}."amount", ${alias}."product_id") ${desc ? '<' : '>'} (?::numeric, ?::uuid)`);
-        params.push(query.after.amount, query.after.productId);
-      }
-      if (query.amountRange?.min !== undefined) {
-        out.push(`${alias}."amount" >= ?::numeric`);
-        params.push(query.amountRange.min);
-      }
-      if (query.amountRange?.max !== undefined) {
-        out.push(`${alias}."amount" <= ?::numeric`);
-        params.push(query.amountRange.max);
-      }
-      if (query.restrictToProductIds !== undefined) {
-        out.push(`${alias}."product_id" = any(?::uuid[])`);
-        params.push(pgArray(query.restrictToProductIds));
-      }
-      return out.map((c) => ` and ${c}`).join('');
-    };
-    const served = `(select "serving_generation" from "price_profiles" where "id" = ?)`;
-    const revision = `(select "revision" from "price_profiles" where "id" = ?)`;
-    const everyoneId = everyone.id;
-    const buyerId = buyer?.id ?? null;
-    type Hit = { s: 'b' | 'e' | 'x'; product_id: string; amount: string; source_tier: string };
-
+    const beyond = desc ? '<' : '>';
     const params: unknown[] = [];
-    let sql = '';
-    if (buyer) {
-      params.push(buyer.id, buyer.id);
-      const where = filters('b', params);
+    /** One surface's rows in net order: all of them, or one product type's with its gross. */
+    const read = (alias: string, surface: ReadySurface, at: TypeRate | null, more: () => string): string => {
+      if (at) params.push(at.rate);
+      params.push(surface.id, surface.id);
+      let where = '';
+      const and = (condition: string, ...values: unknown[]): void => {
+        where += ` and ${condition}`;
+        params.push(...values);
+      };
+      if (at) and(`${alias}."product_type" = ?`, at.type);
+      if (query.after) {
+        const position = at ? netPositionOf(query.after.gross!, at.rate) : { net: query.after.amount, exact: true };
+        if (position.exact) {
+          and(`(${alias}."amount", ${alias}."product_id") ${beyond} (?::numeric, ?::uuid)`, position.net, query.after.productId);
+        } else {
+          and(`${alias}."amount" ${desc ? '<=' : '>'} ?::numeric`, position.net);
+        }
+      }
+      const shown = at ? query.gross?.range : undefined;
+      const net = shown ? netRangeOfGrossUnitRange(shown, at!.rate) : at ? undefined : query.amountRange;
+      if (net?.min !== undefined) and(`${alias}."amount" >= ?::numeric`, net.min);
+      if (net?.max !== undefined) and(`${alias}."amount" <= ?::numeric`, net.max);
+      if (shown) {
+        // The net bounds leave out all but a few edge rows. As a bare comparison Postgres expects one
+        // row in 200 to pass, and reads and sorts the whole range instead of walking the index.
+        and(
+          `case when ${grossUnitPriceSql(`${alias}."amount"`)} between ?::numeric and ?::numeric then true else false end`,
+          at!.rate,
+          shown.min ?? '-Infinity',
+          shown.max ?? 'Infinity',
+        );
+      }
+      if (query.restrictToProductIds !== undefined) and(`${alias}."product_id" = any(?::uuid[])`, pgArray(query.restrictToProductIds));
+      where += more();
       params.push(query.limit);
-      sql = `with "lead" as materialized (
-               select b."product_id", b."amount", b."source_tier" from "price_profile_prices" b
-                where b."profile_id" = ? and b."generation" = ${served}${where}
-                order by b."amount" ${dir}, b."product_id" ${dir} limit ?
-             )
-             select 'b' as "s", "product_id", "amount", "source_tier" from "lead"`;
-    }
+      const gross = at ? `, ${alias}."amount" * (1 + ?::numeric) as "gross"` : '';
+      return `select ${alias}."product_id", ${alias}."amount", ${alias}."source_tier"${gross} from "price_profile_prices" ${alias}
+                where ${alias}."profile_id" = ? and ${alias}."generation" = ${SERVED}${where}
+                order by ${alias}."amount" ${dir}, ${alias}."product_id" ${dir} limit ?`;
+    };
+    /** The first `limit` rows of a surface in the page's order. */
+    const stream = (alias: string, surface: ReadySurface, more: (at: TypeRate | null) => string = () => ''): string => {
+      if (rates === null) return read(alias, surface, null, () => more(null));
+      const types = rates.map((at) => `(${read(alias, surface, at, () => more(at))})`).join(' union all ');
+      params.push(query.limit);
+      return `select u.* from (${types}) u order by u."gross" ${dir}, u."product_id" ${dir} limit ?`;
+    };
+    const revision = `(select "revision" from "price_profiles" where "id" = ?)`;
+    const position = rates === null ? 'amount' : 'gross';
+    const columns = `"product_id", "amount", "source_tier"${rates === null ? '' : ', "gross"'}`;
+    type Hit = { s: 'b' | 'e' | 'x'; product_id: string; amount: string; source_tier: string; gross?: string };
+
+    let sql = '';
+    if (buyer) sql = `with "lead" as materialized (${stream('b', buyer)}) select 'b' as "s", ${columns} from "lead"`;
     if (buyer && buyerCoversEveryone) {
       // The everyone stream has nothing to add — for the pair of builds the
       // coverage was answered for, which this statement checks in its own
       // snapshot. After a swap it answers `x`, and the page is read again with
       // both streams.
       const sameBuilds = `${revision} = ? and ${revision} = ?`;
-      sql += ` where ${sameBuilds} union all select 'x', null, null, null where not (${sameBuilds})`;
+      sql += ` where ${sameBuilds} union all select 'x', null, null, null${rates === null ? '' : ', null'} where not (${sameBuilds})`;
       params.push(buyer.id, buyer.revision, everyone.id, everyone.revision);
       params.push(buyer.id, buyer.revision, everyone.id, everyone.revision);
     } else {
-      params.push(everyone.id, everyone.id);
-      let where = filters('e', params);
-      if (buyer) {
+      const rest = stream('e', everyone, (at) => {
+        if (!buyer) return '';
         // The watermark: once the buyer stream filled its window, nothing of the
-        // everyone stream beyond its last amount can reach the page.
-        where += ` and e."amount" ${desc ? '>=' : '<='} coalesce(
-                     (select case when count(*) >= ? then ${desc ? 'min' : 'max'}("amount") end from "lead"),
-                     '${desc ? '-' : ''}Infinity'::numeric)`;
+        // everyone stream beyond its last price can reach the page. A gross one is
+        // brought to the type's net, rounded outwards to a net price's four places.
         params.push(query.limit);
-        where += ` and (select 1 from "price_profile_prices" x
-                         where x."profile_id" = ? and x."generation" = ${served}
-                           and x."product_id" = e."product_id" limit 1) is null`;
+        let last = `(select case when count(*) >= ? then ${desc ? 'min' : 'max'}("${position}") end from "lead")`;
+        if (at) {
+          params.push(at.rate);
+          last = `${desc ? 'floor' : 'ceil'}(${last} / (1 + ?::numeric) * 10000) / 10000`;
+        }
+        // `is not true`, not `is null`: Postgres expects one row in 200 to pass a null test it knows
+        // nothing about, and the cost it then sees made it compile the statement (JIT, 60–120 ms a page).
         params.push(buyer.id, buyer.id);
-      }
-      params.push(query.limit);
-      const rest = `(select 'e' as "s", e."product_id", e."amount", e."source_tier" from "price_profile_prices" e
-                      where e."profile_id" = ? and e."generation" = ${served}${where}
-                      order by e."amount" ${dir}, e."product_id" ${dir} limit ?)`;
-      sql = buyer ? `${sql} union all ${rest}` : rest;
+        return ` and e."amount" ${desc ? '>=' : '<='} coalesce(${last}, '${desc ? '-' : ''}Infinity'::numeric)
+                 and (select true from "price_profile_prices" x
+                       where x."profile_id" = ? and x."generation" = ${SERVED}
+                         and x."product_id" = e."product_id" limit 1) is not true`;
+      });
+      sql = `${buyer ? `${sql} union all ` : ''}(select 'e' as "s", ${columns} from (${rest}) r)`;
     }
     const hits = await em.execute<Hit[]>(sql, params);
-    if (hits.some((hit) => hit.s === 'x')) return this.#twoStreams(query, everyone, buyer, currency, false);
+    if (hits.some((hit) => hit.s === 'x')) return this.#twoStreams(query, rates, everyone, buyer, currency, false);
 
     const lead = hits.filter((hit) => hit.s === 'b');
     const rest = hits.filter((hit) => hit.s === 'e');
-    const watermark = buyerId !== null && lead.length >= query.limit;
-    const merged = [...lead.map((h) => ({ h, profile: buyerId! })), ...rest.map((h) => ({ h, profile: everyoneId }))].sort(
-      (a, b) => {
-        const byAmount = compareDecimal(String(a.h.amount), String(b.h.amount));
-        const byId = a.h.product_id < b.h.product_id ? -1 : a.h.product_id > b.h.product_id ? 1 : 0;
-        return desc ? -(byAmount || byId) : byAmount || byId;
-      },
-    );
-    const page = merged.slice(0, query.limit);
-    const rows: ListingPriceOrderRow[] = page.map(({ h, profile }) => ({
-      productId: h.product_id,
-      amount: String(h.amount),
-      currency,
-      // The surface keeps no book per row; the profile that answered stands in.
-      priceListId: profile,
-      isSale: h.source_tier === 'sale',
-    }));
-    const exhausted = !watermark && lead.length < query.limit && rest.length < query.limit && merged.length <= query.limit;
-    return { rows, exhausted, sourceRowsRead: lead.length + rest.length };
+    const watermark = buyer !== null && lead.length >= query.limit;
+    const rows = hits
+      .map((h): ListingPriceOrderRow => ({
+        productId: h.product_id,
+        amount: String(h.amount),
+        currency,
+        // The surface keeps no book per row; the profile that answered stands in.
+        priceListId: h.s === 'b' ? buyer!.id : everyone.id,
+        isSale: h.source_tier === 'sale',
+        ...(rates === null ? {} : { gross: String(h.gross) }),
+      }))
+      .sort(inOrder(query.direction));
+    const exhausted = !watermark && lead.length < query.limit && rest.length < query.limit && rows.length <= query.limit;
+    return { rows: rows.slice(0, query.limit), exhausted, sourceRowsRead: hits.length };
   }
 
   /** The profile-miss path: a bounded restricted set, ordered from a live resolution. */
@@ -1129,36 +1367,47 @@ export class PriceSurface {
     const ids = [...new Set(query.restrictToProductIds ?? [])];
     const products = await this.deps.productsByIds(ids);
     const listed = await this.deps.books.resolveListing(products, viewer);
-    const desc = query.direction === 'desc';
-    let rows = products
-      .map((p) => {
-        const answer = listed.get(p.id);
-        // Issue #491 — a product the viewer's display mode withholds takes no
-        // part in the order, as the built surface leaves it out.
-        if (!orderable(answer?.answer ?? null)) return { p, row: null };
-        return { p, row: rowOf(p.id, answer?.answer?.resolution, answer?.maxAmount ?? null) };
-      })
-      .filter((x): x is { p: PricedProductRef; row: SurfaceRow } => x.row !== null)
-      .map(({ row }) => row);
-    const cmp = (a: { amount: string; productId: string }, b: { amount: string; productId: string }) => {
-      const byAmount = compareDecimal(a.amount, b.amount);
-      const byId = a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0;
-      return desc ? -(byAmount || byId) : byAmount || byId;
-    };
-    if (query.amountRange?.min !== undefined) rows = rows.filter((r) => compareDecimal(r.amount, normal(query.amountRange!.min!)) >= 0);
-    if (query.amountRange?.max !== undefined) rows = rows.filter((r) => compareDecimal(r.amount, normal(query.amountRange!.max!)) <= 0);
-    if (query.after) {
-      const after = { amount: normal(query.after.amount), productId: query.after.productId };
-      rows = rows.filter((r) => cmp(r, after) > 0);
+    const rates = products.every((p) => p.type !== undefined) ? grossRatesOf(query) : null;
+    const rateOf = new Map(rates?.map((r) => [r.type, r.rate]));
+    const range = rates === null ? query.amountRange : query.gross?.range;
+    const after = query.after === null ? null : { ...query.after, amount: normal(query.after.amount) };
+    const compare = inOrder(query.direction);
+    const rows: ListingPriceOrderRow[] = [];
+    for (const p of products) {
+      const answer = listed.get(p.id);
+      // Issue #491 — a product the viewer's display mode withholds takes no
+      // part in the order, as the built surface leaves it out.
+      if (!orderable(answer?.answer ?? null)) continue;
+      const row = rowOf(p, answer?.answer?.resolution, answer?.maxAmount ?? null);
+      if (row === null) continue;
+      const { productId, amount } = row;
+      const rate = rates === null ? null : (rateOf.get(p.type!) ?? '0');
+      const shown = rate === null ? amount : grossUnitPriceHalfUp(amount, rate, 'fraction');
+      if (range?.min !== undefined && compareDecimal(shown, normal(range.min)) < 0) continue;
+      if (range?.max !== undefined && compareDecimal(shown, normal(range.max)) > 0) continue;
+      const position = { productId, amount, ...(rate === null ? {} : { gross: exactGross(amount, rate) }) };
+      if (after !== null && compare(position, after) <= 0) continue;
+      rows.push({ ...position, currency, priceListId: '', isSale: row.sourceTier === 'sale' });
     }
-    rows.sort(cmp);
-    const page = rows.slice(0, query.limit);
-    return {
-      rows: page.map((r) => ({ productId: r.productId, amount: r.amount, currency, priceListId: '', isSale: r.sourceTier === 'sale' })),
-      exhausted: rows.length <= query.limit,
-      sourceRowsRead: rows.length,
-    };
+    rows.sort(compare);
+    return { rows: rows.slice(0, query.limit), exhausted: rows.length <= query.limit, sourceRowsRead: rows.length };
   }
+}
+
+/** The rates to order by; `null` for a net order, and for a walk that began in one. */
+function grossRatesOf({ gross, after }: ListingPriceOrderQuery): TypeRate[] | null {
+  return gross === undefined || (after !== null && after.gross === undefined) ? null : typeRates(gross.rates);
+}
+
+/** The order of a page: by the gross where the rows carry one, else by the net price, then by product. */
+function inOrder(direction: ListingPriceOrderQuery['direction']) {
+  type Position = Pick<ListingPriceOrderRow, 'productId' | 'amount' | 'gross'>;
+  const sign = direction === 'desc' ? -1 : 1;
+  return (a: Position, b: Position): number => {
+    const byPrice =
+      a.gross !== undefined && b.gross !== undefined ? compareDecimals(a.gross, b.gross) : compareDecimal(a.amount, b.amount);
+    return sign * (byPrice || (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0));
+  };
 }
 
 /** A decimal bound as `compareDecimal` reads it (non-negative, ≤ 4 dp). */

@@ -7,6 +7,9 @@ import type {
   ProjectDetail,
   ProjectListResponse,
   ProjectLossReason,
+  ProjectOrganizationRole,
+  ProjectOutOfReachAfterWrite,
+  SetProjectOrganizationsBody,
   ProjectMoveResult,
   ProjectRole,
   ProjectStage,
@@ -89,7 +92,7 @@ const LINKABLE_LIMIT = 20;
  *   (`OpportunityListQuerySchema`, `crm:read`);
  * - `GET /quote-requests?organizationId=` — the Organization filter only: the
  *   route reads no `q` and answers the Organization's whole list
- *   (`rfqs:handle`), so the number is matched here. No global search needed.
+ *   (`rfqs:read` or `rfqs:handle`), so the number is matched here. No global search needed.
  */
 /** `catalog`'s own Product list, behind `catalog:read` — the `@@@` search (CRM's precedent). */
 const PRODUCTS_BASE = '/api/v1/admin/catalog/products';
@@ -120,8 +123,8 @@ const OWNER_LISTS = {
   opportunities: '/api/v1/admin/crm/opportunities',
 } as const;
 
-/** The two configuration dictionaries, by their path segment. Both have one shape (`ProjectRole`). */
-export type ProjectDictionaryKind = 'roles' | 'loss-reasons';
+/** The configuration dictionaries, by their path segment. All have one shape (`ProjectRole`). */
+export type ProjectDictionaryKind = 'roles' | 'loss-reasons' | 'organization-roles';
 
 export interface ProjectListParams {
   q?: string;
@@ -200,6 +203,16 @@ export const projectsApi = {
     return data(apiClient.patch<{ data: ProjectDetail }>(`${BASE}/${id}${extensionsQuery(extensions)}`, body));
   },
 
+  /**
+   * `PUT /projects/:id/organizations` — the whole set with the roles, against
+   * `configurationVersion` (`specs/223-project-value-and-parties/` FR-028,
+   * FR-033). The Project, or only that it left the caller's reach when the
+   * change took it there.
+   */
+  setOrganizations(id: string, body: SetProjectOrganizationsBody): Promise<ProjectDetail | ProjectOutOfReachAfterWrite> {
+    return data(apiClient.put<{ data: ProjectDetail | ProjectOutOfReachAfterWrite }>(`${BASE}/${id}/organizations`, body));
+  },
+
   /** 409 `PROJECT_HAS_LINKS` while records are linked; the Project's Tasks go with it. */
   deleteProject(id: string): Promise<void> {
     return apiClient.delete<void>(`${BASE}/${id}`);
@@ -273,9 +286,9 @@ export const projectsApi = {
     return apiClient.delete<void>(`${BASE}/${projectId}/links/${linkId}`);
   },
 
-  /** The Project a record is in; rejects with 404 when it is in none the reader may see. */
-  projectOfRecord(kind: ProjectPanelRecordKind, recordId: string): Promise<ProjectSummary> {
-    return data(apiClient.get<{ data: ProjectSummary }>(`${BASE}/records/${kind}/${recordId}/project`));
+  /** The Project a record is in; `null` when it is in none the reader may see. */
+  projectOfRecord(kind: ProjectPanelRecordKind, recordId: string): Promise<ProjectSummary | null> {
+    return data(apiClient.get<{ data: ProjectSummary | null }>(`${BASE}/records/${kind}/${recordId}/project`));
   },
 
   /**
@@ -520,6 +533,17 @@ export const projectsApi = {
   listLossReasons(options: { active?: boolean } = {}): Promise<ProjectLossReason[]> {
     return data(
       apiClient.get<{ data: ProjectLossReason[] }>(`${BASE}/loss-reasons${options.active ? '?active=true' : ''}`),
+    );
+  },
+
+  /**
+   * The Organization roles (`specs/223-project-value-and-parties/` FR-026).
+   * `active` leaves archived ones out — what a choice offers; a Project's
+   * screen asks for all, as it still shows an archived role an Organization holds.
+   */
+  listOrganizationRoles(options: { active?: boolean } = {}): Promise<ProjectOrganizationRole[]> {
+    return data(
+      apiClient.get<{ data: ProjectOrganizationRole[] }>(`${BASE}/organization-roles${options.active ? '?active=true' : ''}`),
     );
   },
 

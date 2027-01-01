@@ -7,8 +7,15 @@
  * structure**: status and decision codes, revision numbers, counts, ids of
  * global records and of its own basket, and the names of what changed. Its
  * custom-field values, a cancellation's reason, its line groups' names, the
- * addresses its PDF went to and the customer it belongs to (the tenant anchor)
- * stay out.
+ * addresses its PDF went to, its share validity in days and the customer it
+ * belongs to (the tenant anchor) stay out.
+ *
+ * A party write (`quote_request.change_parties`, `.fill_parties`) records the
+ * payer by id, the version and the names of the parties it changed: a move of
+ * the branch or the contact is `changedFields: ['organizationId']` /
+ * `['customerAccountId']`, never the ids (§2). A carry records its source by
+ * type, id and document number, and each value it skipped by key and reason
+ * code, never the field's label.
  *
  * Those values already live in stores the module owns and reads under the
  * quote's own reach: the revisions (lines, prices, notes, groups), the history
@@ -24,6 +31,12 @@
  * list.
  */
 export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
+  // `specs/219-quote-base-document/` (FR-040) — the base quote's id and the share choice's code.
+  'baseQuoteRequestId',
+  'baseQuoteOnShare',
+  // The closure of a base quote: when, and the derived quote that closed it, by id.
+  'supersededAt',
+  'supersededByQuoteRequestId',
   // Codes and numbers.
   'status',
   'hasReason',
@@ -57,9 +70,53 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // Price negotiation policy: a boolean and a code.
   'priceProposalsAllowed',
   'override',
-  // Issue #1824 — the integration a `quoteRequestCommandPort` caller named: a code.
-  'source',
+  // A `quoteRequestCommandPort` caller's code, and the module id of a command hook that
+  // assigned, are the entry's own `callerSource`, never a key of the state (issue #2672).
+  // The names of what changed: the parties of a party write, `shareValidityDays` of a
+  // create that set one (never the days).
+  'changedFields',
+  // `specs/192-quote-request-draft-share/` — the share: a boolean, a date and the version.
+  'sharedWithCustomer',
+  'expiresAt',
+  'version',
+  // Issue #3558 — a completed line: the line, its product and the variant set, by id.
+  'itemId',
+  'productId',
+  'variantId',
+  // `specs/199-quote-request-parties/` — the payer, another record, by id. The branch and the
+  // contact are the quote's tenant anchor and are named in `changedFields` only.
+  'payerOrganizationId',
+  // `quote_request.merge_reassign`: the merge and the other Organization by id, and the requests moved.
+  'mergeId',
+  'loserId',
+  'moved',
+  'ids',
 ]);
+
+/**
+ * The keys whose **code** values the redaction of an anonymised customer's history keeps on a
+ * request's entries (issue #3914; `AuditRedactionTarget.keepKeys`), beyond the shapes it keeps for
+ * every module. Every key an entry holds a code, a count or a list of names under; an older entry's
+ * text under any other key is erased. `reason` is left out on purpose: it used to hold the text.
+ */
+export const QUOTE_REQUEST_AUDIT_REDACTION_KEEP_KEYS: readonly string[] = [
+  'baseQuoteOnShare',
+  'itemCount',
+  'quoteLineCount',
+  'currentRevisionNumber',
+  'revisionNumber',
+  'decision',
+  'groups',
+  'separatorCount',
+  'lineDescriptionCount',
+  'changedCustomFields',
+  'language',
+  'recipientCount',
+  'failedRecipientCount',
+  'override',
+  'changedFields',
+  'moved',
+];
 
 /**
  * `quote_request.cancel` — an administrator cancelling a request: whether a

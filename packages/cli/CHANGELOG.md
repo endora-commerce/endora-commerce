@@ -1,5 +1,310 @@
 # @endora-commerce/cli
 
+## 0.117.0
+
+### Minor Changes
+
+- f4367cd: `BACKEND_RATE_LIMIT_MAX` and `BACKEND_RATE_LIMIT_DISABLED` now work on every instance. They were documented, but an instance made with `endora new instance` did not read them, so its limit was always 1000 requests a minute from one client address.
+
+  - `@endora-commerce/platform`: `buildServer` reads both variables itself when its caller passes neither `rateLimitMax` nor `disableRateLimit`; a passed option still wins. An instance needs no change in its own code. An unset or empty limit stays 1000. A limit that is not a positive whole number is reported by a warning at start, and 1000 applies. `true` and `1` switch the limiter off, as before; any other value except `false` and `0` is reported and leaves it on.
+  - `@endora-commerce/cli`: the `compose.prod.yml` and `.env.prod.example` of a new instance carry `BACKEND_RATE_LIMIT_MAX`.
+
+  An instance that already sets one of the variables gets it applied from this release on: check the value before the upgrade. All pages the storefront renders count as one client, so a shop with much traffic sets a higher limit; the deployment checklist says how to pick it.
+
+- c1e2851: The storefront that `create` scaffolds now serves the sitemap that the backend builds, so it no longer renders one of its own.
+
+  - `/sitemap.xml` is a sitemap index. It names the storefront's fixed pages (`sitemap-pages.xml`) and every file the backend's manifest (`GET /api/v1/storefront/seo/sitemap`) lists for the channel.
+  - `/sitemap-<type>-<n>.xml` and `/sitemap-pages.xml` are streamed from the backend and revalidated by `ETag`.
+  - A channel that is closed, set to `noindex`, or has no configured storefront address answers `404` at both addresses. A sitemap still being built answers `503` with `Retry-After: 120`. A sitemap asked for on a host other than the channel's configured one answers `503`.
+  - `robots.txt` and `llms.txt` name the sitemap the backend advertises for the channel, and name none when it advertises none or SEO is switched off.
+  - The search page now declares `noindex, follow` with no canonical, and is no longer listed in the sitemap or in `llms.txt`.
+
+  A custom storefront (ruling OQ-2) can serve the same sitemap in one of two ways:
+
+  - render the index from `GET /api/v1/storefront/seo/sitemap` and proxy `GET /api/v1/storefront/seo/sitemap/files/:name` and `GET /api/v1/storefront/seo/sitemap/pages`, as the reference storefront does, or
+  - keep proxying `GET /api/v1/catalog/sitemap.xml` as its `/sitemap.xml`, which now answers an index rather than a flat sitemap, and also serve `/sitemap-<type>-<n>.xml` at the host root by proxying the files route.
+
+  A storefront scaffolded before this release keeps serving its own `app/sitemap.ts` until it adopts the new routes. That sitemap keeps the 5 000-product cap and has no redirect filter, and it is still served with SEO switched off. The upgrade note for this release lists the files to delete, copy and edit, in its section on storefronts scaffolded before this release.
+
+### Patch Changes
+
+- 467d12a: The channel-resolution rule no longer reports `X-Sales-Channel` named as the value of a `Vary` header a response sets (`reply.header('Vary', 'X-Sales-Channel')` or `.setHeader('Vary', …)`): that tells caches the response differs per channel and reads nothing. The name as the value of any other header, as a header name, or anywhere else is reported as before.
+- 3ec0362: The content policy in the generated `deploy/Dockerfile.admin` no longer names `https://rsms.me` in `style-src` and `font-src`: no screen of the panel loads from it any more (#3069).
+- 646d976: A storefront container that restarts no longer shows prices, products or pages as they were before a recent change (issue #3081). The storefront's supervisor, `scripts/supervise.mjs`, empties `.next/cache/fetch-cache` before it starts the server; `endora new storefront` writes the new script. A storefront created earlier has to take the file over, as the 0.117.0 upgrade note says.
+- 394b053: When `endora install --demo` cannot seed the demo data, its closing summary says so and names the command that runs the step again. It used to end with "Demo data was seeded" although the step had failed.
+- ecd6d55: `endora new module`, run inside an instance, lists `pnpm -C backend run build` before `pnpm run module:install`. Every `module:*` command refuses an overlay module that was never compiled, so the first command the scaffold used to print always stopped with exit code 65. The step that translates `i18n/pl.json` now comes before the build too, because the build is what copies the translations to where the installation reads them. That refusal now names the same command, in place of `pnpm run build`: the root build goes on to the admin and stops there while `divergence.ts` has no reason for the port or the screen a new module adds.
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/contracts@0.117.0
+
+## 0.116.0
+
+### Minor Changes
+
+- 75cf8fb: `check:command-coverage` (and `endora check` over a module package) no longer counts an audit row written by hand as coverage for a write. Every unit that writes an audit entry by hand — `auditLog.record(...)`, `recordAuditFromContext(...)`, a `.audit` recorder, or a helper that calls one of them — is reported with the new finding kind `hand-written-audit`, whether or not the unit also writes; that includes a route that runs a Command through a port and then writes a second row. `FindingKind` in `@endora-commerce/cli/rules/command-coverage.js` gains the member. Run the write as a Command. A row about a different object, written on a Command's own transaction, takes a `command-coverage-ignore: <reason>` where it is written; a caller of a marked helper is not reported, and an audit row now counts as a write for the stale-marker sweep.
+- 0493170: `@endora-commerce/cli` depends on `typescript` `^6.0.3` (was `^5.9.3`), and that is the range
+  `endora new instance` writes as a new instance's root `typescript` devDependency, so a generated
+  instance now needs TypeScript 6.0.3 or a later 6.x. The rendered files follow TypeScript 6:
+
+  - `endora new instance` writes `admin/tsconfig.json` without `baseUrl`, which TypeScript 6
+    deprecates (TS5101). Every `paths` target there starts with `./`, so resolution is unchanged.
+    `tsconfig.json`, `backend/tsconfig.json` and `backend/tsconfig.apps.json` are unchanged.
+  - `endora upgrade` recognises the `admin/tsconfig.json` that 0.113.0, 0.114.0 and 0.115.0 rendered
+    and moves an unedited one to the new rendering; an edited one is reported, as before. It does not
+    change an instance's `typescript` range.
+  - `endora new module` writes `outDir` in `tsconfig.build.json` and `tsconfig.ui.json`, beside
+    `rootDir`, and no longer in the no-emit `tsconfig.json`. With `outDir` there, TypeScript 6
+    defaults `rootDir` to the package directory and reports every sibling source the `paths` block
+    reaches as TS6059.
+  - `endora new storefront` copies the reference storefront's `stylesheets.d.ts` (`declare module
+'*.css';`, listed in its `tsconfig.json` `include`). TypeScript 6 checks side-effect imports, and
+    Next.js declares `*.module.css` only, so without it `app/globals.css` and
+    `@endora-commerce/cms-components/styles.css` are TS2882. Its `package.json` declares
+    `typescript` `^6.0.3`.
+
+  An existing instance keeps its own `typescript` range until the operator moves it; the upgrade
+  notes for 0.116.0 list the steps.
+
+- 14b2e2e: `endora new instance` renders production compose examples that need a database password and a
+  Redis password before they start. In `deploy/compose.prod.yml` and
+  `deploy/three-host/compose.backend.yml`, `POSTGRES_PASSWORD` is now a required
+  `${POSTGRES_PASSWORD:?…}` expansion, so `docker compose` stops with a message naming it while it
+  is unset or empty, where it used to interpolate an empty value with a warning. Redis now starts
+  with `--requirepass` from a new required `REDIS_PASSWORD`. The backend's `REDIS_URL` is
+  `redis://:${REDIS_PASSWORD}@redis:6379`, and the Redis healthcheck authenticates through
+  `REDISCLI_AUTH`.
+
+  The matching `.env.example` files leave `POSTGRES_PASSWORD` and the new `REDIS_PASSWORD` empty
+  instead of carrying a placeholder. Each comes with how to generate it: `openssl rand -hex 32`,
+  hex because the value goes unescaped into `DATABASE_URL` and `REDIS_URL`.
+
+  `compose.dev.yml` is unchanged. Its values keep their inline defaults, and its Redis takes no
+  password. Instances scaffolded earlier keep their own files: `endora upgrade` does not rewrite
+  `deploy/`. To adopt the change there, add a `REDIS_PASSWORD` to the deployment's `.env` and apply
+  the same edits to the compose file.
+
+### Patch Changes
+
+- 7f01858: `endora upgrade` rewrites the admin wiring files — `admin/src/main.tsx`, `admin/vite.config.ts` and `admin/tsconfig.json` — together or not at all. While one of them is edited, none is rewritten, and each file held back is reported with the edited file that holds it. Before, `main.tsx` was rewritten beside an edited `vite.config.ts` and imported an alias only the new `vite.config.ts` provides, which left the admin build unable to resolve it.
+- 2d99c86: The divergence report `endora generate` writes (`deriveSeamSites` and `deriveDivergence` in `@endora-commerce/cli/lib/divergence.js`) reads a `di` taken off the module context — `const { di } = ctx`, `const { di: kernel } = ctx`, `const d = ctx.di`, and a `const` copy of one of those — as `ctx.di`, so a `decorate`, `register` or `providePort` call written on one is a site and an entry. A decoration of `commandBus`, `auditLogService`, `eventBus` or `emFactory` written that way is now the `deprecated-decoration` error, as the `ctx.di.decorate(...)` form already was. That finding is raised once per overlay module and registration, however many calls decorate it, where it was raised once per call.
+- f580898: The header of `@endora-commerce/cli/rules/command-coverage.js` names a third kind of row a `command-coverage-ignore` may document: a refusal or access event with no data change beyond session or last-used bookkeeping, recorded where it is decided. The hint of a `hand-written-audit` finding of `check:command-coverage` (and of `endora check` over a module package) now says there are three such kinds, none of them a write's own entry, and still points at that header. What the check reports is unchanged.
+- 04556a3: The `hand-written-audit` finding of `check:command-coverage` (and `endora check` over a module package) now ends its hint by pointing at the header of `packages/cli/src/rules/command-coverage.ts`, which lists the rows that may take a `command-coverage-ignore`, instead of naming only a row about a different object.
+- db25044: `endora generate` now gives an instance's divergence analysis what the installed module packages'
+  manifests declare. Before, an overlay module that contributed to a core policy point
+  (`policyContributions` with `ctx.policyParticipants`) failed `generate`, and so the admin build,
+  with `[unowned-policy-point] … which no manifest in the tree declares`, although the composed
+  instance evaluates the participant.
+
+  - Each installed package's manifest is imported through its `.` export, as palette coverage and
+    the admin forms already do. Four maps are built from it: the declared policy points with their
+    combiners, the core modules (a package whose name and module id are in this CLI's release
+    index, the boot's `core` origin), the hookable actions and the field sets. An overlay
+    participation is recorded as a `policy-participant` entry owned by the point's module, and a
+    `command-hook` or `form-override` entry now names the module that declares its subject instead
+    of `null`. A manifest that cannot be imported stops `generate` with exit 2 and names the package.
+  - `readDivergenceDeclaration` (`@endora-commerce/cli/lib/divergence-artefacts.js`) reads
+    `policyParticipantGrants`, which it dropped before. Grants are recorded, and a grant naming a core
+    module is `policy-grant-not-a-package`. `formOverrideGrants` and `policyParticipantGrants` share
+    one reader and a new `GrantTable` type.
+  - `INSTANCE_BOUNDARY_NOTES` no longer lists the hooked action's owner or the overridden field
+    set's owner as unrecorded, because an instance report now records both.
+
+- 913eeb5: `endora upgrade` now reports a file it wrote because the instance had none, such as the root `.dockerignore` or `backend/tsconfig.apps.json`, as "written — there was none". It no longer reports such a file as "brought to this release's rendering", which read as if an existing file had been replaced. An existing `.dockerignore` is still left as it is and not reported.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [ef7551b]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [2858fe7]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

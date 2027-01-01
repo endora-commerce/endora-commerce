@@ -33,11 +33,8 @@ export const manifest = defineModuleManifest({
   // Feature 072 (T133) — the edges were always there; the conversion is what
   // made them declarations.
   //
-  // `carts` joins them in feature 075 Phase C. It was absent on the grounds
-  // that "the service handed back through `shoppingListServiceSink` points
-  // outward, and declaring the consumer would invert the direction" — true of
-  // the sink, and not of the other edge: `convertToCart` resolves `carts`'
-  // `cartWritePort` and calls it, which points inward. The check accepted it
+  // `carts` joins them in feature 075 Phase C: `convertToCart` resolves `carts`'
+  // `cartWritePort` and calls it. The check accepted it
   // only through the transitive path `orders` -> `carts`, so the declaration
   // was a property of a neighbour's manifest. No cycle: nothing in the tree
   // depends on `shopping_lists`.
@@ -54,7 +51,12 @@ export const manifest = defineModuleManifest({
   // Feature 073 (Constitution XVII) — the operator's activation control. It
   // covered the quick-order surfaces too while this module hosted them; T139
   // separated the two, so this now switches shopping lists and nothing else.
-  activation: { settingCode: 'shopping_lists.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
+  // module is off waits for its next pass after it is switched on again.
+  activation: { settingCode: 'shopping_lists.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /** Issue #3942 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
+  erasureActions: ['shopping_list.erase_for_account'],
   /**
    * `specs/170-organization-roles/` (FR-022, FR-047, FR-048) — what a member's
    * role may do with lists. Reading one's own lists needs neither. Converting

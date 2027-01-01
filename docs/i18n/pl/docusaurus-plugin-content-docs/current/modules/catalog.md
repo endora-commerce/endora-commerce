@@ -23,13 +23,14 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
-| `GET /api/v1/catalog/products` | storefront / klucz API | Lista, wyszukiwanie i filtrowanie produktów w aktywnym kanale sprzedaży |
-| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)) |
+| `GET /api/v1/catalog/products` | storefront / klucz API | Lista, wyszukiwanie i filtrowanie produktów w aktywnym kanale sprzedaży; `?page=` odczytuje jedną numerowaną stronę w domyślnej kolejności — zob. [Numerowane strony](#numbered-pages) |
+| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)); `?formerSlug=accept` znajduje go także po kluczu globalnym, który miał wcześniej ([Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product)) |
 | `GET /api/v1/catalog/categories` | storefront | Zagnieżdżone drzewo kategorii |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
-| `GET /api/v1/catalog/filters?q` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów widocznych dla wywołującego; z `q` — wśród produktów pasujących do tego zapytania tekstowego (tych samych, które zwraca `GET /api/v1/catalog/products?q`) |
-| `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny dla SEO |
-| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId` i `stock` zawężają listę — zob. *Filtrowanie listy produktów* |
+| `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
+| `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | Ile produktów ma dla wywołującego lista zawężona tymi samymi `filter[category]` i `filter[attr.<key>]`, wynik sprzed najwyżej pięciu minut: `{ totalItems }`, `null`, gdy nie dało się go policzyć na czas — zob. [Liczba produktów](#product-count) |
+| `GET /api/v1/catalog/sitemap.xml` | sklep, roboty wyszukiwarek | Indeks map witryny, serwowany przez `seo` |
+| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId`, `stock` i `filter[attr.<key>]` zawężają listę — zob. *Filtrowanie listy produktów* |
 | `GET /api/v1/admin/catalog/products/:id` | administrator | Szczegóły produktu |
 | `POST /api/v1/admin/catalog/products` | administrator | Utworzenie produktu (`type` nie można zmienić po utworzeniu; `sku` można edytować) |
 | `PATCH /api/v1/admin/catalog/products/:id` | administrator | Aktualizacja (łącznie z `sku`); zapisuje wpis audytu ze stateBefore / stateAfter; odrzuca z `409 SKU_ALREADY_EXISTS` (token `held_by_product` albo `held_by_variant`, `details.sku`), gdy nowe SKU należy już do innego produktu albo wariantu |
@@ -38,9 +39,9 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `POST /api/v1/admin/catalog/products/:id/restore` | administrator (`catalog:write`) | Przywrócenie jednego zarchiwizowanego produktu |
 | `GET`, `POST /api/v1/admin/catalog/products/list-views`; `PATCH`, `DELETE …/list-views/:id` | administrator | Zapisane widoki listy produktów — zob. *Zapisane widoki* niżej |
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | administrator (`catalog:read`) | Operacje zbiorcze w tle i wynik jednej operacji dla każdego produktu |
-| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | administrator (`catalog:write`) | Cofnięcie zakończonej operacji zbiorczej; odrzucane z `409 BULK_OPERATION_RUNNING`, dopóki operacja czeka lub trwa, `409 BULK_OPERATION_ALREADY_REVERTED`, gdy została już cofnięta, i `409 BULK_OPERATION_NOT_REVERSIBLE`, gdy nie ma czego przywrócić (do issue #501 wszystkie trzy były `409 VERSION_CONFLICT`) |
+| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | administrator (`catalog:write`) | Cofnięcie zakończonej operacji zbiorczej; odrzucane z `409 BULK_OPERATION_RUNNING`, dopóki operacja czeka lub trwa, `409 BULK_OPERATION_ALREADY_REVERTED`, gdy została już cofnięta, i `409 BULK_OPERATION_NOT_REVERSIBLE`, gdy nie ma czego przywrócić albo edycja zmieniła kanały sprzedaży lub kategorie, których cofnięcie nie przywraca (do issue #501 wszystkie trzy były `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | administrator | Lista atrybutów |
-| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | administrator | Dane do listy wyboru — wszystkie atrybuty z żądaną flagą |
+| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | administrator | Dane do listy wyboru — wszystkie atrybuty z żądaną flagą: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis` oraz `options: [{ value, label, labelDefault }]` dla atrybutów typu select, multiselect i enum |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | administrator | Odczyt jednego atrybutu |
 | `POST /api/v1/admin/catalog/attributes` | administrator | Utworzenie atrybutu (przyjmuje nowe flagi i `options[]` bezpośrednio w treści dla typów wyboru) |
 | `PATCH /api/v1/admin/catalog/attributes/:key` | administrator | Natychmiastowa zmiana `isFilterable` / `isSearchable` / `isVariantAxis` / `isPromoRule` / `isPriceRule` / `isComparable` / `isVisibleOnProductPage` / `isRequired` / `filterPosition` (ponownie emituje `attribute.updated.v1`) |
@@ -57,10 +58,260 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `DELETE /api/v1/admin/catalog/categories/:id` | administrator | Usunięcie miękkie; odrzucane z `409 CATEGORY_HAS_CHILDREN` (`details.categoryId`, `childCount`), gdy odwołuje się do niej aktywna kategoria podrzędna |
 | `GET /api/v1/admin/catalog/categories/:id/content` | administrator | Treść strony kategorii — jeden dokument Page Buildera na język ([Treść strony kategorii](./catalog/category-content.md)) |
 | `PUT /api/v1/admin/catalog/categories/:id/content` | administrator | Zastąpienie treści strony kategorii; `null` ją czyści |
+| `GET /api/v1/admin/catalog/categories/:id/channel-visibility` | administrator | Kategoria w każdym kanale sprzedaży — zobacz [Kategorie w kanale sprzedaży](#category-sales-channels) |
 | `GET /api/v1/admin/catalog/products/:id/content` | administrator | Atrybuty treści produktu z podsumowaniem dla każdego języka ([Treść produktu](./catalog/product-content.md)) |
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Koperta jednego atrybutu treści — jeden dokument Page Buildera na język |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Zastąpienie koperty jednego atrybutu treści; `null` ją czyści |
-| `PUT /api/v1/catalog/products/by-sku/:sku` | klucz API | Idempotentne utworzenie lub aktualizacja (synchronizacja PIM); aktualizacja jest audytowana jako `product.update` ze wskazaniem klucza (`apiKeyId`) i nigdy nie podlega kontroli kompletności |
+| `PUT /api/v1/catalog/products/by-sku/:sku` | klucz API | Idempotentne utworzenie lub aktualizacja (synchronizacja PIM); aktualizacja jest audytowana jako `product.update` ze wskazaniem klucza (`apiKeyId`) i nigdy nie podlega kontroli kompletności. Zobacz [Co może zawierać żądanie produktu](#product-request-fields) |
+
+### Liczniki filtrów {#facet-counts}
+
+Panel filtrów w storefroncie pokazuje przy każdej opcji atrybutu filtrowalnego, ile produktów klient
+zobaczy z tą opcją. `GET /api/v1/catalog/filters` liczy je wśród produktów listy, obok której stoi
+panel, dlatego przyjmuje te same parametry zawężające co lista i w tym samym znaczeniu co
+`GET /api/v1/catalog/products`:
+
+| Parametr | Zawęża liczniki do |
+| --- | --- |
+| `q` | Produktów pasujących do zapytania tekstowego |
+| `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, tak jak pokazuje je lista z PostgreSQL; tam, gdzie odpowiada indeks wyszukiwarki, tylko jej produktów przypisanych bezpośrednio — zob. *Znane ograniczenia* niżej. Slug, który nie wskazuje aktywnej kategorii, nie zostawia w odpowiedzi żadnego atrybutu |
+| `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości — zob. niżej |
+
+Liczniki są zawsze liczone w aktywnym kanale sprzedaży, według wartości, które pokazuje tam karta
+produktu (łącznie z nadpisaniami kanału), i tylko wśród produktów, które wywołujący może zobaczyć.
+Produkt ograniczony do organizacji jest liczony dla zalogowanego kupującego z tej organizacji, a dla
+gościa nie.
+
+**Wybrane filtry są liczone dysjunkcyjnie.** Wartości jednego atrybutu są alternatywami (LUB), a
+różne atrybuty muszą być spełnione jednocześnie (I), tak jak na liście. Każdy atrybut jest liczony
+przy wszystkich wybranych filtrach **z wyjątkiem własnych**: wybranie koloru *czerwonego* zawęża liczniki
+*rozmiaru* do czerwonych produktów, a pozostałe kolory zachowują swoje liczby i nadal można je
+wybrać. Licznik opcji to liczba produktów, które ją mają, wśród produktów pasujących do wyborów we
+wszystkich pozostałych atrybutach — czyli tyle, ile pokaże lista, gdy ta opcja będzie jedyną
+wybraną wartością atrybutu.
+
+- Wybrana wartość, której przy pozostałych wyborach nie ma już żaden produkt, nadal jest zwracana,
+  z `count: 0`, więc panel pokazuje ją jako zaznaczoną i klient może ją odznaczyć — o ile atrybut
+  może przyjąć tę wartość: jest to jedna z opcji zdefiniowanych dla atrybutu wyboru albo `true` lub
+  `false` dla atrybutu tak/nie. Dla atrybutu bez listy opcji zwracanych jest najwyżej 50 takich
+  wartości na atrybut, każda o długości najwyżej 200 znaków. Każda inna wybrana wartość jest
+  pomijana w odpowiedzi: ciąg zapytania pochodzi od wywołującego, a odpowiedź anonimowa jest
+  współdzielona ze wszystkimi odwiedzającymi.
+- Opcje są uporządkowane według wartości, a liczby w porządku liczbowym (`2` przed `10`), więc nie
+  zmieniają miejsc, gdy zmienia się wybór.
+- Atrybut jest pomijany, gdy żadna z jego opcji nie ma produktu i żadna nie jest wybrana. Atrybut
+  liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
+  wartości. Wartość opróżniona dla kanału lub języka to brak wartości, tak w opcjach, jak i w
+  zakresach.
+- Zakres cen (`minPrice`, `maxPrice`) zawęża liczniki tak samo jak listę, według cen wywołującego.
+  Dopóki te ceny nie są zapisane (tuż po pierwszej wizycie w nowym kanale, walucie albo cenniku
+  kupującego), liczniki pomijają zakres. Strona, która ukrywa ceny, odrzuca go z
+  `400 PRICE_ORDERING_UNAVAILABLE`, tak jak lista.
+- `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
+  `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
+- Bez żadnego z tych parametrów liczniki obejmują, jak dotąd, wszystkie produkty, które wywołujący
+  może zobaczyć w kanale.
+
+**Dla programistów.** Obie trasy odczytują parametry funkcją `parseListingFilterQuery`
+(`src/backend/listing-filter-query.ts` w tym module). Liczeniem zajmuje się
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. Liczy PostgreSQL, jednym zapytaniem
+(`src/backend/services/facet-counts.sql.ts`) niezależnie od wybranych filtrów, i zwraca każdą różną
+wartość z jej licznikiem, więc zużycie pamięci zależy od liczby opcji, a nie produktów. Funkcja
+`facetResults` (`src/backend/services/facet-counts.ts`) zamienia to na opcje i zakresy. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
+o ile nie ustawiono `CATALOG_SEARCH_BACKEND=postgres` — trasa prosi moduł `search` o identyfikatory
+pasujących produktów w kategorii (`matchingProductIds({ q, categorySlug })`, najwyżej
+`SEARCH_MATCHING_IDS_MAX`) i liczy je w PostgreSQL. Filtry atrybutów nigdy nie trafiają do indeksu,
+a odpowiedź ma nagłówek `x-search-backend`. Bez `q` liczniki zawsze pochodzą z PostgreSQL. Funkcja
+`getFilters` storefrontu (`storefront/lib/api/catalog.ts`) wysyła te same parametry co
+`listProducts` i pyta w imieniu oglądającego: odpowiedź dla anonimowego odwiedzającego jest
+przechowywana w pamięci podręcznej dla danego adresu URL przez 60 sekund pod tagiem
+`catalog:filters`, a odpowiedź dla zalogowanego kupującego nie jest przechowywana.
+
+**Znane ograniczenia.** Zostają dwie różnice między indeksem wyszukiwarki a PostgreSQL, opisane w
+osobnym zgłoszeniu:
+
+- **Kategorie.** Indeks wyszukiwarki zapisuje tylko bezpośrednie kategorie produktu, a opisane
+  wyżej liczniki obejmują aktywne poddrzewo kategorii tylko na ścieżce PostgreSQL. Zapytanie
+  tekstowe obsłużone przez indeks bierze identyfikatory z indeksu, więc przy `q` i
+  `filter[category]` zarówno lista, jak i liczniki obejmują tylko produkty przypisane do kategorii
+  bezpośrednio, a kategoria nadrzędna bez własnych produktów nie pokazuje żadnego. Przy
+  `CATALOG_SEARCH_BACKEND=meilisearch` strona kategorii bez `q` jest listowana z indeksu (tylko
+  produkty bezpośrednie), a jej liczniki pochodzą z PostgreSQL (aktywne poddrzewo), więc w kategorii
+  nadrzędnej liczniki mogą przekraczać to, co pokazuje lista.
+- **Nadpisania kanału.** Tam, gdzie listę obsługuje indeks (`q` albo każda lista przy
+  `CATALOG_SEARCH_BACKEND=meilisearch`), `filter[attr.<key>]` na liście porównuje bazowe wartości
+  atrybutów produktu, a liczniki stosują wybór do wartości obowiązujących w kanale sprzedaży.
+  Produkt, którego atrybut filtrowalny ma nadpisanie w kanale, może więc być policzony przy
+  wartości, dla której lista go nie zwraca, i odwrotnie.
+
+### Numerowane strony {#numbered-pages}
+
+`GET /api/v1/catalog/products` stronicuje przez `cursor`: każda odpowiedź podaje kursor następnej
+strony. Storefront, który pokazuje numery stron, prosi zamiast tego o stronę po numerze, przez
+`?page=N`. Odpowiedź to strona N listy w jej domyślnej kolejności, od najnowszych, po `limit`
+produktów na stronę.
+
+| Parametr | Reguła |
+| --- | --- |
+| `page` | Liczba całkowita od 1 do 25 000. Bez niego lista odpowiada dokładnie tak jak wcześniej |
+| `limit` przy `page` | Od 1 do 96. Bez niego 50. Bez `page` `limit` nadal przyjmuje do 200 |
+
+`filter[category]` i `filter[attr.<key>]` zawężają numerowaną stronę tak, jak zawężają listę.
+Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
+
+```jsonc
+{
+  "data": [ /* produkty strony */ ],
+  "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net", "ratingOrdering": true },
+  "pageInfo": { "page": 3, "pageSize": 24 }
+}
+```
+
+- `hasMore` mówi, czy po stronie jest jeszcze produkt, a `cursor` prowadzi dalej od jej ostatniego
+  produktu, więc klient może stamtąd kontynuować stronami kursora.
+- **Za ostatnią stroną** odpowiedź to `200` bez produktów, z `hasMore: false` i bez kursora.
+- `capabilities.priceDisplayMode` mówi, jak ceny są pokazywane pytającemu (`net_only`,
+  `both`, `gross_only` albo `none`), w każdej odpowiedzi listy. Pola nie ma, gdy nie odpowiada
+  żaden moduł cenników.
+- `capabilities.priceRangeBasis` mówi, które ceny porównują `minPrice` i `maxPrice`: `net` (netto)
+  albo `gross` (brutto), więc strona może podpisać swoje pola. Zobacz
+  `priceBasis` poniżej.
+- `pageInfo` nie zawiera sumy. Liczba stron wynika z [liczby produktów](#product-count).
+- **Odmowy.** Każda to `400 VALIDATION_FAILED` z `details: [{ path, issue }]`:
+
+| Żądanie | `path` | `issue` |
+| --- | --- | --- |
+| `page`, które nie jest liczbą całkowitą, jest mniejsze niż 1 lub większe niż 25 000, jest puste albo powtórzone | `page` | `must be an integer between 1 and 25000` |
+| `page` razem z `cursor`, `q`, `ids` lub `changedSince` | `page` | `cannot be combined with <name>` |
+| `page` z `sort` innym niż `relevance` lub `-createdAt` albo z `minPrice` lub `maxPrice` | `page` | `is available with the default ordering only` |
+| `page` z `limit` większym niż 96 | `limit` | `must be at most 96 with page` |
+
+Strona jest odczytywana z PostgreSQL niezależnie od `CATALOG_SEARCH_BACKEND`, więc odpowiedź ma
+`x-search-backend: postgres`. Jej zapytanie ma limit czasu 5 sekund. Strona, która go osiągnie,
+jest odrzucana z [`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out). Gdy
+[liczba produktów](#product-count) dla wywołującego jest w pamięci podręcznej, a strona N zaczyna się
+co najmniej jedną pełną stronę za nią, odpowiedzią jest pusta odpowiedź „za ostatnią stroną”,
+udzielona bez odczytu produktów. Strona, która zaczyna się bliżej, jest odczytywana, więc lista,
+która właśnie urosła, pokazuje swoją nową ostatnią stronę. Gdy liczby nie ma w pamięci podręcznej,
+strona jest odczytywana jak każda inna i nigdy nie czeka na liczbę. Jak każdy publiczny odczyt
+numerowana strona podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`). Jej
+własne ograniczenia: największy numer strony, największy rozmiar strony, limit czasu i zapamiętana
+liczba produktów.
+
+**Przesuwanie się stron.** Strony są wycinane według pozycji w chwili odczytu. Produkt dodany lub
+usunięty między dwoma odczytami przesuwa każdy późniejszy produkt o jedną pozycję. Przy odczytach
+strony N i strony N + 1 przez odwiedzającego jeden produkt może się wtedy pojawić dwa razy albo
+wcale. Na liście od najnowszych każdy nowy produkt przesuwa pozostałe w dół. Każda strona jest
+poprawna w chwili, w której jest odczytywana.
+
+Po dużym imporcie lista może być dłuższa od zapamiętanej liczby produktów o więcej niż stronę. Nowe
+najdalsze strony zwracają wtedy pustą odpowiedź, dopóki ta liczba nie wygaśnie, najwyżej pięć minut.
+
+**Co strona N mówi wyszukiwarkom.** Storefront referencyjny numeruje stronę kategorii, stronę
+docelową i `/catalog`, gdy nie działa żaden filtr, zapytanie tekstowe, przedział cen ani inna
+kolejność, i podaje do nich odnośniki pod `?page=N`. Strona N od 2 wzwyż jest swoim własnym adresem
+kanonicznym przy domyślnym rozmiarze strony 24, nie ma alternatyw językowych, a jej tytuł i opis
+kończą się „ – strona N”. Przy innym rozmiarze strony jej adresem kanonicznym jest lista bez `page`.
+Strona 1 nie ma `page` w adresie i żadna mapa witryny nie zawiera adresu z `page`.
+
+**Dla programistów.** `CatalogQueryService.listProducts` odczytuje numerowaną stronę zapytaniem
+domyślnej listy, z `offset (N − 1) × limit` i `limit + 1` wierszami. Ponieważ to zapytanie kończy
+się na limicie, warunek dostępności jest użyty w postaci filtra sprawdzanego wiersz po wierszu.
+Trasa sprawdza kombinacje przez `productListPageRefusals` z `@endora-commerce/contracts`, używając
+`limit`, o który prosiło żądanie, przed obcięciem do 200. Zapamiętaną liczbę czyta przez
+`ProductCountCache.knownTotalItems`, która nigdy jej nie liczy.
+
+### Wyszukiwanie tekstu w PostgreSQL {#text-search-in-postgresql}
+
+Na `GET /api/v1/catalog/products` z `q` odpowiada indeks wyszukiwania. PostgreSQL odpowiada, gdy indeks
+jest niedostępny, gdy moduł Search jest wyłączony, przy `CATALOG_SEARCH_BACKEND=postgres` oraz na
+żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen, sortowanie po cenie albo po ocenie).
+`GET /api/v1/external/catalog/products` zawsze czyta z PostgreSQL.
+
+W kolejności domyślnej i po nazwie lista z `q` ma ten sam limit czasu zapytania 5 sekund co numerowana
+strona. Lista, która go osiągnie, jest odrzucana z
+[`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out).
+
+**Dla inżynierów.** W kategorii `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) znajduje produkty kategorii, potem te, które pasują
+do filtrów, i dopiero wtedy dołącza kanał. PostgreSQL nie potrafi oszacować, ile produktów pasuje do
+tekstu, i w jednym zapytaniu porównywał każdy pasujący produkt z każdym produktem kanału.
+[Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu i lista po nazwie są odczytywane tak
+samo, a bez kategorii: z produktów kanału. Lista w kolejności domyślnej bez kategorii czyta zamiast
+tego produkty od najnowszych i kończy, gdy strona jest pełna.
+
+### Lista, która trwa zbyt długo {#listing-timed-out}
+
+Numerowana strona, lista z `q` w kolejności domyślnej albo po nazwie oraz
+[liczby przy filtrach](#facet-counts) mają w bazie danych po 5 sekund.
+Gdy potrzebują więcej, odpowiedzią jest `503 CATALOG_LISTING_TIMED_OUT` z `Retry-After: 10` i
+`Cache-Control: private, no-store`, bez `data` i bez `pagination`: lista się nie skończyła, a to samo
+żądanie z tym samym `cursor` można po przerwie wysłać ponownie.
+
+Referencyjny storefront sam nie ponawia żądania. Gdy zabraknie produktów, pokazuje „Nie udało się
+wczytać tej strony” z przyciskiem „Spróbuj ponownie”, a nie pustą listę. Gdy zabraknie liczb, pokazuje
+produkty, a w panelu filtrów „Nie udało się wczytać filtrów. Spróbuj ponownie za chwilę.”; wybrane już
+filtry nadal obowiązują i można je wyczyścić. Tak samo postępuje, gdy odczyt liczb kończy się innym
+błędem serwera albo trwa ponad 10 sekund.
+
+### Liczba produktów {#product-count}
+
+Storefront, który numeruje strony listy, musi wiedzieć, ile jest stron.
+`GET /api/v1/catalog/product-count` odpowiada, ile produktów ma lista dla wywołującego, żeby
+storefront mógł podać odnośnik do ostatniej strony. To osobny odczyt, więc strona listy nigdy na
+niego nie czeka.
+
+| Parametr | Zawęża liczbę do |
+| --- | --- |
+| `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, o ile pokazuje je kanał sprzedaży. Slug, który nie wskazuje aktywnej kategorii pokazywanej w kanale, daje `0` |
+| `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości, w znaczeniu listy: wartości jednego atrybutu są alternatywami, różne atrybuty muszą pasować wszystkie |
+| `minPrice`, `maxPrice`, `priceBasis` | Produktów, których cena dla wywołującego mieści się w zakresie, tak jak filtruje nimi lista |
+
+Pozostałe parametry są pomijane. Strona, która ukrywa ceny, odrzuca zakres cen z
+`400 PRICE_ORDERING_UNAVAILABLE`. `filter[attr.<key>]` wskazujący atrybut, który nie jest
+filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista. Odpowiedź to
+`{ "totalItems": 240 }`:
+
+- **To liczba wywołującego.** Liczy produkty, które wywołujący może zobaczyć w aktywnym kanale
+  sprzedaży i języku, według tych samych reguł co lista. Produkt ograniczony do organizacji jest
+  liczony dla zalogowanego kupującego z tej organizacji i dla nikogo innego. Odpowiedź dla
+  zalogowanego kupującego ma nagłówek `Cache-Control: private, no-store`.
+- **Ma najwyżej pięć minut.** Liczba jest przechowywana przez pięć minut dla każdej listy, kanału
+  sprzedaży, języka i grupy odbiorców. Grupa to gość, zalogowany kupujący albo jedna organizacja
+  wskazana na liście dozwolonych. Nic jej wcześniej nie czyści: po dodaniu lub usunięciu produktów
+  liczba, a z nią ostatnia strona, do której storefront podaje odnośnik, może się różnić od
+  rzeczywistej przez najwyżej pięć minut. Same strony są odczytywane wtedy, gdy ktoś o nie prosi.
+- **`null` oznacza, że nie dało się jej policzyć na czas.** Liczenie ma limit czasu zapytania
+  5 sekund. Gdy go osiągnie, odpowiedź to `{ "totalItems": null }`, a ten wynik jest zapamiętywany
+  na minutę, więc lista nie jest liczona od nowa przy każdym żądaniu. Storefront pokazuje wtedy
+  odnośniki „poprzednia” i „następna” bez numerów stron.
+- **Z zakresem cen jest liczona przy każdym żądaniu**, według cen wywołującego, i nie jest
+  przechowywana. Zmiana ceny dociera do niej w ciągu około minuty. Dopóki ceny wywołującego nie są
+  zapisane, odpowiedź to `null`.
+- **Jest zawsze odczytywana z PostgreSQL**, niezależnie od `CATALOG_SEARCH_BACKEND`.
+
+Jak każdy publiczny odczyt podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`).
+Jego własne ograniczenia: limit czasu, pięciominutowa pamięć podręczna i minutowe zapamiętanie
+liczenia, które się nie skończyło.
+
+**Dla programistów.** Trasa czyta parametry przez `parseListingFilterQuery`, tak jak lista i
+liczniki filtrów. Liczenie przygotowuje `CatalogQueryService.prepareProductCount`. To `count(*)`
+po zawężeniu samej listy, z warunkiem dostępności w postaci złączenia (`joined`,
+`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. Z filtrem
+atrybutu produkty są najpierw zawężane w osobnej części zapytania, bo inaczej Postgres wybiera
+złączenie, które w dużym katalogu trwa kilka sekund. `ProductCountCache`
+(`src/backend/services/product-count-cache.ts`) przechowuje wynik w Redis pod
+`b2b:catalog:product-count:v1:<sha-256>`. Skrót jest liczony z kanału, języka, grupy odbiorców,
+posortowanych identyfikatorów kategorii i posortowanych filtrów atrybutów. Równoczesne żądania o
+liczbę, której nie ma w pamięci podręcznej, dzielą w każdym procesie jedno liczenie. Bez Redis albo
+gdy Redis zawodzi, liczba jest liczona przy każdym żądaniu i nic nie jest zapisywane. Organizacja
+dostaje własną liczbę tylko wtedy, gdy wskazuje ją lista dozwolonych w kanale: na produkcie albo w
+ustawieniach produktu dla kanału. Tylko lista dozwolonych pozwala organizacji zobaczyć więcej niż
+dowolny zalogowany kupujący, więc każda inna organizacja dzieli liczbę zalogowanych kupujących.
+Zbiór wskazanych organizacji jest przechowywany dla każdego kanału przez pięć minut pod
+`b2b:catalog:allow-listed-orgs:v1:<channel>`, więc organizacja, którą lista dozwolonych dopiero
+co wskazała, jest do tego czasu liczona jak zalogowany kupujący.
 
 ## Status produktu i archiwizacja
 
@@ -182,13 +433,45 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   zawsze są przed produktami bez ceny. Porządek według ceny zawsze pochodzi z PostgreSQL, nigdy z
   indeksu wyszukiwania. Przechodzenie kursorem przez porządek według ceny pokazuje każdy produkt raz,
   o ile jego cena się w tym czasie nie zmienia; produkt, którego cena zmieni się w trakcie, może
-  pojawić się dwa razy albo wcale, jak przy każdym kursorze po bieżącej cenie. Strona może być krótsza,
-  a nawet pusta, i mimo to mieć dalszy ciąg (`hasMore: true`), gdy większość odczytanych wierszy jest
-  ukryta przed oglądającym; wtedy należy podążyć za jej kursorem.
+  pojawić się dwa razy albo wcale, jak przy każdym kursorze po bieżącej cenie. Strona w porządku
+  według ceny może być krótsza, a nawet pusta, i mimo to mieć dalszy ciąg (`hasMore: true`), gdy
+  większość odczytanych wierszy jest ukryta przed oglądającym; wtedy należy podążyć za jej kursorem.
+  Zakres cen w innym porządku odczytuje tylko pasujące produkty, więc strony są pełne aż do końca
+  listy, a zakres, do którego nic nie pasuje, mówi to przy pierwszym żądaniu. Produkt, którego cena
+  właśnie wyszła poza zakres, znika ze swojej strony. Zapisane ceny są odświeżane w ciągu około
+  minuty od zmiany; do tego czasu może brakować produktu, którego cena właśnie weszła w zakres,
+  a liczba produktów może się różnić od listy. Gdy wiele cen właśnie wyszło poza zakres albo ceny
+  oglądającego nie są jeszcze zapisane, strona może być krótsza lub pusta i mimo to mieć dalszy ciąg;
+  wtedy należy podążyć za jej kursorem.
   Kursor porządku według ceny i zakresu cen jest zapieczętowany: nie da się go odczytać ani zmienić,
   bo miejsce, od którego prowadzi dalej, może być produktem, którego oglądający nie widzi. Kursor,
   którego nie da się otworzyć — zmieniony, wydany przez wersję sprzed pieczętowania albo przed zmianą
   klucza sesji instancji — zaczyna listę od pierwszej strony.
+- **Podstawa sortowania po cenie** — z `priceBasis=displayed` parametry `sort=price` i `sort=-price`
+  porządkują według ceny brutto na stronie, która pokazuje tylko ceny brutto (`gross_only`), według
+  stawki VAT każdego produktu. Bez niego, z `net` oraz na stronie, która pokazuje ceny netto albo obie,
+  porządkują według ceny netto. Porównywana jest dokładna cena brutto, przed zaokrągleniem, więc dwie
+  karty z tą samą pokazaną ceną mogą mieć różne miejsca. Po aktualizacji z wersji sprzed tej zmiany
+  porządek pozostaje według cen netto, dopóki worker cen nie przebuduje zapisanych cen, co robi sam.
+  Sklep wysyła `displayed`.
+- **Sortowanie po ocenie** — `?sort=-rating` podaje najpierw produkty najlepiej oceniane;
+  porządku rosnącego nie ma. Wyniki podaje moduł, do którego należą oceny, w platformie
+  *Opinie o produktach*. Najpierw są produkty z oceną,
+  a te z tym samym wynikiem w kolejności identyfikatora; po nich produkty bez oceny, od najnowszych.
+  `capabilities.ratingOrdering` mówi, czy lista daje ten porządek. Gdy go nie daje (moduł jest wyłączony
+  albo kanał nie pokazuje ocen na listach produktów), odpowiedź przychodzi w porządku domyślnym, a nie
+  z odmową, więc zapisany adres dalej działa. Porządek zawsze pochodzi z PostgreSQL, także przy
+  zapytaniu tekstowym, i jest liczony przy każdym żądaniu: koszt rośnie z liczbą ocenionych produktów.
+  Opinia opublikowana w trakcie przeglądania kolejnych stron może przenieść swój produkt na inną stronę.
+- **Podstawa zakresu cen** — `priceBasis` mówi, które ceny
+  porównują `minPrice` i `maxPrice` na liście, w liczbie produktów i w licznikach filtrów. Bez niego,
+  a także z `net`, porównują ceny netto. Z `displayed` porównują ceny, które widzi wywołujący: brutto
+  na stronie, która pokazuje tylko ceny brutto (`gross_only`), według stawki VAT każdego produktu
+  i zaokrąglone tak jak na karcie, a netto na stronie, która pokazuje ceny netto albo obie. Gdy stawek
+  VAT nie da się odczytać, karty pokazują ceny netto i te ceny porównuje zakres. Podstawa dotyczy całej
+  strony: produkt z własnym trybem wyświetlania jest porównywany tak jak pozostałe. Inna wartość jest
+  odrzucana z `400 VALIDATION_FAILED`. Sklep wysyła `displayed` i nadaje filtrowi nagłówek *Cena
+  brutto* albo *Cena netto* wszędzie tam, gdzie karty pokazują cenę brutto.
 - **Stronicowanie i czas utworzenia** — domyślny porządek, a także porządek produktów bez ceny, które
   następują po porządku według ceny, to czas utworzenia produktu, od najnowszego. Jest on zapisywany
   z dokładnością do milisekundy: wartość zapisana przez SQL, na przykład `now()` importu lub wstawiania
@@ -215,6 +498,11 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   produktu. Gdy odpowiedź nie zawiera stawki (`null`, gdy nie udało się jej odczytać, albo brak pola
   w starszym backendzie), sklep pokazuje cenę netto z oznaczeniem „netto” i nigdy nie wylicza
   brutto według przyjętej z góry stawki.
+- **Własną stawkę `vatRate` ma też każdy produkt powiązany, droższy zamiennik i pozycja zestawu.** W
+  sklepie pokazującym tylko ceny brutto ich ceny na stronie produktu są cenami brutto, każda według
+  własnej stawki. W sklepie pokazującym obie ceny te małe kafelki mają miejsce na jedną: cenę netto z
+  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią, w podpowiedziach
+  pod polem wyszukiwania, w porównaniu produktów i przy droższych zamiennikach w koszyku.
 
 Dla programistów: ścieżki list wyceniają całą stronę jednym zbiorczym wywołaniem —
 `resolveListingPrices` albo `resolveListingPriceDetails` tam, gdzie strona pokazuje podział
@@ -228,8 +516,9 @@ produktów, kategorii i atrybutów publikują zdarzenia, które subskrybuje `pri
 pamięć podręczną cen i oznaczają na powierzchni cen produkty, których dotyczy każde zdarzenie, do
 odświeżenia przez workera powierzchni.
 
-`vatRate` jest ustalana dla każdej odpowiedzi przez `createProductTaxRateResolver`
-(`@endora-commerce/contracts`) — tę samą regułę, której używa koszyk — na podstawie
+`vatRate` jest ustalana dla każdej odpowiedzi przez `createBuyerTaxRateReader`
+(`@endora-commerce/contracts`), który odczytuje profil podatkowy kupującego raz na żądanie i stosuje tę
+samą regułę, której używa koszyk — na podstawie
 `organizationTaxProfilePort` modułu `organizations` i `taxService` modułu `taxes`. Zależy wyłącznie
 od organizacji oglądającego, więc podlega tej samej regule pamięci podręcznej co cena: odpowiedź dla
 oglądającego wskazującego organizację ma `Cache-Control: private, no-store`, a odpowiedzią, którą
@@ -255,8 +544,20 @@ o potwierdzenie. Wiersz pokazuje obraz główny kategorii jako małą miniaturę
 
 Edytor zawiera własne pola kategorii — nazwy, slug, rodzica i pola niestandardowe — a gdy moduł Cenniki jest włączony,
 także **tryb prezentacji ceny** kategorii, dostarczany przez ten moduł i pokazywany nad przyciskami Zapisz i Anuluj.
-Pod nimi jest **obraz główny**, który zmienia się od razu, poza przyciskiem Zapisz. W formularzu nowej kategorii slug
+Pod nimi są **obraz główny** i, gdy moduł Kanały sprzedaży jest włączony, sekcja **Kanały sprzedaży**; obie
+zmieniają się od razu, poza przyciskiem Zapisz — zobacz [Kategorie w kanale sprzedaży](#category-sales-channels). W formularzu nowej kategorii slug
 powstaje z nazwy w trakcie jej wpisywania; wpisanie własnego to wyłącza.
+
+Pole slug nosi nazwę **Klucz URL**: to klucz globalny kategorii, ostatni segment jej adresu w sklepie `/c/<klucz>`,
+unikalny wśród wszystkich nieusuniętych kategorii. Pod nim sekcja **Inny adres dla kanału sprzedaży lub języka**
+nadaje kategorii własny klucz w kanale sprzedaży albo w jednym języku kanału; wszędzie indziej obowiązuje klucz
+powyżej. Te klucze zapisuje ten sam przycisk Zapisz. Jak klucze są rozpoznawane w sklepie, dawne zapisy zachowane
+przez aktualizację, kolumny pliku kategorii i port po stronie serwera opisuje strona [Klucze URL i
+przekierowania](./catalog/url-keys-and-redirects.md), w części *Kategorie*.
+
+Zmiana klucza URL zapisanej kategorii zmienia jej adres w sklepie (`/c/…`). Stary adres odpowiada
+wtedy „nie znaleziono”: nie zostaje z niego żadne przekierowanie. Aby nadal działał, dodaj w
+*Przekierowaniach URL* regułę ze starego adresu na kategorię.
 
 Kategoria ma **nazwę w każdym języku, który oferują aktywne kanały sprzedaży** — po jednym polu na język, wszystkie
 widoczne naraz. Nazwa zapisana w języku, którego żaden aktywny kanał już nie oferuje, zostaje w edytorze tylko do
@@ -277,6 +578,38 @@ licząc razem własne zmiany kategorii i tryb prezentacji.
   pyta: **Zapisz i kontynuuj**, **Odrzuć zmiany** albo **Zostań tutaj**. Przejście linkiem w inne miejsce panelu albo zamknięcie lub odświeżenie karty przeglądarki
   też pyta. Otwarta kategoria nie jest częścią adresu strony, więc przycisk „Wstecz” przeglądarki opuszcza stronę bez
   pytania.
+
+### Kategorie w kanale sprzedaży {#category-sales-channels}
+
+Kanał sprzedaży bez żadnej przypisanej kategorii pokazuje wszystkie kategorie. Gdy kanał ma choć jedną, pokazuje
+kategorię tylko wtedy, gdy ona **i każda kategoria nadrzędna nad nią** są przypisane do kanału i aktywne.
+Przypisania usuniętych kategorii się nie liczą: kanał, którego wszystkie przypisane kategorie usunięto, znowu
+pokazuje wszystkie kategorie. Reguła
+obowiązuje w każdym odczycie sklepu: w drzewie, na stronie kategorii i pod jej adresem `/c/`, w `filter[category]`
+listingu i jego facetach, w kategoriach wymienionych na kartach produktów i na stronie produktu, w megamenu, indeksie
+wyszukiwarki, mapach witryny i w `GET /api/v1/external/catalog/categories`. Kategoria, której kanał nie pokazuje,
+odpowiada `404 CATEGORY_NOT_FOUND`; jej adres nie dostaje automatycznego przekierowania, a reguła dodana dla
+niego w module Przekierowania URL działa.
+
+Sekcja **Kanały sprzedaży** edytora, dostarczana przez moduł Kanały sprzedaży, jest pod przyciskiem Zapisz, razem
+z obrazem głównym, i zmienia się od razu. Wymienia kanały kategorii, dodaje je i usuwa oraz wymienia kanały z
+przypisanymi kategoriami, do których ta kategoria nie jest przypisana („Nieprzypisana w kanałach: …”). Pod kanałem, do którego kategoria jest przypisana, ale jej kategoria nadrzędna nie, podaje te
+kategorie nadrzędne, od głównej, najwyżej trzy, a dalej „i N innych”; każda nazwa otwiera tę kategorię w edytorze,
+najpierw pytając o niezapisane zmiany. Dwie zmiany wymagają potwierdzenia, z nazwą kanału:
+
+- dodanie kategorii do kanału, który nie ma jeszcze żadnej przypisanej kategorii, bo od tej chwili kanał pokazuje
+  tylko przypisane kategorie;
+- usunięcie jedynej kategorii przypisanej do kanału, bo kanał pokazuje wtedy znowu wszystkie kategorie.
+
+Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że była jedyną kategorią przypisaną do
+tego kanału. Nowa podkategoria, utworzona w edytorze albo
+importem zbiorczym, trafia do tych samych kanałów co jej kategoria nadrzędna; nowa kategoria główna trafia do
+systemowego kanału domyślnego. Usuniętych kategorii nie da się przywrócić; żeby ukryć kategorię we wszystkich
+kanałach, dezaktywuj ją.
+
+`GET /api/v1/admin/catalog/categories/:id/channel-visibility` (`catalog:read`) zwraca to, co pokazuje sekcja: dla
+każdego kanału, czy kategoria jest do niego przypisana, czy i ile nieusuniętych kategorii kanał ma przypisanych oraz których
+kategorii nadrzędnych w nim brakuje. Jest rejestrowany tylko wtedy, gdy moduł Kanały sprzedaży jest włączony.
 
 ## Encje
 
@@ -312,8 +645,45 @@ Dla integracji `GET /api/v1/admin/catalog/products` i
 `out`) — na liście jako parametry zapytania, a w `resolve-ids` jako pola treści żądania. Błędna
 wartość daje `400 VALIDATION_FAILED` ze wskazaniem pola. Lista zwraca obok strony pole
 `stockFilterAvailable`: `false`, gdy moduł Magazyn jest wyłączony, a wtedy żądanie z `stock` daje
-`503 MODULE_DISABLED` zamiast pominąć filtr. Kształty to `adminProductListFiltersSchema`
+`503 MODULE_DISABLED` zamiast pominąć filtr. Sama lista przyjmuje też `slugs`: najwyżej 50 kluczy globalnych
+oddzielonych przecinkami; zob. [Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product).
+Kształty to `adminProductListFiltersSchema`
 i `resolveProductIdsRequestSchema` w `@endora-commerce/contracts`.
+
+### Według wartości atrybutu {#by-attribute-value}
+
+Lista filtruje też według wartości atrybutów, na potrzeby integracji przez API panelu; żaden
+ekran panelu nie oferuje jeszcze tego filtra. W `GET /api/v1/admin/catalog/products` powtórz
+`filter[attr.<key>]=<value>`, a do `resolve-ids` wyślij `attributeFilters: [{ key, values }]`,
+aby zaznaczyć to samo.
+
+- Kilka wartości jednego klucza pasuje, gdy pasuje **którakolwiek**; kilka kluczy musi pasować
+  **wszystkie**, razem z każdym innym filtrem, zakładką statusu i wyszukiwaniem.
+- Klucz musi być atrybutem filtrowalnym (*Filtrowalny* w atrybucie); każdy inny klucz, także
+  nieznany, daje `400 FILTER_NOT_ALLOWED` ze wskazaniem `filter[attr.<key>]`. Wartość musi
+  pasować do typu atrybutu: liczba musi być zwykłym zapisem dziesiętnym — opcjonalny znak, cyfry z
+  opcjonalną częścią ułamkową po kropce, opcjonalny wykładnik, np. `12`, `-1.5` albo `2e3`; nie
+  `0x10` ani `Infinity` — atrybut tak/nie przyjmuje `true` albo `false`, a wartość atrybutu wyboru
+  jednokrotnego lub wielokrotnego musi być jedną z jego opcji; w przeciwnym razie
+  `400 VALIDATION_FAILED` ze wskazaniem `filter[attr.<key>]`. Najwyżej 10 kluczy, 20 wartości na
+  klucz i 50 wartości łącznie.
+- Atrybut będący **osią wariantów** (rozmiar, kolor…) jest dopasowywany do aktywnych wariantów
+  produktu, a wszystkie klucze osi wariantów z żądania muszą być spełnione przez **jeden i ten
+  sam** wariant: *rozmiar L i kolor czerwony* pokaże produkt z wariantem L-czerwony, ale nie
+  produkt z wariantami L-niebieski i M-czerwony. Produkt bez wariantów nigdy nie pasuje do filtra
+  osi wariantów. Każdy inny atrybut jest dopasowywany do wartości samego produktu. Produkt pojawia
+  się na liście raz.
+- Filtr, który działa dłużej niż 5 sekund, jest przerywany i daje `400 VALIDATION_FAILED` ze
+  szczegółem `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Zawęź go — dodaj frazę
+  wyszukiwania, kategorię albo mniej wartości — zamiast wysyłać to samo żądanie ponownie.
+- Filtr zawęża stronę i `pagination.total`. Liczniki zakładek go nie uwzględniają, tak jak nie
+  uwzględniają żadnego innego filtra.
+- Przy włączonym module *Reguły widoczności produktów* administrator widzi tylko widoczne dla
+  siebie produkty, a ukryty przed nim wariant nigdy nie sprawia, że jego produkt pasuje.
+- Filtr obsługują dwa indeksy (`products_attribute_values_gin`,
+  `product_variants_variant_attribute_values_gin`). Ich utworzenie blokuje zapisy w `products` i
+  `product_variants` na czas migracji; informacja o wydaniu podaje polecenia, które tworzą je
+  wcześniej bez blokady.
 
 ## Zapisane widoki
 
@@ -488,6 +858,37 @@ w całości; ścisłe schematy to `CATALOG_WEBHOOK_EVENT_SCHEMAS` w `@endora-com
 - **Unikalność sluga** — slug jest domyślnie unikalny we wszystkich kanałach sprzedaży; jeśli kolizje
   między językami staną się problemem, nadpisz mechanizm tworzenia slugów w
   `catalog-admin.service.ts`.
+- **Dostępność dla ścieżek zakupu zespołu sprzedaży** — `catalogProductAvailabilityPort.filterAvailable`
+  podaje, które produkty są teraz dostępne w kanale sprzedaży i języku dla danych odbiorców. Z
+  `admitRuleExcluded: true` w zakresie podaje także produkt, który jest poza kanałem tylko dlatego,
+  że pomija go reguła witryny (`productRuleGovernancePort.excludedOnlyByRule` modułu reguł
+  widoczności produktów). Taki produkt jest oceniany tak, jakby był w kanale: niezarchiwizowany i
+  nieusunięty, z aktywnym statusem w kanale (wartość kanału, w przeciwnym razie własny status
+  produktu; status ustawiony dla jednego z języków kanału nie jest odczytywany), w oknie publikacji
+  i dopuszczony przez swoich odbiorców. Ustawiają go tylko ścieżki, które zachowują pozycje
+  zaakceptowanej oferty, oraz ścieżki zamówień administratora. Bez tej flagi, z wyłączonym modułem
+  albo w kanale, którym nie rządzi żadna reguła, odpowiedź się nie zmienia.
+- **Zapisy statusu z hakami** — inny moduł może brać udział, w tej samej transakcji, w każdym zapisie
+  katalogu, który może ponownie aktywować produkt, przez hak polecenia `beforeCommit` na referencjach
+  z `CATALOG_HOOKABLE_ACTIONS` (`@endora-commerce/contracts`), wymieniając `catalog` w
+  `dependencies` swojego manifestu: `product.update`, `product.restore`, `product.bulk_update.undo`,
+  `product.scopes.update`, `product.scoped_values.save` i `product.scoped_values.import` (ścieżka
+  konektora i importu CSV). Edycja zbiorcza nie ma haków: zapis pól każdego produktu działa jako
+  `product.bulk_update.item`, przywrócenie z archiwum jako `product.bulk_update.restore`, a status
+  kanału jako `product.bulk_update.scoped_status` — żadnego z nich nie widzi hak modułu (jej
+  cofnięcie, `product.bulk_update.undo`, ma haki); zbiorcza archiwizacja uruchamia
+  `product.archive`. Pojedyncze przywrócenie i zapis zakresów z edytora produktu i z API pozostają
+  zapisami z hakami `product.restore` i `product.scopes.update`. Aby żaden produkt nie został
+  włączony tam, gdzie hak nie mógłby zadziałać, edycja zbiorcza, która włączyłaby produkt należący do
+  kanału sprzedaży z regułą — status globalny z nieaktywnego na aktywny, przywrócenie produktu o
+  statusie aktywnym albo status kanału na aktywny w tym kanale — kończy się dla tego produktu
+  niepowodzeniem (`governed_reactivation`, `PRODUCT_REACTIVATION_GOVERNED`), a pozostałe zmienia;
+  operator zmienia go w edytorze produktu. Gdy żaden moduł sterujący nie jest włączony, nic nie jest
+  odrzucane. Dane haka
+  (`ProductStatusHookData`) zawierają dla każdego wskazanego produktu jego status globalny oraz flagi
+  archiwizacji i usunięcia przed zapisem i po nim, a także każdą komórkę statusu w zakresie kanału,
+  którą zapis zmienił — wiersz kanału (`languageCode: null`) albo jeden język — z `null` dla komórki,
+  która dziedziczy. Niosą wyłącznie identyfikatory, kody statusów i wartości logiczne.
 
 ## Zapisy po stronie serwera
 
@@ -521,6 +922,25 @@ modułu. Pobieraj każdy z nich przy każdym użyciu przez
 | `updateOption(optionId, input, options?)` | `catalog.attribute_option.update` | `PATCH …/options/:optionId` |
 | `deleteOption(optionId, options?)` | `catalog.attribute_option.delete` | `DELETE …/options/:optionId` |
 
+### Co może zawierać żądanie produktu {#product-request-fields}
+
+`POST` i `PATCH /api/v1/admin/catalog/products`, `PUT /api/v1/catalog/products/by-sku/:sku` oraz
+metody `create` i `update` powyżej zapisują każde pole, które przyjmują, albo odrzucają je z nazwy:
+
+| Pole | Co się dzieje |
+| --- | --- |
+| `downloadAssetId`, `downloadUrl` | Zapisywane. Sprawdzany jest produkt w stanie po zapisie: produkt `virtual` ma dokładnie jedno z tych dwóch pól, każdy inny typ żadnego. W przeciwnym razie `422 VALIDATION_FAILED` z `details.field` (przy tworzeniu `400`). Plik, który nie istnieje albo którego wywołujący nie może zobaczyć, daje `404 ASSET_NOT_FOUND`. W `PATCH` wyślij `null` dla pola, które zastępujesz; w `PUT` podanie jednego czyści drugie, a `PUT` dla istniejącego SKU może pominąć oba i wtedy zostaje to, co jest zapisane. Aktualizacja, która nie wysyła żadnego z nich, niczego tu nie sprawdza. |
+| `assetIds` | `422 VALIDATION_FAILED`: użyj `POST /api/v1/admin/catalog/products/:productId/gallery`. Pusta lista albo `null` są przyjmowane i nic nie robią. |
+| `initialStock` | `422 VALIDATION_FAILED`: użyj `PUT /api/v1/admin/inventory/levels`, dla wariantu z `variantId`. `null` jest przyjmowane i nic nie robi; `0` jest odrzucane, bo prosi o konkretną ilość. |
+| `description` | `null` albo pusty tekst w aktualizacji usuwa opis. W `PATCH`, w porcie oraz w `PUT` dla istniejącego SKU żądanie bez tego pola zostawia opis. `PUT`, które tworzy produkt, też może je pominąć; produkt nie ma wtedy opisu. |
+| `type` | Ustawiany przy tworzeniu. Aktualizacja może ponownie wysłać zapisany typ; inny daje `409 FIELD_IMMUTABLE`. |
+
+Dwie odmowy, które wskazują inny endpoint, podają go w `details.endpoint`.
+
+**Ograniczenie:** nazwa, której żądanie w ogóle nie zna, na przykład z literówką, jest pomijana bez
+błędu, żeby klient mógł odesłać to, co odczytał. Budując integrację, porównaj odpowiedź z tym, co
+zostało wysłane.
+
 **Jedna ścieżka zapisu.** Każda metoda wywołuje tę samą metodę usługi, którą wywołuje endpoint
 panelu, więc oba zapisy nie mogą się różnić: ten sam wpis audytu, te same zdarzenia `product.*` po
 zatwierdzeniu — dzięki nim aktualne pozostają indeks wyszukiwania, strony sklepu i wychodzące
@@ -529,6 +949,18 @@ i pełne przeindeksowanie wyszukiwania w kolejce, gdy zmienia się `isSearchable
 ciała żądań endpointów (`update` bez `version`), a odmowy to błędy endpointów z ich kodami. Jedyna
 różnica: **sprawdzenie kompletności** nie działa — zmiana statusu przez `update` nigdy nie jest
 odrzucana z powodu brakującej treści i nie zwraca ostrzeżeń, tak jak przy importach i konektorach.
+
+**Wartości wariantu** są sprawdzane przy zapisie, zarówno przez te metody, jak i przez endpointy panelu:
+
+- Każdy klucz to **oś wariantu** produktu: atrybut z jego zestawu atrybutów oznaczony jako oś. Inny klucz jest odrzucany z `400 ATTRIBUTE_VALUE_REJECTED`; `details.code` ma wartość `not_variant_axis`, a `details.attributeKeys` wymienia klucze. Produkt, którego zestaw atrybutów **nie ma żadnej osi wariantu**, odrzuca każdą wartość: najpierw nadaj mu zestaw, który ją ma.
+- Każda wartość istnieje na swojej osi: to opcja atrybutu, wartość logiczna, liczba albo tekst, zależnie od typu atrybutu. Tekst, który jest dokładnie jedną liczbą (`"42"`, `"1.5"`), zapisuje się w atrybucie liczbowym jako liczba, a liczba w atrybucie tekstowym jako jej tekst. W przeciwnym razie `details.code` ma wartość `variant_value_not_allowed`, a `details.attributeKey` i `details.value` mówią, o co chodzi. Brakującą opcję najpierw utwórz (`addOption`) i wysyłaj jej `value`, nie etykietę.
+- Osi może **brakować**. Można najpierw zapisać wariant, a jego wartości później.
+- Dwa kompletne warianty o **tych samych wartościach**: endpointy odrzucają drugi z `409 VARIANT_COMBINATION_EXISTS`. Te metody go zapisują, bo dwa warianty, które w źródle zamieniają się wartościami, są w takim stanie między dwoma zapisami.
+- Wartość już zapisaną można wysłać ponownie bez zmian, nawet jeśli teraz łamie regułę.
+
+Zgłoś odmowę dla wariantu, którego dotyczy, i kontynuuj z pozostałymi. Zakładka *Warianty* oznacza warianty niekompletne, z wartością, której już nie ma, z kluczem, który nie jest osią wariantu (np. pozostałym po usuniętej osi), oraz o tych samych wartościach co inny; `GET …/products/:productId/variants` zwraca to samo w polu `problems`. Oznaczenia są wyliczane przy każdym odczycie i znikają razem z przyczyną.
+
+Sklep nie proponuje wariantu niekompletnego ani takiego, który ma te same wartości co inny: kupujący nie wiedziałby, co wybiera. Gdyby produkt miał przez to zostać bez wyboru, sklep proponuje wszystkie warianty. Taki wariant nadal można zamówić po jego SKU, w szybkim zamówieniu albo przez API, i nadal można zmienić jego cenę. W odpowiedzi sklepu o produkcie mówi o tym pole `offered` każdego wariantu.
 
 **Pola niestandardowe produktu to wartości jego atrybutów.** `setCustomFieldValues` przekazuje
 Twojej funkcji `merge` bieżące `attributeValues` produktu i zapisuje to, co ona zwróci, w jednym
@@ -554,7 +986,7 @@ dla trasy dostępnej dla klienta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod z małych liter nazywający integrację (`pim_akeneo`, `erp.sync`, co najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. Każda inna wartość jest
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. Każda inna wartość jest
   odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
 - `expectedVersion` — odczytana wersja edytora produktu (`version` z
   `GET …/products/:id/scoped-values`); `update` i `setCustomFieldValues` odrzucają produkt, który
@@ -610,15 +1042,16 @@ Wiersz outboxu zawiera wyłącznie `productId` i `changedFields`, nigdy wartośc
 do żadnej Organizacji, więc jego handler działa w zakresie systemowym.
 
 - **`product.update`, który niczego nie zmienia**, mimo to zatwierdza wersję edytora produktu,
-  więc jego hooki działają raz z `changedFields: []`, a handler `afterCommit` dostaje wiersz z
-  `changedFields: []`. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
+  więc jego hooki `beforeCommit` działają raz z `changedFields: []`. Handler `afterCommit` dostaje
+  powiadomienie tylko wtedy, gdy taki hook zgłosił własny zapis. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
   nie działają.
 - **Edycja masowa nie jest dostępna dla hooków.** Każdy produkt zapisywany przez edycję masową,
-  w trybie bezpośrednim i w kolejce, przechodzi jako `product.bulk_update.item`, która nigdy nie
-  jest deklarowana jako dostępna dla hooków, a jej cofnięcie nie zapisuje żadnej akcji produktu.
-  Hook `product.update` nigdy więc nie widzi edycji masowej ani jej cofnięcia, a wpisy audytu
-  edycji masowej dla poszczególnych produktów są zapisywane pod `product.bulk_update.item` obok
-  podsumowania `product.bulk_update`. Aby reagować na edycje masowe, nasłuchuj
+  w trybie bezpośrednim i w kolejce, przechodzi jako `product.bulk_update.item` (przywrócenie z
+  archiwum jako `product.bulk_update.restore`, status kanału jako
+  `product.bulk_update.scoped_status`), z których żadna nigdy nie jest deklarowana jako dostępna dla
+  hooków, a jej cofnięcie nie zapisuje żadnej akcji produktu. Hook `product.update` nigdy więc nie
+  widzi edycji masowej ani jej cofnięcia, a wpisy audytu edycji masowej dla poszczególnych
+  produktów są zapisywane pod tymi akcjami obok podsumowania `product.bulk_update`. Aby reagować na edycje masowe, nasłuchuj
   `product.updated.v1`, które edycja masowa i jej cofnięcie emitują dla każdego zmienionego
   produktu.
 - **Żaden inny zapis produktu nie jest dostępny dla hooków** — archiwizacja i przywrócenie,
@@ -748,6 +1181,8 @@ parametrem `?extensions=<moduleId>[,…]`.
 
 Dwie zasady na produkcie decydują o tym, jak można go zamówić i czy można go odesłać. Obie edytuje
 się na karcie **Zasady zamawiania** w zakładce **Inventory** edytora produktu.
+Gdy moduł Inventory jest wyłączony, tej zakładki nie ma, a karta i jednostki
+opakowań są na końcu zakładki **Szczegóły**.
 
 > **Aktualizacja: każdy istniejący produkt zaczyna jako niepodlegający zwrotowi.** Produkt, na
 > którym nikt nie ustawił **Podlega zwrotowi**, nie podlega zwrotowi — dotyczy to również każdego
@@ -892,7 +1327,7 @@ widok — i dodają:
 | Odstęp wokół tekstu | Odstęp nad tekstem pod zdjęciem i po jego bokach, dla każdego progu. Próg bez wartości zachowuje odstęp właściwy stylowi karty (12 px; 8 px na karcie kompaktowej; 16 px nad tekstem i brak po bokach na karcie showcase). |
 | Ikona, wyrównanie i grubość linku „Czytaj więcej” | Na karcie showcase: **Strzałka** albo **Plus** za tekstem linku, link przy **lewej** (domyślnie) albo **prawej** krawędzi karty oraz jego grubość. Dostępna nazwa linku pozostaje jego tekstem i nazwą produktu. |
 | Odstęp (siatka) | Stopień skali odstępów albo **Własny odstęp (px)**, dla każdego progu. Siatka zapisana z odstępem w pikselach otwiera się z wartością własną o tej liczbie i wygląda jak dotąd. Odstęp siatki kategorii działa tak samo. |
-| Równa wysokość elementów (siatka) | Dla każdego progu, obok kolumn i widoku, na karcie **Responsive**; wartość zapisana wcześniej obowiązuje na każdej szerokości. Tak samo działa w siatce kategorii. |
+| Równa wysokość elementów (siatka) | Dla każdego progu, obok kolumn i widoku, na karcie **Responsywność**; wartość zapisana wcześniej obowiązuje na każdej szerokości. Tak samo działa w siatce kategorii. |
 | Przycisk pod produktami | Opcjonalny przycisk pod siatką lub sliderem. |
 
 Slider przejmuje opcje karuzeli Page Buildera: liczbę slajdów w widoku dla
@@ -975,6 +1410,17 @@ metody `findBySku`, `findBySkus` i `findVariantsBySkus` zwracają aktywny produk
 taki istnieje, a w przeciwnym razie ostatnio usunięty z tym SKU — najwyżej jeden na SKU. Przekaż
 `{ liveOnly: true }` do `findBySku` i `findBySkus`, aby całkowicie pominąć usunięte produkty.
 
+Te wyszukiwania porównują SKU dokładnie: SKU jest unikalne z uwzględnieniem wielkości liter, więc
+`DEMO-X` i `demo-x` mogą istnieć jednocześnie, a każde wywołanie bez opcji dostaje dokładną
+odpowiedź. `findBySkus` i `findVariantsBySkus` przyjmują też `{ matchCase: 'insensitive' }`, które
+zwraca każdy aktywny produkt lub wariant, którego SKU jest równe żądanemu bez względu na wielkość
+liter, każdy z zapisanym SKU i nie tylko jeden na SKU, więc wywołujący odróżnia jedno dopasowanie od
+kilku. `liveOnly` jest wtedy domyślne; `activeOnly` i `include` działają jak bez tej opcji. Każdy
+wiersz ma wtedy `matchedSkus`: żądane SKU, do których pasuje, porównane tak jak robi to `lower()` w
+Postgresie. Grupuj według tego pola, nigdy według `toLowerCase()` z JavaScriptu, które niektóre znaki
+(np. `İ`) zamienia inaczej. Import szybkiego zamówienia używa tej opcji dla SKU, których nie znalazł
+w dokładnym brzmieniu wśród aktywnych produktów.
+
 ### Zmiana zestawu atrybutów
 
 Gdy operator przypisze produktowi inny zestaw atrybutów, formularz w panelu wyświetla się ponownie
@@ -1045,6 +1491,19 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Kategoria: Klucz URL (slug) | tak |
 
 Nazwy są dopasowywane we wszystkich językach i wyświetlane w języku administratora. Produkty nieaktywne i zarchiwizowane są znajdowane i pokazują swój status; usunięte produkty i kategorie nie są znajdowane. Wynik kategorii otwiera drzewo kategorii z wyróżnioną tą kategorią. Oba typy pojawiają się dla roli z uprawnieniem `catalog:read`.
+
+## Po zakończeniu operacji masowej
+
+Operacja masowa w tle (edycja masowa albo przeindeksowanie wyszukiwarki) informuje
+administratora, który ją uruchomił, o zakończeniu lub błędzie na dwa sposoby:
+
+- **Wpis w dzwonku.** Jest wyświetlany w języku osoby, która go czyta, a po angielsku, gdy ten
+  język nie ma dla niego tekstu.
+- **E-mail.** Jest pisany w języku panelu zapisanym na koncie zlecającego. Jest po angielsku,
+  gdy język nie jest zapisany albo nie jest włączony na ekranie Języki.
+
+Teksty pochodzą z pakietu tłumaczeń tego modułu (`bulkOperations.notification.*`), więc można je
+zmienić na ekranie Tłumaczenia. Szczegóły błędu są pokazywane tak, jak je zgłoszono.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

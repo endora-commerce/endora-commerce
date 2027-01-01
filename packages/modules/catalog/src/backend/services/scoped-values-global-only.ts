@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type CatalogAttributeView, type ScopedValueInvalidDetails } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 
-import { findLinkableAsset, type LinkableAssetReader } from './linkable-asset.js';
+import type { LinkableAssetReader } from './linkable-asset.js';
 import {
   attributeSetExists,
   findSkuHolder,
@@ -10,7 +10,8 @@ import {
   missingRequiredAttributeKeys,
   PRODUCT_SKU_MAX,
 } from './product-global-field-rules.js';
-import { assertVirtualDownloadFields, ProductTypeValidationError } from './product-type-validations.js';
+import { assertDefinedOrderHasWarehouses } from './fulfilment-strategy-check.js';
+import { downloadProblem } from './product-request-fields.js';
 import { attributeSetDefinitionIds } from './scope-completeness.js';
 import type { PlannedCell, ScopedSavePlan } from './scoped-values-save.service.js';
 import { scopedAttributesOf, type ScopedProductState } from './scoped-values-state.js';
@@ -116,6 +117,17 @@ export async function assertGlobalOnlyFields(
     }
   }
 
+  const strategyCell = cell('fulfilmentStrategy');
+  const orderCell = cell('fulfilmentStrategyWarehouseOrder');
+  assertDefinedOrderHasWarehouses(
+    product,
+    {
+      ...(strategyCell ? { fulfilmentStrategy: setValue(strategyCell) as string | null } : {}),
+      ...(orderCell ? { fulfilmentStrategyWarehouseOrder: setValue(orderCell) as string[] | null } : {}),
+    },
+    'product.',
+  );
+
   // The virtual-product download rules (feature 002, T047) on the row the save leaves.
   const assetCell = cell('downloadAssetId');
   const urlCell = cell('downloadUrl');
@@ -123,18 +135,11 @@ export async function assertGlobalOnlyFields(
     const named: Fields = [assetCell, urlCell]
       .filter((c): c is PlannedCell => c !== undefined)
       .map((c) => ({ field: c.path, scope: GLOBAL, reason: 'invalid' as const }));
-    const downloadAssetId = assetCell ? (setValue(assetCell) as string | null) : (product.downloadAssetId ?? null);
-    const downloadUrl = urlCell ? (setValue(urlCell) as string | null) : (product.downloadUrl ?? null);
-    try {
-      assertVirtualDownloadFields({ type: product.type, downloadAssetId, downloadUrl });
-    } catch (error) {
-      if (error instanceof ProductTypeValidationError) throw invalid(named);
-      throw error;
-    }
-    // Feature 166 (FR-006) — a file the caller may not see answers as a missing one.
-    if (assetCell && downloadAssetId !== null && downloadAssetId !== (product.downloadAssetId ?? null)) {
-      const asset = deps.assets ? await findLinkableAsset(deps.assets, downloadAssetId) : null;
-      if (!asset) throw invalid([{ field: 'product.downloadAssetId', scope: GLOBAL, reason: 'subject_not_found' }]);
-    }
+    const problem = await downloadProblem(deps.assets, product, {
+      ...(assetCell ? { downloadAssetId: setValue(assetCell) as string | null } : {}),
+      ...(urlCell ? { downloadUrl: setValue(urlCell) as string | null } : {}),
+    });
+    if (problem?.kind === 'rule') throw invalid(named);
+    if (problem) throw invalid([{ field: 'product.downloadAssetId', scope: GLOBAL, reason: 'subject_not_found' }]);
   }
 }

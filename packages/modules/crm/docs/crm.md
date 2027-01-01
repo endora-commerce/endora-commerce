@@ -198,6 +198,13 @@ list meanwhile, the move is refused, the list is reloaded and the screen says
 so. Exactly one status is the **start status** — the one a new opportunity
 begins in — and it must be an open one.
 
+A status's name is required; beside it, the status can be named in every
+language enabled on the **Languages** screen, one field per language, each one
+optional. A reader sees the status in their language, then by a name stored for
+the same primary language, then by its name, then in English, then by its code.
+A name stored in a language that is no longer enabled is still shown, and a save
+keeps it.
+
 A transition is a directed step from one status to another. An opportunity can
 only make a step that is configured, so the set of transitions is what the
 status control offers a sales representative. A closing status may have
@@ -227,7 +234,7 @@ its transitions and its mappings with it.
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/admin/crm/workflow` | `crm:read` | The configured statuses, with how many opportunities are in each, the transitions between them, the order-status mappings and the statuses that count toward a computed value. |
+| `GET /api/v1/admin/crm/workflow` | `crm:read` | The configured statuses, with how many opportunities are in each, the transitions between them, the order-status mappings, the statuses that count toward a computed value, and the status sharing a quote sets (`quoteSharedStatusCode`). |
 | `POST /api/v1/admin/crm/statuses` | `crm:configure` | Add a status. |
 | `PATCH /api/v1/admin/crm/statuses/:code` | `crm:configure` | Rename or recolour a status, change its kind, or make it the start status. |
 | `PUT /api/v1/admin/crm/statuses/order` | `crm:configure` | Reorder the statuses: `{ orderedCodes }` names every configured status exactly once, in the new order. Anything else — a code that is not configured (deleted or renamed meanwhile), a status left out, a status named twice — answers `409` `ORDER_STALE`: the list changed, so reload it. |
@@ -253,7 +260,7 @@ closes the opportunity and stamps the moment; leaving one reopens it.
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/admin/crm/opportunities` | `crm:read` | List, with search (title, number, organization name), filters by status, by state (`open` / `won` / `lost`), organization, assignee, tags, sales channel and creation date, sorting and paging. |
+| `GET /api/v1/admin/crm/opportunities` | `crm:read` | List, with search (title, number, organization name), filters by status, by state (`open` / `won` / `lost`), organization, assignee, tags, sales channel and creation date, `stalled` and `overdue` (`true` / `false`), sorting and paging. Each summary carries `stall` while the opportunity is stalled and `overdue: true` while it is overdue. |
 | `POST /api/v1/admin/crm/opportunities` | `crm:write` | Create an opportunity. |
 | `GET /api/v1/admin/crm/opportunities/:id` | `crm:read` | One opportunity, with the statuses it may move to, its linked orders and any order change that was refused. |
 | `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edit it. Send the version you read in `If-Match`; a stale one is refused with `409`, and a header that is not the version — quoted as the `ETag` gives it, or bare — with `400`. An edit that changes nothing — every field it sends equal to the one stored, or no field at all — is answered with the opportunity as it is: the version stays, so does the `ETag`, and the change history gets no entry. |
@@ -939,6 +946,101 @@ asking may not see — is refused as one that does not exist. If a file has gone
 missing from the media library, its attachment is still listed, under the name
 it had, with no link.
 
+## Stalled opportunities
+
+An opportunity is **stalled** when it has stayed in one open status longer than
+that status's **alert threshold**. A status has no threshold until somebody
+gives it one, and then only its opportunities can stall: an opportunity in a
+status without a threshold, or in a won, lost or closed status, is never
+stalled.
+
+**A day is a 24-hour period** counted from the moment the opportunity entered
+the status — not a calendar day and not a working day. A threshold of 7 is
+passed exactly 7 × 24 hours after the opportunity entered the status, whatever
+the time of day or a change of clocks in between. Leaving the status and
+coming back starts the count again; nothing else does — editing the
+opportunity, a note, an event or a reassignment leaves it running.
+
+An opportunity is **overdue** when it is open and its expected close date has
+passed in the reporting time zone (see [Analytics](#analytics)). Overdue is
+told apart from stalled: an opportunity can be either, both or neither.
+
+### Setting a threshold
+
+On **CRM → Configuration → Statuses & moves**, edit an open status and fill in
+**Alert threshold (days)** — a whole number from 1 to 365; empty means no alert.
+The same dialog takes the status's **Win probability (%)**, from 0 to 100,
+which weights the value of stalled opportunities in analytics (see
+[Stall analytics](#stall-analytics)); empty means none, and no figure is ever
+guessed for it. Neither field is offered for a
+won, lost or closed status, and changing a status to one of those clears both.
+The statuses table shows each threshold under **Alert threshold**.
+
+Setting or changing a threshold does not alert anybody about the
+opportunities already over it: they are marked as stalled at once, and
+recorded quietly.
+
+### Where you see it
+
+- The **list** and the **board** show a *Stalled* mark — an hourglass and the
+  words "Stalled · 12 days (limit 7 days)" beside the status on the list,
+  "Stalled · 12 days" on a card — and an *Overdue since* mark. The ⓘ beside
+  **Stalled only** says what a day is.
+- **Stalled only** and **Overdue only** narrow the list and the board; both
+  are kept in the address and in saved views.
+- A board column whose status has a threshold says how many of its
+  opportunities are stalled, counting what the filters let through.
+- The **opportunity's screen** shows both marks beside its title and status,
+  with the same ⓘ.
+- The **Stalled opportunities** page (`/crm/opportunities/stalled`, opened
+  from the command palette) is the list showing only stalled opportunities; in
+  place of the *Stalled only* toggle it has an **All opportunities** link to the
+  whole list, the other filters kept. A view saved there keeps *Stalled only*.
+  With nothing stalled it says so — or, while no open status has a threshold
+  yet, that none has one, with a link to the workflow for whoever may change
+  it. In quote-led mode the list is withdrawn: use the board's *Stalled only*
+  toggle instead.
+
+In quote-led mode, an opportunity whose quote reached an end — rejected,
+cancelled, discarded, expired, superseded by a newer quote or turned into an
+order — without the opportunity being moved is not stalled: it waits for the
+quote, not for a person.
+
+### Who is told
+
+Every 15 minutes the module checks for opportunities that became stalled,
+records each one once for that stay, and puts one entry in a person's
+**notification bell** — there is no e-mail:
+
+- the person the opportunity is assigned to, if they are active, hold
+  `crm:read` and can still see the opportunity's organization;
+- otherwise the organization's default representative — the person the
+  default-assignee rule would choose for it today — under the same three
+  conditions; their entry says that nobody usable is assigned;
+- otherwise nobody, and that is recorded.
+
+An opportunity is announced once per stay. Reassigning it while it is
+stalled tells nobody again; the new assignee sees the mark. When more than
+five opportunities stall for one person in one check, they get one summary
+entry, which opens the stalled opportunities they may see — the *Stalled
+opportunities* page, which in quote-led mode leads to the board with *Stalled
+only* on.
+
+Nobody is told about a stall that crossed before its threshold was set, or
+one found more than 24 hours after it crossed — after CRM, or the job, was
+away for a while; both are recorded quietly. An entry that still could not be
+written 24 hours after the crossing — the bell kept failing — is recorded
+quietly too, and never sent later. While the notification bell is
+switched off, stalls are still recorded but nobody is told, then or later.
+While CRM is switched off, nothing is checked; when it is back, the next
+check catches up on the same terms.
+
+### Date filters on the list and the board
+
+The **Created from** and **Created to** filters of the list and the board
+count days in the reporting time zone, as the analytics screen does: a date
+covers that whole day, midnight to midnight, in that zone.
+
 ## Events and reminders
 
 An **event** is something planned for an opportunity — a call, a meeting, a
@@ -1052,8 +1154,9 @@ person offline five minutes later at most.
 **The e-mail** is the transactional e-mail **Event reminder**
 (`crm_event_reminder`). It carries the same three facts as the bell entry —
 the event's name, when it starts and the opportunity's number — and is written
-in the language of the recipient's Admin UI: Polish for a Polish preference,
-English otherwise. It is sent with the platform-wide branding, not a sales
+in the language of the recipient's Admin UI whenever that language is
+enabled on the **Languages** screen, and in English for a language that is
+not or when none is saved. It is sent with the platform-wide branding, not a sales
 channel's.
 
 **The e-mail links to the event when the admin panel's address is known.**
@@ -1311,7 +1414,7 @@ organizations gets figures over those organizations only.
 | Figure | What it is | Which opportunities count |
 | --- | --- | --- |
 | Average handling time | The time from creating an opportunity to closing it, averaged. Given for every closed opportunity together, and for won and lost apart. | Those closed in the range. An opportunity that was reopened is not counted until it is closed again. |
-| Average time in status | How long an opportunity stays in a status: from the change that put it there to its next change, averaged over every time the status was entered. An opportunity that is still in the status is counted up to now. Choose the statuses to show, or see them all. | Every entry into the status that happened in the range. |
+| Average time in status | How long an opportunity stays in a status: from the change that put it there to its next change, averaged over every time the status was entered. An opportunity that is still in the status is counted up to now. Choose the statuses to show, or see them all. A status with an alert threshold also shows the threshold — marked on the chart — and how many of the stays were longer than it. | Every entry into the status that happened in the range. |
 | Most effective sales reps | How many opportunities each sales rep closed as won, and what they were worth — for the whole range, and month by month (calendar months, in the reporting time zone). The sales rep is the person the opportunity is assigned to **now**: an opportunity reassigned after it was won counts for its current assignee. | Those closed as won in the range and assigned to somebody. |
 | Most valuable opportunities | The ten opportunities with the highest value, each a link to the opportunity. Choose whether the range goes by the creation date or by the closing date. | Those created — or closed — in the range that have a value. |
 | Average opportunity value | The mean value of an opportunity. | Those created in the range that have a value. |
@@ -1344,7 +1447,7 @@ stored in advance.
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/admin/crm/analytics/handling-time` | `crm:analytics` | `averageSeconds` and `closedCount`, and the same pair for `won` and for `lost`. |
-| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | A row per status: `statusCode`, `averageSeconds`, `sampleCount`. Repeat `statusCode=` to choose statuses; without it, every status of the workflow in its order. |
+| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | A row per status: `statusCode`, `averageSeconds`, `sampleCount`, `thresholdDays` (the status's alert threshold today, `null` without one) and `overThresholdCount` (how many of the stays were longer than it, `null` without a threshold). Repeat `statusCode=` to choose statuses; without it, every status of the workflow in its order. |
 | `GET /api/v1/admin/crm/analytics/rep-effectiveness` | `crm:analytics` | A row per calendar month and sales rep: `month` (`YYYY-MM`), `adminUser`, `wonCount`, and `wonValue` per currency. |
 | `GET /api/v1/admin/crm/analytics/top-opportunities` | `crm:analytics` | The opportunities with the highest value: `limit` (10 unless given, 100 at most) **for each currency**, ordered by currency and then highest first. `basis=created` unless `basis=closed`. |
 | `GET /api/v1/admin/crm/analytics/average-value` | `crm:analytics` | A row per currency: `currency`, `average`, `count`. |
@@ -1358,6 +1461,68 @@ in `services/reporting-time-zone.ts`) and, optionally, `salesChannelId` and
 answers `{ data, timeZone }`: the figure, and the IANA name of the zone its days
 and months were counted in. A figure with nothing to average answers `null`,
 not zero.
+
+### Stall analytics {#stall-analytics}
+
+Under the other figures, the **Stalled opportunities** section of the screen
+says how opportunities stall (see [Stalled opportunities](#stalled-opportunities)
+for what *stalled* and *overdue* mean). A day there is the same 24-hour period
+counted from the moment an opportunity entered its status.
+
+| Figure | What it is | Which opportunities count |
+| --- | --- | --- |
+| Stalled now | How many open opportunities are stalled, how many are overdue and how many are both, with their value. | The open opportunities as they are **now**. The range does not narrow it; the sales channel and the sales rep do. |
+| Stalls over time | How many opportunities stalled per day — per month for a range longer than 62 days — those that crossed their threshold apart from those recorded quietly, with their value when they stalled. | Every stall recorded in the range. An opportunity that stalled twice counts twice. |
+| After stalling | What became of each opportunity that stalled: won, lost, closed with no outcome, moved on to another status (or left the status and came back), or still stalled in the same stay. | Every opportunity with a stall recorded in the range, once, by its first stall in it, at its value then. |
+
+*Stalled now* and *After stalling* can be broken down by **status**, **sales
+rep**, **source** or **organization**; the chosen breakdown is the figure's own
+and does not change the others. In *Stalled now* the status and the sales rep
+are the opportunity's current ones. In *After stalling* they are the ones it
+had **when it stalled** — so a reassigned opportunity stays with the sales rep
+it stalled under, and the sales rep filter selects by that sales rep too —
+while the source and the organization are the current ones: after two
+organizations are merged, a stall counts for the organization the opportunity
+belongs to now. The organization breakdown lists the 50 organizations with the
+most opportunities and says so when there are more; the totals cover all of
+them.
+
+**Weighted value.** Beside the value, a figure shows a **weighted** value: the
+value × the win probability of the status — the status's probability now in
+*Stalled now*, and the one recorded when the opportunity stalled in the other
+two. It covers only the opportunities whose status has a probability, and says
+how many have none. While no status in a figure has a probability, there is no
+weighted value at all — not a 0 — and the figure says so, with a link to the
+workflow for whoever may change it. While no status has an alert threshold,
+nothing can stall: the figures say so instead of "nothing is stalled", with the
+same link, and *Stalls over time* shades the days before the first recorded
+stall as not recorded. Values
+are per currency, as everywhere on the screen.
+
+**What history from before stalls were recorded cannot show.** A stall is
+recorded from the moment the module checks for it, so *Stalls over time* and
+*After stalling* begin with the first recorded stall: the section says
+"Stalls are recorded from …" with its date, and before any stall it says that
+nothing has been recorded yet. No stall is made up for the time before: when
+the opportunities' statuses had no thresholds, nothing can say whether a stay
+was stalled by the threshold in force then, when it would have been noticed,
+who would have been told or what the opportunity was worth at the time. The
+only view of earlier stays is *Average time in status*, which measures every
+stay against the threshold the status has **today**, and says so. Changing a
+threshold later changes that column, never a stall already recorded.
+
+A manager restricted to a set of organizations, and a sales rep who reaches
+only the organizations they are assigned to, see the stall figures over those
+organizations only, as with every other figure. While CRM is switched off, the
+three endpoints answer 503.
+
+| Verb + Path | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/admin/crm/analytics/stalled-now` | `crm:analytics` | `groupBy` (`status` unless `assignee`, `source` or `organization`), optional `salesChannelId` and `assignedAdminUserId`, no range. A row per group: `key` (`kind`, `id`, `name`), `stalled` and `overdue` (`count` and `values`: `currency`, `total`, `weighted`, `unweightedCount`), `both` (`count`); then `totals` and `truncated`. |
+| `GET /api/v1/admin/crm/analytics/stall-trend` | `crm:analytics` | The range and filters of the other figures. `bucket` (`day` or `month`), `firstRecordedAt` (the earliest stall the reader may see, `null` before any), and a row per period that holds a stall: `period` (`YYYY-MM-DD` or `YYYY-MM`), `crossed`, `silent`. |
+| `GET /api/v1/admin/crm/analytics/stall-outcomes` | `crm:analytics` | The range and filters of the other figures, and `groupBy`. A row per group: `key`, then `won`, `lost`, `closed`, `movedOn`, `stillStalled`; then `totals` and `truncated`. |
+
+Each answers `{ data, timeZone }`, as the other figures do.
 
 ## Quote requests and a computed value
 
@@ -1375,9 +1540,10 @@ shows. While only some of its lines have an agreed price, the value is marked
 without any price shows `—` and adds nothing to a computed value.
 **A quote request is the Quote Requests module's to show**: linking one, and
 being offered one to link, needs `rfqs:handle` — the permission that module
-reads a request with — as well as `crm:write`, and answers `403` without it.
-Somebody who reads an opportunity without `rfqs:handle` sees that a quote
-request is linked and nothing of it; it is listed as unavailable. Unlinking
+changes a request with — as well as `crm:write`, and answers `403` without it.
+Somebody who reads an opportunity without `rfqs:read` or `rfqs:handle` sees that a
+quote request is linked and nothing of it; it is listed as unavailable. A holder of
+`rfqs:read` alone sees the linked quote request and cannot link one. Unlinking
 needs `crm:write` only.
 The "follow the opportunity's status" switch means nothing for one: a quote
 request keeps its own status.
@@ -1464,8 +1630,10 @@ configuration.
 | `PUT /api/v1/admin/crm/value-counting-statuses` | `crm:configure` | Replace the set: `{ "order": ["paid", "completed"], "quoteRequest": ["Approved"] }`. |
 
 `order` holds order status codes; `quoteRequest` holds any of `Created from
-admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`. The current
-set is `valueCountingStatuses` on `GET /api/v1/admin/crm/workflow`.
+admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`, `Superseded`.
+A `Superseded` quote counts only when that status is selected; a saved set is not
+changed by its arrival. The current set is `valueCountingStatuses` on
+`GET /api/v1/admin/crm/workflow`.
 
 The endpoint answers **202**: the set is saved, and every computed opportunity
 is then recalculated in the background (queue `crm-value-recalculation`). Until
@@ -1506,8 +1674,8 @@ On an opportunity's screen:
   number, its status and its net value, under *Linked orders*. A holder of `crm:write` searches the
   organization's quote requests by number and links one, or unlinks one. The
   search offers the open quote requests; a closed one is found by typing its
-  full number. Linking needs `rfqs:handle` as well; without it the section
-  says so instead of offering the search.
+  full number. Linking needs `rfqs:handle` as well (`rfqs:read` is not enough); without it
+  the section says so instead of offering the search.
 - **Value**, in the card of facts on the right, shows the figure and whether
   it is *entered by hand* or a *computed value*, and one button switches
   between the two. For a computed value it
@@ -1529,8 +1697,8 @@ unavailable and says why, and the workflow screen offers order statuses only.
 
 Two settings make the CRM open an opportunity by itself. Both are **off** by
 default, and both are switched on the platform's **Settings** screen, in the
-*CRM* group. Their names there are in English only: the platform's settings
-have no translatable labels yet.
+*CRM* group. Their names, descriptions and the group's heading follow the
+administrator's language.
 
 | Setting | When it is on |
 | --- | --- |
@@ -1575,6 +1743,154 @@ is announced.
 An opportunity for a quote request has no sales channel, and its setting is
 read for the whole platform rather than per channel: the Quote Requests module
 does not publish the channel a request was submitted on.
+
+## Quote-led mode: one opportunity per quote {#quote-led-mode}
+
+In quote-led mode every sale starts with a quote. Each new quote gets one opportunity of its own,
+created and moved by the system, and the operator works the sale on the quote's own page. The
+mode is the setting `crm.quote_led_mode` (*One opportunity per quote (quote-led mode)*) in the
+*CRM* group of the platform's **Settings** screen. It is **off** by default, it is read for the
+whole platform, and it needs the Quote Requests module.
+
+While it is off, the CRM works exactly as the rest of this page describes. Nothing on this page
+changes until an administrator switches it on.
+
+### What the mode does
+
+- **Every quote created from then on gets one opportunity**: a quote a customer submits, a quote
+  an administrator saves or creates and shares, a quote another module creates, an order's
+  *Clone to quote*, and a customer's *Submit again*. The opportunity is linked to that quote
+  only, and a quote never gets a second one.
+- **Quotes that already exist get none**, now or later. Switching the mode on creates nothing
+  for them.
+- The opportunity takes from the quote its organization, its contact (the quote's customer
+  account), its payer, its currency, its sales channel, its project and the custom-field values
+  whose field exists on opportunities under the same code. Its title is the quote's number and
+  the organization's name, and its value is computed from the quote and from an order placed
+  from it, counted once.
+- **The owner is the quote's assigned operator**, else the operator who created the quote, else
+  the organization's default assignment rule (a customer's request, *Clone to quote*). The owner
+  follows every later reassignment of the quote, and the contact, buyer, payer and project links
+  follow the quote's within a minute. Each change is written to the opportunity's history.
+- The setting `crm.auto_create_from_quote_requests` is not read while the mode is on: the mode
+  includes it, and the settings screen says so. `crm.auto_create_from_orders` still works for
+  orders not placed from a quote.
+- A quote whose opportunity cannot be created (it has no currency, or the create failed) is
+  still created. The failure is logged in full and retried in the background, with a growing
+  pause, for up to a day; the quote's page shows that it has no sales record.
+
+### On the quote's page
+
+An operator who may open the quote and holds `crm:read` sees the opportunity's tabs on the quote:
+*Events* (with reminders), *Notes*, *Messages*, *Attachments*, the CRM's change history, and every
+other tab a module adds to the opportunity's screen. They behave as on the opportunity's screen:
+`crm:write` adds and changes, mentions and reminders work the same. The quote's sidebar shows the
+opportunity's stage, owner, value, tags and custom fields; tags and custom fields are edited
+there. They follow the quote without a reload: a few seconds after it is shared, changed, approved
+or cancelled on that page, the panel shows the new stage, owner and value. An operator without `crm:read` sees the quote page as without the CRM.
+
+**The opportunity's attachments are private.** An operator may attach any file there, the
+customer's original inquiry included. No note, message, attachment or attachment name reaches the
+customer: not the storefront, not a customer e-mail, not the quote PDF, not a webhook.
+
+### What operators can no longer do
+
+- There is no *New opportunity*: the sidebar's *Opportunities* entry becomes **Quotes board**,
+  the command palette offers *Quotes board* instead of the list, the board and *New opportunity*,
+  and the opportunities list opens the board. A link to a quote's opportunity — a mention, the
+  organization's and the order's panels, the palette — opens its quote. An operator who may not
+  open quotes sees the quote's number without a link. The board, both panels, the calendar and the
+  analytics name the quote *Quote #2* and show no opportunity number; an opportunity without a
+  quote keeps its own.
+- The server refuses, with `409` and the code `CRM_QUOTE_LED_MANAGED` (`details.code` names the
+  act): creating an opportunity (`create`), linking a document to one (`link`), and, on a quote's
+  opportunity, changing the owner (`owner`), entering a value by hand (`value`), changing a field
+  the quote manages (`managed_field`), moving it into or out of a closing stage
+  (`closing_stage`), moving it into the stage the `shared` trigger sets (`shared_stage`) or deleting
+  it (`delete`). The board offers none of these moves on a quote's card. A quote sent to the customer
+  outside the store, such as a PDF by e-mail, does not move its card: share it as well.
+- An opportunity that existed before the mode is a **classic** one and stays workable: it is
+  edited, reassigned, moved and closed by hand. Only `create` and `link` are refused for it.
+- The board, the calendar and analytics stay. An opportunity in a stage of kind *closed* counts
+  in analytics as neither won nor lost.
+
+### Stages follow the quote: quote triggers
+
+The quote's progress moves its opportunity through the **trigger mapping**, on the *Quote
+triggers* tab of **CRM → Configuration** (`crm:configure`):
+
+| Trigger | Fires when | Seeded stage |
+| --- | --- | --- |
+| `shared` | an operator shares the quote, or first answers a customer's request | *Quote shared* (open) |
+| `accepted` | the customer accepts, or an operator approves | *Won* |
+| `converted` | an order is placed from the quote | *Won* |
+| `rejected` | the customer rejects the quote | *Lost* |
+| `canceled` | an operator cancels a quote the customer has seen | *Lost* |
+| `draft_discarded` | an operator cancels a draft never shared | *Draft discarded* (closed) |
+| `superseded` | the quote is closed as *Superseded* by the share of a newer quote based on it | *Superseded* (closed) |
+| `expired` | the quote expires | *Quote expired* (lost) |
+
+Another module may add a trigger of its own. A trigger with no stage moves nothing. Each move
+names its trigger in the opportunity's history; a move the workflow does not permit is recorded
+and skipped. A closed opportunity is never reopened by a trigger, and the first closing stage
+reached — by a trigger or by the order-status mapping — is final.
+
+**The first switch-on seeds what is missing**, once: the stages *Quote shared*, *Won*, *Lost*,
+*Quote expired*, *Superseded* and *Draft discarded*, the mapping above, and the transitions from
+every open stage that the mapping needs. A stage that already exists under the same code is used
+and not changed. Switching the mode off and on again seeds nothing, even if a seeded stage was
+deleted. A stage a trigger maps to cannot be deleted (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**`superseded` on an installation that switched the mode on before it existed: map it by hand.**
+Only a first switch-on maps `superseded` to the *Superseded* stage. Where the mode was already
+switched on once — before this trigger came — the stage exists but the trigger stays unmapped, and
+a superseded quote's opportunity does not move until an administrator maps it on the *Quote
+triggers* tab. The same holds where a stage coded `superseded` exists with a kind other than
+*closed*: the seed leaves the trigger unmapped.
+
+**A quote based on another one** (see the Quote Requests module's page) gets an opportunity of its
+own, like any new quote, and never joins its base quote's. When its share closes the base quote,
+the `superseded` trigger moves the base quote's opportunity, once; a missed one is applied later by
+the background catch-up, from the quote's status. An opportunity already closed — won included, for
+a quote the customer had accepted — is not moved.
+
+**Closed (no outcome)** is a fourth stage kind, beside open, won and lost: it closes the
+opportunity neither won nor lost (*Superseded*, *Draft discarded*). A stage of this kind can be
+created only while the mode is on.
+
+### Switching the mode off, and on again
+
+- **Off**: nothing is deleted, closed, reassigned or unlinked. Each quote keeps its opportunity,
+  which becomes an ordinary one: it is listed, moved, closed and reassigned by hand, and triggers
+  no longer move it. The quote's page shows the sidebar panel described in *The opportunity on the
+  order's and the quote request's screen* and no CRM tabs. Quotes created while the mode is off
+  get no opportunity, then or later.
+- **On again**: the earlier pairs are quotes' opportunities again, and what was done to them
+  while the mode was off (another document, a value entered by hand, a close) is kept. New quotes
+  get opportunities.
+- **With the CRM module switched off** the mode has no effect: no opportunity is created, the
+  quote's page shows nothing of the CRM, and nothing is created afterwards for the quotes created
+  meanwhile.
+
+### For integrators
+
+- Every status change sends `crm.opportunity.status_changed.v2` beside `.v1`, and a closing one
+  `crm.opportunity.closed.v2` beside `.v1`, whatever the mode. See *Telling other systems:
+  webhooks*.
+- `GET /api/v1/admin/crm/quote-requests/:quoteRequestId/pairing` (`crm:read`) answers the
+  quote's opportunity: `state` `off` while the mode is off, `none`, `created` with
+  `opportunityId`, or the state of a pairing still pending, failed, skipped, abandoned or
+  detached. A classic opportunity linked to the quote is answered as `none` with `legacy: true`.
+- `GET` and `PUT /api/v1/admin/crm/quote-trigger-mappings` (`crm:configure`) read and set the
+  mapping. While the mode is off, or without Quote Requests, both answer `409 CRM_QUOTE_LED_OFF`.
+- An opportunity's replies gain `quoteRequest` and `quoteLed: true` for a quote's opportunity in
+  the mode, and `payerOrganization` when it has a payer. A classic opportunity's replies are
+  unchanged.
+- The stage kind in the admin API (a status's `kind`, the list's `state` filter, `closedKind`)
+  may be `closed`. A client meets it only after an operator created such a stage in the mode.
+- `opportunityCommandPort.applyQuoteTrigger(quoteRequestId, trigger)` applies a trigger another
+  module registered and answers its outcome. The seven built-in triggers fire only from the
+  quote's own events.
 
 ## Creating an order or a quote request from an opportunity
 
@@ -1641,7 +1957,8 @@ unlinked, each assignment, tag change, note, message, attachment and event.
 Each entry says **when**, **what** (`action`), **who** (`actor`) and the state
 **before** and **after**:
 
-- `actor.kind` is `admin` with the person's id and name, or `system` — nobody
+- `actor.kind` is `admin` with the person's id and name, `customer` for a change
+  a customer made in the storefront, without saying who, or `system` — nobody
   did it by hand: an order moved the opportunity, or the opportunity was created
   automatically;
 - a status change carries `before.status` and `after.status`, what caused it
@@ -1886,7 +2203,7 @@ Once saved, the text shows that name as a link in its place, and
 saved text and in the field alike when it is opened for editing; what you
 cannot see is saved back unchanged. A name is shown only to somebody who could
 open the target itself: an order's number needs `orders:read`, a quote
-request's `rfqs:handle`, a task's `tasks:read`, an opportunity's `crm:read`, a
+request's `rfqs:read` or `rfqs:handle`, a task's `tasks:read`, an opportunity's `crm:read`, a
 project's `projects:read` and the project's own visibility, a product's name
 `catalog:read`.
 
@@ -1910,9 +2227,9 @@ list the Projects and Tasks modules offer too:
 - **Opportunities** any opportunity, by number or title — this module's own;
 - **Projects** any project you may see, by number or title;
 - every group but *Opportunities* only to a role that also holds the
-  permission its module reads it with — `orders:read`, `rfqs:handle`,
+  permission its module reads it with — `orders:read`, `rfqs:read` or `rfqs:handle`,
   `tasks:read`, `projects:read` — and only while that module is switched on. A
-  role holding none of the four is not offered the button, and so not the
+  role holding none of them is not offered the button, and so not the
   *Opportunities* group either.
 
 A token typed or pasted by hand is saved without any of these, and reads as
@@ -1926,7 +2243,7 @@ straight from the keyboard:
 | Type | To mention | Offered to |
 | --- | --- | --- |
 | `@` | a **person** — a user of the Admin UI who may read opportunities | anybody writing the text |
-| `@@` | a **document** — an order or a quote request of the opportunity's organization, a task, an opportunity or a project — from the grouped list above | anybody writing the text — the opportunities group is always offered; orders, quote requests, tasks and projects only to a role that also holds `orders:read`, `rfqs:handle`, `tasks:read` or `projects:read` respectively |
+| `@@` | a **document** — an order or a quote request of the opportunity's organization, a task, an opportunity or a project — from the grouped list above | anybody writing the text — the opportunities group is always offered; orders, quote requests, tasks and projects only to a role that also holds `orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read` or `projects:read` respectively |
 | `@@@` | a **product** | a role that also holds `catalog:read` |
 
 Type the `@` at the start of the text or after a space and a list opens **where
@@ -2033,9 +2350,20 @@ webhook — signed, retried, listed among the deliveries.
 | `crm.opportunity.created.v1` | an opportunity is created — by hand or automatically |
 | `crm.opportunity.status_changed.v1` | an opportunity moves to another status, whatever moved it |
 | `crm.opportunity.closed.v1` | an opportunity enters a status that closes it, won or lost |
+| `crm.opportunity.status_changed.v2` | beside every `status_changed.v1`, with the stage kind `closed` and the cause `quote_trigger` as they are |
+| `crm.opportunity.closed.v2` | beside every `closed.v1`; `outcome` may be `closed` (neither won nor lost) |
 
 Closing as won and closing as lost are **one** event: `outcome` says which. A
 move into a closing status sends both `status_changed` and `closed`.
+
+**`.v1` and `.v2`.** The `.v2` events carry the same fields as `.v1`, read without the legacy
+projection: `fromKind`/`toKind` may be `closed`, `cause` may be `quote_trigger` (then
+`causeTrigger` and `causeQuoteRequestId` name the trigger and the quote), and `reasonKind` says
+where a trigger's `reason` came from: `operator_cancellation`, `trigger` (the trigger's own
+sentence) or `customer_rejection`, whose text is never sent (`reason` is `null`).
+`.v1` is unchanged: a `closed` stage reads `lost` there and `quote_trigger` reads `system`. Both
+are sent whatever the quote-led mode; with the mode never switched on, `.v2` carries nothing
+`.v1` could not.
 
 **What is sent is the event itself**, exactly these fields and no other:
 
@@ -2226,8 +2554,9 @@ the tabs, so it is in view whichever tab is open.
 **A quote request's sidebar holds the same panel**, for a quote request:
 the opportunity it is linked to, or — for a holder of `crm:write` — *Link to an
 opportunity* and *Create opportunity*, which carry the quote request instead of
-an order. Whoever is on that screen holds `rfqs:handle`, which linking a quote
-request needs. With the Quote Requests module switched off there is no such
+an order. Linking a quote request needs `rfqs:handle`: a reader of the quote request
+holding `rfqs:read` alone sees the opportunity it is linked to and is offered neither
+action. With the Quote Requests module switched off there is no such
 screen and no panel; the order's panel is unaffected.
 
 For integrators: `GET /api/v1/admin/crm/documents/order/{orderId}/opportunity`
@@ -2236,7 +2565,7 @@ For integrators: `GET /api/v1/admin/crm/documents/order/{orderId}/opportunity`
 is not the caller's to see answers `404 CRM_DOCUMENT_NOT_FOUND` — the same
 answer for both, whether or not it is linked. A kind other than a document
 kind answers `422`. `…/documents/quote_request/{quoteRequestId}/opportunity`
-answers the same for a quote request and asks for `crm:read` and `rfqs:handle`;
+answers the same for a quote request and asks for `crm:read` and `rfqs:read` or `rfqs:handle`;
 while the Quote Requests module is switched off it answers `503
 MODULE_DISABLED`, whoever asks. The create form accepts `linkDocumentKind=order`
 or `quote_request` and `linkDocumentId=<the document's id>` beside
@@ -2441,7 +2770,7 @@ transaction of its own.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`erp`, `crm.connector`,
-  at most 64 characters), recorded as `source` in the audit entry beside the
+  at most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. Any other value is refused with `422 VALIDATION_FAILED` before
   anything is read or written. The opportunity's change history does not show
   it; the audit log does.
@@ -2490,8 +2819,9 @@ only, never a value, and its handler runs in the opportunity's Organization.
 - **An edit that meets a concurrent custom-field change** is validated again
   and retried. Hooks run once, for the attempt that writes.
 - **An edit that changes nothing** writes no entry and keeps the version, but
-  its `beforeCommit` hooks still run and its outbox rows are still written,
-  with empty `changedFields` and `changedCustomFields`.
+  its `beforeCommit` hooks still run, with empty `changedFields` and
+  `changedCustomFields`. An `afterCommit` handler is told only when such a hook
+  noted a write of its own.
 - **Every other CRM write is not hookable** — a transition, an assignment,
   tags, links, notes and messages, events, attachments and a deletion. A hook
   registered on one of them is refused at startup.
@@ -2539,7 +2869,8 @@ filters from what `crm:read` reads.
 opportunity opens with `crm:read` alone, and then lists a linked order or
 quote request as unavailable and names no order or product its texts mention.
 `orders:read` shows a linked or mentioned order and allows linking one;
-`rfqs:handle` does the same for a quote request; `catalog:read` names a
+`rfqs:handle` does the same for a quote request, and `rfqs:read` shows one without
+allowing a link; `catalog:read` names a
 mentioned product. A document a computed value leaves out is named under the
 same rule. The value itself is the opportunity's own figure and is shown to
 everybody who may read the opportunity.
@@ -2559,7 +2890,7 @@ the person may see, and is no more than a name to choose by.
 | `GET /api/v1/admin/crm/lookups/contacts?organizationId=…&q=…` | `crm:write` | Members of one organization the caller may see: `id`, `name`, `email`. |
 | `GET /api/v1/admin/crm/lookups/mentionable?q=…&organizationId=…` | `crm:write` | Active administrators holding `crm:read` — the people a text may mention: `id`, `name`. |
 | `GET /api/v1/admin/crm/lookups/quote-requests?organizationId=…&q=…` | `crm:write` and `rfqs:handle` | Quote requests of one organization the caller may see that can be linked: the open ones, and the one whose number is typed in full. `id`, `number`, `status`. Answers `503` while the Quote Requests module is off. |
-| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | The `@@` document list: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, at most ten per group, in that order. Orders and quote requests of the opportunity's organization (`organizationId=…` instead, before the opportunity exists); tasks, opportunities and projects the caller may see, with the title as `sublabel`. The `opportunity` group is always present; any other only for a caller holding `orders:read`, `rfqs:handle`, `tasks:read` or `projects:read` respectively, and only while its module is on. An opportunity the caller cannot see answers `404`. The same shape as the Projects module's `GET /api/v1/admin/projects/lookups/documents`. |
+| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | The `@@` document list: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, at most ten per group, in that order. Orders and quote requests of the opportunity's organization (`organizationId=…` instead, before the opportunity exists); tasks, opportunities and projects the caller may see, with the title as `sublabel`. The `opportunity` group is always present; any other only for a caller holding `orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read` or `projects:read` respectively, and only while its module is on. An opportunity the caller cannot see answers `404`. The same shape as the Projects module's `GET /api/v1/admin/projects/lookups/documents`. |
 
 The currencies offered when an opportunity is created are the ones the active
 sales channels sell in.
@@ -2583,6 +2914,7 @@ there are in English only.
 | `crm.enabled` | on | The switch described above. |
 | `crm.auto_create_from_orders` | off | Every order placed from then on gets an opportunity of its own. The setting can differ per sales channel; the order's channel decides. |
 | `crm.auto_create_from_quote_requests` | off | Every quote request created from then on — submitted by a customer or prepared by an administrator — gets an opportunity of its own. Needs the Quote Requests module to be on. |
+| `crm.quote_led_mode` | off | Quote-led mode: every quote created from then on gets one opportunity, created and moved by the system (see *Quote-led mode: one opportunity per quote*). Read for the whole platform. Needs the Quote Requests module. |
 | `crm.board_card_fields` | number, organization, value, sales rep, tags | The fields a board card shows, in order, as a list of field references. Change it on the **Board card** tab of **CRM → Configuration**, which offers the fields that exist, rather than here. |
 
 Events, reminders and the calendar add no setting. The reminder e-mail is
@@ -2686,6 +3018,53 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds sales oppor
 | Description | no |
 
 A result shows the number and title, the organization and the status, and opens the opportunity. Opportunities appear for a role holding `crm:read`, within the admin's organization scope. While CRM is switched off they are not searched and are not offered on the configuration screen; their configuration is kept.
+
+## When a customer account is anonymised {#when-a-customer-is-anonymised}
+
+The anonymisation of a customer account also removes texts from opportunities. The opportunities, their
+statuses, values, dates and links stay.
+
+**On the opportunities of a personal organization**, once every account in it is anonymised, the texts
+administrators wrote about the person go:
+
+- notes and internal messages, with the records they refer to;
+- the opportunity's description;
+- the names and descriptions of events; the event stays under a neutral name, and the reminders in the bell
+  name only the opportunity;
+- the reasons typed at a status change, by an administrator or by the customer who declined an offer;
+- in a title that starts with the number of a linked order or quote request and a dash, everything after
+  the number, because an automatically created opportunity takes the organization's name there. What an
+  administrator changed in that part goes too.
+
+**On the opportunities of a company** one text goes: the reason the anonymised customer gave when declining
+an offer. Everything else stays.
+
+**Kept, so check them yourself when a person asks for their data to be removed:**
+
+- files attached to an opportunity;
+- titles typed by hand;
+- tags and [custom fields](#custom-fields);
+- webhook deliveries already made, which carry the title and a reason an administrator typed. They are kept
+  for 365 days by default; the `webhooks.delivery_retention_days` setting shortens that;
+- a reason copied to a status change of a linked order, because it belongs to the order's history;
+- event reminders already sent by e-mail.
+
+Texts administrators write on these opportunities after the anonymisation stay too. Do not put the person's
+data there.
+
+An organization whose only account is deleted but not anonymised keeps its texts, because the account can
+still be restored.
+
+A removed text reads as if none had been given, in the change history as well. An edit form of the
+opportunity or of an event that an administrator had open is refused with `409`, so the text cannot be saved
+back.
+
+It happens when the account is anonymised. A daily pass does the same for accounts anonymised before this
+existed, and for the ones anonymised while this module, Quote Requests or Admin notifications was
+switched off; see *Personal
+data in a switched-off module* in the module lifecycle documentation. The audit log records
+`crm.opportunity.erase_personal_texts` on the organization and `crm.opportunity.erase_decline_reasons` on the
+account, with counts and none of the texts.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

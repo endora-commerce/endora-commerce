@@ -111,6 +111,17 @@ export const manifest = defineModuleManifest({
    */
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  // `credit_limits:manage` is a core `PERMISSION_CATALOGUE` row naming this
+  // module as its owner; re-declaring it adds what only this module can state
+  // (D-175, issue #177): the screen picks the organization with the shared
+  // organization picker, which lists through `customers:read`.
+  permissions: [
+    {
+      code: 'credit_limits:manage',
+      label: 'Grant + adjust credit limits',
+      requires: ['customers:read'],
+    },
+  ],
   /**
    * The credit-limit refusals — D-129's remaining sweep, Tier B
    * (`specs/090-module-owned-error-codes/d129-sweep.md` §5.2, Appendix A;

@@ -47,7 +47,7 @@ const bundle = {
     // named here because the case below asserts its **absence**.
     'appShell.nav.invoiceTemplates',
   ]),
-  ...passthroughBundle('invoices', ['nav.invoices.label']),
+  ...passthroughBundle('invoices', ['nav.invoices.label', 'invoiceTabs.debitNotes']),
 };
 
 /**
@@ -77,13 +77,35 @@ describe('InvoiceSectionTabs', () => {
     const hrefs = [...screen.getByRole('tablist').querySelectorAll('a')].map((a) =>
       a.getAttribute('href'),
     );
-    expect(hrefs).toEqual(['/invoices', '/document-templates?type=invoices.invoice']);
+    expect(hrefs).toEqual(['/invoices', '/invoices/debit-notes', '/document-templates?type=invoices.invoice']);
+  });
+
+  // Issue #2787 (PR 3) — the debit notes damages withheld on returns are
+  // documented by: a tab of Invoices, read under `invoices:read`.
+  it('marks the debit notes tab on its route, and not the invoices tab', () => {
+    renderTabs('/invoices/debit-notes');
+    expect(selected('invoiceTabs.debitNotes')).toBe('true');
+    expect(selected('invoiceTabs.invoices')).toBe('false');
+  });
+
+  it('offers no debit notes tab to an administrator who may not read invoices', () => {
+    renderWithI18n(
+      withSession(
+        <MemoryRouter initialEntries={['/invoices']}>
+          <InvoiceSectionTabs />
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['document_templates:read'] }), presence: modulePresence({ present: PRESENT_MODULES }) },
+      ),
+      bundle,
+    );
+    expect(screen.queryByRole('tab', { name: 'invoiceTabs.debitNotes' })).toBeNull();
   });
 
   it('marks the invoices tab on the list route', () => {
     renderTabs('/invoices');
     expect(selected('invoiceTabs.invoices')).toBe('true');
     expect(selected('invoiceTabs.templates')).toBe('false');
+    expect(selected('invoiceTabs.debitNotes')).toBe('false');
   });
 
   it('offers no templates tab to an administrator who may not read document templates', () => {

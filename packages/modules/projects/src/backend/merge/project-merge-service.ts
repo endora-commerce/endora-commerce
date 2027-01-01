@@ -22,7 +22,7 @@ import {
 } from '../commands/project-merge-start.command.js';
 import { Project } from '../entities/project.entity.js';
 import { mergeProjectCustomFields } from '../services/project-custom-fields.js';
-import { changedKeys, resolvedCustomFieldValues } from './project-merge-rules.js';
+import { changedKeys, refusedCustomFieldFills, resolvedCustomFieldValues } from './project-merge-rules.js';
 
 /**
  * The Project merge as an operation (`specs/192-organization-merge/` US6,
@@ -251,11 +251,13 @@ export class ProjectMergeService {
       em.findOneOrFail(Project, { id: loserId }),
     ]);
     const current = { ...(survivor.customFieldValues ?? {}) };
-    const resolved = resolvedCustomFieldValues(survivor, loser, choices);
+    const port = this.deps.customFieldValues();
+    const refused = await refusedCustomFieldFills(port, survivor, loser);
+    const resolved = resolvedCustomFieldValues(survivor, loser, choices, refused);
     const changed = changedKeys(current, resolved);
     if (changed.length === 0) return;
     await mergeProjectCustomFields(
-      this.deps.customFieldValues(),
+      port,
       current,
       Object.fromEntries(changed.map((key) => [key, resolved[key]])),
     );

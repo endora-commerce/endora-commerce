@@ -3,11 +3,13 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { cn } from '../../lib/utils.js';
-import { pickCategoryDisplayName, type CategoryTreeNode } from './category-tree-utils.js';
+import { adminNameIn } from '../../lib/admin-name.js';
+import type { CategoryTreeNode } from './category-tree-utils.js';
 
 interface CategoryTreeNodeRowProps {
   node: CategoryTreeNode;
-  locale: string;
+  /** The admin language the row names its category in. */
+  language: string;
   checked: boolean;
   indeterminate?: boolean;
   disabled?: boolean;
@@ -21,11 +23,7 @@ interface CategoryTreeNodeRowProps {
 }
 
 export function CategoryTreeNodeRow(props: CategoryTreeNodeRowProps): ReactNode {
-  const label = pickCategoryDisplayName(
-    props.node.category.name,
-    props.node.category.slug,
-    props.locale,
-  );
+  const label = adminNameIn(props.node.category.name, props.language, props.node.category.slug);
   const indeterminate = props.indeterminate === true && !props.checked;
   const checkboxRef = useRef<HTMLInputElement>(null);
 

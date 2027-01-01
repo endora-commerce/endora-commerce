@@ -49,7 +49,7 @@ async function openModify(item: ItemOverrides, probe: ProbeAnswer | (() => unkno
   installGet(getSpy, item, probe, postSpy);
   renderRfqDetail(RfqDetail);
   await userEvent.click(await screen.findByRole('tab', { name: /rfq\.detail\.tabs\.modify/ }));
-  return (await screen.findByRole('spinbutton', {
+  return (await screen.findByRole('textbox', {
     name: 'rfq.detail.modify.agreedUnitPrice',
   })) as HTMLInputElement;
 }
@@ -79,18 +79,18 @@ describe('RfqDetail Modify — reference, proposal, live difference, payload', (
   it('shows reference, "per base unit", proposal, and a difference that follows the typed price (US1 #2, T6)', async () => {
     const input = await openModify({ packagingUnitName: 'Box' }, 'reject');
     const line = modifyLine(input);
-    expect(line).toHaveTextContent('120.00 PLN');
+    expect(line).toHaveTextContent('PLN 120.00');
     expect(line).toHaveTextContent('rfq.detail.reference.perBaseUnit');
     expect(line).toHaveTextContent('rfq.detail.reference.atRequest');
-    expect(line).toHaveTextContent('100.00 PLN');
+    expect(line).toHaveTextContent('PLN 100.00');
     // The input opens on the proposal: −20.00 against 120.00. Since issue #1542 (SALES-16)
     // the difference is its percentage, in the reference's cell.
     expect(input.value).toBe('100.00');
-    expect(line).toHaveTextContent('−16.67 %');
+    expect(line).toHaveTextContent('−16.67%');
 
     await userEvent.clear(input);
     await userEvent.type(input, '108');
-    expect(line).toHaveTextContent('−10.00 %');
+    expect(line).toHaveTextContent('−10%');
 
     await userEvent.clear(input);
     expect(line).not.toHaveTextContent('%');
@@ -113,15 +113,14 @@ describe('RfqDetail Modify — reference, proposal, live difference, payload', (
     installGet(getSpy, {}, 'reject', postSpy);
     renderRfqDetail(RfqDetail, 'pl');
     await userEvent.click(await screen.findByRole('tab', { name: /rfq\.detail\.tabs\.modify/ }));
-    const input = (await screen.findByRole('spinbutton', {
+    const input = (await screen.findByRole('textbox', {
       name: 'rfq.detail.modify.agreedUnitPrice',
     })) as HTMLInputElement;
     const line = modifyLine(input);
-    // The input keeps a dot: it is a number field, not a display.
-    expect(input.value).toBe('100.00');
-    expect(line).toHaveTextContent('120,00 PLN');
-    expect(line).toHaveTextContent('−16,67 %');
-    expect(line).toHaveTextContent('200,00 PLN');
+    expect(input.value).toBe('100,00');
+    expect(line).toHaveTextContent('120,00 zł');
+    expect(line).toHaveTextContent('−16,67%');
+    expect(line).toHaveTextContent('200,00 zł');
   });
 
   it('names every line group — a stored line by its product, a new one generically (review fix N7)', async () => {
@@ -189,6 +188,24 @@ describe('RfqDetail Modify — reference, proposal, live difference, payload', (
         agreedUnitPrice: 110,
       },
     ]);
+  });
+
+  it('sends an agreed price typed with a comma, and none that is not a number (#3817)', async () => {
+    const input = await openModify({}, 'reject');
+    const save = screen.getByRole('button', { name: 'rfq.detail.modify.saveRevision' });
+    await userEvent.clear(input);
+    await userEvent.type(input, '150,5x');
+    await userEvent.click(save);
+    expect(patchSpy).not.toHaveBeenCalled();
+    expect(input).toHaveFocus();
+    await waitFor(() => expect(input).toHaveAttribute('aria-invalid', 'true'));
+
+    await userEvent.clear(input);
+    await userEvent.type(input, '150,50');
+    await userEvent.click(save);
+    await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+    const [, body] = patchSpy.mock.calls[0]! as [string, { items: Array<Record<string, unknown>> }];
+    expect(body.items[0]).toMatchObject({ agreedUnitPrice: 150.5 });
   });
 
   it('omits variantId for a kept line with no variant and still sends id and lineNote', async () => {

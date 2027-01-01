@@ -2,7 +2,8 @@
 
 **Open this before composing a module** — registering its services, publishing or resolving a
 port, declaring a lifecycle edge, wiring routes/workers/subscribers, or writing an install
-hook. One of the bodies `AGENTS.md` routes to; it is the single home for these rules, so never
+hook — and before sharing code between a module's backend and admin layers (§ *Backend, admin
+and the neutral layers*). One of the bodies `AGENTS.md` routes to; it is the single home for these rules, so never
 restate them in `AGENTS.md` or in a tool-specific pointer file.
 
 **A module is composed by the kernel container, not by a composition root.** Every core
@@ -67,12 +68,14 @@ never add a "module options" object for something the module can read itself.
    rows, in its own step, through its own audited Commands — never another module's tables.
    1. **A persisted property that references a host is declared by its own module** — any
       `organizationId`, `organizationIds`, `*OrganizationId(s)`, or `projectId` / `*ProjectId` outside
-      `projects`, plus a polymorphic column (`scope = 'organization'`) — in the manifest's
+      `projects`, the key of a side table on a host (`extends`) whatever it is called, plus a
+      polymorphic column (`scope = 'organization'`) — in the manifest's
       `merge.participates`, with a disposition per reference (`re_point`, `union`, `survivor_wins`,
       `survivor_wins_fill_gaps`, `sum`, `stricter`, `kept`) and a phase of the host's.
       `check:merge-participation` fails the build for an undeclared one, and the platform refuses a
       merge start (`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`) while an effectively present module
-      holds one. A participation of only `kept` and plain `survivor_wins` writes nothing and needs
+      holds one, an overlay module included; `endora generate` warns an instance about its own. A
+      participation of only `kept` and plain `survivor_wins` writes nothing and needs
       no phase and no participant.
    2. **A participation that moves rows registers its participant** —
       `ctx.merge.participate(host, key, participant)` under the declared key; composition refuses a
@@ -312,6 +315,71 @@ never add a "module options" object for something the module can read itself.
    `check:subscribe-seam`, `check:entry-presence`, and
    `pnpm --filter backend exec vitest run test/contract/kernel/harness-parity.test.ts`
    (drift between the two composition roots, as an explicit draining ledger).
+
+## Backend, admin and the neutral layers
+
+**A module package compiles in two runtimes, and neither layer imports the other** (issue
+#2745). `src/backend/` runs in Node and is compiled by `tsconfig.json` / `tsconfig.build.json`;
+`src/admin/` and `src/admin-ui/` are a browser bundle compiled by `tsconfig.ui.json`, with the
+DOM lib and no `node` types (feature 091, R12). A `tsconfig` program compiles every file an
+import reaches, so one import across the line puts the other runtime into the program. **Tests
+count**: a test is part of a program like any other file. A backend test may not import admin
+code, and an admin test may not import backend code.
+
+**When both layers need the same code at run time, it lives in a neutral layer.** If only one
+layer needs it at run time, it stays in that layer, and so does its test. A test that crosses
+only to compare two copies, one per layer, is split: each layer's test pins its own copy to the
+same literal.
+
+**The neutral layers are the ones that already exist; there is no new catch-all.** When the
+shared code is none of the kinds the table names, the module uses **`src/neutral/`**, the one
+name this convention gives. Adding it is a layer like any other: register `['neutral',
+'./neutral']` in `LAYER_SUBPATHS` (`backend/scripts/lib/module-package-manifest.ts`) and a
+meaning in `MODULE_SUBPATH_MEANINGS` (`backend/scripts/lib/package-identity-files.ts`) in the
+same merge request, because `layerInventoryOf` refuses a `src/<layer>/` directory that is not
+mapped.
+
+**The rule for a neutral layer is the same for each of them:**
+
+- it holds pure code;
+- it imports only its own neutral layers, the package's own JSON bundles, and
+  `@endora-commerce/contracts`; a test of the layer may add `vitest`;
+- it uses nothing that needs Node or a DOM, whether by import or as an ambient global;
+- it never imports the admin or the backend layer.
+
+A neutral layer is **not** a UI-program layer: it is not in `UI_PROGRAM_LAYER_DIRECTORIES` or in
+any `tsconfig.ui.json`'s `include`. The backend program compiles it as part of `src/**`, and
+every admin program that imports it compiles it through that import, under `types: []`. Both
+programs must type-check it, and that is what catches an ambient global such as `process` or
+`document`. `check:module-layers` holds the imports.
+
+**It is not open to another module either.** None of the neutral layers is in
+`FOREIGN_CONSUMPTION_SUBPATHS`, so another module that reaches one is a counted reach under
+`check:module-boundary`. Code another module needs goes on a port (item 3).
+
+| Layer | Where | What it is | Who may import it | Held by |
+| --- | --- | --- | --- | --- |
+| `backend` | `src/backend/` | The composition root and everything it registers (Node) | The module's own backend; its manifest, lazily (item 9); its `./install` re-exports; its migrations. Not the admin side | `check:module-layers` (`admin-imports-backend`) |
+| `admin`, `admin-ui` | `src/admin/`, `src/admin-ui/` | The admin contribution and the components published for other modules' screens (browser) | The admin side; `admin-ui` also another module's admin (D-191). Not the backend | `check:module-layers` (`backend-imports-admin`) |
+| `document` | `src/document/` | Neutral. React-free document texts and key maps (`quote_requests`' quote PDF texts, issue #2582) | The module's own backend and admin | `check:module-layers` (`neutral-layer-import`) |
+| `neutral` | `src/neutral/` | Neutral. Any other code both layers run, when no other name fits. No module has it yet | The module's own backend and admin | `check:module-layers` (`neutral-layer-import`) |
+| `email` | `src/email/` | Neutral. The e-mail renderers of the module's own blocks (`specs/141-module-block-renderers/contracts/block-renderers.md` §1, §3). The precedent; its allowed set also has `@endora-commerce/email-components/render/*` | The module's own backend and admin | `check:block-renderers` (`email-layer-import`) |
+| `ports` | `src/ports/` | Type-only port interfaces other modules resolve this one through | The backend of this module and of others; `./install` consumers. Not the admin side: ports name `@mikro-orm/postgresql` and platform types, so the layer is **not** neutral | Text only |
+| manifest | `src/manifest.ts` | The module's declaration. It lazily `import()`s backend bodies (install, demo, CLI), so it is **not** neutral | Every layer's tests, and the backend. Not admin run-time code: a bundle following its lazy imports would carry the backend | Text only; the check sees one hop, not this transitive one |
+| `i18n` | `<package>/i18n/` | The translation bundles (JSON), at the package root | Every layer, the neutral ones included | Nothing to judge |
+| `contracts` | `src/contracts/` | The module's own vendor contract module (`specs/134-paid-module-extraction/` E5). No module has it yet | The module's own backend and admin | Text only |
+| `install` | `src/install/` | Re-exports of backend factories for another module's install hook (item 9a) | Another module's `installHook`. Not the admin side | Text only |
+| `migrations` | `src/migrations/` | Schema migrations (Node) | The platform's migrator; the module's own backend tests. Not the admin side | Text only |
+| `test-support` | `src/test-support/` | Development-only test doubles and fixtures | Tests only. Not run-time code | Text only |
+| `storefront` | `src/storefront/` | Storefront block renderers (spec 141 §2) | The storefront's generated registry | `check:block-renderers` |
+
+**`check:module-layers` reads every specifier shape**: `import`, `import type`, `export … from`,
+dynamic `import()`, `import()` types, `require()` and the path given to `vi.mock` and its
+siblings. It also reads both spellings, a relative path and the package's own name
+(`@endora-commerce/mod-<id>/backend`, `/admin`, or a deep path below either). It judges one
+hop; the transitive manifest case in the table is the stated gap. Its row in
+`check-inventory.md` lists its findings and exit codes. Overlay modules under
+`backend/src/apps/` have a flat layout and no layers, so it does not read them.
 
 Full guide, including the contribution-point rules and the request scope:
 `docs/docs/architecture/kernel.md`.

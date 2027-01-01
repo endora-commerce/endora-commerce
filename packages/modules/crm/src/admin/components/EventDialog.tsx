@@ -39,6 +39,8 @@ export interface EventDialogProps {
   event: OpportunityEvent | null;
   /** The write was accepted. The dialog closes itself after calling this. */
   onSaved: (saved: OpportunityEvent, mode: 'created' | 'updated') => void;
+  /** The save was refused because the Event changed since it was opened: read the list again. */
+  onStale: () => void;
   onClose: () => void;
 }
 
@@ -61,7 +63,7 @@ export interface EventDialogProps {
  * rule — lands under the same field in the same words.
  */
 export function EventDialog(props: EventDialogProps): ReactNode {
-  const { opportunityId, event, onSaved, onClose } = props;
+  const { opportunityId, event, onSaved, onStale, onClose } = props;
   const t = useTranslation('crm');
   const tCore = useTranslation('core');
   const fieldId = useId();
@@ -118,11 +120,17 @@ export function EventDialog(props: EventDialogProps): ReactNode {
       } else {
         const body = updateEventBody(event, values, timeZone);
         if (Object.keys(body).length > 0) {
-          onSaved(await crmCalendarApi.updateEvent(opportunityId, event.id, body), 'updated');
+          onSaved(await crmCalendarApi.updateEvent(opportunityId, event.id, { ...body, expectedUpdatedAt: event.updatedAt }), 'updated');
         }
       }
       onClose();
     } catch (failure) {
+      if (failure instanceof ApiError && failure.envelope.error.code === 'VERSION_CONFLICT') {
+        setErrors({ form: 'events.error.conflict' });
+        setBusy(false);
+        onStale();
+        return;
+      }
       const details = failure instanceof ApiError ? failure.envelope.error.details : undefined;
       const rule = ruleOfDetails(details);
       const field: EventFormField = rule ? fieldOfDetails(details, values.allDay) : 'form';
@@ -130,7 +138,7 @@ export function EventDialog(props: EventDialogProps): ReactNode {
         setErrors({ [field]: `events.error.${rule}` });
       } else {
         setErrors({ form: 'events.error.save' });
-        setServerMessage(errorMessage(failure, t('events.error.save')));
+        setServerMessage(errorMessage(failure, t('events.error.save'), t));
       }
       setBusy(false);
     }

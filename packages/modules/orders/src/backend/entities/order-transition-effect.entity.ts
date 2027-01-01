@@ -5,7 +5,7 @@ import type { OrderTransitionEffectKind } from '@endora-commerce/contracts';
 import { OrgScoped } from '@endora-commerce/platform/tenancy';
 
 /** Why a follow-up is owed: the transition that created the obligation. */
-export type OrderTransitionEffectReason = 'order_cancelled' | 'invoice_paid';
+export type OrderTransitionEffectReason = 'order_cancelled' | 'invoice_paid' | 'order_sent';
 
 /** Who wrote the row: a live transition, or the operator's repair command. */
 export type OrderTransitionEffectOrigin = 'transition' | 'repair';
@@ -16,7 +16,8 @@ export type OrderTransitionEffectOrigin = 'transition' | 'repair';
  *
  * Cancelling an order owes the release of its stock allocations and, when it
  * was placed against a credit limit, of its credit reservation; marking such an
- * order paid owes the credit release. The row is written **in the transaction
+ * order paid owes the credit release; entering a sent status from one that is not owes taking its
+ * sold pieces off the stock (`stock.consume`, issue #3841). The row is written **in the transaction
  * that writes the status**, so a status can never exist without the record of
  * what it owes, and it stays until the release has completed — across a failed
  * attempt, a restart, and a module being switched off and on again.

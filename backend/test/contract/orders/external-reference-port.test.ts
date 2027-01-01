@@ -15,6 +15,8 @@ import {
 } from '../../helpers/test-server.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { CRM_ADMIN, seedCrmOrder } from '../../helpers/seed-crm.js';
+import { OrderItem } from '../../helpers/package-entities.js';
+import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 
 /**
@@ -161,5 +163,82 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
       expect(await port().findOrderIds(SYSTEM, 'ZS/2026/9999')).toEqual([]);
     });
     expect(await asSystem(() => port().get(foreignOrderId, SYSTEM))).toMatchObject({ state: 'synced' });
+  });
+
+  /**
+   * `specs/219-erp-stock-sync/` FR-016 — the set-based read `inventory` asks at
+   * a stock synchronisation's completion: of these order lines, which belong to
+   * an order the ERP had accepted (`synced`) by the time it read its stock?
+   */
+  describe('listItemsSyncedBy (spec 219, FR-016)', () => {
+    const ERP = `erp_sync_${randomUUID().slice(0, 8)}`;
+
+    async function orderWithLine(organizationId = TEST_ORGANIZATION_ID): Promise<{ orderId: string; itemId: string }> {
+      const em = h.em().fork();
+      const order = await seedCrmOrder(em, { organizationId });
+      const item = em.create(OrderItem, {
+        orderId: order.id,
+        productId: SEED_PRODUCT_101_ID,
+        productSnapshot: { sku: 'SEED-101', name: 'Seed 101', primaryAssetUrl: null },
+        quantity: 2,
+        unitPrice: '10.0000',
+        taxRate: '0.2300',
+        lineTotal: '20.00',
+      });
+      await em.persist(item).flush();
+      return { orderId: order.id, itemId: item.id };
+    }
+
+    async function reference(orderId: string, state: 'pending' | 'synced' | 'error', updatedAt: Date, organizationId = TEST_ORGANIZATION_ID) {
+      await h
+        .em()
+        .getConnection()
+        .execute(
+          `insert into "order_external_references" ("id", "organization_id", "order_id", "system", "state", "created_at", "updated_at")
+           values (?, ?, ?, ?, ?, ?, ?)`,
+          [randomUUID(), organizationId, orderId, ERP, state, updatedAt, updatedAt],
+        );
+    }
+
+    it('answers the lines whose order the system reports synced at or before the instant, with product and variant', async () => {
+      const snapshotAt = new Date('2026-12-01T10:00:00.000Z');
+      const before = await orderWithLine();
+      const exactly = await orderWithLine();
+      const after = await orderWithLine();
+      const pending = await orderWithLine();
+      const unreferenced = await orderWithLine();
+      await reference(before.orderId, 'synced', new Date('2026-12-01T09:00:00.000Z'));
+      await reference(exactly.orderId, 'synced', snapshotAt);
+      await reference(after.orderId, 'synced', new Date('2026-12-01T10:00:00.001Z'));
+      await reference(pending.orderId, 'pending', new Date('2026-12-01T09:00:00.000Z'));
+
+      const ids = [before, exactly, after, pending, unreferenced].map((o) => o.itemId);
+      const answer = await asSystem(() => port().listItemsSyncedBy(ERP, [...ids, randomUUID(), 'not-a-uuid'], snapshotAt));
+
+      expect(answer.sort((a, b) => a.orderItemId.localeCompare(b.orderItemId))).toEqual(
+        [before, exactly]
+          .map((o) => ({ orderItemId: o.itemId, orderId: o.orderId, productId: SEED_PRODUCT_101_ID, variantId: null }))
+          .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId)),
+      );
+      expect(await asSystem(() => port().listItemsSyncedBy(`${ERP}_other`, ids, snapshotAt))).toEqual([]);
+      expect(await asSystem(() => port().listItemsSyncedBy('Not A Key', ids, snapshotAt))).toEqual([]);
+      expect(await asSystem(() => port().listItemsSyncedBy(ERP, [], snapshotAt))).toEqual([]);
+    });
+
+    it('sees every organization from a system context, and only its own from an organization', async () => {
+      const snapshotAt = new Date('2026-12-02T10:00:00.000Z');
+      const mine = await orderWithLine();
+      const foreign = await orderWithLine(OTHER_TEST_ORGANIZATION_ID);
+      await reference(mine.orderId, 'synced', new Date('2026-12-02T09:00:00.000Z'));
+      await reference(foreign.orderId, 'synced', new Date('2026-12-02T09:00:00.000Z'), OTHER_TEST_ORGANIZATION_ID);
+      const ids = [mine.itemId, foreign.itemId];
+
+      expect((await asSystem(() => port().listItemsSyncedBy(ERP, ids, snapshotAt))).map((r) => r.orderItemId).sort()).toEqual(
+        [...ids].sort(),
+      );
+      await asOrganization(TEST_ORGANIZATION_ID, async () => {
+        expect((await port().listItemsSyncedBy(ERP, ids, snapshotAt)).map((r) => r.orderItemId)).toEqual([mine.itemId]);
+      });
+    });
   });
 });

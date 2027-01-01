@@ -42,6 +42,10 @@ export const PROJECTS_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // Who and what it is for, by id.
   'organizationId',
   'organizationIds',
+  // `specs/223-project-value-and-parties/` FR-034 — an Organization's role by id, and a
+  // create's roles as Organization id → role id; the names go to the Project's store.
+  'roleId',
+  'organizationRoles',
   'members',
   'viewerIds',
   // What changed, by name, and where the values are.
@@ -84,12 +88,14 @@ export const PROJECTS_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'linkId',
   'recordKind',
   'recordId',
+  // Where a link came from when the platform made it — a code, never the source's id
+  // (`specs/223-project-value-and-parties/` research R-3).
+  'joinedFrom',
   // An attachment: the row and the library file, by id.
   'attachmentId',
   'assetId',
-  // The integration that wrote through `projectCommandPort`, a code
-  // (`specs/186-aggregate-ports/` R-4, D-293.6).
-  'source',
+  // The integration that wrote through `projectCommandPort` (`specs/186-aggregate-ports/`
+  // R-4, D-293.6) is the entry's own `callerSource`, never a key of the state (issue #2672).
 ]);
 
 /**
@@ -140,7 +146,7 @@ export function taskDefinitionSnapshot(task: ProjectStageTask): Record<string, u
 }
 
 /** The values of a Stage, a task-definition set or an attachment that the audit log may not hold. */
-export type ChildValueState = Pick<ProjectValueState, 'name' | 'taskTitles' | 'fileName'>;
+export type ChildValueState = Pick<ProjectValueState, 'name' | 'taskTitles' | 'fileName' | 'organizationRole'>;
 
 /**
  * Record what a write changed among the values of a Project's child — a

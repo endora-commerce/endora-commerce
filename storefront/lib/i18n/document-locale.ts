@@ -1,3 +1,5 @@
+import { CATALOGUE_LOCALES } from './messages';
+
 /**
  * The locale the root layout stamped on `<html lang>`.
  *
@@ -16,4 +18,15 @@ export const FALLBACK_LOCALE = 'en-US';
 export function documentLocale(): string {
   if (typeof document === 'undefined') return FALLBACK_LOCALE;
   return document.documentElement.lang || FALLBACK_LOCALE;
+}
+
+/** The shipped language the path's prefix names, or the fallback — for a document with no `lang` yet. */
+export function localeOfPath(pathname: string): string {
+  const prefix = (pathname.split('/')[1] ?? '').toLowerCase();
+  if (prefix === '') return FALLBACK_LOCALE;
+  return (
+    CATALOGUE_LOCALES.find((locale) => locale.toLowerCase() === prefix) ??
+    CATALOGUE_LOCALES.find((locale) => locale.toLowerCase().split('-')[0] === prefix) ??
+    FALLBACK_LOCALE
+  );
 }

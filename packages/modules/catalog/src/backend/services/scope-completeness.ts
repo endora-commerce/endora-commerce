@@ -19,7 +19,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SalesChannelMembershipPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { Product } from '../entities/product.entity.js';
-import { ProductUrlKey } from '../entities/product-url-key.entity.js';
+import { findProductUrlKeys } from './product-url-key-rows.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
 import type { CatalogAttributeReadService } from './catalog-attribute-read.service.js';
 
@@ -202,7 +202,7 @@ export class ScopeCompletenessGate {
   async facts(em: EntityManager, product: Product): Promise<CompletenessFacts> {
     // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).
     const overrides = await em.find(ProductValueOverride, { productId: product.id });
-    const urlKeys = await em.find(ProductUrlKey, { productId: product.id });
+    const urlKeys = await findProductUrlKeys(em, { productId: product.id });
     const views = await this.attributeRead.listAll();
     const setDefinitions = await attributeSetDefinitionIds(em, product.attributeSetId);
     return {

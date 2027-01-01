@@ -109,6 +109,29 @@ describe('TranslationSnapshotStore — the overlay layer is merged once per inva
     expect(store.overlayFor('pl', 'orders')).toBe(first);
   });
 
+  it('keeps the last writer of each key on the language snapshot, and drops a namespace that is off', async () => {
+    const store = new TranslationSnapshotStore({
+      em,
+      isPresent: (namespace) => namespace !== 'returns',
+    });
+    store.setOverlaySources([
+      overlay,
+      {
+        overlayId: 'ovl_b',
+        dependencies: [],
+        files: new Map<string, Map<string, Record<string, string>>>([
+          ['orders', new Map([['pl', { status: 'open' }]])],
+          ['returns', new Map([['pl', { title: 'R' }]])],
+        ]),
+      },
+    ]);
+    const snapshot = await store.get('pl');
+    expect(snapshot.overlay.get('orders')).toEqual({ title: 'A', status: 'open' });
+    expect(snapshot.overlayOwners.get('orders')).toEqual({ title: 'ovl_a', status: 'ovl_b' });
+    expect(snapshot.overlay.has('returns')).toBe(false);
+    expect(snapshot.overlayOwners.has('returns')).toBe(false);
+  });
+
   it('merges again after an invalidation (a module-state change moves presence)', () => {
     let present = true;
     const store = new TranslationSnapshotStore({ em, isPresent: () => present });

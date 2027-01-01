@@ -1,17 +1,22 @@
 import type { z } from 'zod';
 import {
+  ERROR_CODES,
   ORGANIZATION_FIELD_SET,
   adminPatchOrganizationRequestSchema,
+  definedOrderWithoutWarehouses,
   type OrganizationUpdateHookData,
   type OrganizationUpdateOutbox,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
+import { clearTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import type { Organization } from '../entities/organization.entity.js';
 import { organizationPatchAuditState, organizationPatchBaseline } from '../services/organization-audit-state.js';
+import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 import {
   applyCustomFieldMerge,
-  loadLiveOrganization,
+  lockLiveOrganization,
   type OrganizationCustomFieldMerge,
 } from './set-custom-field-values.command.js';
 
@@ -40,6 +45,8 @@ export type AdminOrganizationPatch = Omit<
  * never changes it, so `changedFields` cannot name it), and the sorted names of the columns (`changedFields`) and
  * custom fields (`changedCustomFields`) whose value differs — never the name,
  * the order e-mails or a custom-field value ({@link organizationPatchAuditState}).
+ * The values are a row of the module's own store, which the entry points at
+ * (issue #1031), read before the write under the row's lock.
  *
  * **The custom-field step is the port's.** It runs through
  * {@link applyCustomFieldMerge}, the step `organization.set_custom_field_values`
@@ -109,10 +116,12 @@ export function makeAdminPatchOrganizationCommand(input: {
       },
     },
     run: async ({ em }) => {
-      const org = await loadLiveOrganization(em, input.organizationId);
+      const org = await lockLiveOrganization(em, input.organizationId);
       input.assertCurrent(org);
       const baseline = organizationPatchBaseline(org);
+      const valuesBefore = organizationValues(org);
       const patch = changes as AdminOrganizationPatch;
+      const lackedWarehouses = definedOrderWithoutWarehouses(org.fulfilmentStrategy, org.fulfilmentStrategyWarehouseOrder);
       if (patch.name !== undefined) org.name = patch.name;
       if (patch.vatStatus !== undefined) org.vatStatus = patch.vatStatus;
       if (patch.orderConfirmationEmails !== undefined) org.orderConfirmationEmails = patch.orderConfirmationEmails;
@@ -120,14 +129,26 @@ export function makeAdminPatchOrganizationCommand(input: {
       if (patch.fulfilmentStrategyWarehouseOrder !== undefined) {
         org.fulfilmentStrategyWarehouseOrder = patch.fulfilmentStrategyWarehouseOrder;
       }
+      // Issue #3920 — one stored without its list before stays, so that the rest can still be saved.
+      if (!lackedWarehouses && definedOrderWithoutWarehouses(org.fulfilmentStrategy, org.fulfilmentStrategyWarehouseOrder)) {
+        throw new HttpError(
+          422,
+          ERROR_CODES.FULFILMENT_WAREHOUSE_ORDER_REQUIRED,
+          'The strategy defined_order needs at least one warehouse in its list.',
+          [{ path: 'fulfilmentStrategy' }],
+        );
+      }
       if (input.mergeCustomFieldValues) await applyCustomFieldMerge(org, input.mergeCustomFieldValues);
-      await em.flush();
+      const stored = await recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
       const state = organizationPatchAuditState(baseline, org);
       changed = {
         changedFields: state.after['changedFields'] as string[],
         changedCustomFields: state.after['changedCustomFields'] as string[],
       };
-      return { result: org, ...state };
+      // Issue #1878 — an operator took the Organization over: no late registry answer follows.
+      if (changed.changedFields.length + changed.changedCustomFields.length > 0) clearTaxIdRetry(org);
+      await em.flush();
+      return { result: org, before: state.before, after: { ...state.after, ...stored } };
     },
   };
 }

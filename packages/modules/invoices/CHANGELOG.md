@@ -1,5 +1,435 @@
 # @endora-commerce/mod-invoices
 
+## 0.117.0
+
+### Minor Changes
+
+- b478396: Issue #2787: the invoices module issues debit notes for damages withheld on returns.
+
+  - A debit note documents damages, or a contractual penalty, outside VAT: no rate, no net, no VAT summary. One per return case, one line per order line naming the RMA number, the product and the operator's reason; on a refused parcel _Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: product_ (damages for not taking delivery), without the reason. The note's lines, like its PDF, are in Polish. A note issued after the customer's data was erased, which leaves no reason, names the line with the generic `debitNote.reasonGeneric` (_związane ze zwrotem towaru_). It records the seller, the buyer, the order, the case, the day it was settled, and the VAT invoice and correction when they exist, and states that it was settled by set-off against the refund.
+  - Published as `debitNotePort`: `validateForReturn` is asked before any money moves, `issueForReturn` after the refund and the correction; asked again for a case, it answers the note already issued. A note with no amount is refused with `422 DEBIT_NOTE_EMPTY`.
+  - Numbered in a series of its own, `invoices.numbering.debit_note.pattern`, default `NK {seq}/{channel}/{YYYY}`; the system-default channel starts as `NK {seq}/{YYYY}`.
+  - `GET /api/v1/admin/debit-notes` (with `filter[orderId]` and `filter[returnCaseId]`), `GET /api/v1/admin/debit-notes/:id` and `GET /api/v1/admin/debit-notes/:id/pdf`, under `invoices:read` and the caller's reach. The PDF is a fixed layout, printed in Polish.
+  - _Debit notes_ is a tab of Invoices and a command-palette action, `open-debit-notes`. A note is never in the invoice list, the order's documents, the storefront or `invoiceReadPort`, and issuing it emits no event. Its audit entry, `debit_note.issued`, names the note and holds no amount.
+  - A VAT invoice records as paid what was received less what was refunded less the damages of the order's returns, so the invoice less its corrections is what was paid less the refunds less the damages.
+  - A fee the operator gave a reason for is named with that reason on the correction's line only. The correction's `correctionReason`, and the `invoice.corrected.v1` payload, state the fee in the generic wording (`lines.returnFeeReason`). A correction whose return withheld damages names no fee: its reason and cause are the return's, or the refusal's.
+  - Migration `20261221T135630_invoices_debit_notes` creates `debit_notes` and `debit_note_lines`.
+
+- ca55f0e: Issue #2787: the order's first VAT invoice documents the sale as delivered.
+
+  - The first VAT invoice carries every line at its ordered quantity, the whole discount, the delivery and the payment surcharge, whatever came back before it. A return settled before it no longer takes its goods off it; the returns module corrects each such return straight after the invoice. Invoices issued before the upgrade are not changed.
+  - `POST /api/v1/admin/orders/:orderId/invoices` no longer answers `422 INVOICE_ORDER_REFUNDED` with `details.reason` `returned_in_full`: an order returned in full is invoiced and corrected to zero. `refunded_in_full` still refuses an order whose payments were refunded in full outside any return.
+  - A VAT invoice no longer carries a _Retained on return_ line (`line_kind` `retained`); a proforma still does.
+  - An order whose payment status is `refunded` no longer counts every amount received as refunded when the refunds are documented by corrections: the invoice states paid what it charges.
+  - A correction line for a return reads _Zwrot towaru (zwrot RMA-… z dnia …)_ in Polish and _Returned goods (return RMA-… of …)_ in English, from `CorrectiveInvoiceInput.returnedOn`. With `includedComplaints` it reads _Zwrot towaru po reklamacji (reklamacja RMA-… uzgodniona …; zwrot RMA-… z dnia …)_; with `fee` it adds _potrącono `{kwota}` `{waluta}` brutto: opłata związana ze zwrotem towaru_. A withheld amount is never named a price reduction. A correction built without these fields is named as before.
+
+- bc7b1e9: Issue #2787: a parcel refused and never delivered stays off the order's first VAT invoice.
+
+  - The first VAT invoice leaves off the quantities of return cases marked _Parcel refused — never delivered_, with the discount they carried and the delivery and surcharge their refusal refunded. Nothing withheld on a refused parcel is charged on the VAT invoice, which never carries a _Retained on return_ line. Every other return is still corrected after the invoice.
+  - An order whose every parcel was refused is not invoiced: `422 INVOICE_ORDER_REFUNDED` with `details.reason` `returned_in_full`.
+  - A correction of a refused parcel names it, _Delivery refused (return RMA-… of …): product_ in English and its Polish equivalent in Polish, from the new keys `lines.deliveryRefused` and `lines.deliveryRefusedUnreferenced`.
+  - A corrective invoice with no line and no charge is refused at the port, from `validateCorrection` and `createCorrection`, before a number is drawn: `422 INVOICE_CORRECTION_EMPTY` with `details.originalInvoiceId`. An order with no invoice still answers `order_not_invoiced`.
+
+- 8976fb5: A corrective invoice states, once for the whole document, why it corrects and what caused it.
+
+  - A new correction stores `correctionReason`: the reason of its lines without the product, from the same wording and in the invoice's language, such as _Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)_. Lines that state different reasons give each reason once, joined with `; `. A text longer than 256 characters first lists fewer of the complaints a returned line folds in, ending the list with `…` and always keeping the return and its day; still too long, it keeps as many whole reasons as fit and ends with `; …`. A correction that credits only the delivery or the surcharge states its return. A caller that sends no return day gets the same wording without the day, such as _Zwrot towaru (zwrot RMA-…)_, so every new correction has a reason; the line names of such a caller stay the bare product names.
+  - It also stores `correctionCause`: `return`, `complaint`, `refused_parcel`, or `mixed` when more than one applies, such as a line returned in full after the complaints it folds in.
+  - Both are on `GET /api/v1/admin/invoices/:id`, on the `invoiceReadPort` record and on the `invoice.corrected.v1` payload. They are `null` on any other kind of invoice and on a correction issued before this release. Migration `20261222T073820_invoices_correction_reason` adds the two nullable columns and fills in nothing.
+  - The correction PDF prints the reason under the title, labelled by the new key `pdf.label.correctionReason` (_Przyczyna korekty_ in Polish, _Reason for correction_ in English).
+  - A complaint's price reduction is named _Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny: product_ in Polish and _Accepted complaint (RMA-… agreed 2026-12-10) – price reduction: product_ in English (`lines.priceReductionAgreed`, and `lines.priceReductionAgreedUnreferenced` without the RMA number). Lines already issued keep their name.
+
+### Patch Changes
+
+- f0e033f: Issue #2819: `InvoiceRecord`, the shape `invoiceReadPort` returns, carries `origin` (`platform` or `erp_import`), so a module reading an order's invoices can tell a VAT invoice the platform issued from one imported from an ERP. An implementation of `invoiceReadPort` outside this repository has to set it; one that only reads the records needs no change.
+- 28f1de2: Issue #2903: a return settlement retried with other damages than the debit note already issued for the case, or with no damages at all, is refused.
+
+  - `ERROR_CODES.DEBIT_NOTE_AMOUNT_CHANGED` (422): a debit note asked again for a return case with other line amounts or another total than the note issued for it, or a settlement of the case that withholds no damages while its note stands.
+  - `DebitNotePort.validateNoNoteForReturn(returnCaseId)`: refuses with `DEBIT_NOTE_AMOUNT_CHANGED`, `requestedTotal` `0.00` and no `requestedLines`, when a note is already issued for the case; a case with no note answers nothing. A first note with no line stays `DEBIT_NOTE_EMPTY`.
+  - `debitNotePort.validateForReturn` and `issueForReturn` compare the note already issued for the case with the input: the same amount on each order line and the same total answer that note, as before; other amounts are refused with `422 DEBIT_NOTE_AMOUNT_CHANGED` and nothing is issued. `details` carry the issued note's `debitNoteId`, `number`, `currency`, `total`, `lines` and `lineAmounts`, beside `requestedTotal` and `requestedLines`, with `returnCaseId`. The English and Polish sentences name the note's number, total and amount on each line.
+  - A settlement whose last step failed after the note was issued can be settled again. With the same damages it takes that note; with other damages, or with none (every line refunded in full, or the amount withheld as a fee), it is refused before the refund and the correction, and the case page shows the sentence. While `invoices` is off nothing is asked, and a settlement without damages settles as before.
+
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [836f7f8]
+- Updated dependencies [3ec0362]
+- Updated dependencies [54e30a6]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/page-builder-admin@0.117.0
+  - @endora-commerce/page-builder-core@0.117.0
+  - @endora-commerce/email-components@0.117.0
+
+## 0.116.0
+
+### Minor Changes
+
+- 44b600e: Issue #1364 — a complaint settled with a refund or a credit before a proforma is issued is shown on that proforma as a price reduction of the goods the buyer keeps, so the proforma is what was paid less what was refunded. The line (`line_kind` `price_reduction`, named _Obniżka ceny (reklamacja): product_) has quantity 0, the product's VAT rate, unit and order item, and a negative value: its net comes from the rate row's target and it carries no discount. Per order line it is netted against what a return withheld: one `retained` line, one price reduction, or none. Every complaint whose settlement is recorded counts, whatever state its refund is in, so a refund still waiting for a person shows as an overpayment until it is paid. With `returns` switched off nothing changes. A VAT invoice never carries the line: see the issue #2754 changeset.
+
+  **Behaviour change on upgrade.** A proforma can now carry a line with `quantity` 0 and a negative `netValue` at a non-zero VAT rate, a shape only corrections had before. Read its value from `netValue` / `grossValue`.
+
+- bba807c: Issue #2754 — a VAT invoice issued after a complaint was settled with a refund or a credit charges the goods at full value and carries no price-reduction line. Straight after it, under the order's returns lock, `InvoiceService` asks `returnCaseCommandPort.issuePendingCorrectiveInvoices` to issue the complaint's corrective invoice through the existing corrective path: it references the invoice, carries its sale date and reduces the goods at their VAT rate. The invoice's `paidTotal` does not net such a complaint's refund out; the correction accounts for it. On a gateway order the rule holds per refund, whatever its settlement state, and takes back from what `payments` recorded only what the order's other gateway refunds do not account for: a webhook that has reflected another refund and not yet the complaint's shows no overpayment, and a `pending_manual` refund paid out later is never netted. A proforma still nets it.
+
+  `POST /api/v1/admin/orders/:orderId/invoices` answers `corrections` for a VAT invoice: each correction issued and each that failed with its error code. A failed correction leaves the invoice issued, and so does any other error after the invoice is saved: the call into `returns` is caught as a whole, so the issue still answers 201 and still sends the invoice's e-mail, and the error is one `failed` entry with `returnCaseId: null` (`MODULE_DISABLED` when `returns` was switched off in between, else the error's code or `INTERNAL`). `InvoiceService.issueWithOutcome` returns the detail and the corrections and never rejects for them; `issue` is unchanged.
+
+  A complaint correction's line now names the day the reduction was agreed: _Obniżka ceny (reklamacja RMA-…, uzgodniona YYYY-MM-DD): product_ (`lines.priceReductionAgreed`, `lines.priceReductionAgreedUnreferenced`), before or after the invoice alike. The corrective path no longer looks for a price reduction on the invoice it corrects, since a VAT invoice never carries one; no release shipped an invoice that did.
+
+  The manifest declares the new non-binding edge on `returns` (`returnCaseCommandPort`, `degrades-without`): with `returns` off, no correction follows an invoice.
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 9e65edd: Every admin date field is entered with the admin kit's `DateInput`, so it shows and reads the day
+  in the admin UI language instead of the browser's locale (`DD.MM.RRRR` for a Polish admin,
+  `MM/DD/YYYY` for an English one) and offers the kit's calendar:
+
+  - the kit: declared forms' date controls, the custom-field values panel and the custom-field list
+    filters;
+  - CRM: the opportunity filters and board filters, the event dialog's date, the calendar's
+    _Go to date_, the analytics range, the new-opportunity page and the opportunity's expected close;
+  - forms: the entries filter range; invoices and orders: the list filters;
+  - projects: the stage deadline, the analytics range, the new-project page and the overview's
+    start date;
+  - tasks: the due and start dates on the new-task form, the task's facts and the list filters.
+
+  The values sent are unchanged (`YYYY-MM-DD`). The CRM and projects analytics range names an
+  inverted range once, for both days, rather than each day adding a bound error of its own. Date
+  and time fields (`datetime-local`) and time fields stay native.
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 2c3993f: Messages composed outside a request follow every enabled language, not only English and Polish:
+  the order status push (`pwa`) and the quote request push (`quote_requests`), the order
+  confirmation written in code (`orders`), the contact-form e-mail (`cms`), the shop and submitter
+  e-mails of a form (`forms`) and the sample values of the transactional e-mail preview
+  (`transactional_emails`) are worded in the primary language of the reader's language when that is
+  enabled, and in English otherwise. An order status in a push is named in the operator-text order:
+  the push's language, the same primary language, the status's default name, English, then the
+  code; the contact-form e-mail names the channel the same way. The invoice PDF labels take any
+  enabled language too (`invoices`); invoices are still printed in Polish.
+- d9057e9: Issuing an invoice or a proforma runs as the `invoice.issued` Command, and issuing a correction as the `invoice.corrected` Command. The document, its lines, its number and its one audit-log entry commit together, and a refused issuance leaves neither the document nor an entry. Until now the entry was written after the document had committed, and a failure to write it was ignored. The entry names the operator in scope: the one who issued the invoice, the one who settled the return a correction belongs to, or the one whose order status change triggered automatic issuance. Until now a correction's entry, and the entry of an automatically issued invoice, named no operator. The action names, the object and the recorded state are unchanged. `InvoiceService` and `CorrectiveInvoiceProvider` take the Command Bus in place of the audit writer they took before, and `invoicesModule` takes `commandBus` in place of `audit`. Issuing a correction now needs a tenant context, as issuing an invoice already did.
+- 40d3506: The invoice template editor's canvas draws the labels a template leaves empty in the language of the document being edited for any enabled language, read by its primary subtag (`de-DE` reads German), as the generated PDF does. Before, a document in a language other than English or Polish showed English (or Polish) labels on the canvas. While that language's wording is loading, when it cannot be read, and for a label it does not translate, the canvas shows English.
+- d6817f3: The Line items table's own texts (the _No._ column's label, the _Other items_ heading and the
+  item count of a grouped table) are read from the `document_templates` bundle in the document's
+  language, so any language enabled on the Languages screen and the wording set on the Translations
+  screen reach the PDF and the editor's canvas. English and Polish stay the fallback. The module now
+  declares `_i18n` as a dependency; `_i18n` cannot be switched off, so no operator choice changes.
+  `DocumentTypeRegistry` takes an optional translator as its third constructor argument and
+  `DocumentRendererDeps` an optional `translator`. The invoice template canvas reads its tree's
+  language through `useTranslationIn`, with no change in what it draws.
+- 18e5e64: Admin responses name sales channels, products and order statuses in the language the admin reads the response in, any enabled one. A German admin used to read the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, English, any stored name, then the code or SKU.
+
+  - `audit_logs`: the recent-activity card's product names, from the catalog's live name and from the entry's own per-language name.
+  - `catalog`: the product editor's channel names and, at the Global scope, the media library's alternate text; a product's name on the recent-activity card.
+  - `document_templates`: a template's channel name in the list, the detail and every write's answer.
+  - `invoices`: the channel named when an issued invoice number is already used by another channel.
+  - `settings`: the channel names a setting's write check reads, such as the invoice numbering pattern's refusal.
+  - `orders`: an order's status in the admin search results.
+
+- 2b95124: Issue #2663 — the invoice detail (`buildDetail`, `GET /api/v1/admin/invoices/:id`) publishes each line's stored `orderItemId` and `lineKind` for invoices, proformas and corrective invoices, `null` where the line records none. A price reduction can now be matched to the goods line it reduces through `orderItemId`. No migration; no amount changes.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [eba135e]
+- Updated dependencies [0e63690]
+- Updated dependencies [eba135e]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [a202da3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [a202da3]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/page-builder-admin@0.116.0
+  - @endora-commerce/page-builder-core@0.116.0
+  - @endora-commerce/email-components@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

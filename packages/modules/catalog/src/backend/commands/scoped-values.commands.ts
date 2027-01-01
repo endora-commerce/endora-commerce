@@ -1,3 +1,4 @@
+import type { HiddenProducts } from '../services/admin-product-visibility.js';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
@@ -18,12 +19,12 @@ import {
   type ProductScopedValuesHookData,
   type ProductScopedValuesHookScope,
   type ScopedWriteOp,
-  type SeoProductMetaField,
-  type SeoProductMetaOwnValue,
+  type SeoProductWritableField,
   type SeoProductMetaWritePort,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { withProductStatusHookData } from './product-status-hook-data.js';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 
 import { globalScopeFields } from '../services/product-availability.service.js';
@@ -31,9 +32,7 @@ import { toChannelRecord, toLanguageRecord } from '../services/product-scopes.se
 import type { ScopeCompletenessGate } from '../services/scope-completeness.js';
 import {
   auditStates,
-  boundedAuditCell,
   bumpScopeVersion,
-  SCOPE_KEY,
   isRemovalOnly,
   opValue,
   ownValues,
@@ -44,10 +43,12 @@ import {
   type WriteProbe,
 } from '../services/scoped-values-save.service.js';
 import { cellChanges } from '../services/scoped-values-import.js';
+import { addSeoAudit, seoChangedFields } from '../services/product-seo-cells.js';
 import { productOutbox, scopedValuesHookScope } from './product-hook-data.js';
 import { assertGlobalOnlyFields, useTargetAttributeSet } from '../services/scoped-values-global-only.js';
 import type { LinkableAssetReader } from '../services/linkable-asset.js';
-import { loadScopedState, resolveRequestScope, type ScopedProductState } from '../services/scoped-values-state.js';
+import { loadScopedState, pendingScopeOptions, resolveRequestScope, type ScopedProductState } from '../services/scoped-values-state.js';
+import type { GovernedChannelsSource } from '../services/governed-pending.js';
 
 /**
  * Feature 174 (T038; `contracts/scoped-values-api.md` §3) — the Command `product.scoped_values.save`:
@@ -64,6 +65,11 @@ import { loadScopedState, resolveRequestScope, type ScopedProductState } from '.
 export interface ScopedValuesCommandDeps {
   membership: Pick<SalesChannelMembershipPort, 'listChannelsForEntity'>;
   listAttributes: () => Promise<CatalogAttributeView[]>;
+  /**
+   * Spec 202 T070 (FR-093) — the governed channels, presence-probed by the wiring; absent = none
+   * (a non-member channel is `SCOPE_INVALID`, as before).
+   */
+  governedChannels?: GovernedChannelsSource;
   gate?: ScopeCompletenessGate | undefined;
   /**
    * The URL-key step (T039): writes the key at the scope under the URL-key service's locks and
@@ -71,7 +77,14 @@ export interface ScopedValuesCommandDeps {
    */
   writeUrlKey?: (
     em: EntityManager,
-    input: { productId: string; scope: ScopeRef; cell: PlannedCell; confirmTakeover: readonly string[] },
+    input: {
+      productId: string;
+      scope: ScopeRef;
+      cell: PlannedCell;
+      confirmTakeover: readonly string[];
+      /** Spec 202 (FR-082) — the products hidden from the operator. */
+      hidden: HiddenProducts;
+    },
   ) => Promise<{ before: Record<string, unknown>; after: Record<string, unknown> }>;
   /** Step 3a (R21) — the organisations an audience names must exist. */
   organizations?: Pick<OrganizationDetailsPort, 'findByIds'> | undefined;
@@ -118,10 +131,12 @@ export function scopedValuesSaveCommand(
   productId: string,
   body: SaveScopedValuesRequest,
   completeness: ScopeCompletenessGateMode | undefined,
+  hidden: HiddenProducts,
 ): Command<ScopedValuesSaveResult> {
   // `specs/193-admin-form-extensions/` FR-112 — the one scope this save wrote, for the hook data.
   let hookScopes: ProductScopedValuesHookScope[] = [];
-  return {
+  // Spec 202 T049 — hookable (`CATALOG_HOOKABLE_ACTIONS.productScopedValuesSave`).
+  return withProductStatusHookData({
     action: 'product.scoped_values.save',
     objectType: 'product',
     objectId: productId,
@@ -130,7 +145,7 @@ export function scopedValuesSaveCommand(
       await bumpScopeVersion(em, productId, body.version);
       const state = await loadScopedState(em, productId, deps);
       const removalOnly = isRemovalOnly(body.changes);
-      const scope = resolveRequestScope(state.members, body.scope, { removalOnly });
+      const scope = resolveRequestScope(state.members, body.scope, { removalOnly, ...pendingScopeOptions(state) });
       // Step 3a (code review 1) — a set change plans the attribute cells against the new set.
       if (scope.level === 'global') await useTargetAttributeSet(em, deps, state, body.changes.product?.attributeSetId);
       const plan = planScopedSave(state, scope, body.changes);
@@ -145,7 +160,7 @@ export function scopedValuesSaveCommand(
       const scopesBefore = snapshot(state);
 
       // Step 4 — the SEO cells' before-state, read through `seo` on this transaction.
-      const seoFields = Object.keys(seoChanges) as SeoProductMetaField[];
+      const seoFields = Object.keys(seoChanges) as SeoProductWritableField[];
       const seo = seoFields.length > 0 ? seoPort(deps) : undefined;
       const seoBefore = seo ? await seo.readWithin(em, { productId, scope, fields: seoFields }) : {};
 
@@ -160,6 +175,7 @@ export function scopedValuesSaveCommand(
           scope,
           cell: urlKeyCell,
           confirmTakeover: body.changes.confirmTakeover ?? [],
+          hidden,
         });
       }
 
@@ -175,8 +191,22 @@ export function scopedValuesSaveCommand(
           : [];
 
       const audit = auditStates(plan, before);
-      const changedFields = seoFields.length > 0 ? [...new Set([...plan.changedFields, 'seo'])] : plan.changedFields;
-      if (seoFields.length > 0) addSeoAudit(audit, scope, seoBefore, seoChanges, changedFields);
+      // Spec 216 (OQ-7, ruled B on 2026-12-23) — `seo` and `seo:<field>` for each SEO field saved.
+      const changedFields = seoFields.length > 0 ? [...new Set([...plan.changedFields, ...seoChangedFields(seoFields)])] : plan.changedFields;
+      if (seoFields.length > 0) {
+        // Step 9 — the SEO cells, keyed `seo:<field>@<scope>`, and the re-applicable `changes.seo` body.
+        addSeoAudit(
+          { before: audit.before['cells'] as Record<string, unknown>, after: audit.after['cells'] as Record<string, unknown> },
+          scope,
+          seoBefore,
+          seoChanges,
+          {
+            before: ((audit.before['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>,
+            after: ((audit.after['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>,
+          },
+        );
+        audit.after['changedFields'] = changedFields;
+      }
       if (urlKeySideEffects) {
         audit.before['urlKey'] = urlKeySideEffects.before;
         audit.after['urlKey'] = urlKeySideEffects.after;
@@ -201,13 +231,16 @@ export function scopedValuesSaveCommand(
     // FR-112 — `PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave`.
     hookData: (): ProductScopedValuesHookData => ({ productId, scopes: hookScopes }),
     outboxData: ({ changedFields }) => productOutbox(productId, changedFields),
-  };
+  }, [productId]);
 }
 
-/** The SEO cells of a save as write ops; absent and `""` cells are no change. */
-function seoChangesOf(changes: SaveScopedValuesRequest['changes']): Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>> {
-  const out: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>> = {};
-  for (const [field, raw] of Object.entries(changes.seo ?? {}) as Array<[SeoProductMetaField, unknown]>) {
+/**
+ * The SEO cells of a save as write ops — the five metadata fields and, since spec 220, the page
+ * directives (`robots`, `canonical`); absent and `""` cells are no change.
+ */
+function seoChangesOf(changes: SaveScopedValuesRequest['changes']): Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>> {
+  const out: Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>> = {};
+  for (const [field, raw] of Object.entries(changes.seo ?? {}) as Array<[SeoProductWritableField, unknown]>) {
     if (raw === undefined) continue;
     const op = toScopedWriteOp(raw as never) as ScopedWriteOp<string> | undefined;
     if (op !== undefined) out[field] = op;
@@ -220,33 +253,6 @@ function seoPort(deps: ScopedValuesCommandDeps): Pick<SeoProductMetaWritePort<En
     throw new HttpError(503, ERROR_CODES.MODULE_DISABLED, 'SEO is not available, so SEO fields cannot be saved.');
   }
   return deps.seoWrite();
-}
-
-/** Step 9 — the SEO cells in the audit entry, keyed `seo:<field>@<scope>`, and in the re-applicable body. */
-function addSeoAudit(
-  audit: { before: Record<string, unknown>; after: Record<string, unknown> },
-  scope: ScopeRef,
-  before: Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>,
-  changes: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>>,
-  changedFields: string[],
-): void {
-  const key = SCOPE_KEY(scope);
-  const beforeCells = audit.before['cells'] as Record<string, unknown>;
-  const afterCells = audit.after['cells'] as Record<string, unknown>;
-  const beforeBody = ((audit.before['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>;
-  const afterBody = ((audit.after['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>;
-  for (const [field, op] of Object.entries(changes) as Array<[SeoProductMetaField, ScopedWriteOp<string>]>) {
-    const was = before[field];
-    const wasBody = !was || 'inherited' in was ? { inherit: true } : typeof was.own === 'string' ? was.own : null;
-    const nowBody = op.op === 'set' ? op.value : op.op === 'empty' ? null : { inherit: true };
-    const display = (value: unknown) =>
-      value === null ? { empty: true } : typeof value === 'object' ? { inherited: true } : boundedAuditCell(value);
-    beforeCells[`seo:${field}@${key}`] = display(wasBody);
-    afterCells[`seo:${field}@${key}`] = display(nowBody);
-    beforeBody[field] = boundedAuditCell(wasBody);
-    afterBody[field] = boundedAuditCell(nowBody);
-  }
-  audit.after['changedFields'] = changedFields;
 }
 
 /** Step 3a (R21) — every organisation id an audience cell names exists; else `invalid`, nothing written. */
@@ -294,7 +300,7 @@ export interface CopyPlan {
  * empty value of a required field). `toChannelIds` deduplicated; the source channel skipped.
  */
 export function planCopy(state: ScopedProductState, body: CopyScopedValueRequest): CopyPlan {
-  const resolved = resolveRequestScope(state.members, body.from);
+  const resolved = resolveRequestScope(state.members, body.from, pendingScopeOptions(state));
   // The body names a channel and a language, so the scope is a C×L one.
   const from = resolved as Extract<ScopeRef, { level: 'channel_language' }>;
   const refuse = (reason: 'not_supported' | 'source_inherits') =>
@@ -308,7 +314,7 @@ export function planCopy(state: ScopedProductState, body: CopyScopedValueRequest
 
   const targets = [...new Set(body.toChannelIds)].filter((channelId) => channelId !== from.channelId);
   const plans = targets.map((channelId) => {
-    const scope = resolveRequestScope(state.members, { channelId, languageCode: body.from.languageCode });
+    const scope = resolveRequestScope(state.members, { channelId, languageCode: body.from.languageCode }, pendingScopeOptions(state));
     return { channelId, plan: planScopedSave(state, scope, changes) };
   });
   const overwrites: CopyPlan['overwrites'] = [];

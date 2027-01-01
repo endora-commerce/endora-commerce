@@ -44,7 +44,11 @@ import { CreatedQuoteRequestNotice, NewQuoteRequestButton } from './NewQuoteRequ
 
 const KINDS: readonly ProjectRecordKind[] = ['order', 'quote_request', 'opportunity'];
 
-/** The module that owns each kind, and the code it reads its records with. */
+/**
+ * The module that owns each kind, and the code linking one of its records asks for — the code
+ * that kind is read with, except a Quote Request's: linking one stays on `rfqs:handle`, while
+ * opening one also accepts `rfqs:read` (issue #3238, `mayOpen` below).
+ */
 const OWNER: Readonly<Record<ProjectRecordKind, { module: string; readPermission: string }>> = {
   order: { module: 'orders', readPermission: 'orders:read' },
   quote_request: { module: 'quote_requests', readPermission: 'rfqs:handle' },
@@ -62,7 +66,9 @@ export interface LinkedRecordsProps {
 export function LinkedRecords({ project, onLinksChanged }: LinkedRecordsProps): ReactNode {
   const t = useTranslation('projects');
   const { isPresent } = useModulePresence();
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasAnyPermission } = useAuth();
+  /** Issue #3238 — a Quote Request's page opens to either code. */
+  const mayOpenQuoteRequests = hasAnyPermission(['rfqs:read', 'rfqs:handle']);
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [notice, setNotice] = useState('');
   const sequence = useRef(0);
@@ -138,7 +144,7 @@ export function LinkedRecords({ project, onLinksChanged }: LinkedRecordsProps): 
                   <CreatedQuoteRequestNotice
                     links={links}
                     reload={load}
-                    canOpen={hasPermission(OWNER[kind].readPermission)}
+                    canOpen={mayOpenQuoteRequests}
                     {...(onLinksChanged ? { onLinked: onLinksChanged } : {})}
                   />
                 </div>
@@ -168,15 +174,16 @@ interface LinkGroupProps {
   create?: ReactNode;
 }
 
-function amountLabel(link: ProjectLink): string | null {
+function amountLabel(link: ProjectLink, language: string): string | null {
   if (link.amount === undefined || link.currency === undefined) return null;
   const amount = Number(link.amount);
-  return Number.isFinite(amount) ? formatMoney(amount, link.currency) : null;
+  return Number.isFinite(amount) ? formatMoney(amount, link.currency, language) : null;
 }
 
 /** One kind: its links, then — for a writer who may — the picker. */
 function LinkGroup(props: LinkGroupProps): ReactNode {
   const { kind, links } = props;
+  const { language } = useAppLanguage();
   const t = useTranslation('projects');
   const headingId = useId();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -208,7 +215,7 @@ function LinkGroup(props: LinkGroupProps): ReactNode {
       ) : (
         <ul className="divide-y text-sm">
           {links.map((link) => {
-            const amount = amountLabel(link);
+            const amount = amountLabel(link, language);
             return (
               <li key={link.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
                 {link.available && link.number ? (

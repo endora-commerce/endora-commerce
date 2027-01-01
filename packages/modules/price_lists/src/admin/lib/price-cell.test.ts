@@ -150,6 +150,16 @@ describe('formatPriceCell', () => {
     expect(formatPriceCell({ type: 'amount', amount: '0.0000' }, 'en')).toBe('+0.00');
   });
 
+  it('uses the decimal separator of any admin language, not only Polish (#2598)', () => {
+    expect(formatPriceCell({ type: 'fixed', amount: '1234.5000' }, 'de')).toBe('1234,50');
+    expect(formatPriceCell({ type: 'amount', amount: '3.5000' }, 'fr')).toBe('+3,50');
+    expect(formatPriceCell({ type: 'percent', percent: '-2.50' }, 'de-AT')).toBe('-2,5%');
+    expect(formatPriceCell({ type: 'fixed', amount: '1234.5000' }, 'en-GB')).toBe('1234.50');
+    expect(formatPriceCell({ type: 'fixed', amount: '1234.5000' }, 'ja')).toBe('1234.50');
+    // A tag `Intl` cannot read is written with a point.
+    expect(formatPriceCell({ type: 'fixed', amount: '1.0000' }, 'not a tag')).toBe('1.00');
+  });
+
   it('round-trips through the parser in both languages', () => {
     const prices: PriceBookRowPrice[] = [
       { type: 'fixed', amount: '95.5000' },
@@ -159,7 +169,7 @@ describe('formatPriceCell', () => {
       { type: 'amount', amount: '-3.2500' },
       { type: 'amount', amount: '0.0000' },
     ];
-    for (const language of ['en', 'pl'] as const) {
+    for (const language of ['en', 'pl', 'de'] as const) {
       for (const p of prices) {
         const text = formatPriceCell(p, language);
         const back = parsePriceCell(text, { selection: PRODUCT });

@@ -6,6 +6,7 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
 import { branchSearchAnswer, chooseBranchAndContact, partyCandidatesAnswer } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Feature 175 (`specs/175-buyer-input-custom-fields/` FR-019, FR-039,
@@ -100,10 +101,10 @@ beforeEach(() => {
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) =>
+  postSpy.mockImplementation((path: string, body?: unknown) =>
     Promise.resolve(
       path === '/api/v1/admin/price-books/resolve'
-        ? { data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] }
+        ? answerEveryLine(body as ResolveBody, () => '10.00')
         : { data: { id: 'new-rfq-1' } },
     ),
   );
@@ -130,7 +131,7 @@ async function fillRequest(): Promise<HTMLElement> {
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));
   await waitFor(() =>
-    expect(screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue(10),
+    expect(screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue('10.00'),
   );
   const submit = screen.getByText('rfqCreate.submit');
   await waitFor(() => expect(submit).not.toBeDisabled());
@@ -149,9 +150,9 @@ describe('RfqCreatePage — custom fields (feature 175)', () => {
   });
 
   it('says a refusal at the field it names and keeps the form', async () => {
-    postSpy.mockImplementation((path: string) => {
+    postSpy.mockImplementation((path: string, body?: unknown) => {
       if (path === '/api/v1/admin/price-books/resolve') {
-        return Promise.resolve({ data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] });
+        return Promise.resolve(answerEveryLine(body as ResolveBody, () => '10.00'));
       }
       return Promise.reject(
         new ApiError(422, {

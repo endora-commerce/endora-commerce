@@ -33,7 +33,7 @@ interface ActionRow {
   description_key: string | null;
   icon: string;
   target_route: string;
-  required_permission: string | null;
+  required_permissions: string[] | null;
   keywords: string[];
   weight: number;
   version: number;
@@ -47,7 +47,7 @@ function row(moduleId: string, actionId: string): ActionRow {
     description_key: null,
     icon: 'Package',
     target_route: `/${moduleId}`,
-    required_permission: null,
+    required_permissions: null,
     keywords: [],
     weight: 100,
     version: 3,

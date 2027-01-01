@@ -14,10 +14,10 @@ import {
   type PromotionRule,
   isUuidShape,
 } from '@endora-commerce/contracts';
-import { linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
+import { lineGrossExact, linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Promotion } from '../entities/promotion.entity.js';
 import { PromotionRuleEntity } from '../entities/promotion-rule.entity.js';
 import { PromotionCoupon } from '../entities/promotion-coupon.entity.js';
@@ -40,9 +40,12 @@ import {
   type UsageContext,
 } from './promotion-usage-service.js';
 import type { CartApplyContext } from '../actions/types.js';
+import { LineDiscounts } from './line-discounts.js';
 import { makeCreatePromotionCommand, type PromotionInputValidator } from '../commands/create-promotion.command.js';
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
+import { makeDeletePromotionCommand, PromotionToDeleteMissingError } from '../commands/delete-promotion.command.js';
 import type { UpsertPromotionInput } from './promotion-data.js';
+import { assertRuleValues } from './rule-values-refusal.js';
 
 export type { UpsertPromotionInput } from './promotion-data.js';
 
@@ -170,23 +173,13 @@ export class PromotionService {
      */
     private readonly resolveOrganizationStatus: (orgId: string) => Promise<string | null>,
     /**
-     * Feature 054 — co-transactional audit sink (`audit_log_entries`),
-     * Principle XIII.
-     *
-     * **Required** (issue #251). Without it every promotion create, update and
-     * delete committed with no audit row, which is not a degrade — it is the
-     * write happening unrecorded. `auditLogService` is a platform-owned
-     * container name that every composition supplies, so there was never a
-     * composition the absent branch described.
-     */
-    private readonly auditLog: AuditPort,
-    /**
      * Issue #1844 — the Command Bus the promotion create and edit run through
      * (Principle XIII). Both are hookable (`PROMOTION_HOOKABLE_ACTIONS`), so the
      * bus records their one audit entry and runs the hooks on their
-     * transaction; `auditLog` above stays for the delete, which is not a
-     * Command yet. **Required**, for the reason the four before it are: every
-     * composition has a bus.
+     * transaction. The delete runs through it too since issue #2474, which
+     * retired the hand-written audit sink this argument list used to carry.
+     * **Required**, for the reason the four before it are: every composition
+     * has a bus.
      */
     private readonly commandBus: Pick<CommandBus, 'run'>,
     /** Feature 012 / US8 — audit sink for FR-039 skip-on-toggle events. */
@@ -197,23 +190,6 @@ export class PromotionService {
     private readonly actionRegistry: PromotionActionRegistry = createPromotionActionRegistry(),
   ) {
     this.usageService = new PromotionUsageService(emFactory);
-  }
-
-  /** Feature 054 — co-transactional promotion audit on `em` (actor from context). */
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    recordAuditFromContext(this.auditLog, em, {
-      action,
-      objectType: 'promotion',
-      objectId,
-      stateBefore,
-      stateAfter,
-    });
   }
 
   private readonly usageService: PromotionUsageService;
@@ -305,6 +281,7 @@ export class PromotionService {
     if (input.criteria) {
       await this.validateCriteria(input.criteria);
     }
+    assertRuleValues(input.rule, existing?.ruleDefinition);
     if (input.action && !this.actionRegistry.has(input.action.type)) {
       throw new HttpError(
         400,
@@ -329,13 +306,17 @@ export class PromotionService {
     }
   }
 
+  /**
+   * The `promotion.delete` Command (issue #2474). An id that is not a uuid, or
+   * names no promotion, is a quiet no-op that records nothing and runs no hook.
+   */
   async remove(id: string): Promise<void> {
-    const em = this.emFactory();
     if (!isUuidShape(id)) return;
-    const row = await em.findOne(Promotion, { id });
-    if (!row) return;
-    this.#audit(em, 'promotion.delete', row.id, { name: row.name, code: row.code }, null);
-    await em.remove(row).flush();
+    try {
+      await this.commandBus.run(makeDeletePromotionCommand(id));
+    } catch (err) {
+      if (!(err instanceof PromotionToDeleteMissingError)) throw err;
+    }
   }
 
   private async validateCurrency(
@@ -375,7 +356,7 @@ export class PromotionService {
 
     // Feature 045 (US3) — resolve a presented code through the coupon table
     // (legacy `promotions.code` gating is preserved below for back-compat).
-    let couponMatch: { promotionId: string; couponId: string } | null = null;
+    let couponMatch: { promotionId: string; couponId: string; coupon: PromotionCoupon } | null = null;
     const couponedPromotionIds = new Set<string>();
     if (all.length > 0) {
       const coupons = await em.find(PromotionCoupon, {
@@ -385,7 +366,7 @@ export class PromotionService {
       for (const c of coupons) couponedPromotionIds.add(c.promotionId);
       if (snapshot.promotionCode) {
         const match = coupons.find((c) => c.code === snapshot.promotionCode);
-        if (match) couponMatch = { promotionId: match.promotionId, couponId: match.id };
+        if (match) couponMatch = { promotionId: match.promotionId, couponId: match.id, coupon: match };
       }
     }
 
@@ -480,7 +461,7 @@ export class PromotionService {
     const exhausted = await this.usageService.filterExhausted(eligible, {
       organizationId: snapshot.organizationId,
       customerAccountId: snapshot.customerAccountId ?? null,
-    });
+    }, couponMatch?.coupon ?? null);
     if (exhausted.size > 0) eligible = eligible.filter((p) => !exhausted.has(p.id));
 
     // Feature 045 — apply in priority order (DESC) with deterministic
@@ -534,6 +515,8 @@ export class PromotionService {
     let workingDelivery = snapshot.deliveryTotal;
     let discountTotal = 0;
     const applied: PromotionApplication['appliedPromotions'] = [];
+    // Issue #926 — which line each discount comes off, so its VAT falls at that line's rate.
+    const lineDiscounts = new LineDiscounts(hydratedSnapshot.lines);
 
     for (const promotion of eligible) {
       // Feature 045 — action-based promotion: evaluate the typed rule, then
@@ -551,7 +534,11 @@ export class PromotionService {
           currency: snapshot.currency,
         };
         const result = this.actionRegistry.apply(action, applyCtx);
-        const subDelta = round2(Math.max(0, Math.min(result.discountSubtotalDelta, workingGross)));
+        // What was really taken: less than asked where earlier promotions emptied the lines it applies to.
+        const subDelta = lineDiscounts.take(
+          round2(Math.max(0, Math.min(result.discountSubtotalDelta, workingGross))),
+          lineDiscounts.weightsOf(result),
+        );
         const delDelta = round2(Math.max(0, Math.min(result.discountDeliveryDelta, workingDelivery)));
         const amount = round2(subDelta + delDelta);
         if (amount <= 0) continue;
@@ -592,6 +579,12 @@ export class PromotionService {
       if (amount <= 0) continue;
 
       if (promotion.kind !== 'free_delivery') {
+        // An earlier promotion may have left less of the matching lines than this one takes.
+        amount = lineDiscounts.take(
+          Math.min(amount, workingGross),
+          hydratedSnapshot.lines.map((line) => (matching.includes(line) ? lineGrossExact(line) : 0)),
+        );
+        if (amount <= 0) continue;
         workingSubtotal = Math.max(0, round2(workingSubtotal - amount));
         workingGross = Math.max(0, round2(workingGross - amount));
       }
@@ -614,6 +607,7 @@ export class PromotionService {
       deliveryTotal: workingDelivery,
       total,
       appliedPromotions: applied,
+      lineDiscounts: lineDiscounts.taken,
     };
   }
 

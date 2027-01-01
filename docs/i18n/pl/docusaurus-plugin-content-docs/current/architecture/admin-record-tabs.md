@@ -52,7 +52,7 @@ Każdy ekran, który przyjmuje zakładki dodane przez moduły, jest **gospodarze
 | --- | --- | --- | --- | --- | --- | --- |
 | Edytor produktu (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | po `seo`, na końcu | `details` | tak | zakresy, pola |
 | Zamówienie (`orders`) | `order.detail.tabs` | `orderId` | po `comments`, na końcu | `overview` | — | — |
-| Organizacja (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | po `sales`, na końcu | `overview` | tak | pola |
+| Organizacja (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | po `history`, na końcu | `overview` | tak | pola |
 | Klient (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | między `profile` a `activity` | `profile` | tak | pola |
 | Szansa sprzedaży (`crm`) | `opportunity.detail.tabs` | `opportunityId` | po `events`, przed `notes` | `overview` | — | — |
 | Zapytanie ofertowe (`quote_requests`) | `quote_request.detail.tabs` | `quoteRequestId` | między `modify` a `history` (po `overview` przy zamkniętym zapytaniu) | `overview` | — | — |
@@ -187,7 +187,7 @@ dodaną zakładkę z jej modułem.
 
 Karty dodane przez moduły pojawiają się razem, w jednym ciągu, w miejscu wybranym przez
 gospodarza (tabela w części *Które ekrany przyjmują zakładki*): domyślnie po kartach z treścią
-gospodarza i przed jego kartą historii (*Historia*, *Aktywność*), która zostaje ostatnia. W
+gospodarza i przed jego kartą historii (*Historia*, *Aktywność*), która zostaje ostatnia (na stronie klienta obie: *Aktywność*, potem *Historia*). W
 ciągu kolejność wyznacza `weight`, a potem id modułu. Pasek z wieloma kartami się przewija;
 żaden gospodarz nie ogranicza ich liczby.
 
@@ -424,6 +424,9 @@ względem `RECORD_TAB_HOSTS` ze zbudowanych kontraktów (najpierw uruchom `pnpm 
 | `computed-tab-id` | odmowa | `tab.id`, które nie jest literałem tekstowym |
 | `record-tab-id-foreign-prefix` | odmowa | id z kropką, którego przedrostek to id innego modułu |
 | `record-tab-scopes-unscoped` | odmowa | `scopes` w strefie, której gospodarz nie deklaruje `scopeLevels`, bez `global`, z poziomem, którego gospodarz nie deklaruje, albo niezapisane jako tablica literałów tekstowych |
+| `record-tab-forward-unreadable` | odmowa | `recordTabForward`, którego `from` nie jest literałem tekstowym |
+| `record-tab-forward-wrong-zone` | odmowa | `recordTabForward` łączący strefę, która nie jest strefą zakładek rekordu, albo strefę z nią samą |
+| `whenSetting-undeclared` | odmowa | `whenSetting` (pozycja menu, akcja palety, wkład) wskazujące ustawienie, którego żaden moduł nie deklaruje jako logicznego z `surfaceFlag: true`, albo którego `code` nie jest literałem tekstowym |
 | `record-tab-id-not-namespaced` | ostrzeżenie; kod wyjścia bez zmian | id dodanej zakładki bez przedrostka `<moduleId>.` |
 
 `pnpm --filter backend run check:admin-forms` dodaje `unknown-anchor-tab`, odmowę: slot z punktem

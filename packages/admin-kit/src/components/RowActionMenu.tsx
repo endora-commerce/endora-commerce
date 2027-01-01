@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useId, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, MoreVertical } from 'lucide-react';
 import { Button } from '../ui/button.js';
 import { cn } from '../lib/utils.js';
@@ -136,9 +136,21 @@ export function DeferredActionMenuContent({
   );
 }
 
-export interface RowActionMenuItemProps {
+/** What every menu entry takes. */
+interface RowActionMenuItemBase {
   children: ReactNode;
+}
+
+/** An entry that does something — the ordinary kind. */
+export interface RowActionMenuActionItemProps extends RowActionMenuItemBase {
   onSelect?: (() => void) | undefined;
+  /**
+   * Radix's own disabled entry: skipped by the arrow keys and the pointer, announced unavailable,
+   * and nothing more. One meaning — **unavailable for now, on this screen** (a session already
+   * running, a request in flight), where the screen itself says why or the operator can see it.
+   * Pair it with `title` at most. For a cause the operator cannot remove here, use the
+   * `disabledReason` kind instead, which a keyboard and a screen reader can reach.
+   */
   disabled?: boolean;
   title?: string | undefined;
   /** Irreversible actions (delete, revoke). Renders in the destructive colour. */
@@ -150,17 +162,59 @@ export interface RowActionMenuItemProps {
    * buttons that call `navigate()`.
    */
   asChild?: boolean;
+  /** Only the empty string, which is no reason: the entry is then an ordinary one. */
+  disabledReason?: '' | undefined;
 }
 
-export function RowActionMenuItem({
-  children,
-  onSelect,
-  disabled = false,
-  title,
-  destructive = false,
-  asChild = false,
-}: RowActionMenuItemProps): ReactNode {
+/**
+ * An entry that is unavailable **for this reason**, said to the operator
+ * (`specs/202-product-visibility-rules/` FR-102). Unlike `disabled`, which Radix skips on the arrow
+ * keys and which takes no pointer, the entry stays in the menu's keyboard order, is announced
+ * unavailable (`aria-disabled`), shows the reason as a second line and carries it as its
+ * description, and does nothing when chosen — the menu stays open on it. Its accessible name is
+ * still `children` alone. It takes no action, link, title or destructive styling, so the types
+ * refuse them. An empty reason is no reason: the entry renders as an ordinary, live one.
+ *
+ * Keep the reason to one short line (a hint, ≤ 80 characters): the menu grows to fit its widest
+ * entry, and the line wraps only at `max-w-64`, so a long reason makes a tall, wide menu.
+ */
+export interface RowActionMenuUnavailableItemProps extends RowActionMenuItemBase {
+  disabledReason: string;
+  onSelect?: never;
+  disabled?: never;
+  title?: never;
+  destructive?: never;
+  asChild?: never;
+}
+
+export type RowActionMenuItemProps = RowActionMenuActionItemProps | RowActionMenuUnavailableItemProps;
+
+export function RowActionMenuItem(props: RowActionMenuItemProps): ReactNode {
   const deferred = useContext(DeferredActionContext);
+  const labelId = useId();
+  const reasonId = useId();
+  if (props.disabledReason !== undefined && props.disabledReason !== '') {
+    return (
+      <DropdownMenuItem
+        aria-disabled="true"
+        aria-labelledby={labelId}
+        aria-describedby={reasonId}
+        // Choosing it does nothing, and keeps the menu open on the reason.
+        onSelect={(event): void => event.preventDefault()}
+        className="flex-col items-start gap-0.5"
+      >
+        {/* Only the label is dimmed: the reason is text to read, and keeps its contrast. */}
+        <span id={labelId} className="opacity-50">
+          {props.children}
+        </span>
+        <span id={reasonId} className="max-w-64 whitespace-normal text-xs text-muted-foreground">
+          {props.disabledReason}
+        </span>
+      </DropdownMenuItem>
+    );
+  }
+  const { children, onSelect, disabled = false, title, destructive = false, asChild = false } =
+    props as RowActionMenuActionItemProps;
   const select = (): void => {
     if (!onSelect) return;
     // Inside a `RowActionMenu`: run after the menu has closed and focus is settled.

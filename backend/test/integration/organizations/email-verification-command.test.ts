@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  ERROR_CODES,
   type CustomerAccountMemberCommandPort,
   type CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
@@ -15,16 +14,16 @@ import {
 
 /**
  * Issue #2128 — the e-mail verification is **one** Command over a real
- * database: `organization.email_verified` consumes the token under a row lock
- * and runs the account's stamp (`customer_account.email_verified`) and the
+ * database: `organization.email_verified` runs the account's stamp
+ * (`customer_account.email_verified`), consumes the token under a row lock and runs the
  * registrant's join-request submit (`organization.join_request.submit`) as its
  * children, so the stamp, the submit, the token, the three entries and the one
  * `organization.verified.v1` event commit together or not at all.
  *
- * Two clicks on one link at the same moment: the second waits on the token's
+ * Two clicks on one link at the same moment: the second waits on the account's
  * row (Postgres shows it waiting on a lock) and, once the first commits, finds
- * the token consumed and is refused `400 TOKEN_INVALID_OR_EXPIRED` with
- * nothing written — no second stamp entry, no second submit, no second event.
+ * the token consumed and answers as the first did with nothing written — no
+ * second stamp entry, no second submit, no second event.
  *
  * The service is built here on the composed ports and bus, with the
  * join-request seam wrapped so a test can fail or hold the run **after** every
@@ -112,6 +111,18 @@ describe('e-mail verification as one Command (issue #2128)', () => {
     };
   }
 
+  /** Returns once `count` transactions wait on an account's row, never for an unrelated lock wait. */
+  async function waitForAccountRow(count: number): Promise<void> {
+    for (let i = 0; i < 100; i += 1) {
+      const [row] = await sql<Array<{ n: number }>>(
+        `select count(*)::int as "n" from pg_stat_activity where "datname" = current_database() and "wait_event_type" = 'Lock' and "query" ilike '%"customer_accounts"%for update%'`,
+      );
+      if (row!.n >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`fewer than ${count} transactions waited on the account’s row`);
+  }
+
   function verifiedEvents(): { seen: Array<{ customerAccountId: string }>; off: () => void } {
     const seen: Array<{ customerAccountId: string }> = [];
     const off = h.eventBus.on('organization.verified.v1' as never, (payload: unknown) => {
@@ -180,7 +191,7 @@ describe('e-mail verification as one Command (issue #2128)', () => {
     expect(events.seen.filter((event) => event.customerAccountId === r.accountId)).toHaveLength(1);
   });
 
-  it('two simultaneous clicks: exactly one succeeds, the other is refused and writes nothing', async () => {
+  it('two simultaneous clicks: one verifies, the other gets the same answer and writes nothing', async () => {
     const r = await registrant();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -205,25 +216,56 @@ describe('e-mail verification as one Command (issue #2128)', () => {
       await holding;
       const loser = asAnonymous(() => service.verify(r.token));
       void loser.catch(() => undefined);
-      for (let i = 0; ; i += 1) {
-        const [row] = await sql<Array<{ n: number }>>(
-          // Only a wait on the token's row opens the gate, never an unrelated lock wait.
-          `select count(*)::int as "n" from pg_stat_activity where "datname" = current_database() and "wait_event_type" = 'Lock' and "query" ilike '%email_verification_tokens%'`,
-        );
-        if (row!.n > 0) break;
-        if (i >= 100) throw new Error('the second click never waited on the token’s row');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      await waitForAccountRow(1);
       release();
 
-      await expect(winner).resolves.toMatchObject({ organizationId: r.organizationId, customerAccountId: r.accountId });
-      await expect(loser).rejects.toMatchObject({ statusCode: 400, code: ERROR_CODES.TOKEN_INVALID_OR_EXPIRED });
+      const verified = await winner;
+      expect(verified).toMatchObject({ organizationId: r.organizationId, customerAccountId: r.accountId });
+      await expect(loser).resolves.toEqual(verified);
     } finally {
       release();
       events.off();
     }
 
     // One of each: no duplicate entry, no second submit, one event.
+    expect(await state(r)).toEqual({
+      stamped: true,
+      consumed: true,
+      requests: ['pending'],
+      entries: [
+        ['customer_account.email_verified', r.accountId],
+        ['organization.email_verified', r.organizationId],
+        ['organization.join_request.submit', r.requestId],
+      ],
+    });
+    expect(events.seen.filter((event) => event.customerAccountId === r.accountId)).toHaveLength(1);
+  });
+
+  it('a password reset and a click at the same moment verify the account once, and both succeed', async () => {
+    const r = await registrant();
+    const [account] = await sql<Array<{ email: string }>>(`select "email" from "customer_accounts" where "id" = ?`, [r.accountId]);
+    const service = serviceWith(joinRequests);
+    const events = verifiedEvents();
+    // Holds the account's row until both Commands wait for it: each has read the account as unverified by then.
+    const em = h.em().fork();
+    await em.begin();
+    try {
+      await em.getConnection().execute(`select 1 from "customer_accounts" where "id" = ? for update`, [r.accountId], 'all', em.getTransactionContext());
+      const both = Promise.all([
+        asAnonymous(() => service.verify(r.token)),
+        asAnonymous(() => service.verifyFromPasswordReset({ customerAccountId: r.accountId, provenEmail: account!.email })),
+      ]);
+      void both.catch(() => undefined);
+      await waitForAccountRow(2);
+      await em.commit();
+      const [clicked, reset] = await both;
+      expect(clicked).toMatchObject({ organizationId: r.organizationId, customerAccountId: r.accountId });
+      expect(reset).toBe(true);
+    } finally {
+      if (em.isInTransaction()) await em.rollback();
+      events.off();
+    }
+
     expect(await state(r)).toEqual({
       stamped: true,
       consumed: true,

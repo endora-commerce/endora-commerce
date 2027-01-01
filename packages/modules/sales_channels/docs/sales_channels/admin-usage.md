@@ -18,7 +18,7 @@ The list page shows every channel registered on the platform. The system-default
 1. Click **+ New channel**.
 2. Fill in:
    - **Code** — lowercase machine-friendly identifier; immutable after creation.
-   - **Display name** — currently a single `en-US` string; multi-locale support is a follow-up.
+   - **Display name** — one field per language: the channel's own languages, every active channel's, and any language the name is already stored in. One is enough, and a save keeps every language.
    - **Theme code** *(optional)* — opaque identifier the storefront uses to pick its theme.
    - **Languages** — a searchable multi-select over the active entries of the Dictionary's languages. Type part of a code (`pl-`) or of a name (`Polish`, `Polski`) to narrow the list, press **Enter** or click to add an entry, and remove one with the **×** on its chip or with **Backspace** in the empty search box. At least one is required.
    - **Default language** — a searchable select offering only the languages selected above. Removing the language that is the current default empties this field: the form says so and cannot be saved until you choose a default again — it never picks one for you.
@@ -38,6 +38,15 @@ The edit page has **one Save**. It writes the channel's own fields and, when ano
 **Deactivate** and **Re-activate** apply at once and keep your unsaved edits: a field you changed keeps your value, every other field (the status included) shows the channel as it now is, and the next Save sends your edits without undoing the status change.
 
 **Warehouses for this channel**, the section the Inventory module adds below the form, is not part of the Save: assigning or removing a warehouse, or making one the default, applies the moment you do it, and the section's heading carries an **Applies immediately** badge.
+
+## Time zone of the channel {#time-zone}
+
+The **Time zone** section of the edit page sets the zone in which customers of this channel see dates: on the store's pages, in e-mails, and in the PDFs of quotes and comparisons. The choice is one of the known time zone names, such as `Europe/Warsaw`, which is also the default.
+
+- It is the setting `sales_channels.time_zone`, so reading it needs `settings:read` and changing it needs `settings:write`. The *Settings* screen can set one zone for every channel; a zone set on a channel's page applies to that channel only.
+- Return and withdrawal periods are counted in this zone too, unless `returns.time_zone` names another one.
+- Invoices, proformas, corrections and debit notes are dated and numbered by the day in this zone. A document already issued keeps its date. Change the zone only when no document was issued that day, and not around the turn of a month or a year: the next document could otherwise be dated a day before the last one.
+- It does not change the other dates in the admin panel.
 
 ## Opening and closing a store to anonymous visitors {#anonymous-access}
 
@@ -86,10 +95,21 @@ if you put the value back.
   browser languages — nothing indexed or bookmarked breaks.
 - **Switching it off** makes the unprefixed address the default language again; the
   prefixed one answers a permanent redirect to it.
+- **Rules of _URL redirects_** follow the switch only when they name a
+  language. A rule without a language matches the address exactly as the browser sends it, so
+  a rule on `/p/wiertarka` keeps matching that address after the switch moves the page to
+  `/pl/p/wiertarka`; a rule for the default language matches `/p/wiertarka` within that
+  language, with or without its prefix, so it answers the new address.
 - **Changing the channel's languages changes addresses too**: a new language gets a prefix,
   and adding a second variant of a language (`en-GB` beside `en-US`) switches both to full
   prefixes (`/en-us`, `/en-gb`) while `/en` keeps redirecting.
-- Browsers may keep a permanent redirect they cached for up to an hour after a change.
+- **A new language can be refused** (`409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`): a product with a URL key
+  of its own in each language of the channel would use its Global key in the new one, and another
+  product may have that key there. A key stored for that language earlier counts too. The message gives the number of such products and names the first
+  five; the API answer lists up to 50. Give each its own key for the whole channel, then save the languages again.
+- The redirects between the old and the new addresses are not kept by browsers. Each storefront
+  server learns of the change within about a minute, so where several serve the shop, they can
+  redirect to different addresses for that minute.
 - Operators with read-only access to sales channels see the switch disabled.
 - A CMS page whose slug starts with a language prefix (for example `en`) cannot be saved;
   an existing one is marked in the CMS page list as hidden by the language prefix.
@@ -122,6 +142,22 @@ Every entity edit page that supports channel membership (Products to start; the 
 - The picker lists channels the entity is **not** yet in. Pick one and click **Add**.
 - **Remove** triggers the at-least-one-channel invariant — if the entity has only one channel left and you confirm the rebind-to-Default prompt, the system rebinds it to the system default before completing the remove.
 
+The category editor's **Sales channels** section works the same way and applies at once, but category
+assignments also decide what a channel shows: see
+[Choosing which categories a channel shows](#category-assignments).
+
+## Choosing which categories a channel shows {#category-assignments}
+
+A channel with no category assigned shows every category. Assigning the first category to a channel
+restricts it: from then on it shows only the categories assigned to it whose parent categories are all
+assigned to it too. The category editor asks before that first assignment, and before the removal of a
+channel's only assigned category, which makes the channel show every category again. Removing a category
+from a channel also hides its subcategories there, unless it was the channel's only assigned category.
+Assignments of deleted categories do not count. The section lists the channels the category is not
+assigned to ("Not assigned on: …"), and names the parent categories that keep it hidden where it is assigned.
+
+The Catalog module page describes the rule in full, under *Categories on a sales channel*.
+
 ## Multi-storefront set-up
 
 To run two storefronts on the same backend (e.g. `serwisA.com` and `serwisB.com`), set the `SALES_CHANNEL_HOST_MAP` env var on the backend:
@@ -134,7 +170,7 @@ The host in the map is the one the **backend** is called on, so give each storef
 
 On each storefront:
 
-- **products, categories, prices and promotions** are the ones bound to its channel;
+- **products, prices and promotions** are the ones bound to its channel, and **categories** follow [Choosing which categories a channel shows](#category-assignments);
 - **anonymous visitors** are served only when the channel is open to anonymous visitors;
 - **signed-in customers** are served only when their Organization is assigned to the channel;
 - **baskets** belong to the store they were filled in: a customer who shops on two stores has a basket on each, priced by that store.

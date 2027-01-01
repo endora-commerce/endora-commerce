@@ -2,7 +2,7 @@ import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property, Unique } from '@mikro-orm/decorators/legacy';
 import { OrgScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
-import type { NextAction, OrderChargeLine } from '@endora-commerce/contracts';
+import type { NextAction, OrderChargeLine, OrderVatMethod } from '@endora-commerce/contracts';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 
 /** `specs/182-related-payers/` — the payer frozen at placement (data-model §3). */
@@ -42,6 +42,10 @@ export class Order {
     | 'createdAt'
     | 'updatedAt'
     | 'completedAt'
+    | 'sentAt'
+    | 'language'
+    | 'placedByPersonalAccount'
+    | 'placedWithTaxId'
     | 'status'
     | 'paymentStatus'
     | 'placedOnBehalfByAdminUserId'
@@ -94,6 +98,25 @@ export class Order {
 
   @Property({ type: 'uuid' })
   salesChannelId!: string;
+
+  /**
+   * Issue #3346 — the channel language the order was placed in; its products' and
+   * methods' names are stored in it, and every message about the order is written in
+   * it. `null` on an order placed before the column (`orderEmailLanguage` answers then).
+   */
+  @Property({ type: 'string', length: 35, nullable: true })
+  language?: string | null;
+
+  /**
+   * Issue #905 — whether the Organization was a personal one when the order was placed, and whether
+   * the billing data held a tax ID. Whether the buyer was a consumer is decided by that moment.
+   * `null` on an order placed before the columns.
+   */
+  @Property({ type: 'boolean', nullable: true })
+  placedByPersonalAccount?: boolean | null;
+
+  @Property({ type: 'boolean', nullable: true })
+  placedWithTaxId?: boolean | null;
 
   /**
    * Configurable lifecycle status code (feature 038). Was a fixed enum union;
@@ -178,6 +201,8 @@ export class Order {
   paymentMethodSnapshot!: {
     code: string;
     name: string;
+    /** Issue #2556 — its name in every language of the order's channel; absent on older orders. */
+    names?: Record<string, string>;
     kind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway';
     /** Feature 034 — adapter registry key the order was placed with. */
     adapter?: string;
@@ -266,6 +291,17 @@ export class Order {
   completedAt?: Date | null;
 
   /**
+   * Issue #3841 — the order's first entry into a sent status (`orders.stock.sent_status`, and
+   * `completed`) from a status that is not sent: the entry that owes taking its pieces off the
+   * stock. Stamped once by `order.status_transition` and never rewritten, so an order sent and then
+   * moved back still counts as sent. `null` = never entered a sent status here: an order sent
+   * before the column existed keeps `null` while it moves between sent statuses, which is how the
+   * settling of #3898 finds it.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  sentAt?: Date | null;
+
+  /**
    * Whether this order still owes a GA4 `purchase` conversion (issue #277).
    *
    * Inverted on purpose, and the default is the load-bearing half: `false`
@@ -285,20 +321,20 @@ export class Order {
    * rate on the sum of the nets, `vatByRate`) for an order placed from 0.108.0;
    * `null` for one placed before, whose stored totals are the rule of their day.
    * Read wherever what the order charged matters (returns), never recomputed.
-   * The DB CHECK and `OrderVatMethod` already admit `per_rate_charges` (issue
-   * #904); this type widens in Phase B with its first writer, together with
-   * `returns.ts`, `order-return-context.ts` and `refund-math.ts`.
+   * `per_rate_charges` (issue #904) is `per_rate` with delivery and the payment
+   * surcharge taxed at the goods' rates as {@link chargeLines};
+   * `per_rate_discount` (issue #926) is that one with the discount taken off the
+   * goods' nets, line by line: every order placed since.
    */
-  @Property({ type: 'string', length: 16, nullable: true })
-  vatMethod?: 'per_rate' | null = null;
+  @Property({ type: 'string', length: 24, nullable: true })
+  vatMethod?: OrderVatMethod | null = null;
 
   /**
    * Issue #904 — delivery and the payment surcharge split over the goods' VAT
    * rates, as `chargesByRate` answered it at placement: `[{ kind, rate, gross,
    * net }]`, two-place decimal strings. Read by every document the order
-   * produces, never recomputed. `null` on every order whose charges carry no
-   * VAT — which is every order until placement switches to `per_rate_charges`
-   * (Phase B); nothing writes it yet.
+   * produces, never recomputed. `null` on an order whose charges carry no VAT,
+   * one placed before `per_rate_charges`.
    */
   @Property({ type: 'json', nullable: true })
   chargeLines?: OrderChargeLine[] | null = null;

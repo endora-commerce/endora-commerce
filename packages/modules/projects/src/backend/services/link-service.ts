@@ -8,20 +8,25 @@ import {
   type ProjectLink,
   type ProjectRecordKind,
   type ProjectRecordLinkEvent,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'crypto';
 import { ProjectLink as ProjectLinkEntity } from '../entities/project-link.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { LinkedRecordStatusNames } from './linked-record-status.js';
 import { RECORD_OWNER, type LinkedRecordOwners, type LinkedRecordView } from './linked-records.js';
 import type { OwnerReadCheck, OwnerReadChecks } from './owner-read-permissions.js';
 import { isUuid, type ProjectAccess } from './project-access.js';
 import { personName } from './project-read-service.js';
 import { lockProject } from './project-service.js';
+import {
+  OrderJoinSettledElsewhereError,
+  settleOrderJoin,
+  settleOrderJoinByHand,
+  type OrderJoinSource,
+} from './order-project-link-service.js';
 
 /**
  * The records linked to a Project — Orders, Quote Requests and Opportunities
@@ -59,7 +64,7 @@ export interface LinkServiceDeps {
   owners: LinkedRecordOwners;
   /** Each shown record's status by its owner's name for it (issue #455). */
   statusNames: LinkedRecordStatusNames;
-  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'opportunities'>;
+  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'linkQuoteRequests' | 'opportunities'>;
   /** `admin_users`' read port — who linked a record. Lazy, resolved per call. */
   adminUsers: AdminUserReadPort;
 }
@@ -103,17 +108,17 @@ export class LinkService {
   constructor(private readonly deps: LinkServiceDeps) {}
 
   /** `GET /projects/:id/links` — oldest first, each as the reader may see its record, its status named in `language`. */
-  async list(projectId: string, language: SupportedLanguage): Promise<ProjectLink[]> {
+  async list(projectId: string, language: TranslationLanguage): Promise<ProjectLink[]> {
     const project = await this.deps.access.loadVisible(projectId);
     const rows = (await this.deps.emFactory().execute(
       `select ${LINK_COLUMNS} from "project_links" l where l."project_id" = ? order by l."linked_at", l."id"`,
       [project.id],
     )) as LinkRow[];
-    return this.#render(rows, language);
+    return this.#render(rows, language, { listing: true });
   }
 
   /** `POST /projects/:id/links`. */
-  async add(projectId: string, body: CreateProjectLinkBody, language: SupportedLanguage): Promise<ProjectLink> {
+  async add(projectId: string, body: CreateProjectLinkBody, language: TranslationLanguage): Promise<ProjectLink> {
     const linkId = await this.link(projectId, body);
     const [rendered] = await this.#render(
       (await this.deps.emFactory().execute(`select ${LINK_COLUMNS} from "project_links" l where l."id" = ?`, [
@@ -130,7 +135,19 @@ export class LinkService {
    * `projectCommandPort.link` share (`specs/186-aggregate-ports/` R-22.1).
    * Answers the new link's id.
    */
-  async link(projectId: string, body: CreateProjectLinkBody, caller: CallerOptions = {}): Promise<string> {
+  /**
+   * `join` is the scheduled order join's alone (`specs/223-project-value-and-parties/`
+   * research R-3): the link is audited with `joinedFrom`, and it stands only if
+   * it settles the order's waiting row — a row somebody else settled first rolls
+   * it back with `OrderJoinSettledElsewhereError`. Any other link of an order
+   * settles that row as `by_hand`, in the same transaction.
+   */
+  async link(
+    projectId: string,
+    body: CreateProjectLinkBody,
+    caller: CallerOptions = {},
+    join?: { readonly from: OrderJoinSource },
+  ): Promise<string> {
     const project = await this.deps.access.loadVisible(projectId);
     const record = await this.#readable(body.kind, body.recordId);
     if (!(await this.#projectHasOrganization(this.deps.emFactory(), project.id, record.organizationId))) {
@@ -158,10 +175,20 @@ export class LinkService {
             organizationId: record.organizationId,
             linkedByAdminUserId: actor.actorAdminUserId,
           });
+          if (body.kind === 'order') {
+            const settled = await settleOrderJoin(em as EntityManager, record.id, join ? 'linked' : 'by_hand');
+            if (join && !settled) throw new OrderJoinSettledElsewhereError(record.id);
+          }
           return {
             result: link.id,
             before: null,
-            after: { linkId: link.id, recordKind: body.kind, recordId: record.id, organizationId: record.organizationId },
+            after: {
+              linkId: link.id,
+              recordKind: body.kind,
+              recordId: record.id,
+              organizationId: record.organizationId,
+              ...(join ? { joinedFrom: join.from } : {}),
+            },
           };
         },
         event: () => {
@@ -210,6 +237,11 @@ export class LinkService {
         const link = await em.findOne(ProjectLinkEntity, { id: linkId, projectId: project.id });
         if (!link) throw linkNotFound();
         removed = { recordKind: link.recordKind, recordId: link.recordId };
+        // An order unlinked by hand does not join again by itself (FR-018) —
+        // also when the subscriber has not noted it yet.
+        if (link.recordKind === 'order') {
+          await settleOrderJoinByHand(em as EntityManager, link.recordId, link.organizationId);
+        }
         const before = {
           linkId: link.id,
           recordKind: link.recordKind,
@@ -250,14 +282,28 @@ export class LinkService {
   }
 
   /**
+   * The check linking a record of a kind asks: its read check, except a Quote Request's, which
+   * stays on `rfqs:handle` — `rfqs:read` reads one and does not link it (issue #3238).
+   */
+  #mayLink(kind: ProjectRecordKind): OwnerReadCheck {
+    return kind === 'quote_request' ? this.deps.mayRead.linkQuoteRequests : this.#mayRead(kind);
+  }
+
+  /**
    * The record a link request names, as the caller may see it: its owner
    * present (503), the owner's read code held (403), and the record within the
    * caller's reach (404 — missing and out of reach are one answer).
    */
   async #readable(kind: ProjectRecordKind, recordId: string): Promise<LinkedRecordView> {
     if (!this.deps.owners.isPresent(kind)) throw new ModuleDisabledError(RECORD_OWNER[kind]);
-    if (!(await this.#mayRead(kind)())) {
-      throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Linking this record needs the permission to read records of its kind.');
+    if (!(await this.#mayLink(kind)())) {
+      throw new HttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        kind === 'quote_request'
+          ? 'Linking a quote request needs the permission to handle quote requests.'
+          : 'Linking this record needs the permission to read records of its kind.',
+      );
     }
     const record = await this.deps.owners.find(kind, recordId);
     if (!record) throw recordNotFound();
@@ -293,7 +339,11 @@ export class LinkService {
    * owner off, code not held, record gone or out of reach — is unavailable,
    * without number, status, amount or address.
    */
-  async #render(rows: readonly LinkRow[], language: SupportedLanguage): Promise<ProjectLink[]> {
+  async #render(
+    rows: readonly LinkRow[],
+    language: TranslationLanguage,
+    options: { listing?: boolean } = {},
+  ): Promise<ProjectLink[]> {
     const views = new Map<string, LinkedRecordView>();
     for (const kind of ['order', 'quote_request', 'opportunity'] as const) {
       const ids = rows.filter((row) => row.record_kind === kind).map((row) => row.record_id);
@@ -305,7 +355,14 @@ export class LinkService {
     const linkers = new Map(
       (linkerIds.length > 0 ? await this.deps.adminUsers.findByIds(linkerIds) : []).map((admin) => [admin.id, admin]),
     );
-    return rows.map((row) => {
+    // `specs/209-quote-led-crm/` FR-032a — in the list, a quote's Opportunity in quote-led mode
+    // is shown as its quote: its own row is not. Only an Opportunity the owner answered is
+    // dropped, so with CRM absent (or the mode off, where `quoteRequestId` is `null`) nothing
+    // changes. The answer to the link write itself still renders the row it wrote.
+    const listed = options.listing
+      ? rows.filter((row) => views.get(`${row.record_kind}:${row.record_id}`)?.quoteLed !== true)
+      : rows;
+    return listed.map((row) => {
       const view = views.get(`${row.record_kind}:${row.record_id}`);
       const linker = row.linked_by_admin_user_id ? linkers.get(row.linked_by_admin_user_id) : undefined;
       return {

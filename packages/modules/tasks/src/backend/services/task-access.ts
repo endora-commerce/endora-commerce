@@ -75,6 +75,10 @@ export const TASK_ACCESS_READERS: Readonly<Record<string, string>> = {
     'A parent change reads the proposed parent\'s chain of ancestors and the moved Task\'s sub-tree over every ' +
     'Task, whoever may see it — a hidden descendant still closes a cycle (FR-027, R-15) — starting from the two ' +
     'ids the caller obtained through `loadVisible`, under the hierarchy lock; it hands back a refusal, never a Task.',
+  'services/person-lookup-service.ts':
+    'Whom the list may be filtered by (issue #502): the Creators and assignees of Tasks, both reads composing the ' +
+    'visibility pre-filter (`taskVisibilitySql`), so nobody is named for a Task the caller may not see; it hands ' +
+    'back administrator ids, never a Task.',
   'services/record-link-service.ts':
     'Reads, writes and deletes the `task_record_links` rows of one Task the caller loaded through `loadVisible` ' +
     '(and, to write, may change), keyed by that id; the Tasks of one record are listed by `task-service.ts` under ' +
@@ -95,7 +99,8 @@ export const TASK_ACCESS_READERS: Readonly<Record<string, string>> = {
     'recipient before anything is sent; a Task a recipient may not see is recorded `skipped`, never shown.',
   'services/reminder-schedule.ts':
     'Moves or removes the relative reminders of one Task inside the Command that changed its due moment, keyed by ' +
-    'the id that Command locked after its caller loaded the Task through `loadVisible`.',
+    'the id that Command locked after its caller loaded the Task through `loadVisible` — read by that id, then ' +
+    'each moved or removed by the reminder id that read handed out, one child Command each.',
   'services/digest-service.ts':
     'The daily digest pass, in the system scope (research R-18): for each claimed subscriber it reads the open ' +
     'Tasks assigned to them, due today or before, and asks the audience question — `tasks:read`, the ' +

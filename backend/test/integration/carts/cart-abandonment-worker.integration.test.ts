@@ -59,7 +59,7 @@ describe('CartAbandonmentWorker.sweep', () => {
     resolveInactivity = vi.fn().mockResolvedValue(10);   // 10 minutes
     resolveRecipient = vi.fn().mockResolvedValue('abandon@example.com');
     const auditLog = new AuditLogService(emFactory);
-    const cartAuditService = new CartAuditService(emFactory, auditLog);
+    const cartAuditService = new CartAuditService(auditLog);
     worker = new CartAbandonmentWorker({
       emFactory,
       cartAuditService,
@@ -176,7 +176,7 @@ describe('CartAbandonmentWorker.sweep', () => {
     // Rebuild worker with the new resolver.
     const emFactory = () => em;
     const auditLog = new AuditLogService(emFactory);
-    const cartAuditService = new CartAuditService(emFactory, auditLog);
+    const cartAuditService = new CartAuditService(auditLog);
     const disabledWorker = new CartAbandonmentWorker({
       emFactory,
       cartAuditService,
@@ -335,7 +335,7 @@ describe('CartAbandonmentWorker.sweep', () => {
     // Rebuild worker with the empty-recipient resolver.
     const emFactory = () => em;
     const auditLog = new AuditLogService(emFactory);
-    const cartAuditService = new CartAuditService(emFactory, auditLog);
+    const cartAuditService = new CartAuditService(auditLog);
     const noRecipWorker = new CartAbandonmentWorker({
       emFactory,
       cartAuditService,

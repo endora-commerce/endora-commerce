@@ -44,12 +44,12 @@
  * `llms.txt` is here on the same terms, for `app/llms.txt/route.ts`
  * (`specs/144-seo-search-engine-robots/`, FR-028).
  *
- * `sitemap.xml` is still not here, for that reason: it is produced by
- * `app/sitemap.ts`, a file at the app root rather than a directory, so no
- * segment of the route tree names it. Nothing is lost by it — a CMS slug cannot
- * contain a `.` (`cmsSlugRe`), so that URL is reachable by no slug an operator
- * can save, and neither is `robots.txt` or `llms.txt`, whose entries are this
- * array being complete rather than a refusal anyone will meet.
+ * `sitemap.xml` is here on the same terms since `specs/217-sitemap-index/`, for
+ * `app/sitemap.xml/route.ts`, and so is `seo-sitemaps`, the route the sitemap's
+ * files are rewritten to. A CMS slug cannot contain a `.` (`cmsSlugRe`), so
+ * `robots.txt`, `llms.txt` and `sitemap.xml` are reachable by no slug an operator
+ * can save; their entries are this array being complete rather than a refusal
+ * anyone will meet.
  */
 export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'account',
@@ -62,9 +62,13 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'catalog',
   'checkout',
   'compare',
+  // Spec 215 — `app/consent/withdraw/`, the pages behind the withdrawal link of an e-mail.
+  'consent',
   // Feature 169 — `app/forms/contact/route.ts`, the contact form's handler; feature 170 —
   // `app/forms/submit/route.ts`, the `forms.Form` block's handler.
   'forms',
+  // Spec 213 — `app/gone/page.tsx`, the page a URL redirect rule answering 410 renders.
+  'gone',
   'invitations',
   'kontakt',
   'llms.txt',
@@ -80,6 +84,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'payers',
   'preferences',
   'pwa',
+  // Spec 225 — `/q/<code>`, what a printed QR code of a file holds.
+  'q',
   'quick-order',
   'quote-request',
   'quote-requests',
@@ -88,33 +94,20 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'returns',
   'robots.txt',
   'search',
+  'seo-sitemaps',
   'service-unavailable',
   'session-expired',
   'shopping-lists',
+  'sitemap.xml',
   'verify',
+  // Issue #905 — `app/(account)/withdraw/page.tsx`, the footer's way to withdraw from a contract.
+  'withdraw',
 ];
 
 /**
  * The top-level segments that are **language-neutral** (`specs/167-storefront-locale-path/`
- * `contracts/url-shape.md` §4, OR-8): never prefixed with a language, never redirected
- * for one, and given no language headers by the middleware. Every entry is a reserved
- * segment (a unit test holds it).
- *
- * - `api` — route handlers (cache revalidation and the like), not pages;
- * - `pwa` — the service worker's files;
- * - `offline` — the static offline page, precached at one address;
- * - `service-unavailable` — the outage rewrite target, never linked;
- * - the files served at the root (`robots.txt`, `llms.txt`, `manifest.webmanifest`).
- *
- * Route handlers in the page namespace (`/newsletter/subscribe`, `/session-expired`)
- * are deliberately **not** here: they are reached from a page and keep its prefix.
+ * `contracts/url-shape.md` §4). The list and the reason for each entry are the contracts'
+ * (`storefront-locale-path.ts`, issue #2707): the backend's redirect checks read the same one.
+ * Every entry is a reserved segment (a unit test holds it).
  */
-export const LANGUAGE_NEUTRAL_SEGMENTS: readonly string[] = [
-  'api',
-  'pwa',
-  'offline',
-  'service-unavailable',
-  'robots.txt',
-  'llms.txt',
-  'manifest.webmanifest',
-];
+export { STOREFRONT_LANGUAGE_NEUTRAL_SEGMENTS as LANGUAGE_NEUTRAL_SEGMENTS } from '@endora-commerce/contracts/storefront-locale-path';

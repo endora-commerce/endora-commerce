@@ -35,25 +35,14 @@ The channel-access rule applies to baskets like to every storefront call: an ano
 ## Lifecycle
 
 ```text
-                ┌──────────────────────────────────────────────────────┐
-                │                                                      │
-[ active / not_required ] ──(qty/add/remove/coupon)──┐                 │
-        │                                            ▼                 │
-        │                                  [ active / pending ]        │
-        │                                            │                 │
-        │                                            ├──(approver      │
-        │                                            │   approve)──▶   │
-        │                                            │  [ active /     │
-        │                                            │   approved ]    │
-        │                                            │     │           │
-        │                                            ▼     ▼           │
-        │  (approver reject)                   [ rejected / rejected_by_org_admin ]
-        │
-        ▼
-[ abandoned ] ◀──(sweep: last_activity_at < threshold)── [ active / * ]
-        │                                                      ▲
-        │                                                      │
-        └────────────────(any buyer activity)──────────────────┘
+[ active / not_required ] ──(submit)──▶ [ active / pending ] ──(approver approves)──▶ [ active / approved ]
+[ active / pending ]      ──(approver rejects)──▶ [ rejected / rejected_by_org_admin ]
+[ active / pending ]      ──(any change)────────▶ [ active / not_required ]
+[ active / approved ]     ──(buyer's change)────▶ [ active / not_required ]
+[ active / approved ]     ──(system's change)───▶ [ active / pending ]
+
+[ active / * ]    ──(sweep: last_activity_at < threshold)──▶ [ abandoned ]
+[ abandoned ]     ──(any buyer activity)──────────────────▶ [ active / * ]
 
 [ active / approved ]    ──(checkout success)──▶ [ completed / approved ]
 [ active / * ]           ──(Cart→QR conversion)─▶ [ completed / *; converted_to_quote_request_id set ]
@@ -76,24 +65,55 @@ writing it and placing the order; the abandonment sweep deletes every working
 basket created more than an hour ago, with its lines, and touches no other
 basket. It does so even when the abandonment threshold is `0`.
 
-Re-arm rule: any change to what a cart holds (a line added or removed, a
-quantity changed, a coupon applied or removed, the lines replaced by a reorder
-or an accepted quote, guest lines merged in at sign-in, the payer chosen or
-reset, a line's price brought up to date after a placement refused it) on a
-cart that is in approval moves it back one step, in the same transaction as
-the change and with an
-`approval_resubmission_required` audit entry:
+A cart in approval leaves the state it is in when what it holds changes, in the
+same transaction as the change and with an `approval_resubmission_required`
+audit entry. Where it goes depends on who made the change:
 
-- an `approved` cart drops back to `pending`, so the changed basket is approved
-  again before it is ordered;
-- a `pending` cart returns to `not_required` — the state it was submitted from —
-  so the approver never approves contents other than those submitted. It
-  leaves the approvers' pending list, approving or rejecting it answers
-  `CART_APPROVAL_NOT_PENDING`, and the buyer is offered **Submit for approval**
-  (`primaryCta: 'submit_for_approval'`) again.
+| Cart | Change | Goes to | Who is told |
+| --- | --- | --- | --- |
+| `approved` | The buyer's: a line added (on the product page, by quick order, from a shopping list) or removed, a quantity changed, a coupon applied or removed, the lines replaced by a reorder or an accepted quote, guest lines merged in at sign-in, the payer chosen or cleared. The same goes for a payer that can no longer be used, which the next read of the cart takes off | `not_required` | The buyer, on the page where they made the change and on the cart page. They send the cart again when it is ready; the approver gets the e-mail then |
+| `approved` | The system's: a line's price brought up to date after a placement was refused, the coupon taken off because it no longer counts | `pending` | The approvers, by e-mail at once — one e-mail per change, however many lines it touched — and the buyer on the cart page |
+| `pending` | Any of the above | `not_required` | The buyer, who is offered **Submit for approval** again |
+
+The organization's [approval limit](#approval-limit) changes the second row: when
+it covers the cart as the system left it, the cart goes to `not_required`, its
+history gets `approval_policy_reset`, and nobody is asked.
+
+What leaves the cart as it was moves nothing: a quantity saved unchanged, the
+coupon or the payer the cart already has, prices that turn out to be current. A
+cart back in `not_required` leaves the approvers' pending list, and approving or
+rejecting it answers `CART_APPROVAL_NOT_PENDING`, so the approver never approves
+contents other than those submitted. An order placed from it, in another tab for
+example, is refused with `409 ORDER_CART_APPROVAL_REQUIRED` (`details.code`:
+`cart_approval_not_submitted`). An approved cart says on the cart page that a
+change withdraws the approval.
 
 A rejected cart is closed (`status: 'rejected'`) and cannot be submitted again,
 so a `pending` cart was always submitted from `not_required`.
+
+The basket (`GET /api/v1/cart`) and the approver's view of it
+(`GET /api/v1/organization/carts/:id`) answer `approvalReturn` — why an approved
+cart is approved no longer, and since when (`returnedAt`) — until it is
+approved, rejected or sent again:
+
+| `cause` | Meaning |
+| --- | --- |
+| `cart_changed` | The buyer changed the cart, or its payer could no longer be used (`buyingForReset` says that then) |
+| `prices_updated` | The system brought its prices up to date |
+| `coupon_dropped` | The system took the coupon off, because it no longer counts (see *Coupon application*). The answer names its `code` and the `reason` |
+
+The history row of a change by the system has the actor `system`. A coupon that no
+longer counts when the approver approves comes off with the approval, and the cart
+stays `approved`. Every coupon the system takes off counts, also one that gave no
+discount on this cart.
+
+A change and a decision about the same cart wait for each other: whether the
+change moves the approval is decided on the cart as it is when it is written. A
+cart approved a moment earlier loses its approval, and an approval that waited
+for a change is refused, because the cart is no longer `pending`. Once an order has
+closed the cart, or it was rejected, a product being added goes into the buyer's
+next cart; every other change is refused with `409 VERSION_CONFLICT` and nothing is
+saved.
 
 ### Approval by role
 
@@ -125,7 +145,7 @@ require approval for some members only, give them a role without
   `awaiting_approval` on a sent one and `checkout` on an approved one; everyone
   else reads `checkout`. Sending a basket for approval when the role holds the
   permission is refused with `422 CART_APPROVAL_NOT_REQUIRED` (an administrator
-  included).
+  included), and so is sending one within the [approval limit](#approval-limit).
 - A holder of *Approve and reject colleagues' carts* lists, reads, approves and
   rejects the baskets of every member of their own Organization, as an
   administrator did before; the member who owns an approved basket places the
@@ -185,13 +205,43 @@ not re-run after the member empties the restored basket, and it does not carry
 the coupon over — the member applies it again. A member whose role no longer
 holds *Create and edit carts* (`carts.create`) gets nothing restored, and is
 still told about the rejection. The rejected basket itself is left as it was.
+The new basket and its lines are written together, so no read shows it empty
+first.
+
+## When the buyer changes organization {#when-the-buyer-changes-organization}
+
+The basket in use always belongs to the buyer's current organization. After an
+approved join request, an assignment by an operator or a detachment, the next
+cart read closes the basket of the organization they left and opens one for the
+current organization. This also happens to a basket that was left in the wrong
+organization before the upgrade; nothing has to be run.
+
+- **What comes along.** Product, variant, packaging unit and quantity, each line
+  added as the buyer would add it now: checked for availability and priced for
+  the new organization. A line that cannot be bought there is left out and named
+  on the cart page.
+- **What does not.** The coupon, the payer, an approval, an agreed price. A
+  basket made from a quote brings nothing, because the quote belongs to the
+  previous organization; the cart page says so.
+- **The old basket** stays with the previous organization as `abandoned`. No
+  notification is sent for it, and no activity brings it back. If it was waiting
+  for approval, the request is withdrawn as soon as the buyer leaves.
+- **Permission.** A member whose role does not hold *Create and edit carts*
+  (`carts.create`) gets an empty basket, and the cart page says why.
+- **During the checkout.** An order placed from the old basket is refused with
+  `409 VERSION_CONFLICT` (`details.code`: `cart_organization_changed`), and the
+  buyer is sent back to the cart.
+
+`GET /api/v1/cart` answers `previousOrganization` — `{ carriedLineCount,
+skippedLines, quoteLeftBehind, creationNotAllowed }` — until the buyer changes the new basket. An
+organization merge moves its members' baskets itself, and they stay as they are.
 
 Placement enforces the approval: a member's basket that is not `approved` —
 never sent, awaiting an approver, or rejected — is refused when the order is
 placed, with `409 ORDER_CART_APPROVAL_REQUIRED`, before anything is reserved or
 written; the basket is kept as it was. The rule is the one submission applies,
 read when the order is placed: the basket's owner lacks *Place orders without
-approval*. This holds whatever the storefront shows, for
+approval*, and the [approval limit](#approval-limit) does not cover the basket. This holds whatever the storefront shows, for
 `POST /api/v1/orders` and the checkout page alike. The Orders module page,
 under *Cart approval at placement*, lists the sentences.
 
@@ -199,9 +249,53 @@ An approval covers the basket as it was approved: its lines — product, variant
 quantity and unit price — and its payer. The approval records them, and
 placement orders an `approved` basket only while it still holds exactly those;
 one whose lines or payer differ is refused in the same way, with
-`409 ORDER_CART_APPROVAL_REQUIRED`. A basket approved before release 0.115.0
+`409 ORDER_CART_APPROVAL_REQUIRED`. So is one whose coupon no longer counts:
+the refusal takes the coupon off and sends the basket back to its approver.
+A basket approved before release 0.115.0
 recorded none of this, so the upgrade sent every such basket that could still be
 ordered back to `pending`, for its approver to approve again.
+
+### Automatic approval up to an amount {#approval-limit}
+
+An organization can set one limit, an amount and a currency, up to which its
+members' carts need no approval. Without a limit nothing changes.
+
+- **What is compared.** The net value of the goods after every discount, at the
+  prices they may be ordered at now. Delivery and the payment surcharge are left
+  out. A cart worth exactly the limit is within it. A cart with a line in another
+  currency, or with a line that has no price, needs approval; nothing is converted.
+- **What the buyer sees.** A cart within the limit goes straight to the checkout:
+  its approval state stays `not_required`, nobody gets an e-mail, and it cannot be
+  sent for approval. A buyer whose role needs approval reads the limit on the cart
+  page: *"Carts up to 500.00 PLN net need no approval."*
+- **When it is judged.** On every read of the cart, and again when the order is
+  placed. A cart that comes to more than the limit, because of a new line, a price
+  or a lost coupon, needs approval from then on, and an order placed from it is
+  refused with `409 ORDER_CART_APPROVAL_REQUIRED`.
+- **When it cannot be judged.** A cart whose value cannot be worked out, because
+  prices, VAT or promotions do not answer, can still be read, and its approval stays
+  as it is. Sending it for approval and ordering it fail, and no approver gets an
+  e-mail.
+- **Changing it.** A cart that already waits for approval keeps waiting when the
+  limit is raised; the buyer takes it back by changing it, and can then order it.
+  A lowered limit does not affect placed orders. When organizations are merged, the
+  surviving one keeps its own limit, and has none if it had none.
+- **What is recorded.** The history of a cart ordered only thanks to the limit gets
+  `approval_auto_granted`, with the limit, the amount and the currency. Each change
+  of the limit is in the audit log as `cart.approval_limit_set`, which names the
+  changed fields, not the amount.
+
+The limit is set by a member who holds both *Approve and reject colleagues' carts*
+and *Place orders without approval*, on the page of the organization's carts in the
+store. A member who approves carts but whose own carts need approval reads the limit
+there and cannot change it. It is also set by an operator who holds
+`carts:approval_limit:write`, on the **Commerce** tab of the organization in the
+admin panel. There is one value, and the last change wins.
+
+The limit counts one cart at a time: a member can split a purchase into several
+smaller carts, each within it. The page of the organization's carts lists them
+all, the ordered ones included. Members who order without approval, orders placed by
+an operator or through the order API, and one-click orders do not use the limit.
 
 ### Approval e-mails
 
@@ -209,19 +303,22 @@ Each approval step sends an e-mail, after the step has been saved:
 
 | E-mail (template code) | Sent when | To |
 | --- | --- | --- |
-| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
+| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval, or the system sends an approved one back because it changed its prices or took its coupon off | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 
-- The messages are written in the default language of the store (sales channel)
-  the basket belongs to, and in English when the store has none. A customer
-  account does not record a language of its own, so the store's language is
-  the one the platform knows for its reader.
+- Each message is written in its reader's own language, the one on their
+  account, when the store (sales channel) the basket belongs to offers it, and
+  in the store's default language otherwise. Two approvers of one basket can
+  each get it in a different language.
 - The subject and body of each message ship in English and Polish and can be
   edited per language and per store, or switched off, on the e-mail templates
-  screen (group *carts*). The messages carry no link: the reader signs in to
-  their account to act — an approver under **Carts to approve**
-  (`/organization/carts`), a buyer on their cart page.
+  screen (group *carts*).
+- Each message has a button to the page where its reader acts (template variable
+  `cart.url`): an approver's opens the basket among the Organization's, a
+  buyer's opens their cart page. The page is in the store the basket belongs to,
+  in the language of the message. A text you saved yourself stays as you wrote
+  it; add the variable to give it the button.
 - A message that cannot be sent — no mail server, the template switched off,
   the recipient's mail server refusing it — never undoes or fails the approval
   step. It is written to the server log as *"the cart approval e-mail was not
@@ -233,19 +330,20 @@ Each approval step sends an e-mail, after the step has been saved:
 
 | Verb + Path | Purpose |
 | --- | --- |
-| `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (see *Line prices*). Not gated by any permission |
-| `POST /api/v1/cart/items` | Add line item (200-line cap enforced) — `carts.create` for a signed-in member; a guest is not judged |
-| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete) — as above |
-| `DELETE /api/v1/cart/items/:itemId` | Remove line — as above |
+| `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `approvalLimit`, `vat` (see *Line prices*). Not gated by any permission |
+| `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
+| `POST /api/v1/cart/items/batch` | Add several lines (`lines`, each as above) together — the members of a grouped product or a bundle. A line that cannot be ordered refuses all of them and nothing is added; more than 200 lines answer `422 CART_LINE_CAP_EXCEEDED` before any of them is looked up; answers and permission as above |
+| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
+| `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Explicit page-open ping; bumps `last_activity_at` and reactivates an abandoned cart |
-| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`) |
-| `POST /api/v1/cart/coupon` | Apply (or replace, or clear) the active coupon code; 422 `CART_COUPON_REJECTED` with reason on rejection — `carts.create` for a signed-in member; a guest is not judged |
+| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `unitPrice`, the net price the catalogue shows this basket's buyer (`null` for a product sold on request only, or when the prices could not be read; the lowest one, with `priceVariesByVariant`, where variants differ), and `vatRate`, the VAT rate this basket is charged for the product |
+| `POST /api/v1/cart/coupon` | Apply (or replace, or clear) the active coupon code; answers the basket as `GET /api/v1/cart` does, the discount included; 422 `CART_COUPON_REJECTED` with reason on rejection — `carts.create` for a signed-in member; a guest is not judged |
 | `DELETE /api/v1/cart/coupon` | Alias for `POST {code: null}` — as above |
 | `POST /api/v1/cart/convert-to-quote-request` | Cart → Quote Request; source cart becomes `completed` with `converted_to_quote_request_id` set — `quote_requests.create` |
 | `POST /api/v1/cart/from-quote-request/:qrId` | Quote Request → Cart; lines re-priced at the customer's current prices — `carts.create`. A quote an operator has not shared with its customer yet answers `404`, the same as an unknown one |
 | `POST /api/v1/cart/from-shopping-list/:listId` | Shopping List → Cart; lines re-priced — `shopping_lists.convert`, judged first, and `carts.create` |
-| `POST /api/v1/cart/submit-for-approval` | Buyer submits cart for approval. Refused with `422 CART_APPROVAL_NOT_REQUIRED` when the buyer's role holds `carts.order_without_approval`, `422 CART_APPROVAL_ALREADY_SUBMITTED` for a cart already sent, and for a basket below a minimum — see *Order minimums* |
+| `POST /api/v1/cart/submit-for-approval` | Buyer submits cart for approval. Refused with `422 CART_APPROVAL_NOT_REQUIRED` when the buyer's role holds `carts.order_without_approval` or the approval limit covers the cart, `422 CART_APPROVAL_ALREADY_SUBMITTED` for a cart already sent, and for a basket below a minimum — see *Order minimums* |
 
 A refusal for a missing permission is `403 ORGANIZATION_PERMISSION_REQUIRED`,
 naming the permission in `details.permission` and its translated name in
@@ -256,9 +354,11 @@ naming the permission in `details.permission` and its translated name in
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/organization/carts` | List every cart in the caller's Organization |
-| `GET /api/v1/organization/carts/:id` | Detail of a member's cart, with its lines (`items`: name, SKU, quantity, unit price and line total as stored) |
+| `GET /api/v1/organization/carts/:id` | Detail of a member's cart, with its lines (`items`: name, SKU, quantity, unit price and line total as stored) and what they come to: `total` (the lines' net), `discount` with the coupon's code, `grandTotal` (net after the discount) and `vat`, computed as on the buyer's cart. `vat.grandTotalGross` is the amount to pay, without delivery and payment charges |
 | `POST /api/v1/organization/carts/:id/approve` | Approve a pending cart; a cart not awaiting approval is `422 CART_APPROVAL_NOT_PENDING`, one's own pending cart `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Reject a pending cart with a required reason; refused as approve is |
+| `GET /api/v1/organization/cart-approval-limit` | The organization's approval limit (`limit`, `null` when there is none) and when it was last changed |
+| `PUT /api/v1/organization/cart-approval-limit` | Set the limit, or remove it with `limit: null`. Needs `carts.order_without_approval` too |
 
 Gate: the organization permission `carts.approve` on every `organization/*`
 route. Foreign-organization carts return 404 (anti-enumeration symmetry). The
@@ -275,6 +375,7 @@ decided by the roles.
 | `GET /api/v1/admin/carts/:id` | `carts:read` | Read-only cart detail. `total` is the net after the discount, as the cart's `grandTotal`; `totalGross` is what the buyer pays, as the cart's `vat.grandTotalGross`, or `null` when a line's rate cannot be resolved. The list's `total` is the lines' net before any discount |
 | `GET /api/v1/admin/carts/:id/audit` | `carts:read` | Cart-detail audit feed |
 | `POST /api/v1/admin/carts/:id/reject` | `carts:reject` | Emergency terminal reject (requires reason); a completed or rejected cart is `422 CART_ALREADY_TERMINAL` |
+| `GET`, `PUT /api/v1/admin/organizations/:id/cart-approval-limit` | `carts:approval_limit:write` | Read, set or remove an organization's approval limit |
 
 ## Entities
 
@@ -283,10 +384,15 @@ decided by the roles.
 - `CartItem` (per-line `unit_price` — the price the line is ordered at —
   cached `recomputed_*` columns, and the `agreed_*` columns of a line seeded
   from an accepted quote).
+- `CartApprovalLimit` (`cart_approval_limits`, at most one per organization).
 - `CartAuditEntry` (typed per-cart feed; indexed on `(cart_id, occurred_at
   DESC)`). Every state transition also lands a row in the existing
-  `audit_log_entries` table via `AuditPort` for the platform-wide
-  audit timeline.
+  `audit_log_entries` table for the platform-wide audit timeline: written by
+  the Command Bus for the writes that run as Commands (submitting for
+  approval, approving, rejecting, the administrator's rejection, every line
+  added, changed or removed, the guest basket merged in at sign-in, the
+  basket opened with the lines of an earlier one, and the approval re-arm those
+  line writes cause), and via `AuditPort` for the rest.
 
 ## Line prices
 
@@ -305,6 +411,28 @@ price for the line's **current** quantity:
   refused with `422 CART_PRODUCT_UNPRICED` — the buyer can ask for a quote
   instead. A product sold on request only is refused with
   `400 CART_PRODUCT_QUOTE_ONLY`.
+- A **bundle** or a **grouped product** is sold as the products it contains: its
+  product page adds one line for each. The set itself is refused on every way
+  into the cart with `422 CART_PRODUCT_COMPOSITE` (`details.productId`,
+  `details.productType`), because a line of the set alone would not say what to
+  ship. Quick order reports the line, a shopping list and a reorder leave it out
+  and name it (`composite_product`). A line from an accepted quote, and one that
+  was in a cart before this rule, stay.
+- A product **sold in variants** (`configurable`) is ordered as one of its
+  variants. A line that names none is refused on every way into the cart with
+  `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to
+  another product with `422 PRODUCT_VARIANT_NOT_FOUND` (`details.lines`). A
+  product with no variants left is not for sale. A line that was in a cart
+  before this rule, or whose variant is deleted later, stays there and is marked
+  (`unavailableReason` `variant_required` or `variant_unavailable`): the buyer
+  chooses a variant on the product page and removes the old line. When the product
+  has no variant left the reason is `no_variants`, and the line can only be
+  removed. The cart never
+  picks a variant by itself. A line with a variant answers its SKU and its label
+  (`variantSku`, `variantLabel`) in the language of the request, beside the
+  product's `productSku`; the basket, the checkout and the approval screen show
+  them. On a line priced by a quote the reason is
+  `awaiting_seller`: the seller sets the variant on the quote.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
   books, and it gets the agreed price back at the agreed quantity.
@@ -313,6 +441,8 @@ price for the line's **current** quantity:
   price × the quantity — is rounded to two places, half-up, once: 10 000 of them are 125.00. A line
   added before release 0.108.0 carries a two-place price and is repriced before placement when the
   current price has more places.
+- The cart and the order are in the sales channel's **default currency**, whatever currency the buyer
+  chose in the header. When the two differ, the product page and the cart say so.
 - Each line records **where its price came from** in `price_source`: `agreed`
   (a quote's agreed price), `base`, `catalogue`, `buyer` or `sale` (the price-book
   step that priced it); it is `null` on a line priced before price books existed.
@@ -325,18 +455,21 @@ price for the line's **current** quantity:
   `taxes` module) for the product's tax class, the organization's VAT status
   and its registered country — 0 % for a VAT-exempt or reverse-charge
   organization — and the VAT is worked out **per rate, on the sum of the line
-  nets at that rate, rounded half-up once**; gross = net + VAT. The discount
-  comes off the gross. `vat` carries one row per rate (`taxRate`, `net`, `vat`,
-  `gross`), `vatTotal`, `subtotalGross` and `grandTotalGross`; each line
+  nets at that rate, rounded half-up once**; gross = net + VAT. `vat`
+  carries one row per rate (`taxRate`, `net`, `vat`, `gross`) and `vatTotal`, of
+  the goods before the discount, and `subtotalGross`, `discountNet` and
+  `grandTotalGross`; each line
   carries its `taxRate` and `lineGross`, its own rounding of its gross, which
   is informational — the line grosses can add up to a cent more or less than
   the total. The storefront shows these figures and computes no VAT of its own;
   where the read carries none (`vat: null`), it shows net amounts.
-- **`grandTotal` is a net figure**: `subtotal − discount`, never below zero.
-  The discount is a gross amount, taken off untaxed, as the order and the
-  invoice book it (one 0 % discount line). Where the discount is larger than
-  the net subtotal — a fixed amount is capped at the gross — `grandTotal` reads
-  0. What the buyer pays is `vat.grandTotalGross`.
+- **`grandTotal` is a net figure**: the goods' net after the discount,
+  `subtotal − vat.discountNet`. `discount.amount` is gross, what the coupon or
+  promotion promises; `vat.discountNet` is what it takes off the net, because
+  the discount lowers the goods' VAT as on the order. What the buyer pays is
+  `vat.grandTotalGross`, `vat.subtotalGross − discount.amount`. The cart page
+  shows the discount net to a buyer who sees net prices, with the coupon's
+  gross amount beside its code, and gross to one who sees gross prices.
 - **The cart's VAT is an estimate until checkout; placement is the authority.**
   The cart resolves its rates for the organization's **registered country**,
   because no billing address has been chosen yet. Placement resolves them for
@@ -395,8 +528,9 @@ Seeded by the module-lifecycle ManifestReconciler on backend boot (see
 
 ## Merge-on-login
 
-`cart-service.ts#mergeAnonymousIntoCustomer()` is invoked by the
-`organizations` module's `onLogin` hook. Conflicting line items combine
+`cart-service.ts#mergeAnonymousIntoCustomer()` is run by the step this module
+registers for a completed sign-in, `carts.merge_guest_basket`
+([sign-in steps](organizations.md#sign-in-steps)). Conflicting line items combine
 quantities, and merged and moved lines take the price the customer may order
 them at; the anonymous cart cookie is invalidated atomically. The source
 anonymous cart's `status` flips to `'completed'` (not `'abandoned'`) so the
@@ -422,8 +556,8 @@ the `RfqExpiryWorker` pattern. The sweep:
    spec edge case).
 6. Notification dispatch failures do not roll back the status flip.
 
-Reactivation: any buyer activity (touch, add/remove/qty/coupon) on an
-`abandoned` cart returns it to `active` and clears
+Reactivation: opening the cart page (`touch`) with no active cart returns the
+buyer's latest cart that the sweep marked `abandoned` to `active` and clears
 `abandonment_notified_at` so the next abandonment cycle can re-notify.
 
 The sweep runs on its own: a BullMQ Job Scheduler, `carts.abandonment.sweep`,
@@ -447,6 +581,14 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   `converted_to_quote_request_id` set. A line in a packaging unit is sent with
   its `packagingUnitId`; a line whose unit has since been deleted is sent as
   plain pieces, with its piece quantity unchanged.
+  A cart gives one order or one quote request, never both: one an order was
+  placed from meanwhile answers `409 VERSION_CONFLICT` (`details.code:
+  'cart_ordered'`), and no quote request is made. The same cart converted twice
+  at once gives one quote request, and both requests answer with it. When the quote request fails,
+  the cart stays open with its lines. A conversion waits at most 10 seconds for
+  the cart, and for a place: one process converts at most two carts at a time.
+  Then it answers `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) with
+  nothing changed.
 - **Quote Request → Cart**: adds the QR's items as one batch
   (`CartService.addItems`, see *Order minimums* below), priced from the price
   books like any other line. The QR's `desired_unit_price` is intentionally dropped — the
@@ -455,7 +597,10 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   `droppedLines[]` with typed reasons; a line below a product's minimum is
   dropped with `below_minimum` and its `minimum` (it used to be reported as
   `no_price_in_customer_list`), and a product the buyer may no longer see with
-  `not_purchasable`.
+  `not_purchasable`. Each entry also has an optional `message`, the reason as
+  a sentence in the language of the response, for a client that has no wording
+  of its own for the reason. The same goes for `skippedLines[]` of
+  `previousRejection` and `previousOrganization` in the cart.
 - **Accepted Quote Request → Cart** (`POST
   /api/v1/quote-requests/:id/convert-to-order`, owned by the Quote Requests
   module): the cart is cleared and seeded with the quote's lines at the
@@ -468,9 +613,53 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   creates for the customer leaves the basket and its mark alone (see *Working
   baskets*). The Orders module reads it at placement and decides whether the order
   may record the quote. The re-priced copy above sets no mark.
-- **Shopping List → Cart**: delegated to the existing
-  `ShoppingListService.convertToCart`; the carts module
-  exposes a port that composition wires to it.
+
+  A line of the accepted quote whose product a sales channel's website rule
+  alone leaves off the basket's channel (the product visibility rules module)
+  is kept. The cart view shows it as available and judges it on its minimums,
+  but gives it no product link (`productSlug: null`), because the product page
+  still answers 404. Submit-for-approval judges it the same way, and the Orders
+  module places it while the basket's quote vouches for it. A line off the
+  channel for any other reason — inactive there, outside its publication window,
+  restricted to another organisation — reads unavailable as before. The re-priced
+  copy above (`POST /api/v1/cart/from-quote-request/:id`) still drops such a line
+  as `not_purchasable`.
+- **Shopping List → Cart**, and *Save to list* on a cart line: the
+  `shopping_lists` module does the work. It registers itself at boot in
+  `cartShoppingListRegistry`, a port this module owns, so every installation has
+  both without wiring anything. While `shopping_lists` is off or not installed,
+  both are refused. A composition that contributes its own
+  `cartShoppingListBridge` keeps it.
+
+## Lines that cannot be filled {#lines-that-cannot-be-filled}
+
+The cart view (`GET /api/v1/cart`) says of each line whether an order would be
+refused for its stock, before the buyer places it. The storefront shows it on
+the line, in the checkout summary and on the page after a refused order, and
+does not offer the order while a line is short.
+
+| `unavailableReason` | Meaning |
+| --- | --- |
+| `out_of_stock` | Not one piece can be ordered now |
+| `insufficient_stock` | Some can, but fewer than the line asks for. `orderableQuantity` says how many, only where `inventory.display_mode` is `exact` |
+
+- The answer is the inventory module's (`inventoryOrderabilityPort`), counted as
+  the order placement counts: what open orders reserve is taken off, and lines
+  of the same stock are judged one after another. The inventory page describes it.
+- A line refused for another reason (its product or variant is gone, or it has
+  no price) says that reason.
+- Quick order and a saved list leave a sold-out line out, name it with
+  `STOCK_UNAVAILABLE` or `out_of_stock`, and add the rest; ordering again does
+  the same. A line of which some pieces can be ordered is added, and the cart
+  says what is wrong with it. A line added one by one on the product page is not
+  checked, and neither is a line an operator adds or an accepted quote: the cart
+  says it on its next read.
+- It is a statement of the moment. The placement checks the stock again under
+  its locks and refuses with `409 STOCK_UNAVAILABLE`; the refusal's details name
+  the product (`productId`, `sku`, `productName`), its `variantId` and the
+  quantity asked for, never what is left.
+- While the inventory module is off, no line is reported as short and orders are
+  placed without a stock check.
 
 ## Order minimums
 
@@ -500,7 +689,9 @@ line of the product in the cart (the Catalog module's page defines both).
   channel's audience); such a line keeps its `productName` and `productSku`, so
   the buyer can tell which line it is, and has `productSlug: null` — the
   storefront shows it without a link, because its product page answers
-  `404` there. Placing the order still refuses it. **If the
+  `404` there. Each line carries `productThumbnailUrl`, the picture a listing
+  of the basket's sales channel and language shows of the product, or `null`:
+  the product has none, or it is not available there. Placing the order still refuses it. **If the
   catalogue cannot be read the view fails with a `5xx`** instead of answering
   a cart without these flags. The mini view (`?view=mini`) is unchanged.
 - **Batch adds** — quote request → cart, shopping list → cart, quick order and
@@ -522,7 +713,8 @@ line of the product in the cart (the Catalog module's page defines both).
   customer's basket. Before the working basket is created, the batch also
   prices every line it is about to write, so a product with no price or one
   sold on request only refuses the request with nothing written. At most 200
-  lines per call.
+  lines per call. `CartWritePort.previewItem` answers the working basket one line
+  would make, with the same checks and nothing written.
 - **A basket filled from an accepted quote request** keeps the quote's
   negotiated quantities: each line seeded from the quote is exempt from the
   minimums **while its quantity equals the quote's quantity** for that line
@@ -558,19 +750,31 @@ code through `PromotionService.applyToCart(snapshot)`. The
 `CartCouponService.apply(cart, code)` method:
 
 1. Looks up the named `Promotion` row.
-2. Runs the local pre-checks (existence, validity window, org match, min
-   cart subtotal) and emits a typed `CouponDropReason` on the first failure.
+2. Runs the pre-checks (existence, validity window, organization, customer
+   group, sales channel, usage limits, min cart subtotal) and emits a typed `CouponDropReason` on the
+   first failure: `wrong_channel` for a coupon the basket's channel does not
+   offer, `usage_limit_reached` for one that is used up, `wrong_organization` and
+   `wrong_customer_group` for one that is meant for somebody else.
 3. If pre-checks pass, calls `applyToCart` and verifies the named promotion
    is in the returned `appliedPromotions[]`.
 4. On success: writes `cart.applied_promotion_code = code`, audits
-   `coupon_applied`, re-arms approval if needed.
+   `coupon_applied`, withdraws an approval or a submission if the code is new to
+   the cart.
 5. On any failure: returns `{outcome: 'dropped', reason, shortfall?}` and
    does not change the cart.
 
-`reevaluateOnRead(cart, items)` is intended to be called from the GET-cart
-read path so a previously-applied code that no longer fits (e.g. cart fell
-below min spend after a line removal) is silently dropped and the response
-surfaces `couponDroppedThisRead`. Wiring into the read path is a follow-up.
+`GET /api/v1/cart` calls `reevaluateOnRead(cart, items)`: a code that no longer
+counts (it expired, its usage limit is used up, the channel no longer offers it,
+it is meant for another organization or customer group,
+or the cart fell below its minimum spend after a line was
+removed) is dropped, the response surfaces `couponDroppedThisRead`, and an approved
+cart returns to its approver (see *Lifecycle*). `CartCouponCheck` holds
+the rule; the approver's decision and placement ask it too. A coupon that counts
+and gives nothing, because another promotion is better for the buyer, stays on
+the cart. Placement refuses any cart whose coupon no longer counts and takes the
+coupon off (`409 ORDER_COUPON_REMOVED`, or `409 ORDER_CART_APPROVAL_REQUIRED` for
+an approved cart), so a buyer never pays more than the cart showed without being
+told.
 
 ## Extension points
 
@@ -600,8 +804,14 @@ surfaces `couponDroppedThisRead`. Wiring into the read path is a follow-up.
 quantity changed, coupon applied/cleared/dropped, approval submitted /
 approved / rejected, sweep marked the cart abandoned, conversion to /
 from a Quote Request, conversion from a Shopping List). Every row also
-lands in the platform-wide `audit_log_entries` table via
-`CartAuditService.record`, so the carts table is the canonical
+lands in the platform-wide `audit_log_entries` table, in the same
+transaction: the Command Bus writes it for a cart sent for approval,
+approved, rejected by an approver or rejected by a platform administrator,
+for every line added, changed or removed, for the guest basket merged in at
+sign-in — one entry per line of a batch — and once for a basket opened with the
+lines of a rejected basket or of the previous organization's, and `CartAuditService` for the other actions. The audit-log entry carries the
+state codes only; the reason and the details stay on the cart's row here. So
+the carts table is the canonical
 denormalised view used by the Org-Admin and platform-admin "Cart history"
 panel.
 

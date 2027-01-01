@@ -41,6 +41,7 @@ export class CustomFieldDefinition {
     | 'label'
     | 'config'
     | 'listFilter'
+    | 'webAddress'
     | 'carryTo'
     | 'customerInput'
     | 'adminAccess';
@@ -92,6 +93,15 @@ export class CustomFieldDefinition {
    */
   @Property({ type: 'boolean' })
   listFilter: boolean = false;
+
+  /**
+   * Whether a value of this text field is a web address, drawn as a link in
+   * the admin panel (`specs/223-project-value-and-parties/` FR-044). `true`
+   * only with the `text` value type, held by the apply functions; marking or
+   * unmarking never touches a stored value.
+   */
+  @Property({ type: 'boolean' })
+  webAddress: boolean = false;
 
   /**
    * The entity types this definition's values carry to

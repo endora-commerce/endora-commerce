@@ -92,10 +92,13 @@ import { servedPaletteKeywords } from '../../helpers/palette-keywords.js';
  * `contributions` subpath is type-only and is imported above for the same
  * reason in reverse.
  */
-function opensWith(requirement: PermissionRequirement | undefined, code: string): boolean {
-  if (requirement === undefined) return true;
-  if (typeof requirement === 'string') return requirement === code;
-  return requirement.length === 0 || requirement.includes(code);
+/** Every code an action is offered to (one, or an any-of list — issue #3451) must open the route alone. */
+function opensWith(requirement: PermissionRequirement | undefined, declared: string | readonly string[]): boolean {
+  return [declared].flat().every((code) => {
+    if (requirement === undefined) return true;
+    if (typeof requirement === 'string') return requirement === code;
+    return requirement.length === 0 || requirement.includes(code);
+  });
 }
 
 /**
@@ -146,7 +149,8 @@ const SUBJECTS: readonly Subject[] = [
   {
     module: 'orders',
     // `new-order` arrived with issue #516: the create form is a sidebar entry.
-    actions: ['new-order', 'open-orders', 'order-statuses'],
+    // `stock-settlement` arrived with #3898: the screen has no sidebar entry.
+    actions: ['new-order', 'open-orders', 'order-statuses', 'stock-settlement'],
     axis: 'platform-unavailable',
     admin: ordersAdmin,
   },

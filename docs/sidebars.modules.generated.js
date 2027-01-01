@@ -261,6 +261,14 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'Filter landing pages', key: 'filter_landing_pages',
+    link: { type: 'doc', id: 'modules/filter-landing-pages' },
+    items: [
+      'module-reference/filter-landing-pages',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Forms', key: 'forms',
     link: { type: 'doc', id: 'modules/forms' },
     items: [
@@ -434,6 +442,23 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'Product reviews', key: 'product_reviews',
+    link: { type: 'doc', id: 'modules/product-reviews/index' },
+    items: [
+      'modules/product-reviews/import',
+      'module-reference/product-reviews',
+    ],
+  },
+  {
+    type: 'category',
+    label: 'Product visibility rules', key: 'product_visibility_rules',
+    link: { type: 'doc', id: 'modules/product-visibility-rules' },
+    items: [
+      'module-reference/product-visibility-rules',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Projects', key: 'projects',
     link: { type: 'doc', id: 'modules/projects' },
     items: [
@@ -495,6 +520,7 @@ const modules = [
     label: 'Returns', key: 'returns',
     link: { type: 'doc', id: 'modules/returns' },
     items: [
+      'modules/consumer-withdrawals',
       'module-reference/returns',
     ],
   },
@@ -542,6 +568,14 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'Staff announcements', key: 'staff_announcements',
+    link: { type: 'doc', id: 'modules/staff-announcements' },
+    items: [
+      'module-reference/staff-announcements',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Storefront search', key: 'search',
     link: { type: 'doc', id: 'modules/search' },
     items: [
@@ -578,6 +612,14 @@ const modules = [
     link: { type: 'doc', id: 'modules/mfa' },
     items: [
       'module-reference/mfa',
+    ],
+  },
+  {
+    type: 'category',
+    label: 'URL redirects', key: 'url_redirects',
+    link: { type: 'doc', id: 'modules/url-redirects' },
+    items: [
+      'module-reference/url-redirects',
     ],
   },
   {

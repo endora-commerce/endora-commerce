@@ -8,7 +8,9 @@ import {
   CREDIT_LIMIT_WEBHOOK_EVENT_TYPES,
   type CreditAvailabilityReadPort,
   type CreditLimitReadPort,
+  type CreditTopupReadPort,
   type OrderReadPort,
+  type PaidOrderReadPort,
   type OrganizationDetailsPort,
   type OrganizationPermissionPort,
   type OrganizationInheritancePort,
@@ -17,6 +19,7 @@ import {
 import { CreditLimitService, type CreditLimitEventBus } from './services/credit-limit-service.js';
 import { CreditLimitReadService } from './services/credit-limit-read.js';
 import { CreditTopupProvider } from './services/credit-topup.js';
+import { CreditTopupReadService } from './services/credit-topup-read-port.js';
 import { CreditAvailabilityReadService } from './services/credit-availability-read.js';
 import { registerCreditLimitsRoutes } from './routes.js';
 import { CreditLimit } from './entities/credit-limit.entity.js';
@@ -171,6 +174,12 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  // Issue #2903 — whether a return case was already credited.
+  ctx.di.providePort<CreditTopupReadPort>(
+    'creditTopupReadPort',
+    ctx.asFunction(({ emFactory }: CreditLimitsCradle) => new CreditTopupReadService(emFactory)).singleton(),
+  );
+
   ctx.routes(async (app) => {
     const { requireCustomer, requireAdmin, customerContextResolver } =
       ctx.cradle<CreditLimitsCradle>();
@@ -193,6 +202,9 @@ export function registerModule(ctx: ModuleContext): void {
       // so neither adds an edge or an off-state consequence.
       organizationPermissionPort: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
       orderReadPort: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+      // Issue #3383 — `orders`' read of the orders this Organization pays for, for an order a
+      // related buyer placed on this limit. Same owner as `orderReadPort`, so no new edge.
+      paidOrderReadPort: lazyPort<PaidOrderReadPort>(ctx, 'paidOrderReadPort'),
       requireCustomer,
       requireAdmin,
       resolveCustomerContext: customerContextResolver,

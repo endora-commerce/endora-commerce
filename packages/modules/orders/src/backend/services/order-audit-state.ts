@@ -42,9 +42,9 @@ export const ORDER_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'carriedCustomFieldKeys',
   'changedCustomFields',
   'customFieldCarry',
-  // `specs/186-aggregate-ports/` — the calling integration's code (research R-4),
-  // and a comment's id and its two flags (`order.comment.add`; never its body).
-  'source',
+  // A comment's id and its two flags (`order.comment.add`; never its body). The calling
+  // integration's code (`specs/186-aggregate-ports/` R-4) is the entry's own
+  // `callerSource`, never a key of the state (issue #2672).
   'commentId',
   'isCustomerVisible',
   'notifyCustomer',

@@ -32,6 +32,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (props: Record<string, unknown>): ReactNode => {
     paneProps(props);
     return <div data-testid="email-canvas" />;
@@ -87,8 +89,12 @@ function detail(overrides: Partial<CampaignDetail> = {}): CampaignDetail {
     salesChannelId: null,
     language: 'pl-PL',
     targetTagIds: [],
+    audienceByChannel: false,
+    audienceByLanguage: false,
     trackingEnabled: true,
     audienceEstimate: 3,
+    audienceLeftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 },
+    failureReason: null,
     stats: null,
     version: 3,
     updatedAt: '2026-11-01T00:00:00.000Z',

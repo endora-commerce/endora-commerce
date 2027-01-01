@@ -1,5 +1,6 @@
 import {
   ERROR_CODES,
+  mergeIncompleteMessage,
   type ErrorCode,
   type OrganizationMergeStartHookData,
   type OrganizationMergeStartOutbox,
@@ -38,6 +39,12 @@ export interface MergeStartCommandInput {
   readonly source: string | null;
   /** The preview's per-module counts, recorded for the history (FR-060). */
   readonly participantCounts: Readonly<Record<string, number>>;
+  /**
+   * Issue #2071 — the participants whose `participantCounts` were narrowed to what the starting
+   * administrator sees, sorted. Recorded only when there is one, so a start nobody narrowed
+   * records what it always did.
+   */
+  readonly participantCountsNarrowed?: readonly string[];
   readonly extensions?: Readonly<Record<string, unknown>>;
 }
 
@@ -49,7 +56,7 @@ export function mergeRefusalError(refusal: {
   return new HttpError(
     status,
     refusal.code as ErrorCode,
-    'These organizations cannot be merged.',
+    mergeIncompleteMessage(refusal) ?? 'These organizations cannot be merged.',
     refusal.details ? { ...refusal.details } : undefined,
   );
 }
@@ -119,6 +126,9 @@ export function makeMergeStartCommand(
           customFieldChoices: { ...input.customFieldChoices },
           source: input.source,
           participantCounts: { ...input.participantCounts },
+          ...(input.participantCountsNarrowed !== undefined && input.participantCountsNarrowed.length > 0
+            ? { participantCountsNarrowed: [...input.participantCountsNarrowed] }
+            : {}),
         },
       };
     },

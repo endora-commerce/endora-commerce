@@ -33,6 +33,7 @@ export const INVOICE_TEMPLATES_TARGET = '/document-templates?type=invoices.invoi
 
 export function InvoiceSectionTabs(): ReactNode {
   const t = useTranslation('core');
+  const ti = useTranslation('invoices');
   const { isPresent } = useModulePresence();
   const { hasPermission } = useAuth();
   if (!isPresent('invoices')) return null;
@@ -41,6 +42,12 @@ export function InvoiceSectionTabs(): ReactNode {
       className="mb-4"
       tabs={[
         { to: '/invoices', label: t('invoiceTabs.invoices') },
+        // Issue #2787 (PR 3) — the debit notes damages withheld on returns are
+        // documented by. Not VAT documents, so a list of their own; the label
+        // is this module's, not `core`'s.
+        ...(hasPermission('invoices:read')
+          ? [{ to: '/invoices/debit-notes', label: ti('invoiceTabs.debitNotes') }]
+          : []),
         ...(isPresent('document_templates') && hasPermission('document_templates:read')
           ? [{ to: INVOICE_TEMPLATES_TARGET, label: t('invoiceTabs.templates') }]
           : []),

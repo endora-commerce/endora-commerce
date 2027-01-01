@@ -24,7 +24,7 @@ import { SalesChannel } from '../sales-channels/sales-channel.entity.js';
 @GlobalEntity()
 @Entity({ tableName: 'setting_groups' })
 export class SettingGroup {
-  [OptionalProps]?: 'id' | 'createdAt' | 'updatedAt' | 'isSystemProtected';
+  [OptionalProps]?: 'id' | 'createdAt' | 'updatedAt' | 'isSystemProtected' | 'customName';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -35,6 +35,14 @@ export class SettingGroup {
 
   @Property({ type: 'string', length: 200 })
   name!: string;
+
+  /**
+   * The name an operator gave a module's group (issue #3869), shown in place of `name` in every
+   * language. `name` stays the declared one, which the boot reconcile writes; an operator's own
+   * group is renamed in `name` and holds `null` here.
+   */
+  @Property({ type: 'string', length: 200, nullable: true, fieldName: 'custom_name' })
+  customName: string | null = null;
 
   @Property({ type: 'boolean', fieldName: 'is_system_protected' })
   isSystemProtected: boolean = false;

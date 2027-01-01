@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { CheckCircle2, ClipboardCopy, RefreshCw } from 'lucide-react';
-import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EmptyState, InlineStatus, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { ListPage, ResponsiveTable, type ListPageLoad } from '@endora-commerce/admin-kit/components';
+import { ListPage, ResponsiveTable, useBreadcrumbTrail, type ListPageLoad } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { DictionaryOrphanRow } from '@endora-commerce/contracts';
 import { dictionaryClient } from '../api/client.js';
@@ -18,9 +19,16 @@ const rowKey = (row: DictionaryOrphanRow): string => `${row.dictionary}:${row.ta
  * as CSV, invalidate the cache — are the toolbar row, their results said beside
  * them (`InlineStatus`, DEC-12 a) rather than in a banner; the number of groups
  * is the list's count. The report is computed whole, so there is no pager.
+ *
+ * Issue #3238 — the report reads with `dictionary.read`; invalidating the cache
+ * stays on `dictionary.write`, so a role without it is not offered the button.
  */
 export function DictionaryAuditPage(): ReactNode {
   const t = useTranslation('dictionaries');
+  // `/dictionaries/audit` opens this report too, and no sidebar row covers it (issue #3882).
+  const { pathname } = useLocation();
+  useBreadcrumbTrail(pathname.startsWith('/dictionaries/') ? [{ label: t('audit.page.title') }] : []);
+  const canWrite = useAuth().hasPermission('dictionary.write');
   const { language } = useTranslationContext();
   const [rows, setRows] = useState<DictionaryOrphanRow[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
@@ -87,10 +95,12 @@ export function DictionaryAuditPage(): ReactNode {
             <ClipboardCopy aria-hidden="true" />
             {t('audit.copyCsv')}
           </Button>
-          <Button type="button" variant="outline" onClick={() => void invalidateCache()}>
-            <RefreshCw aria-hidden="true" />
-            {t('audit.invalidateCache')}
-          </Button>
+          {canWrite ? (
+            <Button type="button" variant="outline" onClick={() => void invalidateCache()}>
+              <RefreshCw aria-hidden="true" />
+              {t('audit.invalidateCache')}
+            </Button>
+          ) : null}
           <InlineStatus {...status.props} />
           {generatedAt ? (
             <span className="text-sm text-muted-foreground">

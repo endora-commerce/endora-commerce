@@ -10,6 +10,7 @@ import {
   formBlockDataRequest,
   newsletterConsentsDataRequest,
   resolveBlockData,
+  type BlockDataRequest,
   type BlockDataSource,
 } from './block-data.js';
 
@@ -108,6 +109,15 @@ describe('blockDataRequestOf — the catalogue kinds, as before', () => {
   });
 });
 
+describe('a slug a document stored before the product\'s key changed (#3088)', () => {
+  const request: BlockDataRequest = { kind: 'products-by-slugs', slugs: ['old-drill', 'saw', 'drill'] };
+
+  it('finds the product under the stored slug, once, in the order of the block', async () => {
+    const data = await resolveBlockData([request], sourceOf({ fetchProductBySlug: async (slug) => product(slug === 'old-drill' ? 'drill' : slug) }));
+    expect((data[blockDataKey(request)] as CmsProductSummary[]).map((found) => found.slug)).toEqual(['drill', 'saw']);
+  });
+});
+
 describe('collectBlockDataRequests — the catalogue kinds, as before', () => {
   it('finds catalogue blocks in content, zones and slots, once per distinct request', () => {
     const grid = { type: 'catalog.ProductGrid', props: { id: 'g1', source: 'manual', productSlugs: ['a'] } };
@@ -152,6 +162,33 @@ describe('resolveBlockData — the catalogue kinds, as before', () => {
     expect((grid as CmsProductSummary[]).map((p) => p.slug)).toEqual(['b', 'a']);
     expect((slider as CmsProductSummary[]).map((p) => p.slug)).toEqual(['listed']);
     expect(categories).toEqual([{ slug: 'hammers', name: 'Category hammers', productCount: 3, depth: 0 }]);
+  });
+
+  describe('a category whose slug the 0.117.0 upgrade replaced (#3087)', () => {
+    const tree = [
+      { ...category('narzedzia', [{ ...category('wiertarki-html'), formerSlugs: ['wiertarki.html'] }]), formerSlugs: ['Narzedzia'] },
+      category('ogrod', [category('kosiarki')]),
+    ];
+    const shown = async (props: Record<string, unknown>): Promise<string[]> => {
+      const requests = collectBlockDataRequests([{ content: [{ type: 'catalog.CategoryGrid', props }] }]);
+      const data = await resolveBlockData(requests, sourceOf({ fetchCategoryTree: async () => tree }));
+      return (data[blockDataKey(requests[0]!)] as Array<{ slug: string }>).map((item) => item.slug);
+    };
+
+    it('stays in a hand-picked selection, next to the others, once', async () => {
+      const picked = ['ogrod', 'wiertarki.html', 'Narzedzia', 'kosiarki'];
+      expect(await shown({ selectionMode: 'manual', categorySlugs: picked })).toEqual(['narzedzia', 'wiertarki-html', 'ogrod', 'kosiarki']);
+      expect(await shown({ selectionMode: 'manual', categorySlugs: ['Narzedzia', 'narzedzia'] })).toEqual(['narzedzia']);
+    });
+
+    it('still lists its children', async () => {
+      expect(await shown({ selectionMode: 'childrenOf', parentSlug: 'Narzedzia' })).toEqual(['wiertarki-html']);
+    });
+
+    it('is matched exactly: another spelling chooses nothing', async () => {
+      expect(await shown({ selectionMode: 'manual', categorySlugs: ['NARZEDZIA', 'wiertarki'] })).toEqual([]);
+      expect(await shown({ selectionMode: 'childrenOf', parentSlug: 'NARZEDZIA' })).toEqual([]);
+    });
   });
 
   it('asks for a product once however many blocks show it, and for the category tree once', async () => {

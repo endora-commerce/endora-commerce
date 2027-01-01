@@ -12,6 +12,8 @@ import type { CartSummary } from '../../lib/api/cart';
  */
 let locale = 'en-US';
 let cart: CartSummary;
+/** The buyer's organization; `undefined` while the account cannot be read. */
+let organization: { name: string; isPersonal?: boolean } | null | undefined;
 let creditLimit: { availableAmount: number; currency: string } | null = null;
 
 vi.mock('../../lib/session', () => ({
@@ -45,7 +47,7 @@ vi.mock('../../lib/api/orders', () => ({
 }));
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => creditLimit }));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
-vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
+vi.mock('../../lib/api/account', () => ({ getMe: async () => (organization === undefined ? null : { organization }) }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {
@@ -87,6 +89,7 @@ beforeEach(() => {
   locale = 'en-US';
   cart = summary([LINE]);
   creditLimit = null;
+  organization = { name: 'Acme', isPersonal: false };
 });
 
 describe('checkout page — issue #85', () => {
@@ -108,7 +111,7 @@ describe('checkout page — issue #85', () => {
     for (const text of [
       '<h1>Checkout</h1>',
       'Note for the seller (optional)',
-      '<h3>Review</h3>',
+      '>Review</h3>',
       'x 3',
       'Subtotal',
       'Discount (SPRING)',
@@ -129,7 +132,7 @@ describe('checkout page — issue #85', () => {
     for (const text of [
       '<h1>Kasa</h1>',
       'Uwagi dla sprzedawcy (opcjonalnie)',
-      '<h3>Przegląd zamówienia</h3>',
+      '>Przegląd zamówienia</h3>',
       'Suma częściowa',
       'Rabat (SPRING)',
       '<strong>Razem netto</strong>',
@@ -142,6 +145,24 @@ describe('checkout page — issue #85', () => {
     }
     expect(html).not.toContain('Place order');
     expect(html).not.toContain('Subtotal');
+  });
+});
+
+describe('the order button by who buys — issue #3803', () => {
+  const submit = (html: string) => /<button type="submit"[^>]*aria-live="polite"[^>]*>(.*?)<\/button>/.exec(html)?.[1];
+
+  it.each([
+    ['en-US', 'Place order', 'Order with obligation to pay'],
+    ['pl-PL', 'Złóż zamówienie', 'Zamawiam z obowiązkiem zapłaty'],
+  ])('names the duty to pay for whoever is not known to be a company in %s', async (l, company, dutyToPay) => {
+    locale = l;
+    expect(submit(await render())).toBe(company);
+    for (const buyer of [{ name: 'Jan', isPersonal: true }, { name: 'Unmarked' }, null, undefined]) {
+      organization = buyer;
+      const html = await render();
+      expect.soft(submit(html), JSON.stringify(buyer)).toBe(dutyToPay);
+      expect.soft(html).not.toContain(company);
+    }
   });
 });
 

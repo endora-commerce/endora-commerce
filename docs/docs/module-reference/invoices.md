@@ -41,19 +41,23 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `invoice_ledger` | no | degrades-without `invoiceLedgerRoutingPort` — Issuance stays Endora-numbered and ready; mode B wait is ignored. |
 | `payments` | no | degrades-without `paymentReadPort` — An issued invoice records as paid the order's stored total when the order is paid, and nothing otherwise. |
+| `related_payers` | no | degrades-without `paidOrderRecipientsPort` — The invoice e-mail of an order another organization pays for goes to the buyer alone. |
+| `returns` | no | degrades-without `returnCaseCommandPort` — An issued VAT invoice is followed by no corrective invoice: no complaint can be waiting for one. |
 | `returns` | no | degrades-without `returnRefundReadPort` — An issued invoice deducts from what was paid only the refunds the payments module recorded; a return refunded by hand or credited to the credit limit is not deducted. |
+| `returns` | no | degrades-without `unfinishedSettlementReadPort` — A VAT invoice is issued without asking whether a return of the order is still being settled: no return can be. |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `invoices:read` | View invoices and download invoice PDFs | — |
+| `invoices:read` | View invoices and download invoice PDFs | `customers:read` |
 | `invoices:write` | Issue/correct invoices and configure invoicing | — |
 
 ## Command palette
 
 | Action | Opens | Permission |
 | --- | --- | --- |
+| `open-debit-notes` | `/invoices/debit-notes` | `invoices:read` |
 | `open-invoices` | `/invoices` | `invoices:read` |
 
 ## Settings
@@ -66,8 +70,11 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `invoices.email.send_on_issue` | Email invoice on issue | `boolean` |
 | `invoices.enabled` | Invoices enabled | `boolean` |
 | `invoices.numbering.correction.pattern` | Correction numbering pattern | `string` |
+| `invoices.numbering.debit_note.pattern` | Debit note numbering pattern | `string` |
 | `invoices.numbering.invoice.pattern` | Invoice numbering pattern | `string` |
 | `invoices.numbering.proforma.pattern` | Proforma numbering pattern | `string` |
+| `invoices.primary_language` | Primary language of invoices | `string` |
+| `invoices.proforma.issue_on_order` | Proforma for bank transfer orders | `boolean` |
 | `invoices.seller.company_data` | Seller company data | `json` |
 | `invoices.seller.tax_id` | Seller VAT / NIP | `string` |
 | `invoices.storefront_base_url` | Storefront base URL (for invoice email links) | `string` |

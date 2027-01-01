@@ -58,7 +58,6 @@ function harness() {
     commandBus,
     undefined,
     undefined,
-    undefined,
     assets,
   );
   return { service, ran, asked };

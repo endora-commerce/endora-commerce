@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Sparkles } from 'lucide-react';
 import type { GaCustomEventResponse, SalesChannelSummary } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -15,7 +15,7 @@ import {
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { googleAnalyticsClient, listSalesChannels } from '../api/google-analytics-client.js';
 import { gaTriggerActionLabels, salesChannelLabel } from '../lib/labels.js';
 
@@ -37,7 +37,7 @@ const rowId = (row: GaCustomEventResponse): string => row.id;
 export default function CustomEventsListPage(): ReactNode {
   const t = useTranslation('google_analytics');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('google_analytics:write');
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -128,7 +128,7 @@ export default function CustomEventsListPage(): ReactNode {
       render: (row) =>
         row.salesChannelCode === null
           ? t('customEvents.allChannels')
-          : salesChannelLabel(channels.find((c) => c.code === row.salesChannelCode), language, row.salesChannelCode),
+          : salesChannelLabel(channels.find((c) => c.code === row.salesChannelCode), adminName, row.salesChannelCode),
     },
     {
       id: 'enabled',

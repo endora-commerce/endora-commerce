@@ -40,6 +40,9 @@ const WH_A = '00000000-0000-4000-8000-0000000000a1';
 const WH_B = '00000000-0000-4000-8000-0000000000b2';
 const AT_INVENTORY = `/catalog/products/${PRODUCT_ID}?tab=inventory`;
 
+/** How the product counts its stock, as the roster answers it. */
+let stockMode: 'shared' | 'per_variant' = 'shared';
+
 function read(scope: ScopeRef) {
   return scopedValuesResponse({ scope, version: '9', validScopes: VALID_SCOPES });
 }
@@ -52,6 +55,7 @@ const productPatches = (): unknown[][] => api.patch.mock.calls.filter(([path]) =
 const saveButton = (): HTMLElement => screen.getByTestId('product-save');
 
 beforeEach(() => {
+  stockMode = 'shared';
   setUpEditorApi({
     read,
     extra: (path) => {
@@ -68,9 +72,10 @@ beforeEach(() => {
           items: [
             {
               productId: PRODUCT_ID,
+              stockMode,
               perWarehouse: [
-                { warehouseId: WH_A, onHand: 5, lowStockThreshold: null },
-                { warehouseId: WH_B, onHand: 2, lowStockThreshold: 1 },
+                { warehouseId: WH_A, onHand: 5, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 5, lowStockThreshold: null },
+                { warehouseId: WH_B, onHand: 2, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 2, lowStockThreshold: 1 },
               ],
             },
           ],
@@ -113,6 +118,16 @@ describe('the Inventory tab saves with the product (feature 180, WP-4)', () => {
       product: { backorderEnabled: true, lowStockThreshold: 4, fulfilmentStrategy: 'lowest_stock_first' },
     });
     expect(productPatches()).toHaveLength(0);
+  });
+
+  it('takes no quantity for a product that counts stock per variant, and says why (issue #3558)', async () => {
+    stockMode = 'per_variant';
+    await openInventory();
+    const why = await screen.findByText(en['inventoryTab.perVariant']!);
+    const quantity = screen.getByRole('spinbutton', { name: 'New value for Warsaw' });
+    expect(quantity).toBeDisabled();
+    expect(quantity).toHaveAccessibleDescription(why.textContent!);
+    expect(screen.getByRole('button', { name: 'Apply stock for Warsaw' })).toBeDisabled();
   });
 
   it('a defined warehouse order travels with its strategy', async () => {
@@ -171,7 +186,7 @@ describe('the Inventory tab saves with the product (feature 180, WP-4)', () => {
     fireEvent.change(within(warsaw).getByRole('spinbutton'), { target: { value: '7' } });
     fireEvent.click(within(warsaw).getByRole('button', { name: applyStock('Warsaw') }));
     await waitFor(() =>
-      expect(api.put).toHaveBeenCalledWith('/api/v1/admin/inventory/levels', { productId: PRODUCT_ID, warehouseId: WH_A, onHand: 7 }),
+      expect(api.put).toHaveBeenCalledWith('/api/v1/admin/inventory/levels', { productId: PRODUCT_ID, warehouseId: WH_A, onHand: 7, expectedStockMode: 'shared' }),
     );
     expect(scopedPuts()).toHaveLength(0);
     // The tab's first section does not claim the whole tab applies immediately.
@@ -295,6 +310,57 @@ describe('the per-warehouse rows (issue #1454, UX audit CAT-01)', () => {
     }
     expect(en['inventoryTab.stockMgmt.disableManageStock']).toBeUndefined();
     expect(en['inventoryTab.stockMgmt.disableManageStockHelp']).toBeUndefined();
+  });
+});
+
+describe('what is typed in a row and not applied (issue #3558)', () => {
+  const field = (warehouse: string) => screen.getByRole('spinbutton', { name: copy('column.newValueFor', { warehouse }) });
+  const back = () => screen.getByRole('link', { name: en['productEditor.back']! });
+  const one = () => en['productEditor.guard.stock.one']!.replace('{count}', '1');
+
+  it('is asked about before the product is left, without an offer to save it', async () => {
+    await openInventory();
+    fireEvent.change(field('Warsaw'), { target: { value: '7' } });
+    // The one Save does not send it, so it does not count it.
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(back());
+    const dialog = await screen.findByRole('dialog', { name: en['productEditor.guard.stockTitle']! });
+    expect(dialog).toHaveAccessibleDescription(one());
+    expect(within(dialog).queryByTestId('unsaved-changes-save')).toBeNull();
+    fireEvent.click(within(dialog).getByTestId('unsaved-changes-stay'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(field('Warsaw')).toHaveValue(7);
+    fireEvent.click(back());
+    fireEvent.click(await screen.findByTestId('unsaved-changes-discard'));
+    expect(await screen.findByText('product list')).toBeInTheDocument();
+  });
+
+  it('is not asked about once it is applied, or typed back', async () => {
+    await openInventory();
+    fireEvent.change(field('Berlin'), { target: { value: '9' } });
+    fireEvent.change(field('Berlin'), { target: { value: '2' } });
+    fireEvent.change(field('Warsaw'), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: applyStock('Warsaw') }));
+    await screen.findByText(copy('success.save', { warehouse: 'Warsaw', value: 7 }));
+    fireEvent.click(back());
+    expect(await screen.findByText('product list')).toBeInTheDocument();
+  });
+
+  it('survives a tab switch, and Save and continue stays with it', async () => {
+    await openInventory();
+    fireEvent.change(field('Warsaw'), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('switch', { name: en['inventoryTab.stockMgmt.trackStock']! }));
+    fireEvent.click(screen.getByRole('tab', { name: en['productEditor.tab.details']! }));
+    fireEvent.click(back());
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleDescription(
+      `${en['productEditor.guard.bodyLeave.one']!.replace('{count}', '1')} ${one()}`,
+    );
+    fireEvent.click(within(dialog).getByTestId('unsaved-changes-save'));
+    await waitFor(() => expect(scopedPuts()).toHaveLength(1));
+    expect(await screen.findByText(en['productEditor.guard.stockLeft']!)).toBeInTheDocument();
+    expect(screen.queryByText('product list')).toBeNull();
+    await waitFor(() => expect(field('Warsaw')).toHaveValue(7));
   });
 });
 

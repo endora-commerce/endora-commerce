@@ -27,10 +27,10 @@ const order = {
   organizationId: 'org-1',
   status: 'completed',
   paymentStatus: 'paid',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'bank_transfer', name: {}, kind: 'bank_transfer' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'bank_transfer', name: 'Payment', kind: 'bank_transfer' },
   items: [],
   subtotal: 100,
   taxTotal: 23,
@@ -70,7 +70,7 @@ vi.mock('../../lib/api/orders', async () => {
   const actual = await vi.importActual<typeof import('../../lib/api/orders')>('../../lib/api/orders');
   return { ...actual, getMyOrder: async () => order, listOrderComments: async () => [] };
 });
-vi.mock('../../lib/api/returns', () => ({ getReturnable: async () => ({ eligible: false, lines: [] }) }));
+vi.mock('../../lib/api/returns', () => ({ getWithdrawalAvailability: async () => ({ available: false }), getReturnable: async () => ({ eligible: false, lines: [] }) }));
 vi.mock('../../lib/api/invoices', () => ({
   listMyOrderInvoices: async () => [],
   invoiceDownloadUrl: () => '#',

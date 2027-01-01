@@ -23,7 +23,11 @@ describe('transactional emails — asset ids a body or logo write newly adds (is
   let R: { cookies: { b2b_session: string }; adminUserId: string; undo: () => void };
   const W = { b2b_session: 'stub-admin-session' };
   const BASE = '/api/v1/admin/transactional-emails';
-  const LANGUAGE = 'zz-ZZ';
+  // A shipped language of every e-mail — a save is refused under a tag the
+  // e-mail may not be edited in (issue #2457) — on a channel scope of this run
+  // alone, so no other test's body is touched.
+  const LANGUAGE = 'en-US';
+  const SCOPE_CHANNEL = randomUUID();
   const LOGO = 'transactional_emails.logo_asset_id';
 
   const run = randomUUID().slice(0, 8);
@@ -127,9 +131,9 @@ describe('transactional emails — asset ids a body or logo write newly adds (is
     if (blockId) await conn.execute(`delete from email_blocks where id = ?`, [blockId]);
     if (templateId) await conn.execute(`delete from email_templates where id = ?`, [templateId]);
     if (emailId) {
-      await conn.execute(`delete from transactional_email_contents where email_id = ? and language = ?`, [
+      await conn.execute(`delete from transactional_email_contents where email_id = ? and sales_channel_id = ?`, [
         emailId,
-        LANGUAGE,
+        SCOPE_CHANNEL,
       ]);
     }
     await conn.execute(`update settings set global_value = ?::jsonb where code = ?`, [
@@ -171,7 +175,7 @@ describe('transactional emails — asset ids a body or logo write newly adds (is
     {
       name: 'PUT /transactional-emails/:code/content',
       send: (assetId) =>
-        inject('PUT', `${BASE}/${emailCode}/content?language=${LANGUAGE}`, R.cookies, {
+        inject('PUT', `${BASE}/${emailCode}/content?salesChannelId=${SCOPE_CHANNEL}&language=${LANGUAGE}`, R.cookies, {
           subject: `TEAV ${run}`,
           content: tree(assetId),
         }),

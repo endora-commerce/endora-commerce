@@ -10,14 +10,15 @@ import {
   type CreateTaskReminderBody,
   type PermissionReadPort,
   type TaskReminder,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'crypto';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { lockedTask } from './task-commands.js';
 import type { TaskAudience } from './mention-service.js';
+import { personNamer } from './person-name.js';
 import { dueMomentOf } from './reminder-schedule.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 import { actingAdminUserId, isUuid, requireActingAdmin, type TaskAccess, type TaskRow } from './task-access.js';
@@ -32,10 +33,6 @@ const TASKS_WRITE_PERMISSION = 'tasks:write';
 
 function reminderInvalid(reason: 'recipients' | 'too_many' | 'no_due_moment', message: string): HttpError {
   return new HttpError(422, ERROR_CODES.TASK_REMINDER_INVALID, message, [{ path: 'reminder', issue: reason }]);
-}
-
-function personName(person: Pick<AdminUserRecord, 'firstName' | 'lastName' | 'email'>): string {
-  return `${person.firstName} ${person.lastName}`.trim() || person.email;
 }
 
 function isActive(person: AdminUserRecord): boolean {
@@ -123,6 +120,8 @@ export interface TaskReminderServiceDeps {
   email: TaskEmail;
   /** `tasks.time_zone`, read per call. */
   timeZone: () => Promise<string>;
+  /** A sentence of this module's bundle in the reader's language. */
+  translate: (key: string, language: TranslationLanguage) => Promise<string>;
   log: (message: string, context: Record<string, unknown>) => void;
 }
 
@@ -167,13 +166,13 @@ export class TaskReminderService {
   // --- Setting reminders --------------------------------------------------------
 
   /** `GET /tasks/:id/reminders` — the caller's own reminders and those that name the caller. */
-  async list(taskId: string): Promise<TaskReminder[]> {
+  async list(taskId: string, language: TranslationLanguage): Promise<TaskReminder[]> {
     const task = await this.deps.access.loadVisible(taskId);
-    return this.forReader(task.id);
+    return this.forReader(task.id, language);
   }
 
   /** The reminders of a Task the caller has already loaded that the caller may be shown (admin-api §1). */
-  async forReader(taskId: string): Promise<TaskReminder[]> {
+  async forReader(taskId: string, language: TranslationLanguage): Promise<TaskReminder[]> {
     const me = actingAdminUserId();
     if (me === null) return [];
     const rows = (await this.deps.emFactory().execute(
@@ -182,11 +181,17 @@ export class TaskReminderService {
         order by r."remind_at", r."created_at", r."id"`,
       [taskId, me, me],
     )) as ReminderRow[];
-    return this.#shape(rows);
+    return this.#shape(rows, language);
   }
 
   /** `POST /tasks/:id/reminders`. */
-  async add(taskId: string, body: CreateTaskReminderBody, caller: CallerOptions = {}): Promise<TaskReminder> {
+  async add(
+    taskId: string,
+    body: CreateTaskReminderBody,
+    caller: CallerOptions = {},
+    /** The language the answer names people in; a caller that reads no names leaves it out. */
+    language: TranslationLanguage = 'en',
+  ): Promise<TaskReminder> {
     // `created_by_admin_user_id` is not null: with nobody behind the call (a
     // worker under the bare system scope) it is 403 before anything is read
     // (`specs/186-aggregate-ports/` R-23.2).
@@ -251,7 +256,7 @@ export class TaskReminderService {
         };
       },
     }, caller));
-    const [created] = await this.#byIds(task.id, [id]);
+    const [created] = await this.#byIds(task.id, [id], language);
     return created!;
   }
 
@@ -459,12 +464,12 @@ export class TaskReminderService {
     return rows.map((row) => row.admin_user_id);
   }
 
-  async #byIds(taskId: string, ids: readonly string[]): Promise<TaskReminder[]> {
+  async #byIds(taskId: string, ids: readonly string[], language: TranslationLanguage = 'en'): Promise<TaskReminder[]> {
     const rows = (await this.deps.emFactory().execute(
       `select ${REMINDER_COLUMNS} from "task_reminders" r where r."task_id" = ? and r."id" = any(?::uuid[])`,
       [taskId, `{${ids.join(',')}}`],
     )) as ReminderRow[];
-    return this.#shape(rows);
+    return this.#shape(rows, language);
   }
 
   async #mayWrite(adminUserId: string | null): Promise<boolean> {
@@ -473,11 +478,12 @@ export class TaskReminderService {
     return held.includes(ADMIN_PERMISSION_WILDCARD) || held.includes(TASKS_WRITE_PERMISSION);
   }
 
-  async #shape(rows: readonly ReminderRow[]): Promise<TaskReminder[]> {
+  async #shape(rows: readonly ReminderRow[], language: TranslationLanguage): Promise<TaskReminder[]> {
     const ids = [...new Set(rows.flatMap((row) => [row.created_by_admin_user_id, ...row.recipient_admin_user_ids]))];
     const people = new Map(
       (ids.length > 0 ? await this.deps.adminUsers.findByIds(ids) : []).map((person) => [person.id, person]),
     );
+    const nameOf = await personNamer(people.values(), language, this.deps.translate);
     return rows.map((row) => {
       const creator = people.get(row.created_by_admin_user_id);
       return {
@@ -487,9 +493,9 @@ export class TaskReminderService {
         offsetMinutes: row.offset_minutes === null ? null : Number(row.offset_minutes),
         recipients: row.recipient_admin_user_ids.map((id) => {
           const person = people.get(id);
-          return { id, name: person ? personName(person) : '', active: person ? isActive(person) : false };
+          return { id, name: person ? nameOf(person) : '', active: person ? isActive(person) : false };
         }),
-        createdBy: creator ? { id: creator.id, name: personName(creator) } : null,
+        createdBy: creator ? { id: creator.id, name: nameOf(creator) } : null,
         done: Boolean(row.done),
         createdAt: new Date(row.created_at).toISOString(),
       };

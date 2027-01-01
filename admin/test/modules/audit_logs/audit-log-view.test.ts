@@ -41,6 +41,14 @@ describe('auditStateOutcome', () => {
     });
   });
 
+  // Issue #1989: a removal may record an empty after-state; it still strikes through.
+  it('strikes a removal through to nothing when its after-state is empty', () => {
+    expect(auditStateOutcome({ code: 'PL' }, {})).toEqual({
+      kind: 'changes',
+      changes: [{ field: 'code', before: 'PL', after: null }],
+    });
+  });
+
   it('says when nothing was recorded, and when both snapshots are equal', () => {
     expect(auditStateOutcome(null, null)).toEqual({ kind: 'none' });
     expect(auditStateOutcome({ a: 1 }, { a: 1 })).toEqual({ kind: 'unchanged' });

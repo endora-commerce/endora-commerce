@@ -15,7 +15,7 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { AssetFieldPicker, ContentLanguageTabs, ScopePicker, UnsavedChangesHint, type ScopePickerValue } from '@endora-commerce/admin-kit/components';
+import { AssetFieldPicker, contentLanguageFallback, ContentLanguageTabs, ScopePicker, UnsavedChangesHint, type ScopePickerValue } from '@endora-commerce/admin-kit/components';
 import { isDraftEqual, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { PageBuilderEditor } from '@endora-commerce/mod-cms/admin-ui';
 import {
@@ -163,11 +163,13 @@ export function BlogPostEditor(): ReactNode {
   // editor types in either field, at which point that field stops auto-syncing.
   const [slugEdited, setSlugEdited] = useState(false);
   const [metaTitleEdited, setMetaTitleEdited] = useState(false);
+  // A new one starts in the language the administrator works in; the picker still changes it.
+  const [newLanguage] = useState(() => contentLanguageFallback([], adminLanguage)[0] ?? 'en-US');
   const [scope, setScope] = useState<ScopePickerValue>({
     salesChannelIds: [],
-    languages: ['en-US'],
+    languages: [newLanguage],
   });
-  const [activeLanguage, setActiveLanguage] = useState<string | null>('en-US');
+  const [activeLanguage, setActiveLanguage] = useState<string | null>(newLanguage);
   const [draftData, setDraftData] = useState<Data | null>(null);
   // Whether the canvas holds something the server does not: the content request
   // is sent only then, so saving a slug does not rewrite an untouched canvas.
@@ -223,13 +225,13 @@ export function BlogPostEditor(): ReactNode {
     setPost(null);
     setForm(blankForm);
     setLinks(blankLinks);
-    setScope({ salesChannelIds: [], languages: ['en-US'] });
-    setActiveLanguage('en-US');
+    setScope({ salesChannelIds: [], languages: [newLanguage] });
+    setActiveLanguage(newLanguage);
     setDraftData(null);
     setContentDirty(false);
     setSlugEdited(false);
     setMetaTitleEdited(false);
-  }, [isNew]);
+  }, [isNew, newLanguage]);
 
   /**
    * Another language's fields and canvas: its unsaved edits when it has any, else
@@ -462,7 +464,7 @@ export function BlogPostEditor(): ReactNode {
   const discard = (): void => {
     if (!post) {
       setForm(blankForm);
-      setScope({ salesChannelIds: [], languages: ['en-US'] });
+      setScope({ salesChannelIds: [], languages: [newLanguage] });
       return;
     }
     const lang = activeLanguage ?? post.languages[0] ?? 'en-US';
@@ -573,6 +575,8 @@ export function BlogPostEditor(): ReactNode {
           <PageBuilderEditor
             data={draftData}
             contentKey={`${post.id}:${activeLanguage}`}
+            // Issue #2961 — what the canvas completes while it loads is not an edit.
+            onLoadNormalized={setDraftData}
             onChange={(next) => {
               setDraftData(next);
               setContentDirty(true);

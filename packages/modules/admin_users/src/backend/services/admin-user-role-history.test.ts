@@ -69,7 +69,6 @@ function serviceOver(existing?: AdminUser): { service: AdminUserService; recorde
     undefined,
     undefined,
     undefined,
-    undefined,
     recordingBus(em, recorded),
   );
   return { service, recorded };

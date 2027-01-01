@@ -1,5 +1,5 @@
-import type { TransactionalEmailSender } from '@endora-commerce/contracts';
-import { configuredAdminBaseUrl, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import type { TransactionalEmailSender, TranslationLanguage } from '@endora-commerce/contracts';
+import { configuredAdminBaseUrl, messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { TASK_DIGEST_EMAIL_CODE } from '../email-templates/digest-defaults.js';
 import { TASK_REMINDER_EMAIL_CODE } from '../email-templates/reminder-defaults.js';
 import { TASK_DIGEST_LINK_PATH, taskLinkPath } from './task-notifier.js';
@@ -26,13 +26,22 @@ export type TaskEmailNotSentReason =
 
 export type TaskEmailResult = { sent: true } | { sent: false; reason: TaskEmailNotSentReason };
 
-export type TaskEmailLanguage = 'en-US' | 'pl-PL';
+/**
+ * The language a Task e-mail's dates are worded in: the translation language it
+ * is sent in (`en`, `pl`, `de`). `Intl` words a regional tag (`pl-PL`) the same
+ * as its primary language.
+ */
+export type TaskEmailLanguage = TranslationLanguage;
 
 /** One recipient, as `admin_users` describes them. */
 export interface TaskEmailRecipient {
   adminUserId: string;
   to: string;
-  /** The recipient's Admin UI language preference, as `admin_users` stores it. */
+  /**
+   * The recipient's Admin UI language preference, as `admin_users` stores it.
+   * The e-mail is written in it while it is an enabled translation language,
+   * else in English — none saved included (`messageLanguageOf`, issue #2457).
+   */
   preferredLanguage: string | null;
 }
 
@@ -97,16 +106,6 @@ function adminLink(base: string | null, path: string): { adminUrl?: string } {
   return base === null ? {} : { adminUrl: `${base}${path}` };
 }
 
-/**
- * The language a Task e-mail is written in: the recipient's Admin UI language
- * — Polish for a Polish preference, English for everything else, read by the
- * primary subtag (Projects' `stageAlertEmailLanguage`, copied).
- */
-export function taskEmailLanguage(preferredLanguage: string | null): TaskEmailLanguage {
-  const primary = preferredLanguage?.split('-', 1)[0]?.trim().toLowerCase();
-  return primary === 'pl' ? 'pl-PL' : 'en-US';
-}
-
 /** A calendar day (`YYYY-MM-DD`) as `language` writes it — the date alone, no zone. */
 export function dayWords(day: string, language: TaskEmailLanguage): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
@@ -152,7 +151,8 @@ export function digestItem(
  * research R-17, R-18) — Projects' `stage-alert-email.ts`, the model.
  *
  * Sent with **no Sales Channel** — an administrator is not a channel's
- * customer — and in the recipient's own language. It **answers what happened
+ * customer — and in the recipient's own admin language while it is enabled,
+ * else in English. It **answers what happened
  * and never throws for a message that did not go out**: a reminder is claimed
  * before this is tried and its e-mail is sent at most once, and a digest is
  * claimed for the day, so there is no retry to hand a failure to. A module
@@ -191,7 +191,7 @@ export function createTaskEmail(deps: TaskEmailDeps): TaskEmail {
     if (!recipient.to) return notSent(message.context, 'no_address');
     const sender = deps.sender();
     if (!sender) return notSent(message.context, 'no_sender');
-    const language = taskEmailLanguage(recipient.preferredLanguage);
+    const language = messageLanguageOf(recipient.preferredLanguage);
     try {
       const outcome = await sender.send({
         code: message.code,

@@ -1,7 +1,12 @@
 import { Cart, CartItem, PriceDisplayModeOverride } from '../../helpers/package-entities.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS, quickOrderBuildResponseSchema } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  QUICK_ORDER_BUILD_MAX_ITEMS,
+  QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
+  quickOrderBuildResponseSchema,
+} from '@endora-commerce/contracts';
 import {
   buyerChannelIds,
   createMinimumProduct,
@@ -83,6 +88,8 @@ describe('Quick-order Excel import + build', () => {
   });
 
   it('builds a Cart from recognized lines', async () => {
+    // Stock is not the subject: the second seed product has none recorded.
+    await h.em().getConnection().execute(`update products set manage_stock = false where sku = ?`, [BLUE_SKU]);
     // Resolve the seed product ids via an import first.
     const importRes = await h.app.inject({
       method: 'POST',
@@ -201,6 +208,7 @@ describe('Quick-order Excel import + build', () => {
       const em = h.em();
       const channels = await buyerChannelIds(em);
       A = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-A-${RUN}`,
         nameEn: `Anchor ${RUN}`,
         namePl: `Kotwa ${RUN}`,
@@ -208,12 +216,14 @@ describe('Quick-order Excel import + build', () => {
         channelIds: channels,
       });
       D = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-D-${RUN}`,
         nameEn: `Dowel ${RUN}`,
         namePl: `Kolek ${RUN}`,
         channelIds: channels,
       });
       H = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-H-${RUN}`,
         nameEn: `Hidden hinge ${RUN}`,
         namePl: `Ukryty zawias ${RUN}`,
@@ -221,6 +231,7 @@ describe('Quick-order Excel import + build', () => {
         channelIds: [],
       });
       G = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-G-${RUN}`,
         nameEn: `Gated gasket ${RUN}`,
         namePl: `Zastrzeżona uszczelka ${RUN}`,
@@ -232,6 +243,7 @@ describe('Quick-order Excel import + build', () => {
         allowedOrganizationIds: [OTHER_TEST_ORGANIZATION_ID],
       });
       X = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-X-${RUN}`,
         nameEn: `Retired rivet ${RUN}`,
         namePl: `Wycofany nit ${RUN}`,
@@ -240,6 +252,7 @@ describe('Quick-order Excel import + build', () => {
       });
       await em.getConnection().execute(`update "products" set "archived_at" = now() where "id" = ?`, [X.id]);
       Q = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-Q-${RUN}`,
         nameEn: `Quoted quill ${RUN}`,
         namePl: `Wyceniane pióro ${RUN}`,
@@ -249,6 +262,7 @@ describe('Quick-order Excel import + build', () => {
       em.create(PriceDisplayModeOverride, { scope: 'product', targetId: Q.id, mode: 'none' });
       await em.flush();
       P = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-P-${RUN}`,
         nameEn: `Priceless pin ${RUN}`,
         namePl: `Bezcenna szpilka ${RUN}`,
@@ -315,6 +329,7 @@ describe('Quick-order Excel import + build', () => {
           reason: 'below_minimum',
           kind: 'pieces',
           minimum: 10,
+          message: 'Poniżej minimum (10 szt.)',
         },
       ]);
       // The wire shape is the contract's: parsing strips nothing. `packagingUnitName`
@@ -396,7 +411,7 @@ describe('Quick-order Excel import + build', () => {
         expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
         expect(body.data.addedCount, cause).toBe(1);
         expect(body.data.rejected, cause).toEqual([
-          { index: 1, productId, variantId: null, quantity: 5, reason: 'product_not_found' },
+          { index: 1, productId, variantId: null, quantity: 5, reason: 'product_not_found', message: 'Product not found' },
         ]);
         for (const name of [H.nameEn, H.namePl, G.nameEn, G.namePl, X.nameEn, X.namePl]) {
           expect(res.body, cause).not.toContain(name);
@@ -434,22 +449,34 @@ describe('Quick-order Excel import + build', () => {
     });
 
     it.each([
-      ['sold on request only', () => Q, ERROR_CODES.CART_PRODUCT_QUOTE_ONLY],
-      ['without a price', () => P, ERROR_CODES.CART_PRODUCT_UNPRICED],
+      [
+        'sold on request only',
+        () => Q,
+        ERROR_CODES.CART_PRODUCT_QUOTE_ONLY,
+        'Ten produkt jest sprzedawany wyłącznie na zapytanie, dlatego nie można dodać go do koszyka. Wyślij zapytanie ofertowe.',
+      ],
+      [
+        'without a price',
+        () => P,
+        ERROR_CODES.CART_PRODUCT_UNPRICED,
+        'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
+      ],
     ] as const)(
       'US1 #5 — a line %s is reported refused with its code, and the lines around it are added [SC-003]',
-      async (_case, product, code) => {
-        const res = await build([
+      async (_case, product, code, message) => {
+        const lines = [
           { productId: D.id, quantity: 1 },
           { productId: product().id, quantity: 1 },
           { productId: A.id, quantity: 10 },
-        ]);
+        ];
+        // Issue #2143 — worded as the refusal of the same product added alone, by the code's owner.
+        const res = await build(lines, 'pl');
         expect(res.statusCode, res.body).toBe(200);
         const body = res.json() as BuildBody;
         expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
         expect(body.data.addedCount).toBe(2);
         expect(body.data.rejected).toEqual([
-          { index: 1, productId: product().id, variantId: null, quantity: 1, reason: 'refused', code },
+          { index: 1, productId: product().id, variantId: null, quantity: 1, reason: 'refused', code, message },
         ]);
         expect([...(await fixtureLines())].sort()).toEqual([[A.id, 10], [D.id, 1]].sort());
       },
@@ -566,15 +593,118 @@ describe('Quick-order Excel import + build', () => {
       expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect(error.details).toMatchObject({ code: 'too_many_items', maximum: QUICK_ORDER_BUILD_MAX_ITEMS });
       expect(await fixtureLines()).toEqual([]);
+    });
 
-      const quote = await h.app.inject({
+    // Issue #943 — a build to a quote request takes up to 1,000 items: one quote request, every line.
+    it('a quote request of 1,000 items is built whole; 1,001 is refused 422 too_many_items naming 1,000', async () => {
+      const quoteOf = (n: number) =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/quick-order/build',
+          cookies: COOKIE,
+          payload: { target: 'quote_request', items: Array.from({ length: n }, () => ({ productId: D.id, quantity: 1 })) },
+        });
+      const tooMany = await quoteOf(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS + 1);
+      expect(tooMany.statusCode, tooMany.body).toBe(422);
+      expect((tooMany.json() as ErrorBody).error.details).toMatchObject({
+        code: 'too_many_items',
+        maximum: QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
+      });
+
+      const built = await quoteOf(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS);
+      expect(built.statusCode, built.body).toBe(200);
+      const { quoteRequestId } = (built.json() as { data: { quoteRequestId: string } }).data;
+      const detail = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${quoteRequestId}`, cookies: COOKIE });
+      expect(detail.statusCode, detail.body.slice(0, 300)).toBe(200);
+      expect((detail.json() as { data: { items: unknown[] } }).data.items).toHaveLength(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS);
+    }, 120_000);
+  });
+
+  /**
+   * Issue #943, coordinator ruling (b) — a build takes at most 200 lines, and the cart itself holds
+   * at most 200 different products (`CART_MAX_LINES`). A step into a cart that already holds some
+   * adds what fits; every further new product is reported `refused` with `CART_LINE_CAP_EXCEEDED`,
+   * which the storefront and the on-behalf screen keep as a line still to send. A line of a product
+   * already in the full cart still goes in, its quantity added.
+   */
+  describe('#943 — a step into a cart that already holds 50 products', () => {
+    const RUN = minimumFixtureRun();
+    const products: MinimumProductFixture[] = [];
+
+    interface StepBody {
+      data: { addedCount?: number; rejected?: Array<{ index: number; reason: string; code?: string }> };
+    }
+
+    beforeAll(async () => {
+      const em = h.em();
+      const channels = await buyerChannelIds(em);
+      for (let index = 0; index < 250; index += 1) {
+        products.push(
+          await createMinimumProduct(em, {
+            manageStock: false,
+            sku: `QOS-${RUN}-${index}`,
+            nameEn: `Step part ${index} ${RUN}`,
+            namePl: `Część ${index} ${RUN}`,
+            channelIds: channels,
+          }),
+        );
+      }
+    }, 180_000);
+
+    beforeEach(async () => {
+      await h
+        .em()
+        .getConnection()
+        .execute(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [
+          TEST_CUSTOMER_ID,
+        ]);
+    });
+
+    const buildCart = async (items: Array<{ productId: string; quantity: number }>): Promise<StepBody['data']> => {
+      const res = await h.app.inject({
         method: 'POST',
         url: '/api/v1/quick-order/build',
         cookies: COOKIE,
-        payload: { target: 'quote_request', items },
+        payload: { target: 'cart', items },
       });
-      expect(quote.statusCode, quote.body).toBe(422);
-      expect((quote.json() as ErrorBody).error.details).toMatchObject({ code: 'too_many_items' });
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as StepBody;
+      expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
+      return body.data;
+    };
+
+    const cartLines = async () => {
+      const em = h.em();
+      em.clear();
+      const cart = await em.findOne(Cart, { customerAccountId: TEST_CUSTOMER_ID, status: 'active' }, { filters: false });
+      return cart ? await em.find(CartItem, { cartId: cart.id }, { filters: false }) : [];
+    };
+
+    it('adds 150 and reports the other 50 refused CART_LINE_CAP_EXCEEDED; a product already in the full cart still goes in', async () => {
+      const first = await buildCart(products.slice(0, 50).map((product) => ({ productId: product.id, quantity: 1 })));
+      expect(first.addedCount).toBe(50);
+      expect(await cartLines()).toHaveLength(50);
+
+      const step = await buildCart(products.slice(50, 250).map((product) => ({ productId: product.id, quantity: 1 })));
+      expect(step.addedCount).toBe(150);
+      expect(step.rejected).toHaveLength(50);
+      for (const [offset, line] of (step.rejected ?? []).entries()) {
+        expect(line).toMatchObject({ index: 150 + offset, reason: 'refused', code: ERROR_CODES.CART_LINE_CAP_EXCEEDED });
+      }
+      expect(await cartLines()).toHaveLength(200);
+
+      // The next step: the 50 still to send, and one product the cart already holds.
+      const next = await buildCart([
+        ...products.slice(200, 250).map((product) => ({ productId: product.id, quantity: 1 })),
+        { productId: products[0]!.id, quantity: 2 },
+      ]);
+      expect(next.addedCount).toBe(1);
+      expect(next.rejected?.map((line) => [line.index, line.code])).toEqual(
+        Array.from({ length: 50 }, (_, index) => [index, ERROR_CODES.CART_LINE_CAP_EXCEEDED]),
+      );
+      const lines = await cartLines();
+      expect(lines).toHaveLength(200);
+      expect(lines.find((line) => line.productId === products[0]!.id)?.quantity).toBe(3);
     });
   });
 });

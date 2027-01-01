@@ -78,6 +78,7 @@ export function adminSession(options: {
   readonly lastName?: string;
   readonly preferredLanguage?: 'en' | 'pl' | null;
   readonly roleName?: string;
+  readonly roleCode?: string;
 }): AdminMe {
   const permissions = [...options.permissions];
   return {
@@ -93,7 +94,7 @@ export function adminSession(options: {
     },
     role: {
       id: '00000000-0000-4000-8000-00000000ad02',
-      code: 'test_role',
+      code: options.roleCode ?? 'test_role',
       name: options.roleName ?? 'Admin',
       permissions,
     },
@@ -124,13 +125,23 @@ export function modulePresence(options: {
   readonly present?: readonly string[];
   readonly absent?: readonly string[];
   readonly degraded?: boolean;
+  /**
+   * `specs/209-quote-led-crm/` R-11 — the surface flags the payload carries. Omitted, the
+   * projection carries none, as a server whose modules declare none answers: every flag then
+   * reads as its declared default, `false`.
+   */
+  readonly surfaceFlags?: Readonly<Record<string, boolean>>;
 }): AdminModulePresenceResponse {
   const absent = new Set(options.absent ?? []);
   const rows = [
     ...(options.present ?? []).filter((id) => !absent.has(id)).map((id) => presenceRow(id, true)),
     ...[...absent].map((id) => presenceRow(id, false)),
   ];
-  return { modules: rows, degraded: options.degraded ?? false };
+  return {
+    modules: rows,
+    degraded: options.degraded ?? false,
+    ...(options.surfaceFlags === undefined ? {} : { surfaceFlags: { ...options.surfaceFlags } }),
+  };
 }
 
 /**

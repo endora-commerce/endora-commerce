@@ -269,13 +269,21 @@ export class SearchQueryService {
   /**
    * Issue #1326 — the ids of the products `q` matches, in relevance order, at
    * most {@link SEARCH_MATCHING_IDS_MAX}: the result set {@link listProducts}
-   * pages through for the same query, asked once without the page. Under the
+   * pages through for the same query (and, issue #1380, the same category),
+   * asked once without the page. Under the
    * same filter the listing is cut from (availability at (channel, L), the
    * window, the audience), and with no hydration: the caller counts over
    * these ids in Postgres, where who may see a product is decided.
    */
   async matchingProductIds(params: SearchMatchingIdsParams, ctx: SearchQueryContext): Promise<string[]> {
-    const response = await this.#search(params, ctx, {
+    // Issue #1380 — the category narrows the matches as it narrows the listing.
+    // Named field by field: an attribute filter is never applied here, because
+    // the caller counts every option of a selected facet.
+    const narrowing = {
+      q: params.q,
+      ...(params.categorySlug !== undefined ? { categorySlug: params.categorySlug } : {}),
+    };
+    const response = await this.#search(narrowing, ctx, {
       offset: 0,
       limit: SEARCH_MATCHING_IDS_MAX,
       sort: [],

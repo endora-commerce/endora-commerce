@@ -1,19 +1,24 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AuditPort, EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import {
+  CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   ERROR_CODES,
   QUOTE_REQUEST_PDF_LIMITS,
   QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
   QUOTE_VALIDITY_DAYS_MAX,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  createProductTaxRateResolver,
   isUuidShape,
+  salesChannelTimeZoneFor,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
   Actor,
   AdminI18nTranslatePort,
+  AdminProductVisibilityPort,
   AdminNotificationRecordPort,
   AdminSearchProviderRegistryPort,
   AdminRolePort,
@@ -22,9 +27,11 @@ import type {
   BuyerLinePricePort,
   CartWritePort,
   CatalogAttributeReadPort,
+  CatalogGalleryPort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
   CatalogProductUrlKeyReadPort,
+  CustomerAccountAnonymizedEventV1,
   CustomerAccountReadPort,
   CustomerNotificationRecordPort,
   CustomerPushPort,
@@ -36,6 +43,7 @@ import type {
   DocumentTypeRegistryPort,
   EmailDefaultsRegistryPort,
   OrderReadPort,
+  OrderQuoteSourcePort,
   OrganizationDetailsPort,
   AddressReadPort,
   RelatedPayerLinkReadPort,
@@ -53,10 +61,14 @@ import type {
   TransactionalEmailSender,
   WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AuditRedactionPort, ModuleContext } from '@endora-commerce/platform/kernel';
 import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
 import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
+import { createLineCatalog } from './services/line-catalog.js';
+import { createAccessorySuggestions } from './services/accessory-suggestions.js';
+import { createQuoteVisibility, type QuoteVisibility, type QuoteVisibilityDeps } from './services/quote-visibility.js';
+import { createVisibilitySettingValidator } from './services/visibility-setting-validator.js';
 import { createLineSettingsValidator } from './services/line-settings-validator.js';
 import { QuoteRequestReadService } from './services/quote-request-read-port.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './services/quote-request-custom-field-carry-receiver.js';
@@ -71,10 +83,12 @@ import {
 } from './merge/organization-merge-participant.js';
 import type { AdminContext } from './services/rfq-admin-service.js';
 import { NegotiationPolicyService } from './services/negotiation-policy-service.js';
+import { QUOTE_REQUEST_ERASE_CUSTOMER_TEXTS_ACTION } from './commands/erase-customer-texts.command.js';
+import { CustomerTextErasureService } from './services/customer-text-erasure-service.js';
+import { startCustomerTextErasure } from './workers/customer-text-erasure-worker.js';
 import { startRfqExpirySweep } from './workers/rfq-expiry-sweep-worker.js';
 import { startRfqNotificationDelivery } from './workers/rfq-notification-delivery-worker.js';
 import { createNotificationKickProducer } from './services/notifications/kick.js';
-import { resolveCustomerStorefrontUrl } from './services/notifications/storefront-url.js';
 import { registerQuoteRequestSalesChannelAttributions } from './services/sales-channel-attributions.js';
 import {
   effectiveState,
@@ -85,6 +99,7 @@ import {
   SettingOutOfScopeForChannel,
   deferRequireAdmin,
   deferRequireAdminAny,
+  storefrontAddressFor,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { resolveCommandActor, type CommandBus } from '@endora-commerce/platform/commands';
@@ -92,6 +107,8 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { QUOTE_REQUESTS_SETTING_CODES } from '../manifest.js';
 import { quoteRequestsModule, type QuoteRequestsModuleOptions } from './plugin.js';
+import { createQuoteLineVisibility } from './services/admin-product-visibility.js';
+import { commandPortOperator } from './services/command-port-operator.js';
 import { QuoteRequest } from './entities/quote-request.entity.js';
 import { QuoteRequestEvent } from './entities/quote-request-event.entity.js';
 import { QuoteRequestItem } from './entities/quote-request-item.entity.js';
@@ -102,6 +119,7 @@ import { QuoteRequestNotification } from './entities/quote-request-notification.
 import { QuoteRequestRevision } from './entities/quote-request-revision.entity.js';
 import { QuoteRequestOrgPolicy } from './entities/quote-request-org-policy.entity.js';
 import { QuoteRequestAccountPolicy } from './entities/quote-request-account-policy.entity.js';
+import { QuoteRequestCustomerErasure } from './entities/quote-request-customer-erasure.entity.js';
 import { QuoteDocumentDataBuilder } from './document/data-builder.js';
 import { QuoteRequestDocumentService } from './document/document-service.js';
 import { createQuoteRequestDocumentType } from './document/quote-request-document-type.js';
@@ -142,7 +160,6 @@ import { QUOTE_NOTIFICATION_EMAIL_DEFAULTS } from './email-templates/quote-notif
 export interface QuoteRequestsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
   readonly requireAdmin: RequireAdminFactory;
   /** Feature 146, US4 — the policy reads open to `customers:read` or `customers:manage`. */
   readonly requireAdminAny: RequireAdminAnyFactory;
@@ -175,11 +192,11 @@ export interface QuoteRequestsCradle {
   readonly rfqCustomerContextResolver: QuoteRequestsModuleOptions['resolveCustomerContext'];
   readonly rfqAdminContextResolver: QuoteRequestsModuleOptions['resolveAdminContext'];
   /**
-   * The organization's effective tax rate for a quoted line, defaulted by this
+   * The buyer's rate of each product class a quote holds, defaulted by this
    * module since `specs/117-instance-bring-up/` Phase 6 — see
    * `registerTaxRateResolver` below.
    */
-  readonly rfqTaxRateResolver: NonNullable<QuoteRequestsModuleOptions['resolveTaxRate']>;
+  readonly rfqTaxRateResolver: QuoteRequestsModuleOptions['productTaxRates'];
   /**
    * The sales-rep assignment scope, owned by `organizations` (issue #108).
    *
@@ -191,6 +208,8 @@ export interface QuoteRequestsCradle {
    * name, and nobody can assemble it differently.
    */
   readonly organizationSalesRepScopePort: QuoteRequestsModuleOptions['salesRepAssignment'];
+  /** `specs/222-quote-request-visibility/` — which quotes the caller sees, for every read and write here. */
+  readonly quoteRequestVisibility: QuoteVisibility;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
    * one module-agnostic answer, `false` in the test kit.
@@ -225,6 +244,10 @@ export interface QuoteRequestsCradle {
   readonly quoteLineSettingsReaders: LineSettingsReaders;
   /** `transactional_emails`' sender, read per send (the `crm` and `returns` precedent). */
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
+  /** Platform-owned: erases an anonymised customer's values from the audit history (issue #844). */
+  readonly auditRedactionService: AuditRedactionPort;
+  /** Issue #3914 — removes an anonymised customer's own texts. */
+  readonly quoteRequestCustomerTextErasure: CustomerTextErasureService;
   readonly rfqService: ReturnType<typeof quoteRequestsModule>['handle'] extends () => infer H
     ? H extends { rfqService: infer S }
       ? S
@@ -335,8 +358,9 @@ function registerActorResolvers(ctx: ModuleContext): void {
 }
 
 /**
- * The rate a quoted line is priced at (`specs/117-instance-bring-up/` Phase 6,
- * FR-033).
+ * The rate of each product class an open quote's lines are shown at
+ * (`specs/117-instance-bring-up/` Phase 6, FR-033; issue #3290): the resolver the
+ * cart and the catalogue use, over the rule placement charges an order by.
  *
  * Two ports, both already binding `dependencies` of this manifest: the
  * organisation's VAT status and country from `organizations`, and the rate
@@ -353,28 +377,12 @@ function registerActorResolvers(ctx: ModuleContext): void {
 function registerTaxRateResolver(ctx: ModuleContext): void {
   ctx.di.register({
     rfqTaxRateResolver: ctx
-      .asFunction((): NonNullable<QuoteRequestsModuleOptions['resolveTaxRate']> => {
-        const taxProfiles = lazyPort<OrganizationTaxProfilePort>(
-          ctx,
-          'organizationTaxProfilePort',
-        );
-        const taxes = lazyPort<TaxServicePort>(ctx, 'taxService');
-        return async (organizationId: string) => {
-          const org = await taxProfiles.taxProfileOf(organizationId);
-          const vatStatus = org?.vatStatus ?? 'vat_payer';
-          if (vatStatus !== 'vat_payer') return 0;
-          const resolved = await taxes.taxRateFor({
-            country: org?.country ?? 'PL',
-            productType: 'simple',
-            vatStatus,
-          });
-          // `none` is the operator's own configuration state — `taxes` is
-          // present and holds no rule that applies and no default — so a quote
-          // is priced net and the quote view drops its VAT row rather than
-          // printing a 0% one.
-          return resolved.source === 'none' ? 0 : resolved.rate;
-        };
-      })
+      .asFunction(() =>
+        createProductTaxRateResolver({
+          taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+          taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+        }),
+      )
       .singleton(),
   });
 }
@@ -401,7 +409,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
   ctx.di.register({
     quoteRequests: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
+      .asFunction(({ emFactory, eventBus, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
         /**
          * This module's own settings, read through the port it already holds,
          * against the **resolved** sales channel.
@@ -483,24 +491,56 @@ export function registerModule(ctx: ModuleContext): void {
           }
         };
 
+        // Spec 202 (T084) — `product_visibility_rules` is `degrades-without`: presence is decided
+        // here, in front of the port; absent, no operator line is checked or narrowed. One shell
+        // for the operator writes and the line catalogue (spec 208), so both judge a line alike.
+        const productVisibility = createQuoteLineVisibility({
+          isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+          port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+        });
+
         return quoteRequestsModule({
           // `specs/199-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
           // `STOREFRONT_BASE_URL` rung never answers for a channel.
           channelStorefrontUrl: (salesChannelId) =>
-            resolveCustomerStorefrontUrl(
+            storefrontAddressFor(
               (id) => ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
               salesChannelId,
-              {},
+              null,
             ),
           emFactory,
           eventBus,
           log: ctx.log,
           notificationKick: quoteRequestNotificationKick.kick,
-          auditLog: auditLogService,
           customFieldValues: lazyPort<QuoteRequestsCradle['customFieldValueService']>(
             ctx,
             'customFieldValueService',
           ),
+          // Spec 202 (T084) — `product_visibility_rules` is `degrades-without`: presence is
+          // decided here, in front of the port; absent, no operator line is checked.
+          productVisibility,
+          // `specs/208-quote-line-editing/` T042 (R-7) — the two line-catalogue routes' reads, narrowed
+          // by the same visibility shell as the writes (`visibleLines`); the catalogue ports are
+          // binding (`catalog` is a dependency) and are asked only for ids visible lines name.
+          lineCatalog: createLineCatalog({
+            visibility: productVisibility,
+            catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            attributes: lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort'),
+            gallery: lazyPort<CatalogGalleryPort>(ctx, 'galleryService'),
+            settings: {
+              lineAttributeColumns: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.lineAttributeColumns(),
+              kindAttribute: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.kindAttribute(),
+            },
+            // #2582 — boolean cells print the bundle's yes and no, as the quote PDF does.
+            translate: (key, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
+          }),
+          // `specs/208-quote-line-editing/` T044/T045 (R-10) — accessory suggestions, through the same
+          // visibility shell: hidden sources are dropped before links are read, hidden targets left out.
+          accessorySuggestions: createAccessorySuggestions({
+            visibility: productVisibility,
+            catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+          }),
           // Feature 157 — the admin list's custom-field filters.
           customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
           requireAdmin: deferRequireAdmin(() => ctx.cradle<QuoteRequestsCradle>().requireAdmin),
@@ -512,8 +552,7 @@ export function registerModule(ctx: ModuleContext): void {
             ctx.cradle<QuoteRequestsCradle>().rfqCustomerContextResolver(req),
           resolveAdminContext: (req) =>
             ctx.cradle<QuoteRequestsCradle>().rfqAdminContextResolver(req),
-          resolveTaxRate: (organizationId) =>
-            ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
+          productTaxRates: (input) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(input),
           // Issue #108 — `organizations`' scope, resolved. This used to be the
           // two feature-056 subtree deps, out of which this module built its own
           // `SalesRepAssignmentService`: one of three assemblies of one class,
@@ -522,6 +561,7 @@ export function registerModule(ctx: ModuleContext): void {
             ctx,
             'organizationSalesRepScopePort',
           ),
+          quoteVisibility: ctx.cradle<QuoteRequestsCradle>().quoteRequestVisibility,
           // Feature 075, Phase C — the five owners this module read out of
           // directly, and the one it wrote into. Each was an `em.find` /
           // `em.create` against another module's table, which no gate can see;
@@ -543,6 +583,8 @@ export function registerModule(ctx: ModuleContext): void {
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          // `specs/219-quote-base-document/` (research R-06) — acknowledged beside `orderReadPort`.
+          orderQuoteSource: lazyPort<OrderQuoteSourcePort>(ctx, 'orderQuoteSourcePort'),
           // `specs/199-quote-request-parties/` — the payer's address (`addresses` is a binding
           // dependency) and the branch's payer links. `related_payers` is switchable and declared
           // `degrades-without`: its port is asked only while it is present, else no linked payers
@@ -678,17 +720,35 @@ export function registerModule(ctx: ModuleContext): void {
             // The setting, then `STOREFRONT_BASE_URL` — as the setting defines
             // itself — and no third rung.
             storefrontUrl: (salesChannelId) =>
-              resolveCustomerStorefrontUrl(
+              storefrontAddressFor(
                 (id) =>
                   ctx
                     .cradle<QuoteRequestsCradle>()
                     .settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
                 salesChannelId,
               ),
+            timeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) =>
+                  ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             isPresent: (moduleId) => effectiveState.isPresent(moduleId),
           },
         });
       })
+      .singleton(),
+  });
+
+  ctx.di.register({
+    quoteRequestVisibility: ctx
+      .asFunction(() =>
+        createQuoteVisibility({
+          settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          permissions: lazyPort<QuoteVisibilityDeps['permissions']>(ctx, 'permissionService'),
+          salesRepAssignment: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
+        }),
+      )
       .singleton(),
   });
 
@@ -700,11 +760,12 @@ export function registerModule(ctx: ModuleContext): void {
     'quoteRequestReadPort',
     ctx
       .asFunction(
-        ({ emFactory }: QuoteRequestsCradle) =>
+        ({ emFactory, quoteRequestVisibility }: QuoteRequestsCradle) =>
           new QuoteRequestReadService(
             emFactory,
             (key, language) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language),
+            quoteRequestVisibility,
             // `specs/187-side-table-extensions/` FR-058 — `include` on the
             // record reads; resolved only for a read that names one.
             lazyEntityExtensionReads(() => ctx.cradle<{ entityExtensionReads: EntityExtensionReads }>().entityExtensionReads),
@@ -723,9 +784,10 @@ export function registerModule(ctx: ModuleContext): void {
     'quoteRequestCustomFieldCarryPort',
     ctx
       .asFunction(
-        ({ commandBus }: QuoteRequestsCradle) =>
+        ({ commandBus, quoteRequestVisibility }: QuoteRequestsCradle) =>
           new QuoteRequestCustomFieldCarryReceiver({
             commandBus,
+            quoteVisibility: quoteRequestVisibility,
             customFieldCarry: lazyPort<CustomFieldCarryPort>(ctx, 'customFieldCarryPort'),
           }),
       )
@@ -749,12 +811,10 @@ export function registerModule(ctx: ModuleContext): void {
         return new QuoteRequestCommandService({
           admin: () => quoteRequests.handle().adminService,
           documents: () => ctx.cradle<QuoteRequestsCradle>().quoteRequestDocumentService,
-          operator: async () => {
-            const adminUserId = resolveCommandActor().actorAdminUserId;
-            if (adminUserId === null) return { adminUserId: null, roleLabel: 'System' };
-            const { roleLabel } = await rfqAdminContextFor(admins, roles, adminUserId);
-            return { adminUserId, roleLabel };
-          },
+          // Spec 202 (security review 3a) — an administrator's context without an id throws here
+          // rather than writing as the system, whose line check refuses nothing.
+          operator: () =>
+            commandPortOperator(resolveCommandActor(), async (adminUserId) => (await rfqAdminContextFor(admins, roles, adminUserId)).roleLabel),
         });
       })
       .singleton(),
@@ -781,6 +841,32 @@ export function registerModule(ctx: ModuleContext): void {
       .cradle<QuoteRequestsCradle>()
       .quoteRequests.handle()
       .orderCompletionReactor.onOrderCreated(payload);
+  });
+
+  /**
+   * The texts an anonymised customer wrote (issue #3914). The grant is closed over here and never
+   * registered: the bus runs the erasure only with it (`specs/189-command-middleware/` D-296.13).
+   * The subscriber stops with the module; the daily pass finds what it missed.
+   */
+  const erasure = ctx.erasureGrant(QUOTE_REQUEST_ERASE_CUSTOMER_TEXTS_ACTION);
+  ctx.di.register({
+    quoteRequestCustomerTextErasure: ctx
+      .asFunction(
+        ({ emFactory, commandBus, auditRedactionService }: QuoteRequestsCradle) =>
+          new CustomerTextErasureService({
+            emFactory,
+            commandBus,
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            auditRedaction: auditRedactionService,
+            erasure,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+  });
+  ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
+    const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
+    await ctx.cradle<QuoteRequestsCradle>().quoteRequestCustomerTextErasure.eraseForAccount(customerAccountId);
   });
 
   /**
@@ -864,10 +950,11 @@ export function registerModule(ctx: ModuleContext): void {
     quoteRequestPdfMaxAttachmentBytes: ctx.asValue<number>(QUOTE_REQUEST_PDF_LIMITS.maxAttachmentBytes),
     quoteRequestDocumentService: ctx
       .asFunction(
-        ({ emFactory, commandBus }: QuoteRequestsCradle) =>
+        ({ emFactory, commandBus, quoteRequestVisibility }: QuoteRequestsCradle) =>
           new QuoteRequestDocumentService({
             emFactory,
             commandBus,
+            quoteVisibility: quoteRequestVisibility,
             salesRepScope: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
             // `refuses-without`: resolved per call and never probed, so while
             // document templates are off every quote PDF route answers 503.
@@ -887,22 +974,32 @@ export function registerModule(ctx: ModuleContext): void {
               catalogTexts: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
               catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
               storefrontUrl: (salesChannelId) =>
-                resolveCustomerStorefrontUrl(
+                storefrontAddressFor(
                   (id) =>
                     ctx
                       .cradle<QuoteRequestsCradle>()
                       .settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
                   salesChannelId,
                 ),
-              taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
+              quoteVat: async (quote, productIds) =>
+                (await ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().rfqService.vatOfQuotes([quote], () => productIds)).get(quote.id)!,
               // `specs/199-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
               parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
+              // Issue #2582 — the yes and no a boolean value prints, in the document's language.
+              translate: (key, language, params, options) =>
+                lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
             }),
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             // A function announced late; `lazyPort` forwards method calls only,
             // so it is read off the cradle per send (the `crm` precedent).
             sender: () => ctx.cradle<QuoteRequestsCradle>().transactionalEmailSenderAccessor(),
             log: (message, context) => ctx.log.warn(context, message),
+            timeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) =>
+                  ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             maxAttachmentBytes: () => ctx.cradle<QuoteRequestsCradle>().quoteRequestPdfMaxAttachmentBytes,
           }),
       )
@@ -919,7 +1016,12 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const attributes = lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort');
     lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(
-      createQuoteRequestDocumentType({ attributes: () => attributes.listByFlag('isVisibleOnProductPage') }),
+      createQuoteRequestDocumentType({
+        attributes: () => attributes.listByFlag('isVisibleOnProductPage'),
+        // Issue #2582 — the PDF's own texts in the document's language, from this module's bundle.
+        translate: (key, language, params, options) =>
+          lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
+      }),
     );
   });
 
@@ -956,6 +1058,7 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
       createLineSettingsValidator(lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort')),
     );
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createVisibilitySettingValidator());
   });
 
   ctx.routes(async (app) => {
@@ -978,6 +1081,18 @@ export function registerModule(ctx: ModuleContext): void {
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
       expiry: cradle.quoteRequests.handle().expiryWorker,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+
+    // The daily pass over accounts the anonymisation event did not reach (issue #3914).
+    await startCustomerTextErasure({
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      erasure: cradle.quoteRequestCustomerTextErasure,
       log: ctx.log,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
       onClose: (close) => {
@@ -1061,6 +1176,7 @@ export const entities = [
   QuoteRequestRevision,
   QuoteRequestOrgPolicy,
   QuoteRequestAccountPolicy,
+  QuoteRequestCustomerErasure,
   QuoteRequestSeparator,
 ];
 

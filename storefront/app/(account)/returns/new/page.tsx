@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
-import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import { listMyOrders } from '../../../../lib/api/orders';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
-import { getReturnFormConfig, getReturnable, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
+import type { RequestContext } from '../../../../lib/api/client';
+import { getReturnFormConfig, getReturnable, getWithdrawalAvailability, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
 import { listAddresses, type AddressSummary } from '../../../../lib/api/organization';
 import { RETURN_FORM_LIMITS } from '../../../../lib/returns/attachments';
 import {
   RETURNS_ATTEMPT_COOKIE,
-  decodeReturnsAttempt,
+  attemptFor,
   keptOf,
   type ReturnsAttempt,
 } from '../../../../lib/returns/returnForm';
@@ -28,19 +28,25 @@ import {
   parseReturnKind,
   returnFormHref,
   returnFormModel,
+  submissionKeyFor,
   type ReturnKind,
 } from '../../../../lib/returns/returnForm';
+import { withdrawalHref } from '../../../../lib/returns/withdrawal';
 import { ReturnFormLines } from '../../../../components/returns/ReturnFormLines';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { formatDay } from '../../../../lib/i18n/moment';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('returns.new.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * New return/complaint submission (feature 046, US1). Without an `orderId` the
@@ -58,7 +64,7 @@ export default async function NewReturnPage({
 }: {
   searchParams: Promise<{ orderId?: string; kind?: string; origin?: string; error?: string }>;
 }): Promise<ReactNode> {
-  const [params, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
+  const [params, { locale, ctx, timeZone }] = await Promise.all([searchParams, getServerContext()]);
   const { orderId, kind: kindParam } = params;
   const session = await getSessionCookie();
   // D-14 — back to the very page asked for, query included (a CMS link to the no-order form).
@@ -87,8 +93,14 @@ export default async function NewReturnPage({
   }
 
   // 180 §C1 — the toggles, the clauses, the limits. Unreadable: the form as before.
-  const config = await formConfig(session, orderId ? { kind: parseReturnKind(kindParam), orderId } : {});
-  const attempt = await readAttempt();
+  const config = await formConfig(session, orderId ? { kind: parseReturnKind(kindParam), orderId } : {}, ctx);
+  const formAddress =
+    params.origin === 'elsewhere' && !orderId
+      ? '/returns/new?origin=elsewhere'
+      : orderId
+        ? returnFormHref(orderId, parseReturnKind(kindParam))
+        : '/returns/new';
+  const attempt = await readAttempt(formAddress, params.error !== undefined);
   // The codes travel in the attempt cookie; the address says only that there was a refusal
   // (`refused`, read as the generic failure without the cookie) or `too_large` (D-9).
   const errors = attempt && attempt.errors.length > 0 ? attempt.errors : params.error ? [params.error] : [];
@@ -97,7 +109,7 @@ export default async function NewReturnPage({
   // 180 US5 — the complaint without an order; while switched off the address falls back to step 1.
   if (params.origin === 'elsewhere' && elsewhere && !orderId) {
     const [elsewhereConfig, reasons, addresses] = await Promise.all([
-      formConfig(session, { kind: 'complaint' }),
+      formConfig(session, { kind: 'complaint' }, ctx),
       listReturnReasons(session).catch((): ReturnReason[] => []),
       listAddresses(session, 'delivery').catch((): AddressSummary[] => []),
     ]);
@@ -151,7 +163,7 @@ export default async function NewReturnPage({
             {orders.map((o) => (
               <li key={o.id}>
                 <LocalizedLink href={`/returns/new?orderId=${encodeURIComponent(o.id)}`} className="b2b-account__link b2b-account__link--standalone">
-                  {o.businessId} — {new Date(o.placedAt).toLocaleDateString(locale)}
+                  {o.businessId} — {formatDay(o.placedAt, locale, timeZone)}
                 </LocalizedLink>
               </li>
             ))}
@@ -165,9 +177,11 @@ export default async function NewReturnPage({
   }
 
   // Step 2 — pick lines + reasons.
-  const [returnable, allReasons] = await Promise.all([
+  const [returnable, allReasons, withdrawal] = await Promise.all([
     getReturnable(session, orderId),
     listReturnReasons(session),
+    // Issue #905 — a consumer who came here to withdraw is shown the function made for it.
+    getWithdrawalAvailability(session, orderId, ctx).catch(() => null),
   ]);
   const model = returnFormModel(returnable, locale, parseReturnKind(kindParam));
 
@@ -212,6 +226,12 @@ export default async function NewReturnPage({
           ))}
         </nav>
       ) : null}
+      {kind === 'return' && withdrawal?.available ? (
+        <p className="b2b-auth__notice">
+          {t('account.withdraw.fromReturn')}{' '}
+          <LocalizedLink href={withdrawalHref(orderId)} className="b2b-account__link">{t('account.withdraw.here')} <span aria-hidden="true">→</span></LocalizedLink>
+        </p>
+      ) : null}
       {model.notice ? (
         <p role="note" className="rounded-md border border-line bg-surface-alt px-[14px] py-[10px] text-[13px] text-fg-soft">
           {model.notice}
@@ -226,10 +246,10 @@ export default async function NewReturnPage({
           the API bounds it by what is left (U4). 180 research R-13: the form posts to a route
           handler, so it can carry files without JavaScript, and a post with no line is a
           refusal with an error (D-15). */}
-      <form method="post" action="/returns/submit" encType="multipart/form-data" noValidate className="b2b-auth__form">
+      <LocalizedForm method="post" action="/returns/submit" encType="multipart/form-data" noValidate className="b2b-auth__form">
         <input type="hidden" name="orderId" value={orderId} />
         <input type="hidden" name="kind" value={kind} />
-        <input type="hidden" name="submissionKey" value={randomUUID()} />
+        <input type="hidden" name="submissionKey" value={submissionKeyFor(attempt)} />
         <ReturnFormLines lines={model.lines} reasons={reasons} locale={locale} />
 
         <div className="b2b-auth__field">
@@ -257,7 +277,7 @@ export default async function NewReturnPage({
             {t(kind === 'return' ? 'returns.new.submit.return' : 'returns.new.submit.complaint')}
           </button>
         </div>
-      </form>
+      </LocalizedForm>
       <p>
         <LocalizedLink href="/returns/new" className="b2b-account__link b2b-account__link--standalone">{t('returns.new.chooseAnotherOrder')}</LocalizedLink>
       </p>
@@ -288,17 +308,18 @@ function currentPath(params: Record<string, string | undefined>): string {
 async function formConfig(
   session: string,
   query: { kind?: 'return' | 'complaint'; orderId?: string },
+  ctx: RequestContext,
 ): Promise<ReturnFormConfig | null> {
   try {
-    return await getReturnFormConfig(session, query);
+    return await getReturnFormConfig(session, query, ctx);
   } catch {
     return null;
   }
 }
 
-async function readAttempt(): Promise<ReturnsAttempt | null> {
+async function readAttempt(form: string, returned: boolean): Promise<ReturnsAttempt | null> {
   try {
-    return decodeReturnsAttempt((await cookies()).get(RETURNS_ATTEMPT_COOKIE)?.value);
+    return attemptFor((await cookies()).get(RETURNS_ATTEMPT_COOKIE)?.value, form, returned);
   } catch {
     return null;
   }

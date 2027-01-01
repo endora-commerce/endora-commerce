@@ -4,6 +4,7 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { AuditState } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { unknownCodes, type OrganizationRoleCatalogue } from './organization-role-catalogue.js';
+import { canonicalRoleName } from './organization-role-name.js';
 import type { OrganizationRoleRow, OrganizationRoleStore } from './organization-role-store.js';
 
 /**
@@ -19,15 +20,11 @@ export interface OrganizationRoleCommandDeps {
   readonly catalogue: OrganizationRoleCatalogue;
   readonly store: (em: EntityManager) => OrganizationRoleStore;
   /**
-   * The predefined roles' labels in every shipped language (`Administrator`,
-   * `Member` and their Polish labels): a custom role may not take one (R-29).
+   * The predefined roles' labels in every enabled translation language
+   * (`Administrator`, `Member`, their Polish labels and those of every other
+   * enabled language, issue #2605): a custom role may not take one (R-29).
    */
   readonly reservedNames: readonly string[];
-}
-
-/** The comparison form of a role name: trimmed, lower-cased (FR-004). */
-export function normalizeRoleName(name: string): string {
-  return name.trim().toLowerCase();
 }
 
 export function roleNotFound(): HttpError {
@@ -60,9 +57,17 @@ export function refuseUnknownCodes(submitted: readonly string[], catalogue: Orga
 
 /**
  * Refuses a custom-role name another custom role of the Organization already
- * uses, or that equals a predefined role's label in a shipped language — both
- * after trimming and case folding (FR-004, R-29). `exceptRoleId` is the role
- * being renamed. The partial unique index is the database's second line.
+ * uses, or that equals a predefined role's label in an enabled language — both
+ * compared in the canonical form, {@link canonicalRoleName} (FR-004, R-29;
+ * issue #2733) — and answers that form. Every custom role counts, a role kept
+ * with `nameCollisionKept` included, so nobody adds a third to a kept pair.
+ * `exceptRoleId` is the role being renamed. A name that is empty once
+ * canonical — invisible characters only — is refused as an empty name is.
+ *
+ * Called for a new role and for a real rename only (issue #2605, #2733): a
+ * save that keeps a role's stored name is not checked, so a role whose name a
+ * later language reserved, or that collides with another existing role, keeps
+ * working. The partial unique index is the database's second line.
  */
 export async function refuseTakenName(
   store: OrganizationRoleStore,
@@ -71,12 +76,17 @@ export async function refuseTakenName(
   name: string,
   exceptRoleId: string | null,
 ): Promise<string> {
-  const normalized = normalizeRoleName(name);
-  const reserved = deps.reservedNames.some((label) => normalizeRoleName(label) === normalized);
+  const canonical = canonicalRoleName(name);
+  if (canonical === '') {
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Request failed validation.', [
+      { path: 'name', issue: 'The role name has no visible characters.' },
+    ]);
+  }
+  const reserved = deps.reservedNames.some((label) => canonicalRoleName(label) === canonical);
   const taken =
     reserved ||
     (await store.listInOrganization(organizationId)).some(
-      (role) => role.kind === 'custom' && role.id !== exceptRoleId && role.nameNormalized === normalized,
+      (role) => role.kind === 'custom' && role.id !== exceptRoleId && role.nameNormalized === canonical,
     );
   if (taken) {
     throw new HttpError(
@@ -85,7 +95,7 @@ export async function refuseTakenName(
       'Another role of this organization already has this name.',
     );
   }
-  return normalized;
+  return canonical;
 }
 
 export function refuseStale(role: OrganizationRoleRow, expectedVersion: number): void {

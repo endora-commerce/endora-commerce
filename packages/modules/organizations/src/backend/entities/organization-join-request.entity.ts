@@ -97,6 +97,7 @@ export class OrganizationJoinRequest {
   @Property({ type: 'datetime', nullable: true })
   decidedAt?: Date | null = null;
 
+  // merge-participation: no-host-reference — names an admin user or a customer account (OrganizationJoinRequestDecidedByKind; organization_administrator is a person), never an Organization
   @Property({ type: 'string', length: 32, nullable: true })
   decidedByKind?: OrganizationJoinRequestDecidedByKind | null = null;
 

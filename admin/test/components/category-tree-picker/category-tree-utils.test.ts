@@ -68,6 +68,16 @@ describe('category-tree-utils', () => {
     expect(filtered[0]?.children[0]?.category.id).toBe('child-y');
   });
 
+  it('filterCategoryTree matches the name in any admin language (#2597)', () => {
+    const tree = buildCategoryTree([
+      { id: 'screws', parentCategoryId: null, name: { 'en-US': 'Screws', 'de-DE': 'Schrauben' }, slug: 'screws', sortOrder: 1 },
+      { id: 'nails', parentCategoryId: null, name: { 'pl-PL': 'Gwoździe' }, slug: 'nails', sortOrder: 2 },
+    ]);
+    expect(filterCategoryTree(tree, 'schrau', 'de').map((n) => n.category.id)).toEqual(['screws']);
+    expect(filterCategoryTree(tree, 'screws', 'de')).toEqual([]);
+    expect(filterCategoryTree(tree, 'gwozdz', 'de').map((n) => n.category.id)).toEqual(['nails']);
+  });
+
   it('filterCategoryTree with empty query returns full tree', () => {
     const tree = buildCategoryTree(SAMPLE);
     expect(filterCategoryTree(tree, '', 'en-US')).toEqual(tree);

@@ -167,8 +167,11 @@ describe('orderCommandPort — the admin routes’ Commands (#1823)', () => {
       expect(entry).toMatchObject({
         action: 'order.status_transition',
         stateBefore: { status: 'new' },
-        stateAfter: { status: 'paid', source: 'payment' },
+        // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+        stateAfter: { status: 'paid' },
+        callerSource: 'payment',
       });
+      expect(entry?.stateAfter).not.toHaveProperty('source');
       expect(entry?.actorAdminUserId ?? null).toBeNull();
     });
 
@@ -379,7 +382,8 @@ describe('orderCommandPort — the admin routes’ Commands (#1823)', () => {
         asWorker(() => port.setExternalReference(b.id, 'acme_erp', value, { source: 'acme_erp' })),
       );
       expect(viaPort.audit.map((e) => e.action)).toEqual(['order.external_reference.set']);
-      expect(viaPort.audit[0]?.stateAfter).toMatchObject({ state: 'synced', source: 'acme_erp' });
+      expect(viaPort.audit[0]?.stateAfter).toMatchObject({ state: 'synced' });
+      expect(viaPort.audit[0]?.callerSource).toBe('acme_erp');
       expect(await asWorker(() => references.get(b.id, 'acme_erp'))).toMatchObject({
         orderId: b.id,
         system: 'acme_erp',

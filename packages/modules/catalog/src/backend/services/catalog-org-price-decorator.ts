@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { displayModeWithholdsAmounts } from '@endora-commerce/contracts';
+import { displayModeWithholdsAmounts, findLinesBySku } from '@endora-commerce/contracts';
 import type {
   CatalogBulkPriceLine,
   CatalogProductAvailabilityPort,
@@ -56,6 +56,8 @@ export interface ExternalPricingChannel {
 export type ResolveAvailabilityPort = (
   productIds: string[],
   salesChannelId: string,
+  /** The organization of a bound key; its own warehouses narrow the channel's. */
+  organizationId: string | null,
 ) => Promise<Map<string, ProductAvailability>>;
 
 export interface CatalogOrgPriceDecoratorDeps {
@@ -90,6 +92,8 @@ export interface CatalogOrgPriceDecoratorDeps {
    * Constitution XII), so it replaces the membership-only check.
    */
   availability: Pick<CatalogProductAvailabilityPort, 'filterAvailable'>;
+  /** Issue #3558 — a bulk-price line names a product or a variant, as an order line does. */
+  catalogProducts: Parameters<typeof findLinesBySku>[0];
 }
 
 export class CatalogOrgPriceDecorator {
@@ -107,6 +111,7 @@ export class CatalogOrgPriceDecorator {
     const availabilityByProduct = await this.#resolveAvailability(
       summaries.map((s) => s.id),
       context.salesChannel.id,
+      context.organizationId,
     );
 
     if (context.organizationId === null) {
@@ -187,19 +192,13 @@ export class CatalogOrgPriceDecorator {
       audience: ProductAudience;
     },
   ): Promise<CatalogBulkPriceLine[]> {
-    const em = this.deps.emFactory();
     const organization = await this.deps.organizations.findById(context.organizationId);
 
-    const skus = Array.from(new Set(lines.map((l) => l.sku)));
     // Feature 163 (W5 = A) — the status is the effective one at the channel,
     // so it is the availability rule's to decide, not a global filter here.
-    const products = await em.find(Product, {
-      sku: { $in: skus },
-      deletedAt: null,
-    });
-    const productBySku = new Map(products.map((p) => [p.sku, p]));
+    const lineBySku = await findLinesBySku(this.deps.catalogProducts, lines.map((l) => l.sku));
     const assortment = await this.#availableTo(
-      products.map((p) => p.id),
+      [...new Set([...lineBySku.values()].map(({ product }) => product.id))],
       context.salesChannel.id,
       context.audience,
     );
@@ -208,9 +207,9 @@ export class CatalogOrgPriceDecorator {
     // its own quantity; it was one sequential `resolveLinePrice` per line.
     const priced = await this.deps.pricingService.resolveLinePrices({
       lines: lines.flatMap((line, index) => {
-        const product = productBySku.get(line.sku);
-        return product && assortment.has(product.id)
-          ? [{ key: String(index), product, quantity: line.quantity }]
+        const named = lineBySku.get(line.sku);
+        return named && assortment.has(named.product.id)
+          ? [{ key: String(index), ...named, quantity: line.quantity }]
           : [];
       }),
       context: { organization, salesChannel: context.salesChannel },
@@ -218,8 +217,8 @@ export class CatalogOrgPriceDecorator {
 
     const out: CatalogBulkPriceLine[] = [];
     for (const [index, line] of lines.entries()) {
-      const product = productBySku.get(line.sku);
-      if (!product || !assortment.has(product.id)) {
+      const named = lineBySku.get(line.sku);
+      if (!named || !assortment.has(named.product.id)) {
         out.push({
           sku: line.sku,
           quantity: line.quantity,
@@ -300,6 +299,7 @@ export class CatalogOrgPriceDecorator {
   async #resolveAvailability(
     productIds: string[],
     salesChannelId: string,
+    organizationId: string | null,
   ): Promise<Map<string, ProductAvailability>> {
     // D-61 — no `catch` here. `inventory` being absent is *decided* by the
     // contribution, in front of the gate, and arrives as the empty map this
@@ -307,7 +307,7 @@ export class CatalogOrgPriceDecorator {
     // degrade as `degrades-without`. What a `catch` would add is the ability to
     // turn a genuine inventory failure into a silently unpriced band.
     if (!this.deps.resolveAvailability) return new Map();
-    return this.deps.resolveAvailability(productIds, salesChannelId);
+    return this.deps.resolveAvailability(productIds, salesChannelId, organizationId);
   }
 
   #withAvailability(

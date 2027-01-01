@@ -11,7 +11,8 @@ import { csvCell } from './csv-cell.js';
  *
  * Handles quoted fields containing commas, double-quotes, and newlines, a
  * leading BOM, and — on request (`delimiter: ';'`, since #2456) — the
- * semicolon a spreadsheet set to Polish writes. Trades feature breadth for
+ * semicolon a spreadsheet set to Polish writes, which `delimiterOf` reads from
+ * the header row (#3006). Trades feature breadth for
  * zero dependencies; if another real-world variant appears in traffic, that
  * is the trigger to revisit and either extend this codec or adopt a vetted
  * library with a written justification per Principle IV.
@@ -20,6 +21,21 @@ import { csvCell } from './csv-cell.js';
 export interface ParseCsvOptions {
   /** The field separator; `,` when absent. A file saved by a spreadsheet set to Polish uses `;`. */
   readonly delimiter?: ',' | ';';
+}
+
+/**
+ * The separator of a file, read from its header row: a semicolon when that row has semicolons and
+ * no comma — no column name holds either, so the header settles it — else a comma. A leading byte
+ * order mark is skipped, and the row ends at the first line break of any kind.
+ *
+ * Moved here from `_i18n`'s translations CSV for issue #3006, so every import reads a file saved by
+ * a spreadsheet set to Polish (`;`) the same way. The rule does not read quotes: a semicolon header
+ * holding a quoted comma answers a comma.
+ */
+export function delimiterOf(csv: string): ',' | ';' {
+  const text = csv.charCodeAt(0) === 0xfeff ? csv.slice(1) : csv;
+  const header = text.split(/\r?\n|\r/, 1)[0] ?? '';
+  return !header.includes(',') && header.includes(';') ? ';' : ',';
 }
 
 export function parseCsv(input: string, options: ParseCsvOptions = {}): string[][] {
@@ -76,9 +92,23 @@ export interface SerializeCsvOptions {
   readonly neutralise?: boolean;
 }
 
+/** U+FEFF; at the start of a UTF-8 file it tells a spreadsheet not to read the letters in the system's code page. */
+const BYTE_ORDER_MARK = '\uFEFF';
+
+/**
+ * The start of a CSV file for a person to download: `text` — the whole file, or the first part of a
+ * streamed one — after a UTF-8 byte order mark (issue #3046). `parseCsv` and `delimiterOf` read past
+ * it. Not for a file a program fetches, such as a product feed: that reader may take the mark for a
+ * part of the first column's name.
+ */
+export function csvDownload(text: string): string {
+  return BYTE_ORDER_MARK + text;
+}
+
+/** The rows as a file to download, {@link csvDownload}'s byte order mark first. */
 export function serializeCsv(rows: ReadonlyArray<ReadonlyArray<string>>, options: SerializeCsvOptions = {}): string {
   const cell = options.neutralise === false ? serializeField : (value: string) => csvCell(value);
-  return rows.map((r) => r.map(cell).join(',')).join('\n') + '\n';
+  return csvDownload(rows.map((r) => r.map(cell).join(',')).join('\n') + '\n');
 }
 
 function serializeField(value: string): string {

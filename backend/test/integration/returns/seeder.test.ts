@@ -23,32 +23,25 @@ describe('returns — seeder', () => {
 
   it('restores the default status graph + reasons when wiped, and is idempotent', async () => {
     // In a transaction rolled back at the end, so the rows removed here are
-    // never missing for another file: the defaults the seeder owns, and the
-    // reasons this transaction reads — the seeder adds reasons only to an empty
-    // table.
+    // never missing for another file. Every status, transition and reason goes,
+    // not only the defaults: the seeder adds only to an empty table, and another
+    // file may have left a status of its own (issue #2813).
     const em = h.em().fork();
     await em.begin();
     try {
-      const statusCodes = DEFAULT_RETURN_STATUSES.map((s) => s.code);
-      const marks = (values: readonly unknown[]) => values.map(() => '?').join(', ');
-      await em.execute(
-        `delete from "return_status_transitions"
-          where "from_status_code" in (${marks(statusCodes)}) or "to_status_code" in (${marks(statusCodes)})`,
-        [...statusCodes, ...statusCodes],
-      );
-      await em.execute(`delete from "return_statuses" where "code" in (${marks(statusCodes)})`, statusCodes);
-      const reasonIds = (await em.execute<Array<{ id: string }>>('select "id" from "return_reasons"')).map((r) => r.id);
-      if (reasonIds.length > 0) {
-        await em.execute(`delete from "return_reasons" where "id" in (${marks(reasonIds)})`, reasonIds);
+      const leftover = { ...DEFAULT_RETURN_STATUSES[0]!, code: 'left_by_another_file', isInitial: false, isSystem: false };
+      await em.persist(em.create(ReturnStatus, leftover)).flush();
+      em.clear();
+
+      for (const table of ['return_status_transitions', 'return_statuses', 'return_reasons']) {
+        const ids = (await em.execute<Array<{ id: string }>>(`select "id" from "${table}"`)).map((r) => r.id);
+        if (ids.length > 0) await em.execute(`delete from "${table}" where "id" in (${ids.map(() => '?').join(', ')})`, ids);
       }
 
       const seeder = new ReturnsSeeder(() => em);
       const counts = async () => ({
-        statuses: await em.count(ReturnStatus, { code: { $in: statusCodes } }),
-        transitions: await em.count(ReturnStatusTransition, {
-          fromStatusCode: { $in: statusCodes },
-          toStatusCode: { $in: statusCodes },
-        }),
+        statuses: await em.count(ReturnStatus, {}),
+        transitions: await em.count(ReturnStatusTransition, {}),
         reasons: await em.count(ReturnReason, {}),
       });
       await seeder.ensureDefaults();

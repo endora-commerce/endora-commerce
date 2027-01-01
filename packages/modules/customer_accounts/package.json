@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-customer-accounts",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Customer (B2B) account records, including organization membership and role.",
@@ -29,6 +29,10 @@
     "./migrations": {
       "types": "./dist/migrations/index.d.ts",
       "default": "./dist/migrations/index.js"
+    },
+    "./ports": {
+      "types": "./dist/ports/index.d.ts",
+      "default": "./dist/ports/index.js"
     },
     "./admin": {
       "types": "./dist/admin/index.d.ts",
@@ -62,7 +66,9 @@
     "@mikro-orm/decorators": "^7.2.11",
     "@mikro-orm/migrations": "^7.2.11",
     "@mikro-orm/postgresql": "^7.2.11",
+    "bullmq": "^6",
     "fastify": "^5.11.0",
+    "ioredis": "^6",
     "lucide-react": "^1",
     "react": "^19",
     "zod": "^4"
@@ -84,14 +90,16 @@
     "@endora-commerce/mod-organizations": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@endora-commerce/test-kit": "workspace:*",
-    "@mikro-orm/core": "^7.2.13",
-    "@mikro-orm/decorators": "^7.2.13",
-    "@mikro-orm/migrations": "^7.2.13",
-    "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
-    "fastify": "^5.12.8",
-    "lucide-react": "^1.87.0",
+    "@mikro-orm/core": "^7.2.16",
+    "@mikro-orm/decorators": "^7.2.16",
+    "@mikro-orm/migrations": "^7.2.16",
+    "@mikro-orm/postgresql": "^7.2.16",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "bullmq": "^6.9.2",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "lucide-react": "^1.95.0",
     "react": "^19.3.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",

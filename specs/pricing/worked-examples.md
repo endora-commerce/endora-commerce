@@ -2,7 +2,7 @@
 
 The product owner's three target scenarios (E1–E3) and the cases that chose the precedence (F, S, T, Q vectors), and the cases the owner's rulings of 2026-10-21 decide (C∩, configurable precedence, H, A, K, U, V, D vectors), and the display-mode withholding of issue #491 (W vectors), each as **inputs → expected price → which row wins and why**, under the proposed model, with today's answer where it differs. They are written to become the failing-first tests of the pricing-model feature (Constitution III) and to answer "what should this cost?" without re-deriving the algorithm.
 
-**Verified against** `master` at `b1021c71b` on 2026-10-21; §10.11 re-checked for the P0 read-path hardening (branch `fix/pricing-read-path-hardening` on `fd6255339`) on 2026-10-21; §10.16 re-checked at `e3f456957` on 2026-10-24 (vectors G1–G4). §10.17 written against `2716908b3` on 2026-10-24 (issue #417) and rewritten for the owner's VAT ruling of the same day; §10.16 and §10.17 recomputed and §10.18 written for the four-place unit-price ruling of 2026-10-25 against `ad06079a4` (branch `fix/four-place-unit-prices`); §10.17 extended for issue #428 (refunds outside `payments`, the overpayment, the on-account case, section summaries) against `9e43c3412` on 2026-10-25; §10.19 written for issue #491 against `92dba80a9` on 2026-10-28 (branch `fix/491-display-mode-none-withholds-amounts`); §10.20 written for issue #492 on 2026-10-28 (branch `fix/492-retire-ispublic`); §10.17 R2 and DC1 recomputed for issue #435 on 2026-11-07 (branch `fix/435-invoice-kept-lines`); §10.17 correction rule, L0 and the K1, K2 and P1 vectors written for issues #873 and #885 on 2026-11-08 (branch `fix/873-kept-quantity-from-corrections`); §10.17 return rule, line ceiling and the O1, P2 and P3 vectors written for issues #874 and #875 on 2026-11-08 (branch `fix/874-875-returns-kept-state`); §10.17 withheld-amount rule and the R3 vector written for issue #854 on 2026-11-16 (branch `fix/854-retained-amount-vat`). File:line citations are as of `b1021c71b`; re-check them before relying on one.
+**Verified against** `master` at `b1021c71b` on 2026-10-21; §10.11 re-checked for the P0 read-path hardening (branch `fix/pricing-read-path-hardening` on `fd6255339`) on 2026-10-21; §10.16 re-checked at `e3f456957` on 2026-10-24 (vectors G1–G4). §10.17 written against `2716908b3` on 2026-10-24 (issue #417) and rewritten for the owner's VAT ruling of the same day; §10.16 and §10.17 recomputed and §10.18 written for the four-place unit-price ruling of 2026-10-25 against `ad06079a4` (branch `fix/four-place-unit-prices`); §10.17 extended for issue #428 (refunds outside `payments`, the overpayment, the on-account case, section summaries) against `9e43c3412` on 2026-10-25; §10.19 written for issue #491 against `92dba80a9` on 2026-10-28 (branch `fix/491-display-mode-none-withholds-amounts`); §10.20 written for issue #492 on 2026-10-28 (branch `fix/492-retire-ispublic`); §10.17 R2 and DC1 recomputed for issue #435 on 2026-11-07 (branch `fix/435-invoice-kept-lines`); §10.17 correction rule, L0 and the K1, K2 and P1 vectors written for issues #873 and #885 on 2026-11-08 (branch `fix/873-kept-quantity-from-corrections`); §10.17 return rule, line ceiling and the O1, P2 and P3 vectors written for issues #874 and #875 on 2026-11-08 (branch `fix/874-875-returns-kept-state`); §10.17 withheld-amount rule and the R3 vector written for issue #854 on 2026-11-16 (branch `fix/854-retained-amount-vat`). §10.21 written for spec 202 (catalogue reference price) on 2026-11-25 against `c3e8a8755` (branch `feat/193-product-visibility-rules`). §10.17 complaint-before-invoice rule and the R4 and P4 vectors written for issue #1364 on 2026-12-17 against `6ae02e42e` (branch `feat/invoices-complaint-price-reduction`), and rewritten for issue #2754 on 2026-12-18 against `ff42d464b` (branch `feat/invoices-complaint-correction`), then revised for that branch's review on 2026-12-18 against `cd2594b858`. File:line citations are as of `b1021c71b`; re-check them before relying on one.
 
 **The "Today" lines** under each vector record what the **pre-160** engine (the Application rule
 and the Default list) answered, as the comparison the model was decided against. Since feature 160
@@ -349,11 +349,11 @@ produces calls it:
 
 | Document | What it computes with `vatByRate` |
 | --- | --- |
-| Checkout preview, admin preview, placed order | `taxTotal` over the lines' nets; `total` = net + VAT + delivery + surcharge − discount (those three carry no VAT); the payment, the proforma and the credit reservation take that `total`; `orders.vat_method = 'per_rate'` records it |
+| Checkout preview, admin preview, placed order | `taxTotal` over the lines' nets **and the nets of the delivery and the surcharge at the goods' rates** (issue #904, *Charges by rate* below); all of it after the discount each line carries (issue #926, *The discount by line* below); `total` = goods net − discount net + charge nets + VAT; the payment, the proforma and the credit reservation take that `total`; `orders.vat_method = 'per_rate_discount'` records it. `per_rate_charges` is the same method with the discount off the gross, without VAT. An order placed before #904 (`per_rate`) charged the two at 0 % and keeps doing so on every document |
 | Order line (`order_items.line_total`), confirmation, order screens | the line's **own rounding**, `round(net × (1 + rate))` — informational (owner ruling of 2026-10-24): the line grosses may add up to a cent more or less than the total, so no screen adds them up — a line group's summary on the admin and storefront order screens is `vatByRate` over its lines' nets (issue #428) |
-| VAT invoice | the per-rate summary and the totals over the lines' nets (delivery, surcharge and discount are 0 % lines), stored as issued in `invoices.vat_summary`; a line's `grossValue` is its own rounding, informational — the law requires the net per line, the gross per line is optional; `paidTotal` is what was paid for the order and kept — what was received (each captured payment attempt, or a paid order's stored total when nothing was captured) less everything refunded, each refund once, never below 0 — never the invoice gross (`invoicePaidPosition`, issue #428: the refunds are what `payments` recorded plus the issued refunds of settled returns it never sees — every credit-limit top-up, and every money refund of an order whose method is not a gateway; an order an operator marked refunded was refunded everything received — its total with nothing captured, what was captured otherwise (a refund settled by hand, e.g. after a gateway refund anomaly; owner ruling on PR #434) — taken as the larger of the refunds already recorded and what was received, never their sum, so a gateway refund on the payment row is not counted twice); an order with something refunded whose refunds equal what was received and cover its whole total is not invoiced (a zero-total order — a 100 % coupon — refunded nothing and is invoiced, even when marked refunded) (`422 INVOICE_ORDER_REFUNDED`, owner ruling of 2026-10-24; automatic issuance skips it and logs why); `amountDue` is `max(0, gross − paidTotal)` and what was paid above the gross is the `overpayment`, `max(0, paidTotal − gross)`, printed as *Nadpłata* |
-| Return (default refund) | **cumulative** over the order's **kept state** (issues #874, #875): the `return` cases settled with a refund or a credit — a case rejected, replaced or repaired takes nothing off it, and a complaint, a price reduction of goods the buyer keeps, never enters it. Per group of what the order charged — a rate (`vat_method = 'per_rate'`) or a line (an order placed before) — the amount of everything returned so far (`vatByRate` over the returned nets, or the stored line total in proportion), less the share of the order-level discount it carries (the discount shared over the groups by their amounts), minus what earlier kept-state cases refunded in the group; capped at what remains of the products paid (stored subtotal + tax − discount) less the unabsorbed part of the complaint money (`refundedOutside`: per line, `max(0, min(money, lineValue − Σ stored defaults))`), and a case completing the order refunds exactly what remains. **Recomputed at settlement** under the per-order advisory lock from the cases settled by then (the figure shown at creation also counts the live returns not settled yet, and is bounded by the line ceiling); an approved amount equal to a default settles at the recomputed one, a lower one is kept, a higher one is refused. **Per-line ceiling**: a complaint and the returns of its line together refund at most what the line was paid (`lineValue`, the line's default with nothing else returned): a return after a complaint on its line gets its full default until the ceiling binds, a complaint is always bounded by it, and the stored default stays the goods' value. Cases on one order are created and settled one at a time |
-| Correction | **anchored on what the invoice keeps** (issue #873) over the effective (not cancelled) corrections of one invoice issued per rate: per rate, the invoice keeps `Nb` net and `Vb` VAT before the correction (its summary row less what earlier corrections credited there); when `Gb − G` equals `K + round(K × rate)` for `K` the kept quantities at the invoiced unit prices (a default refund, the *quantity path*), the invoice keeps `K` and `round(K × rate)`; otherwise (*gross path*) it keeps the net `netForGrossAtRate` gives `Gb − G` when exact, else the correction credits the net it gives `G` when exact, else the invoice keeps the nearest (owner ruling E1: the money is exact, the rest may be 0.01 off the rule); a `G` above `Gb` is refused (`correction_exceeds_rate_remaining`). A complaint's line is a **price reduction** (issue #885): credited at the approved amount on the gross path, stored with quantity 0, no discount, and it lowers no kept quantity. An invoice issued before is credited per line, cumulatively, the invoiced line net in proportion; the goods at `refund + discount share` and the discount back on a 0 % line, so the correction totals the refund and credits the goods' VAT as charged; capped at what remains of the invoice; a total above the lines' sum is refused, and a correction whose total is not what its lines add up to credits its amounts as goods, with no discount line; a settlement refunds and corrects every line of its case (a line its request leaves out at its stored approved amount), validates its correction before any money moves, and runs under the order's advisory lock, one settlement of an order at a time |
+| VAT invoice | the per-rate summary and the totals over the lines' nets (delivery and surcharge one line per rate as the order stored them, 0 % lines on an order placed before #904; each goods line's net is after its discount, and an order placed before #926 has the discount on one 0 % line instead), stored as issued in `invoices.vat_summary`; a line's `grossValue` is its own rounding, informational — the law requires the net per line, the gross per line is optional; `paidTotal` is what was paid for the order and kept — what was received (each captured payment attempt, or a paid order's stored total when nothing was captured) less everything refunded, each refund once, never below 0 — never the invoice gross (`invoicePaidPosition`, issue #428: the refunds are what `payments` recorded plus the issued refunds of settled returns it never sees — every credit-limit top-up, and every money refund of an order whose method is not a gateway; an order an operator marked refunded was refunded everything received — its total with nothing captured, what was captured otherwise (a refund settled by hand, e.g. after a gateway refund anomaly; owner ruling on PR #434) — taken as the larger of the refunds already recorded and what was received, never their sum, so a gateway refund on the payment row is not counted twice); an order with something refunded whose refunds equal what was received and cover its whole total is not invoiced (a zero-total order — a 100 % coupon — refunded nothing and is invoiced, even when marked refunded) (`422 INVOICE_ORDER_REFUNDED`, owner ruling of 2026-10-24; automatic issuance skips it and logs why); `amountDue` is `max(0, gross − paidTotal)` and what was paid above the gross is the `overpayment`, `max(0, paidTotal − gross)`, printed as *Nadpłata*; a complaint settled with a refund or a credit before the invoice, whatever state its refund is in, is not on the VAT invoice, which charges the goods at full value and does not net that refund out of `paidTotal`: its correction is issued straight after the invoice, under the same lock (issue #2754; R4, P4); a proforma shows it as a `price_reduction` line at the goods' rate — quantity 0, naming the order line, no discount — netted per order line against what a return withheld there, one line or none (issue #1364) |
+| Return (default refund) | **on an order whose lines carry their discount (`per_rate_discount`, issue #3406), see *Refunds of a discounted order* below; on every other order** **cumulative** over the order's **kept state** (issues #874, #875): the `return` cases settled with a refund or a credit — a case rejected, replaced or repaired takes nothing off it, and a complaint, a price reduction of goods the buyer keeps, never enters it. Per group of what the order charged — a rate (`vat_method = 'per_rate'`) or a line (an order placed before) — the amount of everything returned so far (`vatByRate` over the returned nets, or the stored line total in proportion), less the share of the order-level discount it carries (the discount shared over the groups by their amounts), minus what earlier kept-state cases refunded in the group; capped at what remains of the products paid (stored subtotal + tax − discount) less the unabsorbed part of the complaint money (`refundedOutside`: per line, `max(0, min(money, lineValue − Σ stored defaults))`), and a case completing the order refunds exactly what remains. **Recomputed at settlement** under the per-order advisory lock from the cases settled by then (the figure shown at creation also counts the live returns not settled yet, and is bounded by the line ceiling); an approved amount equal to a default settles at the recomputed one, a lower one is kept, a higher one is refused. **Per-line ceiling**: a complaint and the returns of its line together refund at most what the line was paid (`lineValue`, the line's default with nothing else returned): a return after a complaint on its line gets its full default until the ceiling binds, a complaint is always bounded by it, and the stored default stays the goods' value. Cases on one order are created and settled one at a time |
+| Correction | **anchored on what the invoice keeps** (issue #873) over the effective (not cancelled) corrections of one invoice issued per rate: per rate, the invoice keeps `Nb` net and `Vb` VAT before the correction (its summary row less what earlier corrections credited there); when `Gb − G` equals `K + round(K × rate)` for `K` the kept quantities at the invoiced unit prices (a default refund, the *quantity path*), the invoice keeps `K` and `round(K × rate)`; otherwise (*gross path*) it keeps the net `netForGrossAtRate` gives `Gb − G` when exact, else the correction credits the net it gives `G` when exact, else the invoice keeps the nearest (owner ruling E1: the money is exact, the rest may be 0.01 off the rule); a `G` above `Gb` is refused (`correction_exceeds_rate_remaining`). A complaint's line is a **price reduction** (issue #885): credited at the approved amount on the gross path, stored with quantity 0, no discount, and it lowers no kept quantity. An invoice issued before is credited per line, cumulatively, the invoiced line net in proportion; the goods at `refund + the line's whole default discount share`, whatever was approved, and that whole share back on a 0 % line (§10.22), so the correction totals the refund and credits the goods' VAT as charged; capped at what remains of the invoice; a total above the lines' sum is refused, and a correction whose total is not what its lines add up to credits its amounts as goods, with no discount line; a settlement refunds and corrects every line of its case (a line its request leaves out at its stored approved amount), validates its correction before any money moves, and runs under the order's advisory lock, one settlement of an order at a time |
 | Quote screens and PDF | the quote has one rate: the summary's VAT on the net total; a line's own VAT column is rounded per line, informational |
 
 A typed money amount has at most two decimal places; more is refused with
@@ -389,6 +389,8 @@ which is how one order carries two rates.
 | O1 | 10.0100 × 3, 23 %; two cases of 1 opened, the second settled first — or the first rejected | 30.03 | as K1 | as K1 | shown at creation 12.32, then 12.31; settled: the second **12.32**, then the first **12.31** (left paid 24.62, then 12.31); with the first rejected, the second **12.32** | until #875 each case settled at the figure shown when it was opened: the second refunded 12.31 and left 24.63 against a kept invoice of 24.62 |
 | P2 | as K2, no delivery or surcharge; a complaint refunded 6.15 on 1A, then all of A, then 2B | 30.03, 9.99 | as K2 | as K2 | complaint 6.15; 3A: default **33.07** (carrying 3.87), ceiling 33.07 − 6.15 = **26.92**, refunded 26.92 and carrying all 3.87; 2B: **9.66** — 42.73 refunded, line A 6.15 + 26.92 = its 33.07 | the arithmetic of the #885 amendment, §4: a complaint takes up returnable quantity, so no case can name all of A after it today. Under the #874 predicate without the ceiling A refunded 6.15 + 33.07 = 39.22 |
 | P3 | as P2; a complaint refunded at its default 11.03 on 1A, then 2A, then 2B | 30.03, 9.99 | as K2 | as K2 | complaint **11.03**; 2A: default 22.05 (carrying 2.58), ceiling 33.07 − 11.03 = **22.04**, refunded 22.04; 2B: **9.66** — 42.73 refunded, corrections after invoicing leave 0.00 | line A refunded 33.08, a cent above what it was paid |
+| R4 | 10.00 × 3 + 20.00 × 1, both 23 %, no surcharge; a complaint refunded 20.00 on the first line before invoicing, then 2 of it returned | 30.00, 20.00 | **61.50** / **11.50** / **61.50** | 23 %: **36.26** / **8.34** / **44.60** — 1 × 10.00 and 20.00 kept, and the 7.70 the line ceiling left withheld as *Retained on return* 6.26 / 7.70; paid **44.60**, the complaint's refund not netted | complaint 20.00; 2 returned: default 24.60, ceiling 36.90 − 20.00 = **16.90**; straight after the invoice the complaint's correction: **20.00** / 16.26 / 3.74, a price reduction (quantity 0), keeping 20.00 / 4.60 / **24.60**, what is left paid | until #2754 the complaint money was shown as due with nothing to correct it: 44.60 invoiced against 24.60 paid; in the 0.116.0 pre-release (#1364) the invoice itself carried a reduction of −10.00 / −12.30 |
+| P4 | 10.0100 × 3, 23 %, no surcharge; a complaint refunded 6.15 before invoicing, then 1 returned, then 1 | 30.03 | **36.94** / **6.91** / **36.94** | 23 %: **30.03** / **6.91** / **36.94**, the goods at full value; paid **36.94** | straight after the invoice the complaint: **6.15** / 5.00 / 1.15, a price reduction (quantity 0, keeps 25.03 / 5.76); 1: **12.32** / 10.01 / 2.31 (keeps 15.02 / 3.45); then 1: **12.31** / 10.01 / 2.30 (keeps 5.01 / 1.15) — the credits of P1 | until #2754 the invoice was 36.94 and showed the 6.15 as due |
 | W1 | 50.00 × 2, 23 %, 15.99 delivery, a consumer (B2C); 2 returned in one case — or 1, then 1 | 100.00 | **123.00** / **23.00** / **138.99** | 23 %: 100.00 / 23.00 / 123.00; 0 %: 15.99 (delivery) | one case: **138.99** (123.00 + 15.99 delivery) → 23 %: 123.00 / 100.00 / 23.00, 0 %: 15.99 / 15.99 / 0.00, the invoice nets to 0; two cases: **61.50**, then **77.49** (61.50 + 15.99); a premium 29.99 delivery reduced to 15.99: a kept-lines invoice of the delivery alone, **14.00** | until #876 a full withdrawal refunded 123.00 and the delivery stayed paid and on the invoice; a business customer's return still does |
 
 **A partial return refunds the drop in the kept goods' value** (issue #435, product-owner ruling
@@ -445,11 +447,45 @@ its default is 12.30 and 10.00 is approved: 2.30 withheld → 1.87 net, and the 
 withholds 5.01 → 4.07 net: 29.63 at 23 %, −4.63 discount, **25.00**. A refund the line ceiling lowered
 because a complaint already refunded part of the line withholds the difference too: the order's
 defaults telescope to the drop in the kept goods' value, so the invoice less what is left paid is
-exactly the complaint money, which a complaint refunded before invoicing still shows as due. Tests:
+exactly the complaint money, which the complaint's correction issued straight after the invoice
+credits; a proforma nets it against the withheld amount on the same line (below). Tests:
 `packages/modules/returns/src/backend/domain/retained-on-return.test.ts`,
 `packages/modules/invoices/src/backend/services/kept-quantities.test.ts`,
 `packages/contracts/test/money-decimal.unit.test.ts` and
 `backend/test/integration/invoices/kept-lines.test.ts`.
+
+**A complaint refunded before the invoice is corrected straight after it** (issue #2754, which
+replaced the pre-release rule of #1364 for the VAT invoice). A complaint settled with a refund or a
+credit before the first VAT invoice is a price reduction of goods the buyer keeps (#885), granted
+after delivery. The VAT invoice charges the goods at full value; its `paidTotal` leaves out the
+refunds of complaints whose correction waits for it (`awaitingCorrection`, owner ruling Q2), so it
+states paid what it charges. On a gateway order each such refund is taken back whatever its
+settlement state, but only out of what `payments` recorded beyond the order's other gateway refunds:
+a webhook that has reflected another refund and not yet the complaint's shows no overpayment, and a
+`pending_manual` refund paid out later is never netted (review of #2756). A complaint 0.115.0 left on
+`not_due` for the same reason counts as waiting, and is corrected after the invoice the same way. Under the same order lock, the complaint's correction is issued
+straight after it, built by the settlement's own builder (`buildCorrectionInput`), so a complaint
+corrected before or after the invoice reads the same: the reduction at the goods' rate, quantity 0,
+no discount, the invoice's sale date, and a reason naming the day the reduction was agreed, as a
+calendar day in the shop's `returns.time_zone`. R4: the
+invoice charges 44.60 — the kept goods and the 7.70 withheld — and states 44.60 paid; the correction
+credits 20.00, 16.26 net, and leaves 24.60, what is left paid. P4: the invoice is 36.94, and the
+corrections are P1's. A correction that cannot be made leaves the invoice issued and the refund
+`failed`; an operator issues it again from the case, the case id being its idempotency key.
+
+A **proforma** shows the complaint instead, as before: it counts the complaints whose settlement is
+recorded, whatever state the refund is in — the set and the approved amounts the default refund
+counts against the line (`listPriceReductions`), so a refund still waiting for a person shows as an
+overpayment until it is paid. Per order line, what returns withheld less that money is one line:
+`retained` when positive, a `price_reduction` when negative, none when zero. The reduction is stored
+with quantity 0 at the goods' rate and unit, naming the order line, its net by the row target, its
+unit price the net over the units kept (informational), and it carries no discount. On R4's order
+the proforma's reduction is −12.30, −10.00 net, and the proforma is 24.60. Tests:
+`kept-quantities.test.ts`, `invoice-paid.test.ts`,
+`packages/modules/returns/src/backend/services/correction-input.test.ts`,
+`packages/modules/returns/src/backend/services/return-refund-read-service.test.ts`,
+`backend/test/integration/invoices/kept-lines.test.ts` and
+`backend/test/integration/invoices/complaint-before-first-invoice.test.ts`.
 
 **A consumer's withdrawal refunds the delivery and the surcharge** (issue #876, Directive 2011/83
 art. 13(1); owner rulings E1–E3 of 2026-11-07). The case that completes a B2C order's withdrawal —
@@ -517,27 +553,38 @@ refunds exactly what was paid, and the discount carried adds up to the order's);
 `backend/test/integration/returns/concurrent-cases.test.ts`, `settlement-scope.test.ts`, `settlement-ordering.test.ts` and `settlement-recompute.test.ts`;
 `backend/test/integration/invoices/decimal-amounts.test.ts` (D1, V2, the refusal to invoice an order refunded in full, the refunds of settled returns outside `payments`, the overpayment, and the on-account case); `packages/modules/invoices/src/backend/services/invoice-paid.test.ts`; `backend/test/unit/invoices/auto-issue-reactor.test.ts`.
 
-**Charges by rate — the allocation, not yet applied** (issue #904, Phase A). Delivery and the
-payment surcharge are to take the VAT rate of the goods they accompany (owner ruling of
+**Charges by rate** (issue #904). Delivery and the
+payment surcharge take the VAT rate of the goods they accompany (owner ruling of
 2026-11-07), and their prices stay **gross**, what the buyer pays (owner ruling E-904-T3 of
-2026-11-08). The allocation is `chargesByRate` (`CON/money-decimal.ts`). **Nothing calls it yet**:
-placement still writes `vat_method = 'per_rate'` with the charges at 0 %, as the table above says,
-and that row holds until the placement switch (Phase B). The columns it will fill,
-`orders.charge_lines` and `invoice_lines.line_kind`, exist. Every new invoice and proforma line
-already records its kind (`goods`, `delivery`, `payment_surcharge`, `discount`), the 0 % charge
-lines included. The rules:
+2026-11-08). The allocation is `chargesByRate` (`CON/money-decimal.ts`). Placement
+calls it once, over the goods of the order, and stores the parts in `orders.charge_lines`; the
+previews compute the same, and every later document — the proforma, the invoice, the corrections,
+the returns — reads the stored parts and never splits again, so a return of some goods does not
+move the delivery to another rate. A delivery a promotion makes free or cheaper is lowered before
+the split (ruling D3 of #926): nothing is charged for what was given, so nothing is taxed.
+Every invoice, proforma and correction line records its kind (`goods`, `delivery`,
+`payment_surcharge`, `discount`, `price_reduction`, `retained`). The rules:
 
-1. A rate's weight is the sum of the goods nets at it; the order-level discount is not taken off.
+1. A rate's weight is the sum of the goods nets at it, after the discount the lines carry (*The
+   discount by line* below); on an order whose discount carries no VAT it is not taken off.
 2. Each charge's gross is split in cents, `floor(G × W_r ÷ ΣW)` per rate, and the cents left over go
    to the largest remainders, a tie to the higher rate. The parts add up to the charge exactly; a
    part of 0.00 is dropped.
 3. When every goods line is priced at 0.00, the whole charge goes to the highest goods rate.
 4. A part's net is set by the **row target**: the net that makes the rate's row gross equal the
    goods' row gross plus the charges placed there so far, `netForGrossAtRate`, less the row's net so
-   far. Where no net produces that gross, the row is 1 grosz off and so is the total (owner ruling
-   E-904-6 of 2026-11-08).
+   far. Where no net produces that gross, the row is 1 grosz off, and the total 1 grosz off for each
+   such rate (owner ruling E-904-6 of 2026-11-08).
+5. The goods' gross never goes below 0.00, and free goods stay at 0.00: what they cannot take comes
+   off the surcharge, then off the delivery, always downwards and never below 0.00
+   (`orderTotalsMoney`). Free goods with a surcharge of 5.27 at 23 %: charged 5.26, 4.28 net.
 
 The VAT is then `vatByRate` over the goods and the parts together; the money rule is unchanged.
+
+An order's summary adds up on either side. In net: goods net + delivery net + surcharge net + VAT −
+discount = total. In gross: goods gross + delivery + surcharge − discount = total, where the goods
+gross is what the total leaves of it: the grosz of rule 4 is in the goods row, and the delivery and
+the surcharge stay the prices the buyer chose (M3: 113.11 + 19.99 = 133.10, the goods alone 113.10).
 
 | Vector | Goods (net @ rate) | Charges (gross) | Parts (gross → net) | Rows (net / VAT / gross) | Total vs goods gross + charges |
 | --- | --- | --- | --- | --- | --- |
@@ -550,6 +597,95 @@ Tests: `packages/contracts/test/money-decimal.unit.test.ts` (`chargesByRate`: M1
 tie-break, `ΣW = 0`, and a sweep in which every part sums to its charge and every reachable row
 lands on goods row gross + charges), `backend/test/integration/invoices/issue-invoice.test.ts`
 (the line kinds) and `backend/test/integration/orders/per-rate-charges-schema.test.ts`.
+
+**The discount by line (issue #926).** A discount is a gross amount, and it lowers the VAT of the
+lines it applies to. `discountPerLine` puts it on them and `discountNetsByLine` takes its net off
+theirs (`CON/money-decimal.ts`); the basket and the order call both, and every later document reads
+the two amounts the order stored on its lines. The rules:
+
+1. A line's share is what the promotion engine answers for it (`lineDiscounts`). Where it answers
+   none, the discount is spread by what the buyer pays for each line, gross: `floor` in cents, the
+   cents left over to the largest remainders, a tie to the earlier line. Never more than a line
+   costs, never more in all than the goods cost. The split is by gross, not by net, because a coupon
+   is a gross amount: 10 % must make every line 10 % cheaper, and 100 % must end at 0.00.
+2. Per rate, the goods' net after the discount is `netForGrossAtRate(goods row gross − the
+   discount at the rate)`, and what that takes off is spread over the discounted lines of the rate.
+   A line without a discount keeps its net. A free line, one with less than a grosz left of its exact
+   gross, ends at 0.00 net and VAT. Where that leaves no line to take the difference, the goods row is
+   a grosz off.
+3. The VAT is `vatByRate` over the nets after the discount, and those nets are the weights the
+   delivery and the surcharge are split by. The charges of a rate start from the gross the buyer was
+   shown for its goods, "goods − discount" (`goodsGrossAfterDiscount`), not from the row that may be a
+   grosz off it, so a rate is one grosz off in all, never one for the goods and one for the charges.
+4. A discount stays on the lines it applies to: one that finds them emptied by an earlier promotion
+   takes only what is left there.
+
+Where no net gives a rate's gross after the discount, the goods are a grosz off "goods − discount".
+The discount stays the amount the buyer was promised, and the grosz is in the goods' gross row, as
+with the charges. The invoice's lines give its total per rate without a correcting line.
+
+| Vector | Goods (net @ rate) | Discount (gross) | Per line (gross → net) | Goods after (net / VAT / gross) |
+| --- | --- | --- | --- | --- |
+| DL1 | 100.00 @ 23 %, 50.00 @ 5 % | 10 %: 17.55 | 12.30 → 10.00; 5.25 → 5.00 | 23 %: 90.00 / 20.70 / 110.70; 5 %: 45.00 / 2.25 / 47.25; **157.95** |
+| DL2 | the same | 100 %: 175.50 | 123.00 → 100.00; 52.50 → 50.00 | **0.00** |
+| DL3 | 100.00 @ 23 % | coupon 10.00 | 10.00 → 8.13 | 91.87 / 21.13 / **113.00** |
+| DL4 | 100.00 @ 23 %, 50.00 @ 5 % | the 5 % line free: 52.50 | 0.00; 52.50 → 50.00 | 23 %: 100.00 / 23.00 / **123.00** |
+| DL5 | 52.08 and 1274.55 @ 23 % | the first line free: 64.06 | 64.06 → 52.08; 0.00 | 1274.55 / 293.15 / **1567.70** (1567.69 has no net) |
+
+Tests: `packages/contracts/test/discount-on-lines.unit.test.ts` (the vectors, and a sweep of baskets)
+and `backend/test/integration/orders/discount-lowers-vat.test.ts` (order, proforma, invoice).
+
+**Refunds of a discounted order (issue #3406).** A refund is what the invoice of the kept goods drops
+by. Per rate, what the kept goods are worth is `vatByRate(kept nets less their discount nets + the
+charges' nets).gross − the charges' gross`, `0.00` once nothing paid for is left at the rate; the
+refund is the drop in it, less what earlier cases refunded. The kept units of a line keep its
+discount in proportion to their number (`packages/modules/returns/src/backend/domain/refund-math.ts`).
+All goods returned piece by piece, in any order, refund exactly what was charged for them, and a
+return's correction credits exactly its refund. Once a rate has no paid goods left, its share of the
+delivery and the surcharge stands alone; where no net gives that gross, an invoice first issued then
+is a grosz off for that rate.
+
+An order placed before #926 stores one discount and not the lines it came from, so its refunds share
+that discount by value, as they always did. DC1 and K2 of the table above are such orders. Placed now:
+
+| Vector | Discount per line (gross → net) | Rows with the surcharge (net / VAT / gross) | Returns → corrections (gross / net / VAT) |
+| --- | --- | --- | --- |
+| DC1 | 10.00 → 8.13 | 23 %: 52.89 / 12.16 / **65.05** | 1: **31.26** / 25.42 / 5.84; then 1: **31.29** / 25.44 / 5.85 |
+| K2 | A 3.87 → 3.14; B 1.13 → 1.05 | 8 %: 9.52 / 0.76 / 10.28; 23 %: 28.41 / 6.53 / 34.94; **45.22** | 1A + 1B: **15.86** / 13.44 / 2.42; then 1A: 11.02 / 8.96 / 2.06; then the rest: 15.84 / 13.43 / 2.41 |
+
+Tests: `money-agreement.test.ts` (both, on every document), `backend/test/unit/returns/discounted-return-documents.test.ts`
+(refund, correction and a later invoice over random orders) and
+`packages/modules/returns/src/backend/domain/refund-discount-on-lines.test.ts` (the split over the lines, old orders).
+
+**The surcharge of the §10.17 and §10.18 vectors.** The tables of both sections show the 2.50
+surcharge without VAT, as an order placed before #904 carries it and keeps it. The refunds of an
+order placed now count its charges at the goods' rate, so a step can be a grosz away from the table:
+C1 refunds 36.28 then 4.29, U5 refunds 2.06 then 4.09; the sum stays. An order placed now
+carries the surcharge as follows. R2, DC1, U3, K1, K2 and P1 are the orders where no net gives a rate's gross,
+so their total is a grosz off (rule 4).
+
+| Vector | Surcharge net | Rows (net / VAT / gross) | VAT | Total |
+| --- | --- | --- | --- | --- |
+| A1 | 2.04 | 23 %: 31.54 / 7.25 / 38.79 | 7.25 | 38.79 |
+| A2 | 2.31 | 8 %: 29.45 / 2.36 / 31.81 | 2.36 | 31.81 |
+| A3 | 2.39 | 5 %: 3.09 / 0.15 / 3.24 | 0.15 | 3.24 |
+| V2 | 2.05 | 5 %: 0.76 / 0.04 / 0.80; 23 %: 31.49 / 7.24 / 38.73 | 7.28 | 39.53 |
+| V3p | 2.31 | 8 %: 29.45 / 2.36 / 31.81 | 2.36 | 31.81 |
+| L1 | 2.04 | 23 %: 35.02 / 8.05 / 43.07 | 8.05 | 43.07 |
+| R2 | 2.03 | 23 %: 61.02 / 14.03 / 75.05 | 14.03 | 75.05 |
+| DC1 | 2.03 | 23 %: 52.89 / 12.16 / 65.05 | 12.16 | 65.05 |
+| C1 | 2.04 | 23 %: 35.02 / 8.05 / 43.07 | 8.05 | 43.07 |
+| U1 | 2.03 | 23 %: 127.03 / 29.22 / 156.25 | 29.22 | 156.25 |
+| U2 | 2.03 | 23 %: 2.08 / 0.48 / 2.56 | 0.48 | 2.56 |
+| U3 | 2.04 | 8 %: 5.08 / 0.41 / 5.49; 23 %: 137.50 / 31.63 / 169.13 | 32.04 | 174.62 |
+| U5 | 2.03 | 23 %: 7.03 / 1.62 / 8.65 | 1.62 | 8.65 |
+| K1 | 2.04 | 23 %: 32.07 / 7.38 / 39.45 | 7.38 | 39.45 |
+| K2 | 2.10 | 8 %: 9.52 / 0.76 / 10.28; 23 %: 28.41 / 6.53 / 34.94 | 7.29 | 45.22 |
+| P1 | 2.04 | 23 %: 32.07 / 7.38 / 39.45 | 7.38 | 39.45 |
+
+Tests: `backend/test/integration/price_lists/worked-examples/money-agreement.test.ts` (these
+vectors, on every document) and `backend/test/integration/orders/charges-follow-goods-vat.test.ts`
+(M1, a free delivery, goods sold without VAT).
 
 ### 10.18 Four-place unit prices — the line value is the rounding point (owner ruling of 2026-10-25)
 
@@ -654,12 +790,20 @@ Price sort and range (feature 086's fixture: Acme sees ALPHA 10, DELTA 55, BETA 
 | W8 | as W7 | Acme, `sort=-price` | DELTA, ALPHA, then the tail — BETA does not lead |
 | W9 | as W7 | Acme, `minPrice=80&maxPrice=100` | nothing — a range never brackets a withheld price |
 
+Price sort where the shop shows gross prices, X at 23 % and Y at 5 % (issue #3438):
+
+| Vector | Configuration | Request | Answer |
+| --- | --- | --- | --- |
+| W10 | X net 100.00 (card 123.00), Y net 110.00 (card 115.50) | `sort=price&priceBasis=displayed` | Y, X |
+| W11 | as W10 | `sort=price` without `priceBasis`, or a page that shows both prices | X, Y |
+
 **Today** (before #491) W1, W3 and W4 sent every figure and the storefront hid them; W7–W9 ranked
 BETA at 90.00 (spec 086, clarification 2).
 
 Tests: `backend/test/integration/price_lists/worked-examples/display-mode-withheld.test.ts` (W0–W6),
 `backend/test/integration/search/display-mode-withheld-in-search.test.ts` (W1–W3 on search),
 `backend/test/integration/catalog/price-sort-withheld.test.ts` (W7–W9),
+`backend/test/integration/catalog/price-sort-displayed.test.ts` (W10, W11),
 `backend/test/integration/price_lists/price-surface-targeted-refresh.test.ts` (a product or category
 override marks its products, and `none` takes them off the surface),
 `packages/modules/price_lists/src/backend/services/book-pricing.withheld.test.ts` (the mapping and
@@ -694,3 +838,74 @@ value is `none` (M6).
 Tests: `backend/test/integration/price_lists/worked-examples/retired-is-public.test.ts` (P1–P4),
 `backend/test/integration/sales_channels/retire-is-public-migration.test.ts` (M1–M6) and
 `backend/test/unit/sales_channels/is-public-retired.test.ts` (no code names the flag or the column).
+
+### 10.21 The catalogue reference price of a designated book (spec 202, OQ-1)
+
+`specs/202-product-visibility-rules/` designates, per currency, one regular book for everyone bound
+to a channel; a product's **catalogue reference price** in that currency is the engine's resolution
+over the fixed profile **[base book, designated book]** — quantity 1, no buyer, now, no sale book,
+no other everyone book (`catalogueReferencePricePort`, `current-model.md` §1.2 *Consumers*). The
+designated book is read **as if in force**; whether it is in force is a separate, read-time answer
+(`designationStatus`), and a book not in force gives the currency no catalogue reference price.
+Fixture: §10.1 (base P1 100.00, P2 50.00, P5 80.00 with P5r +10 % and P5b inheriting), a designated
+book **D** on CH1 for everyone.
+
+| Vector | Configuration | Line | Answer |
+| --- | --- | --- | --- |
+| CR1 | D: P1 fixed 90.00 | P1 | **90.00** — the designated row wins over the base |
+| CR2 | as CR1 | P2 | **50.00** — D is silent: the base stands (OQ-1 b) |
+| CR3 | D: P1 fixed 90.00, D's window ended yesterday | P1 | **no catalogue reference price** — `designationStatus` answers `outside_schedule`; the resolution itself still answers 90.00 for the day D is in force again |
+| CR4 | D: P5r fixed 70.00 | P5r / P5b | **70.00** / **80.00** — one line per variant; a variant D is silent on keeps its base |
+| CR5 | no designation | P1 | **100.00** — the base book alone |
+| CR6 | D as CR1; a sale for everyone on CH1 −50 % | P1 | **90.00** — a sale book is never in the profile |
+
+**Today** (before spec 202) there was no catalogue reference price: a consumer had the guest price
+of a channel (every everyone book, the sale included) or a feed's pinned book.
+
+Tests: `backend/test/integration/price_lists/worked-examples/catalogue-reference.test.ts` (CR1–CR6),
+`backend/test/integration/price_lists/catalogue-reference-identity.test.ts` (the identity with the
+guest line price under every preset), `backend/test/integration/price_lists/catalogue-designation-status.test.ts`
+(every `designationStatus` reason).
+
+### 10.22 A return approved below its default after invoicing carries its whole discount back (issue #1365)
+
+A `return` line settled after the invoice sends its correction the line's **whole** recomputed
+default discount `D`, whatever amount `a` was approved below the default `d` — the figure the read
+port reports for the line before an invoice (`settledReturnLine`), from one helper
+(`returnedLineDiscount`, `packages/modules/returns/src/backend/domain/refund-math.ts`). The goods
+leave and their share of the discount leaves with them; what was withheld, `w = d − a`, stays at the
+goods' rate as part of their price and carries no discount (issue #854, owner ruling of 2026-11-07,
+which the owner confirmed on 2026-12-17 replaces the scaled formula of product-owner ruling Q3).
+The correction credits the goods at `a + D` at their rate and `−D` at 0 %: it still totals `a`, so
+the refund and the money do not change; only the VAT split does. A complaint's price-reduction line
+carries none (§10.17). Fixture: 3 × 10.01 at 23 %, an order discount of 6.94, no surcharge — the
+invoice is 23 %: 30.03 / 6.91 / 36.94 and 0 %: −6.94, **30.00** paid. One unit comes back: `d` =
+10.01, `D` = 2.31.
+
+| Vector | Approved | First invoice, after the return (unchanged) | Correction after invoicing (23 % / 0 %) | The invoice less its correction | Before #1365 |
+| --- | --- | --- | --- | --- | --- |
+| RD1 | 5.00 (withheld 5.01) | 23 %: **24.09** / **5.54** / **29.63** (the goods 20.02 + 4.07 withheld); 0 %: **−4.63**; **25.00** | 5.94 / 1.37 / **7.31**; **−2.31**; total 5.00 | 23 %: **24.09** / **5.54** / **29.63**; 0 %: **−4.63**; **25.00** — the same rows | carried 1.15: credit 5.00 / 1.15 / 6.15 and −1.15, leaving 25.03 / 5.76 / 30.79 and −5.79 — 0.22 more VAT kept than the first invoice |
+| RD2 | 0.00 (withheld 10.01) | 23 %: 28.15 / 6.47 / **34.62** (the goods 20.02 + 8.13 withheld); 0 %: **−4.63**; 29.99 | 1.88 / 0.43 / **2.31**; **−2.31**; total **0.00** | 23 %: 28.15 / 6.48 / **34.63**; 0 %: **−4.63**; **30.00** | carried 0.00: a correction of nothing, leaving 30.03 / 6.91 / 36.94 and −6.94 |
+
+RD2 is a correction of zero that moves `D` from 0 % to the goods' rate. 34.63 has no exact net at
+23 %, so each path keeps the nearest under owner ruling E1: the correction keeps the money exact and
+leaves 6.48 of VAT, while the first invoice's row target leaves its row, and its total, a grosz
+below (§10.17, *Charges by rate*, rule 4). The nets agree; the grosz is the first invoice's, and
+this issue does not change that path.
+
+**Before #1365** the settlement scaled the discount, `D × a ÷ d`, so whenever `a < d` the corrected
+invoice kept `D × (1 − a ÷ d)` of discount at 0 % and the same amount more at the goods' rate.
+**Corrections issued before the upgrade are not rewritten**: such a case keeps that residual
+(−1.16 at 0 % and +1.16 at 23 % for RD1), a later correction reads what the invoice still keeps per
+rate less earlier credits and is never refused for it, and the gross still equals what is left paid.
+The discount line cannot be over-credited: the stored defaults of an order's returns add up to the
+order discount. After #926 Part B (the discount at the goods' rate) the VAT difference disappears
+for orders placed under that method; the whole-share carry applies per rate there too.
+
+Tests: `packages/modules/returns/src/backend/services/return-settlement-service.test.ts` (the
+settlement sends `D` for `a < d`, `a = 0` and a line the ceiling binds; a price reduction sends
+none), `packages/modules/returns/src/backend/domain/refund-math.test.ts`,
+`packages/modules/invoices/src/backend/services/correction-amounts.test.ts` (RD1, RD2) and
+`backend/test/integration/invoices/correction-kept-state.test.ts` (RD1, RD2, two rates as K2, a
+ceiling-bound return after a complaint as P3, and a correction issued before the fix followed by a
+reduced return — each on both paths).

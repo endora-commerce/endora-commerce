@@ -110,6 +110,9 @@ function harness(
       return em;
     },
     flush: async () => undefined,
+    // `specs/219-quote-base-document/` T019 — the resubmit's source, read for its Organization: not
+    // in this world, so the new request is created without a link, as for a source moved away.
+    findOne: async () => null,
   };
   em['transactional'] = async <T>(fn: (inner: EntityManager) => Promise<T>): Promise<T> => {
     pending = { requests: [], items: [], audits: [], outbox: [], notifications: [] };
@@ -145,6 +148,7 @@ function harness(
     generateBusinessId: async () => 'QR-1906',
     // `specs/199-quote-request-parties/` — a branch that is its own root, with no payer links.
     partyCandidates: { resolve: async () => ({ branch: {} as never, rootId: ORG_ID, candidates: [{ organizationId: ORG_ID, kind: 'self' }], preset: ORG_ID }) },
+    salesRepAssignment: { listForOrganization: async () => [] },
     revisionService: { record: async () => ({ id: 'revision-1' }) as never },
     eventService: {
       append: async (entry) => {
@@ -277,9 +281,9 @@ describe('quote_request.create — the buyer’s create-and-submit (issue #1906)
 
     expect(rfq.assignedAdminUserId).toBe(REP_ID);
     expect(h.deps.assigneeEligibility).toHaveBeenCalledWith(REP_ID, ORG_ID);
-    expect(h.world.audits.map((entry) => [entry['action'], entry['stateBefore'], entry['stateAfter']])).toEqual([
-      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: REP_ID, source: HOOK_MODULE }],
-      ['quote_request.create', null, { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }],
+    expect(h.world.audits.map((entry) => [entry['action'], entry['stateBefore'], entry['stateAfter'], entry['callerSource'] ?? null])).toEqual([
+      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: REP_ID }, HOOK_MODULE],
+      ['quote_request.create', null, { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }, null],
     ]);
     // Recorded once without an assignee, then the operators' side again, for the assignee.
     expect(h.world.notifications).toEqual([
@@ -432,9 +436,9 @@ describe('quote_request.resubmit — the buyer’s submit-again (issue #1906)', 
     const rfq = await h.resubmit();
     expect(seen).toEqual([SOURCE_ID]);
     expect(rfq.assignedAdminUserId).toBe(REP_ID);
-    expect(h.world.audits.map((entry) => [entry['action'], entry['stateAfter']])).toEqual([
-      ['quote_request.assign', { assignedAdminUserId: REP_ID, source: HOOK_MODULE }],
-      ['quote_request.resubmit', { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }],
+    expect(h.world.audits.map((entry) => [entry['action'], entry['stateAfter'], entry['callerSource'] ?? null])).toEqual([
+      ['quote_request.assign', { assignedAdminUserId: REP_ID }, HOOK_MODULE],
+      ['quote_request.resubmit', { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }, null],
     ]);
     expect(h.world.notifications).toEqual([
       { kind: 'record', assignee: null, change: 'resubmitted' },

@@ -50,7 +50,23 @@ export interface SettingsReadPort {
   getMany(
     codes: string[],
     salesChannelId: string | null,
+    options?: SettingsReadOptions,
   ): Promise<Map<string, SettingsReadResult<unknown>>>;
+}
+
+/**
+ * How a {@link SettingsReadPort.getMany} read is made. Optional and additive: absent, the read
+ * goes through the cache as it always has.
+ */
+export interface SettingsReadOptions {
+  /**
+   * A MikroORM `EntityManager` — typically the caller's write transaction — to read on, **past the
+   * cache**, caching nothing. `settings` drops its cache only after a write commits, so a caller
+   * that has waited for that write under a lock reads the committed row here rather than the value
+   * the cache may still hold (`specs/213-url-redirects/`, review of #2726, finding 3). Typed
+   * `unknown`, as the settings write validators' `em` is.
+   */
+  readonly em?: unknown;
 }
 
 /** One entry of a {@link SettingsReadPort.getMany} result. */

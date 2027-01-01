@@ -169,9 +169,16 @@ describe('batch 10 contributes no palette action while off (Constitution XVII it
           (route) => route.path === action.targetRoute,
         );
         expect(target, `${action.id} targets ${action.targetRoute}`).toBeDefined();
-        // And the code the action advertises is the one that opens the screen:
-        // the palette must never advertise a 403 (Principle XVI item 2).
-        expect(target?.requiredPermission).toBe(action.requiredPermission);
+        // And the code the action advertises is one that opens the screen:
+        // the palette must never advertise a 403 (Principle XVI item 2). A
+        // route may take an any-of list — `dictionaries`' routes open to
+        // `dictionary.read` or `dictionary.write` since issue #3238.
+        // An action may list codes too (issue #3451): each one must open it.
+        const opens = target?.requiredPermission;
+        const advertised = action.requiredPermission;
+        for (const code of Array.isArray(advertised) ? advertised : [advertised]) {
+          expect(Array.isArray(opens) ? opens : [opens], `${action.id} on ${code}`).toContain(code);
+        }
       }
     },
   );
@@ -198,7 +205,8 @@ describe('batch 10 contributes no palette action while off (Constitution XVII it
     // The one manifest addition of the batch, held to the thing that makes it a
     // move rather than a product change: the labels and descriptions are the
     // shipped strings of the `PALETTE_ITEMS` rows this batch deletes, and the
-    // code is the module's only one. A palette entry that changed its wording
+    // codes are the two that open the screens (`dictionary.read`, issue #3238,
+    // beside the write code; issue #3603). A palette entry that changed its wording
     // in a file-move batch would pass every other case here.
     const manifest = REGISTERED_MANIFESTS.find(
       (entry) => entry.manifest.id === 'dictionaries',
@@ -209,7 +217,7 @@ describe('batch 10 contributes no palette action while off (Constitution XVII it
       '/admin/dictionaries/audit',
     ]);
     for (const action of actions) {
-      expect(action.requiredPermission).toBe('dictionary.write');
+      expect(action.requiredPermission).toEqual(['dictionary.read', 'dictionary.write']);
     }
   });
 

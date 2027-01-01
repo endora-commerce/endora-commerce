@@ -43,14 +43,13 @@ import { tapStatements } from '../../helpers/statement-tap.js';
 /**
  * Statements one batch may issue, whatever it holds.
  *
- * Measured at **six**: the eligible-cart page, the grouped line count, and the
- * four the single flush costs (its transaction bracket, the batched cart
- * update, the `cart_audit_entries` insert, the `audit_log_entries` insert). The
- * ceiling leaves two for an ORM that brackets a flush differently and still
- * refuses anything per cart — one statement per cart puts a ten-cart batch at
- * sixteen. Plus one for the final page that comes back empty.
+ * Measured at **eight**: the transaction bracket (two), the eligible-cart page,
+ * the grouped line count, the two audit inserts, the version check and the batched cart update.
+ * One statement per cart puts a ten-cart batch at sixteen or more.
  */
 const STATEMENTS_PER_BATCH_CEILING = 8;
+/** Once per sweep: the delete of orphaned working baskets, and the last page, empty, in its bracket. */
+const STATEMENTS_PER_SWEEP = 4;
 
 describe('CartAbandonmentWorker.sweep — batching', () => {
   let db: TestDb;
@@ -81,7 +80,7 @@ describe('CartAbandonmentWorker.sweep — batching', () => {
     const auditLog = new AuditLogService(emFactory);
     return new CartAbandonmentWorker({
       emFactory,
-      cartAuditService: new CartAuditService(emFactory, auditLog),
+      cartAuditService: new CartAuditService(auditLog),
       resolveInactivityMinutes: () => Promise.resolve(10),
       resolveNotificationRecipient: () => Promise.resolve('abandon@example.com'),
       dispatchNotification: dispatchSpy as unknown as NonNullable<
@@ -136,7 +135,7 @@ describe('CartAbandonmentWorker.sweep — batching', () => {
     // What was measured, before how long it took (issue #140): a sweep that
     // found nothing issues one statement and would pass any ceiling.
     const batches = cartCount / batchSize;
-    expect(statements).toBeLessThanOrEqual(batches * STATEMENTS_PER_BATCH_CEILING + 1);
+    expect(statements).toBeLessThanOrEqual(batches * STATEMENTS_PER_BATCH_CEILING + STATEMENTS_PER_SWEEP);
   });
 
   it('costs the same at ten times the corpus, in one batch — the O(batches) claim', async () => {
@@ -163,8 +162,8 @@ describe('CartAbandonmentWorker.sweep — batching', () => {
     const smallStatements = await statementsFor(small);
     const largeStatements = await statementsFor(large);
 
-    expect(smallStatements).toBeLessThanOrEqual(STATEMENTS_PER_BATCH_CEILING + 1);
-    expect(largeStatements).toBeLessThanOrEqual(STATEMENTS_PER_BATCH_CEILING + 1);
+    expect(smallStatements).toBeLessThanOrEqual(STATEMENTS_PER_BATCH_CEILING + STATEMENTS_PER_SWEEP);
+    expect(largeStatements).toBeLessThanOrEqual(STATEMENTS_PER_BATCH_CEILING + STATEMENTS_PER_SWEEP);
     expect(largeStatements / smallStatements).toBeLessThan(2);
   });
 

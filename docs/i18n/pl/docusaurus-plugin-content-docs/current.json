@@ -104,6 +104,9 @@
   "sidebar.main.category.dictionaries": {
     "message": "Słowniki"
   },
+  "sidebar.main.category.filter_landing_pages": {
+    "message": "Strony filtrów"
+  },
   "sidebar.main.category.forms": {
     "message": "Formularze"
   },
@@ -179,6 +182,12 @@
   "sidebar.main.category.product_feeds": {
     "message": "Feedy produktowe"
   },
+  "sidebar.main.category.product_reviews": {
+    "message": "Opinie o produktach"
+  },
+  "sidebar.main.category.product_visibility_rules": {
+    "message": "Reguły widoczności produktów"
+  },
   "sidebar.main.category.projects": {
     "message": "Projekty"
   },
@@ -227,6 +236,9 @@
   "sidebar.main.category.shopping_lists": {
     "message": "Listy zakupowe"
   },
+  "sidebar.main.category.staff_announcements": {
+    "message": "Ogłoszenia dla pracowników"
+  },
   "sidebar.main.category.tasks": {
     "message": "Zadania"
   },
@@ -238,6 +250,9 @@
   },
   "sidebar.main.category.upgrading-an-instance": {
     "message": "Aktualizacja instancji"
+  },
+  "sidebar.main.category.url_redirects": {
+    "message": "Przekierowania URL"
   },
   "sidebar.main.category.webhooks": {
     "message": "Webhooki"

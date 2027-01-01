@@ -21,8 +21,9 @@ import {
  * entry's `source`.
  *
  * The buyer-cancellation predicate (`domain/status-authorship.ts`) reads
- * `stateAfter.source === 'payment'` as "the payment ingress wrote this hold",
- * and that answer lets a buyer cancel. It is safe only because `source` is set
+ * the entry's `callerSource` (and, for an entry recorded before issue #2672,
+ * `stateAfter.source`) `=== 'payment'` as "the payment ingress wrote this hold",
+ * and that answer lets a buyer cancel. It is safe only because the code is set
  * by server-side callers of `orderCommandPort` and by nothing an HTTP request
  * carries. This holds it for the routes that write a status, a payment status
  * or a comment entry — the admin status, bulk status, payment-status and
@@ -30,7 +31,8 @@ import {
  * checkout (`order.place`, which `orderCommandPort.place` also runs since
  * US11): each is sent a
  * `source` in the body, the query string and request headers, plus a spoofed
- * extension, and the entry it records carries none. The route schemas strip
+ * extension (on the checkout, refused since issue #2681 when no module claims
+ * its key), and the entry it records carries none. The route schemas strip
  * unknown body keys rather than refusing them, so the assertion is on the
  * recorded entry.
  *
@@ -89,11 +91,13 @@ describe('order entries’ source cannot come from HTTP input (#1823)', () => {
     return res.statusCode;
   }
 
-  /** The order's entries for `action`, each read for the key the predicate trusts. */
+  /** The order's entries for `action`, each read for the keys the predicate trusts. */
   async function recordedSources(orderId: string, action: string): Promise<unknown[]> {
     const found = (await entries(orderId)).filter((entry) => entry.action === action);
     expect(found.length, `no ${action} entry was recorded`).toBeGreaterThan(0);
-    return found.map((entry) => (entry.stateAfter as Record<string, unknown> | null)?.['source'] ?? null);
+    return found.map(
+      (entry) => entry.callerSource ?? (entry.stateAfter as Record<string, unknown> | null)?.['source'] ?? null,
+    );
   }
 
   beforeAll(async () => {
@@ -152,10 +156,32 @@ describe('order entries’ source cannot come from HTTP input (#1823)', () => {
         deliveryMethodId: SEED_DELIVERY_METHOD_ID,
         paymentMethodId: SEED_PAYMENT_METHOD_ID,
         ...SPOOF,
-        extensions: { attacker: SPOOF },
       },
     });
     expect(res.statusCode, res.body).toBe(201);
     expect(await recordedSources((res.json() as { data: { id: string } }).data.id, 'order.place')).toEqual([null]);
+  });
+
+  // Issue #2681 — the checkout's `extensions` reaches the `order.place` hooks since 0.118.0, so a
+  // spoofed one is no longer dropped with the other unknown keys: a key no present hook module
+  // claims is refused before anything is written, and no entry is recorded at all.
+  it('POST /api/v1/orders refuses an extension no module claims, recording nothing', async () => {
+    await seedCartForStubCustomer(h.em());
+    const before = await h.em().fork().count(AuditLogEntry, { action: 'order.place' });
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/orders',
+      cookies: CUSTOMER,
+      payload: {
+        deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+        billingAddressId: SEED_ADDRESS_BILLING_ID,
+        deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+        paymentMethodId: SEED_PAYMENT_METHOD_ID,
+        extensions: { spoofed: SPOOF },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(422);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('COMMAND_EXTENSION_UNCLAIMED');
+    expect(await h.em().fork().count(AuditLogEntry, { action: 'order.place' })).toBe(before);
   });
 });

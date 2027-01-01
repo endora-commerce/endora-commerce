@@ -8,7 +8,8 @@ import { GlobalEntity } from '@endora-commerce/platform/tenancy';
  *
  * Two audience modes:
  *  - `all_admins`: every admin sees the entry. Per-admin read state is
- *    tracked in the `admin_notification_reads` bridge table.
+ *    tracked in the `admin_notification_reads` bridge table. One that names a
+ *    `required_permission` is seen only by those who hold it (issue #2909).
  *  - `admin_user`: targets exactly one admin (the `target_admin_user_id`
  *    must be non-null). Read state lives on the row itself in `read_at`.
  *
@@ -30,7 +31,9 @@ export class AdminNotification {
     | 'titleMessage'
     | 'bodyMessage'
     | 'readAt'
-    | 'archivedAt';
+    | 'archivedAt'
+    | 'sourceModuleId'
+    | 'requiredPermission';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -80,6 +83,22 @@ export class AdminNotification {
 
   @Property({ type: 'datetime', nullable: true })
   archivedAt?: Date | null;
+
+  /**
+   * The writing module's id (`specs/212-staff-announcements/` R-7): the entry is
+   * shown, counted and bulk-marked only while that module is effectively
+   * present. `null` — every entry written before the column, and every writer
+   * that names none — is shown as before.
+   */
+  @Property({ type: 'string', length: 64, nullable: true })
+  sourceModuleId?: string | null;
+
+  /**
+   * The permission code a reader must hold (issue #2909), asked at every read.
+   * `null`: the entry is for one administrator, or for everyone with `admin:read`.
+   */
+  @Property({ type: 'string', length: 128, nullable: true })
+  requiredPermission?: string | null;
 }
 
 export type AdminNotificationAudience = 'all_admins' | 'admin_user';

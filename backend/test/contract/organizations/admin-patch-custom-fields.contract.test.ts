@@ -9,6 +9,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `PATCH /api/v1/admin/organizations/:id` runs as one Command,
@@ -31,8 +32,7 @@ describe('PATCH /api/v1/admin/organizations/:id — custom-field values through 
   let channelId: string;
   const definitions: string[] = [];
   const stamp = randomUUID().replace(/-/g, '').slice(0, 8);
-  let seq = 0;
-  const taxId = (): string => `PL177P${stamp.replace(/[a-f]/g, '7')}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -157,7 +157,24 @@ describe('PATCH /api/v1/admin/organizations/:id — custom-field values through 
       fulfilmentStrategy: null,
       changedFields: ['name', 'vatStatus'],
       changedCustomFields: [note],
+      // Where the values are: a row of the module's own store (#1031), not a value.
+      valueChangeId: expect.any(String),
     });
+  });
+
+  it('refuses defined_order without a warehouse in its list, and leaves one stored so before (#3920)', async () => {
+    const { id } = await createOrganization({});
+    const answer = async (payload: Record<string, unknown>) => {
+      const res = await patch(id, payload);
+      return [res.statusCode, (res.json() as { error?: { code: string } }).error?.code];
+    };
+    const refused = [422, ERROR_CODES.FULFILMENT_WAREHOUSE_ORDER_REQUIRED];
+    expect(await answer({ fulfilmentStrategy: 'defined_order' })).toEqual(refused);
+    expect(await answer({ fulfilmentStrategy: 'defined_order', fulfilmentStrategyWarehouseOrder: [] })).toEqual(refused);
+    expect(await answer({ fulfilmentStrategy: 'defined_order', fulfilmentStrategyWarehouseOrder: [randomUUID()] })).toEqual([200, undefined]);
+    expect(await answer({ fulfilmentStrategyWarehouseOrder: null })).toEqual(refused);
+    await h.em().getConnection().execute(`update organizations set fulfilment_strategy_warehouse_order = null where id = ?`, [id]);
+    expect(await answer({ orderConfirmationEmails: ['orders@example.com'] })).toEqual([200, undefined]);
   });
 
   it('answers the same 422 for an invalid bag and writes nothing — not even the other fields', async () => {

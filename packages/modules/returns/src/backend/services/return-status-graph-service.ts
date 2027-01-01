@@ -1,20 +1,22 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { ReturnStatus } from '../entities/return-status.entity.js';
 import { ReturnStatusTransition } from '../entities/return-status-transition.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
+import { settlementUnfinished } from '../domain/settlement-decision.js';
 import { returnStatusUsageQuery } from './return-status-usage.js';
 import {
   DEDICATED_EMAIL_STATUSES,
   RETURN_STATUS_INITIAL,
+  RETURN_STATUS_RESOLVED,
   ReturnStatusGraph,
   type ReturnStatusDef,
   type ReturnTransitionDef,
 } from '../domain/return-status-graph.js';
+import { settlesWithoutReceipt } from '../domain/settlement-source.js';
 
 /**
  * ReturnStatusGraphService — feature 046 (US3).
@@ -23,31 +25,36 @@ import {
  * immutable `ReturnStatusGraph` from `return_statuses` + `return_status_transitions`
  * and caches it in-process; every mutation invalidates the cache. Mirrors
  * `OrderStatusGraphService`.
+ *
+ * Every write is a Command (issue #2474, Constitution XIII): `return_status.create`,
+ * `.update`, `.delete` and `.replace_transitions`, each recorded once by the Command
+ * Bus in the write's own transaction. The graph is platform-global
+ * (`@GlobalEntity`), so an entry may carry a status's `defaultName` (§5). The cache
+ * is dropped once a write has committed, and after a refused one too.
  */
 export class ReturnStatusGraphService {
   private cached: ReturnStatusGraph | null = null;
 
   constructor(
     private readonly emFactory: () => EntityManager,
-    /** Feature 054 — audits status-graph writes co-transactionally when provided. */
-    private readonly auditLog?: AuditPort,
+    private readonly commandBus: Pick<CommandBus, 'run'>,
   ) {}
 
-  #audit(
-    em: EntityManager,
+  /** Run one graph write and drop the cached graph, whichever way it ends. */
+  async #write(
     action: string,
     objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
+    run: (em: EntityManager) => Promise<{ before: Record<string, unknown> | null; after: Record<string, unknown> | null }>,
+  ): Promise<void> {
+    try {
+      await this.commandBus.run<void>({
         action,
-        objectType: 'return_status',
+        objectType: OBJECT_TYPE,
         objectId,
-        stateBefore,
-        stateAfter,
+        run: async ({ em }) => ({ result: undefined, ...(await run(em)) }),
       });
+    } finally {
+      this.invalidate();
     }
   }
 
@@ -119,33 +126,31 @@ export class ReturnStatusGraphService {
     notifyCustomerOnEntry?: boolean | undefined;
   }): Promise<void> {
     assertNotifiable(input.code, input.notifyCustomerOnEntry);
-    const em = this.emFactory();
-    const existing = await em.findOne(ReturnStatus, { code: input.code });
-    if (existing) {
-      // The status code is `statusCode`: `details.code` is the token slot (issue #625).
-      throw new HttpError(409, ERROR_CODES.RETURN_STATUS_CODE_TAKEN, `Status "${input.code}" already exists.`, {
-        statusCode: input.code,
+    await this.#write('return_status.create', input.code, async (em) => {
+      const existing = await em.findOne(ReturnStatus, { code: input.code });
+      if (existing) {
+        // The status code is `statusCode`: `details.code` is the token slot (issue #625).
+        throw new HttpError(409, ERROR_CODES.RETURN_STATUS_CODE_TAKEN, `Status "${input.code}" already exists.`, {
+          statusCode: input.code,
+        });
+      }
+      const status = em.create(ReturnStatus, {
+        code: input.code,
+        name: input.name,
+        defaultName: input.defaultName,
+        isInitial: false,
+        isTerminal: input.isTerminal ?? false,
+        isSystem: false,
+        weight: input.weight ?? 100,
+        color: input.color ?? '#64748b',
+        notifyCustomerOnEntry: input.notifyCustomerOnEntry ?? false,
       });
-    }
-    const status = em.create(ReturnStatus, {
-      code: input.code,
-      name: input.name,
-      defaultName: input.defaultName,
-      isInitial: false,
-      isTerminal: input.isTerminal ?? false,
-      isSystem: false,
-      weight: input.weight ?? 100,
-      color: input.color ?? '#64748b',
-      notifyCustomerOnEntry: input.notifyCustomerOnEntry ?? false,
+      await em.persist(status).flush();
+      return {
+        before: null,
+        after: { code: input.code, defaultName: input.defaultName, notifyCustomerOnEntry: status.notifyCustomerOnEntry },
+      };
     });
-    em.persist(status);
-    this.#audit(em, 'return_status.create', input.code, null, {
-      code: input.code,
-      defaultName: input.defaultName,
-      notifyCustomerOnEntry: status.notifyCustomerOnEntry,
-    });
-    await em.flush();
-    this.invalidate();
   }
 
   async updateStatus(
@@ -160,65 +165,75 @@ export class ReturnStatusGraphService {
     },
   ): Promise<void> {
     assertNotifiable(code, patch.notifyCustomerOnEntry);
-    const em = this.emFactory();
-    const status = await em.findOne(ReturnStatus, { code });
-    if (!status) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Status "${code}" not found.`);
-    if (patch.name !== undefined) status.name = patch.name;
-    if (patch.defaultName !== undefined) status.defaultName = patch.defaultName;
-    if (patch.weight !== undefined) status.weight = patch.weight;
-    if (patch.color !== undefined) status.color = patch.color;
-    const notifyBefore = status.notifyCustomerOnEntry;
-    if (patch.notifyCustomerOnEntry !== undefined) status.notifyCustomerOnEntry = patch.notifyCustomerOnEntry;
-    if (patch.isTerminal !== undefined && patch.isTerminal !== status.isTerminal) {
-      if (patch.isTerminal) {
-        const outgoing = await em.count(ReturnStatusTransition, { fromStatusCode: code });
-        if (outgoing > 0) {
-          throw new HttpError(
-            409,
-            ERROR_CODES.RETURN_STATUS_TERMINAL_HAS_TRANSITIONS,
-            `Cannot mark "${code}" terminal while it has outgoing transitions.`,
-            { code: 'mark_terminal', statusCode: code, outgoingCount: outgoing },
-          );
+    await this.#write('return_status.update', code, async (em) => {
+      const status = await em.findOne(ReturnStatus, { code });
+      if (!status) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Status "${code}" not found.`);
+      if (patch.name !== undefined) status.name = patch.name;
+      if (patch.defaultName !== undefined) status.defaultName = patch.defaultName;
+      if (patch.weight !== undefined) status.weight = patch.weight;
+      if (patch.color !== undefined) status.color = patch.color;
+      const notifyBefore = status.notifyCustomerOnEntry;
+      if (patch.notifyCustomerOnEntry !== undefined) status.notifyCustomerOnEntry = patch.notifyCustomerOnEntry;
+      if (patch.isTerminal !== undefined && patch.isTerminal !== status.isTerminal) {
+        if (patch.isTerminal) {
+          const outgoing = await em.count(ReturnStatusTransition, { fromStatusCode: code });
+          if (outgoing > 0) {
+            throw new HttpError(
+              409,
+              ERROR_CODES.RETURN_STATUS_TERMINAL_HAS_TRANSITIONS,
+              `Cannot mark "${code}" terminal while it has outgoing transitions.`,
+              { code: 'mark_terminal', statusCode: code, outgoingCount: outgoing },
+            );
+          }
         }
+        status.isTerminal = patch.isTerminal;
       }
-      status.isTerminal = patch.isTerminal;
-    }
-    this.#audit(em, 'return_status.update', code, { notifyCustomerOnEntry: notifyBefore }, {
-      defaultName: status.defaultName,
-      weight: status.weight,
-      color: status.color,
-      isTerminal: status.isTerminal,
-      notifyCustomerOnEntry: status.notifyCustomerOnEntry,
+      await em.flush();
+      return {
+        before: { notifyCustomerOnEntry: notifyBefore },
+        after: {
+          defaultName: status.defaultName,
+          weight: status.weight,
+          color: status.color,
+          isTerminal: status.isTerminal,
+          notifyCustomerOnEntry: status.notifyCustomerOnEntry,
+        },
+      };
     });
-    await em.flush();
-    this.invalidate();
   }
 
   async deleteStatus(code: string): Promise<void> {
-    const em = this.emFactory();
-    const status = await em.findOne(ReturnStatus, { code });
-    if (!status) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Status "${code}" not found.`);
-    if (code === RETURN_STATUS_INITIAL || status.isInitial) {
-      throw new HttpError(409, ERROR_CODES.RETURN_STATUS_NOT_DELETABLE, 'The initial status cannot be deleted.', {
-        code: 'initial',
-        statusCode: code,
+    await this.#write('return_status.delete', code, async (em) => {
+      const status = await em.findOne(ReturnStatus, { code });
+      if (!status) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Status "${code}" not found.`);
+      if (code === RETURN_STATUS_INITIAL || status.isInitial) {
+        throw new HttpError(409, ERROR_CODES.RETURN_STATUS_NOT_DELETABLE, 'The initial status cannot be deleted.', {
+          code: 'initial',
+          statusCode: code,
+        });
+      }
+      const inUse = await em.count(ReturnCase, { statusCode: code });
+      if (inUse > 0) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.RETURN_STATUS_IN_USE,
+          `Cannot delete status "${code}" while ${inUse} case(s) use it.`,
+          { statusCode: code, caseCount: inUse },
+        );
+      }
+      // Issue #2903 — nor may the status such a settlement ends in be deleted.
+      if (code === RETURN_STATUS_RESOLVED) {
+        await lockReturnWorkflow(em, 'write');
+        const waiting = await em.findOne(ReturnCase, { settlementDecidedAt: { $ne: null } }, EVERY_CASE);
+        if (waiting) throw settlementUnfinished(waiting);
+      }
+      const edges = await em.find(ReturnStatusTransition, {
+        $or: [{ fromStatusCode: code }, { toStatusCode: code }],
       });
-    }
-    const inUse = await em.count(ReturnCase, { statusCode: code });
-    if (inUse > 0) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.RETURN_STATUS_IN_USE,
-        `Cannot delete status "${code}" while ${inUse} case(s) use it.`,
-        { statusCode: code, caseCount: inUse },
-      );
-    }
-    const edges = await em.find(ReturnStatusTransition, {
-      $or: [{ fromStatusCode: code }, { toStatusCode: code }],
+      const before = { code, defaultName: status.defaultName };
+      await em.remove(edges).remove(status).flush();
+      return { before, after: null };
     });
-    this.#audit(em, 'return_status.delete', code, { code, defaultName: status.defaultName }, null);
-    await em.remove(edges).remove(status).flush();
-    this.invalidate();
   }
 
   /**
@@ -229,7 +244,7 @@ export class ReturnStatusGraphService {
   async replaceTransitions(
     pairs: Array<{ fromStatusCode: string; toStatusCode: string }>,
   ): Promise<void> {
-    const em = this.emFactory();
+    // Judged against the graph before the Command: a refusal writes and records nothing.
     const graph = await this.loadGraph();
     for (const edge of pairs) {
       if (!graph.has(edge.fromStatusCode) || !graph.has(edge.toStatusCode)) {
@@ -248,26 +263,51 @@ export class ReturnStatusGraphService {
         );
       }
     }
-    const existing = await em.find(ReturnStatusTransition, {});
-    await em.remove(existing).flush();
-    const seen = new Set<string>();
-    for (const edge of pairs) {
-      const key = `${edge.fromStatusCode} ${edge.toStatusCode}`;
-      if (seen.has(key) || edge.fromStatusCode === edge.toStatusCode) continue;
-      seen.add(key);
-      em.persist(
-        em.create(ReturnStatusTransition, {
-          fromStatusCode: edge.fromStatusCode,
-          toStatusCode: edge.toStatusCode,
-          isSystem: false,
-        }),
+    await this.#write('return_status.replace_transitions', 'graph', async (em) => {
+      // Issue #2903 — a settlement started and not finished ends in `resolved`,
+      // so the way there stays until it is. Issue #3824 — a withdrawal no goods
+      // are expected for has its way without an edge.
+      await lockReturnWorkflow(em, 'write');
+      const waiting = (await em.find(ReturnCase, { settlementDecidedAt: { $ne: null } }, EVERY_CASE)).find(
+        (rc) =>
+          !settlesWithoutReceipt(rc, graph) &&
+          !pairs.some((e) => e.fromStatusCode === rc.statusCode && e.toStatusCode === RETURN_STATUS_RESOLVED),
       );
-    }
-    this.#audit(em, 'return_status.replace_transitions', 'graph', null, { count: seen.size });
-    await em.flush();
-    this.invalidate();
+      if (waiting) throw settlementUnfinished(waiting);
+      const existing = await em.find(ReturnStatusTransition, {});
+      await em.remove(existing).flush();
+      const seen = new Set<string>();
+      for (const edge of pairs) {
+        const key = `${edge.fromStatusCode} ${edge.toStatusCode}`;
+        if (seen.has(key) || edge.fromStatusCode === edge.toStatusCode) continue;
+        seen.add(key);
+        em.persist(
+          em.create(ReturnStatusTransition, {
+            fromStatusCode: edge.fromStatusCode,
+            toStatusCode: edge.toStatusCode,
+            isSystem: false,
+          }),
+        );
+      }
+      await em.flush();
+      return { before: null, after: { count: seen.size } };
+    });
   }
 }
+
+const OBJECT_TYPE = 'return_status';
+
+/**
+ * Holds the workflow until the end of the transaction (issue #2903): a change to
+ * it (`write`) waits for every settlement being decided (`read`) and the other
+ * way round, so neither judges the other's state while it is being written.
+ */
+export async function lockReturnWorkflow(em: EntityManager, mode: 'read' | 'write'): Promise<void> {
+  await em.execute(`select pg_advisory_xact_lock${mode === 'read' ? '_shared' : ''}(hashtext('returns.workflow'))`);
+}
+
+/** The workflow is every Organization's, so a change to it is judged by every case, whoever the operator reaches. */
+const EVERY_CASE = { filters: { org: false } } as const;
 
 /**
  * `authorized` and `rejected` send their dedicated e-mail, so a status e-mail on

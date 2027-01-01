@@ -5,15 +5,11 @@ import {
   updateMetaCustomEventMappingSchema,
 } from '@endora-commerce/contracts';
 import { META_ADS_READ_PERMISSION, META_ADS_WRITE_PERMISSION } from '../manifest.js';
-import type {
-  MetaAuditContext,
-  MetaCustomEventMappingsService,
-} from './services/custom-event-mappings.service.js';
+import type { MetaCustomEventMappingsService } from './services/custom-event-mappings.service.js';
 
 export interface MetaAdsAdminDeps {
   mappings: MetaCustomEventMappingsService;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
-  resolveAuditContext: (req: FastifyRequest) => MetaAuditContext;
 }
 
 /**
@@ -21,13 +17,14 @@ export interface MetaAdsAdminDeps {
  * CRUD plus the closed action catalogue that drives the admin picker.
  *
  * Per-channel Settings (Pixel ID, consent) are managed through the generic
- * Settings admin surface, not here.
+ * Settings admin surface, not here. The writes run as Commands (issue #2474),
+ * which name the acting admin from the request.
  */
 export async function registerMetaAdsAdminRoutes(
   app: FastifyInstance,
   deps: MetaAdsAdminDeps,
 ): Promise<void> {
-  const { mappings, requireAdmin, resolveAuditContext } = deps;
+  const { mappings, requireAdmin } = deps;
   const BASE = '/api/v1/admin/meta-ads';
 
   app.get(
@@ -53,7 +50,7 @@ export async function registerMetaAdsAdminRoutes(
     { preHandler: requireAdmin(META_ADS_WRITE_PERMISSION) },
     async (request, reply) => {
       const body = createMetaCustomEventMappingSchema.parse(request.body);
-      const created = await mappings.create(body, resolveAuditContext(request));
+      const created = await mappings.create(body);
       return reply.status(201).send({ data: created });
     },
   );
@@ -63,7 +60,7 @@ export async function registerMetaAdsAdminRoutes(
     { preHandler: requireAdmin(META_ADS_WRITE_PERMISSION) },
     async (request) => {
       const body = updateMetaCustomEventMappingSchema.parse(request.body);
-      const updated = await mappings.update(request.params.id, body, resolveAuditContext(request));
+      const updated = await mappings.update(request.params.id, body);
       return { data: updated };
     },
   );
@@ -72,7 +69,7 @@ export async function registerMetaAdsAdminRoutes(
     `${BASE}/custom-events/:id`,
     { preHandler: requireAdmin(META_ADS_WRITE_PERMISSION) },
     async (request, reply) => {
-      await mappings.remove(request.params.id, resolveAuditContext(request));
+      await mappings.remove(request.params.id);
       return reply.status(204).send();
     },
   );

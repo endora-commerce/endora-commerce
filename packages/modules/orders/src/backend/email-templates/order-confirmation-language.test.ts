@@ -41,10 +41,16 @@ const input = (language: string, discount = true) => ({
     },
     paymentRendererKey: null,
     subtotal: '100.00',
-    taxTotal: '23.00',
+    taxTotal: '24.31',
     discountTotal: discount ? '10.00' : '0.00',
+    discountNet: discount ? 8.13 : 0,
     deliveryTotal: '12.00',
     total: '130.00',
+    side: 'net' as const,
+    subtotalGross: 123,
+    deliveryNet: 9.76,
+    paymentSurchargeNet: 4.06,
+    vatRows: [{ taxRate: 0.23, netTotal: 113.83, vatAmount: 24.31, grossTotal: 140 }],
     currency: 'PLN',
     promotionCode: discount ? 'SAVE10' : null,
     deliveryAddress: {
@@ -79,10 +85,10 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
 
     expect(mail.subject).toBe('Potwierdzenie zamówienia ORD-1042');
     expect(mail.text).toBe(
-      'Dziękujemy za zamówienie.\n\nZamówienie: ORD-1042\n\nProdukty:\n  2 × Widget (SKU-1) — 98.40 PLN' +
-        '\n\nMetoda dostawy: Kurier — 12.00 PLN\nMetoda płatności: Za pobraniem (+5.00 PLN)' +
-        '\n\nZastosowane rabaty:\n  SAVE10: -10.00 PLN' +
-        '\n\nPodsumowanie:\n  Suma częściowa: 100.00 PLN\n  VAT: 23.00 PLN\n  Dostawa: 12.00 PLN\n  Rabat: -10.00 PLN\n  Razem: 130.00 PLN' +
+      'Dziękujemy za zamówienie.\n\nZamówienie: ORD-1042\n\nProdukty:\n  2 × Widget (SKU-1) — 98,40\u00a0zł' +
+        '\n\nMetoda dostawy: Kurier — 12,00\u00a0zł\nMetoda płatności: Za pobraniem (+5,00\u00a0zł)' +
+        '\n\nZastosowane rabaty:\n  SAVE10: -10,00\u00a0zł brutto' +
+        '\n\nPodsumowanie:\n  Suma częściowa netto: 100,00\u00a0zł\n  Rabat netto: -8,13\u00a0zł\n  Dostawa netto: 9,76\u00a0zł\n  Dopłata za płatność netto: 4,06\u00a0zł\n  VAT 23%: 24,31\u00a0zł\n  Razem brutto: 130,00\u00a0zł' +
         ADDRESSES_PL,
     );
     expect(buildOrderConfirmationEmail(input('pl-PL', false), renderers, prose).text).toContain(
@@ -98,9 +104,9 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
     expect(mail.text.split('\n\n').slice(0, 5)).toEqual([
       'Thank you for your order.',
       'Order: ORD-1042',
-      'Products:\n  2 × Widget (SKU-1) — 98.40 PLN',
-      'Delivery method: Kurier — 12.00 PLN\nPayment method: Za pobraniem (+5.00 PLN)',
-      'Applied discounts:\n  SAVE10: -10.00 PLN',
+      'Products:\n  2 × Widget (SKU-1) — PLN\u00a098.40',
+      'Delivery method: Kurier — PLN\u00a012.00\nPayment method: Za pobraniem (+PLN\u00a05.00)',
+      'Applied discounts:\n  SAVE10: -PLN\u00a010.00 gross',
     ]);
     expect(mail.text).toContain('\n\nSummary:\n');
     expect(mail.text).toContain('\n\nShipping address:\n');

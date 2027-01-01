@@ -1,4 +1,4 @@
-import { StorefrontApiError } from './client';
+import { StorefrontApiError, type RequestContext } from './client';
 import { apiGetAuthed, apiMutate } from './mutations';
 import type { QuickOrderPreviewNotAdded } from '@endora-commerce/contracts';
 import type { RecognizedQuickOrderItem, RejectedQuickOrderItem, QuickOrderImportSummary } from './quick-order';
@@ -28,6 +28,8 @@ export interface QuickOrderPreview {
        * reported `product_not_found` is not here: it moves to `rejected`.
        */
       notAdded?: QuickOrderPreviewNotAdded;
+      /** What the line's variant is called in the language the preview was read in; never sent back. */
+      variantLabel?: string;
     }
   >;
   rejected: RejectedQuickOrderItem[];
@@ -37,13 +39,21 @@ export interface QuickOrderPreview {
     /** The limit those rows were past; the backend stamps it. */
     rowLimit?: number;
   };
+  /**
+   * Issue #943 — the file lines the last step of a cart build gave a verdict, so its report names
+   * those lines and no others. Written with the preview after a step; any other write drops it.
+   */
+  stepVerdictLines?: number[];
 }
 
 const PATH = '/api/v1/quick-order/preview';
 
 /** The buyer session's preview, or `null` when there is none — never written, or expired. */
-export async function readQuickOrderPreview(sessionCookie: string): Promise<QuickOrderPreview | null> {
-  return apiGetAuthed<QuickOrderPreview | null>({ path: PATH, sessionCookie });
+export async function readQuickOrderPreview(
+  sessionCookie: string,
+  ctx?: RequestContext,
+): Promise<QuickOrderPreview | null> {
+  return apiGetAuthed<QuickOrderPreview | null>({ path: PATH, sessionCookie, ...(ctx ? { ctx } : {}) });
 }
 
 /**
@@ -52,8 +62,10 @@ export async function readQuickOrderPreview(sessionCookie: string): Promise<Quic
  * nothing was written; any other refusal throws.
  */
 export async function writeQuickOrderPreview(sessionCookie: string, preview: QuickOrderPreview): Promise<boolean> {
+  // The labels were read with the preview and would only count against its size.
+  const body = { ...preview, recognized: preview.recognized.map(({ variantLabel: _label, ...line }) => line) };
   try {
-    await apiMutate<QuickOrderPreview>({ method: 'PUT', path: PATH, body: preview, sessionCookie });
+    await apiMutate<QuickOrderPreview>({ method: 'PUT', path: PATH, body, sessionCookie });
     return true;
   } catch (err) {
     if (isTooLong(err)) return false;

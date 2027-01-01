@@ -26,6 +26,8 @@ const CUSTOMER_ID = '00000000-0000-4000-8000-0000000019b1';
 const CHANNEL_ID = '00000000-0000-4000-8000-0000000019c1';
 const SAVED_ADDRESS_ID = '00000000-0000-4000-8000-0000000019d1';
 const ONE_TIME_ADDRESS_ID = '00000000-0000-4000-8000-0000000019d2';
+/** Spec 202 (`202-product-visibility-rules`) — the administrator creating the order is required. */
+const OPERATOR_ID = '00000000-0000-4000-8000-0000000019e1';
 
 const refusal = new HttpError(
   400,
@@ -68,6 +70,8 @@ function build(options: {
     undefined,
     undefined,
     undefined,
+    // Spec 202 (`202-product-visibility-rules`) — the operator may order every line.
+    { assertLinesInCategory: async () => undefined },
     log,
   );
   return { svc, log, deleteAddress };
@@ -102,7 +106,7 @@ describe('OrderCreationAdminService.create — a failed inline-address cleanup i
       },
     });
 
-    await expect(svc.create(null, input)).rejects.toBe(refusal);
+    await expect(svc.create(OPERATOR_ID, input)).rejects.toBe(refusal);
 
     expect(deleteAddress).toHaveBeenCalledTimes(2);
     expect(log.warn).toHaveBeenCalledTimes(2);
@@ -132,7 +136,7 @@ describe('OrderCreationAdminService.create — a failed inline-address cleanup i
       placeOrder: async () => ({ id: 'order-1', businessId: 'ORD-1' }),
     });
 
-    const order = await svc.create(null, input);
+    const order = await svc.create(OPERATOR_ID, input);
 
     expect(order.id).toBe('order-1');
     expect(log.warn).toHaveBeenCalledOnce();
@@ -155,7 +159,7 @@ describe('OrderCreationAdminService.create — a failed inline-address cleanup i
       },
     });
 
-    await expect(svc.create(null, input)).rejects.toBeInstanceOf(ModuleDisabledError);
+    await expect(svc.create(OPERATOR_ID, input)).rejects.toBeInstanceOf(ModuleDisabledError);
     expect(log.warn).not.toHaveBeenCalled();
   });
 });

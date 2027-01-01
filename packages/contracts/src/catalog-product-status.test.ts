@@ -154,7 +154,7 @@ describe('other typed consumers drop draft (R30.5)', () => {
   });
 
   it('a quick-order search result carries active / inactive only', () => {
-    const base = { productId: P, sku: 'S', name: 'N', slug: 's' };
+    const base = { productId: P, sku: 'S', name: 'N', slug: 's', variantRequired: false };
     expect(quickOrderSearchResultSchema.safeParse({ ...base, status: 'draft' }).success).toBe(false);
     expect(quickOrderSearchResultSchema.safeParse({ ...base, status: 'active' }).success).toBe(true);
   });

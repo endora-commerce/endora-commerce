@@ -3,6 +3,8 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  salesChannelTimeZoneFor,
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
   ORGANIZATION_HOOKABLE_ACTIONS,
@@ -28,10 +30,10 @@ import {
   type SalesChannelResolutionPort,
   type SettingsReadPort,
   deferRequireAdmin,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { JoinRequestNotifications } from './services/join-request-notifications.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { ORGANIZATIONS_SETTING_CODES } from '../manifest.js';
 import type { JoinRequestSettings } from './commands/join-request-create.command.js';
 import { makeProvisionPersonalOrganizationCommand } from './commands/provision-personal-organization.command.js';
@@ -272,16 +274,17 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
     accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
     administratorRoleId: (organizationId) => predefinedRoleIdOn(cradle().emFactory(), organizationId, 'administrator'),
     sender: () => cradle().transactionalEmailSenderAccessor(),
-    language: async (salesChannelId) => {
+    channelOf: (salesChannelId) => {
       const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
-      const channel = salesChannelId ? await channels.getById(salesChannelId) : await channels.getSystemDefault();
-      return channel?.defaultLanguage ?? 'en-US';
+      return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
     },
     storefrontOrigin: (salesChannelId) =>
-      createStorefrontOriginResolver(
+      createStorefrontAddressResolver(
         (channelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', channelId, z.string()),
         cradle().storefrontBaseUrl,
       )(salesChannelId),
+    timeZone: (salesChannelId) =>
+      salesChannelTimeZoneFor((id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId),
     // Both owners are switchable and only degrade this module: presence is
     // asked in front of each port, never caught behind it (D-60).
     centre: () =>

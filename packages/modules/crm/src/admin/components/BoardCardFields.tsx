@@ -87,6 +87,9 @@ export function BoardCardFields(props: {
     const field = fields[index] as OpportunityBoardCardField;
     switch (field.ref) {
       case 'builtin:number':
+        // `specs/209-quote-led-crm/` FR-032 — a quote's card is already named by the quote's number;
+        // the Opportunity's own would be a second number for the same quote.
+        if (item.quoteRequest !== undefined) break;
         if (fields[index + 1]?.ref === 'builtin:organization') {
           rows.push(
             <p key="subtitle" className="break-words text-xs text-muted-foreground">
@@ -112,7 +115,7 @@ export function BoardCardFields(props: {
       case 'builtin:value':
         rows.push(
           <p key={field.ref} className="text-sm tabular-nums">
-            {moneyLabel(item.value, item.currency)}
+            {moneyLabel(item.value, item.currency, language)}
           </p>,
         );
         break;

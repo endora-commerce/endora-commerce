@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import type {
   OpportunityDetail as OpportunityDetailData,
@@ -30,12 +30,14 @@ import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n'
 import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { crmApi, type OrderStatusOption } from '../api.js';
 import { salesChannelLabel } from '../components/LookupPickers.js';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { ModalDialog, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { PropagationOutcomes } from '../components/PropagationOutcomes.js';
 import { StageBar } from '../components/StageBar.js';
 import { errorMessage } from '../lib/labels.js';
 import { OpportunitySidebar } from './opportunity-detail/OpportunitySidebar.js';
 import { OpportunityTitle } from './opportunity-detail/OpportunityTitle.js';
+import { StallBadgeWithHelp } from '../components/StallBadge.js';
+import { OverdueBadge } from '../components/OverdueBadge.js';
 import { OpportunityEditForm } from './opportunity-detail/edit-form.js';
 import { OpportunityExtensionModulesContext } from '../lib/use-opportunity-update.js';
 import {
@@ -43,8 +45,10 @@ import {
   EVENTS_TAB_ID,
   OPPORTUNITY_TABS,
   searchForTab,
+  TAB_PARAM,
   tabFromSearch,
 } from './opportunity-detail/tabs.js';
+import { opportunityHref, QUOTE_LED_NOTICE } from '../lib/opportunity-address.js';
 
 const LIST_PATH = '/crm/opportunities';
 
@@ -154,7 +158,7 @@ export function OpportunityDetail(): ReactNode {
       await crmApi.deleteOpportunity(id);
       void navigate(LIST_PATH);
     } catch (failure) {
-      setDeleteError(errorMessage(failure, t('opportunity.delete.error')));
+      setDeleteError(errorMessage(failure, t('opportunity.delete.error'), t));
       setDeleting(false);
     }
   };
@@ -186,7 +190,7 @@ export function OpportunityDetail(): ReactNode {
       }
     } catch (failure) {
       if (current === sequence.current) {
-        setError(errorMessage(failure, t('opportunity.detail.error')));
+        setError(errorMessage(failure, t('opportunity.detail.error'), t));
         if (withExtensions) setExtensionsFailed(true);
       }
     } finally {
@@ -283,6 +287,9 @@ export function OpportunityDetail(): ReactNode {
     if (outcomes.length > 0) setOutcomesShown(true);
   }, [outcomes.length]);
 
+  // The breadcrumb names the Opportunity ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: opportunity?.title ?? '' }]);
+
   const back = { label: t('opportunity.detail.back'), to: LIST_PATH };
 
   if (opportunity === null) {
@@ -320,6 +327,21 @@ export function OpportunityDetail(): ReactNode {
         )}
       </>
     );
+  }
+
+  // `specs/209-quote-led-crm/` T067, research R-09 — a quote's Opportunity in quote-led mode is
+  // worked on the quote's page: once the read succeeded (CRM's own access check, so no quote id
+  // reaches a reader who could not read the Opportunity), the address leads there, its tab and
+  // Event mapped. A reader who may not open quotes (A-4) stays here.
+  if (opportunity.quoteRequest !== undefined) {
+    const askedTab = searchParams.get(TAB_PARAM);
+    // `EventsTab`'s `EVENT_PARAM`, named here without pulling the tab's chunk into this one.
+    const askedEvent = searchParams.get('event');
+    const quotePage = opportunityHref(opportunity, hasPermission, {
+      ...(askedTab === null ? {} : { tab: askedTab }),
+      ...(askedEvent === null ? {} : { event: askedEvent }),
+    });
+    if (quotePage !== null) return <Navigate replace to={quotePage} state={{ [QUOTE_LED_NOTICE]: 'opportunity' }} />;
   }
 
   const onMoved = (result: OpportunityTransitionResult): void => {
@@ -385,6 +407,20 @@ export function OpportunityDetail(): ReactNode {
           <Badge className="shrink-0 font-medium" style={statusBadgeStyle(opportunity.status.color)}>
             {opportunity.status.name}
           </Badge>
+        }
+        // `specs/224-crm-stalled-opportunities/` FR-031 — the two marks beside the status, outside
+        // the heading so its name stays the title; what a day is, once, behind the ⓘ.
+        marks={
+          opportunity.stall || (opportunity.overdue && opportunity.expectedCloseDate) ? (
+            <>
+              {opportunity.stall ? (
+                <StallBadgeWithHelp mark={opportunity.stall} statusName={opportunity.status.name} />
+              ) : null}
+              {opportunity.overdue && opportunity.expectedCloseDate ? (
+                <OverdueBadge expectedCloseDate={opportunity.expectedCloseDate} />
+              ) : null}
+            </>
+          ) : undefined
         }
         description={
           <>

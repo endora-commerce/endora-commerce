@@ -21,6 +21,7 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 // `dist`, not `src` (feature 146): see `test/helpers/customer-account-ports.ts`.
 import { CustomerAccountReadService } from '../../../../packages/modules/customer_accounts/dist/backend/services/customer-account-ports.js';
 import { AddressService } from '../../../../packages/modules/addresses/src/backend/services/address-service.js';
+import { addressesTestCommandBus } from '../../helpers/addresses-command-bus.js';
 import { createAddressServicePort } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
@@ -35,7 +36,7 @@ import { toOrganizationRecord } from '../../../../packages/modules/organizations
 import { CartAnonymizationService } from '../../../../packages/modules/carts/dist/backend/services/cart-anonymization-service.js';
 // **`dist`** — handed to a `dist` carts service in this file, whose constructor
 // type is the `dist` class (issue #2501).
-import { CartAuditService } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
+import { stageCartHistory } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
 import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -62,7 +63,6 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
   let db: TestDb;
   let em: EntityManager;
   let audit: AuditLogService;
-  let cartAudit: CartAuditService;
   let carts: CartAnonymizationService;
   let personalOrgs: PersonalOrganizationService;
   let addresses: AddressServicePort;
@@ -127,8 +127,6 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       new CustomerAuthorityService({ canSeeOrganization: async () => true }),
       addresses,
       async () => 365,
-      // Issue #927 — the retired personal book; this file seeds no row of it.
-      { anonymizeForAccount: async () => 0 },
       carts,
       // Issue #928 — `email`'s step; this file seeds no delivery record.
       { anonymizeForRecipient: async () => 0 },
@@ -136,7 +134,7 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       {
         redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: false }) },
         addressReads: { listIdsForOrganization: async () => [] },
-        retiredAddressBook: { listIdsForAccount: async () => [] },
+        organizations: { findById: async () => null },
       },
     );
   }
@@ -148,9 +146,8 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
   beforeEach(async () => {
     em = await db.beginTx();
     audit = new AuditLogService(() => em);
-    cartAudit = new CartAuditService(() => em, audit);
     carts = new CartAnonymizationService(() => em, audit);
-    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, audit));
+    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, addressesTestCommandBus(() => em, audit), audit));
     // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
     personalOrgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), audit, undefined, transactionBoundCommandBus(() => em, audit, new EventBus()));
     anonymizedEvents = [];
@@ -207,10 +204,16 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
     return { subject: await make('Jan'), colleague: await make('Ewa') };
   }
 
+  /** One history row, staged as the Commands of `carts` stage it (issue #2474), flushed. */
+  async function recordHistory(input: Parameters<typeof stageCartHistory>[1]): Promise<void> {
+    stageCartHistory(em, input);
+    await em.flush();
+  }
+
   /**
    * A cart of `owner`, rejected as the operator's or the approver's `reject`
-   * writes it: the cart's columns, then the history row through `carts`' own
-   * audit writer. `reason: null` stages a cart with no reason on it.
+   * writes it: the cart's columns, then the history row as the Command
+   * stages it. `reason: null` stages a cart with no reason on it.
    */
   async function rejectedCart(
     owner: CustomerAccount,
@@ -227,14 +230,14 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       rejectedReason: reason,
     });
     await em.persist(cart).flush();
-    await cartAudit.record({
+    await recordHistory({
       cartId: cart.id,
       actorType: 'customer',
       actorId: owner.id,
       action: 'line_added',
       metadata: { productId: randomUUID(), quantity: 2 },
     });
-    await cartAudit.record(
+    await recordHistory(
       by.kind === 'approver'
         ? {
             cartId: cart.id,

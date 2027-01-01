@@ -17,12 +17,19 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | --- | --- | --- |
 | `POST /api/v1/orders` | customer | Place order from active Cart |
 | `GET /api/v1/orders` | customer | List orders: own orders, or the Organization's with `orders.view_organization` (see below) |
-| `GET /api/v1/orders/:id` | customer | Order detail |
+| `GET /api/v1/orders/:id` | customer | Order detail. Each line carries `productSlug`, the product's URL key now, on the sales channel and in the language of the request: `/p/<key>` opens the product. It is `null` when the product cannot be opened there (deleted, switched off, not in the channel or not for this customer): show the name without a link |
 | `GET /api/v1/orders/:id/invoice` | customer | Invoice download: the order's newest ready invoice (kind `invoice`, never a proforma or correction), rendered from the invoice template by the `invoices` module (`404 INVOICE_NOT_READY` until one is ready). Every document of the order is listed at `…/invoices` |
+| `GET /api/v1/checkout/draft` | customer | What the buyer's session kept at checkout after a refused order, or `null` (see *What checkout keeps after a refused order*) |
+| `PUT /api/v1/checkout/draft` | customer | Keep it (at most 32 KiB, note at most 4000 characters, invoice company name at most 255 and tax ID at most 32); starts its one hour |
+| `DELETE /api/v1/checkout/draft` | customer | Drop it |
 | `GET /api/v1/admin/orders` | admin | List every order (cross-organization) |
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
 | `POST /api/v1/admin/orders/:id/status` | admin | Status transition (audited) |
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that the difference a customer paid above the lowered amount was returned: `amount`, `returnedOn` (`orders:write`, audited) |
+| `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | admin | Withdraws such a record (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -176,15 +183,99 @@ with `409 ORDER_CART_APPROVAL_REQUIRED`;
 
 | `details.code` | Basket | Sentence (English) |
 | --- | --- | --- |
-| `cart_approval_not_submitted` | never sent for approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first."* |
+| `cart_approval_not_submitted` | never sent for approval, or changed by its owner after the approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first; a cart changed after it was approved must be sent again."* |
 | `cart_approval_pending` | awaiting an approver | *"This cart is awaiting approval by an approver in your organization. You can place the order once it is approved."* |
+| `cart_approval_coupon_dropped` | approved, but its coupon no longer counts; the refusal took the coupon off and sent the basket back to its approver | *"A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again."* |
 | `cart_approval_rejected` | rejected | *"This cart was rejected by an approver in your organization, so it cannot be ordered."* |
 
-The basket is kept as it was. Unaffected: the basket of every member whose role
+The basket is kept as it was, apart from a coupon that no longer counts. Unaffected: the basket of every member whose role
 holds *Place orders without approval* (*Administrator* always does), and orders
 placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
+
+## A coupon that no longer counts
+
+An order from the customer's own cart whose coupon no longer counts is refused
+with `409 ORDER_COUPON_REMOVED`, before anything is reserved or written. The
+coupon expired, was withdrawn, is used up, left the sales channel, is meant for another
+organization or customer group, or the cart no longer reaches its minimum spend. The refusal takes the coupon off the cart, and
+`details` says what happened:
+
+| Field | Value |
+| --- | --- |
+| `couponCode` | the coupon that came off |
+| `reason` | why, as the cart names it (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `wrong_organization`, `wrong_customer_group`, `usage_limit_reached` |
+| `total`, `currency` | what the order costs now, `total` as a decimal string |
+| `cartId` | the cart |
+
+The same order placed again goes through at that total. The answer is the same when
+another order takes the coupon's last use at the same moment, and on every path
+that orders the customer's own cart: the checkout, `POST /api/v1/orders` and
+`orderCommandPort.place`. A caller reads the new total, and then places the order
+again. An approved cart answers `409 ORDER_CART_APPROVAL_REQUIRED` instead and goes
+back to its approver. A coupon that counts and gives nothing here, because another
+promotion is better for the buyer, does not stop the order and stays on the cart.
+
+## A total that went up
+
+The order request can say what the buyer was shown: `expectedTotal`, an `amount` as a
+decimal string and a `currency`. It is the total to pay, with VAT, delivery and the
+payment surcharge, as `POST /api/v1/orders/preview-total` answers it. When the order
+costs more by the time it is placed, or is in another currency, it is refused with
+`409 ORDER_TOTAL_INCREASED`, before anything is reserved or written. A promotion
+ended, or a delivery price rose. `details` carries `expectedTotal`,
+`expectedCurrency`, `total`, `currency` and `cartId`. The same request with the new
+total goes through. An order that costs less goes through as well.
+
+The storefront's checkout always sends the total its summary shows. After the refusal
+the buyer comes back to the checkout and reads the new total there; the order goes
+again only when they place it. A request without the field is not compared, so an
+integration that does not send it is not affected. `orderCommandPort.place` takes the
+field too.
+
+## A cart changed while it is ordered
+
+Before the payment is opened, placement locks the cart and compares it with the
+one the order was allowed and priced on: its lines, coupon, payer, approval and
+quote. A changed cart is refused with `409 VERSION_CONFLICT`
+(`details.code: 'cart_changed'`). Nothing is saved, no payment is started, and the
+cart stays as changed. The storefront says so, shows the cart as it is now, and the
+buyer can order again.
+
+- **A product added meanwhile** does not stop the order. It goes into the buyer's
+  next cart, at the price it was added at; that cart is judged and priced on its own.
+- **Two orders from one cart** at the same time give one order and one payment. The
+  other is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). The
+  storefront says that the order is already placed and links to the buyer's orders.
+- **A buyer's or an operator's change made while the payment is being started** waits for the order, at most
+  10 seconds. An added product then goes into the next cart. After 10 seconds the
+  change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
+  nothing is saved. Reading the cart never waits.
+
+## What checkout keeps after a refused order
+
+When placement refuses an order, whatever the reason, the storefront keeps what the
+buyer chose at checkout: the note, the delivery and payment methods, the pickup point
+and a carrier's own delivery details, the delivery and billing addresses, whether
+billing is the same as delivery, the invoice company name and tax ID typed for this
+order (and, for a personal account, the choice of a company invoice), and the payer
+with its billing address. Checkout reopens with them whenever it is opened while they
+are kept, from *Try again* or directly. An address the buyer typed is in the address
+book by then, so it is selected again and not created a second time. A carrier's pickup point is sent again only with its own
+delivery method, and a new choice in the carrier's picker replaces it.
+
+A method, an address or a payer that is no longer offered is not restored: checkout
+selects another one, names what is gone and asks the buyer to check the choice. A
+payer fixed by the cart or named by a quote stays: the payment method and billing
+address kept for it come back, and nothing kept for another payer does. What was kept
+for one cart is not used for another.
+
+It is kept by this module, for the buyer's session and Organization only, for one
+hour after the refusal. Opening checkout again does not extend the hour and does not
+use it up; placing an order clears it. It is never put in the address of a page.
+Nothing deletes it early when a buyer's data is anonymised: it expires within the
+hour.
 
 ## Method allow-lists at placement
 
@@ -284,6 +375,11 @@ plus the predefined edges and the universal `→ on_hold` / `→ cancelled` edge
 `/api/v1/admin/orders/statuses` + `/transitions` endpoints; the graph is
 cached in-process and re-validated on every edit.
 
+A module whose setting names one of these statuses declares the `string` setting with
+`referenceSource: 'orders.status'`: the Settings screen then offers the statuses by name, to
+administrators holding `orders:read`, instead of asking for a code. A saved code no status has is
+kept and shown as *Unknown status* until another one is chosen.
+
 An edit the graph's state refuses has its own code and a sentence in English
 and Polish, read in the operator's language. Until issue #627 these were
 `VALIDATION_FAILED`; the status is unchanged. The status code travels as
@@ -304,6 +400,9 @@ runs veto-capable **before-guards** (`onOrderTransitionGuard`), then emits the
 templated events (below). Payment/shipping events drive automatic transitions
 through the `OrderStatusRegistry` (the method `statusOn*` columns reference
 these status codes); `payment_status` is retained as a derived/secondary field.
+
+An order whose total is 0 is placed with the success status of its payment method already written, so
+no before-guard is asked about that first step (issue #3575).
 
 ## Payment status transitions
 
@@ -328,7 +427,8 @@ Two actors move it: an **operator** through
 
 - `awaiting_payment` and `deferred` are set when the order is placed (`deferred`
   for an order placed against a credit limit) and are never reached later.
-- `refunded` is final: nothing moves an order out of it.
+- `refunded` is final: no move of this graph leaves it. A mark an operator set
+  by hand is withdrawn instead (*The refunded mark*, below).
 - Only a paid order can be refunded.
 - `failed` is set only by settlement, when a gateway declines a payment. The
   operator route accepts only `paid` and `refunded`; any other value is `400`
@@ -346,6 +446,8 @@ refusal never confirms that such an order exists.
 | --- | --- | --- |
 | `payment_refunded` | The order is refunded, so its payment status can no longer change | `from`, `to` |
 | `payment_not_paid` | `refunded` was asked for an order that was never paid | `from`, `to` |
+| `payment_not_refunded` | The mark was to be withdrawn from an order that is not refunded | `from`, `to` |
+| `payment_refund_recorded` | The mark was to be withdrawn, but a payment of the order was refunded in full | `from`, `to` |
 
 Settlement follows the same graph through `orderPaymentStatusApplyPort`, whose
 answer carries `outcome` — `applied`, `unchanged` or `refused`. A refused move is
@@ -353,12 +455,86 @@ an answer, not an error: the payment is still recorded, and the order keeps its
 payment status. The admin order page's "Change…" dialog offers exactly the
 operator's targets; for a refunded order it offers none.
 
+### The amount to pay after a return
+
+A return of an unpaid order may be settled without a payout; it then lowers what the customer has
+to pay (see *An order with no recorded payment* on the `returns` page). The order keeps its total. Until it is
+paid, its page shows *Lowered by returns* and *Amount to pay* under it, and the dialog that marks it as paid says how much has
+to arrive. An organization that pays for the order sees the lowered amount too. Other
+modules read it from the `orderAmountDueReadPort` port. With `returns` switched off, the order shows its full
+total only.
+
+A payment opened before the return can still take the full total. The order page then says how much the customer
+paid and how much is **owed to them**. Return it outside the platform, and record it there:
+
+- the form proposes the whole amount owed. A lower one leaves the rest owed; a higher one, or a day that has not
+  come yet, is refused (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `more_than_owed`, `future_date`, or
+  `nothing_owed` when the order owes nothing);
+- the record counts as given back on an invoice issued afterwards and in the figures of the *refunded* mark. When
+  the payment provider reports a refund of the same difference, that refund is counted and the record only for the
+  rest, so the money is counted once;
+- a record made by mistake is withdrawn, and the amount is owed again. Both are in the order's history
+  (`order.overpayment_return.record`, `order.overpayment_return.withdraw`).
+
+An order that an operator marked as paid shows nothing owed: nobody recorded how much arrived.
+
+Before an unpaid order is marked as paid, the dialog also lists the money a payment provider reported that was not
+booked, because it differs from the amount due.
+
+### The refunded mark
+
+An operator who marks an order **refunded** states that the whole amount
+received was given back. No money moves. A VAT invoice not issued yet may be
+refused on the strength of it (see the `invoices` page), so the dialog shows,
+before the mark is confirmed:
+
+- what was received: the captured payments, or the order's total when a person
+  recorded it as paid, less what returns took off the amount to pay or off a debt on a
+  credit limit;
+- what was refunded so far: by the payment gateway, and by settled returns once
+  their transfer is confirmed, each refund once;
+- what a return kept, as damages and as a fee;
+- what the mark records as refunded beyond that.
+
+It warns when a return kept part of the money, and when goods were sent (the
+order's status is *Shipment Sent* or *Completed*, or a return was settled) and
+not all of them came back. A shop with a status of its own for sent goods gets
+the figures and the first warning only. The warnings do not block the mark. The
+same figures are answered by `GET /api/v1/admin/orders/:id/refund-mark`. With
+`payments` or `returns` switched off, they leave out what that module recorded.
+
+A mark set by mistake is **withdrawn** on the order page, by whoever may set it
+(`orders:write`). The order is paid again, the history records who withdrew it
+(`order.refund_mark_withdraw`), and `order.payment_status_changed.v1` is
+announced with `from: refunded`, `to: paid`. No credit is released or taken. The
+mark can be set again afterwards.
+
+An order whose payment was **refunded in full through the gateway** carries no
+mark of an operator's, so there is nothing to withdraw: `409`
+`payment_refund_recorded`, and the page offers no button. With `payments`
+switched off that record cannot be asked, and the withdrawal is allowed.
+
 ## What a transition owes: follow-ups
 
 Cancelling an order gives back what the order was holding: its **stock
 allocations**, and — for an order placed against a credit limit — its **credit
 reservation**. Marking such an order paid gives back the credit reservation.
-These releases are the transition's *follow-ups*.
+When an order enters a sent status from a status that is not sent, its pieces
+are **taken off the stock** (`stock.consume`). These are the transition's
+*follow-ups*.
+
+**A sent order gives no stock back.** Cancelling an order whose pieces were
+taken off — also one moved back from sent first — gives nothing back, and the
+cancel dialog lists what to add back by hand when the parcel returns. An order
+in a sent status whose pieces were never taken off — sent before the upgrade,
+created straight in a sent status, or sent while the switch was off — is
+released on cancel, as before, and its dialog says in one sentence to check
+the stock afterwards. Which status counts as sent, the ERP case and the switch
+that turns this off are described by the Inventory module's page, under
+*When the stock goes down*. The two settings,
+**Order status in which the goods are sent** and **Take sent pieces off the
+stock**, are this module's. The admin order response of such an order carries
+`stockOnCancel`, the order lines and pieces concerned.
 
 A follow-up is recorded **in the same transaction as the status**, as a row in
 `order_transition_effects`, and is run immediately afterwards, in the same
@@ -399,7 +575,8 @@ attempt, and the release runs within one sweep (a minute) of the module being
 switched back on.
 
 - With `inventory` off, a cancelled order keeps its allocations until the
-  module returns.
+  module returns, and a sent order's pieces are taken off then. A cancellation
+  waiting behind a take-off of the same order never gives the pieces back.
 - With `credit_limits` off, an order placed on credit can still be cancelled or
   marked paid; its reservation is released when the module returns. Placing a
   new order against a credit limit is still refused while the module is off.
@@ -410,7 +587,10 @@ The admin order page shows a notice while an order has follow-ups outstanding:
 which release, whether it is waiting for a module, and how many attempts have
 failed. The admin order response carries the same information as
 `pendingEffects` — present only when something is outstanding, and never on the
-buyer-facing order responses.
+buyer-facing order responses. While the Inventory module is off, a sent order's
+taking-off of its pieces waits for the module without being shown: it is no
+work outstanding until the module is back, and the cancel dialog then names no
+stock either.
 
 ### Repairing orders stranded by an earlier version
 
@@ -474,10 +654,37 @@ groups*), `OrderExternalReference` (see *External system references*), and the
 `organizations.order_confirmation_emails` column (owned by `organizations`,
 read via a port). `OrderItem` snapshots the product + variant + unit price +
 tax rate at placement so historical orders survive pricing / catalog changes.
+The order keeps the names of its delivery and payment method the same way, in
+the language it was placed in; a method with no name in that language gives its
+`default` name, then the English one, then any other, as at checkout.
 It also copies the cart line's `price_source` — `agreed`, `base`, `catalogue`,
 `buyer` or `sale`, the price-book step (or the quote agreement) that priced the
 line — into `order_items.price_source`; the column is stored for reporting and
 for a later promotions rule, and is not part of the order API's answer.
+
+### The variant of a line {#line-variant}
+
+A line of a product sold in variants says which variant was ordered:
+
+| Field | What it holds |
+| --- | --- |
+| `productSnapshot.sku`, `productSnapshot.name` | The product's, as before |
+| `variantId` | The variant ordered |
+| `variantSnapshot` | `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`; `null` for a product without variants and on an order placed before the variant was recorded |
+| `variantCurrent` | Only in the reply with one order's details, and only on a line that names a variant and recorded none: `{ sku, label }` the variant has **today**, or `null` when it was deleted. Nothing is written to the order |
+
+The label lists the variant's attributes in the order of the product's attribute
+set, with the names of its options. It is kept in every language of the order's
+channel, and `variantSnapshot.label` is in the language of the order. A variant
+renamed or deleted later does not change it.
+
+The order's screens in the shop and in the admin show the label and the
+variant's SKU; on an older order they show the present ones and say so. In the
+order confirmation e-mail each line's name ends with the label and its SKU is
+the variant's; a template of your own can print them apart, as `productName`,
+`productSku` and `variantLabel` of each item of `order.items`. An invoice and a
+return name the line in the same way. The
+`order.*` events and webhooks carry no lines, and neither does a shipment.
 
 ## Events emitted
 
@@ -493,6 +700,16 @@ transition X→Y additionally emits four **templated** events (built by
 `order.status.from_<x>_to_<y>.before`, `order.status.from_<x>.before`
 (synchronous, veto-capable) and `order.status.from_<x>_to_<y>.after`,
 `order.status.to_<y>.after` (post-commit, isolated).
+
+`order.payment_status_changed.v1` announces an operator's change of the
+payment status — *Change…* on the order screen, `POST
+/api/v1/admin/orders/:id/payment-status`, or `orderCommandPort.applyPaymentStatus`
+— once the change has committed. It carries `orderId`, `organizationId`,
+`salesChannelId`, the payment status `from` and `to`, and `actor`: `admin`, or
+`system` for a change made by anything else, an API key or a background job. A request for the status the
+order already has, and a refused change, announce nothing. A payment recorded
+by a payment gateway is not announced here: the Payments module's own events
+say it. Like `order.cancelled.v1`, it is internal to the event bus.
 
 `order.created.v1` carries `orderId` and `organizationId`. For an order an
 administrator created with an `origin` (see *Create on behalf* below) it also
@@ -538,6 +755,13 @@ that fails announces nothing.
   order with no lines is `409 ORDER_CLONE_NO_LINES`; with `quote_requests` absent,
   the buyer's clone is refused `403 ORGANIZATION_PERMISSION_REQUIRED` and the
   operator's `503 MODULE_DISABLED`).
+  A line of a product sold in variants needs a variant the product still has. A reorder and a buyer's copy leave out a line
+  without one and name it in `unavailableItems` (`variant_required`,
+  `variant_unavailable`); the order page says which products were left out and why
+  before it leads on. A buyer's copy with no line left is refused with the same
+  codes as a new request. An operator's copy keeps such a line, and the quote
+  cannot be shared until its variant is set. A reorder also answers `addedCount`,
+  the number of lines now in the cart.
 
 ### The Create order screen
 
@@ -575,6 +799,12 @@ one is among them.
   rules.
 
 Both are disabled, each with a hint, for an operator without `catalog:read`.
+
+A line of a product sold in variants asks for the **variant**, and none is
+chosen in advance: **Create order** stays disabled until every such line has one.
+An order sent without it — here or through the API — is refused with
+`422 PRODUCT_VARIANT_REQUIRED`, and one with a variant the product does not have
+with `422 PRODUCT_VARIANT_NOT_FOUND`, before anything is written.
 
 Each line shows the product's name and SKU, an editable quantity, the unit
 price, the line total and a remove action. Changing a quantity, the customer,
@@ -615,6 +845,15 @@ products in `details.productIds` and writing nothing — the reason an
 operator's quote request gives. The order created is exactly the
 lines and quantities on screen, in the `POST /api/v1/admin/orders`
 payload.
+
+**A product outside the operator's visibility category.** While the product
+visibility rules module is on, the preview and the create refuse a restricted
+administrator's line whose product they do not see with
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`: the screen marks the line *Outside
+your visibility category. Remove this line to continue.*, shows the message
+once, and keeps **Create order** disabled until the line is removed, with the
+reason *Remove the marked lines to continue.* under it; nothing is created. The
+module's own page describes who is restricted.
 
 **At most 200 lines.** `POST /api/v1/admin/orders` and
 `POST /api/v1/admin/orders/preview` refuse more than 200 items as their first
@@ -836,6 +1075,9 @@ An order placed from the basket an accepted quote request filled records that
 quote request in `sourceQuoteRequestId` (`orders.source_quote_request_id`). The
 Quote Requests module completes the quote request when it sees such an order,
 and other modules read the field to tell which order a quote request became.
+The column has a partial index over the orders that name a quote request
+(`orders_source_quote_request_id_index`), which placement and the quote
+module's share read under their lock.
 
 The basket only carries a claim, and placement checks it against the quote
 request as it is at that moment. The order records the quote request when all
@@ -859,11 +1101,23 @@ order.** Before anything is reserved or written, placement checks every basket
 line still priced at a quote's agreement (still at the agreed quantity) against
 that quote as it is now, and refuses with `410 QUOTE_VALIDITY_ENDED` when the
 quote's validity date has passed (`details.code` `lapsed`), when it no longer
-applies — re-opened, canceled, expired or gone (`withdrawn`) — or when the Quote
-Requests module is switched off and nothing can confirm the prices
-(`unavailable`). The basket stays as it was. A quote another order has already
+applies — re-opened, canceled, expired or gone (`withdrawn`) — when it was
+replaced by a newer quote (`superseded`), or when the Quote Requests module is
+switched off and nothing can confirm the prices (`unavailable`). The basket
+stays as it was. A quote another order has already
 completed still binds its prices until its validity date. The Quote Requests
 module page, under *Validity date*, describes the rule from the buyer's side.
+
+**Placement and a quote being superseded take turns.** Sharing a quote based on
+another one can close the base quote as *Superseded* (see the Quote Requests
+module's page). That share and the placement of an order relying on the base
+quote's prices take the same lock on the quote, so one waits for the other.
+Shared first, the placement is refused as `superseded`. Placed first, an order
+that records the quote in `sourceQuoteRequestId` makes it count as completed,
+and the share does not supersede it; an order that relied on the quote through
+some of its lines only, under another quote's record, does not. A
+basket relying on several quotes takes their locks in one order, so two
+placements cannot deadlock on them.
 
 With the Quote Requests module switched off, a basket without quote prices is
 placed exactly as before and records no quote request.
@@ -914,6 +1168,74 @@ before. Every order reply — admin, customer and the external order API —
 carries `itemGroups` (`{ id, name, position }`) and, per line, `groupId` and
 `position`, lines in display order; an integration that ignores them keeps
 working.
+
+**Net and gross on an order.** A line's unit price is net and its line total gross, and each
+says so. The totals under the lines follow the side the shop shows the buyer prices on:
+
+- a buyer who sees net prices reads the products, the discount, the delivery and the payment
+  surcharge net, the VAT at each rate and the gross total;
+- a buyer who sees gross prices only reads the same rows gross and, under the gross total, the
+  VAT it includes at each rate.
+
+Either way the rows add up to the total. The checkout, the buyer's order, the order paid for by
+another Organization and the confirmation e-mail all follow this rule. The administration panel
+shows the net rows. The delivery and payment choices at checkout keep the price as it was entered,
+which is gross, and say so to a buyer who sees net prices.
+
+**VAT on the delivery and the payment surcharge.** Both take the VAT rate of the goods in the
+order, and their price stays what the buyer was shown: it is gross, and the VAT is taken out of
+it. When the goods have several rates, the price is split over them in proportion to the net value
+of the goods at each rate. For example, with goods of 100.00 net at 23 % and 50.00 net at 5 %, a
+delivery of 15.99 is 10.66 at 23 % (8.67 net) and 5.33 at 5 % (5.08 net). A buyer whose goods
+carry no VAT, such as a company in another EU country, pays none on them either. A promotion that
+makes the delivery free, or cheaper, lowers the delivery itself, so there is no VAT on what was
+not charged; the order's discount is then only what was taken off the goods.
+
+VAT is rounded once per rate, on the whole of it. Now and then no net amount gives the exact gross
+of a rate. The total is then away from the sum of the displayed prices by a grosz for each such
+rate, more or less: 0.02 at most with two taxed rates. The difference is in the products row, not in
+the delivery or the payment surcharge. The basket and the checkout before a delivery is chosen show
+the products alone, so their amount there can differ from the products row of the summary by as much;
+the rows of a summary always add up to its total. When three or more lines at one rate are made
+free by separate promotions, with other goods beside them, the difference at that rate can be 0.02
+or more, because each of those discounts is rounded on its own.
+
+The products row never goes below 0.00. When the products are free, or cost too little to take the
+difference, the payment surcharge is lowered instead, or the delivery when there is no surcharge.
+For example, free products with a surcharge of 5.27 at 23 % are charged 5.26, because no net amount
+gives 5.27. The checkout shows the lowered amount before the order is placed, and the order stores
+it. A charge is never raised.
+
+An order placed before this rule charged both without VAT. It is never recomputed: its pages,
+invoices, corrections and returns keep them so.
+
+**The discount on an order.** A coupon or a promotion is a gross amount, VAT included, and it lowers
+the VAT of the goods it applies to. Each line takes its part of the discount (the promotions
+documentation says which part), and the VAT is worked out on what is left. For example, 10 % off
+goods of 100.00 net at 23 % and 50.00 net at 5 % (175.50 gross) is a discount of 17.55: the goods are
+then 90.00 and 45.00 net, the VAT 20.70 and 2.25, and the total 157.95, which is 10 % less. A coupon
+for the whole value of the goods makes them 0.00. A buyer who sees net prices reads the discount
+net, with the coupon's own, gross amount beside its code: a coupon of 10.00 on goods at 23 % is a
+row of 8.13 net. The delivery and the payment surcharge are never discounted this way, and they are
+split over the rates by the goods' net after the discount.
+
+The order keeps the discount on its lines (`discountAmount` gross, `discountNet` net), and the
+invoice shows it there. An order placed before this rule took the discount off the gross total,
+without VAT. It is never recomputed, and its documents keep it so.
+
+**In the API**, every order reply and both total previews carry both sides of each row, so a client
+computes neither: `subtotal` and `subtotalGross`, `discountNet` and `discountTotal`, `deliveryNet` and `deliveryTotal`,
+`paymentSurchargeNet` and `paymentSurcharge`, and `vatRows`, the VAT per rate. `taxTotal` is the
+whole VAT of the order, after the discount, the delivery and the surcharge included. The net rows
+less `discountNet` plus `taxTotal` make `total`, and so do the gross rows less `discountTotal`. `chargeLines` is the
+split of the two charges over the rates, `null` on an order that charged them without VAT.
+`vatMethod` in the database says which rule an order was placed under: `per_rate_discount` for this
+one, `per_rate_charges` where only the delivery and the surcharge carry VAT, not the discount. `vatRows` is `null` on an order placed before 0.108.0, whose lines do not reproduce its VAT.
+
+**The payment surcharge.** When the payment method had an *Additional price*, the buyer's
+order, the order paid for by another Organization, the admin's order and the confirmation
+e-mail show it in a row of its own, so the rows add up to the total. Without one there is no
+row. Every order reply carries it as `paymentSurcharge`, `0` when there is none.
 
 **What does not carry groups.** Invoices, returns, reorder (it fills a basket),
 *order again as a quote request*, the cart and checkout, e-mails, webhooks and
@@ -1040,6 +1362,93 @@ shipping and billing addresses. The payment line is rendered through the
 payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
 
+An order that awaits a bank transfer has the way to pay under its payment method: the ready
+proforma's number (issued just before the e-mail where the shop issues it by itself, see *Invoices*), or else the seller's account from the invoice settings of the order's sales
+channel with the order's number as the title of the transfer, or else that the shop sends the
+details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
+says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
+the *Payment method* block or that variable shows it too. Every copy of the e-mail carries it.
+
+A consumer's order has a button that opens the form to withdraw from the contract for that order,
+after signing in. Its address is the variable `order.withdrawalUrl`, which is empty for a company's
+order, and then the button is left out. `returns` answers it over `withdrawalFunctionReadPort`; with
+that module off the variable is empty. The button stands once: at the end of the e-mail, and on an
+order of more than 100 lines above the products. A consumer's e-mail lists every line, so on such an
+order a mail program can stop before the end, and the button would be missing.
+
+**A long order.** Some mail programs stop showing a message at about 102 KB, and then the totals and
+the addresses under the lines are missing. So the e-mail of an order placed on a company account shows
+the first 100 lines, then how many more there are and a link to the order's page in the shop (which
+opens after signing in), then the totals and the addresses as usual. The number is fixed. An order of
+up to 100 lines, and any order placed on a personal account, shows every line. An order placed before
+the shop recorded the kind of account shows every line too. With more than about 200 lines, such an
+e-mail can still be cut in Gmail before the totals and the addresses; the buyer then opens the whole
+message there.
+
+The *Order summary* block does this by itself, also in a text you changed. A text with its own loop
+over `order.items` still gets every line. To shorten it in the same way, loop over `order.firstItems`
+while it is not empty:
+
+```text
+{{if order.firstItems}}{{for item in order.firstItems}}…{{/for}}{{else}}{{for item in order.items}}…{{/for}}{{/if}}
+{{if order.moreItemsText}}{{var order.moreItemsText}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}
+```
+
+| Variable | On a long order of a company | On any other |
+| --- | --- | --- |
+| `order.items` | every line | every line |
+| `order.firstItems` | the first 100 lines | empty |
+| `order.moreItemsCount` | how many lines are not shown | `0` |
+| `order.moreItemsText` | the sentence, such as *There are 200 more lines.* | empty |
+| `order.moreItemsLinkText` | the link's text | empty |
+| `order.moreItemsUrl` | the address of the order's page, empty when it is not known | empty |
+
+**If you changed the text of this e-mail,** the button is not in it. The law asks for the withdrawal
+function to be easy to find for as long as the period runs, so add it: a *Button* block labelled
+*Withdraw from contract here* with the address
+
+```text
+{{var order.withdrawalUrl}}
+```
+
+That address is filled on every consumer's order, so the button stands where you put it. Put it above
+the products, or use two buttons to have it where the shop's own text has it: one above the products
+with `{{var order.withdrawalUrlAboveItems}}`, one at the end with
+`{{var order.withdrawalUrlBelowItems}}`. Only one of the two is filled, the first on an order of more
+than 100 lines, and a button with an empty address is left out.
+
+## The language of an order {#order-language}
+
+An order records the language it was placed in (`orders.language`, `OrderRecord.language`): the
+language of the storefront pages at checkout. The names of its products and of its delivery and
+payment method are stored in that language, and every message about the order is written in it —
+the confirmation, the e-mails about its comments, payments, shipments and invoices, the payer's
+e-mails and the push notifications.
+
+- **An order that no storefront page places** — an operator's, an integration's, a job's — gets
+  the language of the buyer's account (`preferredLanguage`, see `customer_accounts`) when the
+  order's sales channel offers it, otherwise the channel's default language.
+- **An order from the external API** gets the language its request asks for in `Accept-Language`
+  when the key's channel offers it. Without the header, with `*`, or with languages the channel does not offer,
+  the rule above applies to the account the key is bound to. The language changes no refusal: the
+  lines are still checked at the channel's default language.
+- **An order placed before this was recorded** has `null`. The rule above then applies each time
+  a message is sent, with the account and the channel as they are at that moment. The names stored
+  on it stay as they were.
+
+Beside the one name an order line shows, it keeps the product's name in every language of the
+order's sales channel (`order_items.product_names`, `OrderItemRecord.productNames`), as it stood when
+the order was placed. A later rename or removal of the product does not change it. A language with no
+translation holds the name the shop showed in its place, and a line placed before this holds `null`.
+The same goes for the packaging unit (`packagingUnitSnapshot.names`), which `product_names` leaves
+out, and for the payment method (`paymentMethodSnapshot.names`). The delivery method keeps its name
+in the order's language only. A language the channel does not offer has no name here: an order from an
+English-only shop of a Polish seller holds no Polish names.
+
+A module that writes to the buyer about an order asks `orderEmailLanguagePort.languageOf(order)`,
+which applies all of this. For a message that is not about an order, use `accountMessageLanguage(channel,
+preferredLanguage)` of `@endora-commerce/contracts`.
+
 ## Billing company data
 
 An order's billing snapshot carries a company name and a tax ID only when there
@@ -1052,7 +1461,11 @@ no company name, no tax ID — unless the buyer ticks *I need a company invoice*
 at checkout and types the company's name and NIP, which are then validated as
 at company registration. The invoice, its PDF, the confirmation e-mail and the
 order screen print a tax-ID line only when the order carries one. An order
-keeps the snapshot it was placed with. The admin order screen's *Organization*
+keeps the snapshot it was placed with. It also records, when it is placed, whether
+the Organization was a personal one and whether the billing data held a tax ID
+(`orders.placed_by_personal_account`, `placed_with_tax_id`; empty on orders placed
+before they existed). `returns` decides by them whether a consumer may withdraw, so
+a later change of the account changes nothing. The admin order screen's *Organization*
 panel likewise prints no tax ID for a personal Organization and labels it
 *Individual customer* instead: the admin order reply carries
 `organization.taxId: null` and `organization.isPersonal: true` for it.
@@ -1077,6 +1490,10 @@ On a cart bought for the payer on its own terms, the payer must be the cart's, a
 promotions and the minimum order value are those of the cart's payer context. Any refusal refuses
 the whole placement; nothing is written, reserved or emitted. Without the *Related payers* module
 an order naming a payer is refused and every other order is unaffected.
+
+An order placed from a quote that names its payer is paid by that payer: placement refuses any other
+(`422 QUOTE_PAYER_NOT_USABLE`), and the preview answers the payer, and why it cannot pay now, as
+`quotePayer`. The Quote Requests module's page, *Parties*, lists the cases.
 
 `orders` also publishes `paidOrderReadPort`, the payer's read-only view of the orders it pays for:
 constrained to the payer, without the delivery address, the customer note or the comments.
@@ -1163,6 +1580,10 @@ calling module's manifest `dependencies`.
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (see *External system references*) |
 | `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` for an administrator, below) | `POST /api/v1/orders`, the buyer's checkout |
 
+`previewTotal(customer, basket, request, options?)` writes nothing: it answers what
+`place` would charge for an order from `basket`, gross, which need not be a stored one
+(`CartWritePort.previewItem`).
+
 **One write path.** Each method runs the same Command the admin endpoint runs,
 so the two cannot write differently: one audit entry with the same state, the
 same follow-ups and the same announcements. A status change validates against
@@ -1182,7 +1603,7 @@ for a malformed value.
 places an order from that customer's basket — their active basket of the
 order's channel, or the working basket `options.workingBasketId` names — exactly
 as the buyer's checkout does: one transaction with the same stock allocation,
-credit reservation, promotion usage, payment row and proforma, the same
+credit reservation, promotion usage and payment row, the same
 `order.place` command hooks, then `order.created.v1` and the confirmation
 e-mail. `request` is the checkout's body. `request.salesChannelId` is the
 channel you have already established for the customer; without it the order is
@@ -1199,23 +1620,35 @@ placed on the system default channel. The record it answers carries
   billing company or tax ID override is refused with `422 VALIDATION_FAILED`.
   Nothing is written for any of them.
 - **The audit entry and the origin** follow who is acting, never this method or
-  your `source`. The entry carries the ambient actor and your `source` beside
-  it. When the customer context names an administrator in
+  your `source`. The entry carries the ambient actor, and your `source` as its
+  `callerSource`. When the customer context names an administrator in
   `impersonatorAdminUserId`, the order is stamped with them and the entry is
   `order.place_on_behalf` (origin `on_behalf`). Otherwise the entry is
   `order.place`: origin `storefront` when you call under the buyer's own
-  `customer` actor, and `integration` under any other — a worker's `system`
-  actor (`withSystemScope`), or an administrator's queued job
-  (`withSystemScopeActingFor`) that names no impersonator.
-- **A refusal leaves no working basket behind.** Whatever refuses the call — a
-  malformed `source` or a request outside the checkout's schema
+  `customer` actor, and `integration` under any other, such as a worker's
+  `system` actor (`withSystemScope`).
+- **An administrator acting as themselves is refused** with `403 FORBIDDEN`, and
+  so is a job that acts for one (`withSystemScopeActingFor`). The method places
+  whatever the basket holds and checks no line against the administrator's
+  product visibility (`product_visibility_rules`), so an administrator
+  orders for a customer through `POST /api/v1/admin/orders`, which does, or
+  impersonates the customer. The rule holds with `product_visibility_rules`
+  switched off too, and `impersonatorAdminUserId` in the customer context does
+  not lift it.
+- **A refusal leaves no working basket behind.** Whatever refuses the call —
+  its caller, a malformed `source` or a request outside the checkout's schema
   (`422 VALIDATION_FAILED`), or the placement itself — the working basket
   `options.workingBasketId` named is removed.
 - **No permission is checked**, and the customer context is taken as you state
   it: your code vouches that the customer account belongs to that Organization
   and may order for it.
+- **A coupon that no longer counts** refuses an order from the customer's own cart
+  with `409 ORDER_COUPON_REMOVED` (see
+  [A coupon that no longer counts](#a-coupon-that-no-longer-counts)). Read
+  `details.total`, and call `place` again to order at that total.
 - `options` takes `language` (the language a refusal names a product in),
-  `languageTag` and `workingBasketId` beside the options below.
+  `languageTag` (the storefront request's language, recorded as [the order's](#order-language))
+  and `workingBasketId` beside the options below.
 
 `orderPlacementPort.placeOrder` is deprecated since 0.114.0 and runs `place`;
 move to `orderCommandPort.place(ctx, request, options)` (see the upgrade notes
@@ -1247,7 +1680,7 @@ opens its own transaction, and one opened inside yours would commit on its own.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`payment`, `erp`,
-  `erp.orders`, at most 64 characters), recorded as `source` in the audit entry
+  `erp.orders`, at most 64 characters), recorded as the audit entry's own `callerSource`
   beside the actor. It is what tells two integrations apart when both write as
   the system. Any other value is refused with `422 VALIDATION_FAILED` before
   anything is read or written. `payment` and `shipment` also name the actor on
@@ -1269,6 +1702,10 @@ payment status on the `payments` module's own transaction, together with the
 payment row, through `orderPaymentStatusApplyPort` (`@endora-commerce/mod-orders/ports`).
 That port stays: `applyPaymentStatus` is the operator's change, judged by the
 operator's moves and audited, and it opens its own transaction.
+
+`orderPaymentStatusLockPort`, beside it, answers whether a payment is recorded for an order and keeps
+the order's row locked until the caller's transaction ends. `returns` asks it as it finishes a return
+that pays nothing out.
 
 `orders` cannot be switched off, so the port is always available.
 
@@ -1307,10 +1744,10 @@ administrator, then the actor of the request or job:
 | An integration with an API key — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
 | An administrator for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
 | The buyer, as themself — checkout, one-click, reorder | `storefront` | `order.place` |
-| Anyone else — a `system` actor (a worker, another module's call through `orderCommandPort`), or a job finishing work an administrator queued, with no impersonation | `integration` | `order.place` |
+| Anyone else — a `system` actor: a worker, another module's call through `orderCommandPort` | `integration` | `order.place` |
 
-An `integration` entry is told from a buyer's by its actor: the system, or the
-administrator the job runs for, never a customer.
+An `integration` entry is told from a buyer's by its actor: the system, never a
+customer.
 
 An order placed through `orderCommandPort.place` (see *Server-side writes*)
 comes in as `on_behalf` / `order.place_on_behalf` when its customer context
@@ -1326,7 +1763,7 @@ ruling D-302).
 
 **`beforeCommit` runs inside the placement's transaction, last.** By then the
 order and its lines, the stock allocation, the credit reservation, the
-promotion usage rows, the payment row, the proforma and the cart's completion
+promotion usage rows, the payment row and the cart's completion
 are all written. A hook that throws a `CommandHookRefusal` (any `HttpError`)
 refuses the placement: all of it rolls back, usage rows included, the buyer
 gets the hook's status, code and details, and the basket is left as it was (a
@@ -1364,9 +1801,15 @@ sent (best effort).
 - **Access scoping** — `order-access-service.ts` is the single place that
   enforces the buyer's order scope (own orders, or the Organization's with
   `orders.view_organization`, asked of `organizationPermissionPort`); the list,
-  the detail, reorder, clone to a quote request and
-  `OrderReadPort.findByIdForCustomer` all go through it. `invoices` and
-  `returns` reach it through that port.
+  the detail, reorder, clone to a quote request,
+  `OrderReadPort.findByIdForCustomer` and
+  `OrderReadPort.listPurchasesOfProductForCustomer` all go through it. `invoices`
+  and `returns` reach it through that port. `listPurchasesOfProductForCustomer`
+  answers the orders of one product the customer may read — not cancelled,
+  `paid` or `deferred`, placed no later than a given time, newest first, at most
+  20 — each with its lines of that product, a variant's included. With
+  `includeRefunded` it also answers orders refunded as a whole, marked
+  `refunded`.
 - **Panels on the order screen** — the admin zone `order.detail.after` is
   mounted once at the end of an order's screen, below its tabs, and hands a
   contribution `{ orderId }`. A module adds a panel by declaring
@@ -1378,9 +1821,9 @@ sent (best effort).
   mounted once, in a sidebar card beside the tabs, and hands a contribution the
   same `{ orderId }`. Each contribution is a section of that one card. The
   sidebar is drawn only while something fills it, so with nothing contributed
-  the screen has one column, exactly as without the zone. The CRM, Projects and
-  Tasks modules contribute the linked opportunity, the project and the tasks
-  here; contributions to `order.detail.after` keep working unchanged.
+  the screen has one column, exactly as without the zone. The Returns, CRM,
+  Projects and Tasks modules contribute the order's returns, the linked
+  opportunity, the project and the tasks here; contributions to `order.detail.after` keep working unchanged.
 - **Tabs on the order screen** — other modules may add tabs to the order
   screen through the record-tab zone `order.detail.tabs`, which hands a
   contribution the same `{ orderId }`. Contributed tabs come after

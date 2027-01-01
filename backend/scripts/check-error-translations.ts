@@ -402,8 +402,9 @@ export const UNTRANSLATED_ERROR_CODES: ReadonlySet<string> = new Set([
   // customers (1) — same move, same merge request. The four `CUSTOMER_*` record
   // codes went to `customer_accounts` in MR 4, which is D-186 §1's split. Its
   // address code, `CUSTOMER_ADDRESS_NOT_FOUND`, left the enumeration with the
-  // personal address book (`specs/173-b2c-address-book-merge/` release 1); the
-  // code that replaced it ships its sentence in both languages.
+  // personal address book (`specs/173-b2c-address-book-merge/` release 1), and
+  // the code that replaced it, `CUSTOMER_ADDRESS_BOOK_RETIRED`, left with the
+  // book itself in release 2 (issue #762).
   'REGISTRATION_REQUIRES_ORGANIZATION',
   // ksef's seven, re-homed from `_i18n` by D-129's sweep (MR 2, Tier A), left the
   // repository with the module (feature 134, T069).
@@ -467,8 +468,8 @@ export const UNRAISED_ERROR_CODES: ReadonlySet<string> = new Set([
   // blog (5)
   'BLOG_ASSET_KIND_MISMATCH', 'BLOG_CATEGORY_NO_CHANNEL', 'BLOG_POST_NO_CHANNEL',
   'BLOG_POST_NO_LANGUAGE', 'BLOG_SLUG_INVALID',
-  // catalog (3)
-  'FIELD_IMMUTABLE', 'VARIANT_AXIS_MISSING', 'VARIANT_COMBINATION_EXISTS',
+  // catalog (1)
+  'VARIANT_AXIS_MISSING',
   // cms (1)
   'CMS_SCHEMA_UPGRADE_FAILED',
   // credit_limits (1) — also on UNTRANSLATED_ERROR_CODES, on this ground.

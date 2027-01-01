@@ -85,8 +85,8 @@ function setUp(type: ProductType): void {
             {
               productId: PRODUCT_ID,
               perWarehouse: [
-                { warehouseId: WH_A, onHand: 1200, lowStockThreshold: null },
-                { warehouseId: WH_B, onHand: 40, lowStockThreshold: null },
+                { warehouseId: WH_A, onHand: 1200, reserved: 3, reservedNotSent: 1, reservedSent: 2, available: 1197, lowStockThreshold: null },
+                { warehouseId: WH_B, onHand: 40, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 40, lowStockThreshold: null },
               ],
             },
           ],
@@ -148,7 +148,7 @@ describe('product editor tabs are sections, not cards in the card (issue #1488, 
     expectSectionsOnly(panel, [en['productEditor.links.title']!]);
     const kinds = [...topSections(panel)[0]!.querySelectorAll('section[data-slot=editor-section] h3')];
     expect(kinds.map((h) => h.textContent)).toEqual(
-      ['related', 'up_sell', 'cross_sell'].map((kind) => expect.stringContaining(en[`productEditor.links.kind.${kind}`]!)),
+      ['related', 'up_sell', 'cross_sell', 'accessory'].map((kind) => expect.stringContaining(en[`productEditor.links.kind.${kind}`]!)),
     );
   });
 
@@ -194,8 +194,10 @@ describe('product editor tabs are sections, not cards in the card (issue #1488, 
     const panel = await panelWith(en['inventoryTab.stockMgmt.title']!);
     await within(panel).findByText('Warsaw');
     const table = within(panel).getByRole('region', { name: new RegExp(`^${en['inventoryTab.table.title']!}`) });
-    const line = en['inventoryTab.summary.line']!
+    const line = en['inventoryTab.summary.lineReserved']!
       .replace('{onHand}', (1240).toLocaleString())
+      .replace('{reserved}', '3')
+      .replace('{available}', (1237).toLocaleString())
       .replace('{warehouses}', '2');
     expect(table).toHaveAccessibleDescription(line);
   });

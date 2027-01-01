@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import {
   createRequestLanguageResolver,
+  enabledTranslationLanguages,
   isEnabledTranslationLanguage,
   normalise,
   registerTranslationLanguageProvider,
@@ -133,5 +134,42 @@ describe('isEnabledTranslationLanguage — a language code a route may answer in
   it('refuses a tag or a spelling it would have to reduce', () => {
     unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
     for (const value of ['de-AT', 'DE', 'de_AT', '', ' de']) expect(isEnabledTranslationLanguage(value), value).toBe(false);
+  });
+});
+
+/**
+ * Issue #2605 — the enabled translation languages as a list, for a caller that
+ * must cover every one of them (`organizations`' reserved role names) rather than
+ * judge one code. The same set `normalise` and the predicate read: the shipped
+ * languages always, plus the registered provider's answer, read on every call.
+ */
+describe('enabledTranslationLanguages — every language a sentence may be worded in', () => {
+  it('is the shipped set with no provider registered', () => {
+    expect(enabledTranslationLanguages()).toEqual(['en', 'pl']);
+  });
+
+  it("adds the provider's languages, sorted and without duplicates", () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['pl', 'de', 'en', 'cs']));
+    expect(enabledTranslationLanguages()).toEqual(['cs', 'de', 'en', 'pl']);
+  });
+
+  it('keeps English and Polish whatever the provider answers', () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['de']));
+    expect(enabledTranslationLanguages()).toEqual(['de', 'en', 'pl']);
+  });
+
+  it('reads the provider on every call', () => {
+    let enabled = new Set(['en', 'pl']);
+    unregister = registerTranslationLanguageProvider(() => enabled);
+    expect(enabledTranslationLanguages()).toEqual(['en', 'pl']);
+    enabled = new Set(['en', 'pl', 'fr']);
+    expect(enabledTranslationLanguages()).toEqual(['en', 'fr', 'pl']);
+  });
+
+  it('lists only what the predicate accepts: a value that is not a language code is left out', () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['de', 'de-AT', 'DE', '../x', '']));
+    const listed = enabledTranslationLanguages();
+    expect(listed).toEqual(['de', 'en', 'pl']);
+    for (const code of listed) expect(isEnabledTranslationLanguage(code), code).toBe(true);
   });
 });

@@ -141,6 +141,10 @@ function rolePort(known: readonly AdminRoleRecord[]): {
   return { port, lookups: () => lookups };
 }
 
+/** Spec 202 — an unrestricted administrator: the target lookup is what these cases measure. */
+const UNRESTRICTED = { isRestricted: async () => false };
+const SILENT = { warn: () => undefined };
+
 function sessionPort(record: { cookieValue: string; expiresAt: Date }): {
   port: AuthSessionPort;
   created: () => string[];
@@ -367,7 +371,7 @@ describe('admin_users — sessions, roles and the impersonation target over port
     const { port: accounts, scopedLookups } = accountReadPort();
     const { log, actions } = recordingAuditLog();
 
-    const started = await new ImpersonationService(em, sessions, accounts, log).start({
+    const started = await new ImpersonationService(em, sessions, accounts, log, UNRESTRICTED, SILENT).start({
       adminUserId: '00000000-0000-4000-8000-781000000101',
       adminSessionCookieValue: 'admin-cookie',
       customerAccountId: '00000000-0000-4000-8000-781000000102',
@@ -392,7 +396,7 @@ describe('admin_users — sessions, roles and the impersonation target over port
     const { log, actions } = recordingAuditLog();
 
     await expect(
-      new ImpersonationService(em, sessions, accounts, log).start({
+      new ImpersonationService(em, sessions, accounts, log, UNRESTRICTED, SILENT).start({
         adminUserId: '00000000-0000-4000-8000-781000000101',
         adminSessionCookieValue: 'admin-cookie',
         customerAccountId: '00000000-0000-4000-8000-781000000102',

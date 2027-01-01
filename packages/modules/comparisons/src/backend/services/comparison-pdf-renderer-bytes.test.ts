@@ -64,7 +64,7 @@ const VIEW: ComparisonOwnerView = {
 
 describe('ComparisonPdfRenderer.render — byte path smoke test', () => {
   it('produces a valid PDF Buffer beginning with %PDF-', async () => {
-    const renderer = new ComparisonPdfRenderer();
+    const renderer = new ComparisonPdfRenderer({ translate: async () => 'Test PDF' });
     const bytes = await renderer.render(VIEW, { fetcher: new StubAssetFetcher() });
     expect(Buffer.isBuffer(bytes)).toBe(true);
     expect(bytes.length).toBeGreaterThan(100);

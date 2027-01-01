@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-admin-search",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Admin global search: find organizations, customers, orders, quote requests, sales opportunities, products and categories from the command palette, with configurable searchable fields.",
@@ -80,12 +80,12 @@
     "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
-    "fastify": "^5.12.8",
-    "lucide-react": "^1.87.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "fastify": "^5.12.10",
+    "lucide-react": "^1.95.0",
     "react": "^19.3.1",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }

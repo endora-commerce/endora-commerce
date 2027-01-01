@@ -128,6 +128,8 @@ describe('product feeds — admin CRUD [contract]', () => {
     expect(body.data.issuedToken.url).toContain(body.data.issuedToken.token);
     expect(body.data.feed['name']).toBe('Created feed');
     expect(body.data.feed['enabled']).toBe(true);
+    expect(body.data.feed['earlyRunOnChange']).toBe(false);
+    expect(body.data.feed['waitingChange']).toBeNull();
 
     // Reading it back DOES return the link again. This inverts the original
     // FR-046 reading, deliberately: the token is now stored encrypted at rest
@@ -255,6 +257,10 @@ describe('product feeds — admin CRUD [contract]', () => {
         payload: validBody({ schedule: { cron: 'not a cron', timezone: 'Europe/Warsaw' } }),
       });
       expect(badCron.statusCode).toBe(400);
+      expect(badCron.json().error).toMatchObject({
+        code: 'PRODUCT_FEED_SCHEDULE_INVALID',
+        details: { field: 'schedule.cron', code: 'invalid_cron_expression' },
+      });
 
       const badTz = await h.app.inject({
         method: 'POST',
@@ -269,7 +275,16 @@ describe('product feeds — admin CRUD [contract]', () => {
       // The contract's regex is grammatical only, so `60 * * * *` parses. If it
       // were accepted, the operator would see a saved schedule that silently
       // never fires — the failure mode with no error attached.
-      for (const cron of ['60 * * * *', '* 24 * * *', '* * 32 * *', '* * * 13 *', '* * * * 8']) {
+      // Issue #3271: the refusal names the field that is wrong.
+      for (const [cron, code] of [
+        ['60 * * * *', 'minute_out_of_range'],
+        ['* 24 * * *', 'hour_out_of_range'],
+        ['* * 32 * *', 'day_of_month_out_of_range'],
+        ['* * * 13 *', 'month_out_of_range'],
+        ['* * * * 8', 'weekday_out_of_range'],
+        ['*/0 * * * *', 'minute_step_below_one'],
+        ['5-1 * * * *', 'minute_range_reversed'],
+      ] as const) {
         const res = await h.app.inject({
           method: 'POST',
           url: '/api/v1/admin/product-feeds',
@@ -277,6 +292,22 @@ describe('product feeds — admin CRUD [contract]', () => {
           payload: validBody({ schedule: { cron, timezone: 'Europe/Warsaw' } }),
         });
         expect(res.statusCode, cron).toBe(400);
+        expect(res.json().error, cron).toMatchObject({
+          code: 'PRODUCT_FEED_SCHEDULE_INVALID',
+          details: { field: 'schedule.cron', code },
+        });
+      }
+    });
+
+    it('accepts every schedule form the scheduler runs (issue #3271)', async () => {
+      for (const cron of ['0 0 * * 7', '*/90 * * * *', '0 1-23/5 * * 0-7', '0,30 8-18 * * 1,3,5', '0 0 31 4,6 1']) {
+        const res = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/product-feeds',
+          ...ADMIN,
+          payload: validBody({ schedule: { cron, timezone: 'Europe/Warsaw' } }),
+        });
+        expect(res.statusCode, `${cron}: ${res.body}`).toBe(201);
       }
     });
 
@@ -325,6 +356,17 @@ describe('product feeds — admin CRUD [contract]', () => {
       expect(feed['enabled']).toBe(false);
       expect(feed['name']).toBe('Mutable feed');
       expect(Number(feed['version'])).toBe(beforeVersion + 1);
+    });
+
+    it('switches early runs on, and a later edit of something else leaves them on (issue #439)', async () => {
+      const patch = async (payload: Record<string, unknown>) => {
+        const res = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/product-feeds/${feedId}`, ...ADMIN, payload });
+        expect(res.statusCode, res.body).toBe(200);
+        return (res.json() as { data: Record<string, unknown> }).data;
+      };
+      expect((await patch({ earlyRunOnChange: true }))['earlyRunOnChange']).toBe(true);
+      expect((await patch({ name: 'Mutable feed' }))['earlyRunOnChange']).toBe(true);
+      expect((await patch({ earlyRunOnChange: false }))['earlyRunOnChange']).toBe(false);
     });
 
     it('duplicates into an independent feed with its OWN token (FR-022)', async () => {

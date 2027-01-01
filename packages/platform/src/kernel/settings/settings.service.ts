@@ -4,6 +4,7 @@ import { Setting } from './setting.entity.js';
 import { SettingValue } from './setting-value.entity.js';
 import type { SalesChannel } from '../sales-channels/sales-channel.entity.js';
 import type { SettingsCache } from './settings-cache.js';
+import type { SettingsReadOptions } from '../ports/settings.js';
 import {
   createSecretValueSealer,
   decryptSecretValue,
@@ -203,15 +204,22 @@ export class SettingsService {
    * Batch read. Every code is resolved independently; per-code errors are
    * returned as `{ ok: false, error: ... }` instead of throwing, so a single
    * missing code does not poison the whole batch.
+   *
+   * With `options.em` the read is made on that entity manager, past the cache,
+   * and nothing it reads is cached (`SettingsReadOptions`): the cache is
+   * dropped only after a write commits, and a caller reading on its own
+   * transaction under a lock must see the committed row.
    */
   async getMany(
     codes: string[],
     salesChannelId: string | null,
+    options?: SettingsReadOptions,
   ): Promise<Map<string, SettingsReadResult<unknown>>> {
     const out = new Map<string, SettingsReadResult<unknown>>();
+    const em = options?.em === undefined ? undefined : (options.em as EntityManager);
     for (const code of codes) {
       try {
-        const value = await this.getRaw(code, salesChannelId);
+        const value = await this.getRaw(code, salesChannelId, em);
         out.set(code, { ok: true, value });
       } catch (err: unknown) {
         const name = (err as { name?: string }).name ?? 'Error';
@@ -235,26 +243,30 @@ export class SettingsService {
     return out;
   }
 
-  /** Raw-read variant used by `getMany` — no caller schema, returns `unknown`. */
-  private async getRaw(code: string, salesChannelId: string | null): Promise<unknown> {
+  /**
+   * Raw-read variant used by `getMany` — no caller schema, returns `unknown`.
+   * Given `on`, it reads there and leaves the cache alone, both ways.
+   */
+  private async getRaw(code: string, salesChannelId: string | null, on?: EntityManager): Promise<unknown> {
     this.assertChannelId(code, salesChannelId);
+    const cache = on === undefined ? this.cache : undefined;
 
-    if (this.cache) {
-      const cached = await this.cache.get(code, salesChannelId);
+    if (cache) {
+      const cached = await cache.get(code, salesChannelId);
       if (cached.hit) {
         if (cached.notRegistered) throw new SettingNotRegistered(code);
         return this.maybeDecrypt(cached.value, cacheLocation(code, salesChannelId));
       }
     }
 
-    const em = this.emFactory();
+    const em = on ?? this.emFactory();
     const setting = await em.findOne(
       Setting,
       { code },
       { populate: ['salesChannels'] },
     );
     if (!setting) {
-      if (this.cache) await this.cache.setNotRegistered(code, salesChannelId);
+      if (cache) await cache.setNotRegistered(code, salesChannelId);
       throw new SettingNotRegistered(code);
     }
 
@@ -272,7 +284,7 @@ export class SettingsService {
           });
     const resolved = resolveEffectiveValue(setting, value);
     const plain = this.maybeDecrypt(resolved.value, resolved.location);
-    await this.cacheResolved(setting, salesChannelId, resolved.value, plain);
+    if (cache) await this.cacheResolved(setting, salesChannelId, resolved.value, plain);
     return plain;
   }
 

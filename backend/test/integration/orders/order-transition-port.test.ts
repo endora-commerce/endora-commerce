@@ -93,8 +93,11 @@ describe('orderCommandPort.applyStatus', () => {
     });
     expect(entries).toHaveLength(1);
     expect(entries[0]?.stateBefore).toEqual({ status: 'new' });
-    // The caller's `source` is recorded as the entry's (`specs/186-aggregate-ports/` R-18.2).
-    expect(entries[0]?.stateAfter).toEqual({ status: 'paid', source: 'payment' });
+    // The caller's `source` is recorded as the entry's `callerSource` (`specs/186-aggregate-ports/`
+    // R-18.2; issue #2672), never as a key of the state — which is what lets the authorship
+    // reader fall back to `stateAfter.source` for entries recorded before 0.116.0.
+    expect(entries[0]?.stateAfter).toEqual({ status: 'paid' });
+    expect(entries[0]?.callerSource).toBe('payment');
   });
 
   it('reports an order already at the target as already_there, recording nothing', async () => {

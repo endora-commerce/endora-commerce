@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   adminSession,
   everyDeclaredModule,
@@ -190,7 +191,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('organization detail — one card of tabs (#1515)', () => {
-  it('offers five tabs and opens on Overview', async () => {
+  it('offers its tabs and opens on Overview', async () => {
     renderDetail();
     const strip = await tabs();
     expect(strip.map((tab) => tab.textContent?.trim())).toEqual([
@@ -199,6 +200,7 @@ describe('organization detail — one card of tabs (#1515)', () => {
       T('detail.tabs.commerce'),
       T('detail.tabs.tax'),
       T('detail.tabs.sales'),
+      T('detail.tabs.history'),
     ]);
     expect(strip[0]).toHaveAttribute('aria-selected', 'true');
   });
@@ -231,6 +233,66 @@ describe('organization detail — one card of tabs (#1515)', () => {
     expect(names).toContain(C('fulfilment.orgTitle'));
     expect(names).toContain(C('organizations.applicablePriceLists.title'));
     expect(panel.querySelector('[data-slot="card"]')).toBeNull();
+  });
+
+  it('Commerce folds its sections: each heading opens its section, and a folded one says it holds unsaved work', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const panel = await openTab(user, 'detail.tabs.commerce');
+    const notifications = await within(panel).findByRole('button', { name: C('organizations.detail.notificationsCard') });
+    expect(notifications).toHaveAttribute('aria-expanded', 'false');
+    expect(within(panel).getByRole('button', { name: C('organizations.restrictions.title') })).toHaveAttribute('aria-expanded', 'false');
+    // Open the e-mails, type, fold it again: the section says the Save has not sent it.
+    await user.click(notifications);
+    await user.type(within(panel).getByRole('textbox', { name: new RegExp(`^${T('detail.orderConfirmationEmails')}`) }), 'ops@example.com');
+    await user.click(notifications);
+    const region = within(panel).getByRole('region', { name: C('organizations.detail.notificationsCard') });
+    expect(within(region).getByText(C('form.unsavedChanges.hint'))).toBeInTheDocument();
+    await user.click(notifications);
+    expect(within(panel).getByRole('textbox', { name: new RegExp(`^${T('detail.orderConfirmationEmails')}`) })).toHaveValue('ops@example.com');
+  });
+
+  it('starts the Commerce sections of the next organization afresh', async () => {
+    const OTHER_ID = '00000000-0000-4000-8000-000000001516';
+    const OTHER_URL = `/api/v1/admin/organizations/${OTHER_ID}`;
+    const answer = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === OTHER_URL) return { data: { ...company(), id: OTHER_ID, name: 'Globex' } };
+      // The second organization's panels read what the first one's read.
+      return answer(url.startsWith(OTHER_URL) ? url.replace(OTHER_URL, ORG_URL) : url, ...rest);
+    });
+    function GoToOther(): ReactNode {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={(): void => void navigate(`/organizations/${OTHER_ID}?tab=commerce`)}>
+          other
+        </button>
+      );
+    }
+    // Holds what the page relies on: it unmounts its tabs while the next organization loads.
+    const user = userEvent.setup();
+    renderWithSession(
+      <MemoryRouter initialEntries={[`/organizations/${ORG_ID}?tab=commerce`]}>
+        <GoToOther />
+        <Routes>
+          <Route path="/organizations/:id" element={<OrganizationDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      {
+        session: adminSession({ permissions: ['*'] }),
+        presence: modulePresence({ present: everyDeclaredModule() }),
+        contributions: [...PRICE_LISTS_ONLY],
+        bundle,
+      },
+    );
+    const notifications = await screen.findByRole('button', { name: C('organizations.detail.notificationsCard') });
+    await user.click(notifications);
+    expect(notifications).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: 'other' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Globex' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: C('organizations.detail.notificationsCard') })).toHaveAttribute('aria-expanded', 'false'),
+    );
   });
 
   it('opens a tab from ?tab=', async () => {
@@ -282,6 +344,15 @@ describe('organization detail — one card of tabs (#1515)', () => {
     renderDetail({ permissions: ['customers:read', 'customers:manage'] });
     const strip = await tabs();
     expect(strip.map((tab) => tab.textContent?.trim())).not.toContain(T('detail.tabs.sales'));
+  });
+
+  it('the header says the organization status, so it is seen without the moderation section', async () => {
+    renderDetail();
+    await tabs();
+    const header = screen.getByRole('heading', { level: 1, name: 'Acme' }).closest('header');
+    expect(header).not.toBeNull();
+    expect(within(header!).getByText(C('organizationStatusBadge.active'))).toBeInTheDocument();
+    expect(within(header!).getByText(new RegExp(`^${C('organizations.detail.statusLabel')}`))).toBeInTheDocument();
   });
 
   it('the header has the page Save as its one primary and no tax buttons', async () => {

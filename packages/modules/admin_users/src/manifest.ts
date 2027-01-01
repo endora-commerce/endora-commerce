@@ -124,6 +124,21 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'every administrator may start an impersonation as today, and /admin/me carries no restriction',
+      reason:
+        'Spec 202 (FR-099, FR-102; research R-25 decision 3): on the buyer routes an impersonation ' +
+        'acts as the customer, with no administrator line check, so `ImpersonationService` refuses ' +
+        'to start one for an administrator whose role is mapped to a visibility category or ' +
+        'fail-closed, and `GET /admin/me` flags such an administrator for the Admin UI. ' +
+        '`product_visibility_rules` reaches this module transitively, so the edge cannot be a ' +
+        'dependency. Presence is probed in front of the port (`index.ts`, the shared ' +
+        '`createDegradingAdminProductVisibility` shell); absent reads as the system scope, so ' +
+        'nobody is refused, and a call made while present is never caught by the refusal.',
+    },
+    {
       moduleId: 'assets_library',
       name: 'assetReadPort',
       kind: 'degrades-without',
@@ -220,7 +235,8 @@ export const manifest = defineModuleManifest({
    * The action pays one of the fifteen entries `specs/deferred-defects.md`
    * still holds under *"Sixteen modules with an admin screen declare no
    * command-palette action"*. `admin_users:manage` is the code every endpoint
-   * under `/api/v1/admin/admin-users` enforces, which is what
+   * under `/api/v1/admin/admin-users` enforces — the list also answers
+   * `admin_users:read` (issue #177) — which is what
    * `check:action-route-permissions` holds this declaration to.
    *
    * **There is exactly one action and it points at `/admin-users`, not at
@@ -245,7 +261,20 @@ export const manifest = defineModuleManifest({
       weight: 200,
     },
   ],
-  permissions: [{ code: 'customers:impersonate', label: 'Impersonate customers' }],
+  permissions: [
+    { code: 'customers:impersonate', label: 'Impersonate customers' },
+    // Issue #177 — listing administrators without managing them. The list
+    // behind the shared `AdminUserPicker` answers it beside
+    // `admin_users:manage`, so a screen filtering by administrator (the audit
+    // log) needs this code rather than the right to manage accounts. Every
+    // other admin-users endpoint stays on `admin_users:manage`.
+    { code: 'admin_users:read', label: 'View admin users' },
+  ],
+  // Issue #2574 — an `admin_user` entry written in a request that identifies
+  // nobody (an administrator's own sign-in or password-reset paths) keeps the
+  // request's IP address and user agent; an administrator is a platform-global
+  // principal (`specs/conventions/audit-state.md` §7).
+  keepNetworkDetailsObjectTypes: ['admin_user'],
   /**
    * The last three are raised by `AdminUserService`, about this module's own
    * row: `ADMIN_USER_ROLE_REQUIRED` when a create or an edit would leave an
@@ -261,6 +290,9 @@ export const manifest = defineModuleManifest({
     { code: 'ADMIN_AUTHENTICATION_UNAVAILABLE' },
     { code: 'ADMIN_USER_OUTRANKS_ACTOR' },
     { code: 'ADMIN_USER_ROLE_REQUIRED' },
+    // Issue #3912 — the storefront's redemption of a support-session hand-off,
+    // refused for an unknown, expired, used, wrongly bound or withdrawn code.
+    { code: 'IMPERSONATION_HANDOFF_INVALID' },
     // Issue #349 — the role write refuses to make a role require two-step
     // verification where none can be enrolled. Raised while `mfa` may be
     // absent, so this module's bundle translates it; the token says why.

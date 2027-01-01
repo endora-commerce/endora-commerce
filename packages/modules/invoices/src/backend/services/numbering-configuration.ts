@@ -1,8 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type {
-  NumberPatternCollision,
-  NumberingSeries,
-  SettingsAdminPort,
+import {
+  pickLocalized,
+  type NumberPatternCollision,
+  type NumberingSeries,
+  type SettingsAdminPort,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -13,17 +14,18 @@ import { findNumberPatternCollisions } from './invoice-number-collisions.js';
 import {
   PRE_CHANNEL_DEFAULT_PATTERNS,
   effectivePattern,
-  type InvoiceKind,
+  type NumberSeries,
 } from './invoice-number-generator.js';
 
-/** The three numbering settings, in the order an operator meets them. */
-const PATTERN_SETTING_CODE: Record<InvoiceKind, string> = {
+/** The four numbering settings, in the order an operator meets them. */
+const PATTERN_SETTING_CODE: Record<NumberSeries, string> = {
   invoice: INVOICES_SETTING_CODES.NUMBERING_INVOICE_PATTERN,
   proforma: INVOICES_SETTING_CODES.NUMBERING_PROFORMA_PATTERN,
   correction: INVOICES_SETTING_CODES.NUMBERING_CORRECTION_PATTERN,
+  debit_note: INVOICES_SETTING_CODES.NUMBERING_DEBIT_NOTE_PATTERN,
 };
 
-const KINDS: readonly InvoiceKind[] = ['invoice', 'proforma', 'correction'];
+const KINDS: readonly NumberSeries[] = ['invoice', 'proforma', 'correction', 'debit_note'];
 
 /** What this service writes to. `warn` is the report; nothing here blocks boot. */
 export interface NumberingConfigurationLogger {
@@ -120,6 +122,9 @@ export class NumberingConfigurationService {
         // `HttpError`, so an `instanceof` or status test would let it through
         // by accident rather than by decision.
         rethrowIfModuleDisabled(err);
+        // The server and the worker both pin at boot: when the other one has stored the value
+        // meanwhile, nothing went wrong (issue #3200).
+        if (await this.emFactory().fork().findOne(SettingValue, { setting: setting.id, salesChannel: systemDefault.id })) continue;
         // The narrow tolerance, and it is D-95.4 written as code: another
         // channel already carries the historical pattern as an explicit value,
         // so pinning it here would duplicate it and the module's own write
@@ -147,7 +152,7 @@ export class NumberingConfigurationService {
   }
 
   /** Every `(kind, channel)` series the platform currently resolves. */
-  async seriesFor(kind: InvoiceKind): Promise<NumberingSeries[]> {
+  async seriesFor(kind: NumberSeries): Promise<NumberingSeries[]> {
     const em = this.emFactory();
     const channels = await em.find(SalesChannel, {});
     const setting = await em.findOne(Setting, { code: PATTERN_SETTING_CODE[kind] });
@@ -192,7 +197,7 @@ export class NumberingConfigurationService {
 }
 
 /** The `warn` payload — both channel codes, both patterns and the proof. */
-function describeCollision(kind: InvoiceKind, collision: NumberPatternCollision): object {
+function describeCollision(kind: NumberSeries, collision: NumberPatternCollision): object {
   return {
     module: 'invoices',
     kind,
@@ -204,10 +209,10 @@ function describeCollision(kind: InvoiceKind, collision: NumberPatternCollision)
 
 /**
  * A channel's display name. `SalesChannel.name` is a per-language map, so a
- * caller that needs one string picks English, then whatever is there, then the
- * code — which is never empty.
+ * caller that needs one string picks it in `language` (issue #2602: the exact
+ * tag, the same primary language), then English, then whatever is there, then
+ * the code — which is never empty. Without a language, English first.
  */
-export function channelName(channel: SalesChannel): string {
-  const names = channel.name ?? {};
-  return names['en'] ?? Object.values(names)[0] ?? channel.code;
+export function channelName(channel: SalesChannel, language?: string): string {
+  return pickLocalized(channel.name ?? {}, language) || channel.code;
 }

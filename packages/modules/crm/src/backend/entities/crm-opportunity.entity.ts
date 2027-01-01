@@ -5,7 +5,8 @@ import { randomUUID } from 'crypto';
 
 export type CrmOpportunityValueMode = 'manual' | 'computed';
 export type CrmOpportunitySource = 'manual' | 'order' | 'quote_request';
-export type CrmOpportunityClosedKind = 'won' | 'lost';
+/** `closed` — neither won nor lost — since `specs/209-quote-led-crm/` (FR-053). */
+export type CrmOpportunityClosedKind = 'won' | 'lost' | 'closed';
 
 /**
  * A Sales Opportunity — an admin-side record *about* an Organization.
@@ -45,6 +46,9 @@ export class CrmOpportunity {
     | 'closedAt'
     | 'closedKind'
     | 'createdByAdminUserId'
+    | 'payerOrganizationId'
+    | 'personalTextsErasedVersion'
+    | 'personalTextsInBell'
     | 'version'
     | 'createdAt'
     | 'updatedAt';
@@ -105,7 +109,15 @@ export class CrmOpportunity {
   @Property({ type: 'string', length: 16 })
   source: CrmOpportunitySource = 'manual';
 
-  /** Set on entering a `won` / `lost` status, cleared on leaving one. */
+  /**
+   * The Organization that pays (`specs/209-quote-led-crm/` FR-016) — a foreign key
+   * (`on delete restrict`), set only for an Opportunity created in quote-led mode with a payer;
+   * `null` for every other. Moved by an Organization merge as `organizationId` is.
+   */
+  @Property({ type: 'uuid', nullable: true })
+  payerOrganizationId?: string | null;
+
+  /** Set on entering a status that closes (`won`, `lost`, `closed`), cleared on leaving one. */
   @Property({ type: 'datetime', nullable: true })
   @Index()
   closedAt?: Date | null;
@@ -124,6 +136,17 @@ export class CrmOpportunity {
    */
   @Property({ type: 'json' })
   customFieldValues: Record<string, unknown> = {};
+
+  /**
+   * Issue #3914 — the version of the rules under which the texts about an anonymised person were
+   * removed (`commands/erase-personal-opportunity-texts.command.ts`); `null` when they never were.
+   */
+  @Property({ type: 'integer', nullable: true })
+  personalTextsErasedVersion?: number | null;
+
+  /** The bell was off when they were removed: reminders there may still name an Event, and only that is left to do. */
+  @Property({ type: 'boolean', default: false })
+  personalTextsInBell: boolean = false;
 
   /** Optimistic concurrency on PATCH (`If-Match`). */
   @Property({ type: 'integer' })

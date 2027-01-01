@@ -167,13 +167,27 @@ describe('customer sign-in through the throttle', () => {
   });
 });
 
+/**
+ * The two halves of a request by e-mail address, run the way the storefront
+ * runs them: the request counts, and only a counted request reaches the
+ * consumer that issues (#2548 — one method used to do both).
+ */
+async function requestThenIssue(
+  service: PasswordResetService,
+  email: string,
+  context?: { knownDevice?: string },
+): Promise<{ rawToken: string | null }> {
+  await service.countResetRequest(email, context);
+  return service.issueResetToken(email);
+}
+
 describe('password-reset request through the throttle', () => {
   it('counts every request per folded address, as a failure, and retires the earlier tokens', async () => {
     const { em, created, outstanding } = entityManager(await buyer());
     const t = recordingThrottle();
     const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
 
-    const { rawToken } = await service.requestReset('Buyer@Example.TEST', {
+    const { rawToken } = await requestThenIssue(service, 'Buyer@Example.TEST', {
       knownDevice: 'v1.c-1.old.stamp',
     });
 
@@ -181,7 +195,7 @@ describe('password-reset request through the throttle', () => {
     expect(t.attempts).toEqual([
       { factor: 'password_reset', account: 'buyer@example.test', knownDevice: 'v1.c-1.old.stamp' },
     ]);
-    expect(t.results).toEqual([{ ok: false, customerAccountId: 'c-1' }]);
+    expect(t.results).toEqual([{ ok: false }]);
     expect(created).toHaveLength(1);
     expect(outstanding.every((token) => token.consumedAt instanceof Date)).toBe(true);
   });
@@ -191,7 +205,7 @@ describe('password-reset request through the throttle', () => {
     const t = recordingThrottle();
     const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
 
-    await expect(service.requestReset('nobody@example.test')).resolves.toEqual({ rawToken: null });
+    await expect(requestThenIssue(service, 'nobody@example.test')).resolves.toEqual({ rawToken: null });
     expect(t.results).toEqual([{ ok: false }]);
     expect(created).toEqual([]);
   });
@@ -202,7 +216,7 @@ describe('password-reset request through the throttle', () => {
     const t = recordingThrottle(refusal);
     const service = new PasswordResetService(() => em, sessions, undefined, undefined, t.throttle);
 
-    await expect(service.requestReset('buyer@example.test')).rejects.toBe(refusal);
+    await expect(requestThenIssue(service, 'buyer@example.test')).rejects.toBe(refusal);
     expect(created).toEqual([]);
   });
 });

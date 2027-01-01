@@ -19,10 +19,12 @@ import type { ProductValueOverride as ProductValueOverrideRow } from '../../../p
 import type { ProductVariant as ProductVariantRow } from '../../../packages/modules/catalog/src/backend/entities/product-variant.entity.js';
 import type { Address as AddressRow } from '../../../packages/modules/addresses/src/backend/entities/address.entity.js';
 import type { AnalyticsEvent as AnalyticsEventRow } from '../../../packages/modules/analytics/src/backend/entities/analytics-event.entity.js';
+import type { LinkedInConversionMapping as LinkedInConversionMappingRow } from '../../../packages/modules/linkedin_ads/src/backend/entities/linkedin-conversion-mapping.entity.js';
 import type { CreditLimit as CreditLimitRow } from '../../../packages/modules/credit_limits/src/backend/entities/credit-limit.entity.js';
 import type { CreditLimitReservation as CreditLimitReservationRow } from '../../../packages/modules/credit_limits/src/backend/entities/credit-limit-reservation.entity.js';
 import type { Currency as CurrencyRow } from '../../../packages/modules/currencies/src/backend/entities/currency.entity.js';
 import type { GaCustomEvent as GaCustomEventRow } from '../../../packages/modules/google_analytics/src/backend/entities/ga-custom-event.entity.js';
+import type { MetaCustomEventMapping as MetaCustomEventMappingRow } from '../../../packages/modules/meta_ads/src/backend/entities/meta-custom-event-mapping.entity.js';
 import type { Language as LanguageRow } from '../../../packages/modules/languages/src/backend/entities/language.entity.js';
 import type { TranslationBundle as TranslationBundleRow } from '../../../packages/modules/_i18n/src/backend/entities/translation-bundle.entity.js';
 import type { PaymentMethod as PaymentMethodRow } from '../../../packages/modules/payment_methods/src/backend/entities/payment-method.entity.js';
@@ -44,6 +46,7 @@ import type { NewsletterAutomationRun as NewsletterAutomationRunRow } from '../.
 import type { NewsletterCampaign as NewsletterCampaignRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-campaign.entity.js';
 import type { NewsletterCustomField as NewsletterCustomFieldRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-custom-field.entity.js';
 import type { NewsletterEmailBlock as NewsletterEmailBlockRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-email-block.entity.js';
+import type { NewsletterEngagementEvent as NewsletterEngagementEventRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-engagement-event.entity.js';
 import type { NewsletterSendRecord as NewsletterSendRecordRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-send-record.entity.js';
 import type { NewsletterSubscriber as NewsletterSubscriberRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-subscriber.entity.js';
 import type { NewsletterSubscriberTag as NewsletterSubscriberTagRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-subscriber-tag.entity.js';
@@ -51,6 +54,7 @@ import type { NewsletterSuppression as NewsletterSuppressionRow } from '../../..
 import type { NewsletterTag as NewsletterTagRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-tag.entity.js';
 import type { PromptActionRequest as PromptActionRequestRow } from '../../../packages/modules/prompt_actions/src/backend/entities/prompt-action-request.entity.js';
 import type { Refund as RefundRow } from '../../../packages/modules/returns/src/backend/entities/refund.entity.js';
+import type { ReturnWithdrawalStatement as ReturnWithdrawalStatementRow } from '../../../packages/modules/returns/src/backend/entities/return-withdrawal-statement.entity.js';
 import type { ReturnCase as ReturnCaseRow } from '../../../packages/modules/returns/src/backend/entities/return-case.entity.js';
 import type { ReturnCaseAttachment as ReturnCaseAttachmentRow } from '../../../packages/modules/returns/src/backend/entities/return-case-attachment.entity.js';
 import type { ReturnCaseClause as ReturnCaseClauseRow } from '../../../packages/modules/returns/src/backend/entities/return-case-clause.entity.js';
@@ -86,8 +90,10 @@ import type { CustomFieldDefinition as CustomFieldDefinitionRow } from '../../..
 import type { CustomFieldOption as CustomFieldOptionRow } from '../../../packages/modules/custom_fields/src/backend/entities/custom-field-option.entity.js';
 import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-override.entity.js';
 import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
-import type { CustomerAddress as CustomerAddressRow } from '../../../packages/modules/customers/src/backend/entities/customer-address.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
+import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
+import type { CustomerCommunicationConsentProof as CustomerCommunicationConsentProofRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent-proof.entity.js';
+import type { CustomerAccountValueChange as CustomerAccountValueChangeRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account-value-change.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
 import type { PasswordResetToken as PasswordResetTokenRow } from '../../../packages/modules/customer_accounts/src/backend/entities/password-reset-token.entity.js';
 import type { AvailabilityNotification as AvailabilityNotificationRow } from '../../../packages/modules/inventory/src/backend/entities/availability-notification.entity.js';
@@ -139,6 +145,7 @@ import type { OrderAppliedPromotion as OrderAppliedPromotionRow } from '../../..
 import type { OrderPlacementIntent as OrderPlacementIntentRow } from '../../../packages/modules/orders/src/backend/entities/order-placement-intent.entity.js';
 import type { OrderTransitionEffect as OrderTransitionEffectRow } from '../../../packages/modules/orders/src/backend/entities/order-transition-effect.entity.js';
 import type { Payment as PaymentRow } from '../../../packages/modules/payments/src/backend/entities/payment.entity.js';
+import type { PaymentRefundRecord as PaymentRefundRecordRow } from '../../../packages/modules/payments/src/backend/entities/payment-refund-record.entity.js';
 import type { CrmOpportunity as CrmOpportunityRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity.entity.js';
 import type { CrmOpportunityAttachment as CrmOpportunityAttachmentRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-attachment.entity.js';
 import type { CrmOpportunityComment as CrmOpportunityCommentRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-comment.entity.js';
@@ -147,6 +154,7 @@ import type { CrmMessageReadBaseline as CrmMessageReadBaselineRow } from '../../
 import type { CrmOpportunityMessageRead as CrmOpportunityMessageReadRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-message-read.entity.js';
 import type { CrmOpportunityLink as CrmOpportunityLinkRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-link.entity.js';
 import type { CrmOpportunityReference as CrmOpportunityReferenceRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-reference.entity.js';
+import type { CrmOpportunityStall as CrmOpportunityStallRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-stall.entity.js';
 import type { CrmOpportunityStatus as CrmOpportunityStatusRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status.entity.js';
 import type { CrmOpportunityStatusHistory as CrmOpportunityStatusHistoryRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-history.entity.js';
 import type { CrmOpportunityStatusTransition as CrmOpportunityStatusTransitionRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-transition.entity.js';
@@ -157,10 +165,19 @@ import type { CrmStatusPropagation as CrmStatusPropagationRow } from '../../../p
 import type { CrmTag as CrmTagRow } from '../../../packages/modules/crm/src/backend/entities/crm-tag.entity.js';
 import type { CrmValueCountingStatus as CrmValueCountingStatusRow } from '../../../packages/modules/crm/src/backend/entities/crm-value-counting-status.entity.js';
 import type { CrmOpportunityListSavedView as CrmOpportunityListSavedViewRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-list-saved-view.entity.js';
+import type { CrmQuoteOpportunity as CrmQuoteOpportunityRow } from '../../../packages/modules/crm/src/backend/entities/crm-quote-opportunity.entity.js';
+import type { CrmQuoteTriggerMapping as CrmQuoteTriggerMappingRow } from '../../../packages/modules/crm/src/backend/entities/crm-quote-trigger-mapping.entity.js';
+import type { CrmQuoteTriggerOutcome as CrmQuoteTriggerOutcomeRow } from '../../../packages/modules/crm/src/backend/entities/crm-quote-trigger-outcome.entity.js';
+import type { CrmSeedMark as CrmSeedMarkRow } from '../../../packages/modules/crm/src/backend/entities/crm-seed-mark.entity.js';
 import type { Form as FormRow } from '../../../packages/modules/forms/src/backend/entities/form.entity.js';
 import type { FormVersion as FormVersionRow } from '../../../packages/modules/forms/src/backend/entities/form-version.entity.js';
 import type { FormEntry as FormEntryRow } from '../../../packages/modules/forms/src/backend/entities/form-entry.entity.js';
 import type { FormEntryNote as FormEntryNoteRow } from '../../../packages/modules/forms/src/backend/entities/form-entry-note.entity.js';
+import type { ProductReview as ProductReviewRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review.entity.js';
+import type { ProductReviewReport as ProductReviewReportRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-report.entity.js';
+import type { ProductReviewRatingSummary as ProductReviewRatingSummaryRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-rating-summary.entity.js';
+import type { ProductReviewRequest as ProductReviewRequestRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-request.entity.js';
+import type { ProductReviewAuthorWrite as ProductReviewAuthorWriteRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-author-write.entity.js';
 import type { Task as TaskRow } from '../../../packages/modules/tasks/src/backend/entities/task.entity.js';
 import type { TaskAssignee as TaskAssigneeRow } from '../../../packages/modules/tasks/src/backend/entities/task-assignee.entity.js';
 import type { TaskTagAssignment as TaskTagAssignmentRow } from '../../../packages/modules/tasks/src/backend/entities/task-tag-assignment.entity.js';
@@ -281,6 +298,11 @@ export const GaCustomEvent = classNamed<GaCustomEventRow>(
   'google_analytics',
   'GaCustomEvent',
 );
+export const MetaCustomEventMapping = classNamed<MetaCustomEventMappingRow>(
+  installedModuleEntities,
+  'meta_ads',
+  'MetaCustomEventMapping',
+);
 
 export const CreditLimit = classNamed<CreditLimitRow>(
   installedModuleEntities,
@@ -297,6 +319,11 @@ export const Promotion = classNamed<PromotionRow>(
   installedModuleEntities,
   'promotions',
   'Promotion',
+);
+export const LinkedInConversionMapping = classNamed<LinkedInConversionMappingRow>(
+  installedModuleEntities,
+  'linkedin_ads',
+  'LinkedInConversionMapping',
 );
 
 export const Address = classNamed<AddressRow>(installedModuleEntities, 'addresses', 'Address');
@@ -316,6 +343,7 @@ export const Address = classNamed<AddressRow>(installedModuleEntities, 'addresse
 export const Order = classNamed<OrderRow>(installedModuleEntities, 'orders', 'Order');
 
 export const Payment = classNamed<PaymentRow>(installedModuleEntities, 'payments', 'Payment');
+export const PaymentRefundRecord = classNamed<PaymentRefundRecordRow>(installedModuleEntities, 'payments', 'PaymentRefundRecord');
 
 export const OrderItem = classNamed<OrderItemRow>(installedModuleEntities, 'orders', 'OrderItem');
 
@@ -551,6 +579,11 @@ export const NewsletterEmailBlock = classNamed<NewsletterEmailBlockRow>(
   'newsletter',
   'NewsletterEmailBlock',
 );
+export const NewsletterEngagementEvent = classNamed<NewsletterEngagementEventRow>(
+  installedModuleEntities,
+  'newsletter',
+  'NewsletterEngagementEvent',
+);
 export const NewsletterSendRecord = classNamed<NewsletterSendRecordRow>(
   installedModuleEntities,
   'newsletter',
@@ -611,6 +644,11 @@ export const ReturnGuestVerification = classNamed<ReturnGuestVerificationRow>(
   installedModuleEntities,
   'returns',
   'ReturnGuestVerification',
+);
+export const ReturnWithdrawalStatement = classNamed<ReturnWithdrawalStatementRow>(
+  installedModuleEntities,
+  'returns',
+  'ReturnWithdrawalStatement',
 );
 export const ReturnReason = classNamed<ReturnReasonRow>(
   installedModuleEntities,
@@ -798,15 +836,25 @@ export const FormLayoutOperation = classNamed<FormLayoutOperationRow>(
   'custom_fields',
   'FormLayoutOperation',
 );
-export const CustomerAddress = classNamed<CustomerAddressRow>(
-  installedModuleEntities,
-  'customers',
-  'CustomerAddress',
-);
 export const CustomerAccount = classNamed<CustomerAccountRow>(
   installedModuleEntities,
   'customer_accounts',
   'CustomerAccount',
+);
+export const CustomerCommunicationConsent = classNamed<CustomerCommunicationConsentRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerCommunicationConsent',
+);
+export const CustomerCommunicationConsentProof = classNamed<CustomerCommunicationConsentProofRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerCommunicationConsentProof',
+);
+export const CustomerAccountValueChange = classNamed<CustomerAccountValueChangeRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerAccountValueChange',
 );
 export const CustomerGroup = classNamed<CustomerGroupRow>(
   installedModuleEntities,
@@ -1127,6 +1175,7 @@ export const CrmMessageReadBaseline = classNamed<CrmMessageReadBaselineRow>(inst
 export const CrmOpportunityMessageRead = classNamed<CrmOpportunityMessageReadRow>(installedModuleEntities, 'crm', 'CrmOpportunityMessageRead');
 export const CrmOpportunityLink = classNamed<CrmOpportunityLinkRow>(installedModuleEntities, 'crm', 'CrmOpportunityLink');
 export const CrmOpportunityReference = classNamed<CrmOpportunityReferenceRow>(installedModuleEntities, 'crm', 'CrmOpportunityReference');
+export const CrmOpportunityStall = classNamed<CrmOpportunityStallRow>(installedModuleEntities, 'crm', 'CrmOpportunityStall');
 export const CrmOpportunityStatus = classNamed<CrmOpportunityStatusRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatus');
 export const CrmOpportunityStatusHistory = classNamed<CrmOpportunityStatusHistoryRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusHistory');
 export const CrmOpportunityStatusTransition = classNamed<CrmOpportunityStatusTransitionRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusTransition');
@@ -1137,11 +1186,20 @@ export const CrmStatusPropagation = classNamed<CrmStatusPropagationRow>(installe
 export const CrmTag = classNamed<CrmTagRow>(installedModuleEntities, 'crm', 'CrmTag');
 export const CrmValueCountingStatus = classNamed<CrmValueCountingStatusRow>(installedModuleEntities, 'crm', 'CrmValueCountingStatus');
 export const CrmOpportunityListSavedView = classNamed<CrmOpportunityListSavedViewRow>(installedModuleEntities, 'crm', 'CrmOpportunityListSavedView');
+export const CrmQuoteOpportunity = classNamed<CrmQuoteOpportunityRow>(installedModuleEntities, 'crm', 'CrmQuoteOpportunity');
+export const CrmQuoteTriggerMapping = classNamed<CrmQuoteTriggerMappingRow>(installedModuleEntities, 'crm', 'CrmQuoteTriggerMapping');
+export const CrmQuoteTriggerOutcome = classNamed<CrmQuoteTriggerOutcomeRow>(installedModuleEntities, 'crm', 'CrmQuoteTriggerOutcome');
+export const CrmSeedMark = classNamed<CrmSeedMarkRow>(installedModuleEntities, 'crm', 'CrmSeedMark');
 // `tasks` — every class of the module (`specs/165-task-management/` T014).
 export const Form = classNamed<FormRow>(installedModuleEntities, 'forms', 'Form');
 export const FormVersion = classNamed<FormVersionRow>(installedModuleEntities, 'forms', 'FormVersion');
 export const FormEntry = classNamed<FormEntryRow>(installedModuleEntities, 'forms', 'FormEntry');
 export const FormEntryNote = classNamed<FormEntryNoteRow>(installedModuleEntities, 'forms', 'FormEntryNote');
+export const ProductReview = classNamed<ProductReviewRow>(installedModuleEntities, 'product_reviews', 'ProductReview');
+export const ProductReviewReport = classNamed<ProductReviewReportRow>(installedModuleEntities, 'product_reviews', 'ProductReviewReport');
+export const ProductReviewRatingSummary = classNamed<ProductReviewRatingSummaryRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRatingSummary');
+export const ProductReviewRequest = classNamed<ProductReviewRequestRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRequest');
+export const ProductReviewAuthorWrite = classNamed<ProductReviewAuthorWriteRow>(installedModuleEntities, 'product_reviews', 'ProductReviewAuthorWrite');
 export const Task = classNamed<TaskRow>(installedModuleEntities, 'tasks', 'Task');
 export const TaskAssignee = classNamed<TaskAssigneeRow>(installedModuleEntities, 'tasks', 'TaskAssignee');
 export const TaskTagAssignment = classNamed<TaskTagAssignmentRow>(installedModuleEntities, 'tasks', 'TaskTagAssignment');
@@ -1180,6 +1238,11 @@ export type Form = FormRow;
 export type FormVersion = FormVersionRow;
 export type FormEntry = FormEntryRow;
 export type FormEntryNote = FormEntryNoteRow;
+export type ProductReview = ProductReviewRow;
+export type ProductReviewReport = ProductReviewReportRow;
+export type ProductReviewRatingSummary = ProductReviewRatingSummaryRow;
+export type ProductReviewRequest = ProductReviewRequestRow;
+export type ProductReviewAuthorWrite = ProductReviewAuthorWriteRow;
 export type Task = TaskRow;
 export type TaskAssignee = TaskAssigneeRow;
 export type TaskTagAssignment = TaskTagAssignmentRow;

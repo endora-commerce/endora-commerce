@@ -11,6 +11,22 @@ describe('NewsletterTokenHelper', () => {
     expect(claims).toEqual({ id: 'sub-1' });
   });
 
+  it('mints a confirmation token with the queued expiry second', () => {
+    const claims = { id: 'sub-1', signupId: 'signup-1' };
+    const exp = now + 60;
+    const token = helper.mint('confirm', claims, exp, 0);
+
+    expect(typeof token).toBe('string');
+    expect(exp).toBe(now + 60);
+    expect(helper.verify(token, 'confirm', exp)).toEqual(claims);
+    expect(helper.verify(token, 'confirm', exp + 1)).toBeNull();
+  });
+
+  it('carries the sign-up and the page language of a confirmation link', () => {
+    const claims = { id: 'sub-1', signupId: 'signup-1', language: 'pl-PL' };
+    expect(helper.verify(helper.mint('confirm', claims, 3600, now), 'confirm', now)).toEqual(claims);
+  });
+
   it('preserves the optional linkId for click tracking', () => {
     const token = helper.mint('click', { id: 'rec-1', linkId: 'cta-2' }, 3600, now);
     expect(helper.verify(token, 'click', now)).toEqual({ id: 'rec-1', linkId: 'cta-2' });
@@ -40,6 +56,11 @@ describe('NewsletterTokenHelper', () => {
   it('rejects a token used for the wrong purpose', () => {
     const token = helper.mint('confirm', { id: 'sub-1' }, 3600, now);
     expect(helper.verify(token, 'unsubscribe', now)).toBeNull();
+  });
+
+  it('takes an unsubscribe token however old it is', () => {
+    const token = helper.mint('unsubscribe', { id: 'sub-1' }, 60, 1_000);
+    expect(helper.verify(token, 'unsubscribe', 1_000 + 10 * 365 * 24 * 3600)).toEqual({ id: 'sub-1' });
   });
 
   it('rejects an expired token', () => {

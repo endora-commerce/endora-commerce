@@ -1,34 +1,37 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   invalidateShoppingListMembership,
   loadShoppingListMembership,
+  membershipKey,
 } from '../lib/shoppingListMembership';
 import {
   addToDefaultListAction,
   removeFromDefaultListAction,
 } from '../lib/actions/shoppingList';
 import { addRfqDraftItem } from '../lib/rfqDraft';
-import { addProductToCartAction, getCommerceAbilitiesAction } from '../lib/actions/cart';
+import { CartAddedPopup } from './CartAddedPopup';
+import { ADD_TO_CART_IDLE, nextAddToCartToken, type AddToCartResult } from '../lib/cartAddState';
+import { addProductToCartAction, getProductCardStateAction } from '../lib/actions/cart';
 import {
   cardActionVisibility,
   VISITOR_ABILITIES,
   type CommerceAbilities,
   type ProductCardButtonsConfig,
 } from '../lib/commerce-permissions';
-import { channelHeaders } from '../lib/channel/channel-header';
 import { cardAddToCartPayload, quoteAddQuantity } from '../lib/orderMinimum';
 import { productCardActionLabels, type CardActionState } from '../lib/buyActionLabels';
 import { useTranslator } from '../lib/i18n/translation-overrides';
-import { useLocalizedPath } from '../lib/i18n/localized-link';
+import { LocalizedAnchor, useLocalizedPath } from '../lib/i18n/localized-link';
 import { withModulePresence, type ModuleActionPresence } from '../lib/module-action-presence';
 
 /**
  * Product-card action buttons (add to cart / add to shopping list / add to
  * quote), each gated by a Settings-module toggle resolved through
- * `/api/v1/storefront/settings/product-card-buttons`. The settings are fetched
- * once per page load and shared by every card via a module-level cache.
+ * `/api/v1/storefront/settings/product-card-buttons`. A server action reads them,
+ * with what the buyer's role allows, once per page load for every card.
  *
  * "Add to shopping list" adds the product to the customer's default list and
  * dispatches `b2b:shopping-list:changed` so the header heart badge updates;
@@ -36,9 +39,8 @@ import { withModulePresence, type ModuleActionPresence } from '../lib/module-act
  * product page's quote section (full quantity / variant selection lives there).
  *
  * `specs/170-organization-roles/` (FR-057): a button also needs the buyer's
- * role to allow it (`cardActionVisibility`); what the role allows is read once
- * per page load through a server action, beside the settings, so a list-only
- * member's cards offer no cart button. A visitor keeps every button (PR-4).
+ * role to allow it (`cardActionVisibility`), so a list-only member's cards
+ * offer no cart button. A visitor keeps every button (PR-4).
  *
  * Issue #672 (Principle XVII item 5): a button also needs its module to be
  * present. What is present is the server card's `presence` prop — never asked
@@ -46,47 +48,45 @@ import { withModulePresence, type ModuleActionPresence } from '../lib/module-act
  * membership is not read either.
  */
 
-type ButtonsConfig = ProductCardButtonsConfig;
-
 /** Settings and abilities, resolved together so the card renders once, in its final shape. */
 interface CardState {
-  config: ButtonsConfig;
+  config: ProductCardButtonsConfig;
   abilities: CommerceAbilities;
 }
 
-/** Per channel: the toggles are channel-scoped settings. */
-const cachedConfig = new Map<string, Promise<ButtonsConfig>>();
+/** Shown when the toggles stay unreadable: they are a matter of display, and the backend guards every action. */
+const EVERY_BUTTON: ProductCardButtonsConfig = {
+  showAddToCart: true,
+  showAddToShoppingList: true,
+  showAddToQuote: true,
+};
 
-function loadConfig(apiBase: string, channelCode: string | undefined): Promise<ButtonsConfig> {
-  const key = channelCode ?? '';
-  let config = cachedConfig.get(key);
-  if (!config) {
-    config = fetch(`${apiBase}/api/v1/storefront/settings/product-card-buttons`, {
-      method: 'GET',
-      headers: { Accept: 'application/json', ...channelHeaders(channelCode) },
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('settings'))))
-      .then((body: { data: ButtonsConfig }) => body.data)
-      .catch(() => ({ showAddToCart: true, showAddToShoppingList: true, showAddToQuote: true }));
-    cachedConfig.set(key, config);
+/** How long to wait before asking again for toggles that could not be read. */
+const RETRY_DELAYS_MS = [1_000, 3_000];
+
+async function readCardState(): Promise<CardState> {
+  let abilities = VISITOR_ABILITIES;
+  for (let attempt = 0; ; attempt += 1) {
+    const state = await getProductCardStateAction().catch(() => null);
+    if (state) abilities = state.abilities;
+    if (state?.buttons) return { config: state.buttons, abilities };
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) return { config: EVERY_BUTTON, abilities };
+    await new Promise((resolve) => setTimeout(resolve, delay));
   }
-  return config;
 }
 
-/** The buyer's abilities, once per page load; on any failure the visitor's (the backend still guards). */
-let cachedAbilities: Promise<CommerceAbilities> | null = null;
+let cachedState: Promise<CardState> | null = null;
 
-function loadAbilities(): Promise<CommerceAbilities> {
-  cachedAbilities ??= getCommerceAbilitiesAction().catch(() => VISITOR_ABILITIES);
-  return cachedAbilities;
+/** Once per page load, for every card; the cards show nothing until it answers. */
+function loadCardState(): Promise<CardState> {
+  cachedState ??= readCardState();
+  return cachedState;
 }
 
 type ActionState = CardActionState;
 
 export function ProductCardActions(props: {
-  apiBase: string;
-  /** The active sales channel, sent on the settings read. Supplied by the layout's page. */
-  salesChannelCode: string | undefined;
   productId: string;
   productSlug: string;
   /** Display name carried into the client-side quote-request draft. */
@@ -110,12 +110,19 @@ export function ProductCardActions(props: {
    * they were Polish literals whatever the page's language). Polish when absent, as before.
    */
   locale?: string | undefined;
+  /**
+   * Issue #3558 — a configurable product: basket, list and quote all need a variant, so the card
+   * leads to the product page to choose one instead of adding.
+   */
+  needsVariant?: boolean | undefined;
   /** Which action modules are present, resolved by the server page (issue #672). */
   presence: ModuleActionPresence;
 }): ReactNode {
   const translate = useTranslator(props.locale ?? 'pl-PL');
   const [cfg, setCfg] = useState<CardState | null>(null);
   const [cartState, setCartState] = useState<ActionState>('idle');
+  /** Shown only for an add that withdrew the cart's approval: the button's tooltip has no room for it. */
+  const [withdrawn, setWithdrawn] = useState<AddToCartResult>(ADD_TO_CART_IDLE);
   const [listState, setListState] = useState<ActionState>('idle');
   /** Whether this product is currently in the customer's default list. */
   const localize = useLocalizedPath();
@@ -124,15 +131,13 @@ export function ProductCardActions(props: {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadConfig(props.apiBase, props.salesChannelCode), loadAbilities()]).then(
-      ([config, abilities]) => {
-        if (!cancelled) setCfg({ config, abilities });
-      },
-    );
+    void loadCardState().then((state) => {
+      if (!cancelled) setCfg(state);
+    });
     return () => {
       cancelled = true;
     };
-  }, [props.apiBase, props.salesChannelCode]);
+  }, []);
 
   // Reflect default-list membership on the heart, and keep it in sync when any
   // other card (or the header) changes the list via `b2b:shopping-list:changed`.
@@ -142,7 +147,7 @@ export function ProductCardActions(props: {
     let cancelled = false;
     const sync = (): void => {
       void loadShoppingListMembership().then((m) => {
-        if (!cancelled) setInList(m.byProduct.has(props.productId));
+        if (!cancelled) setInList(m.byLine.has(membershipKey(props.productId)));
       });
     };
     sync();
@@ -151,7 +156,7 @@ export function ProductCardActions(props: {
       cancelled = true;
       window.removeEventListener('b2b:shopping-list:changed', sync);
     };
-  }, [props.apiBase, props.productId, listsPresent]);
+  }, [props.productId, listsPresent]);
 
   if (!cfg) return null;
 
@@ -167,6 +172,9 @@ export function ProductCardActions(props: {
       );
       if (!res.ok) throw new Error('cart');
       window.dispatchEvent(new CustomEvent('b2b:cart:changed'));
+      if (res.approvalWithdrawn) {
+        setWithdrawn((prev) => ({ status: 'success', token: nextAddToCartToken(prev), approvalWithdrawn: true }));
+      }
       setCartState('done');
       window.setTimeout(() => setCartState('idle'), 1500);
     } catch {
@@ -182,7 +190,7 @@ export function ProductCardActions(props: {
     setListState('busy');
     try {
       const membership = await loadShoppingListMembership();
-      const existingItemId = membership.byProduct.get(props.productId);
+      const existingItemId = membership.byLine.get(membershipKey(props.productId));
 
       if (existingItemId && membership.listId) {
         const res = await removeFromDefaultListAction({
@@ -194,7 +202,7 @@ export function ProductCardActions(props: {
           return;
         }
         if (!res.ok) throw new Error('list');
-        membership.byProduct.delete(props.productId);
+        membership.byLine.delete(membershipKey(props.productId));
         setInList(false);
       } else {
         const res = await addToDefaultListAction({ productId: props.productId, quantity: 1 });
@@ -207,7 +215,7 @@ export function ProductCardActions(props: {
         // membership map to learn it for a later removal.
         invalidateShoppingListMembership();
         const fresh = await loadShoppingListMembership(true);
-        setInList(fresh.byProduct.has(props.productId));
+        setInList(fresh.byLine.has(membershipKey(props.productId)));
       }
       window.dispatchEvent(new CustomEvent('b2b:shopping-list:changed'));
       setListState('idle');
@@ -249,9 +257,19 @@ export function ProductCardActions(props: {
     addToCartLabel: props.addToCartMinimumLabel,
   });
 
+  const chooseVariant = translate('card.chooseVariant');
   return (
     <div className="mt-[10px] flex flex-wrap gap-[6px]">
-      {visible.list ? (
+      {props.needsVariant ? (
+        <LocalizedAnchor
+          href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
+          className="btn btn--outline btn--sm"
+          aria-label={`${chooseVariant}: ${props.productName}`}
+        >
+          {chooseVariant}
+        </LocalizedAnchor>
+      ) : null}
+      {visible.list && !props.needsVariant ? (
         <WithTooltip label={labels.list}>
           <button
             type="button"
@@ -265,7 +283,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {visible.quote ? (
+      {visible.quote && !props.needsVariant ? (
         <WithTooltip label={labels.quote}>
           <button
             type="button"
@@ -277,7 +295,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {visible.cart ? (
+      {visible.cart && !props.needsVariant ? (
         <WithTooltip label={labels.cart}>
           <button
             type="button"
@@ -290,6 +308,10 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
+      {/* On the page, not in the card: a card moves under the pointer, and would hold a fixed popup in itself. */}
+      {withdrawn.status === 'success'
+        ? createPortal(<CartAddedPopup state={withdrawn} locale={props.locale ?? 'pl-PL'} />, document.body)
+        : null}
     </div>
   );
 }
@@ -305,7 +327,7 @@ function WithTooltip({ label, children }: { label: string; children: ReactNode }
       {children}
       <span
         role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[11px] text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover/tip:opacity-100 group-hover/tip:delay-700 group-focus-within/tip:opacity-100"
+        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[11px] text-surface opacity-0 shadow-sm transition-opacity duration-150 group-hover/tip:opacity-100 group-hover/tip:delay-700 group-focus-within/tip:opacity-100"
       >
         {label}
       </span>

@@ -1,11 +1,14 @@
 import type { DocumentTemplateContent } from '@endora-commerce/contracts';
-import { QUOTE_DOCUMENT_TEXTS, type QuoteDocumentLanguage } from './texts.js';
+import { QUOTE_DOCUMENT_TEXTS, type QuoteDocumentLanguage, type QuoteDocumentTexts } from '../../document/texts.js';
 import { QUOTE_LINES_COLLECTION } from './quote-lines.js';
 
 /**
  * The quote PDF's built-in layout (`contracts/quote-request-document.md` §5,
  * FR-024), in English and Polish: header, buyer and contact, notes, the Line
  * items table, details and the net-prices note.
+ *
+ * The variant, the SKU and the packaging unit stand under the product's name,
+ * each when the line has it: as columns they left a long name some 80 pt (#3418).
  *
  * The table prints list price and discount % **only if a line has a
  * discount** — both columns test `discountPercent` — and the discount total
@@ -23,6 +26,13 @@ const column = (id: string, field: string, over: Record<string, unknown> = {}) =
   emptyText: '',
   visibleWhen: { op: 'always' },
   ...over,
+});
+
+/** Issue #3418 — a line's text under its product's name, so the name keeps the table's width. */
+const underName = (field: string, texts: QuoteDocumentTexts) => ({
+  field,
+  label: texts.fields[field] ?? '',
+  visibleWhen: { op: 'has_value' },
 });
 
 const ifDiscounted = { op: 'any_has_value', field: 'discountPercent' };
@@ -61,10 +71,15 @@ function treeFor(language: QuoteDocumentLanguage) {
           collection: QUOTE_LINES_COLLECTION,
           columns: [
             column('position', 'row.number', { width: 22 }),
-            column('product', 'productName', { width: 'fill' }),
-            column('sku', 'sku', { visibleWhen: { op: 'any_has_value' } }),
+            column('product', 'productName', {
+              width: 'fill',
+              under: [
+                underName('variant', texts),
+                underName('sku', texts),
+                underName('packagingUnit', texts),
+              ],
+            }),
             column('quantity', 'quantity'),
-            column('packaging', 'packagingUnit', { visibleWhen: { op: 'any_has_value' } }),
             column('list', 'listUnitPrice', { visibleWhen: ifDiscounted }),
             column('discount', 'discountPercent', { visibleWhen: { op: 'any_has_value' } }),
             column('price', 'unitPrice'),

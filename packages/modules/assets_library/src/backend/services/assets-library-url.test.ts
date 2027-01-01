@@ -86,6 +86,8 @@ function makeService(
     referenceRegistry: new AssetReferenceRegistry(),
     visibility: UNRESTRICTED,
     loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+    // Every write is a Command (issue #2474): its body runs over the stubbed manager.
+    commandBus: { run: async (command) => (await command.run({ em } as never)).result },
     ...extra,
   });
 }
@@ -317,6 +319,7 @@ describe('AssetsLibraryService — the permalink base is read once per call (fea
       referenceRegistry: new AssetReferenceRegistry(),
       visibility: UNRESTRICTED,
       loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+      commandBus: { run: async () => { throw new Error('a read: no write expected'); } },
     });
     const page = await service.listAssets({});
     expect(page.data.map((a) => a.permalinkUrl)).toEqual(rows.map((r) => `${API_ORIGIN}/assets/file/${r.permalink}`));

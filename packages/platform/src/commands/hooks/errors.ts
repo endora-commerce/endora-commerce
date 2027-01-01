@@ -246,6 +246,26 @@ export class UndeclaredBuyerSelfServiceActionError extends Error {
   }
 }
 
+/**
+ * A `fieldSlotHook` declares `projects` in a composition that mounts no form
+ * registry (issue #2203). The projection step is attached through the form
+ * registry, so without one the projection would never apply; the composition
+ * refuses before the boot phase instead. Names every module and hook, in the
+ * registry's sorted order.
+ */
+export class SlotProjectionWithoutFormRegistryError extends Error {
+  constructor(readonly projections: readonly { readonly moduleId: string; readonly hookId: string }[]) {
+    const [only] = projections;
+    super(
+      (projections.length === 1 && only !== undefined
+        ? `[kernel] module '${only.moduleId}' declares a slot projection (hook '${only.hookId}')`
+        : `[kernel] ${projections.map(({ moduleId, hookId }) => `module '${moduleId}' (hook '${hookId}')`).join(', ')} declare slot projections`) +
+        ', but this composition root mounts no form registry.',
+    );
+    this.name = 'SlotProjectionWithoutFormRegistryError';
+  }
+}
+
 /** Why a Command's `hookAction` was refused (issue #1887). */
 export type InvalidHookActionReason = 'syntax' | 'namespace' | 'undeclared';
 

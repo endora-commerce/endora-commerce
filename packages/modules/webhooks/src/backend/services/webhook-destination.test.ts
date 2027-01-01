@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { parseOutboundAllowList, type OutboundResolver } from '@endora-commerce/platform/http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryProcessor, type DeliveryRecordInput } from './webhook-delivery-worker.js';
@@ -41,7 +42,13 @@ function harness(resolve: OutboundResolver, stored: StoredWebhook[] = []) {
     flush: async () => undefined,
     findOne: async (_entity: unknown, where: { id: string }) => stored.find((row) => row.id === where.id) ?? null,
   };
-  const service = new WebhookService(() => em as unknown as EntityManager, undefined, undefined, {
+  // The writes are Commands (issue #2474); this bus runs each on the same
+  // in-memory EntityManager, which is all a destination refusal needs.
+  const commandBus = {
+    run: async <T>(command: Command<T>): Promise<T> =>
+      (await command.run({ em: em as unknown as EntityManager } as CommandContext)).result,
+  };
+  const service = new WebhookService(() => em as unknown as EntityManager, commandBus, undefined, {
     resolve,
     allowList: NOTHING_ALLOWED,
   });

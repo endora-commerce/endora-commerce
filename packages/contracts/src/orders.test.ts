@@ -111,6 +111,13 @@ describe('orderSchema — customFieldValues', () => {
   });
 });
 
+describe('orderSchema — paymentSurcharge (issue #3253)', () => {
+  it('carries the surcharge, and reads a reply without it as none', () => {
+    expect(orderSchema.parse({ ...ORDER, paymentSurcharge: 4.5 }).paymentSurcharge).toBe(4.5);
+    expect(orderSchema.parse(ORDER).paymentSurcharge).toBe(0);
+  });
+});
+
 describe('adminOrderDetailSchema', () => {
   it('carries a personal Organization with no tax id and its kind (#767)', () => {
     const personal = { ...ORGANIZATION, name: 'Jan Kowalski', taxId: null, isPersonal: true, vatStatus: 'vat_exempt' };
@@ -626,6 +633,10 @@ describe('payment-status transitions (issue #1574)', () => {
     expect(
       orderPaymentStatusRefusalDetailsSchema.parse({ code: 'payment_refunded', from: 'refunded', to: 'paid' }),
     ).toEqual({ code: 'payment_refunded', from: 'refunded', to: 'paid' });
+    // Issue #2904 — the two refusals of the withdrawal of a mark.
+    for (const code of ['payment_not_refunded', 'payment_refund_recorded'] as const) {
+      expect(orderPaymentStatusRefusalDetailsSchema.parse({ code, from: 'refunded', to: 'paid' }).code).toBe(code);
+    }
     expect(() =>
       orderPaymentStatusRefusalDetailsSchema.parse({ code: 'other', from: 'refunded', to: 'paid' }),
     ).toThrow();
@@ -762,5 +773,13 @@ describe('PaidOrderDetail — the payer\'s read-only projection (FR-071, ports.m
 
   it('the port answers null for an order that does not name the payer', () => {
     expectTypeOf<PaidOrderReadPort['find']>().returns.resolves.toEqualTypeOf<PaidOrderDetail | null>();
+  });
+});
+
+describe('219 — a superseded quote refuses its basket (FR-054, research R-07)', () => {
+  it('the commitment refusal gains superseded, beside the three it had', async () => {
+    const { quoteCommitmentRefusalSchema } = await import('./orders.js');
+    expect(quoteCommitmentRefusalSchema.options).toEqual(['lapsed', 'withdrawn', 'unavailable', 'superseded']);
+    expect(quoteCommitmentRefusalSchema.parse('superseded')).toBe('superseded');
   });
 });

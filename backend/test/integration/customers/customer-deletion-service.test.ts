@@ -18,10 +18,10 @@ import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
 import {
+  AnonymizationSweepError,
   CustomerDeletionService,
   type AnonymizedHistoryDeps,
 } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
-import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
 import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
@@ -37,7 +37,7 @@ import type {
   CustomerAccountCommandPort,
   PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
-import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 // `dist`, not `src` (feature 146): see `test/helpers/customer-account-ports.ts` —
 // a source-evaluated `CustomerAccount` makes `QuoteRequestAccountPolicy`'s
 // transitive parent ambiguous and the ORM refuses to initialise.
@@ -47,13 +47,14 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { Address, Order } from '../../helpers/package-entities.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { AddressService } from '../../../../packages/modules/addresses/src/backend/services/address-service.js';
+import { addressesTestCommandBus } from '../../helpers/addresses-command-bus.js';
 import {
   AddressReadService,
   createAddressServicePort,
 } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { AuditRedactionService } from '@endora-commerce/platform/composition';
 import { AUDIT_ERASED_MARKER } from '@endora-commerce/contracts';
-import { CustomerAddress, EmailDelivery } from '../../helpers/package-entities.js';
+import { EmailDelivery } from '../../helpers/package-entities.js';
 import { ANONYMIZED_EMAIL_RECIPIENT } from '@endora-commerce/contracts';
 import { EmailDeliveryAnonymizationService } from '../../../../packages/modules/email/src/backend/services/email-delivery-anonymization-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -63,7 +64,7 @@ import { transactionBoundCommandBus } from '../../helpers/sales-channels-service
 const NO_HISTORY: AnonymizedHistoryDeps = {
   redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: false }) },
   addressReads: { listIdsForOrganization: async () => [] },
-  retiredAddressBook: { listIdsForAccount: async () => [] },
+  organizations: { findById: async () => null },
 };
 
 /**
@@ -155,8 +156,6 @@ describe('CustomerDeletionService', () => {
       overrides.addresses ?? addresses,
       // `customers.deletion_retention_days`, at its default (issue #800).
       async () => 365,
-      // Issue #927 — the retired personal book; this file seeds no row of it.
-      { anonymizeForAccount: async () => 0 },
       // Issue #920 — `carts`' step; this file seeds no cart. Its behaviour is
       // `anonymization-cart-reasons.test.ts`.
       { anonymizeForCustomerAccount: async () => 0 },
@@ -173,7 +172,7 @@ describe('CustomerDeletionService', () => {
     em = await db.beginTx();
     sessions = new SessionService(() => em, redis);
     audit = new AuditLogService(() => em);
-    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, audit));
+    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, addressesTestCommandBus(() => em, audit), audit));
     // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
     personalOrgs = new PersonalOrganizationService(
       () => em,
@@ -812,6 +811,7 @@ describe('CustomerDeletionService', () => {
       anonymizedAt: null,
       customFieldKeys: ['birthday', 'shoe_size'],
       hadBlockReason: false,
+      communicationConsentCount: 0,
     });
   });
 
@@ -1541,7 +1541,6 @@ describe('CustomerDeletionService', () => {
       blockReason: 'Subject844 abused the returns policy',
       street: 'ul. Tajna 844',
       deletedStreet: 'ul. Usunięta 17',
-      legacyStreet: 'ul. Dawna 9',
       phone: '+48 844 844 844',
     };
 
@@ -1592,13 +1591,13 @@ describe('CustomerDeletionService', () => {
         history: {
           redaction: overrides.redaction ?? new AuditRedactionService(() => em, audit),
           addressReads: new AddressReadService(() => em),
-          retiredAddressBook: new AddressBookRetirementService({
-            emFactory: () => em,
-            accounts: accounts,
-            organizations: { findByIds: async () => [] },
-            addresses,
-            auditLog: audit,
-          }),
+          // Issue #3585 — `organizations`' row read, the personal organization of an account anonymized long ago.
+          organizations: {
+            findById: async (id: string) => {
+              const found = await em.findOne(Organization, { id });
+              return found ? toOrganizationRecord(found) : null;
+            },
+          },
         },
       });
     }
@@ -1606,8 +1605,8 @@ describe('CustomerDeletionService', () => {
     /**
      * A personal subject with a history: its own profile edits (with its IP),
      * an operator's block and custom-field edit, its organisation's legal name
-     * and recipients, a live address, an address it deleted before deletion,
-     * and a row in the retired personal book.
+     * and recipients, a live address, and an address it deleted before
+     * deletion.
      */
     async function subjectWithHistory() {
       const c = await makePersonalCustomer();
@@ -1624,19 +1623,6 @@ describe('CustomerDeletionService', () => {
       const live = await addresses.createAddress(c.organizationId, { ...input, street: PERSONAL.street, kind: 'delivery' });
       const gone = await addresses.createAddress(c.organizationId, { ...input, street: PERSONAL.deletedStreet, kind: 'billing' });
       await addresses.deleteAddress(c.organizationId, gone.id);
-      const legacy = em.create(CustomerAddress, {
-        customerAccountId: c.id,
-        kind: 'delivery',
-        recipientName: input.recipientName,
-        street: PERSONAL.legacyStreet,
-        city: 'Kraków',
-        postalCode: '30-844',
-        country: 'PL',
-        phone: PERSONAL.phone,
-        deletedAt: new Date(),
-        mergeRefusal: 'COUNTRY_NOT_ALLOWED',
-      });
-      await em.persist(legacy).flush();
 
       const own = { actorCustomerAccountId: c.id, ipAddress: SUBJECT_IP, userAgent: SUBJECT_UA, requestId: 'req-844-own' };
       const operator = { actorAdminUserId: actor.adminUserId, ipAddress: OPERATOR_IP, userAgent: OPERATOR_UA, requestId: 'req-844-op' };
@@ -1658,12 +1644,10 @@ describe('CustomerDeletionService', () => {
           stateAfter: { street: PERSONAL.street, phone: PERSONAL.phone, countryCode: 'PL', kind: 'delivery' } },
         { ...own, action: 'address.created', objectType: 'address', objectId: gone.id,
           stateAfter: { street: PERSONAL.deletedStreet, recipientName: input.recipientName } },
-        { ...own, action: 'customer_address.created', objectType: 'customer_address', objectId: legacy.id,
-          stateAfter: { street: PERSONAL.legacyStreet, phone: PERSONAL.phone, mergeRefusal: 'COUNTRY_NOT_ALLOWED' } },
       ];
       for (const write of writes) audit.recordWithin(em, write);
       await em.flush();
-      return { c, org, objectIds: [c.id, org.id, live.id, gone.id, legacy.id], live, gone, legacy };
+      return { c, org, objectIds: [c.id, org.id, live.id, gone.id], live, gone };
     }
 
     it('I-844-1 — no seeded value survives in the subject’s history, and every column but the values is unchanged (AC-844-1)', async () => {
@@ -1702,7 +1686,7 @@ describe('CustomerDeletionService', () => {
 
     it('I-844-2 — one audit.redacted row with counts and ids only, and a second sweep changes nothing (AC-844-2)', async () => {
       const svc = redactingService();
-      const { c, org, objectIds, live, gone, legacy } = await subjectWithHistory();
+      const { c, org, objectIds, live, gone } = await subjectWithHistory();
       await svc.softDelete(c.id, actor);
       await svc.sweep(0, new Date(Date.now() + 60_000));
 
@@ -1713,7 +1697,7 @@ describe('CustomerDeletionService', () => {
       expect(marker.objectType).toBe('customer_account');
       expect([marker.actorAdminUserId ?? null, marker.actorCustomerAccountId ?? null]).toEqual([null, null]);
       expect(Object.keys(marker.stateAfter ?? {}).sort()).toEqual(
-        ['byObjectType', 'objectIds', 'reason', 'rowsChanged', 'rowsInScope'],
+        ['byObjectType', 'objectIds', 'outsideTargets', 'reason', 'rowsChanged', 'rowsInScope'],
       );
       expect(marker.stateAfter).toMatchObject({
         reason: 'anonymization',
@@ -1721,7 +1705,6 @@ describe('CustomerDeletionService', () => {
           customer_account: [c.id],
           organization: [org.id],
           address: expect.arrayContaining([live.id, gone.id]),
-          customer_address: [legacy.id],
         },
       });
       expect(JSON.stringify(marker.stateAfter)).not.toContain(PERSONAL.email);
@@ -1733,7 +1716,7 @@ describe('CustomerDeletionService', () => {
       expect(await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id })).toHaveLength(1);
     });
 
-    it('I-844-3 — rows about other objects are byte-identical, the subject’s own actions on them included (AC-844-3)', async () => {
+    it('I-844-3 — rows about other objects keep their state byte-identical; on them only the subject’s IP address and browser are erased (AC-844-3, #3585)', async () => {
       const svc = redactingService();
       const { c } = await subjectWithHistory();
       const other = await makePersonalCustomer();
@@ -1746,6 +1729,7 @@ describe('CustomerDeletionService', () => {
       audit.recordWithin(em, {
         actorAdminUserId: actor.adminUserId, action: 'customer_account.profile_updated',
         objectType: 'customer_account', objectId: other.id, stateAfter: { email: other.email },
+        ipAddress: OPERATOR_IP, userAgent: OPERATOR_UA,
       });
       await em.flush();
       const untouched = await rowsAbout([elsewhere, other.id]);
@@ -1754,10 +1738,159 @@ describe('CustomerDeletionService', () => {
       await svc.sweep(0, new Date(Date.now() + 60_000));
 
       em.clear();
-      expect(await rowsAbout([elsewhere, other.id])).toEqual(untouched);
+      const after = await rowsAbout([elsewhere, other.id]);
+      // The order's row keeps its state, action, object and time; the subject's
+      // IP address and browser are erased. The other account's row is the operator's.
+      expect(after).toEqual(
+        untouched.map((r) =>
+          r.object_id === elsewhere ? { ...r, ip_address: AUDIT_ERASED_MARKER, user_agent: AUDIT_ERASED_MARKER } : r,
+        ),
+      );
+      expect(after.find((r) => r.object_id === elsewhere)!.state_after).toEqual({
+        deliveryAddress: { street: PERSONAL.street },
+        email: PERSONAL.email,
+      });
       // Scope, said once: these stores keep their own copies and are follow-ups
       // of #844, one per owner. Widening the scope is a change to this list.
       expect(['webhook_deliveries', 'cart_audit_entries', 'return_*', 'newsletter_*', 'form_entries']).toHaveLength(5);
+    });
+
+    /**
+     * Issue #3585 — the rows a customer caused that name it in a column the
+     * redaction did not read before: no actor (0.109.0 and earlier), the
+     * impersonated column, an escape-hatch row's state, and its own Commands
+     * about objects that are not its own (0.111.0 to 0.116.0).
+     */
+    it('I-3585-1 — the network details of the rows the subject caused are erased wherever they sit; an operator’s and another subject’s stay', async () => {
+      const svc = redactingService();
+      const { c, org } = await subjectWithHistory();
+      const company = await makeCustomer();
+      const stranger = await makePersonalCustomer();
+      const hatch = (actorId: string, organizationId: string | null) => ({
+        scope: organizationId === null ? 'system' : 'organization',
+        reason: 'customers: resolve the signed-in account across organizations',
+        organizationId,
+        module: 'customers',
+        entryPoint: 'GET /api/v1/me',
+        actor: { kind: 'customer', id: actorId, context: null },
+        occurrences: 1,
+      });
+      const net = { ipAddress: SUBJECT_IP, userAgent: SUBJECT_UA };
+      const preferenceId = randomUUID();
+      const orderId = randomUUID();
+      const impersonatedOrderId = randomUUID();
+      const strangerPreferenceId = randomUUID();
+      const writes = [
+        { ...net, impersonatedCustomerAccountId: c.id, action: 'quick_order.default_preference.update',
+          objectType: 'QuickOrderDefaultPreference', objectId: preferenceId,
+          stateAfter: { scope: 'customer', scopeId: c.id, mode: 'last_used' } },
+        { ...net, action: 'tenant.escape_hatch', objectType: 'tenant_scope', objectId: 'system', requestId: 'req-3585-hatch-system',
+          stateAfter: hatch(c.id, null) },
+        { ...net, action: 'tenant.escape_hatch', objectType: 'organization', objectId: org.id, stateAfter: hatch(c.id, org.id) },
+        { ipAddress: SUBJECT_IP, action: 'customer_account.authentication_throttled', objectType: 'customer_account', objectId: c.id,
+          stateAfter: { attempts: 5 } },
+        { ipAddress: SUBJECT_IP, action: 'mfa.enabled', objectType: 'customer_account', objectId: c.id },
+        { ipAddress: SUBJECT_IP, action: 'mfa.org_enforced', objectType: 'organization', objectId: org.id, stateAfter: { enforced: true } },
+        { ipAddress: SUBJECT_IP, action: 'mfa.org_enforced', objectType: 'organization', objectId: company.organizationId, stateAfter: { enforced: true } },
+        { ...net, actorCustomerAccountId: c.id, action: 'order.placed', objectType: 'order', objectId: orderId,
+          stateAfter: { email: PERSONAL.email } },
+        { actorAdminUserId: actor.adminUserId, impersonatedCustomerAccountId: c.id, ipAddress: OPERATOR_IP, userAgent: OPERATOR_UA,
+          action: 'order.placed', objectType: 'order', objectId: impersonatedOrderId, stateAfter: { email: PERSONAL.email } },
+        // Another subject's rows of the same shapes.
+        { ...net, impersonatedCustomerAccountId: stranger.id, action: 'quick_order.default_preference.update',
+          objectType: 'QuickOrderDefaultPreference', objectId: strangerPreferenceId, stateAfter: { scopeId: stranger.id } },
+        { ...net, action: 'tenant.escape_hatch', objectType: 'tenant_scope', objectId: 'system', requestId: 'req-3585-hatch-stranger',
+          stateAfter: hatch(stranger.id, null) },
+      ];
+      for (const write of writes) audit.recordWithin(em, write);
+      await em.flush();
+      const watched = [preferenceId, orderId, impersonatedOrderId, strangerPreferenceId, company.organizationId, c.id, org.id];
+      const hatchRows = async () =>
+        em.execute<Row[]>(
+          `select "id", "action", "object_type", "object_id", "acted_at", "actor_admin_user_id",
+                  "actor_customer_account_id", "request_id", "state_before", "state_after", "ip_address", "user_agent"
+             from "audit_log_entries" where "request_id" in ('req-3585-hatch-system', 'req-3585-hatch-stranger') order by "request_id"`,
+        );
+      const before = [...(await rowsAbout(watched)), ...(await hatchRows())];
+      await svc.softDelete(c.id, actor);
+
+      await svc.sweep(0, new Date(Date.now() + 60_000));
+
+      em.clear();
+      const after = [...(await rowsAbout(watched)), ...(await hatchRows())];
+      const one = (rows: Row[], action: string, objectId: string, requestId?: string) =>
+        rows.find((r) => r.action === action && r.object_id === objectId && (requestId === undefined || r.request_id === requestId))!;
+      const net3 = (r: Row) => [r.ip_address, r.user_agent];
+      const E = AUDIT_ERASED_MARKER;
+      // Beyond the targets: the state byte-identical, the network details erased.
+      for (const [action, objectId, requestId] of [
+        ['quick_order.default_preference.update', preferenceId],
+        ['tenant.escape_hatch', 'system', 'req-3585-hatch-system'],
+        ['order.placed', orderId],
+      ] as const) {
+        const was = one(before, action, objectId, requestId);
+        expect(one(after, action, objectId, requestId), action).toEqual({ ...was, ip_address: E, user_agent: E });
+      }
+      // The escape-hatch reason and module survive.
+      expect(one(after, 'tenant.escape_hatch', 'system', 'req-3585-hatch-system').state_after).toMatchObject({
+        reason: 'customers: resolve the signed-in account across organizations',
+        module: 'customers',
+      });
+      // About the subject's account and personal organization.
+      expect(net3(one(after, 'tenant.escape_hatch', org.id))).toEqual([E, E]);
+      expect(net3(one(after, 'customer_account.authentication_throttled', c.id))).toEqual([E, null]);
+      expect(net3(one(after, 'mfa.enabled', c.id))).toEqual([E, null]);
+      expect(net3(one(after, 'mfa.org_enforced', org.id))).toEqual([E, null]);
+      // A company organization is not the subject's.
+      expect(one(after, 'mfa.org_enforced', company.organizationId)).toEqual(one(before, 'mfa.org_enforced', company.organizationId));
+      // An operator named as the actor keeps the operator's address.
+      expect(one(after, 'order.placed', impersonatedOrderId)).toEqual(one(before, 'order.placed', impersonatedOrderId));
+      expect(net3(one(after, 'customer_account.blocked', c.id))).toEqual([OPERATOR_IP, OPERATOR_UA]);
+      // Another subject's rows are byte-identical.
+      expect(one(after, 'quick_order.default_preference.update', strangerPreferenceId)).toEqual(
+        one(before, 'quick_order.default_preference.update', strangerPreferenceId),
+      );
+      expect(one(after, 'tenant.escape_hatch', 'system', 'req-3585-hatch-stranger')).toEqual(
+        one(before, 'tenant.escape_hatch', 'system', 'req-3585-hatch-stranger'),
+      );
+      const [marker] = await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id });
+      expect(marker!.stateAfter).toMatchObject({ outsideTargets: { rowsInScope: 3, rowsChanged: 3 } });
+    });
+
+    it('I-3585-2 — the redaction writes audit_log_entries and no other table: consents and withdrawal statements stay in their own stores', async () => {
+      const svc = redactingService();
+      const { c } = await subjectWithHistory();
+      await svc.softDelete(c.id, actor);
+      // Per-table write counts of this test's own transaction, which every
+      // statement below runs in.
+      const writesByTable = async () =>
+        new Map(
+          (
+            await em.execute<Array<{ relname: string; n: string }>>(
+              `select "relname", ("n_tup_ins" + "n_tup_upd" + "n_tup_del")::text as "n" from "pg_stat_xact_user_tables"`,
+            )
+          ).map((r) => [r.relname, Number(r.n)]),
+        );
+      await em.flush();
+      const before = await writesByTable();
+
+      await withSystemScope('test: #3585', () =>
+        new AuditRedactionService(() => em, audit).redact({
+          reason: 'anonymization',
+          subject: { objectType: 'customer_account', objectId: c.id },
+          subjectActorAccountId: c.id,
+          subjectPersonalOrganizationId: c.organizationId,
+          networkDetailsOutsideTargets: 'subject-caused',
+          targets: [
+            { objectType: 'customer_account', objectIds: [c.id] },
+            { objectType: 'organization', objectIds: [c.organizationId] },
+          ],
+        }),
+      );
+
+      const after = await writesByTable();
+      const written = [...after].filter(([table, n]) => n !== (before.get(table) ?? 0)).map(([table]) => table);
+      expect(written).toEqual(['audit_log_entries']);
     });
 
     it('I-844-4 — the organization.anonymized and address.anonymized rows the same sweep wrote are left as their owners wrote them', async () => {
@@ -1803,7 +1936,11 @@ describe('CustomerDeletionService', () => {
 
       em.clear();
       expect(textOf(await rowsAbout([c.id]))).not.toContain(PERSONAL.email);
-      expect(await rowsAbout([company.id])).toEqual(companyRows);
+      // The company's rows keep their state; the IP address the member's own
+      // Command recorded on them is the member's, and is erased (#3585).
+      expect(await rowsAbout([company.id])).toEqual(
+        companyRows.map((r) => (r.actor_customer_account_id === c.id ? { ...r, ip_address: AUDIT_ERASED_MARKER } : r)),
+      );
       const [marker] = await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id });
       expect(Object.keys((marker!.stateAfter as { objectIds: object }).objectIds)).toEqual(['customer_account']);
     });
@@ -1823,6 +1960,210 @@ describe('CustomerDeletionService', () => {
       expect((await em.findOneOrFail(CustomerAccount, { id: c.id })).anonymizedAt).toBeInstanceOf(Date);
       expect(textOf(await rowsAbout(objectIds))).not.toContain(PERSONAL.email);
       expect(await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id })).toHaveLength(1);
+    });
+
+    /**
+     * Issue #3585 — an account anonymized before this release had its history
+     * redacted by the rules of its day. `customer_accounts.history_redaction_version`
+     * records which rules last did; the sweep takes up the anonymized accounts
+     * below the current version, in bounded batches, and runs the history step
+     * and the version write only.
+     */
+    describe('history redacted under older rules (#3585)', () => {
+      /** The rules before #3585: the named targets, and the IP of the rows the subject wrote about them. */
+      const olderRules = (): AnonymizedHistoryDeps['redaction'] => {
+        const current = new AuditRedactionService(() => em, audit);
+        return {
+          redact: ({ subjectPersonalOrganizationId: _org, networkDetailsOutsideTargets: _outside, ...input }) =>
+            current.redact(input),
+        };
+      };
+
+      const versionOf = async (id: string): Promise<number | null> => {
+        const [row] = await em.execute<Array<{ v: number | null }>>(
+          `select "history_redaction_version" as "v" from "customer_accounts" where "id" = ?`,
+          [id],
+        );
+        return row!.v;
+      };
+
+      /**
+       * Only this case's subjects are below the current rules: an account another
+       * file committed to a shared database is set to them inside this
+       * case's rolled-back transaction.
+       */
+      async function onlyTheseAreStale(): Promise<void> {
+        await em.execute(
+          `update "customer_accounts" set "history_redaction_version" = 1 where "anonymized_at" is not null`,
+        );
+      }
+
+      /** A personal subject anonymized and redacted by the older rules, before versioning. */
+      async function anonymizedUnderOlderRules() {
+        const subject = await subjectWithHistory();
+        const orderId = randomUUID();
+        audit.recordWithin(em, {
+          actorCustomerAccountId: subject.c.id, ipAddress: SUBJECT_IP, userAgent: SUBJECT_UA,
+          action: 'order.placed', objectType: 'order', objectId: orderId, stateAfter: { itemCount: 2 },
+        });
+        // Naming nobody, about the personal organization: what 0.109.0 and earlier wrote.
+        audit.recordWithin(em, {
+          ipAddress: SUBJECT_IP, action: 'mfa.org_enforced', objectType: 'organization', objectId: subject.org.id,
+          stateAfter: { enforced: true },
+        });
+        await em.flush();
+        const older = redactingService({ redaction: olderRules() });
+        await older.softDelete(subject.c.id, actor);
+        await older.sweep(0, new Date(Date.now() + 60_000));
+        await em.execute(`update "customer_accounts" set "history_redaction_version" = null where "id" = ?`, [subject.c.id]);
+        em.clear();
+        return { ...subject, orderId };
+      }
+
+      const countOf = async (action: string, objectId: string) => (await em.find(AuditLogEntry, { action, objectId })).length;
+
+      it('I-3585-3 — the sweep redacts it again by the current rules, raises its version, and re-runs no other step', async () => {
+        await onlyTheseAreStale();
+        const { c, org, orderId } = await anonymizedUnderOlderRules();
+        const [orderBefore] = await rowsAbout([orderId]);
+        expect([orderBefore!.ip_address, orderBefore!.user_agent]).toEqual([SUBJECT_IP, SUBJECT_UA]);
+        const enforcedBefore = (await rowsAbout([org.id])).find((r) => r.action === 'mfa.org_enforced')!;
+        expect(enforcedBefore.ip_address).toBe(SUBJECT_IP);
+        const account = await em.findOneOrFail(CustomerAccount, { id: c.id });
+        const organization = await em.findOneOrFail(Organization, { id: org.id });
+        // Anonymized long ago: the account and its organization are both scrubbed and deleted.
+        expect([account.anonymizedAt, organization.deletedAt]).toEqual([expect.any(Date), expect.any(Date)]);
+        const scrubbed = (a: CustomerAccount) =>
+          JSON.stringify([a.email, a.firstName, a.lastName, a.passwordHash, a.anonymizedAt, a.deletedAt, a.customFieldValues,
+            a.blockReason ?? null, a.preferredLanguage ?? null, a.organizationId]);
+        const written = {
+          account: scrubbed(account),
+          organization: JSON.stringify(organization),
+          anonymized: await countOf('customer_account.anonymized', c.id),
+          orgAnonymized: await countOf('organization.anonymized', org.id),
+          markers: await countOf('audit.redacted', c.id),
+        };
+        const announced = announcedFor(c.id).length;
+        em.clear();
+
+        const svc = redactingService();
+        expect(await svc.hasDue(365, new Date())).toBe(true);
+        await svc.sweep(365, new Date());
+
+        em.clear();
+        const [orderAfter] = await rowsAbout([orderId]);
+        expect(orderAfter).toEqual({ ...orderBefore, ip_address: AUDIT_ERASED_MARKER, user_agent: AUDIT_ERASED_MARKER });
+        // The personal organization is resolved for an account anonymized long ago.
+        const enforcedAfter = (await rowsAbout([org.id])).find((r) => r.action === 'mfa.org_enforced')!;
+        expect(enforcedAfter).toEqual({ ...enforcedBefore, ip_address: AUDIT_ERASED_MARKER });
+        expect(await versionOf(c.id)).toBe(1);
+        // No other step ran again: no account or organization write, no event, no second scrub entry.
+        expect(scrubbed(await em.findOneOrFail(CustomerAccount, { id: c.id }))).toBe(written.account);
+        expect(JSON.stringify(await em.findOneOrFail(Organization, { id: org.id }))).toBe(written.organization);
+        expect(await countOf('customer_account.anonymized', c.id)).toBe(written.anonymized);
+        expect(await countOf('organization.anonymized', org.id)).toBe(written.orgAnonymized);
+        expect(announcedFor(c.id)).toHaveLength(announced);
+        // This run changed rows, so it is recorded once; its ids include the personal organization.
+        const markers = await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id }, { orderBy: { actedAt: 'asc', id: 'asc' } });
+        expect(markers).toHaveLength(written.markers + 1);
+        expect(markers.at(-1)!.stateAfter).toMatchObject({
+          objectIds: { customer_account: [c.id], organization: [org.id] },
+          outsideTargets: { rowsChanged: 1 },
+        });
+        // Nothing is left: the owner's question says no, and a second tick changes nothing.
+        expect(await accounts.hasDueForHistoryRedaction(1)).toBe(false);
+        await svc.sweep(365, new Date());
+        em.clear();
+        expect(await countOf('audit.redacted', c.id)).toBe(written.markers + 1);
+      });
+
+      it('I-3585-4 — a new anonymization writes the current version; a re-run that finds nothing to erase raises it and writes no second audit.redacted row', async () => {
+        await onlyTheseAreStale();
+        const svc = redactingService();
+        const { c, objectIds } = await subjectWithHistory();
+        await svc.softDelete(c.id, actor);
+        await svc.sweep(0, new Date(Date.now() + 60_000));
+        em.clear();
+        expect(await versionOf(c.id)).toBe(1);
+        expect(await countOf('audit.redacted', c.id)).toBe(1);
+
+        // Before versioning: the same account, with nothing left to erase.
+        await em.execute(`update "customer_accounts" set "history_redaction_version" = null where "id" = ?`, [c.id]);
+        const settled = await rowsAbout(objectIds);
+        await svc.sweep(365, new Date());
+
+        em.clear();
+        expect(await versionOf(c.id)).toBe(1);
+        expect(await countOf('audit.redacted', c.id)).toBe(1);
+        // Every row already there is unchanged; the one new row is the version's, holding the two numbers.
+        const after = await rowsAbout(objectIds);
+        const known = new Set(settled.map((r) => r.id));
+        expect(textOf(after.filter((r) => known.has(r.id)))).toBe(textOf(settled));
+        expect(after.filter((r) => !known.has(r.id)).map((r) => [r.action, r.state_before, r.state_after])).toEqual([
+          ['customer_account.history_redaction_recorded', { historyRedactionVersion: null }, { historyRedactionVersion: 1 }],
+        ]);
+      });
+
+      it('I-3585-5 — an account whose redaction fails keeps its old version, is named once, and does not stop the others; a later tick finishes it', async () => {
+        await onlyTheseAreStale();
+        const first = await anonymizedUnderOlderRules();
+        const second = await anonymizedUnderOlderRules();
+        // The second's older sweep took the first up too, and gave it a version.
+        await em.execute(`update "customer_accounts" set "history_redaction_version" = null where "id" in (?, ?)`, [
+          first.c.id,
+          second.c.id,
+        ]);
+        const current = new AuditRedactionService(() => em, audit);
+        const failing = redactingService({
+          redaction: {
+            redact: async (input) => {
+              if (input.subject.objectId === first.c.id) throw new Error('redaction failed');
+              return current.redact(input);
+            },
+          },
+        });
+
+        const error = await failing.sweep(365, new Date()).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(AnonymizationSweepError);
+        expect((error as AnonymizationSweepError).failures.map((f) => f.customerAccountId)).toEqual([first.c.id]);
+        expect((error as Error).message).not.toContain(second.c.id);
+        em.clear();
+        expect(await versionOf(first.c.id)).toBeNull();
+        expect(await versionOf(second.c.id)).toBe(1);
+
+        await redactingService().sweep(365, new Date());
+        em.clear();
+        expect(await versionOf(first.c.id)).toBe(1);
+        const [order] = await rowsAbout([first.orderId]);
+        expect(order!.ip_address).toBe(AUDIT_ERASED_MARKER);
+      });
+
+      it('I-3585-6 — the work list is the anonymized accounts below the version, ordered by id, one bounded batch at a time; the question agrees with it', async () => {
+        await onlyTheseAreStale();
+        const live = await makePersonalCustomer();
+        const stale = [await makePersonalCustomer(), await makePersonalCustomer(), await makePersonalCustomer()];
+        await em.execute(
+          `update "customer_accounts" set "anonymized_at" = now(), "deleted_at" = now() where "id" in (?, ?, ?)`,
+          stale.map((s) => s.id),
+        );
+        // One of them was redacted by a later version than asked about.
+        await em.execute(`update "customer_accounts" set "history_redaction_version" = 2 where "id" = ?`, [stale[2]!.id]);
+        const ids = [stale[0]!.id, stale[1]!.id].sort();
+
+        expect(await accounts.hasDueForHistoryRedaction(1)).toBe(true);
+        expect((await accounts.listDueForHistoryRedaction(1, 1)).map((a) => a.id)).toEqual([ids[0]]);
+        expect((await accounts.listDueForHistoryRedaction(1, 10)).map((a) => a.id)).toEqual(ids);
+        // Version 3 takes up the one at version 2 too; the live account is never listed.
+        expect((await accounts.listDueForHistoryRedaction(3, 10)).map((a) => a.id)).toEqual([...ids, stale[2]!.id].sort());
+        expect((await accounts.listDueForHistoryRedaction(3, 10)).map((a) => a.id)).not.toContain(live.id);
+
+        // The cursor is the version: once the first is written, the next batch starts after it.
+        await accountWrites.recordHistoryRedaction(ids[0]!, 1);
+        expect((await accounts.listDueForHistoryRedaction(1, 1)).map((a) => a.id)).toEqual([ids[1]]);
+        await accountWrites.recordHistoryRedaction(ids[1]!, 1);
+        expect(await accounts.listDueForHistoryRedaction(1, 10)).toEqual([]);
+        expect(await accounts.hasDueForHistoryRedaction(1)).toBe(false);
+      });
     });
   });
 });

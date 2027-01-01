@@ -140,6 +140,10 @@ const MODULE_SUBPATH_MEANINGS: ReadonlyMap<string, string> = new Map([
     './email',
     'the e-mail renderers of this module’s own Page Builder blocks — React-free functions writing a block into an outgoing e-mail',
   ],
+  [
+    './document',
+    'React-free, dependency-free document text and key maps that the module’s own backend and admin both read',
+  ],
   ['./blocks.css', 'the finished stylesheet those blocks render with, on the storefront and in the admin editors'],
   ['./tailwind.css', 'the Tailwind source declaration for the admin code above'],
   [

@@ -109,6 +109,16 @@ export const adminMeResponseSchema = z.object({
    * saves nothing (FR-018).
    */
   preferences: adminPreferencesSchema.nullable(),
+  /**
+   * Spec 202 block 9a-3 (FR-102, research R-25 decision 6) — present, and `true`, only when the
+   * administrator's role is mapped to a product visibility category or fail-closed while
+   * `product_visibility_rules` is present; absent otherwise, so an unrestricted answer is the one it
+   * was before the field. It names no category and does not say mapped or fail-closed. The Admin UI
+   * disables the actions the server refuses such an administrator (creating an API key, starting an
+   * impersonation) — a courtesy: the server refuses them whatever the screen shows. A failure to read
+   * it omits it; sign-in never depends on it.
+   */
+  productVisibilityRestricted: z.literal(true).optional(),
 });
 export type AdminMeResponse = z.infer<typeof adminMeResponseSchema>;
 
@@ -150,8 +160,81 @@ export const impersonationStartResponseSchema = z.object({
      */
     organizationRole: organizationRoleRefSchema,
   }),
+  /**
+   * Issue #3912 — where the administrator opens the storefront as the customer:
+   * `<storefront origin>/auth/impersonation/complete?code=<code>&customer=<customer
+   * account id>` on the
+   * storefront of the sales channel the start was made on
+   * (`sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`; never anything
+   * the request carries). The storefront redeems the code on its own host, so
+   * the support session reaches it when the API is served from another host.
+   * The code is single-use and expires at `expiresAt`.
+   */
+  storefrontHandoff: z.object({
+    url: z.string().url(),
+    expiresAt: isoDateTimeSchema,
+  }),
 });
 export type ImpersonationStartResponse = z.infer<typeof impersonationStartResponseSchema>;
+
+// --- Impersonation hand-off to the storefront (issue #3912) -----------------
+
+/**
+ * The storefront route a start's `storefrontHandoff.url` points at. Not
+ * language-prefixed. It redeems the code server-to-server through
+ * {@link IMPERSONATION_HANDOFF_EXCHANGE_PATH} and sets the support session's
+ * cookie on the storefront's own host — the pattern of the federated sign-in
+ * (issue #1279), which a cookie on the API host cannot replace.
+ */
+export const IMPERSONATION_STOREFRONT_COMPLETE_PATH = '/auth/impersonation/complete';
+
+/**
+ * The storefront route the support-session banner posts to. It ends the session
+ * server-to-server with the storefront's own cookie and drops that cookie.
+ */
+export const IMPERSONATION_STOREFRONT_END_PATH = '/auth/impersonation/end';
+
+/** The API route the storefront redeems a hand-off code at. */
+export const IMPERSONATION_HANDOFF_EXCHANGE_PATH = '/api/v1/auth/impersonation/exchange';
+
+/**
+ * Seconds a hand-off code can be redeemed for; it is single-use either way. A
+ * person clicks the link, so it is longer than the federated sign-in's sixty.
+ */
+export const IMPERSONATION_HANDOFF_TTL_SECONDS = 120;
+
+/** `POST /api/v1/auth/impersonation/exchange` body: the code from the landing URL. */
+export const impersonationHandoffExchangeRequestSchema = z
+  .object({
+    /** 32 random bytes, base64url without padding. */
+    code: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  })
+  .strict();
+export type ImpersonationHandoffExchangeRequest = z.infer<typeof impersonationHandoffExchangeRequestSchema>;
+
+/**
+ * The exchange's answer. The support session's cookie travels as the
+ * response's `Set-Cookie: b2b_session=…`, which the storefront copies onto its
+ * own host.
+ */
+export const impersonationHandoffExchangeResponseSchema = z.object({
+  data: z.object({
+    /** The storefront page to land on, unprefixed. */
+    redirectPath: z.literal('/account'),
+  }),
+});
+export type ImpersonationHandoffExchangeResponse = z.infer<typeof impersonationHandoffExchangeResponseSchema>;
+
+/**
+ * `POST /api/v1/admin/impersonation/end` answer. `restored` says whether the
+ * administrator's own session was handed back (the request carried
+ * `admin_shadow_session`, which only a request on the API host does); the
+ * storefront ends a session with its own cookie alone and gets `false`.
+ */
+export const impersonationEndResponseSchema = z.object({
+  data: z.object({ restored: z.boolean() }),
+});
+export type ImpersonationEndResponse = z.infer<typeof impersonationEndResponseSchema>;
 
 // --- Admin user CRUD --------------------------------------------------------
 
@@ -304,6 +387,17 @@ export const modulePermissionDeclarationSchema = z.object({
    * needs, and advising more is the direction that cannot strand anybody.
    */
   requires: z.array(z.string().min(1).max(120)).optional(),
+  /**
+   * Groups of codes of which a role holding this one needs **one** each —
+   * issue #3238. `requires` is all-of, so it cannot say that `rfqs:see_all`
+   * works beside either `rfqs:read` or `rfqs:handle`; naming one of them there
+   * would advise every holder of the other to add a code it does not need.
+   *
+   * Advisory on the same terms as `requires`. A group with no code held is
+   * advised through its **first** code the catalogue offers, so list the
+   * smallest grant first. A shared code keeps every declarer's groups.
+   */
+  requiresAnyOf: z.array(z.array(z.string().min(1).max(120)).min(1)).optional(),
 });
 export type ModulePermissionDeclaration = z.infer<typeof modulePermissionDeclarationSchema>;
 
@@ -329,6 +423,8 @@ export const permissionCatalogueEntrySchema = z.object({
   owners: z.array(z.string().min(1).max(64)).min(1),
   /** {@link modulePermissionDeclarationSchema}'s `requires`, merged. */
   requires: z.array(z.string().min(1).max(120)).optional(),
+  /** {@link modulePermissionDeclarationSchema}'s `requiresAnyOf`, every declarer's groups. */
+  requiresAnyOf: z.array(z.array(z.string().min(1).max(120)).min(1)).optional(),
 });
 export type PermissionCatalogueEntry = z.infer<typeof permissionCatalogueEntrySchema>;
 
@@ -351,6 +447,10 @@ export type PermissionCatalogueEntry = z.infer<typeof permissionCatalogueEntrySc
  *   author by the inventory, not to the operator.
  * - a `'*'` role holds everything, so it is advised nothing.
  *
+ * A `requiresAnyOf` group is met by any one of its codes; a group with none
+ * held is advised through its first code the catalogue offers, and a group
+ * offering none is skipped like any other requirement with no row.
+ *
  * Nothing here refuses anything: the caller renders a suggestion, and a role
  * saved without it is saved.
  */
@@ -368,6 +468,11 @@ export function missingPermissionRequirements(
       if (held.has(requirement) || !offered.has(requirement)) continue;
       missing.add(requirement);
     }
+    for (const group of row.requiresAnyOf ?? []) {
+      if (group.some((code) => held.has(code))) continue;
+      const first = group.find((code) => offered.has(code));
+      if (first !== undefined) missing.add(first);
+    }
   }
   return [...missing].sort();
 }
@@ -383,6 +488,8 @@ export const PERMISSION_CATALOGUE = [
   { code: 'orders:read', module: 'orders', label: 'View orders' },
   { code: 'orders:write', module: 'orders', label: 'Edit orders / change status' },
   { code: 'rfqs:handle', module: 'quote_requests', label: 'Handle quote requests' },
+  // Issue #3238 — reads the quote requests the holder may see; every write stays on `rfqs:handle`.
+  { code: 'rfqs:read', module: 'quote_requests', label: 'View quote requests' },
   { code: 'customers:read', module: 'customers', label: 'View customers' },
   { code: 'customers:impersonate', module: 'customers', label: 'Impersonate customers' },
   // Shared gate for the API-keys and webhooks admin surfaces. The name predates
@@ -420,6 +527,17 @@ export const auditLogEntrySchema = z.object({
    * a server that predates the column still parses.
    */
   actorCustomerAccountId: uuidSchema.nullable().optional(),
+  /**
+   * The code of the integration that asked for the write through an aggregate
+   * port (`aggregateCommandSourceSchema`; issue #2672) — what tells
+   * integrations apart when the actor is the system. Its own field, never a
+   * key of `stateAfter`: from 0.116.0 `stateAfter.source` is a field of the
+   * record (`product.scoped_values.import` alone keeps the import's code there
+   * too, beside its cells), while an entry recorded before may still carry the
+   * caller's code there. `null` when no caller named one. Optional so a payload from a
+   * server that predates the column still parses.
+   */
+  callerSource: z.string().nullable().optional(),
   actedAt: isoDateTimeSchema,
   action: z.string(),
   objectType: z.string(),

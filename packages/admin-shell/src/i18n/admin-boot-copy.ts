@@ -11,6 +11,11 @@ import { supportedLanguageOf, type SupportedLanguage } from '@endora-commerce/co
  * English alone. `satisfies` makes a shipped language added to
  * `SupportedLanguage` a compile error here until it has a line; an admin
  * language no module ships (spec 206) reads the one it falls back to.
+ *
+ * Issue #2557 keeps this en/pl on purpose, as the one place an enabled admin
+ * language such as German is read as English: the label renders before any
+ * bundle is loaded, so no bundle can hold it, and it is one transient
+ * accessible name, shown for less than a second while the bundle loads.
  */
 export const adminBootCopy = {
   en: 'Loading the admin panel…',

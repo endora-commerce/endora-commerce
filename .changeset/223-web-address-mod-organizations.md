@@ -1,0 +1,9 @@
+---
+"@endora-commerce/mod-organizations": patch
+---
+
+An Organization merge no longer defaults a custom field to the merged-away value when that value would be refused (`specs/223-project-value-and-parties/`): an empty survivor field marked as a web address keeps its own value by default when the merged-away record holds a value that is not an address, so the merge is not refused with `422` unless the operator chooses that value. The difference is still listed in the preview. The preview, the start and the finalize hold the same defaults, through the new `refusedCustomFieldFills`. The Organization editor hands the custom-field panel its stored values, so a web-address link follows the saved address, not the text being typed.
+
+An operator who does choose such a value is refused as an edit would be: starting the merge answers `422 CUSTOM_FIELD_VALUE_INVALID` with one `{ path, issue }` per field instead of `500`, and no merge is recorded. A chosen value that the definitions refuse only after the start (a field marked, or the stored value changed, in between) stops the finalize with the same code as the merge's `lastErrorCode`, instead of the error's class name. The admin merge flow returns to the review step and marks each refused custom-field row with the refusal, which names the field. Every custom-field write of the module now maps the refusal through one function, `mergeOrganizationCustomFields`.
+
+A merge stopped at the finalize with `CUSTOM_FIELD_VALUE_INVALID` is said in words on the merge's page and in the attention list (`merge.error.CUSTOM_FIELD_VALUE_INVALID`, English and Polish: change the field's settings, then resume, as the merged-away organization is frozen by then and the merge can no longer be cancelled), instead of the bare code. Reviewing another duplicate after a refused start no longer carries the refused start's marks onto its rows.

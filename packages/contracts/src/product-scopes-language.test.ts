@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { firstLanguageTag, requestScopeLanguage, scopeLanguageOf, toScopeChannel } from './product-scopes.js';
+import {
+  channelLanguageNamed,
+  firstLanguageTag,
+  requestScopeLanguage,
+  scopeLanguageOf,
+  toScopeChannel,
+} from './product-scopes.js';
 
 /**
  * Feature 163 (code review N1/N2) — the one home of the channel-language
@@ -84,5 +90,24 @@ describe('requestScopeLanguage', () => {
     expect(requestScopeLanguage(polishFirst, 'pl;q=0, en;q=0.5')).toBe('en-US');
     const englishDefault = { id: 'c', languages: ['en-US', 'pl-PL'], defaultLanguage: 'en-US' };
     expect(requestScopeLanguage(englishDefault, 'de, pl-PL;q=0')).toBe('en-US');
+  });
+});
+
+// PR #2710 review — a language a request *names* (`?language=`) is one the channel serves, or none.
+describe('channelLanguageNamed', () => {
+  const channel = { id: 'c', languages: ['en-US', 'pl-PL'], defaultLanguage: 'en-US' };
+  it("answers the channel's spelling, exactly or by base language", () => {
+    expect(channelLanguageNamed(channel, 'pl-PL')).toBe('pl-PL');
+    expect(channelLanguageNamed(channel, 'pl-pl')).toBe('pl-PL');
+    expect(channelLanguageNamed(channel, 'pl')).toBe('pl-PL');
+    expect(channelLanguageNamed(channel, ' en ')).toBe('en-US');
+  });
+  it('answers undefined, never the default, for a language the channel does not serve', () => {
+    expect(channelLanguageNamed(channel, 'de-DE')).toBeUndefined();
+    expect(channelLanguageNamed(channel, '')).toBeUndefined();
+    expect(channelLanguageNamed(channel, undefined)).toBeUndefined();
+  });
+  it('counts the channel default as served even when the list omits it', () => {
+    expect(channelLanguageNamed({ id: 'c', languages: ['de-DE'], defaultLanguage: 'pl-PL' }, 'pl')).toBe('pl-PL');
   });
 });

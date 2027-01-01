@@ -51,7 +51,7 @@ describe('related payers — orders we pay for (US3)', () => {
     expect(res.statusCode, res.body).toBe(200);
     const detail = res.json().data;
     expect(detail).toMatchObject({ id: paid.orderId, payer: { organizationId: paid.payerId } });
-    expect(detail.invoices).toContainEqual({ id: invoice.id, number: invoice.number });
+    expect(detail.invoices).toContainEqual({ id: invoice.id, number: invoice.number, kind: 'invoice' });
     expect(detail).not.toHaveProperty('deliveryAddress');
     expect(detail).not.toHaveProperty('customerNote');
     expect(detail).not.toHaveProperty('comments');
@@ -64,6 +64,17 @@ describe('related payers — orders we pay for (US3)', () => {
     // An invoice id that is not this order's answers as a missing order.
     const other = await asViewer('GET', `/api/v1/account/paid-orders/${paid.orderId}/invoices/00000000-0000-4000-8000-00000000ffff/pdf`);
     expect(other.statusCode).toBe(404);
+  });
+
+  it('a member of the payer without the permission opens neither the order nor its invoice (issue #3387: a forwarded e-mail)', async () => {
+    const member = await makeMember(h.em(), paid.payerId, { permissions: [] }, { label: 'RP-Plain' });
+    for (const url of [
+      `/api/v1/account/paid-orders/${paid.orderId}`,
+      `/api/v1/account/paid-orders/${paid.orderId}/invoices/${invoice.id}/pdf`,
+    ]) {
+      const res = await h.app.inject({ method: 'GET', url, cookies: { b2b_session: member.cookie } });
+      expect(res.statusCode, res.body.slice(0, 200)).toBe(404);
+    }
   });
 
   it('FR-071: the buyer-side actions on that order answer exactly as for a missing order', async () => {

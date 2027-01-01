@@ -49,7 +49,7 @@ rdzenia działa bez zmian.
   porównuje się z raportem **w obie strony**: build kończy się błędem zarówno przy rozbieżności bez
   uzasadnienia, jak i przy uzasadnieniu rozbieżności, której już nie ma.
 
-## W instancji
+## W instancji {#in-an-instance}
 
 Wszystko na tej stronie opisano z perspektywy repozytorium platformy, w którym drzewo nakładki
 wdrożenia referencyjnego to `backend/src/apps/`. W **instancji** — drzewie, które zapisuje
@@ -75,6 +75,12 @@ wdrożenia referencyjnego to `backend/src/apps/`. W **instancji** — drzewie, k
   zatrzymują je, ze wskazaniem obu plików. `pnpm run typecheck` sprawdza kod nakładek z włączonym
   `erasableSyntaxOnly`, więc pisz zwykły TypeScript: bez `enum`, bez `namespace` i bez właściwości
   deklarowanych w parametrach konstruktora.
+- **Testy** — instancja powstaje bez narzędzia do testów; dodaj vitest, a do tego nie będzie
+  wymagał żadnej konfiguracji. `pnpm run generate` zapisuje `backend/test/entities.generated.ts`
+  z klasami encji każdego zainstalowanego modułu i modułów nakładkowych aktywnego wdrożenia, więc
+  test bierze tę samą klasę, którą zarejestrowała platforma. Klasy nakładki pochodzą ze źródeł,
+  a ich dekoratory vitest odczytuje dzięki `"experimentalDecorators": true` w głównym
+  `tsconfig.json` instancji: nie usuwaj tej linii.
 - **Raport rozbieżności** — `pnpm run generate` zapisuje
   `apps/<deployment>/divergence.generated.md` i — już po zapisaniu raportu — kończy się kodem 1,
   dopóki wyprowadzona rozbieżność nie ma uzasadnienia w `divergence.ts` albo uzasadnienie opisuje
@@ -85,6 +91,14 @@ wdrożenia referencyjnego to `backend/src/apps/`. W **instancji** — drzewie, k
   `pnpm run migrate` wykonuje jego migracje, `module:status <id>` je wymienia, wyłączenie modułu
   albo miękkie odinstalowanie zachowuje jego tabele i wiersze, a `module:uninstall --hard` je
   wycofuje.
+- **Jedna baza, jedno wdrożenie** — `migrate` uruchomione bez `DEPLOYMENT` albo z inną wartością
+  nie widzi modułów nakładkowych wdrożenia, do którego należy baza. Oznacza wtedy
+  [kolumny rozszerzeń](./schema-extensions.md) zadeklarowane przez te moduły jako osierocone,
+  a wcześniej wypisuje komunikat z nazwą wdrożenia i modułów. Żadna kolumna ani wartość nie jest
+  usuwana: przywróć `DEPLOYMENT` i uruchom `pnpm run migrate` jeszcze raz, a kolumny zostaną
+  dołączone jak wcześniej. Zrób to przed `module:schema-extensions drop`, bo to polecenie
+  osierocone kolumny usuwa. Jeśli pracujesz nad dwoma wdrożeniami równolegle, daj każdemu własną
+  bazę.
 
 Całość krok po kroku pokazuje [Utwórz swój pierwszy moduł](../create-your-first-module.md).
 
@@ -129,7 +143,9 @@ zainstalowany pakiet i obowiązują go te same reguły:
   [Zadeklarowane kolumny rozszerzające](./schema-extensions.md).
 - **Udział w scalaniu** — tabela wskazująca organizację (lub inny scalany host) określa, co
   scalanie robi z wierszami organizacji scalanej, w `merge.participates` manifestu i przez
-  `ctx.merge.participate`, tak jak w pakiecie. Bez tej deklaracji kontrola pokrycia odrzuca drzewo.
+  `ctx.merge.participate`, tak jak w pakiecie. Bez tej deklaracji `endora generate` wypisuje
+  ostrzeżenie, a takie scalanie jest odrzucane, dopóki moduł jest włączony. W repozytorium platformy
+  kontrola pokrycia odrzuca drzewo.
 - **Przeniesienie zachowuje identyfikator** — moduł przeniesiony później z nakładki do pakietu
   zachowuje identyfikator modułu, więc migracje, które baza danych już zapisała, nadal się
   zgadzają.
@@ -180,6 +196,11 @@ Cała reszta — `entities/`, `services/`, `hooks/`, `routes.ts` — to nazwy wy
 `tsconfig*.json` albo konfiguracja `tsup`, `vite` lub `vitest` wewnątrz modułu — jako
 `package-in-disguise`: cały kod nakładek wdrożenia kompiluje jeden projekt. Gdy moduł obejmuje dwa
 odrębne zakresy, utwórz dwa sąsiednie moduły i zadeklaruj zależność.
+
+Trasy modułu nakładkowego są w opisie API jak każde inne. Gdy handler sam parsuje żądanie, podaj
+schemat przy trasie, `config: { request: { body: ticketSchema } }`; bez tego trasa jest oznaczona
+jako taka, która może przyjmować więcej, niż mówi opis. Zobacz
+[Jak opisać trasę swojego modułu](../contracts/README.md#jak-opisać-trasę-swojego-modułu).
 
 **Między dwoma modułami nakładkowymi przechodzą tylko typy portów.** Moduł może importować
 `ports.ts` sąsiada, i nic poza nim, przez `import type`, gdy oba należą do tego samego wdrożenia,

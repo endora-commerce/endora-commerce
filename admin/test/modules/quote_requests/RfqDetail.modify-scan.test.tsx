@@ -93,8 +93,8 @@ describe('RfqDetail Modify — a scannable editor (SALES-16)', () => {
     const panel = await openModify();
     const cell = within(panel).getByTestId('rfq-modify-reference');
     // 100.00 typed against 120.00 at request.
-    expect(cell).toHaveTextContent('120.00 PLN');
-    expect(cell).toHaveTextContent('−16.67 %');
+    expect(cell).toHaveTextContent('PLN 120.00');
+    expect(cell).toHaveTextContent('−16.67%');
     expect(cell).toHaveTextContent('rfq.detail.reference.atRequest');
     // The difference is named for a screen reader, not only placed after a dot.
     expect(within(cell).getByText('rfq.detail.reference.column.difference')).toHaveClass('sr-only');
@@ -105,16 +105,16 @@ describe('RfqDetail Modify — a scannable editor (SALES-16)', () => {
       referencePrice: { amount: 0, currency: 'PLN', capturedAt: '2026-10-01T10:00:00.000Z' },
     });
     const cell = within(panel).getByTestId('rfq-modify-reference');
-    expect(cell).toHaveTextContent('+100.00 PLN');
+    expect(cell).toHaveTextContent('+PLN 100.00');
     expect(cell).not.toHaveTextContent('%');
   });
 
   it('shows the reference alone while no price is typed', async () => {
     const panel = await openModify();
-    const input = within(panel).getByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' });
+    const input = within(panel).getByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' });
     await userEvent.clear(input);
     const cell = within(panel).getByTestId('rfq-modify-reference');
-    expect(cell).toHaveTextContent('120.00 PLN');
+    expect(cell).toHaveTextContent('PLN 120.00');
     expect(cell).not.toHaveTextContent('%');
     expect(within(cell).queryByText('rfq.detail.reference.column.difference')).toBeNull();
   });

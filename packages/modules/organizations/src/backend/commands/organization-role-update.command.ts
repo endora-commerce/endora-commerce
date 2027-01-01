@@ -73,10 +73,15 @@ export function makeUpdateOrganizationRoleCommand(
           : mergeSubmittedPermissions(role, input.permissions, deps.catalogue);
 
       const name = role.kind === 'custom' && input.name !== undefined ? input.name.trim() : role.name;
+      // Issue #2605, #2733 — only a real rename is checked. Sending the stored name unchanged
+      // (compared case-sensitively) keeps it, its canonical form and its `nameCollisionKept` flag,
+      // so a role whose name a later language reserved, or that the upgrade found colliding with
+      // another role, keeps working. A rename is checked against every custom role, flagged ones
+      // included, and clears the flag.
+      const renamedTo = role.kind === 'custom' && input.name !== undefined && name !== role.name ? input.name : null;
       const nameNormalized =
-        role.kind === 'custom' && input.name !== undefined
-          ? await refuseTakenName(store, deps, input.organizationId, input.name, role.id)
-          : role.nameNormalized;
+        renamedTo === null ? role.nameNormalized : await refuseTakenName(store, deps, input.organizationId, renamedTo, role.id);
+      const nameCollisionKept = renamedTo === null ? role.nameCollisionKept : false;
       const description =
         input.description === undefined ? role.description : input.description?.trim() ? input.description.trim() : null;
 
@@ -98,6 +103,7 @@ export function makeUpdateOrganizationRoleCommand(
       ].sort();
       role.name = name;
       role.nameNormalized = nameNormalized;
+      role.nameCollisionKept = nameCollisionKept;
       role.description = description;
       role.permissions = merged.permissions;
       role.memberDefaultsOffered = merged.memberDefaultsOffered;

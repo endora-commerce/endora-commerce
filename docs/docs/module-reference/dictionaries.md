@@ -37,14 +37,15 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `dictionary.read` | View dictionary registry | — |
 | `dictionary.write` | Manage dictionary registry | — |
 
 ## Command palette
 
 | Action | Opens | Permission |
 | --- | --- | --- |
-| `open-dictionary` | `/dictionary` | `dictionary.write` |
-| `open-dictionary-audit` | `/admin/dictionaries/audit` | `dictionary.write` |
+| `open-dictionary` | `/dictionary` | one of `dictionary.read`, `dictionary.write` |
+| `open-dictionary-audit` | `/admin/dictionaries/audit` | one of `dictionary.read`, `dictionary.write` |
 
 ## Settings
 

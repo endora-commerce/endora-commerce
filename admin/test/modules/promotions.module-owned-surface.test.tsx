@@ -190,6 +190,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 const screenIsRendered = (key: string): boolean =>
   screen.queryAllByText(new RegExp(key.replace(/\./g, '\\.'))).length > 0;
@@ -220,7 +223,7 @@ describe('promotions owns its admin surface', () => {
 
   it('renders every one of its screens at its own route while present', async () => {
     presentModules = new Set(['promotions']);
-    permissions = new Set(['promotions:read']);
+    permissions = new Set(['promotions:read', 'promotions:write']);
     for (const route of ROUTES) {
       const rendered = renderAt(route.path);
       await waitFor(() => expect(screenIsRendered(route.heading)).toBe(true));
@@ -261,7 +264,7 @@ describe('promotions owns its admin surface', () => {
 
     for (const route of ROUTES) {
       const rendered = renderAt(route.path);
-      await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered()).toBe(true));
       rendered.unmount();
     }
   });
@@ -277,13 +280,13 @@ describe('promotions owns its admin surface', () => {
     shell.unmount();
 
     const rendered = renderAt('/promotions');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     rendered.unmount();
   });
 
   it('restores every surface when the module comes back, with no rebuild', async () => {
     presentModules = new Set();
-    permissions = new Set(['promotions:read']);
+    permissions = new Set(['promotions:read', 'promotions:write']);
     const off = renderAt('/');
     expect(sidebarHrefs()).not.toContain('/promotions');
     off.unmount();
@@ -359,7 +362,7 @@ describe('the shell no longer names promotions by hand', () => {
     // entry's `to` and builds two: the section, and the entry itself as a link
     // back to the list. The trail still leads home; it is one crumb shorter.
     presentModules = new Set(['promotions']);
-    permissions = new Set(['promotions:read']);
+    permissions = new Set(['promotions:read', 'promotions:write']);
     renderAt('/promotions/new');
     const crumbs = [...document.querySelectorAll('.b2b-topbar__crumbs a.crumb-link')].map((a) =>
       a.getAttribute('href'),
@@ -387,7 +390,8 @@ describe('the shell no longer names promotions by hand', () => {
       '/promotion-rules',
     ]);
     for (const route of contributions.routes ?? []) {
-      expect(route.requiredPermission).toBe('promotions:read');
+      // The create screen's only purpose is a write.
+      expect(route.requiredPermission).toBe(route.path === '/promotions/new' ? 'promotions:write' : 'promotions:read');
       // FR-013: the only function-valued field is a dynamic-import factory, so
       // Vite has a split point whether or not anybody asks for one.
       expect(typeof route.component).toBe('function');

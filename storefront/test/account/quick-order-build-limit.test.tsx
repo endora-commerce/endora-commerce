@@ -12,9 +12,16 @@ import { actionsOf, form, redirectOf } from '../url-errors/actions';
  * (rejected rows are not built, so they do not count) the review step says so above its actions,
  * *Add all to cart* and *Send as quote request* are disabled and described by that notice, and no
  * build request is sent. The backend's `422 too_many_items` stays the guard.
+ *
+ * Issue #943 — a member who may build a cart is offered *Add the next 200 to cart* instead
+ * (`quick-order-build-steps.test.tsx`). A quote request takes up to 1,000 lines
+ * (`QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS`): *Send as quote request* sends them all as one
+ * request, and only past 1,000 lines is it disabled, with the notice below. A post of the cart
+ * action past 200 lines, or of the quote action past 1,000, sends no build request.
  */
 
 let locale = 'en-US';
+let permissions = ['carts.create', 'quote_requests.create'];
 const builds: unknown[] = [];
 let stored: unknown = null;
 
@@ -22,7 +29,7 @@ vi.mock('../../lib/api/account', () => ({
   getMe: async () => ({
     customerAccount: {
       organizationRole: { id: 'role-admin', kind: 'administrator', name: 'Administrator' },
-      permissions: ['carts.create', 'quote_requests.create'],
+      permissions,
     },
     organization: null,
     impersonation: null,
@@ -102,18 +109,37 @@ function dom(markup: string): HTMLElement {
   return host;
 }
 
-const EN = 'This list has 201 lines that can be added. Up to 200 can be added to the cart or sent as a quote request at once. Remove lines, or split the file, to continue.';
-const PL = 'Ta lista zawiera pozycje do dodania: 201. Do koszyka lub do zapytania ofertowego można dodać jednorazowo najwyżej 200. Usuń część pozycji albo podziel plik, aby kontynuować.';
+const EN = 'This list has 1001 lines that can be added. A quote request takes up to 1000 of them. Remove lines, or split the file, to continue.';
+const PL = 'Ta lista zawiera pozycje do dodania: 1001. Zapytanie ofertowe może zawierać najwyżej 1000 z nich. Usuń część pozycji albo podziel plik, aby kontynuować.';
 
 beforeEach(() => {
   locale = 'en-US';
+  permissions = ['carts.create', 'quote_requests.create'];
   builds.length = 0;
   stored = null;
 });
 
-describe('quick order — the 200-item build limit is said up front (PR #942, Q2)', () => {
-  it('201 recognised lines: the notice shows, both actions are disabled and described by it', async () => {
-    stored = previewOf(201, 7);
+describe('quick order — the build limits are said up front (PR #942, Q2; issue #943)', () => {
+  it('201 to 1,000 recognised lines: a member who may only request quotes sends them as one quote request', async () => {
+    permissions = ['quote_requests.create'];
+    stored = previewOf(1000, 7);
+    const host = dom(await html());
+    expect(host.textContent).not.toContain('lines that can be added');
+    const [quote] = [...host.querySelectorAll('button')].filter((button) => button.textContent === 'Send as quote request');
+    expect(quote!.disabled).toBe(false);
+    expect(quote!.hasAttribute('aria-describedby')).toBe(false);
+
+    const confirm = (await actions()).get('confirmAction')!;
+    expect(await redirectOf(() => confirm(form({ target: 'quote_request' }) as never))).toBe('/quick-order?built=quote');
+    expect(builds).toHaveLength(1);
+    const [, target, items] = builds[0] as [string, string, unknown[]];
+    expect(target).toBe('quote_request');
+    expect(items).toHaveLength(1000);
+  });
+
+  it('1,001 recognised lines: the notice shows, the quote request is disabled and described by it', async () => {
+    permissions = ['quote_requests.create'];
+    stored = previewOf(1001, 7);
     const host = dom(await html());
     const notice = [...host.querySelectorAll('[id]')].find((node) => node.textContent === EN);
     expect(notice, 'the notice').toBeDefined();
@@ -121,29 +147,27 @@ describe('quick order — the 200-item build limit is said up front (PR #942, Q2
     const buttons = [...host.querySelectorAll('button')].filter((button) =>
       ['Add all to cart', 'Send as quote request'].includes(button.textContent ?? ''),
     );
-    expect(buttons.map((button) => button.textContent)).toEqual(['Add all to cart', 'Send as quote request']);
+    expect(buttons.map((button) => button.textContent)).toEqual(['Send as quote request']);
     for (const button of buttons) {
       expect(button.disabled).toBe(true);
       expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(id);
     }
-    // The mobile bar's add-all is the same action.
-    const bar = host.querySelector('.m-actionbar button') as HTMLButtonElement | null;
-    if (bar) {
-      expect(bar.disabled).toBe(true);
-      expect(bar.getAttribute('aria-describedby')?.split(' ')).toContain(id);
-    }
   });
 
   it('reads in Polish', async () => {
-    stored = previewOf(201);
+    permissions = ['quote_requests.create'];
+    stored = previewOf(1001);
     locale = 'pl-PL';
     expect(await html()).toContain(PL);
   });
 
-  it('sends no build request past 200 lines', async () => {
-    stored = previewOf(201);
+  it.each([
+    ['cart', 201],
+    ['quote_request', 1001],
+  ])('sends no build request past the bound of the target (%s, %i lines)', async (target, lines) => {
+    stored = previewOf(lines);
     const confirm = (await actions()).get('confirmAction')!;
-    expect(await redirectOf(() => confirm(form({ target: 'cart' }) as never))).toBe(
+    expect(await redirectOf(() => confirm(form({ target }) as never))).toBe(
       '/quick-order?problem=VALIDATION_FAILED.too_many_items',
     );
     expect(builds).toEqual([]);
@@ -151,10 +175,11 @@ describe('quick order — the 200-item build limit is said up front (PR #942, Q2
 
   it('one line removed, leaving 200: the notice goes and the build succeeds', async () => {
     stored = previewOf(201);
+    expect(await html()).toContain('This list has 201 lines that can be added.');
     const remove = (await actions()).get('removeRecognizedAction')!;
     await redirectOf(() => remove(form({ line: '2' }) as never));
     const markup = await html();
-    expect(markup).not.toContain(EN.slice(0, 30));
+    expect(markup).not.toContain('lines that can be added');
     expect(dom(markup).querySelector('button[disabled]')).toBeNull();
 
     const confirm = (await actions()).get('confirmAction')!;
@@ -171,7 +196,7 @@ describe('quick order — the 200-item build limit is said up front (PR #942, Q2
 
   it.each(['en-US', 'pl-PL'])('the review step has no WCAG 2.2 AA violation axe can find (%s)', async (language) => {
     locale = language;
-    stored = previewOf(201, 2);
+    stored = previewOf(1001, 2);
     // The review step is the preview panel; the rest of the page is not this change's.
     const page = await tree();
     const panel = page.props.children.find(

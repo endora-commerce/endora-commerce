@@ -13,8 +13,8 @@ import {
   PageHeader,
   RecordTabs,
 } from '@endora-commerce/admin-kit/ui';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { DetailSidebarLayout, ModalDialog, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { projectsApi } from '../api.js';
 import { DeleteProjectDialog } from '../components/DeleteProjectDialog.js';
@@ -73,6 +73,7 @@ function MetaSeparator(): ReactNode {
  */
 export function ProjectDetail(): ReactNode {
   const { id = '' } = useParams<{ id: string }>();
+  const { language } = useTranslationContext();
   const t = useTranslation('projects');
   const tCore = useTranslation('core');
   const [project, setProject] = useState<ProjectDetailData | null>(null);
@@ -194,6 +195,9 @@ export function ProjectDetail(): ReactNode {
     void reload();
   }, [reload]);
 
+  // The breadcrumb names the Project ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: project?.title ?? '' }]);
+
   const back = { label: t('detail.back'), to: LIST_PATH };
 
   if (project === null) {
@@ -283,7 +287,7 @@ export function ProjectDetail(): ReactNode {
                 : project.organizations.map((organization) => organization.name).join(', ')}
             </span>
             <MetaSeparator />
-            <span className="tabular-nums">{project.value ? valueLabel(project.value) : t('detail.noValue')}</span>
+            <span className="tabular-nums">{project.value ? valueLabel(project.value, language) : t('detail.noValue')}</span>
           </>
         }
         back={back}
@@ -369,6 +373,7 @@ export function ProjectDetail(): ReactNode {
         {!archived ? <MergedFromSection merges={merges} projectId={project.id} /> : null}
 
         <DetailSidebarLayout
+          className="gap-6"
           sidebar={
             sidebarShown ? (
               // What other modules say about the Project, as sections of one card at a
@@ -414,22 +419,6 @@ export function ProjectDetail(): ReactNode {
         <AdminZone name="project.detail.after" props={{ projectId: project.id }} chrome="card" />
       </div>
     </ProjectExtensionsContext.Provider>
-  );
-}
-
-/**
- * The tabs alone, or the tabs and a sidebar beside them (issue #1905) — the
- * grid of the order and quote request screens. With no sidebar it adds no
- * element, so the screen is the single column it was. In DOM order the sidebar
- * follows the tabs, so the main content comes first on a narrow screen.
- */
-function DetailSidebarLayout({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }): ReactNode {
-  if (sidebar === null) return children;
-  return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      {children}
-      {sidebar}
-    </div>
   );
 }
 

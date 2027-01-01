@@ -71,7 +71,7 @@ const labels = await import('../../../../packages/modules/crm/src/admin/lib/labe
  * side only — so the expectation is folded the same way.
  */
 const moneyLabel = (amount: string, currency: string): string =>
-  labels.moneyLabel(amount, currency).replace(/\s+/g, ' ');
+  labels.moneyLabel(amount, currency, 'en').replace(/\s+/g, ' ');
 
 const BASE = '/api/v1/admin/crm/analytics';
 const DAY = 86_400;
@@ -125,10 +125,34 @@ const AVERAGE: OpportunityAverageValueRow[] = [
   { currency: 'PLN', average: '1675.00', count: 4 },
 ];
 
+const NOTHING = { count: 0, values: [] };
+const NO_STALLS_NOW = {
+  groupBy: 'status',
+  rows: [],
+  totals: { stalled: NOTHING, overdue: NOTHING, both: { count: 0 } },
+  truncated: false,
+};
+const NO_STALL_TREND = { bucket: 'day', firstRecordedAt: null, rows: [] };
+const NO_STALL_OUTCOMES = {
+  groupBy: 'status',
+  rows: [],
+  totals: { won: NOTHING, lost: NOTHING, closed: NOTHING, movedOn: NOTHING, stillStalled: NOTHING },
+  truncated: false,
+};
+
 /** The zone the server says it counted in (issue #475); a test may move it. */
 let reportingZone = 'UTC';
 
-type Figure = 'handling-time' | 'time-in-status' | 'rep-effectiveness' | 'top-opportunities' | 'average-value';
+type Figure =
+  | 'handling-time'
+  | 'time-in-status'
+  | 'rep-effectiveness'
+  | 'top-opportunities'
+  | 'average-value'
+  // `specs/224-crm-stalled-opportunities/` — the stall section, judged in `stall-analytics.test.tsx`.
+  | 'stalled-now'
+  | 'stall-trend'
+  | 'stall-outcomes';
 let answers: Record<Figure, () => Promise<unknown>>;
 
 const figureOf = (path: string): Figure | null =>
@@ -154,6 +178,9 @@ beforeEach(() => {
     'rep-effectiveness': () => Promise.resolve({ data: REPS, timeZone: reportingZone }),
     'top-opportunities': () => Promise.resolve({ data: TOP, timeZone: reportingZone }),
     'average-value': () => Promise.resolve({ data: AVERAGE, timeZone: reportingZone }),
+    'stalled-now': () => Promise.resolve({ data: NO_STALLS_NOW, timeZone: reportingZone }),
+    'stall-trend': () => Promise.resolve({ data: NO_STALL_TREND, timeZone: reportingZone }),
+    'stall-outcomes': () => Promise.resolve({ data: NO_STALL_OUTCOMES, timeZone: reportingZone }),
   };
   getSpy.mockImplementation((path: string) => {
     const lookup = crmLookupResponse(path);
@@ -492,5 +519,33 @@ describe('the CRM analytics screen', () => {
       await waitFor(() => expect(last('average-value').get('from')).toBe('2026-03-01'));
       expect(last('average-value').get('to')).toBe('2026-03-31');
     });
+  });
+});
+
+/** `specs/209-quote-led-crm/` T069, T069a — a quote's Opportunity in the top list. */
+describe('AnalyticsPage — a quote’s Opportunity in the top list', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000009dd';
+  const quoted = (): OpportunitySummary[] => [
+    summary({ ...TOP[1]!, quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' } }),
+  ];
+
+  it('reads the quote number and opens the quote for a reader who may', async () => {
+    answers['top-opportunities'] = () => Promise.resolve({ data: quoted(), timeZone: reportingZone });
+    renderCrm(<AnalyticsPage />, {
+      path: '/crm/analytics',
+      pattern: '/crm/analytics',
+      permissions: [...ANALYST, 'rfqs:handle'],
+    });
+    const top = card('analytics.top.title');
+    const link = await within(top).findByRole('link', { name: 'Quote #Q-2026-0042' });
+    expect(link.getAttribute('href')).toBe(`/quote-requests/${QUOTE_ID}`);
+  });
+
+  it('shows the quote number as plain text to one who may not (A-4)', async () => {
+    answers['top-opportunities'] = () => Promise.resolve({ data: quoted(), timeZone: reportingZone });
+    open();
+    const top = card('analytics.top.title');
+    expect(await within(top).findByText('Quote #Q-2026-0042')).toBeInTheDocument();
+    expect(within(top).queryByRole('link', { name: 'Quote #Q-2026-0042' })).not.toBeInTheDocument();
   });
 });

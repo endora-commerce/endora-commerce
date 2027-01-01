@@ -76,6 +76,8 @@ function service(
       ...visibility,
     },
     loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+    // Every write is a Command (issue #2474): its body runs over the stubbed manager.
+    commandBus: { run: async (command) => (await command.run({ em } as never)).result },
     ...extra,
   });
 }
@@ -192,9 +194,26 @@ describe('AssetsLibraryService detail — the "used by" list is the caller’s (
       },
     ).getAsset(VISIBLE);
 
-    expect(visibleReferences).toHaveBeenCalledWith(VISIBLE);
+    expect(visibleReferences).toHaveBeenCalledWith(VISIBLE, undefined);
     expect(detail.references).toEqual(visible);
     expect(everyDescriptor).not.toHaveBeenCalled();
+  });
+});
+
+describe('AssetsLibraryService.inLanguage (issue #2730)', () => {
+  it('names the records of a detail and of a refusal in the reader’s language', async () => {
+    const registry = new AssetReferenceRegistry();
+    registry.register({
+      ownerModuleId: 'catalog',
+      findReferences: async () => [{ kind: 'product_gallery', entityId: 'p1', label: 'Product', assetId: VISIBLE }],
+    });
+    const visibleReferences = vi.fn(async () => [{ kind: 'product_gallery' as const, entityId: 'p1', label: 'Produkt' }]);
+    const reads = { exclusionFor: async () => [], hiddenAmong: async () => new Set<string>(), visibleReferences };
+
+    const refusal = service(fakeEm([]), reads, { referenceRegistry: registry }).inLanguage('pl').softDelete(VISIBLE);
+
+    await expect(refusal).rejects.toMatchObject({ details: [{ path: 'product_gallery', issue: 'Produkt' }] });
+    expect(visibleReferences).toHaveBeenCalledWith(VISIBLE, 'pl');
   });
 });
 
@@ -224,7 +243,7 @@ describe('AssetsLibraryService.softDelete — counts every reference, names the 
     });
     // The in-use decision is the registry's, which counts every reference.
     expect(everyDescriptor).toHaveBeenCalledTimes(1);
-    expect(visibleReferences).toHaveBeenCalledWith(VISIBLE);
+    expect(visibleReferences).toHaveBeenCalledWith(VISIBLE, undefined);
     expect(em.flush).not.toHaveBeenCalled();
   });
 

@@ -185,7 +185,8 @@ operator to type their keys:
 `referenceSource` is accepted only on `string` (one key) and `string_list`
 (an ordered list of keys). `referenceFilter` narrows what may be chosen and is
 accepted only together with `referenceSource`; what it means is the source
-module's business (`catalog.attribute` understands `single_select`). Any other
+module's business (`catalog.attribute` understands `single_select`; `orders.status`, one of the
+configured order statuses for a `string`, has none). Any other
 combination is refused when the manifest is parsed. No new value type is
 involved: a reference setting is read like any `string` or `string_list`.
 
@@ -204,6 +205,29 @@ saves it with the page's one *Save*. An administrator who may not open the
 source's records sees how many keys are stored and why the list is
 unavailable, never the keys. A reference setting is edited in the
 all-channels view; in a sales-channel view it is read-only.
+
+### A form for a structured setting
+
+A `json` setting is edited on the Settings screen as JSON text unless the module that declared it
+contributes a form to the `settings.setting.editor` admin zone, matched on `settingCode`
+(`match: { settingCode: '<your.setting>' }`). `returns`' form for `returns.return_address` is the
+first. No manifest field is involved: the screen offers the zone for every `json` setting, and a
+secret, which is a type of its own, never reaches it.
+
+The form is handed `settingCode`, `ownerModule`, `channelCode` (the sales channel being viewed, or
+`null` for the whole shop; the form is editable in both), `value` (the draft, parsed: a JSON object,
+or `null` when nothing is stored), `readOnly`, `describedById` and `errors` — what the last refused
+save of the row said, each `details[].path` of a `422 VALIDATION_FAILED` from your write validator
+with its `issue`, kept until the setting saves, its changes are discarded or *Editing for* changes.
+The form reports the next value with `onChange(next)` and never saves: the row's draft and the
+page's one *Save* write it through the usual path, with your write validator and the audit. Word
+the error at each field in your own bundle; the `issue` is the server's text.
+
+**The JSON box stays** where no form can show the stored value whole, so nothing is overwritten
+unseen: with nothing contributed (your module off, or the contribution's permission missing), when
+the stored text is not JSON or not an object, and when the form calls `onUnsupportedValue()` for a
+value it cannot show — a key it does not know, a field of the wrong type. It calls that while
+rendering nothing, and the row shows the JSON box until the stored value changes.
 
 ### Who may read and change a setting through the generic routes
 
@@ -259,7 +283,8 @@ contributor whose module is off is skipped by both.
   validator refuses a value before it is stored, by throwing an `HttpError`.
 - `settingNoticeRegistry` (`SettingNoticeRegistryPort`): a provider says that
   the stored platform-wide value is not what is in force, by answering
-  `{ code, message }`, or `null` when there is nothing to say. Every admin
+  `{ code, message, params? }`, or `null` when there is nothing to say; it is
+  told the reader's `language`, for a name it puts in `params`. Every admin
   settings response then carries it as `notice`; the key is absent otherwise.
   The Settings screen shows it under the description, translated from your
   bundle at `settingLabels.<setting code>.notice.<code>`, else `message`. A
@@ -299,6 +324,21 @@ ctx.onBoot(() => {
 });
 ```
 
+A validator's refusal under `VALIDATION_FAILED` is shown in the language of the
+panel when it is marked with a sentence of your bundle: wrap the `HttpError` in
+`localizableError` from `@endora-commerce/platform/http`. Without the mark, or
+when the bundle lacks the sentence, the message you wrote is shown as it is.
+`params` fill the sentence and go to the client, so never put the value of a
+secret setting there. Any other code is answered with the sentence registered
+for that code.
+
+```ts
+throw localizableError(
+  new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Enter at most ${max} characters.`),
+  { moduleId: 'your_module', key: 'settingRefusals.tooLong', params: { max } },
+);
+```
+
 ## For platform admins — editing values
 
 Open `Admin → Operations → Settings`. Settings are grouped by their owning
@@ -322,9 +362,23 @@ palette (⌘K / CTRL+K): *Open platform settings*, *Setting groups* and
 *Clear cache*.
 
 Setting groups are managed on the **Groups** tab.
+The list shows each group under the name the Settings page uses. A new name you
+give to a module's group is shown on both pages, in every language, and stays
+after an update. To bring the module's own names back, clear the name and save.
 The `general` group is system-protected; the platform refuses to delete it.
 Deleting any other group reassigns its settings to `general` and preserves
 their per-channel values.
+
+### Without `settings:write`
+
+A role with `settings:read` but not `settings:write` can read the settings and
+change none of them, even where it holds the owning module's
+`writePermission`. The **Settings** tab says so once, at the top, and every row
+is locked: a text field can still be focused, read and copied from, a choice or
+a switch cannot be changed, an image or asset setting offers no upload, picker
+or remove, and *Reset* is not offered. Nothing is staged, so no save bar
+appears and leaving the screen asks nothing. The **Groups** tab lists the
+groups without *New group*, rename or delete.
 
 Every value change and group mutation lands an `audit_log_entries` row with
 the actor, action, target, and new value. A value write or reset also records

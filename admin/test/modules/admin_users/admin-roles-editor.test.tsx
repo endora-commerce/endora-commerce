@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
-import { shippedCoreBundle } from '../../helpers/core-bundle';
+import { shippedCoreBundle, shippedModuleBundle } from '../../helpers/core-bundle';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import AdminRolesPage from '../../../../packages/modules/admin_users/src/admin/pages/AdminRolesPage';
 
@@ -30,7 +30,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 const SHIPPED = shippedCoreBundle('en');
 const core = SHIPPED.core!;
-const EN = { ...SHIPPED, widgets: { 'module.name': 'Sales orders' } };
+const ADMIN_USERS = shippedModuleBundle('admin_users', 'en').admin_users!;
+const EN = { ...SHIPPED, ...shippedModuleBundle('admin_users', 'en'), widgets: { 'module.name': 'Sales orders' } };
 
 function fill(template: string, params: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => String(params[key] ?? `{${key}}`));
@@ -52,6 +53,14 @@ const PERMISSIONS = [
   { code: 'widgets:read', module: 'widgets', label: 'Read widgets', owners: ['widgets'] },
   { code: 'widgets:write', module: 'widgets', label: 'Write widgets', owners: ['widgets'], requires: ['widgets:read'] },
   { code: 'gadgets:read', module: 'gadget_store', label: 'View gadgets', owners: ['gadget_store'] },
+  // Issue #3238 — needs one of two codes, as `rfqs:see_all` needs `rfqs:read` or `rfqs:handle`.
+  {
+    code: 'gadgets:see_all',
+    module: 'gadget_store',
+    label: 'See every gadget',
+    owners: ['gadget_store'],
+    requiresAnyOf: [['gadgets:read', 'widgets:write']],
+  },
 ];
 
 function mockApi(): void {
@@ -155,6 +164,32 @@ describe('AdminRolesPage — the permission groups', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Write widgets' }));
     fireEvent.click(screen.getByRole('button', { name: fill(core['adminRoles.dependencies.add']!, { label: 'Read widgets' }) }));
     expect(screen.getByRole('checkbox', { name: 'Read widgets' })).toBeChecked();
+  });
+
+  it('says a permission needs one of several, and suggests the first until one is held', async () => {
+    await openRole('warehouse');
+    fireEvent.click(within(group('Gadget store')).getByRole('button', { name: 'Gadget store' }));
+    const box = screen.getByRole('checkbox', { name: 'See every gadget' });
+    const description = document.getElementById(box.getAttribute('aria-describedby')!.split(' ')[0]!);
+    expect(description).toHaveTextContent(
+      fill(ADMIN_USERS['roles.requiresAnyOf']!, { permissions: 'View gadgets, Write widgets' }),
+    );
+    fireEvent.click(box);
+    const add = screen.getByRole('button', { name: fill(core['adminRoles.dependencies.add']!, { label: 'View gadgets' }) });
+    expect(screen.queryByRole('button', { name: fill(core['adminRoles.dependencies.add']!, { label: 'Write widgets' }) })).toBeNull();
+    fireEvent.click(add);
+    expect(screen.getByRole('checkbox', { name: 'View gadgets' })).toBeChecked();
+    expect(screen.queryByText(core['adminRoles.dependencies.title']!)).toBeNull();
+  });
+
+  it('suggests nothing once another of the several is held', async () => {
+    await openRole('warehouse');
+    fireEvent.click(within(group('Sales orders')).getByRole('button', { name: 'Sales orders' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Write widgets' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Read widgets' }));
+    fireEvent.click(within(group('Gadget store')).getByRole('button', { name: 'Gadget store' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'See every gadget' }));
+    expect(screen.queryByText(core['adminRoles.dependencies.title']!)).toBeNull();
   });
 
   it('keeps a code the catalogue does not offer when saving', async () => {

@@ -10,7 +10,7 @@ import {
   type GaTriggerAction,
   type SalesChannelSummary,
 } from '@endora-commerce/contracts';
-import { ApiError, isDraftEqual } from '@endora-commerce/admin-kit/lib';
+import { ApiError, isDraftEqual, useAdminName } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -32,7 +32,7 @@ import {
   useConfirmDialog,
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   googleAnalyticsClient,
   listSalesChannels,
@@ -98,7 +98,7 @@ function draftOf(ev: GaCustomEventResponse, cat: GaActionCatalogue): Draft {
 export default function CustomEventEditPage(): ReactNode {
   const t = useTranslation('google_analytics');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -348,7 +348,7 @@ export default function CustomEventEditPage(): ReactNode {
                   <option value={ALL_CHANNELS}>{t('customEvents.allChannels')}</option>
                   {channels.map((c) => (
                     <option key={c.code} value={c.code}>
-                      {salesChannelLabel(c, language, c.code)}
+                      {salesChannelLabel(c, adminName, c.code)}
                     </option>
                   ))}
                   {storedCodeMissing ? <option value={draft.channelCode}>{draft.channelCode}</option> : null}

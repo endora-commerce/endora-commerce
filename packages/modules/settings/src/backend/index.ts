@@ -3,11 +3,12 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
   AssetReadPort,
   AssetsLibraryPort,
   ModuleManifest,
+  SecretReencryptionCommandPort,
   SettingsAdminPort,
   SettingsManifestCollectionPort,
 } from '@endora-commerce/contracts';
@@ -21,6 +22,8 @@ import {
   type AdminAuditContext,
   type ModulePresencePort,
 } from './services/settings-admin.service.js';
+import { SecretReencryptionRegistry } from './services/secret-reencryption-registry.js';
+import { reencryptSecrets } from './cli/reencrypt-secrets.js';
 import { SettingWriteValidatorRegistry } from './services/setting-write-validators.js';
 import { SettingNoticeRegistry } from './services/setting-notices.js';
 import { CacheAdminService } from './services/cache-admin.service.js';
@@ -63,7 +66,9 @@ import { registerSettingsSpeculationRulesRoutes } from './routes.speculation-rul
  *
  * `modulePresence` and `auditLogService` become required for the ordinary
  * reason: absent, FR-033's refusal of writes to a switched-off module's settings
- * simply does not happen, and settings changes go unrecorded.
+ * simply does not happen, and settings changes go unrecorded. The audit writer
+ * has since gone altogether: the service runs its writes as Commands on the
+ * required `commandBus` (issue #2474).
  *
  * `dictionaryValidator` is deleted. It was declared "a feature 017 no-op for
  * now; reserved for future typed dictionary-code settings", passed by neither
@@ -76,7 +81,7 @@ import { registerSettingsSpeculationRulesRoutes } from './routes.speculation-rul
 export interface SettingsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
+  readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly adminAuditActorResolver: (req: FastifyRequest) => AdminAuditContext;
   /** The kernel reader, so the resolvers read through the same cache. */
@@ -102,6 +107,10 @@ export interface SettingsCradle {
    */
   readonly settingWriteValidatorRegistry: SettingWriteValidatorRegistry;
   readonly settingNoticeRegistry: SettingNoticeRegistry;
+  /** Issue #3020 — what `settings reencrypt-secrets` covers besides the settings. */
+  readonly secretReencryptionRegistry: SecretReencryptionRegistry;
+  /** Issue #3721 — the same command, for the modules whose own one stands in for it. */
+  readonly secretReencryptionCommand: SecretReencryptionCommandPort;
   readonly settingsCacheAdminService: CacheAdminService;
   readonly settingsShopInfoResolver: ShopInfoResolver;
   readonly settingsHomepageResolver: HomepageResolver;
@@ -119,6 +128,12 @@ export interface SettingsCradle {
 
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
+    secretReencryptionRegistry: ctx
+      .asFunction(({ settingsModulePresence }: SettingsCradle) => new SecretReencryptionRegistry(settingsModulePresence))
+      .singleton(),
+    secretReencryptionCommand: ctx
+      .asFunction((): SecretReencryptionCommandPort => ({ run: (context) => reencryptSecrets({ ...context, ctx }) }))
+      .singleton(),
     settingWriteValidatorRegistry: ctx
       .asFunction(({ settingsModulePresence }: SettingsCradle) => {
         const registry = new SettingWriteValidatorRegistry(settingsModulePresence);
@@ -241,7 +256,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({
           emFactory,
           eventBus,
-          auditLogService,
+          commandBus,
           settingsSecretEncryptionKey,
           settingsModulePresence,
         }: SettingsCradle) =>
@@ -258,7 +273,7 @@ export function registerModule(ctx: ModuleContext): void {
               invalidateAllAfterWrite: () =>
                 ctx.cradle<SettingsCradle>().settingsCache.invalidateAllAfterWrite(),
             },
-            auditLogService,
+            commandBus,
             settingsSecretEncryptionKey,
             settingsModulePresence,
             // Read per call for the same reason `settingsCache` is: the

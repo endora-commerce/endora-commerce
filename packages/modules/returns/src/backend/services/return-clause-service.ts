@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   LANGUAGE_FALLBACK,
   isUuidShape,
+  operatorTextIn,
   type CreateReturnCaseClauseRequest,
   type ReturnCaseClauseDto,
   type ReturnFormClause,
@@ -48,22 +49,38 @@ export function selectClauses<T extends ClauseRow>(rows: readonly T[], input: Cl
     .sort((a, b) => a.weight - b.weight || a.id.localeCompare(b.id));
 }
 
-/** A per-language value in `language`, else the default language, else the first. */
-function pick(values: Record<string, string> | null | undefined, language: string): string | null {
+/**
+ * The language a clause is shown in for `language`, any enabled translation language (issues
+ * #2437, #2557): of the languages holding both a label and a text, `operatorTextIn`'s order — the
+ * language, a key of its primary language, English — then the first of them, so a clause written
+ * in one language alone is never shown blank. The label and the text are read from that one key,
+ * and the snapshot records it (#2732 review L1): a German page shown English copy stores `en`.
+ */
+function shownLanguage(row: ClauseRow, language: string): string | null {
+  const complete: Record<string, string> = {};
+  for (const [key, text] of Object.entries(row.text ?? {})) {
+    if (text?.trim() && row.label?.[key]?.trim()) complete[key] = text;
+  }
+  return operatorTextIn(complete, language)?.language ?? Object.keys(complete)[0] ?? null;
+}
+
+function valueIn(values: Record<string, string> | null | undefined, language: string): string | null {
   if (!values) return null;
-  return values[language] ?? values[LANGUAGE_FALLBACK] ?? Object.values(values)[0] ?? null;
+  if (values[language]?.trim()) return values[language]!;
+  return operatorTextIn(values, language)?.text ?? Object.values(values).find((v) => v?.trim()) ?? null;
 }
 
 /** A clause as shown in `language` — the copy a case stores (FR-B31). */
 export function clauseIn(row: ClauseRow, language: string): ShownClause {
+  const shown = shownLanguage(row, language) ?? language;
   return {
     clauseId: row.id,
     revision: row.revision,
     mode: row.mode,
-    language,
-    label: pick(row.label, language) ?? '',
-    text: pick(row.text, language) ?? '',
-    linkUrl: pick(row.linkUrl, language),
+    language: shown,
+    label: valueIn(row.label, shown) ?? '',
+    text: valueIn(row.text, shown) ?? '',
+    linkUrl: valueIn(row.linkUrl, shown),
   };
 }
 

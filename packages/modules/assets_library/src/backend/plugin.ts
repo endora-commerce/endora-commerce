@@ -9,19 +9,23 @@ import { AssetsLibraryService } from './services/assets-library.service.js';
 import { FoldersService } from './services/folders.service.js';
 import { AssetReferenceRegistry } from './services/reference-registry.js';
 import { HmacSigner } from './services/hmac.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { AdminUserReadPort, PermissionReadPort } from '@endora-commerce/contracts';
+import type { AdminI18nTranslatePort, AdminUserReadPort, PermissionReadPort } from '@endora-commerce/contracts';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { AssetVisibility } from './services/asset-visibility.js';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import {
   createAssetRetentionSweeper,
   type AssetRetentionSweeper,
 } from './jobs/retention-sweeper.js';
 import { createSettingsView } from './services/storage/settings-view.js';
+import { resolvePublicUrlBase } from './services/storage/public-url-base.js';
+import { NO_CAP_PARSER_FILE_SIZE_BYTES } from './services/upload-pipeline.js';
 import { registerAssetsLibraryAdminRoutes } from './routes.admin.js';
 import { registerAssetsLibraryPublicRoutes } from './routes.public.js';
+import { registerAssetQrCodeStorefrontRoute } from './routes.qr-code.js';
+import { AssetAccessCounter } from './services/asset-access-counter.js';
+import { AssetQrCodeService } from './services/asset-qr-code.service.js';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 
 export interface AssetsLibraryModuleOptions {
@@ -55,13 +59,12 @@ export interface AssetsLibraryModuleOptions {
    * modules already use for their callback origins.
    */
   publicApiBaseUrl: string;
-  /** Feature 054 — audits asset/folder writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /**
-   * Runs the Commands of feature 156 (`asset.replace`). Optional: a
-   * composition without it serves everything except a replace.
+   * Runs every asset and folder write as a Command, which records the write's
+   * one audit entry (issue #2474; feature 156's replace and permalink).
+   * Required: without it nothing could be written.
    */
-  commandBus?: CommandBus;
+  commandBus: Pick<CommandBus, 'run'>;
   /** Where a failed replace compensation is reported. */
   logError?: (message: string, context: Record<string, unknown>) => void;
   /** Names who replaced an asset's previous version; `replacedBy: null` without it. */
@@ -83,6 +86,16 @@ export interface AssetsLibraryModuleOptions {
    * the records that use them (research R-3).
    */
   permissions: () => Pick<PermissionReadPort, 'listPermissions'>;
+  /** The channels whose domain a QR code can be printed with (`specs/225-asset-qr-codes/`). */
+  channels: Pick<SalesChannelResolutionPort, 'listAll'>;
+  /** The address links to a channel's shop start with, or `null` when none is configured. */
+  shopAddress: (channelId: string) => Promise<string | null>;
+  /** The time zone openings are counted by day in. */
+  reportingTimeZone: () => Promise<string>;
+  /** Where a failed or bounded write of the counts is reported. */
+  logWarn: Pick<PlatformLogger, 'warn'>;
+  /** Issue #2730 — `adminI18nService`; without it a reference is named in English. */
+  translate?: Pick<AdminI18nTranslatePort, 'translate'>;
 }
 
 export interface AssetsLibraryModuleHandle {
@@ -96,6 +109,10 @@ export interface AssetsLibraryModuleHandle {
   loadRetentionDays(): Promise<number>;
   /** The retention sweep (specs/156-asset-stable-url/), as the module's clock runs it. */
   sweeper: AssetRetentionSweeper;
+  /** The QR codes of assets and what was counted (`specs/225-asset-qr-codes/`). */
+  qrCodes: AssetQrCodeService;
+  /** Counts openings; closed with the server, which writes what is still in memory. */
+  counter: AssetAccessCounter;
 }
 
 export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
@@ -119,6 +136,7 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
     isPresent: options.isModulePresent,
     permissions: options.permissions,
     tenantContext: getTenantContext,
+    ...(options.translate ? { translate: options.translate } : {}),
   });
   const service = new AssetsLibraryService({
     emFactory: options.emFactory,
@@ -127,44 +145,50 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
     visibility,
     loadUploadPolicy: () => settings.uploadPolicy(),
     loadRetentionDays,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
-    ...(options.commandBus ? { commandBus: options.commandBus } : {}),
+    commandBus: options.commandBus,
     ...(options.logError ? { logError: options.logError } : {}),
     ...(options.adminUserReadPort ? { adminUsers: options.adminUserReadPort } : {}),
     ...(options.announceAssetsChanged ? { announceAssetsChanged: options.announceAssetsChanged } : {}),
   });
   const folders = new FoldersService(
-    options.emFactory, referenceRegistry, visibility, options.auditLog, loadRetentionDays,
+    options.emFactory, referenceRegistry, visibility, options.commandBus, loadRetentionDays,
   );
+
+  const counter = new AssetAccessCounter({
+    emFactory: options.emFactory,
+    timeZone: options.reportingTimeZone,
+    log: options.logWarn,
+  });
+  const qrCodes = new AssetQrCodeService({
+    emFactory: options.emFactory,
+    commandBus: options.commandBus,
+    channels: options.channels,
+    shopAddress: options.shopAddress,
+    timeZone: options.reportingTimeZone,
+    currentUrl: (asset) => service.embedUrl(asset),
+    hasFrontAddress: async () => (await adapters.localPublicBase()) !== resolvePublicUrlBase('', options.publicApiBaseUrl),
+  });
 
   const requireAdmin = options.requireAdmin;
 
   const plugin = async (app: FastifyInstance) => {
-    // Resolve the upload policy ONCE at registration so the multipart
-    // parser's hard cap matches the operator-configured maximum. Without
-    // an explicit `fileSize`, @fastify/multipart silently falls back to
-    // its 1 MiB default and tears down the file stream on anything larger
-    // — which surfaces as a 500 from the awaited adapter pipeline rather
-    // than a clean 413 (the symptom that motivated this code).
+    // The multipart parser's file size limit. Without an explicit `fileSize`,
+    // @fastify/multipart falls back to its 1 MiB default and tears down the
+    // file stream on anything larger — which surfaces as a 500 from the
+    // awaited adapter pipeline rather than a clean 413.
     //
-    // The pipeline's per-request size check still runs against the LIVE
-    // setting on every upload, so tightening the cap takes effect without
-    // a restart. Loosening it (or switching from a finite cap to "no cap")
-    // requires a backend restart for the multipart parser to pick up the
-    // new `fileSize` value.
-    const initialPolicy = await settings.uploadPolicy();
-    const FALLBACK_HARD_CEILING_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB
-    const multipartFileSize =
-      initialPolicy.maxFileSizeMb > 0
-        ? initialPolicy.maxFileSizeMb * 1024 * 1024
-        : FALLBACK_HARD_CEILING_BYTES;
+    // Issue #2515 — the figure here is only the default. The upload and
+    // replace routes pass the limit `assets.max_file_size_mb` sets now on
+    // every request, so raising, lowering or removing the cap applies to the
+    // next upload without a restart. It used to be read once, here, and a cap
+    // raised later let the parser cut a file short at the old one.
 
     // Multipart is registered in a child encapsulation context so other modules'
     // routes are unaffected by its options.
     await app.register(async (childApp) => {
       await childApp.register(fastifyMultipart, {
         // Keep memory bounded; upload-pipeline streams directly to the adapter.
-        limits: { files: 1, fields: 10, fileSize: multipartFileSize },
+        limits: { files: 1, fields: 10, fileSize: NO_CAP_PARSER_FILE_SIZE_BYTES },
       });
       await registerAssetsLibraryAdminRoutes(childApp, {
         service,
@@ -173,6 +197,8 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
         emFactory: options.emFactory,
         requireAdmin,
         visibility,
+        loadUploadPolicy: () => settings.uploadPolicy(),
+        qrCodes,
       });
     });
     await registerAssetsLibraryPublicRoutes(app, {
@@ -183,7 +209,10 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
         if (!cachedSigner) cachedSigner = HmacSigner.fromEnv();
         return cachedSigner;
       },
+      counter,
     });
+    registerAssetQrCodeStorefrontRoute(app, { qrCodes, counter });
+    app.addHook('onClose', () => counter.close());
   };
 
   const sweeper = createAssetRetentionSweeper({
@@ -204,6 +233,8 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
       adapters,
       loadRetentionDays,
       sweeper,
+      qrCodes,
+      counter,
     },
   };
 }

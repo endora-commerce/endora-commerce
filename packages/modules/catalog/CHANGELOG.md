@@ -1,5 +1,838 @@
 # @endora-commerce/mod-catalog
 
+## 0.117.0
+
+### Minor Changes
+
+- 9719001: Products can be linked as **accessories**, an admin-only link kind beside related, up-sell and cross-sell. A migration widens the `product_links` kind check; its `down()` deletes accessory links before restoring the old check.
+
+  - The admin link routes (`GET`, `POST`, `DELETE` and `PUT …/links/:kind/order` under `/api/v1/admin/catalog/products/:id/links`) read and write `accessory` with the same permissions and audit entries as the other kinds. The same target may be both a cross-sell and an accessory of one product. Product duplication copies accessory links.
+  - Accessories never leave the admin: the public `GET /api/v1/catalog/products/:idOrSlug/links` (where `?kind=accessory` answers 400), the product detail `links`, the API-key external detail, the cart up-sell strip, `catalogProductReadPort.listLinksBySourceIds` and the `productLinkService` port all read through one positive allow-list of the three public kinds.
+  - The published `productLinkService` port writes the public kinds only: its `bulkCreate` refuses a batch naming any other kind with `400 VALIDATION_FAILED` at `links[<i>].kind`, before anything is written.
+  - `catalogProductReadPort.listAccessoryLinksBySourceIds` answers them for admin features such as quote accessory suggestions.
+  - The product editor's links tab has an _Accessories_ sub-table and offers _Accessory_ in the kind select; an empty list says that accessories are kept for the admin panel and never shown to customers. No admin screen suggests accessories yet; `POST /api/v1/admin/quote-requests/accessory-suggestions` (`@endora-commerce/mod-quote-requests`) answers them through the admin API.
+
+  The admin product list (`GET /api/v1/admin/catalog/products`) filters by attribute values with repeatable `filter[attr.<key>]=<value>` parameters: OR within a key, AND across keys and with every other filter. The key must be a filterable attribute (else `400 FILTER_NOT_ALLOWED`) and each value must fit its type (else `400 VALIDATION_FAILED` at `filter[attr.<key>]`); a number value is a plain decimal — an optional sign, digits with an optional fraction, an optional exponent — and finite, so `0x10`, `0b1` or `Infinity` is refused. The list's statements run with a 5-second `statement_timeout` while the filter is present; a filter running past it answers `400 VALIDATION_FAILED` with `details: [{ path: 'filter', issue: 'attribute_filter_too_broad' }]`, asking to narrow it (a search term, a category, fewer values). No admin screen offers the filter yet. A variant-axis attribute is matched on the product's live variants, every such key on one and the same variant, and a variant hidden from the administrator by product visibility rules never makes its product match. The page and `pagination.total` honour the filter; the tab `counts` ignore it, as they ignore every other filter. "Select all matching" (`POST …/products/resolve-ids`) takes the same filter as `attributeFilters: [{ key, values }]`. `GET /api/v1/admin/catalog/attributes/by-flag` additionally answers `isVariantAxis` on every row and `options: [{ value, label, labelDefault }]` on select, multiselect and enum rows.
+
+  **Upgrade note — two GIN indexes.** Two migrations create `products_attribute_values_gin` on `products (attribute_values jsonb_path_ops)` and `product_variants_variant_attribute_values_gin` on `product_variants (variant_attribute_values jsonb_path_ops)`. Each build runs inside the migrate transaction and blocks writes to its table until the migrate run ends. To avoid that on a large catalogue, create them beforehand, under these exact names, after which the migrations do nothing:
+
+  ```sql
+  create index concurrently if not exists "products_attribute_values_gin" on "products" using gin ("attribute_values" jsonb_path_ops);
+  create index concurrently if not exists "product_variants_variant_attribute_values_gin" on "product_variants" using gin ("variant_attribute_values" jsonb_path_ops);
+  ```
+
+- 3cc73e1: The `galleryService` registration implements the new `CatalogGalleryPort.primaryImageUrls`, over the same thumbnail → base_image → first by position → legacy `product_assets` chain the catalogue's own listings use, scoped by sales channel and language as the gallery is.
+- 0ff5a26: `catalog` contributes a `category` address source to `url_redirects`' `urlAddressSourceRegistry`, beside the `product` source. A redirect rule can name a category as its target, and a category whose URL key changes leaves an automatic redirect from its old address.
+
+  - The source answers a category's effective address per sales channel and language through spec 214's category path functions. It answers on every channel, whether or not the category is assigned to it, and every address is public. An inactive category, one under an inactive parent and a deleted one have no address.
+  - It tracks moves (`tracksMoves: true`) with `addressesOf(ids, { includeDependents })` and `listAddresses(channelId, cursor, limit)`. Both answer one address per category, channel and language. `includeDependents` adds the category's live descendants, and `listAddresses` pages by category id and always answers whole categories.
+  - It recompiles and reconciles on `category.updated.v1`, `category.url_keys.updated.v1`, `category.created.v1` and `category.deleted.v1`. `changedIds` answers the category the event names.
+  - `classifyPaths` answers `live` for every current key of a category at the channel and language, whether it is the effective key, the Channel key or the Global key, and never `former`. `formerAddresses` is empty.
+  - An administrator sees categories as on the admin category list: every live category, with `catalog:read`. `visibleToAdmin`, `resolveKeys` (a slug path such as `tools/drills`, or a bare Global key) and `labels` (the category's name in the language asked for, else its slug) apply that rule.
+
+  The registration is a contribution made at boot, so `catalog` works the same with `url_redirects` switched off.
+
+- 1a230ce: **Breaking.** `CatalogCategoryReadPort` gains the required method `reachableStorefrontPaths(categoryIds, channelId)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  `CatalogCategoryReadPort.reachableStorefrontPaths(categoryIds, channelId)` answers, per category, the logical storefront path in every channel language where an anonymous visitor reaches it (category id → language code, the channel's spelling → path, no language prefix); a category not reached is absent. Only categories the channel shows count, by the rule of `servedOnChannel`, which the category tree and listings follow too.
+
+- 4cab802: **Breaking.** `SeoProductMetaPort` gains the required method `readDirectivesScoped(productId, scope)`, and each row `listScopesForProduct` answers gains the required `directives` (an empty array for a scope with no page directive). An implementation or a test double of that port outside this repository no longer compiles until it has both; a caller needs no change.
+
+  A product's robots directive and canonical override, at Global, a sales channel or a channel language, saved with the product.
+
+  `@endora-commerce/contracts`:
+
+  - `SEO_PRODUCT_DIRECTIVE_FIELDS` (`robots`, `canonical`) and `SeoProductDirectiveField`, a field set of its own beside `SEO_PRODUCT_META_FIELDS`; `PRODUCT_FIELD_SCOPE_SETS` gains `seo:robots` and `seo:canonical` (Global, Channel, Channel × language, no empty override); `FieldPath` is unchanged (the two ports that answer it carry no page directive).
+  - `scopedValueChangesSchema.seo` (the product scoped-values save) accepts `robots` (a `SeoPageRobotsToken`) and `canonical` (a canonical cell, as written) in the scoped write encoding. A `null` (empty override) is refused `not_emptyable`, `{ inherit: true }` at Global `inherit_at_global`; at Global, _Index, follow_ and `self` stand for no directive.
+  - `SeoProductMetaWritePort.readWithin` / `applyWithin` accept the two fields (`SeoProductWritableField`). A canonical cell with a problem, one naming the product being written, or one naming a page that does not exist is refused `422 SCOPED_VALUE_INVALID` with `details.fields[] = { field: 'seo:canonical', reason: 'invalid' }` and `details.code` `canonical_<reason>` (a `SeoCanonicalProblem`, `target_self` or `target_missing`). A row is deleted only when every column, the directives included, is empty.
+  - `SeoProductMetaPort.readDirectivesScoped(productId, scope)` → `SeoProductDirectivesScoped`: the two fields' scoped views (the canonical as its cell) and the canonical override's `SeoDirectiveStatus[]` on the scope's channels.
+  - `SeoProductMetaPort.listScopesForProduct` answers, additively, each row's `directives`.
+  - `SeoDirectiveStatus.pageNoindex` (optional): the page's own robots directive in force there is `noindex`, so an active canonical has no effect. The editors show such a row as not applying.
+
+  `@endora-commerce/admin-kit`:
+
+  - `CategorySelect` and `CmsPagePicker` accept the optional `invalid` and `ariaDescribedBy`, as `ProductPicker` does, so a host can tie its error to the field.
+
+  `@endora-commerce/mod-seo`:
+
+  - `GET /api/v1/admin/seo/meta/product/:entityId` answers, additively, `directives: { scoped: { robots, canonical }, status }`.
+  - The product editor's SEO tab has an _Indexing_ group: the robots directive and the canonical page at the editor scope, where the canonical applies per channel and language, and a warning when a `noindex` page names a canonical page.
+  - `CanonicalTargetField`'s `onChange` reports `undefined` for an unfinished choice (a kind with no page picked, an emptied path), so a host keeps what it had rather than reading it as _Not set_.
+  - A refused robots directive or canonical page is shown on its own field, and the status list says when it shows saved settings while a change is staged.
+  - A path canonical held by a page now names that page's own address, not the path as typed: another letter case or a trailing slash no longer puts a redirecting address into the page head. The stored path is not rewritten.
+  - Duplicating a product does not copy the two settings.
+
+  `@endora-commerce/mod-catalog`:
+
+  - The product save writes `seo.robots` and `seo.canonical` through `seo` in its one transaction and audit entry (`seo:robots@<scope>`, `seo:canonical@<scope>` cells); `product.updated.v1` names `seo`, as for the other SEO fields. With `seo` off such a save is `503 MODULE_DISABLED`.
+  - The scope overview lists the two fields; `SCOPED_VALUE_INVALID` has a sentence per canonical refusal token.
+
+- 4efdd33: The SEO screen's editor of a category or CMS page has an _Indexing_ section per language: the robots directive and the canonical page of the language row, saved with its metadata by `PUT /api/v1/admin/seo/meta/:entityType/:entityId`.
+
+  - Only what the operator changed is sent, the metadata fields included: a save never re-checks a stored canonical, and never writes an old title or description over one somebody else has saved since.
+  - A canonical refused with `422 SEO_CANONICAL_INVALID` shows its `details.reason` beside the field; an unknown reason is shown as refused, without a reason. After a refusal the screen says that nothing was saved, and the focus moves to the refused control.
+  - A warning when a `noindex` page names a canonical page; where the canonical applies, per channel and language, from the `GET`'s `directives.status`, and an alert when the CMS page is the home page, whose directives have no effect; where it is the home page on some sales channels only, the alert names them. The two fields are stacked, without source badges: the screen edits one row.
+  - While the form has unsaved changes the status list says it shows the saved settings; a validation refusal of `robots` is the robots select's error, worded by the screen (`directives.problem.robots_invalid`), not by the server.
+  - _Use inherited_ names the two directives among what it removes. Without `catalog:write` the section is read-only.
+  - New bundle keys `directives.screen.title`, `.hint`, `.home`, `.homeOn`, `.refused`, `.readOnly` (English and Polish).
+
+  In both directive editors (this screen and the product editor's SEO tab):
+
+  - The robots choices say what they do in plain words, with the stored token in brackets (`Keep out of search, follow links (NOINDEX, FOLLOW)`).
+  - `CanonicalTargetField`: a refusal under _This page_ or _Not set_ is the kind select's error (`aria-invalid`, `aria-describedby`) rather than a paragraph beside it.
+  - A kind of canonical page chosen without its page or path says that nothing is chosen yet and the saved setting stays (new key `directives.canonical.pending`).
+  - The product tab's _In force here_ note names an inherited canonical page by its name (new key `directives.canonical.named`).
+  - No channel id is shown while the channel names load: one placeholder row per status row, in a busy region (`DirectiveStatusSkeleton`).
+  - A refused robots choice reads `directives.problem.robots_invalid` in the product tab too.
+  - `CanonicalTargetField` takes `source` and shows where the canonical in force comes from, as `RobotsSelect` does. Both take `describedBy`, and both badges describe their control, as the product tab's _In force here_ notes do.
+  - `DirectiveStatusList` takes `labelledBy`: the host's heading names the list instead of a second copy of its text.
+
+  `@endora-commerce/mod-catalog`: the Polish label of the scope overview's robots field is _Dyrektywa dla robotów_, the name the SEO editors use.
+
+  In Polish, the _Default robots_ setting is named _Domyślna dyrektywa dla robotów_ (`settingLabels.seo.default_robots.name`), and the texts that quote it follow.
+
+- 15958b1: `SitemapSource` gains the optional `entitiesAtPaths(channel, items)`: which of the source's entities holds each (language, logical path) on the channel, as its current address (`live`) or as a former key its owner still redirects (`former`), keyed by `addressClassKey`. It applies no availability and no audience. A source that does not implement it is unaffected; its paths stay unverified. The built-in `products`, `categories` and `cms` sources implement it over the same lookups their URL address sources already run for `classifyPaths`.
+
+  SEO now checks a path canonical override against these sources every time it is evaluated. A path that is a page's current address on that channel and language is evaluated as that page, with every reason that can make it inactive. A path that is a former key reports that the target redirects. A path that no page holds stays active and unverified. Whether a path is the page's own address is now compared as the storefront router compares paths: letter case, trailing slash, percent-encoding and the default language's prefix are ignored. The stored path is never rewritten.
+
+  The editors' status list can name the page a path resolves to. When a product, category or CMS page changes, the storefront's cached directives of every page that names it by identity are dropped at once; a change of a product's own SEO fields also drops its own.
+
+- 9225636: **Breaking.** A product's URL key set for a whole sales channel is now its address there. Until now the key was saved and reserved, but the store went on using the Global key, so on upgrade the address of every product with such a key changes without anyone's doing. The address used until now leads to the new one with a permanent redirect while the `seo` module is on. The upgrade guide has a read-only query that lists these products with both addresses.
+
+  - The product list, product page, search, product links, carts, comparisons, feeds, documents, `canonical` and `hreflang`, and `CatalogProductUrlKeyReadPort.effectiveKeys` answer the Channel key wherever the product has no key for the language. The sitemap of this release does so already.
+  - `GET /api/v1/catalog/products/resolve/:key` answers the product for its Channel key, and one redirect to it for an earlier key. It used to redirect the Channel key to the Global one.
+  - The product editor and `GET /api/v1/admin/catalog/products/:id/scoped-values` show the key as the channel's own, and as inherited from the channel in each language. The scope overview no longer lists it among the values that no longer apply, and the completeness check counts it.
+
+  Keys set for one language of a channel, names, descriptions and SEO values were not affected.
+
+- 29c025c: **Breaking.** The product detail response's `paths.xDefault` (`productPagePathsSchema`) is now `string | null`. The catalog sends `null` when the product is not available to anonymous visitors in the channel's default language: that address answers 404, so no `hreflang="x-default"` should point at it. The sitemap already left it out in that case.
+
+  **Breaking (ruling D-307).** Code that assigns `paths.xDefault` to a `string` no longer compiles against this release of `@endora-commerce/contracts`. That includes the product page of a storefront scaffolded before it: `alternateLanguages` in `app/(catalog)/p/[slug]/resolution.ts` returns `Record<string, string>` and holds `'x-default': paths.xDefault`. Replace that line with a guard:
+
+  ```ts
+  ...(paths.xDefault !== null ? { 'x-default': paths.xDefault } : {}),
+  ```
+
+  A storefront already built against the previous release keeps working, because Next skips a `null` entry in `alternates.languages`. An older backend always sends a string.
+
+- f98cfe2: **Breaking.** Every sales channel gets a sitemap index with files of about 10,000 addresses, built in the background and stored, in place of one document built in a request.
+
+  **Breaking for custom storefronts: `GET /api/v1/catalog/sitemap.xml` answers another document.** It answered a `<urlset>` with every page; it now answers a `<sitemapindex>` that names files at the storefront's own address, such as `https://shop.example.com/sitemap-products-1.xml`. A storefront that proxies this route must also serve those files, from `GET /api/v1/storefront/seo/sitemap/files/:name`. The index does not name the file of the storefront's fixed pages: a storefront that wants it builds its index from `GET /api/v1/storefront/seo/sitemap` and serves the file from `GET /api/v1/storefront/seo/sitemap/pages?path=/&path=/catalog`. The route answers `404` for a channel that advertises no sitemap (closed to anonymous visitors, inactive, `NOINDEX`, or without a storefront address) and `503 SITEMAP_NOT_BUILT` with `Retry-After` until the first build. It answers on a channel closed to anonymous visitors as well, with that `404`.
+
+  - **`@endora-commerce/contracts`**: `SitemapSource`, `SeoSitemapSourceRegistry`, `createSitemapChangeRelay` and the shapes they use, through which a module adds a type of page to the sitemap; an optional `SitemapSource.seoEntityType` names the SEO entity type its pages have. The schemas of the storefront and administrator sitemap reads. The storefront crawler-files response gains `sitemapUrl`, `null` when the channel advertises no sitemap. New error code `SITEMAP_NOT_BUILT`.
+  - **`@endora-commerce/mod-seo`**: the registry `seoSitemapSourceRegistry`, the three storefront routes above, and administrator reads with the state of each channel's build, its last failure and its files. `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` answers `202` when the rebuild is queued. `SeoMetaOverride` is joined by `SitemapChannelState`, `SitemapFile` and `SitemapChannelHostCheck`; `SitemapCache` is removed and its table dropped, its content being derived. `sitemapOptions` keeps `baseUrl`, at which a sitemap is no longer advertised, and `staleAfterMs`, which now applies only without a queue. `bullmq` and `ioredis` are new peer dependencies.
+  - **`@endora-commerce/mod-seo` works without `cms`.** It no longer declares `cms` among its dependencies: with `cms` off, the sitemap leaves CMS pages out and the metadata of a CMS page answers `404`.
+  - **`@endora-commerce/mod-catalog`, `@endora-commerce/mod-cms`**: contribute the `products`, `categories` and `cms` sources. A channel's sitemap lists the categories assigned to it, or every category when none is assigned.
+  - **`@endora-commerce/mod-product-feeds`**: comments only.
+
+- 058e1fd: New module `filter_landing_pages` (`@endora-commerce/mod-filter-landing-pages`): filter landing pages — chosen filter combinations of a category, each with its own address, title, description, heading and content, per sales channel and language. It is on by default and changes no storefront answer until a landing page is defined.
+- 5aa6ae0: `catalogCategoryReadPort.reachableStorefrontPaths(categoryIds, channelId)` answers the storefront paths of the categories the sales channel shows: on a channel with assigned categories, those assigned together with every parent category; on a channel with none, every category. The channel's sitemap lists categories by the same rule.
+- 5181a5a: Issue #2670 — a large categories file that cannot start is refused as a whole, and a write that changes no URL key does not wait for one.
+
+  - **`@endora-commerce/mod-catalog`**: a categories file with more than 64 keys waits at most 30 s for the category URL-key namespace, held by another such file or by key writes in flight. A file whose wait runs out is now refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS` and imports nothing, where it answered `500 INTERNAL`; the import route answers that refusal, as it answers every other whole-file refusal. The sentence is in English and Polish.
+  - **`@endora-commerce/mod-catalog`**: a category key write whose keys all equal the stored ones — the category editor's save of a name, which always sends the URL key, a `PATCH …/categories/:id` with the same `slug` and `channelUrlKeys`, or `setUrlKeys` with the stored keys — takes no namespace or key lock. So it no longer waits for a large categories file, and is never refused `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`. A write that changes a key waits as before. The admin create always writes a key, so it always waits.
+  - **`@endora-commerce/contracts`**: `ERROR_CODES` gains `CATEGORIES_IMPORT_IN_PROGRESS`.
+
+- bed8a2e: Issue #2670 — disabling a category's former spelling can now be undone by an operator.
+
+  - **`@endora-commerce/mod-catalog`**: new route `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable/undo` (`catalog:write`). It runs the Command `category.former_spelling.disable.undo`, after which the old spelling answers its 308 again. It answers 200 with `{ data: { undoStatus, reverted, conflicts } }`, the shape of the catalogue's bulk-operation undo; `404 NOT_FOUND` when there is nothing to undo (never disabled, already undone, or another category's record), and for a malformed category or record id, as for an unknown one; `409 VERSION_CONFLICT` when the record changed after it was disabled, in which case nothing is written. In the category panel, a disabled former spelling stays under _Former spellings (upgrade)_, marked as off with the date it was disabled, and has an _Undo_ control. The new labels are in English and Polish.
+  - **`@endora-commerce/contracts`**: new `categoryFormerSpellingUndoResponseSchema` and its type `CategoryFormerSpellingUndoResponse`. Each `upgradeRenames` entry of `GET …/categories/:id/url-keys` gains the optional `legacyRedirectDisabledAt` (when an operator disabled the redirect, else `null`) and `legacyRedirectUndoable` (the disable can be undone). A response without either field still parses.
+
+- 342e48a: Issue #2670 — a category URL-key write that waits too long for another save of the same category or key says so, and a smaller categories file that cannot start is refused as a whole.
+
+  - **`@endora-commerce/mod-catalog`**: a category key write waits at most 5 s for the category's row and for each URL key it writes, while another save holds them. A write whose wait runs out is now refused `409 CATEGORY_URL_KEY_WRITE_CONTENDED`, with nothing written, where it answered `500 INTERNAL`: the admin create, update and delete (`POST /api/v1/admin/catalog/categories`, `PATCH …/categories/:id`, `DELETE …/categories/:id`) and `catalogCategoryCommandPort.setUrlKeys`. Sending it again in a moment succeeds. The sentence is in English and Polish.
+  - **`@endora-commerce/mod-catalog`**: a categories file with at most 64 keys whose wait for a larger file runs out is now refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS` and imports nothing, like a larger file, where it reported `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` as the row error of the row that waited. A categories file whose row or key wait runs out is refused as a whole with `409 CATEGORY_URL_KEY_WRITE_CONTENDED` and imports nothing. The admin and port writes keep `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`.
+  - **`@endora-commerce/contracts`**: `ERROR_CODES` gains `CATEGORY_URL_KEY_WRITE_CONTENDED`.
+
+- 2dd069e: Issue #2670 — the category panel edits a category's URL keys per sales channel and language.
+
+  - **`@endora-commerce/mod-catalog`**: the category editor calls the slug field "URL key" (the Global key). Below it, a collapsed section "Different address per sales channel or language" lists every sales channel with its Channel key and each of its languages with its Channel × language key, the storefront address in effect there and where that key comes from. A cell either uses the key above it or holds a key of its own; clearing it makes it use the key above again. Key edits count in the panel's unsaved changes and are saved by the panel's one Save, in the same `PATCH …/categories/:id` (`channelUrlKeys`). A key another category already uses is shown under its cell with that category's name, and nothing is saved. A key kept for a language its channel no longer offers is listed as "No longer applies" and can be removed. Without `catalog:write` the URL key and the section are read-only. A category the upgrade renamed shows which key it had before and why it changed, with a warning where the storefront's order between two categories was undefined; spellings the upgrade replaced are listed read-only with the address each one leads to on every channel, and an operator with `catalog:write` can switch one off. Every new label is in English and Polish.
+
+- 77e1d33: **Breaking.** Issue #2670 — the categories file carries each category's URL keys per sales channel and language, and matches rows by `id`.
+
+  - **`@endora-commerce/mod-import-export`**: the categories export writes `id` first, then the existing columns, then one `urlKey@<channel code>` column per sales channel followed by one `urlKey@<channel code>/<language>` column per language the channel offers, channels by code. A cell holds the category's own key at that scope and is empty where the category inherits. On import the same columns are read with the products file's header grammar (channel codes and languages compared ignoring case): a key sets it, `INHERIT` removes the own key, an empty cell changes nothing and `NULL` or a key outside the grammar is a row error. An unknown channel code, a language the channel does not offer, a scope named twice, or `slug` together with `urlKey` refuses the whole file with `400 VALIDATION_FAILED`. A bare `urlKey` column is accepted as the Global key column in place of `slug`, and a refused Global key is then reported under `urlKey`. `ProductsFileError` now extends the new `ImportFileError`, which every file-level refusal of an adapter throws.
+  - **`@endora-commerce/mod-catalog`**: `catalogBulkImportPort.importCategories` writes every key through the category URL-key writer, inside the file's one `catalog.categories.import` Command. A row with `id` is matched by it (an unknown id is a row error) and its `slug` renames the Global key; any other row is matched by its slug after normalisation (NFC, lower case), among live categories only. A taken Channel or Channel × language key, a rename to a taken Global key, and each new key beyond the file's 1 000th are reported in `fieldErrors` (`CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN`, `limit_reached`) and the rest of the file applies; a slug outside the key grammar, or a new category whose Global key another live category holds (`CATEGORY_SLUG_TAKEN`), is a row error and the file applies nothing. New categories are created before the file's renames and key changes. A key equal to the stored one is not written, so a file exported and imported unchanged writes no key and announces nothing. The audit entry's after-state gains `urlKeys: { written, skipped }` when the file wrote or refused a key. Each category whose keys changed emits `category.url_keys.updated.v1` once, and `category.updated.v1` too when its Global key changed. New `exportCategoryUrlKeys()` answers every live category's own Channel and Channel × language keys.
+  - **`@endora-commerce/contracts`**: `CategoryImportRow` gains the optional `id` and `urlKeys` (`CategoryImportUrlKey[]`: a `CategoryUrlKeyWrite` on a channel, with the file `column` echoed in `fieldErrors`). `CatalogBulkImportPort` gains `exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>`. The doc comment of `BulkImportReport.fieldErrors` names the categories codes.
+
+  **Breaking change.** A categories file is now held to the URL-key grammar: a `slug` that is not lower-case words joined by hyphens (at most 160 characters) after NFC and lower-casing — `akcesoria_ogrod`, `wiertarki.html` — is a row error, and the file applies nothing; rename such a row's slug in the file before importing it. A slug in another case names the existing category instead of creating a second one, and a row no longer matches a deleted category. The export has more columns than before, so a tool that reads it by position must read it by header. An implementation of `CatalogBulkImportPort` outside this repository must add `exportCategoryUrlKeys`. The upgrade note is _Categories get URL keys per sales channel and language_ on the 0.117.0 upgrade page.
+
+- 52c8a1b: Issue #2670 — a category URL-key write that runs out of time waiting for a categories file says so.
+
+  - **`@endora-commerce/mod-catalog`**: while a categories file with more than 64 keys imports, it holds the category URL-key namespace, and every other category key write that changes a key waits for it for at most 30 s: the admin create, update and delete (`POST /api/v1/admin/catalog/categories`, `PATCH …/categories/:id` with a changed `slug` or `channelUrlKeys`, `DELETE …/categories/:id`), `catalogCategoryCommandPort.setUrlKeys`, and a smaller categories file. A write whose wait runs out is now refused `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, with nothing written, where it answered `500 INTERNAL`; sending it again once the file has finished succeeds. A smaller categories file whose wait runs out is refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS` and imports nothing. The category panel shows the refusal's sentence, in English and Polish, and keeps the unsaved edits.
+  - **`@endora-commerce/contracts`**: `ERROR_CODES` gains `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`.
+
+- cd58730: **Breaking.** Issue #2670 — categories get URL keys per sales channel and language, the model products already have. A category's `slug` is its **Global key**; a new `category_url_keys` table holds its **Channel** key and its **Channel × language** keys, and the effective key at a channel and language is the narrowest one present. One writer holds the rules: a key text names at most one live category — among Global keys everywhere, among a channel's keys on that channel, and never another category's Global key. The admin create and update (`POST /api/v1/admin/catalog/categories`, `PATCH …/categories/:id`) accept `channelUrlKeys` (and `confirmRedirectShadows`, reserved for the URL redirects warning); `GET …/categories/:id/url-keys` answers the Global key, the own keys, the effective key and its path for every sales channel and language, and what the upgrade changed on the category; `POST …/categories/:id/former-spellings/:renameId/disable` switches off one old spelling's redirect without deleting its record. `catalogCategoryCommandPort.setUrlKeys` writes keys in integration mode (a taken key is skipped and reported, the rest written) and `catalogCategoryReadPort.effectiveUrlKeys` reads effective keys per channel language. Both are required methods: an implementation or a test double of `CatalogCategoryCommandPort` or `CatalogCategoryReadPort` outside this repository must add them. A key write emits the new internal event `category.url_keys.updated.v1`, and `category.updated.v1` as well when the Global key changed. New error codes: `CATEGORY_URL_KEY_TAKEN` and `CATEGORY_NOT_FOUND`; `BulkImportReport.warnings` gains the `url_key_shadows_redirect` kind (see the second breaking change below). New contracts: `category-url-keys` (the key grammar, `categoryPath` and `categoryLogicalPath`, the resolve, admin and write-outcome shapes).
+
+  **Breaking change.** A Global key is now unique among **all** live categories, not per parent: a slug equal to another live category's slug, or to one of its Channel or Channel × language keys, is refused `409 CATEGORY_SLUG_TAKEN` where a duplicate under another parent used to be accepted (the admin routes and the command port; `details.conflicts[]` names each holder, `details.slug` is kept, and **`details.parentCategoryId` is removed** — the key is no longer unique per parent, so a client that read it must read `details.conflicts[]` instead). The upgrade migration renames duplicate live slugs — the category the storefront showed at that address keeps it, every other one becomes `<parent slug>-<slug>` (then `-2`, `-3` …) — and those renamed duplicates were unreachable at their address before, since the storefront showed the first match. It also respells every live slug outside the key grammar (upper case, `_`, `.`, diacritics) with the platform's one slug builder; the old spelling keeps answering a permanent redirect to the category once the storefront resolve ships. Every change is recorded in `category_upgrade_slug_renames` (category, old and new slug, reason, whether the storefront's order between two holders was undefined) and raised as a migration `NOTICE`; after the upgrade, catalog announces each changed category once, so search, menus and sitemaps catch up. Rolling the migration back keeps the renamed slugs and the record.
+
+  **Breaking change (ruling D-307).** The import report that `CatalogBulkImportPort.importCategories`, `CatalogBulkImportPort.importProducts` and `InventoryStockImportPort.importStockLevels` return carries its `warnings` as the new `BulkImportWarning[]`: a `kind` and the optional fields `index`, `column`, `locale`, `sourceChannel`, `products`, `key` and `ruleIds`, each kind filling the fields it names. Before, each kind was its own object type with required fields, so code that read a field after narrowing on `kind` must now handle `undefined`. The kinds gain `url_key_shadows_redirect` (a categories import wrote a URL key whose address is the exact source of an enabled URL redirects rule; it carries `index`, `column`, `key` and `ruleIds`), so a consumer switching exhaustively over the warning kinds must handle it. `BulkImportWarningKind` is now marked `@extensible`: a later release may add a kind without a break, and a consumer keeps a default branch that shows the row and column a warning names, otherwise a generic warning, and ignores fields it does not know. The admin products import screen does the same for a kind it has no sentence for. The upgrade note is _Import report warnings are one flat type with an extensible kind_ on the 0.117.0 upgrade page.
+
+- c23145e: Issue #2670 — a category URL key whose new address is where a URL redirects rule starts is asked about or reported, while the URL redirects module is on.
+
+  - **`@endora-commerce/mod-catalog`**: before a category key write, catalog asks `urlRedirectRuleReadPort.rulesAtSources` which enabled exact-address rules start at the addresses the write gives the category (a new key at its scope, a new Global key on every channel), on that channel or on all channels, in that language or in none, leaving out rules that lead to the category itself. The admin `POST` and `PATCH …/catalog/categories` refuse such a write with `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, `details.shadows[]` listing `{ channelId, channelCode, languageCode, key, path, ruleId, applies }`, and write nothing; the same request with the keys in `confirmRedirectShadows` saves, and its audit entry's after-state carries `confirmedRedirectShadows: [{ key, ruleIds }]`. `catalogCategoryCommandPort.setUrlKeys` writes the key and adds `warnings: [{ kind: 'shadows_redirect', ruleId, applies }]` to its outcome. The categories file writes the key and adds `{ kind: 'url_key_shadows_redirect', index, column, key, ruleIds }` to the report's `warnings`, asking once per sales channel for the whole file, in lookups of at most 1,000 addresses; in the file, a rule that leads to the row's own category is reported too. The category editor turns the refusal into a confirmation naming each address with its sales channel and whether its rule applies always or only when no page is found, and says that a rule that always redirects gives way to the category on a channel that requires signing in or when its target is not public: Cancel saves nothing, Save anyway sends the request again with the keys confirmed. The manifest declares `urlRedirectRuleReadPort` as a `degrades-without` edge on `url_redirects`: while that module is off the port is not resolved, nothing is asked and nothing is reported. The error code `CATEGORY_URL_KEY_SHADOWS_REDIRECT` has an English and a Polish message.
+  - **`@endora-commerce/mod-import-export`**: a categories file that names its Global key column `urlKey` reads that column in a redirect warning too.
+  - **`@endora-commerce/contracts`**: `ERROR_CODES.CATEGORY_URL_KEY_SHADOWS_REDIRECT`; `categoryUrlKeyShadowsRedirectDetailsSchema` entries carry `channelCode`.
+
+  **Behaviour change.** With URL redirects on, an admin category save whose new key lands on a redirect rule's address answers `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` until it is sent again with `confirmRedirectShadows`. An API client that saves category keys should read `details.shadows` and confirm, or choose another key.
+
+- 09527c1: **Breaking.** Issue #2670 — the storefront serves and links every category on its effective URL key at the request's sales channel and language.
+
+  - **`@endora-commerce/mod-catalog`**: new public route `GET /api/v1/catalog/categories/resolve/<key>` (optional `?channel=` and `?language=`). It answers `{ kind: 'category', categoryId, key, globalKey, paths: { canonical, alternates, xDefault } }` for the effective key; a `308` redirect for another current key of the category at that channel and language, a case variant of one, or a spelling the upgrade respelled; a `307` redirect for the effective key of another channel language; and `404 CATEGORY_NOT_FOUND` for a key of no reachable category (inactive, under an inactive ancestor, deleted or unknown). A respelled spelling whose redirect was switched off, or whose category is no longer reachable, answers that 404 too — never a redirect to another category that holds the same key in lower case. `?channel=` naming another channel than the one the request resolved answers `400 VALIDATION_FAILED`; a `?language=` the channel does not offer answers in the channel's default language. The route is the named parameter `:key`, and a key of up to 160 characters in any script reaches it. `GET /api/v1/catalog/categories` nodes and the product detail's `categories[]` carry `urlKey`, the effective key at the request's channel and language; `slug` stays the Global key, which `filter[category]` keeps narrowing by. Neither carries a path: a consumer builds the category's link with `categoryLogicalPath(urlKey)` from `@endora-commerce/contracts`.
+  - **`@endora-commerce/contracts`**: `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` gain the required `urlKey`. `categoryLogicalPath(key)` (`/c/<encoded key>`, before the language prefix) is the way to build a category's storefront link from it; the storefront localises the result.
+  - **`@endora-commerce/mod-seo`**: the sitemap lists each member category once per channel language on its effective key there, through `catalogCategoryReadPort.effectiveUrlKeys`. A member category under an inactive or deleted ancestor is no longer listed, since its key answers 404. `category.url_keys.updated.v1` and `category.updated.v1` mark every sitemap stale.
+  - **`@endora-commerce/mod-megamenu`**: category links and category trees link each category on its effective key at the menu's channel and language. `category.created.v1`, `category.updated.v1`, `category.deleted.v1` and `category.url_keys.updated.v1` drop every cached menu and post the storefront revalidation. The `categories` member of `MegamenuCrossModulePorts` now also picks `effectiveUrlKeys`.
+  - **`@endora-commerce/cms-components`**: the category list and grid blocks link each category on `categoryLogicalPath(urlKey)`, and on its Global key when the tree has no `urlKey`. `CmsCategoryNode` and `CatalogCategoryItem` gain an optional `urlKey`; `filterCategories` and `flattenCategories` carry it, and `categoryItemPath` builds the link. Selection by stored Global keys is unchanged.
+
+  **Breaking change.** `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` in `@endora-commerce/contracts` gain the required `urlKey`. An integrator that builds these values by hand — a theme's fixtures, a mock, a proxy that assembles a tree — must add it, or the value no longer type-checks or parses. One that only reads them needs nothing, and builds a category's link with `categoryLogicalPath(urlKey)`. The upgrade notes are _Category reads carry each category's URL key_ and _Categories get URL keys per sales channel and language_ on the 0.117.0 upgrade page.
+
+- 572b331: Issue #2670 — when the upgrade could not tell which of two categories the storefront showed at a shared address, the category panel now names the other category.
+
+  - **`@endora-commerce/mod-catalog`**: the upgrade record `category_upgrade_slug_renames` gains `tie_category_id`, the other category of a tie, written by the upgrade migration (`null` when there was no tie). The category panel's tie warning names that category, and a link opens it in the panel. Once that category has been deleted, the warning says so and has no link. The new labels are in English and Polish.
+  - **`@endora-commerce/contracts`**: each `upgradeRenames` entry of `GET …/categories/:id/url-keys` gains the optional `tieWith`: the other category's id, and its names and Global key while it exists (`null` once it is deleted). `tieWith` is `null` when the rename was no tie. A response without the field still parses.
+
+- 76c7bfd: SEO metadata columns in the products file (`specs/216-seo-metadata-import-export/`, PR-1 step B and the products export). Products only: no other entity gains SEO columns.
+
+  - `@endora-commerce/mod-import-export`: a products file can carry `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription` and `seo:ogImageUrl` at every scope of the products grammar (`seo:<field>`, `seo:<field>@<channel>`, `seo:<field>@<channel>/<language>`, `seo:<field>[<locale>]`). They are imported only through a profile with `allowSeoColumns` (**Allow SEO metadata columns**). The setting defaults to `false`, and every existing profile reads `false` after the migration, so an existing profile imports no SEO value until it is switched on. Through a profile without it, the columns are ignored and the report carries one `seo_columns_ignored` warning. Through a profile with it while `seo` is off, the whole file is refused with `400 VALIDATION_FAILED`, one header issue per SEO column. Each issue carries `code: 'seo_switched_off'` and its `column` beside `path` and `issue`, and the admin import screen words the refusal in the operator's language. A refused SEO cell is a field error with its own code (`too_long`, `unsafe_url`, `inherit_at_global`, `not_supported`), and the rest of the row is imported. These are new codes for new columns: no code the API already returned changes from `invalid`. A title over 60 characters or a description over 160 characters is imported with a `seo_display_length` warning (`column`, `limit`, `rows`, `firstRows`).
+  - `@endora-commerce/mod-import-export`: the products import hands rows to `catalogBulkImportPort.importProducts` in calls of at most 1 000 rows instead of one call per row. Each product is still its own transaction, so a refused row is reported on its own and the other rows are written.
+  - `@endora-commerce/mod-import-export`: `GET /api/v1/admin/export/products.csv?columns=all|catalog|seo` (default `catalog`). Existing callers see no byte change: the default export is the file as before, with no SEO column and no byte order mark, whether `seo` is on or off. `all` adds the SEO columns where any product holds its own SEO value, and `seo` is `sku` plus the SEO columns only. Both start with a UTF-8 byte order mark. The Global SEO columns come after the fixed columns, and a product without a Global value gets an empty cell there, not `INHERIT`. The scoped ones come after the catalog columns. `seo` answers `400` while `seo` is off, and `all` then carries no SEO column. When the SEO columns would take the file past 500 columns, the export answers `422 IMPORT_EXPORT_TOO_MANY_COLUMNS`, `details: { columns, limit }`. `catalog` is never refused for its width.
+  - `@endora-commerce/mod-import-export`: import profiles carry `allowSeoColumns: boolean` in every answer, and `POST` / `PATCH …/import-export/profiles` take it. The setting is audited like the profile's other settings.
+  - `@endora-commerce/contracts`: `importProfileSchema` gains `allowSeoColumns: boolean`. `createImportProfileRequestSchema` takes it as optional, default `false`, and `updateImportProfileRequestSchema` takes it alone. Code that builds an `ImportProfile` value by hand has to add the field. New exports: `importExportImportReportSchema` and `ImportExportImportReport` for the import centre's report, `importExportReportWarningSchema` for its warning kinds (`unmapped_locale`, `url_key_shadows_redirect`, `seo_columns_ignored`, `seo_display_length`), `IMPORT_REPORT_FIRST_ROWS_MAX`, `productsExportQuerySchema`, `PRODUCTS_EXPORT_COLUMNS_MAX` (500), `importExportTooManyColumnsDetailsSchema`, and `ERROR_CODES.IMPORT_EXPORT_TOO_MANY_COLUMNS`.
+  - `@endora-commerce/contracts`: `CatalogBulkImportPort.importProducts(rows, { dryRun, writeSeo })` adds the optional `writeSeo` option, and `exportScopedValues({ columns })` adds the optional `columns` option (`'all' | 'catalog' | 'seo'`). `ScopedValuesExport` gains the optional `globalColumns` and `seoScopedColumns`. Existing callers and implementations compile unchanged.
+  - `@endora-commerce/contracts`: `SeoMetaOverrideReadPort` (container name `seoMetaOverrideReadPort`) with `listProductOverrides(cursor, limit)`, and `SeoProductOverrideRow`.
+  - `@endora-commerce/contracts`: the product editor's save body (`scopedValueChangesSchema.seo.ogImageUrl`) uses `ogImageUrlSchema`. It now accepts a path on the site, such as `/media/drill.jpg`, and refuses writing an address with a user name or password, such as `https://user:pw@host/x`, which it accepted before. That address is refused with `400 VALIDATION_FAILED`, as other invalid values are. Only a save that writes `ogImageUrl` is checked: a value already stored like that does not block saving the product's other fields.
+  - `@endora-commerce/mod-seo`: provides `seoMetaOverrideReadPort`. `listProductOverrides` pages every stored product override, own values only, in (product, channel, language) order, using a keyset cursor of at most 1 000 rows a page. Resolving it while `seo` is off throws `ModuleDisabledError`.
+  - `@endora-commerce/mod-catalog`: `exportScopedValues` adds each product's own SEO values from `seoMetaOverrideReadPort` while `seo` is present. Values at a channel the product left, or in a language the channel dropped, are not exported. The new `degrades-without` edge on `seoMetaOverrideReadPort` reads: "the products export carries no SEO columns".
+
+- 4974914: **Breaking.** `SeoProductMetaWritePort` gains a required method, `checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>`. A caller of the port is unaffected. A class that implements the port outside `@endora-commerce/mod-seo`, such as an overlay's or a test double, no longer compiles until it adds the method. An implementation with no checks to make answers `{ ok: true, op: cell.op }` for each cell, in order. Ruled under D-307.
+
+  The seams for SEO columns in the products file (`specs/216-seo-metadata-import-export/`, PR-1 step A). Products only. No import or export adapter turns them on yet, so an import or an export behaves exactly as before.
+
+  - `@endora-commerce/contracts`: `SEO_PRODUCT_FILE_COLUMNS` lists the products file's SEO value columns as `SeoFileColumn` rows (`field`, `column`, `position`, `displayLength`, `nullCell`): `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl`. `SEO_TITLE_DISPLAY_LENGTH` (60) and `SEO_DESCRIPTION_DISPLAY_LENGTH` (160) are the lengths a title and a description are displayed at. `SeoColumnFamily` is the open `seo:${string}` family. `SeoProductCellCheck` and `SeoCellCheckAnswer` are the input and the answer of `checkCells`.
+  - `@endora-commerce/contracts`: `ProductImportCell.field` accepts `FieldPath | SeoColumnFamily`. It only widens what a caller may pass. `FieldPath` is unchanged. An implementation of `CatalogBulkImportPort.importProducts` that switches exhaustively on `cell.field` needs a branch for the other `seo:` names.
+  - `@endora-commerce/mod-seo`: `checkCells` answers a refusal code for each cell before anything is written, with the same codes a product save refuses with (`too_long`, `unsafe_url`, `inherit_at_global`, `invalid`) and `not_supported` for a field it does not know. It looks up whether each page exists once per page type per call, reading at most 1 000 ids at a time, and a page whose owning module (`catalog`, `cms`) is off counts as not existing. If `checkCells` itself throws, the products import call fails before anything is written. No code a product save already returns changes.
+  - `@endora-commerce/mod-catalog`: the composed products import service takes `importProducts(rows, { dryRun, writeSeo })`. With `writeSeo` set and `seo` present, a row's SEO cells are checked once per call and written in the row's own `product.scoped_values.import` Command, beside its other cells and in the same audit entry (`seo:<field>@<scope>` before and after). A refused cell becomes a field error for that cell, and the rest of the row applies. A cell equal to what is stored writes nothing. Without `writeSeo`, or with `seo` off, every SEO cell is still refused `not_supported`. `CatalogBulkImportPort` itself is unchanged.
+  - `@endora-commerce/mod-seo`: `readWithin` and `applyWithin` of `seoProductMetaWritePort` throw a plain `Error` for a field outside `title`, `description`, `ogTitle`, `ogDescription` and `ogImageUrl`, instead of answering it as inherited or dropping it. `applyWithin` refuses an op other than `set`, `empty` or `inherit` as `invalid` (422) instead of clearing the stored value. A caller that sends only those five fields and those three ops sees no change.
+  - `@endora-commerce/mod-catalog`: `product.updated.v1`, the product Commands' audit `changedFields` and their hook data now also list `seo:<field>` for each SEO field written, beside `seo` (for example `['name', 'seo', 'seo:title']`). This applies to the editor's save and to the products import. External webhook receivers of `product.updated.v1` get the same entries. A reader that looks for `seo` keeps working. A reader that compares the whole list exactly sees the extra entries.
+  - `@endora-commerce/mod-catalog`: the `seoProductMetaWritePort` absence sentence in the manifest now covers the products import.
+  - `@endora-commerce/mod-search`: a `product.updated.v1` whose every changed field is `seo` or `seo:<field>` no longer re-indexes the product, because search indexes no SEO field. An event without `changedFields`, or naming any other field, re-indexes as before.
+
+- 0d34baf: The `category` address source that `catalog` contributes to `url_redirects` follows the sales-channel category rule: a channel with category assignments shows a category only when it and every one of its ancestors are assigned there, and a channel with none shows every category. A category a channel does not show has no address there.
+
+  - `@endora-commerce/mod-catalog`: `compileAddresses`, `visibleAddress`, `addressesOf` and `listAddresses` answer a category only on the channels that show it, and `classifyPaths` no longer answers `live` for the path of a category the channel does not show, so a manual rule from that path is served while the storefront answers `404` for the category. A category that a channel stops showing, or shows again, has not moved: no automatic redirect is recorded for it. The source now also names `sales_channels.membership_changed`. Its `changedIds` answers `'*'`, the whole type, for a category's membership change and for `category.deleted.v1`, because either can switch the channel between showing every category and showing only the assigned ones. It answers `[]` for another member type's membership change. `classifyCategoryPaths` takes an optional `scope`, as `listCategoryStorefrontPaths` does.
+  - `@endora-commerce/mod-url-redirects`: a membership change that an address source names asks for the reconcile of that source's type, and compiles only the channel the change names, as any membership change does, rather than every channel.
+
+- 1b29a77: **Breaking.** A sales channel with category assignments now shows only the categories assigned to it. A category is shown on such a channel when it and every one of its ancestors are assigned there. A channel with no category assignments still shows every category.
+
+  - `@endora-commerce/contracts`: `CatalogCategoryReadPort.servedOnChannel(categoryIds, channelId)` answers which of the given categories a channel shows: live, active, every ancestor active, and assigned under the rule above. A channel id that names no channel shows nothing. **It is a new required method**: an implementation of `CatalogCategoryReadPort`, and a test double of it, must add it.
+  - `@endora-commerce/mod-catalog`: the storefront category tree (also served by `GET /api/v1/external/catalog/categories`), the category page content, the `/c/` key resolve, the listing's `filter[category]` and its facets, the categories named on product cards and on the product page all follow the rule. A category the channel does not show answers `404 CATEGORY_NOT_FOUND`, and narrows a listing to nothing. The tree and content reads accept a `channel` query parameter and refuse one that differs from the channel the request resolved to. A child category created in the admin or by the bulk import copies its parent's channel assignments, and a root category keeps the binding to the default channel. On upgrade, a migration assigns every live category that is on no sales channel to the system-default channel; a category already on another channel is left where it is. A change to a category's channel assignment flushes the cached category reads.
+  - `@endora-commerce/demo-composition`: the demo category tree is assigned to the system-default channel, as its products are, and those assignments are withdrawn on reset.
+
+- 0163748: **Breaking.** `CatalogCategoryReadPort` gains the required method `channelRestrictsCategories(channelId)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  The category editor's _Sales channels_ section sits after the editor's Save row and says more about what a channel shows, and an assignment of a deleted category no longer counts towards a channel's category assignments (issue #2680).
+
+  - `@endora-commerce/contracts`: a new admin zone, `category.editor.immediate`, for the category editor's sections that write at once, after its Save row. Its props are `CategoryEditorImmediateZoneProps`: the category editor's props without `saveSession`, which such a section never joins. `categoryChannelVisibilityEntrySchema` gains `assignedCategoryCount`, the number of live categories assigned to the channel. `CatalogCategoryReadPort.channelRestrictsCategories(channelId)` answers whether a channel has any assignment of a live category, that is whether it shows only its assigned categories.
+  - `@endora-commerce/mod-catalog`: the category editor renders `category.editor.immediate` after the main image, outside what Save covers, with `openCategory`. Which categories a channel shows now counts only assignments of live categories: deleting a category leaves its channel assignments in place, but they no longer count, so deleting a channel's last assigned category makes that channel show every category again, and a channel with one live and one deleted assignment shows only the live one's subtree. `GET /api/v1/admin/catalog/categories/:id/channel-visibility` answers `assignedCategoryCount` for every channel, counting live categories only and reading every channel's count in one statement; `channelHasCategoryAssignments` is `false` on a channel whose only assigned categories are deleted.
+  - `@endora-commerce/mod-search`: `category.deleted.v1` also compares the category scope of each channel the deleted category was assigned to, as a category leaving the channel does: a channel whose scope flips, because its last live assignment was deleted, has every product re-projected, any other channel the deleted category's subtree, and the new scope is recorded only once the marks are stored. Whether a channel has category assignments is asked of `catalog` (`channelRestrictsCategories`) instead of read from the membership rows.
+  - `@endora-commerce/mod-sales-channels`: the category editor's channel membership is contributed to `category.editor.immediate` instead of `category.editor.after`, under an `h3`. Removing a channel's only assigned category asks first, naming the channel, because the channel then shows every category again; the question also opens when that count is unknown. The section's description adds that removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned category, and a line names the channels the category is not assigned on ("Not assigned on: …", in Polish "Nieprzypisana w kanałach: …") among those with category assignments. Each _Remove_ button is named by its channel ("Remove from retail", in Polish "Usuń z kanału retail"), on the product editor too. `EntityChannelMembership` gains the optional `confirmRemove` and `headingLevel` props.
+
+- e3a5cd1: The category editor shows and edits a category's sales channels, and says which storefronts show the category (issue #2680).
+
+  - `@endora-commerce/mod-sales-channels`: the category editor gains a _Sales channels_ section, after the price display mode, for operators holding `sales_channels:read`; adding and removing a channel takes `catalog:write` and `sales_channels:write` and applies immediately. The section explains that a channel with no category assigned shows every category, and that a channel with at least one shows only the assigned categories whose parent categories are all assigned there too; a category in no channel says it is shown on every channel that has no category assigned. Under an assigned channel where the category is still not shown, it names the parent categories that are not assigned there, root first, at most three by name followed by how many more; each name opens that category in the category editor, asking once about unsaved edits, and links to it in the category tree where the editor cannot open it in place. Adding a category to a channel that has no category assigned yet asks first, because every other category then disappears from that channel's storefront; an add made while the channel's state is still loading waits for it, and an add whose state is unknown (the read failed, or the operator lacks `catalog:read`) asks as well. The question opens with focus on _Cancel_. The notes need `catalog:read`; without it the list is shown without them. On the product editor and the category editor alike, "Applies immediately" sits right-aligned beside the section heading, the channel picker shrinks beside an _Add_ button that keeps its width, adding or removing a channel is announced to screen readers, and focus moves to the channel list, which shows a focus ring, while the list stays in place as it reloads instead of showing the loading text. `EntityChannelMembership` accepts optional `description`, `rowNote`, `confirmAdd` and `emptyText` props.
+  - `@endora-commerce/mod-catalog`: the category editor hands `category.editor.after` an `openCategory` callback that opens another category in the editor through its unsaved-changes guard. `GET /api/v1/admin/catalog/categories/:id/channel-visibility`, behind `catalog:read`, answers for every sales channel whether the category is assigned there, whether the channel has any category assignment, and which ancestors of an assigned category are not assigned there, root first. An unknown category answers `404`.
+  - `@endora-commerce/contracts`: `categoryChannelVisibilityResponseSchema`, with `categoryChannelVisibilitySchema`, `categoryChannelVisibilityEntrySchema` and `categoryChannelVisibilityAncestorSchema` and their types, describe that response. `CategoryEditorZoneProps` gains an optional `openCategory(categoryId)`, which opens that category in the editor through the editor's unsaved-changes guard.
+
+- 8f788d0: New storefront read `GET /api/v1/catalog/product-count` (issue #2698): how many products a listing holds for the caller, so a storefront can number its listing pages. It reads the listing's `filter[category]` and `filter[attr.<key>]` and refuses an attribute that is not filterable with `400 FILTER_NOT_ALLOWED`, as the listing does. It answers `productCountResponseSchema` from `@endora-commerce/contracts`: `{ totalItems }`, the number of products the caller may see in the active Sales Channel and language. `totalItems` is `null` when the count does not finish within its 5-second statement time limit.
+
+  A count is kept in Redis for five minutes per listing, Sales Channel, language and audience. The audience is a guest, a signed-in buyer, or an organization that an allow-list in the channel names. A count that reached the time limit is remembered as unknown for one minute. Concurrent requests for a count that is not cached share one computation in each process. Without Redis, or when Redis fails, every request computes its count. The answer for a signed-in caller carries `Cache-Control: private, no-store`.
+
+- 7243536: `GET /api/v1/catalog/products` accepts `page` (issue #2698): page N of the listing in its default ordering, newest first, with `limit` products a page (1 to 96 beside `page`, 50 when absent). The answer adds `pageInfo: { page, pageSize }` (`productListPageInfoSchema` from `@endora-commerce/contracts`). Its `pagination.cursor` continues after the page, and `hasMore` says whether a product follows. A page past the end answers `200` with no product. A request without `page` answers exactly as before.
+
+  `page` is refused with `400 VALIDATION_FAILED`, on path `page`, when it is not an integer from 1 to 25 000, when it is repeated, and beside `cursor`, `q`, `ids`, `changedSince`, a `sort` other than `relevance` or `-createdAt`, `minPrice` or `maxPrice`. A `limit` above 96 beside `page` is refused on path `limit`, before the listing's cap of 200 applies. Numbered pages are read from PostgreSQL whatever `CATALOG_SEARCH_BACKEND` says. The page statement runs under a 5-second statement time limit, and reaching it fails the request with the ordinary server error. When the product count is cached for the caller and the page starts at least one full page beyond it, the page is answered empty without reading products.
+
+- 6c2c49f: The public product listing answers `capabilities.priceDisplayMode`, the display mode its prices are resolved under for the caller. It is absent when no price list module answers.
+
+### Patch Changes
+
+- 5651d98: `catalog`, `cms` and `blog` contribute their storefront addresses to `url_redirects`' `urlAddressSourceRegistry`, so a redirect rule can name a product, a CMS page, a blog post or a blog category as its target and follow it when its address changes.
+
+  - `@endora-commerce/mod-catalog`: the `product` source. It answers a product's address per channel and language, whether anonymous visitors may see it, and, for one signed-in customer, the address when that customer may open the product page. It recompiles on `product.created.v1`, `product.updated.v1`, `product.archived.v1` and `product.deleted.v1`.
+  - `@endora-commerce/mod-cms`: the `cms_page` source, for published pages per channel and served language. It recompiles on `cms.content_changed.v1`.
+  - `@endora-commerce/mod-blog`: the `blog_post` and `blog_category` sources, under the channel's blog address prefix, with former keys from `blog_url_redirects`.
+
+  Each registration is a contribution made at boot, so a module works the same with `url_redirects` switched off.
+
+- 9435d99: The URL redirects rule list shows the former keys products and blog keep, read-only.
+
+  - **`GET /api/v1/admin/url-redirects/rules?origin=product`** and **`?origin=blog`** list the former keys `catalog` and `blog` keep, read through their address sources' `formerAddresses`. Each comes as a rule row: `origin` `product` or `blog`, `matchType: 'exact'`, `applies: 'if_not_found'`, `statusCode: 308`, an entity `target`, `tier: 'none'`, `health: 'kept_by_owner'`, `createdAt` and `updatedAt` from when the owner recorded the key, and a stable `id` that is no rule's, so `GET`, `PATCH` and `DELETE /rules/:id` answer `404`. The other filters apply; the rows come in the owners' order.
+  - `@endora-commerce/contracts`: `URL_REDIRECT_LISTED_ORIGINS`, `urlRedirectListedOriginSchema` and `UrlRedirectListedOrigin` (the stored origins plus `product` and `blog`, marked `@extensible`: show an unknown value read-only) type a listed row's `origin`, the list query's `origin` filter, the CSV row's export-only `origin` and `UrlRedirectExportFilter.origin`; `URL_REDIRECT_ORIGINS` is unchanged. `URL_REDIRECT_HEALTH` gains `kept_by_owner`, and `UrlRedirectHealth` types it, marked `@extensible` (show an unknown value as neither in force nor a problem). `FormerAddress` gains `createdAt` (ISO 8601), which an address source's `formerAddresses` fills.
+  - `catalog`'s product source and `blog`'s post and category sources fill `createdAt` on each former key.
+
+- 648a6cb: Module pages (English and Polish) describe how they meet the URL redirects module.
+
+  - `mod-cms`: renaming or moving a page now leaves an automatic permanent redirect from its old address, and from each nested page that moved with it, while URL redirects is on.
+  - `mod-catalog`: a category slug change leaves no redirect, and a URL redirects rule keeps the old address working; a URL redirects rule on a product's old address answers before the product's own redirect, and the two are switched separately.
+  - `mod-seo`: the product and blog redirects follow `seo`'s switch and the URL redirects rules do not; the two switches are independent.
+  - `mod-sales-channels`: how the default-language prefix switch affects a URL redirects rule with and without a language.
+
+- c05a398: The URL redirects rule list and the single rule read name an entity target — a product, a CMS page, a blog post or a blog category — for an administrator who may see it.
+
+  - `@endora-commerce/contracts`: `UrlAddressSource` gains the optional `labels(ids, viewer, languageCode)`, answering the entities' names (never an address) for the ids the administrator may see under the owner's own admin read rule, the same rule as `visibleToAdmin`. `parseUrlAddressSource` refuses a `labels` that is not a method. Additive: a source without it keeps working, and its type has no `targetLabel`.
+  - `@endora-commerce/mod-url-redirects`: `targetLabel` on a row of `GET /api/v1/admin/url-redirects/rules` (rule rows and read-only former-key rows) and on `GET /rules/:id` is the entity's name from its owner, asked once per entity type on a page (in chunks of at most 100 ids). The language asked for is the rule's language for a single read, and the list's `languageCode` filter for a page; otherwise the default language of the channel, else of the system-default channel. It is absent when the owner is switched off, its source supplies no names, or the entity is hidden from the caller or missing. `resolvedTarget` is unchanged. In the admin, the rule list shows the name above the target's address, and the rule form shows a stored blog post or category in its search picker by that name rather than empty.
+  - `@endora-commerce/mod-catalog`: the `product` source names a product by its Global name, and answers a product visible, named or resolved from its SKU only to an administrator with `catalog:read` who sees it under the product visibility rules.
+  - `@endora-commerce/mod-cms`: the `cms_page` source names a page in the language asked for (else its own name), and answers a page visible, named or resolved from its slug only to an administrator with `cms.read`. The module now declares `admin_roles` in its dependencies, whose `permissionService` answers that; `admin_roles` cannot be switched off.
+  - `@endora-commerce/mod-blog`: the `blog_post` and `blog_category` sources name an entity in the language asked for (else a name it has, else its slug), and answer it visible, named or resolved from its slug only to an administrator with `blog.read`.
+
+  Since the three sources answer `visibleToAdmin` and `resolveKeys` by those permissions, a URL redirects import naming a product, a CMS page or a blog entity by id or business key is refused, as for an entity that does not exist, for an administrator without the owner's read permission; and the export leaves out, for that administrator, the rules and kept former keys pointing at such a target.
+
+- b9fe607: A products import, or a scoped write through `catalogProductCommandPort`, reads a product's gallery, attachments and packaging units only when a cell names one. A file without such cells is checked and applied faster.
+- d949c40: The reference storefront resolves a category address outside ASCII. A former spelling such as `Śruby_M8`, which the upgrade to 0.117.0 respells, now answers its 308 there; before, the storefront encoded the key twice and answered "not found". The upgrade page says which storefront changes come before the storefront is built and serves this release.
+- a0e2094: The built-in home page and the "not found" page of the reference storefront no longer show the demo departments in a shop without categories; the links led to pages that do not exist (issue #3042).
+- 3bff709: The reference storefront finds a product, a blog entry and a blog tag whose key holds characters outside ASCII, such as one an integration wrote. Before, it encoded the key twice and answered "not found".
+- b1d363e: Issue #2600 — the catalogue, payment and delivery name editors offer one field per language the sales channels offer, instead of exactly English and Polish.
+
+  - **Catalogue**: an attribute's label, a new attribute set's name, a new attachment type's name and a new bundle slot's name. A bundle slot used to be English only. The attachment type list shows one _Name_ column in the admin's language instead of the `en-US` / `pl-PL` pair. A new attachment type's Polish name no longer copies the English one when it is left empty; the storefront's own fallback covers it. The category name fields are the kit's `LocalizedTextFields` now.
+  - **Payment and delivery methods**: the method name.
+  - An update keeps every stored language the form does not change, a language no channel offers included. It used to rebuild the map from the two fields and drop the rest.
+  - Catalogue bundle keys replaced: `attributes.field.labelEn` / `labelPl` → `attributes.field.labelIn`, `attachmentTypes.column.nameEn` / `namePl` → `attachmentTypes.column.name`, `productEditor.bundle.field.slotName` → `slotNameIn`. Removed: `attributeSets.field.nameEn` / `namePl`, `attachmentTypes.field.nameEn` / `namePl` / `namePlPlaceholder`, `productEditor.bundle.field.slotNamePlaceholder`, `contentLanguages.loading` / `outside.badge` / `outside.hint` (now `core`'s `localizedTextFields.*`).
+
+- 7921c67: Deleting a category refreshes every sales channel's whole categories sitemap, not only that category's file: its channel assignments go with it, which can change what else a channel shows.
+- beae4b4: The documentation describes the sitemap index as it ships, in English and Polish.
+
+  - **`@endora-commerce/mod-seo`** — the SEO page describes the index and its files, their names and limits, what is listed per type and where each type's `lastmod` comes from, the channels without a sitemap, the cache headers, the storefront host check and the `x-sitemap-request-host` header, `robots.txt` and `llms.txt`, the custom-storefront routes, the log events behind the SEO screen's messages, and contributing a sitemap source. Its off-state section warns that switching SEO off withdraws every channel's sitemap and the `Sitemap:` line in `robots.txt`. The `llms.txt` example no longer lists the search page.
+  - **`@endora-commerce/mod-catalog`** — the product detail's `paths.xDefault`, and when it is `null`.
+  - **`@endora-commerce/mod-cms`** — switching CMS off keeps the sitemap, without CMS pages.
+  - **`@endora-commerce/mod-sales-channels`** — the _Storefront URL_ setting, and that a channel without a storefront address advertises no sitemap.
+  - **`@endora-commerce/mod-url-redirects`** — the sitemap files among the addresses a rule may not use, and one backend sitemap in place of two.
+
+- bc2c4c7: The sitemap follows changes within two minutes: only the files that hold a changed page are rendered again, and only those whose content changed are written.
+
+  - **`@endora-commerce/mod-catalog`, `@endora-commerce/mod-cms`** report the changes of their products, categories and pages to the sitemap themselves, a bulk import and a changed home page included.
+  - **`@endora-commerce/mod-seo`** follows the storefront address, languages, default robots and redirect rules of a channel, and the modules switched on or off. The whole sitemap is still refreshed every 6 hours, which repairs a change that was missed.
+
+- 738cd2a: **Breaking.** `CatalogCategoryReadPort` gains the required method `listProductIdsInSubtrees(categoryIds)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  A write that assigns many categories to sales channels at once, such as a categories bulk import, no longer does a separate step for each category (issue #2680).
+
+  - `@endora-commerce/mod-search` collects the category channel changes of one commit and handles each channel once: one read of whether the channel shows only its assigned categories, then one read of the products under all the changed categories, or of the channel's products when that answer changed. A category deletion takes the same path.
+  - `@endora-commerce/mod-catalog` posts the storefront's category tag once per commit for such changes, not once per category.
+  - `@endora-commerce/contracts`: `CatalogCategoryReadPort` gains `listProductIdsInSubtrees(categoryIds)`, which is `listProductIdsInSubtree` over a set in one read. `catalog` implements it.
+
+- 667c673: The storefront product resolve answers a key that differs from a product key only in letter case with a permanent redirect to the effective key, or with the temporary redirect a key of another channel language already has, instead of not found. A key of no product in any case is still not found.
+- 492b4e1: The admin category screen is read-only without `catalog:write` (#2800). The panel shows every field, including the main image, with nothing to change and no Save, and the actions to create, (de)activate and delete a category are not offered. Before, only the URL key and its section were read-only, and the server refused the rest. A panel contributed to `category.editor.after` keeps its own permission: Save appears once it has a change to write.
+- 3319453: Moving a category no longer waits without limit while a categories file with a `parent_slug` column is imported (#2811). A move waits for up to 30 seconds and is then refused with `409 CATEGORY_TREE_BUSY`; nothing is changed, and it can be repeated. A categories file with that column waits as long for a move or another such file, and is then refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS`.
+- ba3cd2c: Listing pages of a large category no longer evaluate the availability of the whole catalogue. The availability condition read `products` a second time, which the database planner misestimated, so every page cost about 2 s on a catalogue of 300 000 products; a page now stops once it is full and takes a few milliseconds. The buyer quick search gains the same way. The filter counts beside a listing (`GET /api/v1/catalog/filters`) read the same products in about half the time or less. Which products a buyer sees is unchanged, and there is no migration.
+- fcd94c2: Two filter options whose values the sort order holds equal, such as `é` written in its two Unicode encodings, now always come in the same order. Before, their order followed the order in which the products were read.
+- 1ed2f6f: `GET /api/v1/catalog/filters` counts its options and ranges in PostgreSQL and no longer loads every matching product into the backend process (issue #2853). The memory a request takes now follows the number of options, not of products. The shape of the answer is unchanged. One value differs: a number, price or date attribute emptied for a channel or language is left out of that attribute's range, where it used to count as `0` and could pull the minimum down to it.
+- 302800b: Saving a category no longer waits without limit while another transaction, usually a categories file, holds the same category (#2949). Every category write waits up to 30 seconds and is then refused with `409 CATEGORY_TREE_BUSY`, whose message now covers any change of the category or the tree; nothing is changed, and the write can be repeated. URL key writes keep their shorter wait and their own codes.
+- 54e30a6: `GET /api/v1/catalog/categories` and `GET /api/v1/admin/catalog/categories` name the slugs the 0.117.0 upgrade replaced as `formerSlugs`. `filter[category]` (product list, product count, filters), the external API's `categorySlug` and the admin product list's `categorySlug` accept such a slug, so a product block of a renamed category keeps its products (#3087).
+- 4ad6af7: The price in a product's structured data (`structuredDataJsonLd.offers` on `GET /api/v1/catalog/products/:idOrSlug`) is now the main price the product page shows: the gross in the display modes `gross_only` and `both`, the net in `net_only`. The offer says which one it is in `priceSpecification` (`UnitPriceSpecification` with `price`, `priceCurrency` and `valueAddedTaxIncluded`). The gross is the catalogue's net at the product's VAT rate for the viewer (`vatRate`), rounded as the page rounds it. Without a VAT rate, and in the external API, the offer carries the net with `valueAddedTaxIncluded: false`. Where the viewer is shown no price there is still no offer (issue #3160).
+
+  **Behaviour change for API clients:** on a channel that shows gross prices, `offers.price` is now the gross. It used to be the net in every mode.
+
+- 6916ca9: Wordings of the admin:
+
+  - _URL redirects_: the target type of a filter landing page is named _Filter landing page_ / _Strona filtrów_; its code was shown. The Polish Modules screen calls the module _Przekierowania URL_, as every other screen does.
+  - _Import profiles_: the examples of a file locale read `en-US` and `pl-PL`. `en_US` is accepted as before.
+  - Counts that read _product(s)_ or _produkt(ów)_ (undoing a bulk edit, the prompt actions panel, two messages of _Settings → Cache_) name the thing and give its number. The keys are the same, so an operator's own text for them still applies.
+  - Page builder: the hint under _Scope settings_ says what it refers to, and three Polish labels are clearer.
+
+- 34e7023: The documentation of a category's page describes the links to its subcategories, which the reference storefront now shows under the heading on the first page of the listing.
+- aabae67: A dump of the database restores with its products. The function behind the admin's product name keys no longer looks its helper up by a bare name, which `pg_restore` could not find. A migration replaces the function; it does not rewrite the products table.
+- ffdd547: A related or up-sell product, a line of a set and an up-sell of the basket now carry `vatRate`, the VAT
+  rate the buyer is charged for that product. On a store that shows gross prices only, their tiles on the
+  product page show the gross price instead of the net one (issue #3164).
+- e61fc6a: The product editor refuses a URL key outside the key grammar (lower-case letters a–z, digits and hyphens) on the key's field, in the operator's language, saying what is allowed, before the save is sent. A `400 VALIDATION_FAILED` answer for `changes.urlKey` is shown on the same field instead of the generic "Request failed validation." alone. The key grammar is unchanged.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/page-builder-core@0.117.0
+  - @endora-commerce/mod-custom-fields@0.117.0
+
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: `@endora-commerce/mod-product-visibility-rules` gains its Admin UI (`specs/202-product-visibility-rules/`): an `./admin` layer with the configuration screen at `/product-visibility` (visibility categories, the price book designated for each currency's catalogue price, each admin role's mapping — read-only without `product_visibility:manage` or for a caller who is not unrestricted) and the website rules screen at `/product-visibility/website-rules` (product rules; attaching a rule to a sales channel through a preview the administrator confirms; detaching), a sidebar entry under _Access_, and a second palette action `open-website-rules`. The module's description on `/platform/modules` now says that switching it on applies at once to unmapped quote-handling roles and that switching it off lifts every product restriction. `@endora-commerce/contracts` adds two read-only zones, `admin_users.roles.list.columns` and `admin_users.roles.editor.aside` (props `AdminRoleZoneProps { roleId }`), which `@endora-commerce/mod-admin-users`' role screen now mounts; the visibility module contributes each role's effect to both. `@endora-commerce/mod-catalog`'s product list shows a banner when the list answer carries `visibility` (a restricted role's category, or that a role with no category sees no products); with the module off the field is absent and nothing changes.
+
+  `@endora-commerce/mod-admin-users` refuses the start of an impersonation to an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed (`specs/202-product-visibility-rules/` FR-099, FR-100): `403 FORBIDDEN` with `details: { reason: 'product_visibility_restricted', code: 'product_visibility_restricted_impersonation_start' }`, asked after the caller's own checks and before any customer is looked up, naming no category. With `product_visibility_rules` absent, disabled or switched off nobody is refused. Sessions already running are not ended. `GET /api/v1/admin/me` answers `productVisibilityRestricted: true` for such an administrator and leaves the field out otherwise, so an Admin UI can disable the actions the server refuses; a failure to read it omits the field and never blocks sign-in.
+
+  For implementers and compositions:
+
+  - `ImpersonationPort` in `@endora-commerce/contracts` gains `assertMayStart({ adminUserId }): Promise<void>` — the same refusal alone, for a route that looks the target up itself. An implementation of the port outside `admin_users` must add it.
+  - `ImpersonationService`'s constructor takes two new required parameters after `auditLog`: before, `new ImpersonationService(emFactory, sessionPort, customerAccounts, auditLog)`; now, `new ImpersonationService(emFactory, sessionPort, customerAccounts, auditLog, restriction, log)`, where `restriction` is an `AdminProductVisibilityRestriction` (`{ isRestricted(adminUserId): Promise<boolean> }`) and `log` the module logger. It also gains `assertMayStart(adminUserId)`.
+  - `AdminModuleOptions` gains the required `productVisibilityRestriction: AdminProductVisibilityRestriction`. The module's own composition answers it from `adminProductVisibilityPort` through `createDegradingAdminProductVisibility` and `isRestrictedAdmin`; a composition that builds the module itself passes the same, never a constant.
+  - `adminMeResponseSchema` in `@endora-commerce/contracts` gains `productVisibilityRestricted: z.literal(true).optional()`.
+
+  For the product visibility rules (`product-visibility-rules`), `@endora-commerce/mod-orders`' **Create order** and `@endora-commerce/mod-quote-requests`' **Create quote request** and quote **Modify** show a line refused with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`: the server's sentence once (the order preview's polite status region, or the alert beside the actions, which drops it once no marked line would still be sent; any other refusal stays), and under each line the refusal names "Outside your visibility category. Remove this line to continue." (pl "Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.", `visibility.line.outside`) with an icon, tied to the line's field (`aria-invalid`, `aria-describedby`). After a refused save the focus moves to the first marked line, scrolled clear of the sticky action bar; a refused order preview moves nothing. Save and Create stay disabled while a marked line remains on the form, with the always-visible reason "Remove the marked lines to continue." (pl "Usuń oznaczone pozycje, aby kontynuować.", `visibility.refused.hint` in both modules) as the bar's note describing the button; **Modify**'s save cannot be started from elsewhere (the leave dialog) either. Removing the line (or, in **Modify**, choosing another product or setting its quantity to 0, which leaves it out of the request) lifts the mark; on **Create order** the next preview decides. The order preview's message — its failure or a refusal — is now said in a `role="status"` region mounted from the first render instead of an interrupting alert. Nothing else changes for an administrator the server does not refuse.
+
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attachment types answer a restricted administrator over the products they may see (`specs/202-product-visibility-rules/` FR-031): `usageCount` in `GET /api/v1/admin/catalog/attachment-types` and in the `PATCH /api/v1/admin/catalog/attachment-types/:id` answer counts the attachments of visible products only, and the delete refused because attachments still use the type (`409 ATTACHMENT_TYPE_IN_USE`) — still refused while any product, hidden ones included, uses it — carries no count in its message and no `details`. The platform administrator, unrestricted roles and everyone while `product_visibility_rules` is off keep today's answers. `AttachmentService.listTypesCounting(visible)` is added for the admin list (`listTypes()`, the `CatalogAttachmentPort` read, still counts every product); `updateType` takes the visibility clause and `deleteType` whether to disclose the count.
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attribute delete refused because products still use the attribute (`409 ATTRIBUTE_IN_USE`) no longer gives a restricted administrator a product count (`specs/202-product-visibility-rules/` FR-031): the guard still counts every product, hidden ones included, so the number would disclose them. Such a caller gets `details: { code: 'products_uncounted', attributeKey }` and its own translated sentence; the platform administrator, unrestricted roles, the attribute command port and everyone while `product_visibility_rules` is off keep `{ code: 'products', attributeKey, productCount }`. `CatalogAdminService.deleteAttribute` takes the admin product scope as its first parameter (`deleteAttribute(scope, idOrKey, caller?)`).
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attribute option delete refused because products still carry the option (`409 ATTRIBUTE_OPTION_IN_USE`) no longer gives a restricted administrator a product count (`specs/202-product-visibility-rules/` FR-031): the guard counts every product, hidden ones included, so the number would disclose them. Such a caller gets the token-less refusal — `details: { attributeKey, value }` and the count-free sentence the custom-fields probe's refusal already uses; the platform administrator, unrestricted roles, the attribute command port and everyone while `product_visibility_rules` is off keep `{ code: 'products', attributeKey, value, productCount }`. `CatalogAdminService.removeAttributeOption` takes the admin product scope as its first parameter (`removeAttributeOption(scope, optionId, caller?)`).
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update never switches on a product that is on a sales channel a `product_visibility_rules` website rule governs (`specs/202-product-visibility-rules/` FR-059). Each product write of a bulk edit runs `product.bulk_update.item`, which is not hookable, so the rule's reactivation hook cannot take such a product off the channel until it re-admits it. A bulk edit — inline, queued, and the assistant tools that write through it — that would move such a product's global status from inactive to active (not archived), or its channel status to active on that governed channel, now fails that product with reason `governed_reactivation` and `details.code` `PRODUCT_REACTIVATION_GOVERNED` and writes nothing for it; the other products of the batch proceed. The operator changes the status in the product editor, whose write the rule sees. Governed is the kernel membership governor's answer: with the module off or absent nothing is refused. A bulk channel status of a product not on the channel (stored pending admission) and the bulk undo are unchanged; a bulk restore from the archive is refused the same way (see the changeset on the bulk restore and channel status actions). `ProductUpdateGate.beforeReactivation` is added (only the bulk edit passes it).
+
+  `@endora-commerce/contracts` adds `ERROR_CODES.PRODUCT_REACTIVATION_GOVERNED` and the bulk result reason `governed_reactivation` (`bulkUpdateProductResultSchema`). A consumer switching exhaustively over `reason` gains one case.
+
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update no longer runs a hookable action for a restore from the archive or a channel status (`specs/202-product-visibility-rules/` FR-059, `specs/193-admin-form-extensions/` FR-113): the run is reversible, so no module hook may act on it. Each product's restore now runs `product.bulk_update.restore` and each channel / channel × language status `product.bulk_update.scoped_status`, on the inline and the queued path; neither is declared hookable, and the per-product audit entries are recorded under those actions (they were `product.restore` / `product.scopes.update`). The product editor's and the API's single restore and scope write stay the hookable `product.restore` and `product.scopes.update`.
+
+  A bulk restore of a product whose global status is active, while it is on a sales channel a `product_visibility_rules` website rule governs, now fails that product with reason `governed_reactivation` (`PRODUCT_REACTIVATION_GOVERNED`) and writes nothing for it, as a bulk status to active already does; the check runs inside the restore's own Command. The bulk channel status to active on such a channel is refused inside its scope Command as well as before it. With the module off nothing is refused. Added: `CatalogAdminService.restoreProductForBulkEdit(id, gate?)`, `ProductScopesService.writeStatusForBulkEdit(productId, request, options?)` (with a `beforeWrite` callback asked after the row lock), and `BulkScopedStatusWriter.writeStatusForBulkEdit`, which replaces `BulkScopedStatusWriter.writeStatus`. The reason sentence of `PRODUCT_REACTIVATION_GOVERNED` (en, pl) now asks to make the change in the product editor.
+
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update refuses a sales-channel edit naming a channel a `product_visibility_rules` website rule governs with `409 CHANNEL_MEMBERSHIP_GOVERNED` before anything is applied or queued (`specs/202-product-visibility-rules/` FR-054), and its membership writes pass `onGoverned: 'refuse'`, so a replace that would take a product off a governed channel fails that product instead. With the module off nothing is governed and the edit behaves as before. `CatalogBulkUpdateService.assertNoGovernedChannel(fields)` is added.
+- f3c2d7c: `@endora-commerce/mod-catalog` narrows its admin product reads by `product_visibility_rules`' admin scope while that module is on (`specs/202-product-visibility-rules/`): the product list (page, `total` and the tab badges, cut in the statement that pages), `resolve-ids`, `batch-by-id`, a product's variants and the admin global search (`hasMore` over visible rows) answer only the products and variants the caller's role may see, and the list answers `visibility: { restricted: true, reason?: 'no_category', categoryName? }` to a restricted caller (absent otherwise). Every route addressed by a product id answers a hidden product (soft-deleted or not) — and a hidden variant of a visible product — exactly as one that does not exist, writes nothing, and no API pre-interceptor sees its id; to a restricted caller a missing product gets the route's not-found before any check the route makes on the request itself, except on the routes that parse their own body or query before reading the product (content, scoped values, scopes, editor preference, URL keys, links and their order), which answer a hidden product at their own lookup. An id in any form other than hyphenated 8-4-4-4-12 answers a restricted caller as a missing one, and a hyphenated id is matched in either case. The list, selection, batch and variant answers are sent `Cache-Control: private, no-store` whatever the module's state. With the module off or absent nothing is narrowed. `CatalogAdminService` list reads and `CatalogAdminSearchService.searchProducts` take the scope as a required first parameter; `adminProductVisibilityPort` is declared `degrades-without`.
+
+  `@endora-commerce/contracts` adds `adminProductListVisibilitySchema`, `AdminProductListVisibility` and `adminProductListVisibility(scope)`.
+
+  Also narrowed for a restricted caller : bulk updates (a hidden id goes the way a missing one does, before it is applied or queued; a queued run re-checks each product for its requester at its write), the bulk-operation list, detail and undo (an operation touching a hidden product is, to them, an unknown one), a product's links, grouped items and bundle options (a hidden target is left out, and naming one answers target-not-found), an attribute set's `productCount` and its in-use refusal, an attribute's usage and scope-change preview, and the assistant tools (scope resolved for the invoking admin at preview and again at confirm). In all of these a soft-deleted product the rules hide counts as hidden: an operation naming one is unknown to the caller, and a tool preview never shows it. `URL_KEY_TAKEN` and `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` name a holder hidden from the caller by key and channel only: `@endora-commerce/contracts`' `heldByProductId` / `heldByProductName` and `losingProductId` / `losingProductName` become optional. The published `productLinkService`, `groupedService`, `bundleService` and `attributeSetService` ports answer as the system, unchanged.
+
+  **Type change for consumers of `@endora-commerce/contracts`:** `UrlKeyTakenDetails.conflicts[].heldByProductId` / `heldByProductName` and `UrlKeyRedirectTakeoverRequiredDetails.takeovers[].losingProductId` / `losingProductName` were `string` and are now `string | undefined` (optional). Code that reads them must handle their absence — absent means the holder is hidden from the caller, and the answer names the key and channel only (the catalog admin's own readers, `product-url-keys-api.ts` and `ProductEditor.tsx`, already do). `minor`, as the package is in `0.x` (D-225); HTTP error shapes are versioned under Principle II, not by `specs/conventions/contract-surface.md`.
+
+  A URL key held by a hidden product's **redirect** is, to a restricted operator, simply taken (owner ruling 2026-11-26): `PUT …/products/:id/url-keys` (and the scoped-values save) answers `409 URL_KEY_TAKEN` by key and channel, never `URL_KEY_REDIRECT_TAKEOVER_REQUIRED`, and a `confirmTakeover` naming the key is refused the same way; the hidden product's redirect is kept. Unrestricted operators keep the takeover.
+
+- f3c2d7c: `@endora-commerce/mod-catalog` declares its status writers hookable `beforeCommit` (`specs/202-product-visibility-rules/` FR-092): `product.update`, `product.restore`, `product.bulk_update.undo`, `product.scopes.update`, `product.scoped_values.save` and `product.scoped_values.import`. `@endora-commerce/contracts` exports the refs as `CATALOG_HOOKABLE_ACTIONS` and their hook data `ProductStatusHookData` — per addressed product, its global status, archive and deletion flags before and after the write and each channel-scoped status cell the write moved (`productStatusChanges` builds it). Three of the actions — `product.update`, `product.scoped_values.save` and `product.scoped_values.import` — are also `PRODUCT_HOOKABLE_ACTIONS`: `@endora-commerce/contracts` declares the three once, in `PRODUCT_HOOKABLE_ACTIONS`, with both phases, and `CATALOG_HOOKABLE_ACTIONS.productUpdate`, `.productScopedValuesSave` and `.productScopedValuesImport` are aliases of those refs (`PRODUCT_HOOKABLE_ACTIONS.update`, `.scopedValuesSave` and `.scopedValuesImport`), whose hook data is the intersection: `products` beside that ref's own keys (`ProductStatusHookData & ProductUpdateHookData`, or `ProductStatusHookData & ProductScopedValuesHookData`). `product.scopes.update` carries `ProductStatusHookData & ProductScopedValuesHookData` too: it is a scoped writer of the product field set, whose field-rule check reads the scopes it wrote. No behaviour changes until a module registers a hook.
+- f3c2d7c: `@endora-commerce/mod-catalog` stores channel-scoped and channel × language values written for a sales channel a `product_visibility_rules` website rule governs, while the rule has not admitted the product yet (`specs/202-product-visibility-rules/` FR-093): the admin save, copy to channels, the scopes update, URL keys, the products CSV import and a connector's `catalogProductCommandPort.applyScopedValues` accept such a channel instead of answering `SCOPE_INVALID`, and none of them adds the product to the channel. The admin scoped-values read answers the pending values at that scope. On admission the product appears on the channel with them. `productRuleGovernancePort` is declared `degrades-without`: with the module off or absent a non-member channel is `SCOPE_INVALID`, as before.
+- f3c2d7c: `catalogProductReadPort.listChannelStatuses` is implemented: one statement over `product_channel_scopes` for the channel and the ids, on the caller's entity manager when `options.em` is given (`specs/202-product-visibility-rules/` R-11 — `product_visibility_rules` records a product's effective channel status at admission).
+- f3c2d7c: The price book grid (`GET /api/v1/admin/price-books/:id/lines`) is narrowed by `product_visibility_rules`' admin scope while that module is on (`specs/202-product-visibility-rules/`): a restricted administrator's product lines — page, search and `totalLines` — hold only the products their role may see, cut inside `catalog`'s statement, and a visible configurable product keeps only its qualifying variant lines. Row reads and edits are unchanged (FR-038). With the module off or absent nothing is narrowed. `@endora-commerce/mod-price-lists` declares `adminProductVisibilityPort` `degrades-without`.
+
+  `CatalogAdminNamePageQuery` (`catalogProductReadPort.pageProductsByAdminName`) gains an optional `scope: AdminProductVisibilityScope`, applied inside the statement (page and total); absent, the page is the system's, as before — a compatible addition.
+
+  The price history is narrowed the same way (FR-084): `GET …/price-history/products/:productId` answers a product hidden from the caller as a product with no history, and `GET …/price-history/:changeId/lines` leaves out a hidden product's lines in the statement that pages (lines naming no product are kept).
+
+  Every other number a book publishes follows the same rule for a restricted administrator (owner ruling 2026-11-26, FR-094): `rowCount` and `tierStarts` of `GET /api/v1/admin/price-books/:id`, of the book list and of the answers of the book writes (create, patch, activate, draftify, duplicate), and `lineCount` of `GET …/price-history`, are recomputed over the rows (lines) the caller can list. Unrestricted callers read the stored values unchanged. `PriceBookReads.get` / `list` and `PriceBookHistory.changes` take the caller's product scope (predicate) as a required parameter.
+
+- 23468de: `catalog` contributes the attribute picker to the `settings.setting.input` zone (`match: { referenceSource: 'catalog.attribute' }`, `catalog:read`): a reference setting whose source is the catalogue's attributes is edited by choosing attributes by their label in the admin's language, never by typing keys. A list setting keeps the chosen order, reordered by drag or by Up/Down buttons named with the position; a single setting declaring `referenceFilter: 'single_select'` offers only single-select attributes and has a Clear action. A stored key that no longer resolves stays in place as "Unavailable attribute" until it is removed. Copy `settingsAttributeInput.*` in en and pl. While the attributes load, a chosen entry says so, and if they cannot be read its name is shown as not available with a Try again action; only a loaded list marks an entry unavailable. After an add, focus returns to the search; after a remove, it moves to the next entry's Remove; both are announced. At 50 entries nothing more is offered.
+- 7de9f52: **Breaking change for module and overlay authors.** The admin routes for attachment types, gallery items, packaging units, product links, grouped items, bundle slots and bundle slot options record one audit-log entry per request: the entry their service's Command writes together with the change. The second entry the route wrote after the change is no longer recorded — the same action about the same object for most of them, and `gallery.create`, `grouped_item.create`, `bundle_slot_option.create`, `bundle_slot_option.delete`, `product_link.create` (one per link), `packaging_unit.delete` about `product_packaging_unit`, and `packaging_unit.reorder` and `product_link.reorder` about the `product` for the others. A bulk edit's summary entry (`product.bulk_update` about the run) is a Command of its own, run after the per-product Commands have each committed, with the same object and state as before; the bus names the operator the run acts for and records the request's IP address and user agent. `CatalogBulkUpdateService.bulkUpdate` no longer takes an actor context from its caller (its options are now the third argument), its audit-log writer argument is unused, `CatalogAdminService` gains `runBulkEditSummary`, and `registerCatalogAdminRoutes` no longer takes `auditLogService`. Code that calls `bulkUpdate` with an actor context as its third argument passes its options third instead; HTTP and prompt-tool callers are unaffected.
+- bd05b02: Issue #2672 — a write through these modules' aggregate ports records the caller's `source` as the audit entry's `callerSource`, no longer as `stateAfter.source`. A record field named `source` keeps its value (a CRM Opportunity's origin on `crm.opportunity.create`), and a removal written through a port records a `null` after-state again. Each module's own `withCallerOptions` copy is gone in favour of `@endora-commerce/platform/commands`.
+
+  - `quote_requests`: the admin Commands and the `assign` child of a buyer submission set `callerSource` (the hook's module id for `assign`); `source` is no longer a recorded audit key. A hook module id that is not a valid caller code is mapped to one (lower-cased, other characters replaced with `_`, leading non-letters dropped, at most 64 characters), so the buyer's submission is not refused for it.
+  - `orders`: the status-authorship reader takes an entry's `callerSource`, and falls back to `stateAfter.source` for entries recorded before 0.116.0.
+  - `customer_accounts`: `customer_account.set_preferred_language` keeps `source` in its state for `self_service` and `sign_in` only; another caller's code is the entry's `callerSource`.
+  - `catalog`: `product.scoped_values.import` keeps `source` in its states and sets `callerSource` as well.
+  - `projects`: the link a quote request's origin makes records `quote_request_origin` as `callerSource`.
+  - `crm`: the Opportunity history's `withoutCallerSource` now matters only for entries recorded before 0.116.0.
+
+- db66572: An organization merge preview counts only the products the requesting administrator sees.
+
+  - `MergePreviewInput` gains an optional `viewer: MergeViewer` (`{ adminUserId }`), and `MergeParticipantPreview` and the preview's participants (`recordMergePreviewSchema`) an optional `narrowed: true`. A participant may narrow `counts` and `deletedCounts` to what the viewer sees; its refusals, conflicts and warnings are never narrowed. A participant that ignores the viewer is unaffected.
+  - `RecordMergeService.preview(hostType, survivorId, loserId, options?)` takes an optional `{ viewer }`, passed to the participants only, never to the host. The runner's re-count and `organizationDetailsPort.previewMerge` pass none and keep totals.
+  - The `catalog` participant counts, for a viewer whose product visibility scope narrows, only the product audience lists of products they see, and answers `narrowed: true`; without a viewer, or for an unrestricted one, its statements and counts are unchanged. Its merge batches still move every row.
+  - `POST /api/v1/admin/organizations/:id/merge-preview` and the merge start count for the requesting administrator. The `organization.merge.start` audit entry records the counts that administrator was shown in `participantCounts`, and adds `participantCountsNarrowed`, the sorted module ids that narrowed, only when one did.
+
+- db66572: A merge record read by an administrator whose product visibility is restricted names the `catalog` step without its moved count.
+
+  - New `recordMergeStepViewSchema` and `recordMergeRecordViewSchema` (types `RecordMergeStepView`, `RecordMergeRecordView`): a merge record as an admin route answers it, where a step may leave out `movedCount` and carry `narrowed: true`. `organizationMergeViewSchema` (`OrganizationMergeView`) now extends `recordMergeRecordViewSchema`, so code that reads its steps' `movedCount` as a `number` must allow for its absence. `recordMergeStepSchema`, `RecordMergeRecord` and every port that returns a merge record keep the count.
+  - `MergeParticipant` gains the optional `countsNarrowedFor(viewer)`, and `RecordMergeService` gains `narrowForViewer(records, viewer)`: a step whose present participant answers `true` is answered without `movedCount` and with `narrowed: true`. The stored record keeps the full count.
+  - `GET /api/v1/admin/organization-merges/:mergeId`, the merge list and the start, resume and cancel answers apply it for the requesting administrator. Unrestricted administrators, and everyone while `product_visibility_rules` is off, get the records as before. The organization merge screen shows such a step without a count.
+
+- f3c2d7c: The "no fixed price" marker of the product visibility rules (`product-visibility-rules`) reaches the admin API. An administrator restricted to a visibility category sees `noFixedPrice: true` on a product they see only because a "≥ 0" condition of their category is met at price 0 — no condition of the category is met with a price above 0. The field is additive and optional, and it is **absent** for every unrestricted administrator (their answers are unchanged byte for byte), with `product_visibility_rules` off or absent, and in every customer reply.
+
+  - `@endora-commerce/mod-product-visibility-rules`: `adminProductVisibilityPort.noFixedPrice(scope, productIds)` now answers the marked products in one read of the catalogue-price flags at the generations the scope is narrowed by (in-force designations only); it was an empty set. It is empty for every scope that is not restricted, and for a category with no "≥ 0" condition.
+  - `@endora-commerce/mod-catalog`: `GET /api/v1/admin/catalog/products` rows and `GET /api/v1/admin/catalog/products/:id` carry `noFixedPrice: true` on a marked product, read once per page. Variant rows, `batch-by-id` and the write answers do not carry it. The detail, like the list, is now sent `Cache-Control: private, no-store`.
+  - `@endora-commerce/mod-quote-requests`: every admin answer of the full quote — `GET`, `POST` and `PATCH /api/v1/admin/quote-requests[/:id]`, `PATCH /api/v1/admin/quote-requests/:id/parties`, the share, approve, cancel and assign answers — carries `noFixedPrice: true` on a line whose product (or its variant) is marked for the requesting administrator, read live, whatever the line's agreed price. It never affects `QUOTE_INCOMPLETE` or the share. When the read fails after a write has committed (create, modify, parties change, share, approve, cancel, assign), the write answers the quote without the field instead of an error, and the failure is logged in full at error level; `GET` still fails. `RfqAdminServiceDeps` gains the required `log: PlatformLogger`: a composition that constructs `RfqAdminService` itself must pass one (before: `new RfqAdminService({ …, productVisibility })`; now: `new RfqAdminService({ …, productVisibility, log })`). `quoteRequestsModule(options)` passes `options.log`, or a console logger when it is absent, so the failure is never swallowed. `QuoteLineVisibility` gains `noFixedPriceLines(operator, lines)`; a composition that builds `quoteRequestsModule(options)` with its own `productVisibility` must implement it (one built with `createQuoteLineVisibility` already does). `QuoteRequestAdminCommandDeps.productVisibility` now asks only for `assertLinesInCategory`.
+  - `@endora-commerce/contracts`: `quoteRequestItemSchema` gains the optional `noFixedPrice: true` (admin replies only), and `adminProductNoFixedPriceSchema` / `AdminProductNoFixedPrice` describe the field on the admin product row and detail.
+
+  The Admin UI shows the marker. A restricted administrator sees the words "no fixed price" (pl "brak ustalonej ceny", `productBrowser.marker.noFixedPrice` in `@endora-commerce/mod-i18n`) as a neutral outline badge under a marked product in the product picker and the product browser of the quote screens, and on a quote line — **Create quote request** and the quote's overview and **Modify** — while the line has no agreed price above 0; typing a price above 0 hides it. On **Modify** a kept or split line follows its stored agreed price until the operator edits the field (the field opens with the customer's desired price, which is not agreed); an added or switched line follows the typed price. The badge carries a small decorative tag icon and a darker border, so it is not read as the _Inactive_ outline badge. The order create screen never shows it. An unrestricted administrator sees nothing new.
+
+- f3c2d7c: The sales team's purchase paths of the product visibility rules (`product-visibility-rules`): a product that a sales channel's website rule alone leaves out of the channel stays purchasable through an accepted quote and the administrator's order paths, judged as if it were on the channel. Its publication window, its audience and its channel status still apply; a status set for one language of the channel does not count. Nothing changes while `product_visibility_rules` is off, or for a channel no rule governs.
+
+  - `@endora-commerce/contracts`: `ProductAvailabilityScope` gains the optional `admitRuleExcluded?: true`. `CartWritePort.addItems` options gain `admitRuleExcluded?: true`, and `CreateForCustomerOptions` gains `admitRuleExcluded?: true`. All additive.
+  - `@endora-commerce/mod-catalog`: `catalogProductAvailabilityPort.filterAvailable` with `admitRuleExcluded` also answers the products that `productRuleGovernancePort.excludedOnlyByRule` names for that channel. Those products are re-judged without the membership clause, with the channel status (the channel cell, else the global status) in place of the per-language one. Without the flag, the answer is unchanged.
+  - `@endora-commerce/mod-product-visibility-rules`: `productRuleGovernancePort.excludedOnlyByRule` now reads each product's stored channel status through `catalogProductReadPort.listChannelStatuses`. A product whose stored channel status is `inactive` stays `false`. A product with an `active` stored status, or with none, can answer `true`.
+  - `@endora-commerce/mod-carts`: the cart view (`GET /api/v1/cart`) and submit-for-approval keep a line seeded from an accepted quote whose product only the rule leaves out, while the line is bound to the basket's own source quote. The line reads available and is judged on its minimums, and its `productSlug` is `null`, because the product page still answers 404. `addItems` passes `admitRuleExcluded` to its availability read.
+  - `@endora-commerce/mod-orders`: placement and the checkout total preview keep such a line when it is bound to the basket's source quote, and only once that quote vouches for the basket. The quote is now vouched before the basket's products are read. Admin order create accepts such a product, and so do the admin preview (`POST /api/v1/admin/orders/preview`) and the admin clone to a quote request. The option stays internal to placement: `OrderPlaceOptions`, `OrderPlacementPort` and `orderCommandPort.place` do not carry it.
+  - `@endora-commerce/mod-quote-requests`: `createForCustomer` honours `CreateForCustomerOptions.admitRuleExcluded` on its create path only. It is never read from `minimums: 'warn'`.
+
+  The buyer's own add, listings, search, the product page, `POST /api/v1/cart/from-quote-request/:id`, the one-click buy and the API order intake answer as before.
+
+### Patch Changes
+
+- 838c498: `GET /api/v1/catalog/filters` counts the facets of the listing it sits beside. It accepts the listing's own `filter[category]=<slug>` and repeated `filter[attr.<key>]=<value>`, read by the same parser as `GET /api/v1/catalog/products`: the category narrows the counts to its active subtree on the PostgreSQL path (an unknown or inactive category leaves no product facet), and a key that is not filterable is refused `400 FILTER_NOT_ALLOWED`, as the listing refuses it. Each facet is counted under every selected filter except its own — OR within a facet, AND across facets — so an option's count is the number of products that carry it among those matching every other facet's selection: what the listing shows with that option as its facet's only selected value. A selected option that no product carries any more is still returned, with `count: 0`, when it is a value the attribute can take — one of its defined options, or `true` / `false` for a boolean; for an attribute with no option list, at most 50 such values of at most 200 characters are returned. Options are listed by value, numbers in numeric order. The price range does not narrow the counts. A request with none of these parameters is answered as before; a client that already sent one of them, ignored until now, gets narrowed counts, or the `400` for a key that is not filterable.
+
+  `SearchMatchingIdsParams` (`@endora-commerce/contracts`) gains an optional `categorySlug`, and `search`'s `matchingProductIds` applies it, so a search page's ids are the category's. An implementation that ignores it stays correct: `catalog` narrows the ids to the category itself. `matchingProductIds` never applies attribute filters.
+
+  Two differences remain where the search index answers, tracked separately: the index records only a product's direct categories, so with `q` and a category the counts (like the listing) cover the category's direct products only, and with `CATALOG_SEARCH_BACKEND=meilisearch` a category listing without `q` covers direct products while its counts cover the active subtree; and the index's attribute filter matches base attribute values while the counts apply the selection to channel-effective values, so a product with a channel override of a filterable attribute can be counted under a value the listing does not return it for.
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 00347c3: A variant create, update or delete — through the admin variant routes or through `catalogProductCommandPort.createVariant`, `updateVariant` and `deleteVariant` — announces `product.updated.v1` with `changedFields: ['variants']` as part of the write: once the variant is saved, and before the write answers, so a subscriber always finds the saved variant and has finished when the caller gets its answer. A write that fails announces nothing. The event's payload and the write's audit entry are unchanged.
+- e511c7a: Issue #1989 — documentation only. The JSDoc on `CommandOutcome.after` states that `null` is not a removal marker: a removal's after-state may come out as `{ source }` or `{ extensions }`, and a reader tells a removal by the entry's action. Each module's `withCallerOptions` notes that it turns a `null` after-state into `{ source }`. Behaviour is unchanged.
+- abbf2c1: `catalogCategoryCommandPort` follow-ups from #1997:
+
+  - **A malformed `expectedVersion` is refused.** The port still ignores `expectedVersion`, since a
+    category has no version, but a value that is not a non-negative integer is now refused with
+    `422 VALIDATION_FAILED` (detail path `expectedVersion`) before anything is read or written, as
+    `catalogProductCommandPort` refuses it. Drop the option or pass a valid integer.
+  - **`setInventoryThresholds` takes what the threshold write took before the port.** A key other
+    than `high`, `medium` and `low` is ignored, and an integer written as a string (`"5"`) is
+    accepted and stored as the integer. A non-integer is still refused with
+    `422 VALIDATION_FAILED`.
+  - **`update` leaves a custom field alone when its value is `undefined`.** A
+    `customFieldValues` key whose value is `undefined` counts as absent instead of clearing the
+    field; `null` still clears it.
+  - **Moves in the category tree run one at a time.** `move`, an `update` that sets a parent, the
+    admin `PATCH …/categories/:id` and a categories import that sets a parent take one
+    transaction-scoped lock on the tree before they read it, so two moves at once — A under B and B
+    under A — cannot both pass the cycle check: the second waits, then is refused with
+    `409 CATEGORY_MOVE_CYCLE`. The tree has no depth limit.
+
+  The `CatalogCategoryCommandPort` documentation in `@endora-commerce/contracts` states the
+  `expectedVersion` refusal and the two input rules; its types are unchanged.
+
+- f3c2d7c: Admin UI fixes to the product visibility screens (`specs/202-product-visibility-rules/`). `@endora-commerce/mod-product-visibility-rules`: a second sidebar entry, _Website rules_, after _Product visibility_ (same permission; absent while the module is off); threshold labels read "catalogue price above zero" and "has a catalogue price, including zero (“no fixed price”)"; a role mapping stays focusable while it saves, asks before a mapped role is left with no mapping, and says what the role now sees; the website-rule preview moves focus to Confirm when ready, says refusals in its live region, offers a new preview after about 75 s and retries once after a transport error; the rule editor starts with one condition and offers "Load the current version" after a conflict; only active currencies are offered in the category and rule dialogs; the configuration screen re-reads while catalogue prices are rebuilt, says when sales channels could not be loaded, and focuses the role row a role-editor link points at. `@endora-commerce/mod-catalog`: the product list's visibility banner names the category in one sentence, or says it without a name.
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attribute set delete refused because products still use the set (`409 ATTRIBUTE_SET_IN_USE`) no longer gives a restricted administrator a product count (`specs/202-product-visibility-rules/` FR-031): the guard counts every product, hidden ones included, so the number in the message ("referenced by N Product(s)") disclosed them, and the `productCount` detail named the caller's visible ones. Such a caller now gets the refusal with a count-free message and no `details`; its translated sentence was already count-free. The platform administrator, unrestricted roles and everyone while `product_visibility_rules` is off keep the message and `details: [{ path: 'productCount', issue: '<n>' }]`, the count of every product using the set.
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update no longer lets the governed-channel check of a channel status edit (`specs/202-product-visibility-rules/` FR-059) abort the whole inline request or queued run when the sales-channel governor cannot answer: that product fails as `validation_failed` and nothing of it is written, as the global status path already answers the same failure; the other products of the run are written.
+- 341a28b: `@endora-commerce/mod-catalog`'s bulk product update re-checks each product's visibility for the requester inside each of its writes (`specs/202-product-visibility-rules/` FR-033, threat model TM-1), not only in the batched read of its chunk of 25: the `product.bulk_update.item` Command, the archive, the restore and the channel-status Command ask it on their own transaction, first, before any other refusal; the sales-channel membership write, which runs through `salesChannelMembershipPort` one committed statement per channel and has no catalog transaction, asks it on a fresh read immediately before its first channel write. A product hidden after its chunk was read is skipped as `product_not_found` and nothing of that write is stored, audited or announced. A product refused this way after an earlier write of the same edit had committed keeps that write, and its result's `changedFields` names it. For a scope that narrows nothing — the system scope, an unrestricted administrator, or `product_visibility_rules` off or absent — nothing changes and no statement is added; a restricted scope costs one indexed statement per product write.
+
+  `ProductUpdateGate` gains the optional `beforeWrite`, asked on the write's em right after the product row is read; `CatalogAdminService.archiveProduct(id, caller?, gate?)` takes it as an optional third argument, `restoreProductForBulkEdit`'s gate accepts it, and `CatalogAdminService.isProductHidden(scope, productId, em?)` runs on the given em. Existing calls are unchanged.
+
+- f3c2d7c: `@endora-commerce/contracts` adds `canonicalUuidSchema` — a UUID lower-cased at parse, still refusing any form other than hyphenated 8-4-4-4-12 — and the catalog's write requests take product ids through it: `bulkUpdateProductsRequestSchema.productIds`, the assistant's product tools (`catalog.set_product_status`, `catalog.set_products_visibility`, `catalog.archive_product`, `catalog.restore_product`, `catalog.assign_products_to_category`, `catalog.remove_products_from_category`), and a link's target, a grouped child and a bundle option on create (`specs/202-product-visibility-rules/`). A product named in upper case is now stored, audited, announced and undone under its lower-case id, so a queued bulk edit named that way can be undone; a selection naming one product in two spellings writes it once. The generated JSON Schema of these requests is unchanged. `inventory` and `price_lists` no longer read a visible product named in upper case as hidden.
+- f3c2d7c: The admin product list of an administrator narrowed by a visibility category (`specs/202-product-visibility-rules/`), with no search, category, channel, stock or type filter, takes its total from the tab badge counts it already reads, so the visibility predicate runs twice per request instead of three times. The answer is unchanged.
+- f3c2d7c: A product joining or leaving a sales channel that a website rule governs (`specs/202-product-visibility-rules/`) now shows on the storefront from the next request in product listings and category pages read from the database; storefront search and type-ahead follow once `@endora-commerce/mod-search`'s queued index has caught up (see that package's note on queued index updates), and a product that left the channel is never shown by them meanwhile. `@endora-commerce/mod-catalog`: when a batch of `sales_channels.membership_changed` events touches a governed channel, the storefront revalidation also drops the listing and search reads (`catalog:products`) once for that batch. The governed channels come from `productRuleGovernancePort`, read once per batch. A channel no rule governs keeps the 60 s cache window, and so does every channel while `product_visibility_rules` is off or absent. `@endora-commerce/contracts`: `CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS.listings` (`'catalog:products'`) is added, the tag of every storefront product listing and search read.
+- 530ef9e: Fixes to the product visibility rules (`specs/202-product-visibility-rules/`):
+
+  - `@endora-commerce/mod-product-visibility-rules`: the website-rule worker runs its membership passes (`apply`, `evaluate`, `reconcile`) one at a time across processes, under a Postgres advisory lock. A pass that finds another running does not wait: an evaluation is skipped until the next 30 s poll, an apply or a reconcile is put back on the queue for 15 s. Each is logged at info. `startWebsiteRuleWorker` takes a required `lock` (`createWebsiteRulePassLock(emFactory, log)`), and `runWebsiteRuleJob` takes it as a sixth argument and answers `'ran' | 'skipped' | 'deferred'`. The steady-state evaluation no longer clears a product's mark when a flags generation swap or a flag refresh re-marked the product while the evaluation ran, so such a product no longer keeps a stale channel membership until the hourly reconcile.
+  - `@endora-commerce/mod-price-lists` and `@endora-commerce/mod-inventory`: a composition that passes `productVisibility` without `resolveAdminUserId` is refused on the first admin request that needs the caller's product scope, as `@endora-commerce/mod-catalog` already refuses it, instead of answering with the system's unrestricted scope. The modules' own compositions pass both and are unaffected.
+  - `@endora-commerce/mod-catalog`: a bulk edit's Restore (`product.bulk_update.restore`) shows on the dashboard's Recent Activity card again, as "restored product". The restricted bulk-operation list matches selections to products by primary key, and a bulk edit reads the requester's product visibility and a channel status's governance once per 25 products instead of once per product.
+
+- f3c2d7c: Storefront search index updates are queued (`specs/202-product-visibility-rules/`). `@endora-commerce/mod-search`: where the composition has a queue connection (`moduleQueueRedis`), every per-product index update — `product.created.v1`, `product.updated.v1`, `product.archived.v1`, `product.deleted.v1`, a `category.updated.v1` subtree, `sales_channels.membership_changed` and `SearchReindexPort.reindexProducts` — marks the product in a Redis sorted set (`search:index_sync:pending`) and returns; the BullMQ queue `search.index_sync` drains it in batches of 500 under a lease, writing each channel index with one add and one delete task per batch. **A search worker process must run** (a process in the worker role): an API-only process with a queue connection marks and never drains, and logs one `warn` at boot with `searchIndexSyncNoWorker: true`. `reindexProducts` now queues and returns once the products are marked. Every full reindex (the admin _Reindex products_ action, the CLI, the `search_reindex` bulk operation, the periodic sweep) and the attribute-settings rewrite take the drain's lease: the admin action waits 30 s then answers `503`, the CLI waits 10 min then exits 1, the bulk operation waits 5 min then fails, the sweep retries in 60 s, the settings rewrite is deferred to the next pass; a reindex that loses the lease part-way stops writing and fails. A document Meilisearch refuses on its own is quarantined in `search:index_sync:poison` and logged with the full Meilisearch error. Requires one standalone Redis ≥ 6.2 database per deployment (no Cluster). New peer dependencies `bullmq` and `ioredis` `^5`. Without a queue connection the index is written at once, as before. `@endora-commerce/contracts`: the event `search.index.products_synced` (`SEARCH_INDEX_PRODUCTS_SYNCED_EVENT`, `SearchIndexProductsSyncedEventSchema`: `channelIds`, `productCount`), announced by the drain for the channels a membership change named once their products are indexed — a hint only. `@endora-commerce/mod-catalog`: on `search.index.products_synced` naming a channel a website rule governs, the storefront revalidation drops the listing and search reads (`catalog:products`) again, so a search answer cached before the index caught up is not kept; an unparsable announcement is logged (bounded to 8 KB and redacted) and counts as every channel; channel ids match whatever their case. The event is dispatched in the draining process, so **the worker process needs `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET`** as the API process does; a process without them logs one `warn` ("search.index.products_synced received but storefront revalidation is not configured in this process") and drops nothing. `STOREFRONT_BASE_URL` must not embed credentials (`https://user:password@…`); the shared secret is `REVALIDATE_SECRET`.
+- f3c2d7c: `@endora-commerce/contracts` adds `createDegradingAdminProductVisibility({ isPresent, port })`, `DegradingAdminProductVisibility`, `narrowsAdminProducts(scope)`, `visibilityPredicateClause(predicate)` and `SYSTEM_ADMIN_PRODUCT_SCOPE` (`specs/202-product-visibility-rules/`): the one `degrades-without` shell in front of `adminProductVisibilityPort` — owner absent ⇒ every scope is `system` and the port is never resolved; a scope that narrows nothing ⇒ no predicate and no port call; present ⇒ a failing call is not caught. `catalog`, `price_lists` and `inventory` now wrap it instead of each carrying a copy; their behaviour is unchanged.
+- 7dd4562: Add optional `ready` to `useRecordTabZone` so a host can defer count loaders until its
+  zone props are filled in. Omit it or pass `true` for the previous behaviour. The product
+  editor passes `ready: type !== null`, so a contributed tab without `match` no longer runs
+  its count twice on first load (`productType: ''` then the real type).
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- ddf86ac: A finished or failed bulk operation tells its requester in their language. The bell entry carries
+  `titleMessage` and `bodyMessage` keys from this module's bundle
+  (`bulkOperations.notification.*`), so the Admin UI shows it in the reader's language, with the
+  English sentence kept beside them. The e-mail is written in the requester's saved admin language
+  through `messageLanguageOf`, and is English when none is saved or that language is not enabled. A
+  failure's error detail is passed through as written. English and Polish wording ships in the
+  bundle. `CatalogModuleOptions` gains an optional `bulkOperationTranslate`.
+- 6f34a6d: Admin screens name categories, products, attributes and sales channels in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see English names, and a channel named only in another language showed its first name or its code.
+
+  - `catalog`: the category tree, the category editor's parent list, and the category and product content screens. A content screen opens on the tab of the admin language when a channel offers it. While the channels cannot be read, the fallback field is a stored code of the admin language, else the canonical tag English and Polish names have always been keyed by (`en-US`, `pl-PL`), else the admin language itself (`de`).
+  - `meta_ads`, `google_analytics`, `linkedin_ads`: the channel column and the channel select. `salesChannelLabel` takes the `useAdminName()` picker in place of the language.
+  - `_i18n`: the translation editor's channel names. `listSalesChannelNames` takes the `useAdminName()` picker in place of the language.
+  - `price_lists`: `useLocalizedName` calls `useAdminName()`.
+  - `forms`: the entry's channel name. `quote_requests`: the channel choice on the new quote request screen. `product_feeds`: the category and attribute names in the feed criteria.
+
+- 89fe864: Admin lists, pickers and filters name sales channels, payment and delivery methods, blog posts, tags and categories, attribute sets, attributes, attachment types and comparison attributes in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, the record's default where it has one, English, any stored name, then the code.
+
+  - `catalog`: the bulk-edit dialog's channels, attribute sets and attributes (an attribute's `labelDefault` comes before English), and the product's attachment types.
+  - `organizations`: the restrictions' payment and delivery methods, and the sales-channel checklist and panel.
+  - `payment_methods`, `delivery_methods`: the default list renderer. The stored `default` name comes before English, and a method with no name shows its code.
+  - `blog`: the post and tag lists, the tag and related-post pickers and the category tree.
+  - `sales_channels`: the channel list and an entity's channel membership.
+  - `orders`: the channel, payment-method and delivery-method filters and their chips.
+  - `settings`: the channel context. `document_templates`: the _New template_ scope choice. `quick_order`: the ordering-defaults panel. `pwa`: the push audience picker. `comparisons`: the comparison detail's attribute rows.
+
+- 18e5e64: Admin responses name sales channels, products and order statuses in the language the admin reads the response in, any enabled one. A German admin used to read the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, English, any stored name, then the code or SKU.
+
+  - `audit_logs`: the recent-activity card's product names, from the catalog's live name and from the entry's own per-language name.
+  - `catalog`: the product editor's channel names and, at the Global scope, the media library's alternate text; a product's name on the recent-activity card.
+  - `document_templates`: a template's channel name in the list, the detail and every write's answer.
+  - `invoices`: the channel named when an issued invoice number is already used by another channel.
+  - `settings`: the channel names a setting's write check reads, such as the invoice numbering pattern's refusal.
+  - `orders`: an order's status in the admin search results.
+
+- 3a298f2: Issue #2657 — a categories import refuses a file whose parent links, applied together with the existing tree, would form a cycle: two categories named as each other's parent, a category named as its own parent, or a category put under one of its own subcategories. The file applies nothing, like a file with any other rejected row, and each row whose link closes a cycle is reported with `code: 'CATEGORY_MOVE_CYCLE'` and a `reason` starting `CATEGORY_MOVE_CYCLE: `, the code a category move is refused with. The file is judged by the tree it leaves, so a re-parenting that is acyclic once every row applies is still accepted. The check runs inside the category-tree lock the import already takes.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [eba135e]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/mod-custom-fields@0.116.0
+  - @endora-commerce/page-builder-core@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

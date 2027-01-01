@@ -7,6 +7,7 @@
 // the declarations and emits nothing: registering the plugin stays the host's
 // job, exactly as before.
 import type {} from '@fastify/cookie';
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   blockCustomerRequestSchema,
@@ -18,6 +19,7 @@ import {
   ENTITY_EXTENSIONS_INPUT_KEY,
   EntityExtensionsInputSchema,
   ExtensionsQuerySchema,
+  RecordHistoryQuerySchema,
   validateCustomerVatRequestSchema,
   ERROR_CODES,
   isCustomFieldFilterUnavailableFailure,
@@ -27,6 +29,7 @@ import {
   type AddressReadPort,
   type AdminCustomerListResponse,
   type CartQueryPort,
+  type CommunicationConsentPort,
   type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
   type CustomFieldDefinitionReadPort,
@@ -38,26 +41,24 @@ import {
   type ImpersonationPort,
   type OrderListPort,
   type OrganizationRoleReadPort,
+  type PermissionReadPort,
   type RfqCustomerPort,
   type VatValidator,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
+import { createCustomFieldsReadCheck, readCustomerHistory, type CustomerHistoryDeps } from './services/customer-history.js';
 import type { CustomerModerationService } from './services/customer-moderation-service.js';
 import type { CustomerAdminQueryService } from './services/customer-admin-query-service.js';
 import type { CustomerOrgAssignmentService } from './services/customer-org-assignment-service.js';
 import type { CustomerDeletionService } from './services/customer-deletion-service.js';
 import type { CustomerPresenceService } from './services/customer-presence-service.js';
-import type { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import type { ChannelUrlFacts, CustomerPasswordResetPort } from '@endora-commerce/contracts';
-import { storefrontPagePathFor } from '@endora-commerce/contracts';
-import {
-  serializeCustomerAddress,
-  serializeOrganizationAddress,
-} from './serializers.js';
-import { addressBookRetired } from './address-book-retired.js';
+import { accountMessageLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
+import { serializeOrganizationAddress } from './serializers.js';
 import { sendAdminPasswordResetEmail } from './services/admin-password-reset-email.js';
 
 const ADMIN_SHADOW_COOKIE = 'admin_shadow_session';
@@ -156,6 +157,9 @@ export type ResolveModerationActor = (
   isPlatformAdmin: boolean;
 }>;
 
+/** The sales channel a storefront link is composed for. */
+export type CustomerLinkChannel = ChannelUrlFacts & { readonly id: string };
+
 export interface CustomersAdminDeps {
   /**
    * Feature 075 — `customer_accounts`' published read and lifecycle write,
@@ -184,8 +188,6 @@ export interface CustomersAdminDeps {
    * customer's one book (`specs/173-b2c-address-book-merge/` OD-1).
    */
   organizationAddresses: Pick<AddressReadPort, 'listForOrganization'>;
-  /** The personal-book rows the release-1 retirement job refused (OD-6). */
-  addressBookRetirement: Pick<AddressBookRetirementService, 'listRefused'>;
   cartQueryService: CartQueryPort;
   /**
    * `orders`' published list (feature 075), where this surface used to hold
@@ -194,6 +196,12 @@ export interface CustomersAdminDeps {
    */
   orderList: OrderListPort;
   rfqService: RfqCustomerPort;
+  /** What the change history is read from (issue #3627); every port is resolved per call. */
+  history: Omit<CustomerHistoryDeps, 'mayReadCustomFields'> & {
+    readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
+  };
+  /** `customer_accounts`' register of consents to e-mails (issue #2986). */
+  communicationConsents: Pick<CommunicationConsentPort, 'history' | 'proofKeeping'>;
   vatValidator: VatValidator;
   /**
    * `admin_users`' published impersonation seam. The "view as this customer"
@@ -208,12 +216,13 @@ export interface CustomersAdminDeps {
   mailer: EmailMailerPort;
   /** Issue #1295 — the reset e-mail's template sender; {@link mailer} is its fallback. */
   templateEmail?: TemplateEmailPort;
-  storefrontBaseUrl: string;
+  /** Where links to a channel's shop start (issue #3206). */
+  storefrontAddressFor: (salesChannelId: string | null) => Promise<string>;
   /**
-   * Feature 167 (FR-034) — the channel an admin-sent storefront link is composed for:
-   * a customer belongs to no channel, so the system-default one. Absent: no prefix.
+   * Feature 167 (FR-034), issue #3206 — the channel an admin-sent storefront link is composed
+   * for: the one `organizations` writes this Organization's e-mails on. Absent: no prefix.
    */
-  linkChannel?: () => Promise<ChannelUrlFacts | null>;
+  linkChannel?: (organizationId: string) => Promise<CustomerLinkChannel | null>;
   /**
    * Feature 055 — validates Customer custom-field values. It no longer
    * persists them: `customer_accounts` owns the row, so its lifecycle port
@@ -243,10 +252,10 @@ export async function registerCustomersAdminRoutes(
   const { requireAdmin, resolveModerationActor, moderationService } = deps;
   const { impersonationService, queryService, accounts, accountWrites } = deps;
   const customFieldValues = deps.customFieldValues;
+  const mayReadCustomFields = createCustomFieldsReadCheck(deps.history.permissions);
 
   /**
-   * The guard chain of every `/api/v1/admin/customers/:id…` route but the
-   * retired address write, which answers `410` whatever the id (below): the
+   * The guard chain of every `/api/v1/admin/customers/:id…` route: the
    * permission first, so an anonymous caller still gets 401 and a caller
    * without the code still gets 403 whether or not the customer exists, then
    * the shape of the id. An id that is not a UUID names no customer and answers
@@ -261,7 +270,7 @@ export async function registerCustomersAdminRoutes(
   };
   /**
    * The sub-resources (`custom-fields`, `impersonate`, the `addresses` read,
-   * `orders`, `quote-requests`, `carts`) also check that the customer exists, after the
+   * `orders`, `quote-requests`, `carts`, `communication-consents`) also check that the customer exists, after the
    * permission and the shape, so an unknown customer answers
    * `404 CUSTOMER_NOT_FOUND` as the customer itself does — not a sub-resource's
    * own code, nor an empty list that reads as "this customer has nothing"
@@ -274,6 +283,18 @@ export async function registerCustomersAdminRoutes(
     if ((await accounts.findById(id)) === null) {
       throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
     }
+  };
+  /**
+   * `specs/202-product-visibility-rules/` (FR-099, FR-100, P2; research R-25 decision 4, D15) —
+   * an administrator whose product visibility is restricted cannot start an
+   * impersonation. `admin_users` owns the refusal; it is asked here, after the
+   * permission and **before** the customer id's shape and existence, so a
+   * refused administrator gets the same answer whether the customer exists, is
+   * deleted, unknown or not an id at all. `start` asks again (defence in depth).
+   */
+  const refuseRestrictedImpersonationStart = async (request: FastifyRequest): Promise<void> => {
+    const actor = await resolveModerationActor(request);
+    await impersonationService.assertMayStart({ adminUserId: actor.adminUserId });
   };
   const forCustomer = (permission: string) => [requireAdmin(permission), requireCustomerId];
   const forCustomerSubResource = (permission: string) => [
@@ -400,7 +421,7 @@ export async function registerCustomersAdminRoutes(
   // GET /api/v1/admin/customers/:id — detail
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id',
-    { preHandler: forCustomer('customers:read') },
+    { preHandler: forCustomer('customers:read'), config: { request: { query: ExtensionsQuerySchema } } },
     async (request, reply) => {
       const { extensions } = ExtensionsQuerySchema.parse(request.query);
       await resolveModerationActor(request);
@@ -458,7 +479,12 @@ export async function registerCustomersAdminRoutes(
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id/impersonate',
     {
-      preHandler: forCustomerSubResource('customers:impersonate'),
+      preHandler: [
+        requireAdmin('customers:impersonate'),
+        refuseRestrictedImpersonationStart,
+        requireCustomerId,
+        requireCustomerExists,
+      ],
       schema: { body: startImpersonationRequestSchema },
     },
     async (request, reply) => {
@@ -480,6 +506,9 @@ export async function registerCustomersAdminRoutes(
           ? { userAgent: request.headers['user-agent'] }
           : {}),
         requestId: request.id,
+        // Issue #3912 — the storefront hand-off is issued for, and redeemable
+        // only on, the storefront of the channel this request resolved.
+        salesChannelId: currentSalesChannel()?.id ?? null,
       });
 
       setSessionCookie(reply, result.impersonationCookieValue, result.impersonationExpiresAt);
@@ -517,6 +546,12 @@ export async function registerCustomersAdminRoutes(
             firstName: result.impersonatedCustomerAccount.firstName,
             lastName: result.impersonatedCustomerAccount.lastName,
             organizationRole,
+          },
+          // Issue #3912 — the cookies above are the API host's; this link opens
+          // the support session on the storefront's own host.
+          storefrontHandoff: {
+            url: result.storefrontHandoff.url,
+            expiresAt: result.storefrontHandoff.expiresAt.toISOString(),
           },
         },
       };
@@ -577,12 +612,11 @@ export async function registerCustomersAdminRoutes(
 
   // ── Addresses (US5) ─────────────────────────────────────────────────────
   //
-  // `specs/173-b2c-address-book-merge/` release 1 (OD-6): the card is
-  // read-only. It lists the customer's Organization book — the one book they
-  // order from — and, under `personal`, only the personal-book rows the
-  // retirement job refused, each with its reason. Adding a personal address is
-  // retired (OD-5, OD-8). Admin editing of Organization addresses is a separate
-  // follow-up.
+  // `specs/173-b2c-address-book-merge/` (OD-6): the card is read-only. It lists
+  // the customer's Organization book — the one book they order from. Release 2
+  // removed the personal address book, and with it the `personal` list and the
+  // retired `POST`, which now answers the platform's ordinary `404`. Admin
+  // editing of Organization addresses is on the Organization's own page.
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id/addresses',
@@ -597,29 +631,8 @@ export async function registerCustomersAdminRoutes(
       if (customer === null) {
         throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
       }
-      const [organization, refused] = await Promise.all([
-        deps.organizationAddresses.listForOrganization(customer.organizationId),
-        deps.addressBookRetirement.listRefused(customer.id),
-      ]);
-      return {
-        data: {
-          personal: refused.map(serializeCustomerAddress),
-          organization: organization.map(serializeOrganizationAddress),
-        },
-      };
-    },
-  );
-
-  app.post<{ Params: { id: string } }>(
-    '/api/v1/admin/customers/:id/addresses',
-    // Retired (`specs/173-b2c-address-book-merge/` FR-005): `410
-    // CUSTOMER_ADDRESS_BOOK_RETIRED` to every caller holding the permission,
-    // whatever the id — an existing customer, an unknown one or a malformed
-    // id alike — so neither the id-shape guard nor the existence check runs.
-    { preHandler: requireAdmin('customers:manage') },
-    async (request) => {
-      await resolveModerationActor(request);
-      return addressBookRetired();
+      const organization = await deps.organizationAddresses.listForOrganization(customer.organizationId);
+      return { data: { organization: organization.map(serializeOrganizationAddress) } };
     },
   );
 
@@ -690,6 +703,44 @@ export async function registerCustomersAdminRoutes(
     },
   );
 
+  // Read-only (issue #2986): only the customer agrees, and withdrawing for them takes a session opened on
+  // their behalf. Personal data, so no cache keeps it.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/customers/:id/communication-consents',
+    { preHandler: forCustomerSubResource('customers:read') },
+    async (request, reply) => {
+      await resolveModerationActor(request);
+      const data = await deps.communicationConsents.history(request.params.id, await request.responseLanguage());
+      // Issue #3755 — and how their proof is kept once the account is deleted, which the delete dialog names.
+      const proofKeeping = await deps.communicationConsents.proofKeeping();
+      return reply.header('Cache-Control', 'private, no-store').send({ data, proofKeeping });
+    },
+  );
+
+  // The change history (issue #3627). Under the code and the reach of the customer's page, deliberately
+  // not `audit_log:read`: whoever may open the page may read what happened to the account.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/customers/:id/history',
+    { preHandler: forCustomerSubResource('customers:read'), config: { request: { query: RecordHistoryQuerySchema } } },
+    async (request, reply) => {
+      const query = RecordHistoryQuerySchema.parse(request.query ?? {});
+      const { adminUserId } = await resolveModerationActor(request);
+      const page = await readCustomerHistory(
+        {
+          auditLog: deps.history.auditLog,
+          adminUsers: deps.history.adminUsers,
+          valueChanges: deps.history.valueChanges,
+          customerGroups: deps.history.customerGroups,
+          mayReadCustomFields: () => mayReadCustomFields(adminUserId),
+        },
+        request.params.id,
+        query,
+        { limitedReach: orgConstraintFor().kind !== 'all' },
+      );
+      return reply.header('Cache-Control', 'private, no-store').send(page);
+    },
+  );
+
   // ── Online customers (US7) ──────────────────────────────────────────────
 
   app.get(
@@ -718,27 +769,32 @@ export async function registerCustomersAdminRoutes(
       // operator from the TenantContext, in one transaction. Counted in the
       // customer's reset throttle as a request by address is, so a 429 reaches
       // the operator from here and nothing is minted or sent.
-      const { rawToken } = await deps.passwordResetService.issueResetTokenForAccount(customer.id);
+      const { rawToken, recipientEmail } = await deps.passwordResetService.issueResetTokenForAccount(customer.id);
       if (rawToken) {
         // Feature 167 — the storefront's real reset page (`/password-reset/confirm`;
         // `/reset-password` was served by nothing), under the prefix of the
-        // channel's default language. Issue #1295 — the e-mail is the
-        // `customer_password_reset_by_admin` template, written in that same
-        // language, so the message and the page it opens agree.
-        const channel = deps.linkChannel ? await deps.linkChannel() : null;
+        // e-mail's language. Issue #1295 — the e-mail is the
+        // `customer_password_reset_by_admin` template. Both are in the customer's
+        // language while the channel offers it, else the channel's default
+        // (issue #3346), so the message and the page it opens agree.
+        const channel = deps.linkChannel ? await deps.linkChannel(customer.organizationId) : null;
+        const language = accountMessageLanguage(channel, customer.preferredLanguage);
         const path = storefrontPagePathFor({
           path: `/password-reset/confirm?token=${encodeURIComponent(rawToken)}`,
           channel,
+          requestedLanguage: language,
         });
-        const link = `${deps.storefrontBaseUrl.replace(/\/+$/, '')}${path}`;
+        const link = `${await deps.storefrontAddressFor(channel?.id ?? null)}${path}`;
         const sent = await sendAdminPasswordResetEmail(
           { templateEmail: deps.templateEmail, mailer: deps.mailer },
           {
             customerId: customer.id,
-            to: customer.email,
-            messageId: `admin-pwd-reset.${customer.id}.${rawToken.slice(0, 8)}`,
+            to: recipientEmail ?? customer.email,
+            // One message per token, named by its digest: the delivery log keeps the id.
+            messageId: `admin-pwd-reset.${customer.id}.${createHash('sha256').update(rawToken, 'utf8').digest('hex').slice(0, 16)}`,
             resetUrl: link,
-            language: channel?.defaultLanguage ?? null,
+            language,
+            salesChannelId: channel?.id ?? null,
           },
         );
         // Only the transport's refusal is named here. `logged` (issue #186) is the

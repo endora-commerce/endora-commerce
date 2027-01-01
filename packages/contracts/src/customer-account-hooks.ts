@@ -8,8 +8,10 @@
 // contract, additive only: changing one is a changeset on
 // `@endora-commerce/contracts`.
 //
-// `customer_account.create` also runs as the child Command of a registration
-// (`organization.register`). A hook sees those runs too, with no `extensions`.
+// `customer_account.create` also runs as the child Command of the three buyer
+// registrations: `organization.register`, `customer_account.register_standalone`
+// (the storefront registration) and `customer_account.register_social` (a first
+// federated sign-in). A hook sees those runs too, with no `extensions`.
 
 import { hookableAction } from './command-hooks.js';
 import type { CustomerAccountRecord } from './customer-accounts.js';

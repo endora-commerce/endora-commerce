@@ -10,13 +10,10 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword, rethrowIfModuleDisabled, verifyPassword, verifyPasswordOrDummy } from '@endora-commerce/platform/kernel';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort, SalesChannelAccessPort } from '@endora-commerce/platform/kernel';
-import {
-  ownCustomerSessionId,
-  retireResetTokens,
-  withdrawCustomerCredentials,
-} from './credential-withdrawal.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { SalesChannelAccessPort } from '@endora-commerce/platform/kernel';
+import { makeChangeCustomerAccountPasswordCommand } from '../commands/customer-account-change-password.command.js';
+import { ownCustomerSessionId, withdrawCustomerCredentials } from './credential-withdrawal.js';
 
 /**
  * Customer-side auth flows (T119; two-step login added in feature 042).
@@ -30,9 +27,10 @@ import {
  * - logoutByCookie: destroy the session the cookie proves.
  * - changePassword: argon2 verify of `currentPassword`, inside the sign-in
  *   attempt limit; reject with 401 CURRENT_PASSWORD_INVALID otherwise (429
- *   while the limit's wait runs); rehash + persist, then end every
- *   other session of the account, retire its outstanding reset tokens and
- *   withdraw the logins it had begun.
+ *   while the limit's wait runs); rehash, then run the
+ *   `customer_account.change_password` Command (issue #2474), which persists
+ *   the hash and retires the account's outstanding reset tokens; then end
+ *   every other session of the account and withdraw the logins it had begun.
  *
  * Feature 075, Phase C — the three things this service needed from `auth` are
  * now named where they belong rather than in `auth`'s directory. Sessions come
@@ -78,7 +76,12 @@ export class CustomerAuthService {
     private readonly sessionService: AuthSessionPort,
     /** Lazily resolved so composition can late-bind the MFA module. */
     private readonly getMfaLoginPort?: () => MfaLoginPort | undefined,
-    private readonly auditLog?: AuditPort,
+    /**
+     * Issue #2474 — runs the password change as the
+     * `customer_account.change_password` Command. Optional so a composition
+     * that only signs in keeps working; `changePassword` throws without it.
+     */
+    private readonly commandBus?: Pick<CommandBus, 'run'>,
     /**
      * The customer authentication throttle. Every password comparison at
      * sign-in runs inside it, keyed by the folded e-mail address — whether or
@@ -249,8 +252,9 @@ export class CustomerAuthService {
     newPassword: string,
     context: CustomerChangePasswordContext = {},
   ): Promise<void> {
-    const em = this.emFactory();
-    const customer = await em.findOne(CustomerAccount, { id: customerAccountId });
+    const commandBus = this.commandBus;
+    if (!commandBus) throw new Error('CustomerAuthService: changePassword needs the Command Bus');
+    const customer = await this.emFactory().findOne(CustomerAccount, { id: customerAccountId });
     if (!customer) {
       throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'Customer session required.');
     }
@@ -279,28 +283,16 @@ export class CustomerAuthService {
         'Current password is incorrect.',
       );
     }
+    // Hashed, and the caller's session worked out, before the Command's
+    // transaction opens: neither belongs inside it.
     const passwordHash = await hashPassword(newPassword);
-    // Which session is the caller's is worked out before anything is written.
     const keep = await ownCustomerSessionId(
       this.sessionService,
       customer.id,
       context.sessionCookieValue,
     );
-    customer.passwordHash = passwordHash;
-    await retireResetTokens(em, customer.id);
-    // Issue #222 — the holder proved the current password and chose the new
-    // one, so the account has a password on record whatever it had before.
-    customer.passwordSetAt = new Date();
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action: 'customer_account.change_password',
-        objectType: 'customer_account',
-        objectId: customer.id,
-        stateBefore: null,
-        stateAfter: { via: 'self_service' },
-      });
-    }
-    await em.flush();
+    await commandBus.run(makeChangeCustomerAccountPasswordCommand({ customerAccountId: customer.id, passwordHash }));
+    // After the commit: the sessions and pending logins the old password minted.
     await withdrawCustomerCredentials(
       this.sessionService,
       this.getMfaLoginPort?.(),

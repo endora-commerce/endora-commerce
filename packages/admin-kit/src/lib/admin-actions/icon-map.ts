@@ -20,7 +20,9 @@ import {
   FileDown,
   FileText,
   FileUp,
+  Flag,
   FolderPlus,
+  Hourglass,
   Image as ImageIcon,
   Inbox,
   KeyRound,
@@ -29,6 +31,7 @@ import {
   LayoutDashboard,
   LineChart,
   ListChecks,
+  Megaphone,
   Menu,
   Newspaper,
   Package,
@@ -40,6 +43,7 @@ import {
   PlusCircle,
   PlusSquare,
   Puzzle,
+  Signpost,
   Receipt,
   Rss,
   Scale,
@@ -49,6 +53,7 @@ import {
   ShoppingCart,
   Smartphone,
   Sparkles,
+  Star,
   Store,
   Tag,
   TrendingDown,
@@ -175,6 +180,18 @@ const ICON_MAP: Record<KnownIconName, LucideIcon> = {
   // `specs/193-admin-form-extensions/` (issue #2113) — `_lifecycle`'s *Form
   // extensions* entry and action, distinct from *Form layout*'s `ClipboardList`.
   Puzzle,
+  // `specs/213-url-redirects/` (research R-17) — `url_redirects`' palette actions
+  // and sidebar entry.
+  Signpost,
+  // `specs/212-staff-announcements/` — `staff_announcements`' sidebar entries and
+  // palette actions. No glyph on the list says "announcement".
+  Megaphone,
+  // `specs/215-product-reviews/` — the same, for `product_reviews`' sidebar entries and palette
+  // actions: the moderation queue and the reported reviews.
+  Star,
+  Flag,
+  // `specs/224-crm-stalled-opportunities/` — `crm`'s *Stalled opportunities* palette action.
+  Hourglass,
 };
 
 export function resolveIcon(name: string): LucideIcon {

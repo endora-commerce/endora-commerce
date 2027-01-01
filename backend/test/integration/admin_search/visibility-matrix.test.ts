@@ -9,6 +9,7 @@ import { Category, Product, QuoteRequest } from '../../helpers/package-entities.
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { createCrmOpportunity } from '../../helpers/seed-crm.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import {
   GS_COOKIES,
   ensureAdminWithRole,
@@ -106,13 +107,26 @@ describe('admin global search — visibility matrix (spec 150, SC-003)', () => {
     return { b2b_session: cookie };
   }
 
+  /**
+   * Every role here but the platform administrator's is unmapped in `product_visibility_rules`,
+   * and those holding `rfqs:handle` are fail-closed while it is on
+   * (`specs/202-product-visibility-rules/` FR-023): no product would match for them. The test
+   * server switches every composed module on, though that one ships off; this matrix is about
+   * permissions and organization reach, so it reads with the module off, as an installation that
+   * never switched it on does (FR-073, FR-076). The module's own narrowing of this search is held
+   * by its own tests.
+   */
+  const withoutVisibilityRules = <T>(body: () => Promise<T>): Promise<T> => withModulesDeactivated(['product_visibility_rules'], body);
+
   /** Every group's hit ids for `q`, keyed by entity type — what the caller is shown. */
   async function groups(cookies: Record<string, string>): Promise<Record<string, string[]>> {
-    const res = await h.app.inject({
-      method: 'GET',
-      url: `/api/v1/admin/global-search?q=${q}&language=en&limit=25`,
-      cookies,
-    });
+    const res = await withoutVisibilityRules(() =>
+      h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/global-search?q=${q}&language=en&limit=25`,
+        cookies,
+      }),
+    );
     expect(res.statusCode).toBe(200);
     const body = res.json() as { data: { groups: Array<{ entityType: string; status: string; hits: Array<{ id: string }> }> } };
     for (const group of body.data.groups) expect(group.status, group.entityType).toBe('ok');
@@ -120,7 +134,9 @@ describe('admin global search — visibility matrix (spec 150, SC-003)', () => {
   }
 
   async function capability(cookies: Record<string, string>): Promise<string[]> {
-    const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/global-search/capability?language=en', cookies });
+    const res = await withoutVisibilityRules(() =>
+      h.app.inject({ method: 'GET', url: '/api/v1/admin/global-search/capability?language=en', cookies }),
+    );
     expect(res.statusCode).toBe(200);
     return (res.json() as { data: { entityTypes: Array<{ entityType: string }> } }).data.entityTypes.map((e) => e.entityType);
   }

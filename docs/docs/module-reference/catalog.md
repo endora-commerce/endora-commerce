@@ -48,19 +48,25 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `inventory` | no | degrades-without `inventoryAvailabilityPort` — product listings and the external catalog namespace stop carrying an availability band |
 | `inventory` | no | degrades-without `inventoryProductThresholdWritePort` — a duplicated product does not inherit the source’s per-warehouse low-stock thresholds |
 | `inventory` | no | refuses-without `inventoryStockReadPort` — the products list offers no stock filter, and a list or select-all that names one is refused |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — admin product reads and writes are not narrowed by role: every administrator sees and edits every product, exactly as before the feature |
+| `product_visibility_rules` | no | degrades-without `productRuleGovernancePort` — no sales channel is governed by a website rule: a scoped value for a non-member channel is refused (`SCOPE_INVALID`) and `admitRuleExcluded` admits nothing, as before the feature |
 | `prompt_actions` | no | contributes-to `promptActionBulkProgressRegistry` |
 | `prompt_actions` | no | contributes-to `promptActionToolRegistry` |
 | `search` | no | degrades-without `searchQueryPort` — the storefront product listing is served from PostgreSQL instead of the search index |
 | `search` | no | degrades-without `searchReindexPort` — an attribute’s `searchable` flip, or an organization merge, rebuilds no search index |
+| `seo` | no | degrades-without `seoMetaOverrideReadPort` — the products export carries no SEO columns |
 | `seo` | no | degrades-without `seoProductMetaPort` — product pages show metadata derived from the name and description, and old URL keys answer not-found |
-| `seo` | no | refuses-without `seoProductMetaWritePort` — a product save that changes SEO fields is refused while SEO is off; saves without SEO changes, and duplicates, are unaffected |
+| `seo` | no | refuses-without `seoProductMetaWritePort` — while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected |
+| `seo` | no | contributes-to `seoSitemapSourceRegistry` |
+| `url_redirects` | no | contributes-to `urlAddressSourceRegistry` |
+| `url_redirects` | no | degrades-without `urlRedirectRuleReadPort` — Category URL key saves no longer warn about redirect rules at the same address; nothing else changes. |
 | `webhooks` | no | contributes-to `webhookEventRegistry` |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `catalog:write` | Edit catalog | `catalog:read` |
+| `catalog:write` | Edit catalog | `catalog:read`, `assets.read`, `customers:read` |
 
 ## Command palette
 

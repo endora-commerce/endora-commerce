@@ -1,5 +1,6 @@
 import { QueryOrder, type EntityManager, type FilterQuery } from '@mikro-orm/postgresql';
 import type {
+  CatalogAccessoryLinkRow,
   CatalogProductPricingRef,
   CatalogAttributeValueQuery,
   CatalogAdminNamePageQuery,
@@ -10,24 +11,35 @@ import type {
   CatalogProductRecord,
   CatalogProductValueOverrideRecord,
   CatalogValueOverrideLookupOptions,
+  CatalogVariantDescription,
   CatalogProductVariantRecord,
+  CatalogSkuMatch,
+  CatalogSkuMatchOptions,
   EntityExtensionReadOptions,
+  ProductType,
+  ProductScopeStatus,
   ProductLinkKind,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
 import { isUuidShape } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { CatalogAttributeReadService } from './catalog-attribute-read.service.js';
+import { AttributeSetAttribute } from '../entities/attribute-set-attribute.entity.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductLink } from '../entities/product-link.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
+import { describeVariant, type DescribedAttribute, type YesNo } from './variant-description.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import { isPublicLinkKind, publicLinkKindWhere } from './public-link-kinds.js';
+import { predicateClause, requireVisibility, SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
 const HOST = 'catalog.Product';
 
 type LookupOptions = CatalogProductLookupOptions & EntityExtensionReadOptions;
+type SkuLookupOptions = LookupOptions & CatalogSkuMatchOptions;
 type Extended = WithEntityExtensions<CatalogProductRecord>;
 
 /**
@@ -68,11 +80,27 @@ export class CatalogProductReadService implements CatalogProductReadPort {
       sparseSearchLimit?: number;
       /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
       extensionReads?: EntityExtensionReads;
+      /**
+       * Spec 202 (T043) — `product_visibility_rules`' predicates for a narrowed scope on the
+       * admin-name page. Without it a narrowed scope refuses, never widens.
+       */
+      visibility?: CatalogAdminProductVisibility;
+      /** Issue #3558 — what a variant's label is made of; absent in a hand-built service, whose labels are the stored keys and values. */
+      variantLabels?: {
+        readonly attributes: Pick<CatalogAttributeReadService, 'listByKeys'>;
+        readonly yesNo: (language: string) => Promise<YesNo>;
+      };
     } = {},
   ) {
     this.#sparseSearchLimit = options.sparseSearchLimit ?? SPARSE_SEARCH_LIMIT;
     this.#extensionReads = options.extensionReads ?? lazyEntityExtensionReads(() => undefined);
+    this.#visibility = options.visibility;
+    this.#variantLabels = options.variantLabels;
   }
+
+  readonly #variantLabels: { attributes: Pick<CatalogAttributeReadService, 'listByKeys'>; yesNo: (language: string) => Promise<YesNo> } | undefined;
+
+  readonly #visibility: CatalogAdminProductVisibility | undefined;
 
   async findById(id: string, options?: LookupOptions): Promise<Extended | null> {
     if (!isUuidShape(id)) return null;
@@ -109,10 +137,25 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     return product ? this.#attachOne(product, options, em) : null;
   }
 
-  /** One record per SKU, chosen as {@link findBySku} chooses it (issue #693). */
-  async findBySkus(skus: readonly string[], options?: LookupOptions): Promise<Extended[]> {
+  /**
+   * One record per SKU, chosen as {@link findBySku} chooses it (issue #693). Issue #3410 — with
+   * `matchCase: 'insensitive'`, every live product whose SKU equals a requested one ignoring
+   * letter case, ordered by SKU, each with the requested SKUs it matched (`matchedSkus`).
+   */
+  async findBySkus(skus: readonly string[], options?: SkuLookupOptions): Promise<Array<Extended & CatalogSkuMatch>> {
     if (skus.length === 0) return [];
     const em = this.emFactory();
+    if (options?.matchCase === 'insensitive') {
+      const matched = await liveRowsBySkuIgnoringCase(em, 'products', skus);
+      if (matched.size === 0) return [];
+      const products = await em.find(
+        Product,
+        { id: { $in: [...matched.keys()] }, ...productFilter({ ...options, liveOnly: true }) },
+        { orderBy: { sku: QueryOrder.ASC, id: QueryOrder.ASC } },
+      );
+      const records = await this.#attach(products, options, em);
+      return records.map((record) => ({ ...record, matchedSkus: matched.get(record.id) ?? [] }));
+    }
     const products = await em.find(
       Product,
       { sku: { $in: [...skus] }, ...productFilter(options) },
@@ -153,11 +196,11 @@ export class CatalogProductReadService implements CatalogProductReadPort {
   /**
    * Issue #416 — one statement over `products`, no entity built: the price
    * surface's worker reads it per whole build, and `listAll` hydrated every
-   * product (3.8 s for 50 000) to use two fields.
+   * product (3.8 s for 50 000) to use three fields.
    */
   async listPricingRefs(): Promise<CatalogProductPricingRef[]> {
-    const rows = await this.emFactory().execute<Array<{ id: string; attribute_values: Record<string, unknown> | null }>>(
-      `select "id", "attribute_values" from "products" order by "id"`,
+    const rows = await this.emFactory().execute<PricingRefRow[]>(
+      `select "id", "type", "attribute_values" from "products" order by "id"`,
     );
     return rows.map(toPricingRef);
   }
@@ -166,11 +209,34 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     if (ids.length === 0) return [];
     // One array parameter, whatever the size of the set: a whole build's
     // candidates can be the catalogue (review 2 of #424).
-    const rows = await this.emFactory().execute<Array<{ id: string; attribute_values: Record<string, unknown> | null }>>(
-      `select "id", "attribute_values" from "products" where "id" = any(?::uuid[]) order by "id"`,
+    const rows = await this.emFactory().execute<PricingRefRow[]>(
+      `select "id", "type", "attribute_values" from "products" where "id" = any(?::uuid[]) order by "id"`,
       [uuidArrayLiteral([...new Set(ids)])],
     );
     return rows.map(toPricingRef);
+  }
+
+  /**
+   * Spec 202 R-11 — the stored channel cell (scope level `channel`) per product; `null` = inherit.
+   * One statement, on the caller's entity manager when given so a writer reads its own transaction.
+   */
+  async listChannelStatuses(
+    salesChannelId: string,
+    productIds: readonly string[],
+    options?: { em?: unknown },
+  ): Promise<Map<string, ProductScopeStatus | null>> {
+    const ids = [...new Set(productIds)];
+    const out = new Map<string, ProductScopeStatus | null>(ids.map((id) => [id, null]));
+    const valid = ids.filter(isUuidShape);
+    if (valid.length === 0 || !isUuidShape(salesChannelId)) return out;
+    const em = (options?.em as EntityManager | undefined) ?? this.emFactory();
+    const rows = await em.execute<Array<{ product_id: string; status: ProductScopeStatus | null }>>(
+      `select "product_id", "status" from "product_channel_scopes"
+        where "sales_channel_id" = ? and "product_id" = any(?::uuid[])`,
+      [salesChannelId, uuidArrayLiteral(valid)],
+    );
+    for (const r of rows) out.set(r.product_id, r.status);
+    return out;
   }
 
   async listVariantsByProductIds(
@@ -185,12 +251,70 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     return variants.map(toCatalogProductVariantRecord);
   }
 
+  async describeVariants(
+    variantIds: readonly string[],
+    languages: readonly string[],
+  ): Promise<CatalogVariantDescription[]> {
+    const ids = [...new Set(variantIds)].filter(isUuidShape);
+    if (ids.length === 0) return [];
+    const em = this.emFactory();
+    const variants = await em.find(ProductVariant, { id: { $in: ids } });
+    if (variants.length === 0) return [];
+    const [views, products] = await Promise.all([
+      this.#variantLabels?.attributes.listByKeys([...new Set(variants.flatMap((v) => Object.keys(v.variantAttributeValues ?? {})))]) ?? [],
+      em.find(Product, { id: { $in: [...new Set(variants.map((v) => v.parentProductId))] } }, { fields: ['id', 'attributeSetId'] }),
+    ]);
+    const setOf = new Map(products.map((product) => [product.id, product.attributeSetId]));
+    const members = await em.find(AttributeSetAttribute, { attributeSetId: { $in: [...new Set(setOf.values())] } });
+    const attributesOf = new Map<string, Map<string, DescribedAttribute>>();
+    for (const setId of new Set(setOf.values())) {
+      const positions = new Map(
+        members.filter((m) => m.attributeSetId === setId).map((m) => [m.customFieldDefinitionId, m.position]),
+      );
+      attributesOf.set(
+        setId,
+        new Map(
+          views.map((view) => [
+            view.key,
+            { ...view, position: positions.get(view.customFieldDefinitionId) ?? Number.MAX_SAFE_INTEGER },
+          ]),
+        ),
+      );
+    }
+    const spoken = new Map<string, YesNo>();
+    for (const language of languages) {
+      spoken.set(language, (await this.#variantLabels?.yesNo(language)) ?? { yes: 'Yes', no: 'No' });
+    }
+    return variants.map((variant) =>
+      describeVariant(variant, attributesOf.get(setOf.get(variant.parentProductId) ?? '') ?? new Map(), spoken),
+    );
+  }
+
   /**
    * One variant per SKU: the live one, else the most recently deleted (issue #693) — a variant
    * is deleted with its product, and its SKU may then be reused by a live variant.
    */
-  async findVariantsBySkus(skus: readonly string[]): Promise<CatalogProductVariantRecord[]> {
+  async findVariantsBySkus(
+    skus: readonly string[],
+    options?: CatalogSkuMatchOptions,
+  ): Promise<Array<CatalogProductVariantRecord & CatalogSkuMatch>> {
     if (skus.length === 0) return [];
+    if (options?.matchCase === 'insensitive') {
+      // Issue #3410 — every live variant whose SKU equals a requested one ignoring letter case,
+      // with the requested SKUs it matched.
+      const em = this.emFactory();
+      const matched = await liveRowsBySkuIgnoringCase(em, 'product_variants', skus);
+      if (matched.size === 0) return [];
+      const variants = await em.find(
+        ProductVariant,
+        { id: { $in: [...matched.keys()] }, deletedAt: null },
+        { orderBy: { sku: QueryOrder.ASC, id: QueryOrder.ASC } },
+      );
+      return variants.map((variant) => ({
+        ...toCatalogProductVariantRecord(variant),
+        matchedSkus: matched.get(variant.id) ?? [],
+      }));
+    }
     const variants = await this.emFactory().find(
       ProductVariant,
       { sku: { $in: [...skus] } },
@@ -243,15 +367,38 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     kind?: ProductLinkKind,
   ): Promise<CatalogProductLinkRow[]> {
     if (sourceProductIds.length === 0) return [];
+    // Spec 208 (FR-035, S3) — the positive allow-list of public kinds: never an `accessory`.
     const links = await this.emFactory().find(
       ProductLink,
       {
         sourceProductId: { $in: [...sourceProductIds] },
-        ...(kind === undefined ? {} : { kind }),
+        ...publicLinkKindWhere(kind),
       },
       { orderBy: { position: 'asc', id: 'asc' } },
     );
-    return links.map(toCatalogProductLinkRow);
+    return links.flatMap((link) => {
+      const kind = link.kind;
+      return isPublicLinkKind(kind) ? [toCatalogProductLinkRow(link, kind)] : [];
+    });
+  }
+
+  /**
+   * Spec 208 (R-5) — the admin-only accessory links out of the given products, by position then id. No
+   * policy: the caller passes ids it has already vetted (see the port).
+   */
+  async listAccessoryLinksBySourceIds(sourceProductIds: readonly string[]): Promise<CatalogAccessoryLinkRow[]> {
+    if (sourceProductIds.length === 0) return [];
+    const links = await this.emFactory().find(
+      ProductLink,
+      { sourceProductId: { $in: [...sourceProductIds] }, kind: 'accessory' },
+      { orderBy: { position: 'asc', id: 'asc' } },
+    );
+    return links.map((l) => ({
+      id: l.id,
+      sourceProductId: l.sourceProductId,
+      targetProductId: l.targetProductId,
+      position: l.position,
+    }));
   }
 
   async listValueOverridesByProductIds(
@@ -312,11 +459,17 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     const key = `p."admin_name_key"`;
     const searchKey = `p."admin_search_key"`;
     const order = `${key}, p."sku", p."id"`;
-    const member = `(p."id" in (${query.membership.sql})) is true`;
     const offset = Math.max(0, Math.floor(query.offset));
     const limit = Math.max(0, Math.floor(query.limit));
     const em = this.emFactory();
     const term = query.search?.trim() ?? '';
+    // Spec 202 (T043, FR-030) — the caller's visibility, inside every statement: page and total.
+    const scope = query.scope ?? SYSTEM_PRODUCT_SCOPE;
+    const narrowing = requireVisibility(this.#visibility, scope);
+    const visible = narrowing ? predicateClause(narrowing.productPredicate(scope, { productId: '"p"."id"' })) : null;
+    if (visible === false) return { ids: [], total: query.withTotal === false && term.length === 0 ? null : 0 };
+    const member = `(p."id" in (${query.membership.sql})) is true${visible ? ` and ${visible.sql}` : ''}`;
+    const memberParams = [...query.membership.params, ...(visible ? visible.params : [])];
 
     if (term.length === 0) {
       const withTotal = query.withTotal !== false;
@@ -324,7 +477,7 @@ export class CatalogProductReadService implements CatalogProductReadPort {
         tx.execute<Array<{ total: number | null; ids: string[] | null }>>(
           `select ${withTotal ? `(select count(*)::int from "products" p where ${member})` : 'null::int'} as "total",
                   array(select p."id" from "products" p where ${member} order by ${order} offset ? limit ?) as "ids"`,
-          [...(withTotal ? query.membership.params : []), ...query.membership.params, offset, limit],
+          [...(withTotal ? memberParams : []), ...memberParams, offset, limit],
         ),
       );
       const row = rows[0];
@@ -337,7 +490,7 @@ export class CatalogProductReadService implements CatalogProductReadPort {
                                       where lower(v."sku") like '%' || lower(?) || '%')) is true)`;
     const counted = await em.execute<Array<{ n: number }>>(
       `select count(*)::int as "n" from "products" p where ${member} and ${matches}`,
-      [...query.membership.params, literal, literal],
+      [...memberParams, literal, literal],
     );
     const total = Number(counted[0]?.n ?? 0);
     if (total === 0 || offset >= total || limit === 0) return { ids: [], total };
@@ -349,19 +502,19 @@ export class CatalogProductReadService implements CatalogProductReadPort {
           await withSort(em, true, (tx) =>
             tx.execute<Array<{ id: string }>>(
               `with "hits" as materialized (
-                 select p."id", ${key} as "k", p."sku" from "products" p where ${matches}
+                 select p."id", ${key} as "k", p."sku" from "products" p where ${matches}${visible ? ` and ${visible.sql}` : ''}
                )
                select h."id" from "hits" h
                 where (h."id" in (${query.membership.sql})) is true
                 order by h."k", h."sku", h."id" offset ? limit ?`,
-              [literal, literal, ...query.membership.params, offset, limit],
+              [literal, literal, ...(visible ? visible.params : []), ...query.membership.params, offset, limit],
             ),
           )
         : // Many: walk the order index, keeping the matching members.
           await withSort(em, false, (tx) =>
             tx.execute<Array<{ id: string }>>(
               `select p."id" from "products" p where ${member} and ${matches} order by ${order} offset ? limit ?`,
-              [...query.membership.params, literal, literal, offset, limit],
+              [...memberParams, literal, literal, offset, limit],
             ),
           );
     return { ids: page.map((r) => r.id), total };
@@ -407,6 +560,30 @@ export const SPARSE_SEARCH_LIMIT = 2000;
  */
 const LIVE_FIRST = { deletedAt: QueryOrder.DESC_NULLS_FIRST, id: QueryOrder.ASC } as const;
 
+/**
+ * Issue #3410 — the live rows of `table` whose SKU equals one of `skus` ignoring letter case: row
+ * id → the requested SKUs it matched, each once, sorted. Both sides are lowered by Postgres, in one
+ * query, so the grouping a caller reads is the database's (`CatalogSkuMatch`), never JavaScript's
+ * `toLowerCase()`. `lower("sku")` and `"deleted_at" is null` are the expression and predicate of
+ * `products_sku_lower_live_index` / `product_variants_sku_lower_live_index`, so each requested SKU
+ * is an index probe; the SKUs are bound as one array parameter whatever their number.
+ */
+async function liveRowsBySkuIgnoringCase(
+  em: EntityManager,
+  table: 'products' | 'product_variants',
+  skus: readonly string[],
+): Promise<Map<string, string[]>> {
+  const rows = await em.execute<Array<{ id: string; matched: string[] }>>(
+    `select t."id", array_agg(distinct r."sku" order by r."sku") as "matched"
+       from unnest(?::text[]) as r("sku")
+       join "${table}" t on lower(t."sku") = lower(r."sku")
+      where t."deleted_at" is null
+      group by t."id"`,
+    [uuidArrayLiteral([...new Set(skus)])],
+  );
+  return new Map(rows.map((row) => [row.id, row.matched]));
+}
+
 /** The first row of each SKU, in the order given. */
 function firstPerSku<T extends { sku: string }>(rows: readonly T[]): T[] {
   const seen = new Set<string>();
@@ -431,8 +608,14 @@ function productFilter(
   return {};
 }
 
-function toPricingRef(row: { id: string; attribute_values: Record<string, unknown> | null }): CatalogProductPricingRef {
-  return { id: row.id, attributeValues: row.attribute_values ?? {} };
+interface PricingRefRow {
+  id: string;
+  type: ProductType;
+  attribute_values: Record<string, unknown> | null;
+}
+
+function toPricingRef(row: PricingRefRow): CatalogProductPricingRef {
+  return { id: row.id, type: row.type, attributeValues: row.attribute_values ?? {} };
 }
 
 export function toCatalogProductRecord(product: Product): CatalogProductRecord {
@@ -498,12 +681,13 @@ export function toCatalogPackagingUnitRecord(
   };
 }
 
-export function toCatalogProductLinkRow(link: ProductLink): CatalogProductLinkRow {
+/** Spec 208 — the caller has narrowed the stored kind to a public one (`isPublicLinkKind`). */
+export function toCatalogProductLinkRow(link: ProductLink, kind: ProductLinkKind): CatalogProductLinkRow {
   return {
     id: link.id,
     sourceProductId: link.sourceProductId,
     targetProductId: link.targetProductId,
-    kind: link.kind,
+    kind,
     position: link.position,
   };
 }

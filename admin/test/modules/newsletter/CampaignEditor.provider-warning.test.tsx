@@ -28,6 +28,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (): ReactNode => <div data-testid="email-canvas" />,
   EmailSubjectWithVariables: ({ value }: { value: string }): ReactNode => <input aria-label="subject" value={value} readOnly />,
   EmailVariablesProvider: ({ children }: { children: ReactNode }): ReactNode => <>{children}</>,
@@ -71,8 +73,12 @@ function detail(overrides: Partial<CampaignDetail> = {}): CampaignDetail {
     salesChannelId: null,
     language: 'en-US',
     targetTagIds: [],
+    audienceByChannel: false,
+    audienceByLanguage: false,
     trackingEnabled: true,
     audienceEstimate: 12,
+    audienceLeftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 },
+    failureReason: null,
     stats: null,
     version: 3,
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -104,6 +110,7 @@ const BUNDLE = {
     ]).newsletter,
     'campaign.send.message.other': '{subject} → {count} ({audience})',
     'campaign.send.confirm.other': 'Send to {count} subscribers',
+    'email.strayVariables': 'as they stand: {list}',
   },
   ...passthroughBundle('core', ['common.action.cancel', 'common.confirm.title']),
 };
@@ -182,5 +189,21 @@ describe('CampaignEditor — a send whose messages failed (#1394)', () => {
     const t = (key: string): string => `t:${key}`;
     expect(campaignStatusLabels.label(t, 'failed')).toBe('t:campaign.status.failed');
     expect(campaignStatusLabels.label(t, 'partially_failed')).toBe('t:campaign.status.partially_failed');
+  });
+});
+
+describe('CampaignEditor — a variable written without var (#3179)', () => {
+  const content = { root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 't', text: 'Hi {{subscriber.email}}' } }] };
+
+  it('names it before the campaign is sent', async () => {
+    getCampaign.mockResolvedValue(detail({ subject: 'Winter prices', content: { ...content, root: { props: { title: '{{channel.id}}' } } } }));
+    await renderEditor();
+    expect(await screen.findByText('as they stand: {{channel.id}}, {{subscriber.email}}')).toBeTruthy();
+  });
+
+  it('says nothing of a campaign that is sent', async () => {
+    getCampaign.mockResolvedValue(detail({ status: 'sent', content }));
+    await renderEditor();
+    expect(screen.queryByText(/as they stand/)).toBeNull();
   });
 });

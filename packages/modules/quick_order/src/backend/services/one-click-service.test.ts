@@ -7,6 +7,8 @@ import {
   type PlacedOrderRecord,
   type QuickOrderResolvedDefaults,
 } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { OneClickService, type OrderPlacer } from './one-click-service.js';
 import type { DefaultPreferenceService } from './default-preference-service.js';
 
@@ -27,13 +29,18 @@ const FULL_DEFAULTS: QuickOrderResolvedDefaults = {
 };
 
 function prefStub(defaults: QuickOrderResolvedDefaults): DefaultPreferenceService {
-  return { resolveForCustomer: async () => defaults } as unknown as DefaultPreferenceService;
+  return {
+    resolveForCustomer: async () => defaults,
+  } as unknown as DefaultPreferenceService;
 }
 
 /** A placement port nothing may reach — the eligibility cases must not place. */
 const REFUSING_PLACEMENT: OrderPlacer = {
   place: async () => {
     throw new Error('placeOrder must not be reached when the buy is not eligible');
+  },
+  previewTotal: async () => {
+    throw new Error('previewTotal must not be reached without a purchase to preview');
   },
 };
 
@@ -376,6 +383,26 @@ describe('OneClickService.place', () => {
       expect(await quantityPlaced(null)).toBe(1);
     });
 
+    it('hands a packaging unit on, with the units asked for or one (issue #3810)', async () => {
+      const addItems = vi.fn(async () => ({ cart: { id: 'working-1', status: 'working' }, items: [], outcomes: [] }));
+      const place = vi.fn(async () => ({ id: 'o-1', status: 'new', nextAction: null }) as unknown as PlacedOrderRecord);
+      const svc = new OneClickService(
+        prefStub(FULL_DEFAULTS),
+        { addItems } as unknown as CartWritePort,
+        { place } as unknown as OrderPlacer,
+        async () => true,
+        catalogOf(),
+        ALLOW_ALL,
+      );
+      await svc.place(ctx, { productId: 'p-1', quantity: 3, packagingUnitId: 'u-1' }, CHANNEL_ID);
+      await svc.place(ctx, { productId: 'p-1', packagingUnitId: 'u-1' }, CHANNEL_ID);
+      const lines = (addItems.mock.calls as unknown as Array<[unknown, unknown[]]>).flatMap(([, added]) => added);
+      expect(lines).toEqual([
+        { productId: 'p-1', quantity: 3, packagingUnitId: 'u-1' },
+        { productId: 'p-1', quantity: 1, packagingUnitId: 'u-1' },
+      ]);
+    });
+
     it('passes an explicit quantity through, below the minimum included', async () => {
       expect(await quantityPlaced({ id: 'p-a', type: 'simple', minOrderQuantity: 10 }, 5)).toBe(5);
     });
@@ -478,5 +505,78 @@ describe('OneClickService — organization permissions (FR-050)', () => {
     const order = await svc.place(ctx, { productId: 'p-1', quantity: 1 }, CHANNEL_ID);
     expect(order.id).toBe('o-1');
     expect(addItems).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Issue #3892 — what the order would cost, asked with the product, variant, quantity and unit. */
+describe('OneClickService.eligibility — the total', () => {
+  const BASKET = { cart: { id: 'preview' }, items: [] } as unknown as Awaited<ReturnType<CartWritePort['previewItem']>>;
+  const purchase = { productId: 'p1', variantId: 'v1', quantity: 3, packagingUnitId: 'box' };
+
+  function setup(over: { previewItem?: () => Promise<never>; previewTotal?: () => Promise<never>; enabled?: boolean } = {}) {
+    const previewItem = vi.fn(over.previewItem ?? (async () => BASKET));
+    const previewTotal = vi.fn(
+      over.previewTotal ??
+        (async () => ({ subtotalGross: 369, discountTotal: 9, deliveryTotal: 18.45, paymentSurcharge: 2, total: 380.45, currency: 'PLN' })),
+    );
+    const svc = new OneClickService(
+      prefStub(FULL_DEFAULTS),
+      { previewItem } as unknown as CartWritePort,
+      { ...REFUSING_PLACEMENT, previewTotal } as unknown as OrderPlacer,
+      async () => over.enabled ?? true,
+      catalogOf(),
+      ALLOW_ALL,
+    );
+    return { svc, previewItem, previewTotal };
+  }
+
+  it('is what the placement would charge for these lines, with the saved defaults', async () => {
+    const { svc, previewItem, previewTotal } = setup();
+    const options = { language: 'pl', languageTag: 'pl-PL' };
+    expect(await svc.eligibility(ctx, CHANNEL_ID, purchase, options)).toEqual({
+      enabled: true,
+      reason: null,
+      total: { goods: 369, discount: 9, delivery: 18.45, paymentSurcharge: 2, total: 380.45, currency: 'PLN' },
+    });
+    expect(previewItem).toHaveBeenCalledWith({ ...ctx, salesChannelId: CHANNEL_ID }, purchase, options);
+    expect(previewTotal).toHaveBeenCalledWith(
+      ctx,
+      BASKET,
+      { deliveryMethodId: 'del-1', paymentMethodId: 'pay-1', billingAddressId: 'bill-1', salesChannelId: CHANNEL_ID },
+      options,
+    );
+  });
+
+  it.each(['previewItem', 'previewTotal'] as const)('answers a refusal of %s as its code, still offering the button', async (step) => {
+    const { svc } = setup({
+      [step]: async () => {
+        throw new HttpError(422, ERROR_CODES.CART_PRODUCT_UNPRICED, 'no price');
+      },
+    });
+    expect(await svc.eligibility(ctx, CHANNEL_ID, purchase)).toEqual({
+      enabled: true,
+      reason: null,
+      total: null,
+      totalRefusal: 'CART_PRODUCT_UNPRICED',
+    });
+  });
+
+  it.each([
+    ['a switched-off module', new ModuleDisabledError('carts')],
+    ['a bug', new Error('boom')],
+  ])('throws %s on', async (_name, error) => {
+    const { svc } = setup({ previewItem: async () => { throw error; } });
+    await expect(svc.eligibility(ctx, CHANNEL_ID, purchase)).rejects.toBe(error);
+  });
+
+  it('is not computed without a quantity, without a channel, or for a buyer who is not offered the button', async () => {
+    for (const [svcSetup, channel, bought] of [
+      [setup(), CHANNEL_ID, { productId: 'p1' }],
+      [setup(), null, purchase],
+      [setup({ enabled: false }), CHANNEL_ID, purchase],
+    ] as const) {
+      expect(await svcSetup.svc.eligibility(ctx, channel, bought)).not.toHaveProperty('total');
+      expect(svcSetup.previewItem).not.toHaveBeenCalled();
+    }
   });
 });

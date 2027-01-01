@@ -1,5 +1,356 @@
 # @endora-commerce/mod-sales-channels
 
+## 0.117.0
+
+### Minor Changes
+
+- 0163748: **Breaking.** `CatalogCategoryReadPort` gains the required method `channelRestrictsCategories(channelId)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  The category editor's _Sales channels_ section sits after the editor's Save row and says more about what a channel shows, and an assignment of a deleted category no longer counts towards a channel's category assignments (issue #2680).
+
+  - `@endora-commerce/contracts`: a new admin zone, `category.editor.immediate`, for the category editor's sections that write at once, after its Save row. Its props are `CategoryEditorImmediateZoneProps`: the category editor's props without `saveSession`, which such a section never joins. `categoryChannelVisibilityEntrySchema` gains `assignedCategoryCount`, the number of live categories assigned to the channel. `CatalogCategoryReadPort.channelRestrictsCategories(channelId)` answers whether a channel has any assignment of a live category, that is whether it shows only its assigned categories.
+  - `@endora-commerce/mod-catalog`: the category editor renders `category.editor.immediate` after the main image, outside what Save covers, with `openCategory`. Which categories a channel shows now counts only assignments of live categories: deleting a category leaves its channel assignments in place, but they no longer count, so deleting a channel's last assigned category makes that channel show every category again, and a channel with one live and one deleted assignment shows only the live one's subtree. `GET /api/v1/admin/catalog/categories/:id/channel-visibility` answers `assignedCategoryCount` for every channel, counting live categories only and reading every channel's count in one statement; `channelHasCategoryAssignments` is `false` on a channel whose only assigned categories are deleted.
+  - `@endora-commerce/mod-search`: `category.deleted.v1` also compares the category scope of each channel the deleted category was assigned to, as a category leaving the channel does: a channel whose scope flips, because its last live assignment was deleted, has every product re-projected, any other channel the deleted category's subtree, and the new scope is recorded only once the marks are stored. Whether a channel has category assignments is asked of `catalog` (`channelRestrictsCategories`) instead of read from the membership rows.
+  - `@endora-commerce/mod-sales-channels`: the category editor's channel membership is contributed to `category.editor.immediate` instead of `category.editor.after`, under an `h3`. Removing a channel's only assigned category asks first, naming the channel, because the channel then shows every category again; the question also opens when that count is unknown. The section's description adds that removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned category, and a line names the channels the category is not assigned on ("Not assigned on: …", in Polish "Nieprzypisana w kanałach: …") among those with category assignments. Each _Remove_ button is named by its channel ("Remove from retail", in Polish "Usuń z kanału retail"), on the product editor too. `EntityChannelMembership` gains the optional `confirmRemove` and `headingLevel` props.
+
+- e3a5cd1: The category editor shows and edits a category's sales channels, and says which storefronts show the category (issue #2680).
+
+  - `@endora-commerce/mod-sales-channels`: the category editor gains a _Sales channels_ section, after the price display mode, for operators holding `sales_channels:read`; adding and removing a channel takes `catalog:write` and `sales_channels:write` and applies immediately. The section explains that a channel with no category assigned shows every category, and that a channel with at least one shows only the assigned categories whose parent categories are all assigned there too; a category in no channel says it is shown on every channel that has no category assigned. Under an assigned channel where the category is still not shown, it names the parent categories that are not assigned there, root first, at most three by name followed by how many more; each name opens that category in the category editor, asking once about unsaved edits, and links to it in the category tree where the editor cannot open it in place. Adding a category to a channel that has no category assigned yet asks first, because every other category then disappears from that channel's storefront; an add made while the channel's state is still loading waits for it, and an add whose state is unknown (the read failed, or the operator lacks `catalog:read`) asks as well. The question opens with focus on _Cancel_. The notes need `catalog:read`; without it the list is shown without them. On the product editor and the category editor alike, "Applies immediately" sits right-aligned beside the section heading, the channel picker shrinks beside an _Add_ button that keeps its width, adding or removing a channel is announced to screen readers, and focus moves to the channel list, which shows a focus ring, while the list stays in place as it reloads instead of showing the loading text. `EntityChannelMembership` accepts optional `description`, `rowNote`, `confirmAdd` and `emptyText` props.
+  - `@endora-commerce/mod-catalog`: the category editor hands `category.editor.after` an `openCategory` callback that opens another category in the editor through its unsaved-changes guard. `GET /api/v1/admin/catalog/categories/:id/channel-visibility`, behind `catalog:read`, answers for every sales channel whether the category is assigned there, whether the channel has any category assignment, and which ancestors of an assigned category are not assigned there, root first. An unknown category answers `404`.
+  - `@endora-commerce/contracts`: `categoryChannelVisibilityResponseSchema`, with `categoryChannelVisibilitySchema`, `categoryChannelVisibilityEntrySchema` and `categoryChannelVisibilityAncestorSchema` and their types, describe that response. `CategoryEditorZoneProps` gains an optional `openCategory(categoryId)`, which opens that category in the editor through the editor's unsaved-changes guard.
+
+- 86bf545: `GET /api/v1/storefront/sales-channel` answers `storefrontOrigin`: the origin of the channel's **Storefront URL** setting, else of `STOREFRONT_BASE_URL`, with any path dropped. It is `null` when neither is set, or when the value that applies is not an `http(s)` address or carries credentials. This is the origin the channel's sitemap lists. `PublicSalesChannelSchema` declares the member as optional and nullable, so a storefront that ignores it keeps working unchanged. The new export `configuredStorefrontOrigin({ setting, env })` from `@endora-commerce/contracts` applies the rule. `seo` now derives the sitemap origin through the same export, and the sitemap it serves is unchanged.
+
+  The reference storefront resolves canonical links, language alternates, `og:url`, breadcrumb, `Organization`, `ItemList` and `BlogPosting` structured data, and the `llms.txt` page links against that origin. It uses `NEXT_PUBLIC_SITE_URL` only when the channel names none, so a channel served on its own host names that host in its pages as in its sitemap. Canonical links an operator typed as absolute addresses are kept as written. Links inside a page stay relative. Where the backend's `STOREFRONT_BASE_URL` differs from the storefront's `NEXT_PUBLIC_SITE_URL`, canonical links move to the backend's value.
+
+### Patch Changes
+
+- 648a6cb: Module pages (English and Polish) describe how they meet the URL redirects module.
+
+  - `mod-cms`: renaming or moving a page now leaves an automatic permanent redirect from its old address, and from each nested page that moved with it, while URL redirects is on.
+  - `mod-catalog`: a category slug change leaves no redirect, and a URL redirects rule keeps the old address working; a URL redirects rule on a product's old address answers before the product's own redirect, and the two are switched separately.
+  - `mod-seo`: the product and blog redirects follow `seo`'s switch and the URL redirects rules do not; the two switches are independent.
+  - `mod-sales-channels`: how the default-language prefix switch affects a URL redirects rule with and without a language.
+
+- 7b336f4: The reference storefront serves a signed-in customer the whole shop on a sales channel closed to anonymous visitors. Before, the category pages, the blog and the checkout answered an error, a product page carried the title "not found", and the shop's contact details, the stock of a product and the "Add to quote" display settings were missing. The tracking tools configured for such a channel now load there too, under the channel's consent setting. An anonymous visitor is still sent to sign in, and an address that looks like a file answers 404 instead of an error.
+- a0e2094: Switching on the prefix of the default language no longer leaves returning visitors in a redirect loop (issue #3050). The reference storefront sent the redirect from `/pl/…` to `/…` with leave to keep it for an hour, so a browser that had kept it went back and forth between the two addresses. No language redirect is kept by a browser or a cache any more. A storefront created earlier takes the change over in its `middleware.ts`.
+- c78bd9c: Issue #2601: a sales channel's display name and a blog tag's name and description can be edited in every language, not only `en-US`.
+
+  - **Sales channel.** The display name has one field per language: the channel's own languages as the form holds them, every active channel's, and any language the name is already stored in. All of them stay editable, because an administrator reads a channel by its name in the admin language. One name is enough. `ChannelIdentityFormValue.name` is now a `Record<string, string>`, and the create and update requests send it as is, so a stored Polish or German name is no longer overwritten by `{ 'en-US': … }`. Bundle: `identity.name.label` → `identity.name.labelIn`; `identity.name.placeholder` is removed.
+  - **Blog tag.** The name and the description have one field per language the sales channels offer (`LocalizedTextFields`). A stored language no channel offers is shown read-only and kept on save. While you create a tag, the code follows the name in the admin's language. `validateTagForm` takes the name as a per-language map and refuses it when every language is blank. Bundle: `tagList.nameLabel` / `descriptionLabel` → `tagList.nameLabelIn` / `descriptionLabelIn`.
+
+- beae4b4: The documentation describes the sitemap index as it ships, in English and Polish.
+
+  - **`@endora-commerce/mod-seo`** — the SEO page describes the index and its files, their names and limits, what is listed per type and where each type's `lastmod` comes from, the channels without a sitemap, the cache headers, the storefront host check and the `x-sitemap-request-host` header, `robots.txt` and `llms.txt`, the custom-storefront routes, the log events behind the SEO screen's messages, and contributing a sitemap source. Its off-state section warns that switching SEO off withdraws every channel's sitemap and the `Sitemap:` line in `robots.txt`. The `llms.txt` example no longer lists the search page.
+  - **`@endora-commerce/mod-catalog`** — the product detail's `paths.xDefault`, and when it is `null`.
+  - **`@endora-commerce/mod-cms`** — switching CMS off keeps the sitemap, without CMS pages.
+  - **`@endora-commerce/mod-sales-channels`** — the _Storefront URL_ setting, and that a channel without a storefront address advertises no sitemap.
+  - **`@endora-commerce/mod-url-redirects`** — the sitemap files among the addresses a rule may not use, and one backend sitemap in place of two.
+
+- 424c40d: Removing a record from its only sales channel, when that channel is the system default, says that another channel has to be added first. It offered a move to the default channel, which changed nothing and was announced as a removal. The two membership sentences no longer print the record type's code.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+
+## 0.116.0
+
+### Patch Changes
+
+- f3c2d7c: The channel-side membership routes (`PUT` / `DELETE /api/v1/admin/sales-channels/:code/:entityType/:entityId`) are manual writes (`specs/202-product-visibility-rules/` FR-054): on a sales channel whose product membership a website rule governs they answer `409 CHANNEL_MEMBERSHIP_GOVERNED`, translated and naming the rule, and change nothing. Ungoverned channels and other entity types behave as before.
+- f3c2d7c: Channel-membership governors (`specs/202-product-visibility-rules/` research R-10). A module may contribute a governor for the channels whose membership it decides — it resolves `salesChannelMembershipGovernors` from a boot hook and calls `register({ moduleId, entityTypes, governs(em, channelId) })`, which returns an opaque write token; the registry is sealed after boot, one governor per module id, and a governor of a switched-off module governs nothing. `SalesChannelMembershipPort` mutations gain the optional `onGoverned: 'skip' | 'refuse'` (default `skip`), `governorToken` and `source` options and report `skippedGovernedChannelIds`: a pair on a governed channel is skipped, refused with the new `409 CHANNEL_MEMBERSHIP_GOVERNED` (declared by `sales_channels`, translated, naming the rule), or written only with the governing token, which alone also records `source` in the membership audit row. The at-least-one-channel floor is waived only for a token write and for a request that named a governed channel which was skipped; a fallback onto a governed default is no fallback. With no governor registered every mutation behaves as before. Both composition roots compose and seal the registry, and contribute only a frozen register-only facade, so `seal`, `tokenModule` and `governing` are not reachable from the container.
+- f3c2d7c: `SalesChannelMembershipPort.isGoverned(entityType, channelId, { em? })` (`specs/202-product-visibility-rules/` FR-059): whether a channel's membership of an entity type is decided by a governor, and the rule's label — `null` when not governed or the governing module is off; a governor that throws propagates. `sales_channels` asks it before a channel delete with `fallbackToDefault=true` rebinds product orphans to the system default: when the default is governed, the delete is refused with `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS` before any write, naming the rule but never counting the products (the count would include products the caller may not see); a composition without the membership port refuses the rebind rather than skip the check. The refusal without `fallbackToDefault` lists the orphaned entity types instead of their ids: a count for each type except products, which are only named (`issue: 'orphaned'`), since a count would include products the caller may not see.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 00b5fd4: A sales channel's lifecycle writes run as Commands: `POST /api/v1/admin/sales-channels/:code/deactivate`, `POST /api/v1/admin/sales-channels/:code/activate` and `DELETE /api/v1/admin/sales-channels/:code`. Each write and its one `sales_channel.lifecycle.changed` audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. The action name, the object and the recorded state are unchanged. A delete now checks for the entities it would leave in no channel, rebinds them to the system default when `fallbackToDefault` is set, and removes the channel in that same transaction, so a delete that fails part-way no longer leaves the rebind in place. `SalesChannelsService` no longer takes an audit writer after the Command Bus, and `deactivate`, `activate` and `delete` no longer take an `AdminAuditContext`. The `SALES_CHANNEL_AUDIT_ACTIONS` doc comment in `@endora-commerce/contracts` now names the lifecycle Commands as the writers of `LIFECYCLE_CHANGED`.
+- 89fe864: Admin lists, pickers and filters name sales channels, payment and delivery methods, blog posts, tags and categories, attribute sets, attributes, attachment types and comparison attributes in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, the record's default where it has one, English, any stored name, then the code.
+
+  - `catalog`: the bulk-edit dialog's channels, attribute sets and attributes (an attribute's `labelDefault` comes before English), and the product's attachment types.
+  - `organizations`: the restrictions' payment and delivery methods, and the sales-channel checklist and panel.
+  - `payment_methods`, `delivery_methods`: the default list renderer. The stored `default` name comes before English, and a method with no name shows its code.
+  - `blog`: the post and tag lists, the tag and related-post pickers and the category tree.
+  - `sales_channels`: the channel list and an entity's channel membership.
+  - `orders`: the channel, payment-method and delivery-method filters and their chips.
+  - `settings`: the channel context. `document_templates`: the _New template_ scope choice. `quick_order`: the ordering-defaults panel. `pwa`: the push audience picker. `comparisons`: the comparison detail's attribute rows.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

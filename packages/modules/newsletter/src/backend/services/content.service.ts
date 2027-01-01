@@ -5,7 +5,14 @@ import {
 } from '@endora-commerce/email-components/render/block-renderers';
 import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
+import { resolveCatalogLinks, type EmailCatalogLinkResolver } from '@endora-commerce/email-components/tree/catalog-links';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
+import {
+  newsletterLayoutTexts,
+  renderWithUnsubscribeLink,
+} from '@endora-commerce/email-components/defaults/newsletter-footer';
+import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { memoisedCatalogLinks } from './catalog-links-memo.js';
 
 /**
  * Newsletter content rendering (feature 048, research R2/R4). Reuses the shared
@@ -25,8 +32,6 @@ export interface RenderContext {
   variables: Record<string, unknown>;
   /** Mandatory unsubscribe link (FR-029). */
   unsubscribeUrl: string;
-  /** Web-view link. */
-  webviewUrl?: string;
 }
 
 export interface RenderInput {
@@ -34,6 +39,10 @@ export interface RenderInput {
   content: ContentTree;
   embeds?: EmailEmbeds;
   accentColor?: string;
+  /** The language of the campaign or automation: the document declares it, and the line below is in it. */
+  language?: string;
+  /** The channel whose shop the product and category links open; `null` or absent, the default channel's. */
+  salesChannelId?: string | null;
   context: RenderContext;
 }
 
@@ -50,6 +59,8 @@ export interface NewsletterBlockRendering {
   readonly blockRenderers?: () => EmailBlockRenderers;
   /** Told about a contributed block that threw; the message still renders. */
   readonly onBlockFailure?: EmailBlockFailureReporter;
+  /** The product and category links of a message, for its channel and language (issue #3269). */
+  readonly catalogLinks?: EmailCatalogLinkResolver;
 }
 
 export interface RenderedNewsletterEmail {
@@ -59,6 +70,9 @@ export interface RenderedNewsletterEmail {
 }
 
 const EMPTY_EMBEDS: EmailEmbeds = { blocks: {}, templates: {} };
+
+/** Reads the active e-mail blocks in one language (`NewsletterEmailBlockService.resolveEmbeds`). */
+export type EmailEmbedsResolver = (language: string) => Promise<EmailEmbeds>;
 
 export type EmailBrandingResolver = (
   salesChannelId: string | null,
@@ -107,6 +121,7 @@ export async function withEmailBranding(
  * `{{if}}` / `{{for}}` directives against the recipient context. HTML values
  * are escaped; text values are raw. Missing variables resolve to empty strings
  * (the engine never throws), so no literal `{{...}}` ever ships (FR-028).
+ * A part that comes out without the unsubscribe address gets a line with it.
  */
 export function renderNewsletterEmail(
   input: RenderInput,
@@ -116,26 +131,50 @@ export function renderNewsletterEmail(
   const directiveCtx: Record<string, unknown> = {
     ...input.context.variables,
     unsubscribeUrl: input.context.unsubscribeUrl,
-    ...(input.context.webviewUrl !== undefined ? { webviewUrl: input.context.webviewUrl } : {}),
   };
 
   const contributed = emailBlockRendering(rendering.blockRenderers?.(), rendering.onBlockFailure);
   const accent = input.accentColor !== undefined ? { accentColor: input.accentColor } : {};
-  const rawHtml = renderEmailHtml(input.content, { embeds, ...accent, ...contributed });
-  const rawText = renderEmailText(input.content, { embeds, ...accent, ...contributed });
+  const language = input.language !== undefined ? { language: input.language } : {};
+  const layoutTexts = newsletterLayoutTexts(input.language);
+  const options = { embeds, ...accent, ...language, ...contributed, layoutTexts };
+  const html = (content: PuckDataTree): string =>
+    renderDirectives(renderEmailHtml(content, options), directiveCtx, { escape: true });
+  const text = (content: PuckDataTree): string => renderDirectives(renderEmailText(content, options), directiveCtx);
+  const content = input.content as unknown as PuckDataTree;
+  const url = input.context.unsubscribeUrl;
 
   return {
     subject: renderDirectives(input.subject, directiveCtx),
-    html: renderDirectives(rawHtml, directiveCtx, { escape: true }),
-    text: renderDirectives(rawText, directiveCtx),
+    html: renderWithUnsubscribeLink(content, url, html, { escape: true }),
+    text: renderWithUnsubscribeLink(content, url, text),
   };
 }
 
 export class NewsletterContentService {
-  constructor(private readonly rendering: NewsletterBlockRendering = {}) {}
+  readonly #mailingLinks: EmailCatalogLinkResolver | undefined;
 
-  /** Render a campaign/automation email for one recipient. */
-  render(input: RenderInput): RenderedNewsletterEmail {
-    return renderNewsletterEmail(input, this.rendering);
+  constructor(private readonly rendering: NewsletterBlockRendering = {}) {
+    this.#mailingLinks = rendering.catalogLinks && memoisedCatalogLinks(rendering.catalogLinks);
+  }
+
+  /** Render a campaign/automation email for one recipient of a mailing; its links are looked up once for all of them. */
+  render(input: RenderInput): Promise<RenderedNewsletterEmail> {
+    return this.#render(input, this.#mailingLinks);
+  }
+
+  /** Render one e-mail for the operator, with its links as they are now. */
+  renderPreview(input: RenderInput): Promise<RenderedNewsletterEmail> {
+    return this.#render(input, this.rendering.catalogLinks);
+  }
+
+  /** A failed link lookup rejects: the job is retried, and nobody gets a newsletter without its links. */
+  async #render(input: RenderInput, links: EmailCatalogLinkResolver | undefined): Promise<RenderedNewsletterEmail> {
+    const parts = await resolveCatalogLinks(
+      { content: input.content, embeds: input.embeds ?? EMPTY_EMBEDS },
+      { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
+      links,
+    );
+    return renderNewsletterEmail({ ...input, ...parts }, this.rendering);
   }
 }

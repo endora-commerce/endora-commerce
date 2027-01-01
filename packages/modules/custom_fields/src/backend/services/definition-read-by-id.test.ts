@@ -84,6 +84,8 @@ describe('CustomFieldDefinitionReadPort.getById', () => {
       sortOrder: 3,
       config: { filterable: true },
       listFilter: true,
+      // Feature 223 — a row read without the mark answers `false`.
+      webAddress: false,
       carryTo: ['opportunity'],
       // Feature 175 — a row read without the two attributes answers their defaults.
       customerInput: [],

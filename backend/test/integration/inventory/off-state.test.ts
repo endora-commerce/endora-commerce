@@ -62,6 +62,11 @@ describe('inventory off-state (Constitution XVII)', () => {
         { url: '/api/v1/admin/warehouses', cookies: admin },
         { url: '/api/v1/admin/inventory/levels', cookies: admin },
         { url: '/api/v1/storefront/inventory/display-mode', headers: channel },
+        // `specs/219-erp-stock-sync/` FR-023, FR-024 — the admin's last
+        // synchronisation and the ERP's door. Unauthenticated while on, the
+        // second answers 401, which is not the refusal the off state gives.
+        { url: '/api/v1/admin/inventory/stock-syncs/latest', cookies: admin },
+        { method: 'POST', url: '/api/v1/external/inventory/stock-syncs', payload: { snapshotAt: new Date().toISOString() } },
       ],
       adminPresence: { cookies: admin },
       settingWrite: {

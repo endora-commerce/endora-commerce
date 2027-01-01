@@ -13,6 +13,7 @@ import {
   detail,
   en,
   ORDER_ID,
+  pl,
   propagation,
   renderCrm,
   summary,
@@ -79,6 +80,9 @@ const { DEFAULT_BOARD_CARD_FIELDS } = await import(
 const { OpportunityBoardPage } = await import(
   '../../../../packages/modules/crm/src/admin/pages/OpportunityBoardPage'
 );
+const { OpportunityBoardRedirect } = await import(
+  '../../../../packages/modules/crm/src/admin/pages/OpportunityBoardRedirect'
+);
 
 const WORKFLOW_PATH = '/api/v1/admin/crm/workflow';
 const BOARD_PATH = '/api/v1/admin/crm/board';
@@ -139,6 +143,7 @@ function boardData(): OpportunityBoard {
 }
 
 let current = boardData();
+let workflow = WORKFLOW;
 
 function boardCalls(): string[] {
   return getSpy.mock.calls.map(([path]) => path as string).filter((path) => path.startsWith(BOARD_PATH));
@@ -149,8 +154,9 @@ beforeEach(() => {
   postSpy.mockReset();
   handed = null;
   current = boardData();
+  workflow = WORKFLOW;
   getSpy.mockImplementation((path: string) => {
-    if (path === WORKFLOW_PATH) return Promise.resolve({ data: WORKFLOW });
+    if (path === WORKFLOW_PATH) return Promise.resolve({ data: workflow });
     if (path.startsWith(BOARD_PATH)) return Promise.resolve({ data: current });
     const lookup = crmLookupResponse(path);
     if (lookup) return lookup;
@@ -212,9 +218,9 @@ describe('OpportunityBoardPage — columns and cards', () => {
     const fresh = lane('New');
     expect(within(fresh).getByRole('heading', { name: 'New' })).toBeInTheDocument();
     expect(within(fresh).getByText(en('board.column.count', { count: 2 }))).toBeInTheDocument();
-    expect(within(fresh).getByText(/13\s?400,00/)).toBeInTheDocument();
+    expect(within(fresh).getByText(/13,400\.00/)).toBeInTheDocument();
     // The lane's total and its one card's value are the same figure, shown twice.
-    expect(within(lane('Qualified')).getAllByText(/300,00/)).toHaveLength(2);
+    expect(within(lane('Qualified')).getAllByText(/300\.00/)).toHaveLength(2);
     // A lane with nothing in it says so instead of standing empty.
     expect(within(lane('Won')).getByText(en('board.column.empty'))).toBeInTheDocument();
     expect(within(lane('Won')).getByText(en('board.column.count', { count: 0 }))).toBeInTheDocument();
@@ -230,7 +236,7 @@ describe('OpportunityBoardPage — columns and cards', () => {
     expect(within(card).getByText(/OPP-000002/)).toBeInTheDocument();
     expect(within(card).getByText(/Acme/)).toBeInTheDocument();
     expect(within(card).getByText('Anna Nowak')).toBeInTheDocument();
-    expect(within(card).getByText(/900,00/)).toBeInTheDocument();
+    expect(within(card).getByText(/900\.00/)).toBeInTheDocument();
     expect(within(card).getByText('Key account')).toBeInTheDocument();
     // An Opportunity nobody is assigned to says so.
     const other = within(lane('New')).getByRole('link', { name: 'Fleet renewal' }).closest('li') as HTMLElement;
@@ -292,10 +298,10 @@ describe('OpportunityBoardPage — the "Move to…" menu', () => {
     expect(within(lane('New')).getByText(en('board.column.count', { count: 1 }))).toBeInTheDocument();
     expect(within(lane('Qualified')).getByText(en('board.column.count', { count: 2 }))).toBeInTheDocument();
     // 13 400,00 less the card that left: the total is now the remaining card's value.
-    expect(within(lane('New')).queryByText(/13\s?400,00/)).toBeNull();
-    expect(within(lane('New')).getAllByText(/900,00/)).toHaveLength(2);
+    expect(within(lane('New')).queryByText(/13,400\.00/)).toBeNull();
+    expect(within(lane('New')).getAllByText(/900\.00/)).toHaveLength(2);
     // A second currency in the lane: its total sits beside the first, and the card shows its own.
-    expect(within(lane('Qualified')).getAllByText(/12\s?500,00/)).toHaveLength(2);
+    expect(within(lane('Qualified')).getAllByText(/12,500\.00/)).toHaveLength(2);
     expect(
       screen.getByText(en('board.move.done', { title: 'Fleet renewal', status: 'Qualified' })),
     ).toBeInTheDocument();
@@ -590,5 +596,208 @@ describe('OpportunityBoardPage — loading, failure and more cards', () => {
     expect(
       within(fresh).queryByRole('button', { name: en('board.column.more', { status: 'New' }) }),
     ).toBeNull();
+  });
+});
+
+/**
+ * `specs/209-quote-led-crm/` T068, FR-032, Q3 — the board as the *Quotes board* in quote-led
+ * mode: its own header, no list toggle and no create; a quote's card reads the quote number and
+ * opens the quote; a quote's card moves between open stages only; a quote-led refusal is worded
+ * by its code, never by the server's message.
+ */
+describe('OpportunityBoardPage — quote-led mode', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000009aa';
+  const QUOTED = summary({
+    id: ID(4),
+    number: 'OPP-000004',
+    title: 'Quoted fleet',
+    quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' },
+  });
+
+  async function renderQuotesBoard(permissions?: readonly string[]): Promise<void> {
+    const data = boardData();
+    data.columns[0] = { ...data.columns[0]!, count: 3, items: [FLEET, TYRES, QUOTED] };
+    current = data;
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      surfaceFlags: { 'crm.quote_led_mode': true },
+      ...(permissions ? { permissions } : {}),
+    });
+    await screen.findByRole('link', { name: 'Fleet renewal' });
+  }
+
+  it('is titled the Quotes board, with no list toggle and no create', async () => {
+    await renderQuotesBoard();
+    expect(screen.getByRole('heading', { level: 1, name: en('nav.quotesBoard.label') })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: en('opportunity.list.new') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /list|lista/i })).not.toBeInTheDocument();
+  });
+
+  it("reads a quote's card by the quote number and opens the quote", async () => {
+    await renderQuotesBoard();
+    const link = within(lane('New')).getByRole('link', { name: 'Quote #Q-2026-0042' });
+    expect(link).toHaveAttribute('href', expect.stringContaining(`/quote-requests/${QUOTE_ID}`));
+    // No second number for the same quote; a card without a quote keeps its own.
+    expect(within(lane('New')).queryByText(/OPP-000004/)).not.toBeInTheDocument();
+    expect(within(lane('New')).getByText(new RegExp(FLEET.number))).toBeInTheDocument();
+  });
+
+  it("shows a quote's number as plain text to a reader who may not open quotes (A-4)", async () => {
+    await renderQuotesBoard(['crm:read', 'crm:write']);
+    expect(within(lane('New')).queryByRole('link', { name: 'Quote #Q-2026-0042' })).not.toBeInTheDocument();
+    expect(within(lane('New')).getByText('Quote #Q-2026-0042')).toBeInTheDocument();
+  });
+
+  it("issue #3238 — opens a quote's card for a reader holding rfqs:read, and offers no quote create without rfqs:handle", async () => {
+    await renderQuotesBoard(['crm:read', 'crm:write', 'rfqs:read']);
+    const link = within(lane('New')).getByRole('link', { name: 'Quote #Q-2026-0042' });
+    expect(link).toHaveAttribute('href', expect.stringContaining(`/quote-requests/${QUOTE_ID}`));
+    expect(screen.queryByRole('link', { name: en('quoteLed.createNotice.action') })).not.toBeInTheDocument();
+  });
+
+  it("offers a quote's card the open stages only; a classic card keeps every move", async () => {
+    await renderQuotesBoard();
+    expect(handed?.canDrop?.(QUOTED, 'qualified', 'new')).toBe(true);
+    expect(handed?.canDrop?.(QUOTED, 'won', 'new')).toBe(false);
+    expect(handed?.canDrop?.(QUOTED, 'lost', 'new')).toBe(false);
+    expect(handed?.canDrop?.(FLEET, 'lost', 'new')).toBe(true);
+  });
+
+  it("offers the shared stage to a classic card only, and says why a quote's card may not enter it", async () => {
+    workflow = { ...WORKFLOW, quoteSharedStatusCode: 'qualified' };
+    await renderQuotesBoard();
+    expect(handed?.canDrop?.(FLEET, 'qualified', 'new')).toBe(true);
+    expect(handed?.canDrop?.(QUOTED, 'qualified', 'new')).toBe(false);
+    expect(handed?.labels.refusedReason?.(QUOTED, { status: STATUS.qualified })).toBe(
+      en('errors.CRM_QUOTE_LED_MANAGED.shared_stage'),
+    );
+    expect(handed?.labels.refusedReason?.(FLEET, { status: STATUS.qualified })).toBeUndefined();
+  });
+
+  it('words a quote-led refusal by its code, never by the server message', async () => {
+    postSpy.mockRejectedValue(
+      new ApiError(409, {
+        error: {
+          code: 'CRM_QUOTE_LED_MANAGED',
+          message: 'server-side english',
+          details: { code: 'closing_stage' },
+        },
+      } as never),
+    );
+    await renderQuotesBoard();
+    const menu = await openMoveMenu('Fleet renewal');
+    await userEvent.click(within(menu).getByRole('button', { name: 'Qualified' }));
+    expect(await screen.findByText(new RegExp(en('errors.CRM_QUOTE_LED_MANAGED.closing_stage')))).toBeInTheDocument();
+    expect(screen.queryByText(/server-side english/)).not.toBeInTheDocument();
+  });
+
+  it('draws the Quotes board at its own address instead of redirecting', async () => {
+    renderCrm(<OpportunityBoardRedirect />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: en('nav.quotesBoard.label') }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('says, when sent from a create address, that a sale starts with a new quote — and closes', async () => {
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      state: { quoteLedNotice: 'create' },
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    expect(await screen.findByText(en('quoteLed.createNotice'))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: core('common.action.close') }));
+    expect(screen.queryByText(en('quoteLed.createNotice'))).not.toBeInTheDocument();
+  });
+
+  it('says, when sent from the withdrawn list, why the board is shown', async () => {
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      state: { quoteLedNotice: 'list' },
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    expect(await screen.findByText(en('quoteLed.listNotice'))).toBeInTheDocument();
+  });
+
+  it('offers New quote as the primary action to a reader who may open quotes, and says closing stages follow the quote', async () => {
+    await renderQuotesBoard();
+    expect(screen.getByRole('link', { name: en('quoteLed.createNotice.action') })).toHaveAttribute('href', '/quote-requests/new');
+    expect(screen.getByText(en('quoteLed.board.closingNote'))).toBeInTheDocument();
+  });
+
+  it('offers no New quote to a reader who may not open quotes', async () => {
+    await renderQuotesBoard(['crm:read', 'crm:write']);
+    expect(screen.queryByRole('link', { name: en('quoteLed.createNotice.action') })).not.toBeInTheDocument();
+  });
+
+  it('refuses a drop of a quote card on a closing column, saying the quote sets it', async () => {
+    await renderQuotesBoard();
+    const quoted = current.columns[0]!.items.find((item) => item.quoteRequest !== undefined)!;
+    expect(handed?.canDrop?.(quoted, 'lost', 'new')).toBe(false);
+    const reason = en('errors.CRM_QUOTE_LED_MANAGED.closing_stage');
+    expect(handed?.labels.over(quoted, { status: STATUS.lost }, false)).toBe(
+      en('board.announce.overQuoteClosing', { title: 'Quote #Q-2026-0042', status: 'Lost', reason }),
+    );
+    expect(handed?.labels.refused(quoted, { status: STATUS.new }, { status: STATUS.lost })).toBe(
+      en('board.announce.refusedQuoteClosing', { title: 'Quote #Q-2026-0042', from: 'New', reason }),
+    );
+    // A classic card keeps the workflow's own words.
+    expect(handed?.labels.over(FLEET, { status: STATUS.won }, false)).toBe(
+      en('board.announce.overRefused', { title: 'Fleet renewal', status: 'Won' }),
+    );
+  });
+
+  // Manual test of 2026-12-10, B2 — the refusal was spoken only; it is shown, and the closing
+  // column's ⊘ says why while the card is lifted.
+  it('shows why a quote card dropped on a closing column stayed, and says it on the column\'s marker', async () => {
+    await renderQuotesBoard();
+    const quoted = current.columns[0]!.items.find((item) => item.quoteRequest !== undefined)!;
+    const reason = en('errors.CRM_QUOTE_LED_MANAGED.closing_stage');
+    expect(handed?.labels.refusedReason?.(quoted, { status: STATUS.lost })).toBe(reason);
+    // A lane the workflow refuses a classic card has no quote to blame.
+    expect(handed?.labels.refusedReason?.(FLEET, { status: STATUS.won })).toBeUndefined();
+
+    act(() => {
+      handed?.onRefuse?.(quoted.id, 'new', 'lost');
+    });
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(en('board.move.refused', { title: 'Quote #Q-2026-0042', status: 'Lost' }))).toBeInTheDocument();
+    expect(within(alert).getByText(reason)).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+    await userEvent.click(within(alert).getByRole('button', { name: core('common.action.close') }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('words a quote-led refusal in Polish for a Polish reader', async () => {
+    renderCrm(<OpportunityBoardPage />, {
+      path: '/crm/board',
+      pattern: '/crm/board',
+      language: 'pl',
+      surfaceFlags: { 'crm.quote_led_mode': true },
+    });
+    await screen.findByRole('link', { name: 'Fleet renewal' });
+    const said = handed?.labels.moveFailed(
+      FLEET,
+      { status: STATUS.new },
+      { status: STATUS.qualified },
+      new ApiError(409, {
+        error: { code: 'CRM_QUOTE_LED_MANAGED', message: 'server-side english', details: { code: 'closing_stage' } },
+      } as never),
+    );
+    expect(said).toContain(pl('errors.CRM_QUOTE_LED_MANAGED.closing_stage'));
+    expect(said).not.toContain('server-side english');
+  });
+
+  it('with the mode off is the board it always was', async () => {
+    await renderBoard();
+    expect(screen.queryByRole('heading', { level: 1, name: en('nav.quotesBoard.label') })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: en('quoteLed.createNotice.action') })).not.toBeInTheDocument();
+    expect(screen.queryByText(en('quoteLed.board.closingNote'))).not.toBeInTheDocument();
   });
 });

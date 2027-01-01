@@ -28,13 +28,24 @@ const { NewsletterConsentRequiredError } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../lib/api/newsletter', () => ({
-  subscribeNewsletter: (input: unknown) => subscribeNewsletter(input),
+  subscribeNewsletter: (input: unknown, options?: { sessionCookie?: string }) =>
+    options?.sessionCookie ? subscribeNewsletter(input, options) : subscribeNewsletter(input),
   NewsletterConsentRequiredError,
 }));
 
-const page = { locale: 'en-US' };
+const page: { locale: string; anonymousAccess: boolean; viewerSession?: string; unreadable?: boolean } = {
+  locale: 'en-US',
+  anonymousAccess: true,
+};
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale: page.locale, ctx: { locale: page.locale } }),
+  getServerContext: async () => {
+    if (page.unreadable) throw new Error('no backend');
+    return {
+      locale: page.locale,
+      anonymousAccess: page.anonymousAccess,
+      ctx: { locale: page.locale, viewerSession: page.viewerSession },
+    };
+  },
 }));
 
 vi.mock('../../lib/api/module-presence', () => ({
@@ -72,6 +83,9 @@ const VALID = {
 
 beforeEach(() => {
   page.locale = 'en-US';
+  page.anonymousAccess = true;
+  delete page.viewerSession;
+  delete page.unreadable;
   submitContactForm.mockReset();
   submitContactForm.mockResolvedValue('sent');
   subscribeNewsletter.mockReset();
@@ -119,6 +133,29 @@ describe('POST /forms/contact', () => {
       channelCode: 'b2c',
       forwardedFor: '203.0.113.7',
     });
+  });
+
+  it.each([
+    ['sends the session of the buyer on a store open to signed-in customers only', false, { sessionCookie: 'sess-1' }],
+    ['sends no session on an open store', true, {}],
+  ])('%s', async (_name, anonymousAccess, session) => {
+    page.anonymousAccess = anonymousAccess;
+    page.viewerSession = 'sess-1';
+    await post({ ...VALID, marketingConsent: 'on' }, { channel: 'vip' });
+    expect(submitContactForm).toHaveBeenCalledWith({
+      submission: expect.objectContaining({ email: 'shopper@example.com' }),
+      channelCode: 'vip',
+      forwardedFor: null,
+      ...session,
+    });
+    expect(subscribeNewsletter.mock.calls[0]?.[1]).toEqual(anonymousAccess ? undefined : session);
+  });
+
+  it('answers unavailable when the store itself cannot be read', async () => {
+    page.unreadable = true;
+    const res = await post(VALID);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/contact?contact=error&reason=unavailable&form=ContactForm-1#write-to-us');
   });
 
   it('answers JSON when the caller asks for it', async () => {

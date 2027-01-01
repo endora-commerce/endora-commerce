@@ -2,18 +2,23 @@ import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { getGuestAvailability, getGuestFormConfig } from '../../../../lib/api/returns-guest';
+import { BackendReadTimeoutError } from '../../../../lib/api/time-limit';
 import type { RequestContext } from '../../../../lib/api/client';
 import { format } from '../../../../lib/i18n/format';
 import { tForLocale } from '../../../../lib/i18n/messages';
+import { LocalizedForm } from '../../../../lib/i18n/localized-link';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { RETURNS_GUEST_PENDING_COOKIE, RETURNS_GUEST_SESSION_COOKIE, decodeGuestPending } from '../../../../lib/returns/guest';
 import { getServerContext } from '../../../../lib/server-context';
 import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { GuestLinkRequestForm } from '../../../../components/returns/GuestLinkRequestForm';
 import { GuestDisabledNotice } from '../../../../components/returns/GuestNotices';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011); `Referrer-Policy: no-referrer` comes from `next.config.js` (F-5). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('returns.guest.verify.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The verification link's page, `/returns/guest/verify` (`specs/181-guest-complaints/`
@@ -48,7 +53,7 @@ export default async function GuestVerifyPage({
             {t('returns.guest.errors.rate_limited')}
           </div>
         ) : null}
-        <form method="post" action="/returns/guest/verify/continue" className="b2b-auth__form">
+        <LocalizedForm method="post" action="/returns/guest/verify/continue" className="b2b-auth__form">
           <input type="hidden" name="token" value={token} />
           <CartSubmitButton
             trackNativeSubmit
@@ -56,7 +61,7 @@ export default async function GuestVerifyPage({
             label={t('returns.guest.verify.continue')}
             pendingLabel={t('returns.guest.verify.opening')}
           />
-        </form>
+        </LocalizedForm>
       </div>
     );
   }
@@ -85,7 +90,9 @@ async function liveSession(session: string, ctx: RequestContext): Promise<boolea
   try {
     await getGuestFormConfig(session, { ctx });
     return true;
-  } catch {
+  } catch (error) {
+    // No answer in time says nothing about the session, nor about the link.
+    if (error instanceof BackendReadTimeoutError) throw error;
     return false;
   }
 }

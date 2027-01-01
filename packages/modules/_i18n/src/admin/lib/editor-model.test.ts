@@ -3,7 +3,9 @@ import type { TranslationEntry } from '@endora-commerce/contracts';
 import {
   buildListQuery,
   editableCategories,
+  inheritanceBadgeText,
   inheritanceLabelKey,
+  overlaySourceBadgeTexts,
   inheritedForms,
   initialForms,
   insertTag,
@@ -144,6 +146,26 @@ describe('inheritanceLabelKey — the badge saying where a text comes from (FR-0
     expect(inheritanceLabelKey({ layer: 'default', language: 'pl' }, 'pl')).toBe('translations.inherited.default');
     expect(inheritanceLabelKey({ layer: 'default', language: 'en' }, 'de')).toBe('translations.inherited.englishFallback');
     expect(inheritanceLabelKey(null, 'de')).toBe('translations.inherited.missing');
+  });
+
+  it('names the overlay module when the response carries it, and keeps the old wording when it does not', () => {
+    const t = (key: string, params?: Record<string, string | number>): string =>
+      params?.['module'] === undefined ? key : `${key} [${params['module']}]`;
+    expect(inheritanceBadgeText(t, { layer: 'overlay', language: 'pl', moduleId: 'example_overlay' }, 'pl')).toBe(
+      'translations.inherited.overlay [example_overlay]',
+    );
+    expect(inheritanceBadgeText(t, { layer: 'overlay', language: 'pl' }, 'pl')).toBe('translations.inherited.overlayUnnamed');
+    // A different language is the English-fallback badge, not the overlay's name.
+    expect(inheritanceBadgeText(t, { layer: 'overlay', language: 'en', moduleId: 'example_overlay' }, 'de')).toBe(
+      'translations.inherited.englishFallback',
+    );
+    expect(overlaySourceBadgeTexts(t, ['example_overlay'])).toEqual(['translations.source.overlay [example_overlay]']);
+    expect(overlaySourceBadgeTexts(t, ['ovl_a', 'ovl_b'])).toEqual([
+      'translations.source.overlay [ovl_a]',
+      'translations.source.overlay [ovl_b]',
+    ]);
+    expect(overlaySourceBadgeTexts(t, undefined)).toEqual(['translations.source.overlayUnnamed']);
+    expect(overlaySourceBadgeTexts(t, [])).toEqual(['translations.source.overlayUnnamed']);
   });
 });
 

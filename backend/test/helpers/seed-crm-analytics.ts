@@ -27,8 +27,8 @@ export interface AnalyticsOpportunitySeed {
    * entry is the creation; the last is the status the Opportunity is in.
    */
   statuses: ReadonlyArray<readonly [string, string]>;
-  /** When the last status is a closing one: its kind. */
-  closedKind?: 'won' | 'lost';
+  /** When the last status is a closing one: its kind (`closed` since `specs/209-quote-led-crm/`). */
+  closedKind?: 'won' | 'lost' | 'closed';
 }
 
 export async function seedAnalyticsOpportunity(
@@ -89,7 +89,15 @@ export async function removeAnalyticsOpportunities(em: EntityManager, ids: reado
 /** `GET /analytics/<figure>` with a query; the raw response, for the caller to judge. */
 export function getCrmAnalytics(
   h: BackendServerHandle,
-  figure: 'handling-time' | 'time-in-status' | 'rep-effectiveness' | 'top-opportunities' | 'average-value',
+  figure:
+    | 'handling-time'
+    | 'time-in-status'
+    | 'rep-effectiveness'
+    | 'top-opportunities'
+    | 'average-value'
+    | 'stalled-now'
+    | 'stall-trend'
+    | 'stall-outcomes',
   query: Record<string, string | readonly string[] | number | undefined>,
   cookies: Record<string, string>,
 ) {

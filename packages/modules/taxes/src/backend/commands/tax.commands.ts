@@ -1,4 +1,5 @@
 import type { Command } from '@endora-commerce/platform/commands';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Tax } from '../entities/tax.entity.js';
 
 /**
@@ -41,10 +42,22 @@ export interface TaxUpsertCommandDeps {
    * rule included.
    */
   validateCountry(country: string, existing: Tax | null): Promise<void>;
+  /**
+   * The kernel's membership writer (feature 005 / T027b). Optional so narrow
+   * tests can construct the Command without sales channels; the module's
+   * composition provides it.
+   */
+  salesChannelMembership?: Pick<SalesChannelMembershipPort, 'bindToDefaultIfEmpty'> | undefined;
 }
 
 /**
  * `tax.upsert` — creates the rule with `input.code`, or changes the stored one.
+ *
+ * A rule it creates is bound to the system-default sales channel inside the
+ * Command's transaction (issue #2542, as `category.create` does since #1970):
+ * a create whose bind fails — no system-default channel among the causes —
+ * leaves neither the rule, its membership, the membership's entry nor this
+ * Command's entry. A change to a stored rule binds nothing.
  *
  * @param rowId the id of the rule with this code, read before the Command runs:
  *   the stored rule's, or a fresh one for a create. The entry is recorded
@@ -59,7 +72,7 @@ export function makeUpsertTaxCommand(
     action: TAX_UPSERT_ACTION,
     objectType: TAX_OBJECT_TYPE,
     objectId: rowId,
-    run: async ({ em }) => {
+    run: async ({ em, actor }) => {
       const existing = await em.findOne(Tax, { code: input.code });
       if (existing !== null && existing.id !== rowId) {
         // Another write created the rule after it was read. The unique `code`
@@ -98,6 +111,15 @@ export function makeUpsertTaxCommand(
         em.persist(row);
       }
       await em.flush();
+      if (existing === null) {
+        // After the row is written, on this `em`: the writer enlists in the open
+        // transaction, so the bridge row and its entry commit or roll back with
+        // the rule.
+        await deps.salesChannelMembership?.bindToDefaultIfEmpty('tax', row.id, {
+          em,
+          actorAdminUserId: actor.actorAdminUserId,
+        });
+      }
       return {
         result: { tax: row, created: existing === null },
         before: null,

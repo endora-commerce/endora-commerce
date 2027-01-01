@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Copy, Info, Split, Trash2 } from 'lucide-react';
+import { Copy, EyeOff, Info, Split, Trash2 } from 'lucide-react';
 import type {
   AdminOrderPreviewMessageCode,
   OrganizationSalesChannelOption,
@@ -9,11 +9,13 @@ import type {
 import {
   ApiError,
   apiClient,
+  productVisibilityLineRefusalOf,
   readReturnTo,
+  refusedLineKeys,
+  useAdminName,
   useAuth,
   useUnsavedChangesPrompt,
-  formatMoney as formatMoneyShared,
-  type FormatMoneyOptions,
+  formatMoney,
 } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -62,6 +64,8 @@ import {
   useOrderSectionSummaryText,
   useOrderSplitLineLabels,
 } from '../line-groups.js';
+import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
+import { OrderLineVariantSelect } from '../components/OrderLineVariantSelect.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -80,6 +84,9 @@ interface ItemRow {
   sku: string;
   name: string;
   quantityInput: string;
+  /** Issue #3558 — sold in variants: the line cannot be ordered before one is chosen. */
+  needsVariant: boolean;
+  variantId: string | null;
 }
 
 /** The order's selectability rules for the picker and the quick search (Clarifications). */
@@ -144,6 +151,8 @@ function productLine(item: ProductBrowserItem, groupKey: string | null, key: str
     sku: item.sku,
     name: productDisplayName(item),
     quantityInput: '1',
+    needsVariant: item.type === 'configurable',
+    variantId: null,
   };
 }
 
@@ -152,6 +161,8 @@ interface MethodSummary {
   code: string;
   name: Record<string, string>;
   status: string;
+  additionalPrice?: number;
+  currency?: string | null;
   /** The channels the method is restricted to; empty means every channel. */
   salesChannelIds?: string[];
 }
@@ -199,19 +210,19 @@ export function orderChannelChoices(
   return { options, preselected: options.length === 1 ? options[0]!.id : '' };
 }
 
-function toMethodOptions(methods: readonly MethodSummary[]): ComboboxOption<string>[] {
+function toMethodOptions(methods: readonly MethodSummary[], name: AdminName): ComboboxOption<string>[] {
   return methods.map((m) => ({
     value: m.id,
-    label: localizedLabel(m.name, m.code),
+    label: name(m.name, m.code),
     description: m.code,
   }));
 }
 
-/** Sales-channel / method names are localized maps; pick a display string. */
-function localizedLabel(name: Record<string, string> | undefined | null, fallback: string): string {
-  if (!name) return fallback;
-  return name['en-US'] ?? Object.values(name)[0] ?? fallback;
-}
+/**
+ * Sales-channel / method names are localized maps, named in the admin's language, any enabled
+ * one (`useAdminName`, issue #2602) — not `en-US` first whatever the admin reads.
+ */
+type AdminName = ReturnType<typeof useAdminName>;
 
 interface AdminCustomerListItem {
   id: string;
@@ -299,15 +310,7 @@ interface PreviewLine {
 
 interface PreviewResponse {
   lines: PreviewLine[];
-  summary: {
-    subtotal: number;
-    taxTotal: number;
-    deliveryTotal: number;
-    paymentSurcharge: number;
-    discountTotal: number;
-    total: number;
-    currency: string;
-  };
+  summary: OrderAmounts & { currency: string };
   messages: PreviewMessage[];
 }
 
@@ -354,10 +357,6 @@ const PREVIEW_DEBOUNCE_MS = 250;
 function customerLabel(c: AdminCustomerListItem): string {
   const name = `${c.firstName} ${c.lastName}`.trim();
   return name.length > 0 ? name : c.email;
-}
-
-function formatMoney(amount: number, currency: string, locale?: string, options?: FormatMoneyOptions): string {
-  return formatMoneyShared(amount, currency, locale, options);
 }
 
 /**
@@ -526,7 +525,7 @@ function AddressPicker(props: {
   const headingId = `${idPrefix}-heading`;
   return (
     <div className="space-y-2" role="group" aria-labelledby={headingId}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Names the group, and the saved-address picker while that is what the side shows. */}
         <Label
           id={headingId}
@@ -538,7 +537,7 @@ function AddressPicker(props: {
             saying which source is chosen (as the kit's ViewModeToggle). Pressing
             the source already chosen changes nothing, so a typed address or a
             picked one is never wiped by a second press. */}
-        <div className="flex gap-1" role="group" aria-label={t('orderCreate.address.mode.label')}>
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t('orderCreate.address.mode.label')}>
           <Button
             type="button"
             size="sm"
@@ -641,6 +640,7 @@ const EMPTY_VALUES: Record<string, unknown> = {};
 export function OrderCreatePage(): ReactNode {
   const t = useTranslation('core');
   const { language } = useTranslationContext();
+  const adminName = useAdminName();
   // Feature 175 (FR-017, FR-039) — the order's custom fields, embedded in the
   // form: their bag travels as `customFieldValues` in the create and a refusal
   // is said at the field it names. Their definitions are `custom_fields:read`'s,
@@ -769,20 +769,25 @@ export function OrderCreatePage(): ReactNode {
   }, [organizationId, channelsAttempt, openedWith.salesChannelId]);
   const channelOptions = useMemo<ComboboxOption<string>[]>(
     () =>
-      (channelChoices ?? []).map((c) => ({ value: c.id, label: localizedLabel(c.name, c.code), description: c.code })),
-    [channelChoices],
+      (channelChoices ?? []).map((c) => ({ value: c.id, label: adminName(c.name, c.code), description: c.code })),
+    [channelChoices, adminName],
   );
   // The active methods as loaded; the two selects offer the ones the chosen
   // channel offers, so the lists follow the channel select.
   const [paymentMethods, setPaymentMethods] = useState<MethodSummary[]>([]);
   const [deliveryMethods, setDeliveryMethods] = useState<MethodSummary[]>([]);
+  const [rejectedPayment, setRejectedPayment] = useState<{ channelId: string; methodId: string } | null>(null);
+  const orderCurrency = channelChoices?.find((channel) => channel.id === salesChannelId)?.defaultCurrency;
   const paymentOptions = useMemo(
-    () => toMethodOptions(methodsOfferedInChannel(paymentMethods, salesChannelId)),
-    [paymentMethods, salesChannelId],
+    () => toMethodOptions(methodsOfferedInChannel(paymentMethods, salesChannelId).filter((method) =>
+      !(rejectedPayment?.channelId === salesChannelId && rejectedPayment.methodId === method.id) &&
+      (!salesChannelId || Number(method.additionalPrice ?? 0) === 0 ||
+      (orderCurrency !== undefined && method.currency === orderCurrency))), adminName),
+    [paymentMethods, salesChannelId, orderCurrency, rejectedPayment, adminName],
   );
   const deliveryOptions = useMemo(
-    () => toMethodOptions(methodsOfferedInChannel(deliveryMethods, salesChannelId)),
-    [deliveryMethods, salesChannelId],
+    () => toMethodOptions(methodsOfferedInChannel(deliveryMethods, salesChannelId), adminName),
+    [deliveryMethods, salesChannelId, adminName],
   );
   // Changing the channel can take the chosen method out of the list. Clear it
   // then, so the form does not go on submitting a method the select no longer
@@ -803,9 +808,27 @@ export function OrderCreatePage(): ReactNode {
   const [addressesLoading, setAddressesLoading] = useState(false);
 
   // Live pricing preview.
-  const [preview, setPreview] = useState<PreviewResponse | null>(null);
+  const [pricedReply, setPricedReply] = useState<{ key: string; value: PreviewResponse } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewCurrencyMismatch, setPreviewCurrencyMismatch] = useState(false);
+  const [paymentCurrencyNotice, setPaymentCurrencyNotice] = useState(false);
+  const [deliveryCurrencyNotice, setDeliveryCurrencyNotice] = useState(false);
+  /**
+   * `specs/202-product-visibility-rules/` (FR-037, FR-039) — the lines the preview or the create
+   * was refused for (`PRODUCT_NOT_IN_VISIBILITY_CATEGORY`), by key, with the server's sentence.
+   * One state, so the sentence is said once: beside the summary for a preview, in the actions'
+   * bar for a create. The next preview answer replaces it.
+   */
+  const [visibilityRefusal, setVisibilityRefusal] = useState<{
+    source: 'preview' | 'create';
+    message: string;
+    keys: ReadonlySet<string>;
+  } | null>(null);
+  /** The line whose quantity field takes the focus once a refused create has settled. */
+  const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
+  /** The keys of the lines the next preview sends, in the order it sends them. */
+  const pricedKeysRef = useRef<string[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -839,7 +862,7 @@ export function OrderCreatePage(): ReactNode {
     void (async (): Promise<void> => {
       try {
         const res = await apiClient.get<{
-          data: { personal: AddressSummary[]; organization: AddressSummary[] };
+          data: { organization: AddressSummary[] };
         }>(`/api/v1/admin/customers/${customerAccountId}/addresses`);
         if (!alive) return;
         const toOption = (a: AddressSummary, group: string): ComboboxOption<string> => ({
@@ -847,9 +870,9 @@ export function OrderCreatePage(): ReactNode {
           label: a.isDefault ? `${a.recipientName} ★` : a.recipientName,
           description: `${group} · ${a.street}, ${a.postalCode} ${a.city}, ${a.country}`,
         });
-        // Only organization addresses are valid for placing an order (the order
-        // service resolves the id against the org address book); personal
-        // addresses are shown for context but cannot be used here.
+        // The customer's Organization book is the one book an order is placed
+        // to (the order service resolves the id against it); the personal
+        // address book is gone (`specs/173-b2c-address-book-merge/` release 2).
         const opts = res.data.organization.map((a) =>
           toOption(a, t('orderCreate.address.group.organization')),
         );
@@ -892,24 +915,42 @@ export function OrderCreatePage(): ReactNode {
     const quantity = parsePositiveInt(it.quantityInput);
     return quantity === null ? [] : [{ row: it, quantity }];
   });
-  const pricingKey = JSON.stringify(pricedRows.map(({ row, quantity }) => ({ productId: row.productId, quantity })));
+  const pricingKey = JSON.stringify(
+    pricedRows.map(({ row, quantity }) => ({
+      productId: row.productId,
+      ...(row.variantId !== null ? { variantId: row.variantId } : {}),
+      quantity,
+    })),
+  );
   const validItems = useMemo(
-    () => JSON.parse(pricingKey) as Array<{ productId: string; quantity: number }>,
+    () => JSON.parse(pricingKey) as Array<{ productId: string; variantId?: string; quantity: number }>,
     [pricingKey],
   );
+  const previewKey = JSON.stringify({ customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, pricingKey });
+  const preview = pricedReply?.key === previewKey ? pricedReply.value : null;
+
+  // Runs before the preview's effect in the same commit, so the preview reads the keys of
+  // exactly the lines it sends.
+  useEffect(() => {
+    pricedKeysRef.current = pricedRows.map(({ row }) => row.key);
+  });
 
   // Live pricing preview — debounced; fires whenever the priced inputs change
   // (FR-023: lines, quantities, customer, channel, delivery and payment method).
   useEffect(() => {
+    setPricedReply(null);
+    setPreviewError(null);
     if (!customerAccountId || !salesChannelId || validItems.length === 0) {
-      setPreview(null);
-      setPreviewError(null);
+      setPreviewLoading(false);
+      setPreviewCurrencyMismatch(false);
+      setVisibilityRefusal(null);
       return;
     }
     let alive = true;
+    const sentKeys = pricedKeysRef.current;
+    // Create must wait for the current prices, including during the debounce.
+    setPreviewLoading(true);
     const handle = setTimeout(() => {
-      setPreviewLoading(true);
-      setPreviewError(null);
       void apiClient
         .post<{ data: PreviewResponse }>('/api/v1/admin/orders/preview', {
           customerAccountId,
@@ -919,12 +960,40 @@ export function OrderCreatePage(): ReactNode {
           items: validItems,
         })
         .then((res) => {
-          if (alive) setPreview(res.data);
-        })
-        .catch(() => {
           if (!alive) return;
-          setPreview(null);
-          setPreviewError(t('orderCreate.preview.error'));
+          setPricedReply({ key: previewKey, value: res.data });
+          setPreviewCurrencyMismatch(false);
+          setVisibilityRefusal(null);
+        })
+        .catch((err: unknown) => {
+          if (!alive) return;
+          // A line outside the category (FR-039): the lines are marked and the form stays as it
+          // is — a background answer moves no focus.
+          const refusal = productVisibilityLineRefusalOf(err);
+          if (refusal !== null) {
+            setPreviewCurrencyMismatch(false);
+            setVisibilityRefusal({ source: 'preview', message: refusal.message, keys: refusedLineKeys(refusal, sentKeys) });
+            return;
+          }
+          setVisibilityRefusal(null);
+          const currencyMismatch = err instanceof ApiError && err.envelope.error.code === 'ORDER_CURRENCY_MISMATCH';
+          const details = err instanceof ApiError ? err.envelope.error.details as {
+            code?: unknown; methodType?: unknown; orderCurrency?: unknown; deliveryMethodCurrency?: unknown;
+          } | undefined : undefined;
+          const paymentMismatch = currencyMismatch &&
+            (details?.code === 'payment_surcharge_currency_mismatch' || details?.methodType === 'payment');
+          setPreviewCurrencyMismatch(currencyMismatch);
+          setPreviewError(currencyMismatch ? tGroups(paymentMismatch
+            ? 'admin.preview.paymentCurrencyMismatch' : 'admin.preview.currencyMismatch') : t('orderCreate.preview.error'));
+          if (paymentMismatch && paymentMethodId) {
+            setPaymentCurrencyNotice(true);
+            setRejectedPayment({ channelId: salesChannelId, methodId: paymentMethodId });
+            setPaymentMethodId('');
+          } else if (currencyMismatch && details?.deliveryMethodCurrency &&
+            details.deliveryMethodCurrency !== details.orderCurrency && deliveryMethodId) {
+            setDeliveryCurrencyNotice(true);
+            setDeliveryMethodId('');
+          }
         })
         .finally(() => {
           if (alive) setPreviewLoading(false);
@@ -934,7 +1003,7 @@ export function OrderCreatePage(): ReactNode {
       alive = false;
       clearTimeout(handle);
     };
-  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, t]);
+  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, previewKey, t, tGroups]);
 
   /**
    * Append products as lines, in the order given — a product already a line
@@ -955,6 +1024,8 @@ export function OrderCreatePage(): ReactNode {
   };
   const setQuantity = (key: string, quantityInput: string): void =>
     setItems((prev) => prev.map((row) => (row.key === key ? { ...row, quantityInput } : row)));
+  const setVariant = (key: string, variantId: string | null): void =>
+    setItems((prev) => prev.map((row) => (row.key === key ? { ...row, variantId } : row)));
   const removeLine = (key: string): void => setItems((prev) => prev.filter((row) => row.key !== key));
 
   // Per-line price lookup for the items table: the preview answers one line per
@@ -976,7 +1047,12 @@ export function OrderCreatePage(): ReactNode {
   // Only a message about a line still on the form blocks submit: a removed
   // line's message lingers until the next preview answers.
   const hasUnavailable = items.some((row) => messageByProduct.has(row.productId));
+  // A line refused for the visibility category still on the form holds the create back too.
+  const refusedOnForm = visibilityRefusal !== null && items.some((row) => visibilityRefusal.keys.has(row.key));
+  // What the preview's alert says: its failure, or the sentence of a refused preview.
+  const previewMessage = previewError ?? (visibilityRefusal?.source === 'preview' ? visibilityRefusal.message : null);
   const allQuantitiesValid = validItems.length === items.length;
+  const allVariantsChosen = items.every((row) => !row.needsVariant || row.variantId !== null);
 
   // Every group needs a name before the order can be created (FR-002).
   const groupsNamed = groups.every((group) => group.name.trim() !== '');
@@ -991,7 +1067,13 @@ export function OrderCreatePage(): ReactNode {
     addressComplete(billingChoice) &&
     items.length > 0 &&
     allQuantitiesValid &&
-    !hasUnavailable;
+    allVariantsChosen &&
+    !hasUnavailable &&
+    !refusedOnForm &&
+    !previewLoading &&
+    !previewError &&
+    preview !== null &&
+    !previewCurrencyMismatch;
 
   const addressPayload = (
     c: AddressChoice,
@@ -1016,6 +1098,9 @@ export function OrderCreatePage(): ReactNode {
     setBusy(true);
     setError(null);
     setCustomFieldErrors({});
+    setVisibilityRefusal(null);
+    // The lines in the order `items` sends them: a refusal names them by that index.
+    const sentKeys = pricedRows.map(({ row }) => row.key);
     // Feature 159 — with groups, each line names its own group (the server
     // places the lines as sent, one order line each: each group's lines, then
     // the ungrouped ones); without, the request is the one it always was.
@@ -1023,6 +1108,7 @@ export function OrderCreatePage(): ReactNode {
       groups.length > 0
         ? pricedRows.map(({ row, quantity }) => ({
             productId: row.productId,
+            ...(row.variantId !== null ? { variantId: row.variantId } : {}),
             quantity,
             groupKey: row.groupKey !== null && knownGroupKeys.has(row.groupKey) ? row.groupKey : null,
           }))
@@ -1049,11 +1135,26 @@ export function OrderCreatePage(): ReactNode {
       }
     } catch (err) {
       setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
-      setError(err instanceof ApiError ? err.envelope.error.message : t('orderCreate.error'));
+      const refusal = productVisibilityLineRefusalOf(err);
+      if (refusal !== null) {
+        // FR-037 — the sentence in the bar (from `visibilityRefusal`, once), the lines marked,
+        // and the operator taken to the first of them.
+        const keys = refusedLineKeys(refusal, sentKeys);
+        setVisibilityRefusal({ source: 'create', message: refusal.message, keys });
+        setFocusLineKey(sentKeys.find((key) => keys.has(key)) ?? null);
+      } else {
+        setError(err instanceof ApiError ? err.envelope.error.message : t('orderCreate.error'));
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (focusLineKey === null || busy) return;
+    document.getElementById(`${itemsId}-${focusLineKey}-qty`)?.focus();
+    setFocusLineKey(null);
+  }, [focusLineKey, busy, itemsId]);
 
   const selectField = (
     id: string,
@@ -1100,7 +1201,7 @@ export function OrderCreatePage(): ReactNode {
   const summaryRow = (label: string, value: number, currency: string, strong = false): ReactNode => (
     <div className={`flex justify-between text-sm ${strong ? 'font-semibold' : ''}`}>
       <span className={strong ? '' : 'text-muted-foreground'}>{label}</span>
-      <span>{formatMoney(value, currency)}</span>
+      <span>{formatMoney(value, currency, language)}</span>
     </div>
   );
 
@@ -1191,16 +1292,18 @@ export function OrderCreatePage(): ReactNode {
             'paymentMethodId',
             t('orderCreate.field.paymentMethod'),
             paymentMethodId,
-            setPaymentMethodId,
+            (id): void => { setPaymentMethodId(id); setPaymentCurrencyNotice(false); },
             paymentOptions,
           )}
+          {paymentCurrencyNotice ? <p role="alert">{tGroups('admin.preview.paymentCurrencyMismatch')}</p> : null}
           {selectField(
             'deliveryMethodId',
             t('orderCreate.field.deliveryMethod'),
             deliveryMethodId,
-            setDeliveryMethodId,
+            (id): void => { setDeliveryMethodId(id); setDeliveryCurrencyNotice(false); },
             deliveryOptions,
           )}
+          {deliveryCurrencyNotice ? <p role="alert">{tGroups('admin.preview.deliveryCurrencyMismatch')}</p> : null}
           <AddressPicker
             idPrefix="deliveryAddress"
             heading={t('orderCreate.address.deliveryHeading')}
@@ -1346,10 +1449,15 @@ export function OrderCreatePage(): ReactNode {
                   const quantity = parsePositiveInt(row.quantityInput);
                   const line = previewLineOf(row, quantity);
                   const rowId = `${itemsId}-${row.key}`;
+                  // `specs/202-product-visibility-rules/` (FR-037, FR-039) — in words with an icon,
+                  // never by colour alone, and tied to the quantity field.
+                  const refused = visibilityRefusal?.keys.has(row.key) === true;
                   const reason =
                     quantity === null
                       ? t('orderCreate.line.quantityInvalid')
-                      : line?.unavailable
+                      : refused
+                        ? null
+                        : line?.unavailable
                         ? translateReason(unavailableReason(messageByProduct.get(row.productId)))
                         : null;
                   // Feature 159 (research N-33) — part of the line to a new line.
@@ -1388,15 +1496,39 @@ export function OrderCreatePage(): ReactNode {
                           {row.name}
                         </div>
                         <div className="font-mono text-xs text-muted-foreground">{row.sku}</div>
+                        {row.needsVariant ? (
+                          <OrderLineVariantSelect
+                            id={`${rowId}-variant`}
+                            productId={row.productId}
+                            productName={row.name}
+                            value={row.variantId}
+                            disabled={busy}
+                            onChange={(variantId): void => setVariant(row.key, variantId)}
+                          />
+                        ) : null}
+                        {refused ? (
+                          <p
+                            id={`${rowId}-refused`}
+                            data-visibility-refused=""
+                            className="mt-1 flex items-start gap-1 text-xs font-medium text-destructive"
+                          >
+                            <EyeOff className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                            <span>{tGroups('visibility.line.outside')}</span>
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <Input
                           id={`${rowId}-qty`}
+                          // A refused create focuses this field: it clears the sticky bar (WCAG 2.4.11).
+                          className="scroll-mb-32"
                           type="text"
                           inputMode="numeric"
                           aria-labelledby={`${itemsId}-qty ${rowId}-name`}
-                          aria-invalid={quantity === null || undefined}
-                          aria-describedby={reason !== null ? `${rowId}-reason` : undefined}
+                          aria-invalid={quantity === null || refused || undefined}
+                          aria-describedby={
+                            reason !== null ? `${rowId}-reason` : refused ? `${rowId}-refused` : undefined
+                          }
                           value={row.quantityInput}
                           onChange={(e): void => setQuantity(row.key, e.target.value)}
                         />
@@ -1410,10 +1542,10 @@ export function OrderCreatePage(): ReactNode {
                       ) : (
                         <>
                           <TableCell className="text-right text-muted-foreground">
-                            {line ? formatMoney(Number(line.unitPrice), line.currency, undefined, { unitPrice: true }) : null}
+                            {line ? formatMoney(Number(line.unitPrice), line.currency, language, { unitPrice: true }) : null}
                           </TableCell>
                           <TableCell className="text-right font-medium">
-                            {line ? formatMoney(line.lineTotal, line.currency) : null}
+                            {line ? formatMoney(line.lineTotal, line.currency, language) : null}
                           </TableCell>
                         </>
                       )}
@@ -1481,34 +1613,26 @@ export function OrderCreatePage(): ReactNode {
                 <AlertDescription>{t('orderCreate.notice.unavailableLines')}</AlertDescription>
               </Alert>
             ) : null}
-            {summaryRow(t('orderCreate.summary.subtotal'), preview.summary.subtotal, preview.summary.currency)}
-            {summaryRow(t('orderCreate.summary.tax'), preview.summary.taxTotal, preview.summary.currency)}
-            {summaryRow(t('orderCreate.summary.delivery'), preview.summary.deliveryTotal, preview.summary.currency)}
-            {preview.summary.paymentSurcharge > 0
-              ? summaryRow(
-                  t('orderCreate.summary.paymentSurcharge'),
-                  preview.summary.paymentSurcharge,
-                  preview.summary.currency,
-                )
-              : null}
-            {preview.summary.discountTotal > 0
-              ? summaryRow(
-                  t('orderCreate.summary.discount'),
-                  -preview.summary.discountTotal,
-                  preview.summary.currency,
-                )
-              : null}
-            <Separator />
-            {summaryRow(t('orderCreate.summary.total'), preview.summary.total, preview.summary.currency, true)}
+            {orderTotalRows(preview.summary, t, language).map((row) => (
+              <Fragment key={row.key}>
+                {row.key === 'total' ? <Separator /> : null}
+                {summaryRow(row.label, row.amount, preview.summary.currency, row.key === 'total')}
+              </Fragment>
+            ))}
           </CardContent>
         </Card>
       ) : null}
 
-      {previewError ? (
-        <Alert variant="destructive" className="mb-4">
-          <AlertDescription>{previewError}</AlertDescription>
-        </Alert>
-      ) : null}
+      {/* The preview answers in the background while the operator types: a polite region, mounted
+          empty from the first render so the text that arrives in it is announced (WCAG 4.1.3);
+          the banner inside it is not a live region of its own. */}
+      <div role="status" data-preview-message="">
+        {previewMessage !== null ? (
+          <Alert variant="destructive" live="off" className="mb-4">
+            <AlertDescription>{previewMessage}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
 
       {canSeeCustomFields ? (
         <div className="mb-4">
@@ -1541,7 +1665,9 @@ export function OrderCreatePage(): ReactNode {
           said beside them rather than at the top of the page. */}
       <StickyFormActions
         desktop="sticky"
-        error={error}
+        error={error ?? (visibilityRefusal?.source === 'create' && refusedOnForm ? visibilityRefusal.message : null)}
+        // While a marked line holds Create back, the note says why (always visible, describes it).
+        note={refusedOnForm ? tGroups('visibility.refused.hint') : null}
         secondary={
           <Button asChild variant="outline" className="min-h-11 sm:min-h-9">
             <Link to={openedWith.returnTo ?? '/orders'}>{t('common.action.cancel')}</Link>

@@ -45,7 +45,7 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
       onChange(await crmApi.setOpportunityTags(opportunity.id, tagIds));
       setNotice(t('tags.saved'));
     } catch (failure) {
-      setError(errorMessage(failure, t('tags.error.save')));
+      setError(errorMessage(failure, t('tags.error.save'), t));
     } finally {
       setBusy(false);
     }

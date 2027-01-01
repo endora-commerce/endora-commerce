@@ -20,8 +20,12 @@ została wycofana.
 | --- | --- |
 | `GET /api/v1/organizations/mine/addresses` | Lista adresów własnej organizacji |
 | `POST /api/v1/organizations/mine/addresses` | Utworzenie; `isDefault=true` w tej samej operacji zdejmuje flagę z poprzedniego domyślnego adresu tego rodzaju |
-| `PATCH /api/v1/organizations/mine/addresses/:id` | Aktualizacja |
+| `PATCH /api/v1/organizations/mine/addresses/:id` | Aktualizacja; `phone: null` usuwa numer telefonu |
 | `DELETE /api/v1/organizations/mine/addresses/:id` | Usunięcie (`204`). Usunięcie miękkie: zamówienia złożone na ten adres zachowują własną kopię adresu |
+| `GET /api/v1/admin/organizations/:id/addresses` | Adresy każdej organizacji, którą administrator może zobaczyć, każdy z polem `updatedAt` (`customers:read`) |
+| `POST /api/v1/admin/organizations/:id/addresses` | Utworzenie (`customers:manage`) |
+| `PATCH /api/v1/admin/organizations/:id/addresses/:addressId` | Aktualizacja (`customers:manage`). Adres zachowuje swój rodzaj (`kind`). Z `expectedUpdatedAt` adres zmieniony od tego czasu daje odpowiedź `409 VERSION_CONFLICT` i nic nie jest zapisywane |
+| `DELETE /api/v1/admin/organizations/:id/addresses/:addressId` | Usunięcie (`204`, `customers:manage`), jak wyżej |
 
 Trasy obsługuje moduł `organizations`. Tworzenie, aktualizacja i usuwanie wymagają uprawnienia
 organizacji **`addresses.manage`**, które deklaruje ten moduł (*Zarządzanie adresami organizacji*):
@@ -35,6 +39,23 @@ rola ma to uprawnienie. Klient indywidualny jest administratorem swojej organiza
 zawsze je ma. Pozostali widzą zamiast formularza jedno zdanie: *Twoja rola nie pozwala dodawać ani
 usuwać adresów. Możesz je przeglądać i używać przy składaniu zamówienia.* Odrzucone pole jest
 opisane własnym zdaniem, na przykład *Wpisz ulicę i numer.*
+
+## Edycja adresów w panelu administracyjnym {#admin-editing}
+
+Karta **Przegląd** na ekranie organizacji ma sekcję **Adresy**: adresy dostawy i rozliczeniowe,
+z oznaczonym domyślnym adresem każdego rodzaju. Administrator z uprawnieniem `customers:manage` może
+dodać, zmienić i usunąć adres oraz ustawić go jako domyślny, zarówno w firmie, jak i w organizacji
+osobistej klienta indywidualnego. Z samym `customers:read` sekcja jest tylko do odczytu. Każda zmiana
+jest zapisywana od razu, a nie przyciskiem **Zapisz** ekranu.
+
+- To ta sama książka adresowa, którą kupujący widzą w sklepie, więc zmiana jest tam od razu. Złożone
+  już zamówienia zachowują adres, z którym je złożono.
+- Adres zachowuje swój rodzaj. Aby z adresu dostawy zrobić rozliczeniowy, dodaj nowy adres.
+- Adres domyślny zmienia się, gdy inny adres tego samego rodzaju zostanie ustawiony jako domyślny.
+  Usunięcie adresu domyślnego nie ustawia w jego miejsce innego; mówi o tym okno potwierdzenia.
+- Gdy ktoś inny zmienił adres, kiedy formularz był otwarty, zapis jest odrzucany, a formularz
+  pokazuje aktualne wartości. Ustawienie innego adresu jako domyślnego nie jest taką zmianą.
+- Ekran klienta pokazuje te same adresy i prowadzi do organizacji.
 
 ## Anonimizacja
 
@@ -57,6 +78,14 @@ platformy, przypisanym do adresu po identyfikatorze. Ten dziennik czyta każdy, 
 wartości (zgłoszenie #470): rodzaj adresu i nazwy zmienionych pól (`changedFields`, na przykład
 `['phone', 'street']`). Nigdy nie zawiera odbiorcy, ulicy, miejscowości, kodu pocztowego, telefonu
 ani identyfikatora organizacji. Wpisy zapisane przed wprowadzeniem tej zasady nie są przepisywane.
+
+Dodanie, zmiana i usunięcie adresu są wykonywane jako polecenia (Command, zgłoszenie #2474): adres
+i jego wpis są zapisywane w jednej transakcji, a wpis wskazuje, kto dokonał zmiany. Przy zmianie
+w sklepie jest to klient, a przy zmianie w panelu administracyjnym, w organizacji albo
+w zamówieniu — administrator, razem z adresem IP i agentem użytkownika żądania, jak w każdym wpisie
+administratora. Adres utworzony przez zadanie wycofania książki adresowej modułu `customers` nie
+wskazuje nikogo. Odrzucona zmiana, na przykład adresu, którego organizacja nie ma, albo kraju, który
+nie jest już dostępny, nie zapisuje wpisu.
 
 ## Encje
 

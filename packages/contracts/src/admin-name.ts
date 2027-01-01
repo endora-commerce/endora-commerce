@@ -12,11 +12,21 @@
  * with `L`, the same on every machine and in every database locale.
  */
 
-/** The admin UI languages that have stored keys; any other language reads `en`. */
+/**
+ * The admin UI languages that had stored keys before feature 174 gave every admin language one key
+ * over the Global name.
+ *
+ * @deprecated since 0.117.0; no replacement: the catalogue's admin name key is one for every admin language, and labels are read in the admin's own language (issue #2598).
+ */
 export const ADMIN_NAME_LANGUAGES = ['en', 'pl'] as const;
+/** @deprecated since 0.117.0; no replacement: see {@link ADMIN_NAME_LANGUAGES}. */
 export type AdminNameLanguage = (typeof ADMIN_NAME_LANGUAGES)[number];
 
-/** The admin language a tag (`pl`, `pl-PL`, `de`, `null`) orders and searches by. */
+/**
+ * The legacy admin language a tag (`pl`, `pl-PL`, `de`, `null`) was narrowed to: `en` or `pl`.
+ *
+ * @deprecated since 0.117.0; no replacement: pass the admin language as it is, because narrowing a German administrator to `en` labelled price books in English (issue #2598).
+ */
 export function adminNameLanguage(tag: string | null | undefined): AdminNameLanguage {
   const primary = (tag ?? '').split('-')[0]!.toLowerCase();
   return (ADMIN_NAME_LANGUAGES as readonly string[]).includes(primary) ? (primary as AdminNameLanguage) : 'en';

@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { getSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
-import { getMe, updatePreferredLanguage, type MeResult } from '../../../lib/api/account';
+import { getMe, resendVerificationEmail, updatePreferredLanguage, type MeResult } from '../../../lib/api/account';
 import { fetchDictionary, type DictionaryRegistry } from '../../../lib/dictionary/client';
+import { EmailAddressRow } from '../../../components/account/EmailAddressRow';
 import { EmailLanguageRow, emailLanguageFromForm } from '../../../components/account/EmailLanguageRow';
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
 import { getMyRole, type OwnRole } from '../../../lib/api/organization';
@@ -30,13 +31,19 @@ import { format } from '../../../lib/i18n/format';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { richText } from '../../../lib/account/labels';
 import { isCompanyOrganization, isPersonalOrganization } from '../../../lib/account/organization-area';
+import { TableScroll } from '../../../components/TableScroll';
+import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
+import { showsPaidOrders } from '../../../components/account/PaidOrders';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.profile.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Account profile (T154). Read-only summary of the current customer +
@@ -59,6 +66,8 @@ export default async function AccountProfilePage({
     pushError?: string;
     languageSaved?: string;
     languageError?: string;
+    /** Issue #3174 — *Send again*'s answer: `sent` or `error`. */
+    verification?: string;
     /** `specs/191-membership-join-requests/` — the withdraw action's answer. */
     joinRequest?: string;
     joinRequestError?: string;
@@ -69,7 +78,7 @@ export default async function AccountProfilePage({
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
   const sp = await searchParams;
-  const { locale, ctx, modules, urlState } = await getServerContext();
+  const { locale, ctx, modules, urlState, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   // The push section (`specs/149-pwa-order-status-push/`) is read beside the
   // profile: the public config says what the channel offers, the preferences
@@ -107,7 +116,7 @@ export default async function AccountProfilePage({
 
   return (
     <>
-      <h2>{t('account.profile.heading')}</h2>
+      <h1>{t('account.profile.heading')}</h1>
       {sp.joinRequest === 'withdrawn' ? (
         <p className="b2b-auth__success" role="status">
           {t('account.joinRequest.withdrawn')}
@@ -118,6 +127,11 @@ export default async function AccountProfilePage({
           {t(joinRequestErrorKey)}
         </p>
       ) : null}
+      <OrganizationModerationBanner
+        status={me.organization?.status}
+        message={me.organization?.moderationMessage ?? null}
+        locale={locale}
+      />
       <JoinRequestNotice request={joinRequest} locale={locale} withdrawAction={withdrawJoinRequestAction} />
       {sp.newsletter === 'not-subscribed' ? <NewsletterNotSubscribedNotice locale={locale} /> : null}
       {unread > 0 ? (
@@ -129,74 +143,74 @@ export default async function AccountProfilePage({
       ) : null}
       {creditLimit ? (
         <div className="mb-[16px]">
-          <CreditLimitWidget limit={creditLimit} locale={locale} showReservations />
+          <CreditLimitWidget as="h2" limit={creditLimit} locale={locale} timeZone={timeZone} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
         </div>
       ) : null}
-      <table className="b2b-account__table">
-        <tbody>
-          <tr>
-            <th scope="row">{t('account.common.name')}</th>
-            <td>
-              {me.customerAccount.firstName} {me.customerAccount.lastName}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.common.email')}</th>
-            <td>
-              {me.customerAccount.email}{' '}
-              {me.customerAccount.emailVerifiedAt ? (
-                <span className="muted">{t('account.profile.verified')}</span>
-              ) : (
-                <span className="muted">{t('account.profile.unverified')}</span>
-              )}
-            </td>
-          </tr>
-          {role ? (
+      <TableScroll label={t('account.profile.heading')}>
+        <table className="b2b-account__table">
+          <tbody>
             <tr>
-              <th scope="row">{t('account.common.role')}</th>
+              <th scope="row">{t('account.common.name')}</th>
               <td>
-                <span className="flex flex-wrap items-center gap-x-3">
-                  {role.name}
-                  {ownRole ? (
-                    <ModalDialog
-                      triggerLabel={t('account.profile.allows.heading')}
-                      title={t('account.profile.allows.heading')}
-                      closeLabel={t('account.common.close')}
-                    >
-                      <RoleAllowsList permissions={ownRole.permissions} t={t} />
-                    </ModalDialog>
-                  ) : null}
-                </span>
+                {me.customerAccount.firstName} {me.customerAccount.lastName}
               </td>
             </tr>
-          ) : null}
-          <tr>
-            <th scope="row">{t('account.profile.twoFactor')}</th>
-            <td>{me.customerAccount.twoFactorEnabled
-                ? t('account.profile.twoFactorEnabled')
-                : t('account.profile.twoFactorDisabled')}</td>
-          </tr>
-          {/* Issue #652 (D-292) — the language the buyer's e-mails are written in. */}
-          <EmailLanguageRow
-            locale={locale}
-            languages={channelLanguages.length > 0 ? channelLanguages : [channelDefault]}
-            defaultLanguage={channelDefault}
-            preferredLanguage={me.customerAccount.preferredLanguage ?? null}
-            labelOf={languageLabel}
-            editable={modules.isPresent('customers')}
-            saveAction={saveEmailLanguageAction}
-            saved={sp.languageSaved === '1'}
-            failed={sp.languageError === '1'}
-          />
-          {/* A personal Organization is not a company: no row names it (issue #757). */}
-          {isPersonalOrganization(me.organization) ? null : (
+            <EmailAddressRow
+              locale={locale}
+              email={me.customerAccount.email}
+              verified={me.customerAccount.emailVerifiedAt !== null}
+              onBehalf={me.impersonation !== null}
+              resendAction={resendVerificationAction}
+              sent={sp.verification === 'sent'}
+              failed={sp.verification === 'error'}
+            />
+            {role ? (
+              <tr>
+                <th scope="row">{t('account.common.role')}</th>
+                <td>
+                  <span className="flex flex-wrap items-center gap-x-3">
+                    {role.name}
+                    {ownRole ? (
+                      <ModalDialog
+                        triggerLabel={t('account.profile.allows.heading')}
+                        title={t('account.profile.allows.heading')}
+                        closeLabel={t('account.common.close')}
+                      >
+                        <RoleAllowsList permissions={ownRole.permissions} t={t} />
+                      </ModalDialog>
+                    ) : null}
+                  </span>
+                </td>
+              </tr>
+            ) : null}
             <tr>
-              <th scope="row">{t('account.profile.organization')}</th>
-              <td>{me.organization?.name ?? '—'}</td>
+              <th scope="row">{t('account.profile.twoFactor')}</th>
+              <td>{me.customerAccount.twoFactorEnabled
+                  ? t('account.profile.twoFactorEnabled')
+                  : t('account.profile.twoFactorDisabled')}</td>
             </tr>
-          )}
-        </tbody>
-      </table>
+            {/* Issue #652 (D-292) — the language the buyer's e-mails are written in. */}
+            <EmailLanguageRow
+              locale={locale}
+              languages={channelLanguages.length > 0 ? channelLanguages : [channelDefault]}
+              defaultLanguage={channelDefault}
+              preferredLanguage={me.customerAccount.preferredLanguage ?? null}
+              labelOf={languageLabel}
+              editable={modules.isPresent('customers')}
+              saveAction={saveEmailLanguageAction}
+              saved={sp.languageSaved === '1'}
+              failed={sp.languageError === '1'}
+            />
+            {/* A personal Organization is not a company: no row names it (issue #757). */}
+            {isPersonalOrganization(me.organization) ? null : (
+              <tr>
+                <th scope="row">{t('account.profile.organization')}</th>
+                <td>{me.organization?.name ?? '—'}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </TableScroll>
       <PushNotificationsSection
         config={pwaConfig}
         preferences={pushPreferences}
@@ -260,6 +274,21 @@ async function saveEmailLanguageAction(formData: FormData): Promise<void> {
   }
   // Outside the `try`: `redirect` throws by design.
   return await localeRedirect(saved ? '/account?languageSaved=1' : '/account?languageError=1');
+}
+
+async function resendVerificationAction(): Promise<void> {
+  'use server';
+  const session = await getSessionCookie();
+  if (!session) return await localeRedirect('/login');
+  const { ctx } = await getServerContext();
+  let asked = true;
+  try {
+    await resendVerificationEmail(session, ctx);
+  } catch {
+    asked = false;
+  }
+  // Outside the `try`: `redirect` throws by design.
+  return await localeRedirect(asked ? '/account?verification=sent' : '/account?verification=error');
 }
 
 async function savePushPreferencesAction(formData: FormData): Promise<void> {

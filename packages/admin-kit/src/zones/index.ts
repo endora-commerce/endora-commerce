@@ -22,7 +22,7 @@
  * `admin-kit-surface.md` R2.
  */
 export { AdminZone } from './AdminZone.js';
-export type { AdminZoneRenderProps } from './AdminZone.js';
+export type { AdminZoneRenderProps, AdminZoneSettlement } from './AdminZone.js';
 export { RouteTabsZone } from './RouteTabsZone.js';
 export type { RouteTabsZoneProps } from './RouteTabsZone.js';
 export {
@@ -39,6 +39,7 @@ export type {
   OwnedInputControlContribution,
   AdminZoneRegistryEntry,
   OwnedBlockContribution,
+  OwnedForwardContribution,
   OwnedZoneContribution,
 } from './AdminContributionsProvider.js';
 export { selectBlockContributions, useBlockContributions } from './use-block-contributions.js';

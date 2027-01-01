@@ -400,9 +400,10 @@ describe('order refusals carry their own code and sentence (issue #86)', () => {
         () => h.em().fork(),
         () => null,
         { can: async () => false } as never,
+        { findByIds: async () => [], listVariantsByProductIds: async () => [] },
       );
       await expect(
-        service.clone(orderId, { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID }),
+        service.clone(orderId, { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID }, { lineCheck: { kind: 'buyer' } }),
       ).rejects.toMatchObject({
         statusCode: 503,
         code: ERROR_CODES.MODULE_DISABLED,

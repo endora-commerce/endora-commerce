@@ -1,13 +1,14 @@
-import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import type { Config, ComponentConfig } from '@puckeditor/core';
 import { createColorField, definePageBuilderComponent } from '@endora-commerce/page-builder-core';
 import { useBlockRenderEnvironment } from '@endora-commerce/page-builder-core/contributions';
 import { createImageAssetField } from '@endora-commerce/page-builder-admin';
 import { fetchAssetDetail } from '@endora-commerce/admin-kit/components';
-import { getBundles, resolve, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
+import { useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
-import { supportedLanguageOf, unitPriceFractionDigits } from '@endora-commerce/contracts';
+import { unitPriceFractionDigits } from '@endora-commerce/contracts';
+import { DefaultLabelField } from './DefaultLabelField.js';
+import { SecondaryTextField } from './SecondaryTextField.js';
 
 /**
  * Dedicated Puck config for invoice PDF templates (feature 047, US6). Kept in
@@ -91,61 +92,16 @@ const sampleInvoice = {
  * `str(props, key, labels[…])`; a label the operator typed is drawn as typed.
  *
  * The edited tree's language is the render environment the document-template
- * editor provides around its canvas (`useBlockRenderEnvironment`). When it is
- * the administrator's language the loaded bundle already holds it; otherwise
- * that language's bundle is fetched once per session, and until it arrives the
- * administrator's language stands in.
+ * editor provides around its canvas (`useBlockRenderEnvironment`), read as its
+ * primary subtag (`de-DE` → `de`), so any enabled translation language counts
+ * (issue #2557), as it does for the PDF's own labels. `useTranslationIn`
+ * fetches that language's bundle once per session when the loaded bundles do
+ * not hold it; until it arrives, when it cannot be read, and for a key it
+ * lacks, English stands in.
  */
-const treeBundles = new Map<SupportedAdminLanguage, Promise<Bundle>>();
-
-function treeBundle(language: SupportedAdminLanguage): Promise<Bundle> {
-  let pending = treeBundles.get(language);
-  if (!pending) {
-    pending = getBundles(language).then((response) => response.bundles);
-    // A failed read is not remembered, so the next canvas tries again.
-    pending.catch(() => treeBundles.delete(language));
-    treeBundles.set(language, pending);
-  }
-  return pending;
-}
-
-type TreeLabel = (key: string, params?: Record<string, string | number>) => string;
-
-function useTreeLabels(): TreeLabel {
+function useTreeLabels(): (key: string, params?: Record<string, string | number>) => string {
   const { language: treeLanguage } = useBlockRenderEnvironment();
-  const target = supportedLanguageOf(treeLanguage);
-  const { language: admin, bundle, fallbackBundle, t } = useTranslationContext();
-  const held = target === admin ? bundle : target === 'en' ? fallbackBundle : undefined;
-  const [fetched, setFetched] = useState<{ language: SupportedAdminLanguage; bundle: Bundle } | null>(null);
-  useEffect(() => {
-    if (held) return undefined;
-    let live = true;
-    treeBundle(target).then(
-      (loaded) => {
-        if (live) setFetched({ language: target, bundle: loaded });
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [held, target]);
-  const own = held ?? (fetched?.language === target ? fetched.bundle : undefined);
-  const english = admin === 'en' ? bundle : fallbackBundle;
-  return (key, params) => {
-    if (own) {
-      const result = resolve({
-        scope: 'invoices',
-        key,
-        language: target,
-        bundle: own,
-        ...(english ? { fallbackBundle: english } : {}),
-        ...(params ? { params } : {}),
-      });
-      if (result.outcome !== 'placeholder') return result.value;
-    }
-    return t('invoices', key, params);
-  };
+  return useTranslationIn('invoices', treeLanguage);
 }
 
 /** The operator's label when it has text, as `sections.ts`'s `str` reads one; else `fallback`. */
@@ -175,6 +131,12 @@ function interpolate(text: string): string {
     'invoice.saleDate': inv.saleDate,
     'invoice.amountDue': money(inv.amountDue),
     'invoice.overpayment': money(inv.overpayment),
+    // Issue #3282 — a correction's own values; the sample is an invoice, so
+    // they are empty here, as on its PDF.
+    'invoice.reduction': '',
+    'invoice.correctedNumber': '',
+    'invoice.correctedIssuedAt': '',
+    'invoice.correctedKsefNumber': '',
     'buyer.name': inv.buyer.name,
     'seller.legalName': inv.seller.legalName,
     'seller.taxId': inv.seller.taxId,
@@ -194,6 +156,19 @@ const ALIGN_OPTIONS = [
 ];
 
 type Align = 'left' | 'center' | 'right';
+
+/**
+ * A label of the PDF. A new block leaves it empty and prints the invoice's own label, in each of its
+ * languages (issue #2556): a stored text is printed as typed, in every one of them.
+ */
+function labelField(name: string, defaultKey: string) {
+  return {
+    type: 'custom' as const,
+    render: ({ value, onChange, readOnly }: { value: unknown; onChange: (next: string) => void; readOnly?: boolean }) => (
+      <DefaultLabelField name={name} defaultKey={defaultKey} value={value} onChange={onChange} readOnly={readOnly === true} />
+    ),
+  };
+}
 
 function radio(label: string) {
   return { type: 'radio' as const, label, options: YES_NO };
@@ -306,11 +281,11 @@ const InvoiceHeader = invoiceSection({
     showSaleDate: radio('Show sale date'),
     showPaymentDue: radio('Show payment due'),
     showPaymentMethod: radio('Show payment method'),
-    labelIssuedAt: { type: 'text', label: 'Issue date label' },
-    labelSaleDate: { type: 'text', label: 'Sale date label' },
-    labelPaymentDue: { type: 'text', label: 'Payment due label' },
-    labelPaymentMethod: { type: 'text', label: 'Payment method label' },
-    labelKsefNumber: { type: 'text', label: 'KSeF number label' },
+    labelIssuedAt: labelField('labelIssuedAt', 'pdf.label.issuedAt'),
+    labelSaleDate: labelField('labelSaleDate', 'pdf.label.saleDate'),
+    labelPaymentDue: labelField('labelPaymentDue', 'pdf.label.paymentDue'),
+    labelPaymentMethod: labelField('labelPaymentMethod', 'pdf.label.paymentMethod'),
+    labelKsefNumber: labelField('labelKsefNumber', 'pdf.label.ksefNumber'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -323,10 +298,10 @@ const InvoiceHeader = invoiceSection({
     showSaleDate: true,
     showPaymentDue: true,
     showPaymentMethod: true,
-    labelIssuedAt: 'Issue date',
-    labelSaleDate: 'Sale date',
-    labelPaymentDue: 'Payment due',
-    labelPaymentMethod: 'Payment method',
+    labelIssuedAt: '',
+    labelSaleDate: '',
+    labelPaymentDue: '',
+    labelPaymentMethod: '',
     marginTop: 0,
     marginBottom: 12,
   },
@@ -398,8 +373,8 @@ type PartiesProps = {
 const InvoiceParties = invoiceSection({
   label: 'Seller & buyer',
   fields: {
-    sellerLabel: { type: 'text', label: 'Seller label' },
-    buyerLabel: { type: 'text', label: 'Buyer label' },
+    sellerLabel: labelField('sellerLabel', 'pdf.label.seller'),
+    buyerLabel: labelField('buyerLabel', 'pdf.label.buyer'),
     showSellerBank: radio('Show seller bank'),
     showSellerSwift: radio('Show seller SWIFT'),
     showBuyerTaxId: radio('Show buyer tax ID'),
@@ -411,8 +386,8 @@ const InvoiceParties = invoiceSection({
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
   defaultProps: {
-    sellerLabel: 'Seller',
-    buyerLabel: 'Buyer',
+    sellerLabel: '',
+    buyerLabel: '',
     showSellerBank: true,
     showSellerSwift: true,
     showBuyerTaxId: true,
@@ -645,7 +620,7 @@ const InvoiceVatSummary = invoiceSection({
     headerColor: createColorField({ label: 'Header text color' }),
     borderColor: createColorField({ label: 'Border color' }),
     showTotalRow: radio('Show total row'),
-    totalLabel: { type: 'text', label: 'Total row label' },
+    totalLabel: labelField('totalLabel', 'pdf.label.total'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -656,7 +631,7 @@ const InvoiceVatSummary = invoiceSection({
     headerColor: '',
     borderColor: '#cbd5e1',
     showTotalRow: true,
-    totalLabel: 'Total',
+    totalLabel: '',
     marginTop: 0,
     marginBottom: 12,
   },
@@ -769,11 +744,11 @@ const InvoiceTotals = invoiceSection({
     showOverpayment: radio('Show overpayment'),
     showGross: radio('Show gross'),
     showAmountInWords: radio('Show amount in words'),
-    labelPaid: { type: 'text', label: 'Paid label' },
-    labelAmountDue: { type: 'text', label: 'Amount due label' },
-    labelOverpayment: { type: 'text', label: 'Overpayment label' },
-    labelGross: { type: 'text', label: 'Gross label' },
-    labelInWords: { type: 'text', label: 'In words label' },
+    labelPaid: labelField('labelPaid', 'pdf.label.paid'),
+    labelAmountDue: labelField('labelAmountDue', 'pdf.label.amountDue'),
+    labelOverpayment: labelField('labelOverpayment', 'pdf.label.overpayment'),
+    labelGross: labelField('labelGross', 'pdf.label.total'),
+    labelInWords: labelField('labelInWords', 'pdf.label.inWords'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -789,12 +764,11 @@ const InvoiceTotals = invoiceSection({
     showOverpayment: true,
     showGross: true,
     showAmountInWords: true,
-    labelPaid: 'Paid',
-    labelAmountDue: 'Amount due',
-    // No default (issue #428): an empty label prints the document language's own.
+    labelPaid: '',
+    labelAmountDue: '',
     labelOverpayment: '',
-    labelGross: 'Total',
-    labelInWords: 'In words',
+    labelGross: '',
+    labelInWords: '',
     marginTop: 0,
     marginBottom: 16,
   },
@@ -855,8 +829,17 @@ function InvoiceTotalsCanvas(props: TotalsProps): ReactElement {
 /* InvoiceNotes                                                               */
 /* -------------------------------------------------------------------------- */
 
+const secondaryTextField = {
+  type: 'custom' as const,
+  render: ({ value, onChange, readOnly }: { value: unknown; onChange: (next: string) => void; readOnly?: boolean }) => (
+    <SecondaryTextField value={value} onChange={onChange} readOnly={readOnly === true} />
+  ),
+};
+
 type TextBlockProps = {
   text?: string;
+  /** Printed under `text` on an invoice in two languages (issue #2556); the canvas shows one. */
+  textSecondary?: string;
   align?: Align;
   fontSize?: number;
   color?: string;
@@ -904,6 +887,7 @@ const InvoiceNotes = invoiceSection({
   label: 'Notes (free text)',
   fields: {
     text: { type: 'textarea', label: 'Notes text' },
+    textSecondary: secondaryTextField,
     align: alignField(),
     fontSize: { type: 'number', label: 'Font size' },
     color: createColorField({ label: 'Text color' }),
@@ -915,6 +899,7 @@ const InvoiceNotes = invoiceSection({
   },
   defaultProps: {
     text: '',
+    textSecondary: '',
     align: 'left' as Align,
     fontSize: 11,
     color: '#0f172a',
@@ -1136,13 +1121,11 @@ const InvoiceLogo = invoiceSection({
 /* InvoiceFooter                                                              */
 /* -------------------------------------------------------------------------- */
 
-const DEFAULT_FOOTER_TEXT =
-  'Thank you for your business.\n{{var seller.legalName}} · Tax ID {{var seller.taxId}}';
-
 const InvoiceFooter = invoiceSection({
   label: 'Footer / legal',
   fields: {
     text: { type: 'textarea', label: 'Footer text' },
+    textSecondary: secondaryTextField,
     align: alignField(),
     fontSize: { type: 'number', label: 'Font size' },
     color: createColorField({ label: 'Text color' }),
@@ -1153,7 +1136,9 @@ const InvoiceFooter = invoiceSection({
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
   defaultProps: {
-    text: DEFAULT_FOOTER_TEXT,
+    // Empty prints the default footer, in each of the invoice's languages (issue #2556).
+    text: '',
+    textSecondary: '',
     align: 'center' as Align,
     fontSize: 9,
     color: '#0f172a',

@@ -165,6 +165,19 @@ describe('Admin UI preferences — /api/v1/admin/me/preferences (spec 164)', () 
     await patchOk(adminB, { listViewModes: { 'tasks-mine': null }, listPageSizes: { orders: null } });
   });
 
+  it('the page builder panel merges per width class, and `null` forgets one (issue #482)', async () => {
+    await patchOk(adminB, { pageBuilderSettingsPanel: { wide: null, narrow: null } });
+    await patchOk(adminB, { pageBuilderSettingsPanel: { wide: 'closed' } });
+    const both = await patchOk(adminB, { pageBuilderSettingsPanel: { narrow: 'open' } });
+    expect(both.pageBuilderSettingsPanel).toEqual({ wide: 'closed', narrow: 'open' });
+    expect((await read(adminC)).pageBuilderSettingsPanel).toEqual({});
+    const refused = await patch(adminB, { pageBuilderSettingsPanel: { wide: 'half' } });
+    expect(refused.statusCode).toBe(400);
+    const forgotten = await patchOk(adminB, { pageBuilderSettingsPanel: { wide: null } });
+    expect(forgotten.pageBuilderSettingsPanel).toEqual({ narrow: 'open' });
+    expect((await read(adminB)).pageBuilderSettingsPanel).toEqual({ narrow: 'open' });
+  });
+
   it('legacy-import never overwrites a stored list (FR-022, US3 AS-5)', async () => {
     await clearLists(adminB);
     await patchOk(adminB, { listPageSizes: { orders: 100 } });

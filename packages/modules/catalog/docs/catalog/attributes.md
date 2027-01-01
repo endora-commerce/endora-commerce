@@ -24,7 +24,9 @@ rules). **New attribute** in the header, or the attribute's name in its row,
 opens the attribute editor in a dialog. Its **Save** is the only save on the
 screen: the capabilities are switched on and off there, not in the list.
 Options of a select-style attribute are edited in the same dialog and apply
-immediately.
+immediately. The editor has one label field per language the active sales
+channels offer. A label stored in a language no channel offers is shown
+read-only, and **Save** keeps it.
 
 ## Anatomy
 
@@ -37,7 +39,7 @@ Every attribute carries:
 | `labelDefault` | Fallback label used when the active storefront / admin locale is missing from `label`. |
 | `valueType` | One of `string`, `number`, `boolean`, `price`, `date`, `select`, `multiselect`, `enum`, `page_builder`. |
 | `options[]` | Ordered list of selectable options — only for `select` / `multiselect` / `enum`. See [Option lists](#option-lists) below. |
-| `adminAccess` | **Admin access**: `edit` (*Editable*, the default), `read` (*Read-only*) or `hidden` (*Hidden*), stored on the attribute's custom-field definition and answered on every attribute response. It only changes the admin panel: it does not restrict the API, filters, exports or the audit log. A required attribute must stay `edit` — anything else is refused with `400 VALIDATION_FAILED`, and the attribute editor keeps *Read-only* and *Hidden* unavailable while the attribute is required. |
+| `adminAccess` | **Admin access**: `edit` (*Editable*, the default), `read` (*Read-only*) or `hidden` (*Hidden*), stored on the attribute's custom-field definition and answered on every attribute response. It only changes the admin panel — see [Admin access](#admin-access) below. A required attribute must stay `edit` — anything else is refused with `400 VALIDATION_FAILED`, and the attribute editor keeps *Read-only* and *Hidden* unavailable while the attribute is required. |
 
 Plus the behavioural flags and a numeric position:
 
@@ -53,6 +55,27 @@ Plus the behavioural flags and a numeric position:
 | `isVisibleOnProductPage` | `false` | PDP "Parametry produktu" tab |
 | `displayAsSlider` | `false` | Storefront sidebar — renders a range slider; only valid for `valueType ∈ ('number','price')` |
 | `filterPosition` | `0` | Storefront sidebar sort key (ascending; ties broken alphabetically by the resolved label) |
+
+### Admin access
+
+The level decides how the attribute appears in two admin screens, the product editor and the
+products bulk edit:
+
+- **Editable** — an input, as for any field.
+- **Read-only** — the product editor shows the value with no input and says *This attribute can
+  only be read in the admin panel.* beside it; a Page Builder content card keeps its summary
+  without *Edit content*, and its content screen, opened from a link or a bookmark, shows that
+  summary with the same sentence and no editor or *Save content*. Bulk edit does not offer the
+  attribute.
+- **Hidden** — the product editor leaves the attribute out of the Attributes tab, the content
+  cards and the scope map; under *No longer applies* the scope map says only that such values
+  exist at hidden attributes. Its content screen shows no content, editor or *Save content*.
+  Bulk edit does not offer it.
+
+A value the editor does not show is never part of a save, so a product's read-only and hidden
+values stay as they are. Choosing a variant axis and its options is unaffected. The level is a
+convenience of the panel, not a restriction: the API, the product import, filters, exports and
+the audit log treat a read-only or hidden attribute exactly like an editable one.
 
 ## Value types
 
@@ -131,8 +154,9 @@ Admin routes are gated by `catalog:read` (list / get) /
 
 Filter sidebar reads consume `GET /api/v1/catalog/filters` (defined on
 the [Catalog](../catalog.md) page) — that endpoint resolves the
-currently visible filterable attributes per Sales Channel and orders
-them by `filterPosition`.
+currently visible filterable attributes per Sales Channel, orders
+them by `filterPosition` and counts their options over the listing
+the sidebar sits beside ([Facet counts](../catalog.md#facet-counts)).
 
 ## Deleting an attribute
 
@@ -198,10 +222,26 @@ names — stays `400 VALIDATION_FAILED`.
 ### Filter sidebar
 
 Category and search pages render a chip per `isFilterable` attribute
-that has at least one value across the currently visible products.
-Chips appear ordered by `filterPosition` ascending, ties broken
-alphabetically by the resolved per-locale label. Attributes with no
-values across the current page are omitted (no empty filter).
+that has at least one value across the products the listing shows —
+the category (with its subcategories where PostgreSQL answers; see
+[Facet counts](../catalog.md#facet-counts) for the search index), the
+search text and the filters the shopper has selected on the other
+attributes. Chips appear ordered
+by `filterPosition` ascending, ties broken alphabetically by the
+resolved per-locale label. Attributes with no values across the listing
+are omitted (no empty filter), unless one of their values is selected:
+a selected value the attribute can take stays checked, with a count of
+0 when no product carries it any more, so the shopper can clear it.
+Options are listed by value, numbers in numeric order.
+
+Each option shows how many products carry it among those matching the
+page's category, its search text and every selected filter except the
+ones on the option's own attribute. Values of
+one attribute are alternatives, so selecting one leaves the other
+values' counts unchanged; selecting a value of one attribute narrows
+the counts of every other attribute. The price range narrows them
+too. The rules are on the Catalog page, under
+[Facet counts](../catalog.md#facet-counts).
 
 ### PDP "Parametry produktu" tab
 
@@ -239,6 +279,17 @@ comparison carries a value. The list is sourced via
 Configurable products expose a variant picker whose axes come from the
 attributes flagged `isVariantAxis = true` on the product's currently
 assigned Attribute Set.
+
+The product page shows one group of options per axis, in the order of the attribute
+set. Nothing is chosen in advance, except a value or a variant that is the only one.
+Until the choice is complete the page shows the lowest price it leaves. An option that
+no variant has together with the other choices is crossed out; choosing it takes the
+older choice back, and the page says which. A complete choice has its own address,
+`?variant=<sku>`, with that variant's price and stock. The address of a choice in
+progress, `?opt.<attribute>=<value>`, is not indexed by search engines. The product reply
+(`GET /api/v1/catalog/products/:slug`) carries the axes in `variantAxes`, and each variant
+its `values` and the `price` this buyer pays. When no variant of the product is complete
+and different from the others, the page lists the variants instead.
 
 The product editor's **Variants** tab uses the same axes. Creating or editing a
 variant offers one field per axis — a list of the attribute's options for a

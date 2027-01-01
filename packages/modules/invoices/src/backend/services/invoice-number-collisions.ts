@@ -16,7 +16,7 @@ import { channelDiscriminator, formatInvoiceNumber } from './invoice-number-gene
  * `(pattern, channel)` pairs, never over a pattern alone.
  *
  * **Sound and incomplete, by construction.** Sound: every grid point is a
- * `(seq, date)` an issuance can actually reach — `issuedAt` is `new Date()`, so
+ * `(seq, day)` an issuance can actually reach — a document is dated today, so
  * no past year is probed — and therefore every collision reported here will
  * really happen. Incomplete: a pair that collides only above the largest probed
  * sequence, or beyond the year horizon, is not reported. That is deliberate and
@@ -31,13 +31,18 @@ import { channelDiscriminator, formatInvoiceNumber } from './invoice-number-gene
 /** A grid point, applied consistently to one render. */
 interface ProbePoint {
   readonly seq: number;
-  readonly date: Date;
+  readonly day: string;
 }
 
 /** How far past the current year the sweep looks. */
 const YEAR_HORIZON = 10;
 /** How far a literal 4-digit year in a pattern may reach and still be probed. */
 const LITERAL_YEAR_HORIZON = 100;
+
+/** The year it still is somewhere: a channel's zone may be up to 12 hours behind UTC (issue #3424). */
+function earliestCurrentYear(): number {
+  return new Date(Date.now() - 12 * 3_600_000).getUTCFullYear();
+}
 
 /** `{seq}` or `{seq:N}` — the tokens that make a pattern able to number a series. */
 const SEQUENCE_TOKEN_RE = /\{seq(?::\d+)?\}/;
@@ -97,8 +102,8 @@ function sequencePoints(series: readonly NumberingSeries[]): number[] {
 /**
  * The years probed.
  *
- * Never a year before the current one: `issuedAt` is `new Date()` at issuance,
- * so a past year is unreachable and probing one would refuse a configuration
+ * Never a year before the current one: a document is dated the day it is
+ * issued, so a past year is unreachable and probing one would refuse a configuration
  * that cannot collide. The literal-derived years are the plausible operator
  * mistake — `FV {seq}/2026` typed instead of `FV {seq}/{YYYY}`.
  */
@@ -140,15 +145,14 @@ function probePoints(
   const usesSeq = SEQUENCE_TOKEN_RE.test(pattern);
 
   const seqPoints = usesSeq ? seqs : [1];
-  const yearPointsUsed = usesYear ? years : [years[0] ?? new Date().getFullYear()];
+  const yearPointsUsed = usesYear ? years : [years[0] ?? earliestCurrentYear()];
   const monthPoints = usesMonth ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [1];
 
   const points: ProbePoint[] = [];
   for (const seq of seqPoints) {
     for (const year of yearPointsUsed) {
       for (const month of monthPoints) {
-        // Local time: `formatInvoiceNumber` reads `getFullYear`/`getMonth`.
-        points.push({ seq, date: new Date(year, month - 1, 15, 12) });
+        points.push({ seq, day: `${year}-${String(month).padStart(2, '0')}-15` });
       }
     }
   }
@@ -164,7 +168,7 @@ function renderSet(
   const channel = channelDiscriminator(one.salesChannelCode);
   const rendered = new Set<string>();
   for (const point of probePoints(one.pattern, seqs, years)) {
-    rendered.add(formatInvoiceNumber(one.pattern, { seq: point.seq, date: point.date, channel }));
+    rendered.add(formatInvoiceNumber(one.pattern, { seq: point.seq, day: point.day, channel }));
   }
   return rendered;
 }
@@ -179,7 +183,7 @@ export function findNumberPatternCollisions(
   series: readonly NumberingSeries[],
 ): NumberPatternCollision[] {
   if (series.length < 2) return [];
-  const currentYear = new Date().getFullYear();
+  const currentYear = earliestCurrentYear();
   const seqs = sequencePoints(series);
   const years = yearPoints(series, currentYear);
   const sets = series.map((one) => renderSet(one, seqs, years));

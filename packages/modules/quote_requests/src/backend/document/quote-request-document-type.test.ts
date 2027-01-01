@@ -1,14 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import {
   documentTemplateContentSchema,
   itemsTablePropsSchema,
   mergeFieldKeyRe,
+  rfqStatusSchema,
   type DocumentRenderContext,
 } from '@endora-commerce/contracts';
 import { createQuoteRequestDocumentType, QUOTE_REQUEST_BLOCK_NAMES } from './quote-request-document-type.js';
 import { quoteLineItems } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
-import { QUOTE_DOCUMENT_TEXTS } from './texts.js';
+import { QUOTE_DOCUMENT_TEXTS } from '../../document/texts.js';
 
 /** T027 — the registration the facility receives. Rendering through the facility is the contract suite's. */
 
@@ -19,6 +21,7 @@ const context = (language: string): DocumentRenderContext => ({
   salesChannelId: null,
   preview: false,
   pageWidth: 531,
+  timeZone: 'Europe/Warsaw',
 });
 
 describe('the Quote request document type', () => {
@@ -75,6 +78,20 @@ describe('the Quote request document type', () => {
     expect(pl['grossTotal']).toMatch(/zł$/);
   });
 
+  it('prints a Superseded quote’s status in the layout’s language (spec 219, FR-050), and every status by a name', () => {
+    const superseded = (language: string) => {
+      const data = sampleQuoteRequestData(language);
+      return type.resolveVariables!({ ...data, quote: { ...data.quote, status: 'Superseded' } }, context(language))['status'];
+    };
+    expect(superseded('en-US')).toBe('Superseded');
+    expect(superseded('pl-PL')).toBe('Zastąpione');
+    for (const language of ['en-US', 'pl-PL'] as const) {
+      for (const status of rfqStatusSchema.options) {
+        expect(QUOTE_DOCUMENT_TEXTS[language].status[status], `${language}: ${status}`).toEqual(expect.any(String));
+      }
+    }
+  });
+
   it('a value the quote does not have resolves empty, never a placeholder', () => {
     const data = sampleQuoteRequestData('en-US');
     const values = type.resolveVariables!(
@@ -95,6 +112,24 @@ describe('the Quote request document type', () => {
   });
 });
 
+/** Issue #3418 — a long name kept some 80 pt of the table once every optional column printed. */
+describe('the built-in layout’s product column', () => {
+  it('prints the variant, the SKU and the packaging unit under the name, and none as a column', () => {
+    const content = documentTemplateContentSchema.parse(type.defaultContent());
+    for (const language of ['en-US', 'pl-PL'] as const) {
+      const table = content.languages[language]!.content.find((node) => node.type === 'document_templates.ItemsTable')!;
+      const { columns } = table.props as { columns: { field: string; under?: unknown[] }[] };
+      expect(columns.map((column) => column.field)).toEqual([
+        'row.number', 'productName', 'quantity', 'listUnitPrice', 'discountPercent', 'unitPrice', 'vatRate', 'lineNet', 'lineGross',
+      ]);
+      const label = QUOTE_DOCUMENT_TEXTS[language].fields;
+      expect(columns[1]!.under).toEqual(
+        ['variant', 'sku', 'packagingUnit'].map((field) => ({ field, label: label[field], visibleWhen: { op: 'has_value' } })),
+      );
+    }
+  });
+});
+
 /** `specs/208-quote-line-editing/` T052 — the built-in layout prints the description after the note. */
 describe('208 — the built-in layout’s detail row', () => {
   it('holds the note, then the labelled description, in both trees; the collection declares dividers', () => {
@@ -110,5 +145,57 @@ describe('208 — the built-in layout’s detail row', () => {
     }
     const lines = type.collections!.find((collection) => collection.key === 'lines')!;
     expect(lines.dividers?.(sampleQuoteRequestData('en-US'))).toHaveLength(1);
+  });
+});
+
+/**
+ * Issue #2582 — a document in any enabled language prints the quote's own
+ * labels and its status from this module's bundle, Translations-screen wording
+ * included; English fills a word nobody translated.
+ */
+describe('the Quote request document in any enabled language (issue #2582)', () => {
+  const GERMAN: Readonly<Record<string, string>> = {
+    'documentBlocks.header.title': 'Angebot',
+    'documentBlocks.header.number': 'Angebotsnummer:',
+    'documentTexts.status.approved': 'Genehmigt',
+    'documentTexts.sample.groupFasteners': 'Befestigungselemente',
+  };
+  const translate = vi.fn(async (key: string, language: string) =>
+    language === 'de' && GERMAN[key] ? GERMAN[key] : `quote_requests.${key}`,
+  );
+  const german = createQuoteRequestDocumentType({ attributes: async () => [], translate });
+  let unregister: () => void;
+  beforeEach(() => {
+    translate.mockClear();
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+  });
+  afterEach(() => unregister());
+
+  it('a de-DE render prints the German header and status', async () => {
+    const data = sampleQuoteRequestData('en-US');
+    const prepared = await german.prepareRender!(data, { placedBlocks: null, preview: false, language: 'de-DE' });
+    const header = german.blocks().find((block) => block.name === 'quote_requests.QuoteHeader')!;
+    const node = header.render({
+      props: {},
+      data,
+      prepared,
+      language: 'de-DE',
+      context: context('de-DE'),
+      interpolate: (text) => text,
+    }) as { stack: { text: string }[] };
+    expect(node.stack[0]!.text).toBe('Angebot');
+    expect(node.stack[1]!.text).toBe('Angebotsnummer: QR-000153');
+    expect(german.resolveVariables!(data, context('de-DE'), prepared)['status']).toBe('Genehmigt');
+  });
+
+  it('reads the wording at the quote’s own channel, whoever triggers the render', async () => {
+    const data = sampleQuoteRequestData('en-US');
+    await german.prepareRender!(data, { placedBlocks: null, preview: false, language: 'de-DE' });
+    expect(translate).toHaveBeenCalledWith('documentBlocks.header.title', 'de', undefined, { channel: data.channel!.id });
+  });
+
+  it('the editor’s sample names its groups in the edited language', async () => {
+    const sample = await german.sampleData('de-DE');
+    expect(sample.groups[0]!.name).toBe('Befestigungselemente');
   });
 });

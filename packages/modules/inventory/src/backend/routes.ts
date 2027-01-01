@@ -3,27 +3,29 @@ import { z } from 'zod';
 import {
   availabilityNotificationRequestSchema,
   inventoryDisplayModeSchema,
+  mayOrderBelowZero,
   requestScopeLanguage,
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
+  type ChannelWarehouse,
   type CustomerAccountReadPort,
   type InventoryDisplayMode,
   type StorefrontProductStock,
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AvailabilityNotificationService } from './services/availability-notification-service.js';
-import type { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import type { StockLevelService } from './services/stock-level-service.js';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { productAudienceOf } from '@endora-commerce/platform/http';
-import { StockLevel } from './entities/stock-level.entity.js';
 import { resolveDisplayBand } from './services/display-band-resolver.js';
 import { resolveThresholds } from './services/threshold-resolver.js';
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { INVENTORY_SETTING_CODES } from '../manifest.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { readAllowNegativeStock } from './services/allow-negative-stock.js';
+import { orderableStock, productStockMode } from './services/stock-scope.js';
 
 export interface InventoryRoutesDeps {
   emFactory: () => EntityManager;
@@ -48,18 +50,10 @@ export interface InventoryRoutesDeps {
   /** Optional — present in production composition. Used to resolve the
    *  channel for the storefront-public stock readout. */
   channelResolver?: SalesChannelResolutionPort;
-  warehouseChannelService?: WarehouseChannelService;
   stockLevelService?: StockLevelService;
   settingsService?: SettingsReadPort;
-  /**
-   * Feature 026 US4 — Per-request resolver that returns the warehouse-id
-   * allow-list for the caller's Organization, or `null` when no restriction
-   * applies (anonymous request, no-org Customer, or org has no warehouses
-   * explicitly assigned). When the returned list is non-empty, the
-   * storefront stock-figure endpoint intersects its candidate warehouse
-   * set with this list before summing on-hand.
-   */
-  resolveOrganizationWarehouseAllowList?: (req: FastifyRequest) => Promise<string[] | null>;
+  /** {@link InventoryStockReadPort.listOrderWarehouses} for the caller's organization (issue #3840). */
+  listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => Promise<ChannelWarehouse[]>;
 }
 
 export async function registerInventoryRoutes(
@@ -76,7 +70,6 @@ export async function registerInventoryRoutes(
     requireCustomer,
     resolveCustomerContext,
     channelResolver,
-    warehouseChannelService,
     settingsService,
   } = deps;
 
@@ -226,44 +219,11 @@ export async function registerInventoryRoutes(
       }
 
       const channelId = await resolveChannelId(request, channelResolver);
-      let candidateWarehouseIds = warehouseChannelService
-        ? await warehouseChannelService.resolveCandidateWarehouseIds(channelId)
-        : [];
+      // The warehouses an order of this caller is placed against, asked where placement asks.
+      const warehouseIds = (await deps.listOrderWarehouses(request, channelId)).map(({ warehouseId }) => warehouseId);
 
-      // Feature 026 US4 — intersect with the caller's Organization allow-
-      // list when one is configured. Empty per-org assignment (or no
-      // resolver wired) falls through to the platform defaults above.
-      if (deps.resolveOrganizationWarehouseAllowList) {
-        const allowList = await deps.resolveOrganizationWarehouseAllowList(request);
-        if (allowList && allowList.length > 0) {
-          const allowSet = new Set(allowList);
-          if (candidateWarehouseIds.length === 0) {
-            candidateWarehouseIds = [...allowSet];
-          } else {
-            candidateWarehouseIds = candidateWarehouseIds.filter((id) => allowSet.has(id));
-          }
-        }
-      }
-
-      let cumulativeOnHand = 0;
-      if (candidateWarehouseIds.length > 0) {
-        // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
-        // connection, so this sum would answer from outside any transaction a
-        // caller holds open while the `em.find` fallback below answers from
-        // inside it — one route, two views of `stock_levels` (issue #207).
-        const placeholders = candidateWarehouseIds.map(() => '?').join(', ');
-        const sumRows = (await em.execute(
-          `select sum(on_hand) as on_hand
-             from stock_levels
-            where product_id = ? and warehouse_id in (${placeholders})`,
-          [productId, ...candidateWarehouseIds],
-        )) as Array<{ on_hand: string | null }>;
-        cumulativeOnHand = Number(sumRows[0]?.on_hand ?? 0);
-      } else {
-        // Fallback when no channel binding is wired yet.
-        const rows = await em.find(StockLevel, { productId });
-        cumulativeOnHand = rows.reduce((s, r) => s + r.onHand, 0);
-      }
+      // Issue #377 — what an order can still take, not what lies on the shelf.
+      const orderable = await orderableStock(em, productId, warehouseIds);
 
       const displayMode = await readDisplayMode(channelId, settingsService);
 
@@ -289,33 +249,37 @@ export async function registerInventoryRoutes(
         globalThresholds,
       });
 
-      const displayBand = resolveDisplayBand({
-        manageStock: product.manageStock,
-        cumulativeOnHand,
-        thresholds,
-      });
-
       // Effective backorder = per-product flag AND the global negative-stock
       // gate; this is what order placement enforces, so the storefront must
       // not advertise backorder when the global gate is off.
-      const allowNegativeStock = await readAllowNegativeStock(channelId, settingsService);
-      const effectiveBackorderEnabled = product.backorderEnabled && allowNegativeStock;
+      const allowNegativeStock = settingsService ? await readAllowNegativeStock(settingsService, channelId) : false;
+      const effectiveBackorderEnabled = mayOrderBelowZero(product, allowNegativeStock);
 
-      const isOutOfStock = product.manageStock && cumulativeOnHand <= 0;
-      const showNotifyButton =
-        product.manageStock &&
-        !effectiveBackorderEnabled &&
-        cumulativeOnHand <= 0;
+      const shownFor = (pieces: number) => {
+        const isOutOfStock = product.manageStock && pieces <= 0;
+        return {
+          displayBand: resolveDisplayBand({ manageStock: product.manageStock, cumulativeOnHand: pieces, thresholds }),
+          exactOnHand: displayMode === 'exact' ? pieces : null,
+          isOutOfStock,
+          showNotifyButton: isOutOfStock && !effectiveBackorderEnabled,
+        };
+      };
+      // Issue #377 — a variant without a row has none, so the variants are the catalogue's.
+      const variants =
+        (await productStockMode(em, productId)) === 'per_variant'
+          ? (await catalogProducts.listVariantsByProductIds([productId])).map(({ id }) => ({
+              variantId: id,
+              ...shownFor(orderable.ofVariant.get(id) ?? 0),
+            }))
+          : undefined;
 
       const payload: StorefrontProductStock = {
         productId,
         manageStock: product.manageStock,
         backorderEnabled: effectiveBackorderEnabled,
         displayMode,
-        displayBand,
-        exactOnHand: displayMode === 'exact' ? cumulativeOnHand : null,
-        isOutOfStock,
-        showNotifyButton,
+        ...shownFor(orderable.total),
+        ...(variants ? { variants } : {}),
       };
       return { data: payload };
     },
@@ -363,31 +327,6 @@ async function readDisplayMode(
     }
   }
   return 'band';
-}
-
-/**
- * Global backorder gate (`inventory.allow_negative_stock`) for a channel.
- * Mirrors `readDisplayMode`: per-channel value → global value → manifest
- * default (false). Failures degrade to false so the storefront never
- * promises a backorder the order placement would reject.
- */
-async function readAllowNegativeStock(
-  channelId: string,
-  settingsService?: SettingsReadPort,
-): Promise<boolean> {
-  if (settingsService && channelId) {
-    try {
-      const { z } = await import('zod');
-      return await settingsService.get(
-        INVENTORY_SETTING_CODES.ALLOW_NEGATIVE_STOCK,
-        channelId,
-        z.boolean(),
-      );
-    } catch {
-      // fall through
-    }
-  }
-  return false;
 }
 
 async function loadGlobalThresholds(em: EntityManager): Promise<{

@@ -1,6 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  findLineVariantProblems,
+  lineVariantRefusal,
+  type CatalogProductReadPort,
+  type CloneOrderToQuoteResponse,
   type CreateQuoteRequest,
   type OrganizationPermissionPort,
   type RfqCustomerPort,
@@ -9,8 +13,10 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { Order } from '../entities/order.entity.js';
+import type { OrderItem } from '../entities/order-item.entity.js';
 import { OrderAccessService, type OrderScopeContext } from './order-access-service.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
+import { assertOrderLinesFor, orderLineRefs, type OrderLineCheck, type OrderLineVisibility } from './admin-product-visibility.js';
 
 /**
  * Feature 155 (FR-012, FR-030; `contracts/quote-requests-api.md` §3) — who is
@@ -21,6 +27,13 @@ import { loadArrangedOrderLines } from './order-line-order.js';
  */
 export interface CloneOptions {
   actor?: 'operator';
+  /**
+   * Spec 202 (FR-039, review 3a) — whom the order's lines are checked against a visibility
+   * category for, before the request is created: the administrator the admin route names, or
+   * `{ kind: 'buyer' }` for the buyer's clone. Required; `actor` decides the minimums only, and
+   * `actor: 'operator'` with the buyer's line check is refused.
+   */
+  lineCheck: OrderLineCheck;
   /**
    * Feature 163 — the buyer's request: the language a refusal names a product in,
    * its language tag and its channel, which the lines are judged at
@@ -45,6 +58,9 @@ export class OrderCloneToQuoteService {
     private readonly emFactory: () => EntityManager,
     private readonly getRfqService: () => RfqCustomerPort | null,
     organizationPermissions: OrganizationPermissionPort,
+    private readonly catalogProductRead: Pick<CatalogProductReadPort, 'findByIds' | 'listVariantsByProductIds'>,
+    /** Spec 202 (T082, FR-039) — the operator's line check; absent, an operator's clone is refused. */
+    private readonly productVisibility?: OrderLineVisibility,
   ) {
     this.#access = new OrderAccessService(organizationPermissions);
   }
@@ -52,12 +68,16 @@ export class OrderCloneToQuoteService {
   /**
    * `ctx` is whoever the request is created for: the buyer on the storefront
    * route, the order's placer on the operator route.
+   *
+   * Issue #3558 — a line whose variant is missing or was deleted is copied for the operator, who sets
+   * it on the quote. For the buyer it is left out and named in `unavailableItems`, as on a reorder;
+   * an order with nothing else is refused.
    */
   async clone(
     orderId: string,
     ctx: OrderScopeContext,
-    options: CloneOptions = {},
-  ): Promise<{ quoteRequestId: string }> {
+    options: CloneOptions,
+  ): Promise<CloneOrderToQuoteResponse> {
     const rfq = this.getRfqService();
     if (!rfq) {
       // Issue #86 — the platform's refusal for a module that is off, naming it,
@@ -87,8 +107,17 @@ export class OrderCloneToQuoteService {
       );
     }
 
+    // Spec 202 (FR-039, C1; research R-23 decision 3) — refused for a line outside the operator's
+    // visibility category, `items.<i>` by this display order, before the request is created. This
+    // path does not reach `quote_request.create_on_behalf`, which checks its own lines.
+    if (options.actor === 'operator' && options.lineCheck.kind === 'buyer') {
+      throw new Error("orders: an operator's clone to a quote request named the buyer's line check instead of its administrator, so its lines cannot be checked.");
+    }
+    await assertOrderLinesFor(this.productVisibility, options.lineCheck, orderLineRefs(items));
+
+    const unavailableItems = options.actor === 'operator' ? [] : await this.#withoutVariant(items);
     const input: CreateQuoteRequest = {
-      items: items.map((it) => ({
+      items: items.filter((item) => !unavailableItems.some((left) => left.itemId === item.id)).map((it) => ({
         productId: it.productId,
         ...(it.variantId ? { variantId: it.variantId } : {}),
         quantity: it.quantity,
@@ -102,13 +131,42 @@ export class OrderCloneToQuoteService {
       },
       input,
       options.actor === 'operator'
-        ? { minimums: 'warn' }
+        ? // Spec 202 FR-091 (T093c) — the operator's clone accepts a product the website rule
+          // alone leaves out of the channel; explicit, never read from `minimums`.
+          { minimums: 'warn', admitRuleExcluded: true, variantsLater: true }
         : {
             ...(options.language ? { language: options.language } : {}),
             ...(options.languageTag ? { languageTag: options.languageTag } : {}),
             ...(options.salesChannelId ? { salesChannelId: options.salesChannelId } : {}),
           },
     );
-    return { quoteRequestId: created.id };
+    return {
+      quoteRequestId: created.id,
+      unavailableItems: unavailableItems.map(({ productId, variantId, reason }) => ({ productId, variantId, reason })),
+    };
+  }
+
+  /** The lines the buyer has to choose a variant for; refuses when the order has no other. */
+  async #withoutVariant(items: readonly OrderItem[]) {
+    const products = await this.catalogProductRead.findByIds([...new Set(items.map((item) => item.productId))], { liveOnly: true });
+    const productById = new Map(products.map((product) => [product.id, product]));
+    const judged = items.flatMap((item) => {
+      const product = productById.get(item.productId);
+      return product ? [{ item, product, variantId: item.variantId }] : [];
+    });
+    const problems = await findLineVariantProblems(this.catalogProductRead, judged);
+    if (problems.length === items.length) {
+      const refusal = lineVariantRefusal(problems)!;
+      throw new HttpError(refusal.status, refusal.code, refusal.message, refusal.details);
+    }
+    return problems.map(({ index, productId, code }) => {
+      const { item } = judged[index]!;
+      return {
+        itemId: item.id,
+        productId,
+        variantId: item.variantId ?? null,
+        reason: code === 'PRODUCT_VARIANT_REQUIRED' ? ('variant_required' as const) : ('variant_unavailable' as const),
+      };
+    });
   }
 }

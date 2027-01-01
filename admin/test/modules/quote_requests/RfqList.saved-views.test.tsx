@@ -47,7 +47,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   );
   return {
     ...actual,
-    useAuth: () => ({ me: { role: { code: auth.role } } }),
+    useAuth: () => ({ me: { role: { code: auth.role } }, hasPermission: () => true }),
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
       post: (...args: unknown[]) => api.post(...args),
@@ -69,8 +69,8 @@ const FOREIGN = 'f0f0f0f0-0000-4000-8000-0000000000f1';
 const FOREIGN_NAME = 'Globex Hidden Holdings';
 
 /** The page's default columns, in option order (`RfqList.tsx` `DEFAULT_VISIBLE`). */
-// `specs/199-quote-request-parties/` (R3-R8) added payer and currency.
-const DEFAULT_COLUMNS = ['rfq', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'];
+// `specs/199-quote-request-parties/` (R3-R8) added payer and currency; the origin (`source`) came after.
+const DEFAULT_COLUMNS = ['rfq', 'org', 'payer', 'customer', 'status', 'source', 'lines', 'currency', 'total'];
 
 function view(id: string, name: string, rest: Partial<SavedListView>): SavedListView {
   return {
@@ -311,7 +311,7 @@ describe('RfqList — saved views (feature 147, #290)', () => {
     expect(body['filters']).toEqual({ scope: 'unassigned', organizationId: ACME, status: ['Pending'], q: 'acme' });
     expect(body['sort']).toEqual({ field: 'total', dir: 'desc' });
     expect([...(body['visibleColumns'] as string[])].sort()).toEqual(
-      ['rfq', 'updated', 'org', 'payer', 'customer', 'status', 'currency', 'total'].sort(),
+      ['rfq', 'updated', 'org', 'payer', 'customer', 'status', 'source', 'currency', 'total'].sort(),
     );
     expect(api.patch).not.toHaveBeenCalled();
   });

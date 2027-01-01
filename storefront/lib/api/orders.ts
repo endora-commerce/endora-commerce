@@ -1,4 +1,4 @@
-import { purchaseConversionClaimResponseSchema, type OrderPayer } from '@endora-commerce/contracts';
+import { purchaseConversionClaimResponseSchema, type CheckoutExtensions, type OrderAddressSnapshot, type OrderPayer } from '@endora-commerce/contracts';
 import { apiGetAuthed, apiMutate } from './mutations';
 import type { RequestContext } from './client';
 import type { CheckoutBelowMinimumLine } from '../cartMinimum';
@@ -55,13 +55,15 @@ export type NextAction =
 
 /**
  * Resolve an order's status label for the active locale (feature 039):
- * statusName[locale] → statusDefaultName → raw status code.
+ * the page's language → its base language (`pl` for `pl-PL`, the way the seeded names are stored) →
+ * statusDefaultName → raw status code. An empty name counts as none.
  */
 export function resolveOrderStatusLabel(
   order: { status: string; statusName?: Record<string, string>; statusDefaultName?: string },
   locale: string,
 ): string {
-  return order.statusName?.[locale] ?? order.statusDefaultName ?? order.status;
+  const names = order.statusName ?? {};
+  return names[locale] || names[locale.split('-')[0] ?? ''] || order.statusDefaultName || order.status;
 }
 
 export interface OrderItem {
@@ -74,10 +76,17 @@ export interface OrderItem {
   lineTotal: number;
   productSnapshot: { sku: string; name: string; primaryAssetUrl: string | null };
   variantSnapshot: { sku: string; label: string } | null;
+  /** Issue #3558 — the variant as it is now, on a line that recorded none; `null` when it was deleted. */
+  variantCurrent?: { sku: string; label: string } | null | undefined;
   /** Feature 159 — the line's group (`itemGroups[].id`), `null` = ungrouped. */
   groupId?: string | null;
   /** Feature 159 — 0-based order within the line's section. */
   position?: number;
+  /**
+   * The product's URL key now; `null` when its page cannot be opened here.
+   * Absent on the lists and on an older backend, which is read as `null`.
+   */
+  productSlug?: string | null | undefined;
 }
 
 /** Feature 159 — a named group of an order's lines, read-only after placement. */
@@ -97,25 +106,41 @@ export interface OrderSummary {
   statusName?: Record<string, string>;
   statusDefaultName?: string;
   paymentStatus: string;
-  deliveryAddress: Record<string, string>;
-  billingAddress: Record<string, string>;
+  /** As stored when the order was placed; the invoice address is the payer's when another company pays. */
+  deliveryAddress: OrderAddressSnapshot;
+  billingAddress: OrderAddressSnapshot;
   deliveryPoint?: {
     provider: string;
     pointId: string;
     label?: string | null;
     address?: string | null;
   } | null;
-  deliveryMethod: { id: string; code: string; name: Record<string, string>; cost: number };
-  paymentMethod: { id: string; code: string; name: Record<string, string>; kind: string };
+  /** The names the methods had when the order was placed, in the language it was placed in. */
+  deliveryMethod: { id: string; code: string; name: string; cost: number };
+  paymentMethod: { id: string; code: string; name: string; kind: string };
   /** Feature 159 — the order's groups, in order; absent on an older backend. */
   itemGroups?: OrderItemGroup[];
   /** In display order: each group's lines, then the ungrouped ones. */
   items: OrderItem[];
+  /** The goods, net. */
   subtotal: number;
+  /** The whole VAT of the order; delivery and the surcharge included since issue #904. */
   taxTotal: number;
+  /** Taken off the goods' gross; what a promotion takes off the delivery is already off `deliveryTotal`. */
   discountTotal: number;
   deliveryTotal: number;
+  /** The payment method's surcharge, part of `total`; absent on an older backend. */
+  paymentSurcharge?: number;
+  /** Issue #904 — the other side of each amount, and the VAT per rate; absent on an older backend. */
+  subtotalGross?: number;
+  /** Issue #926 — what the discount takes off the goods' net. */
+  discountNet?: number;
+  deliveryNet?: number;
+  paymentSurchargeNet?: number;
+  vatRows?: OrderVatRow[] | null;
   total: number;
+  /** Issue #3757 — returns of an unpaid order lowered what is left to pay; `due` is `total` less `lowered`. */
+  amountDue?: { lowered: number; due: number };
   currency: string;
   customerNote: string | null;
   /** `specs/182-related-payers/` FR-073 — the Organization billed, when not the buyer; absent on an older backend. */
@@ -154,6 +179,21 @@ export interface PlaceOrderPayload {
    * the keys mean is the delivery adapter's business, not this client's.
    */
   shippingAdapterData?: Record<string, unknown>;
+  /** Issue #3654 — the total the buyer was shown: an order that costs more is refused. */
+  expectedTotal?: { amount: string; currency: string };
+  /**
+   * Issue #2681 — the checkout sections' input for their modules' `order.place` hooks, per module
+   * id. Sent only when a section hands a value (`lib/checkout/sections/host.tsx`).
+   */
+  extensions?: CheckoutExtensions;
+}
+
+/** The VAT of an order at one rate, a fraction (`0.23`). */
+export interface OrderVatRow {
+  taxRate: number;
+  netTotal: number;
+  vatAmount: number;
+  grossTotal: number;
 }
 
 /** Server-computed order-total preview (feature 049) — pricing stays server-side. */
@@ -163,6 +203,13 @@ export interface OrderTotalPreview {
   deliveryTotal: number;
   paymentSurcharge: number;
   discountTotal: number;
+  /** Issue #904 — as on {@link OrderSummary}: the other side of each amount, and the VAT per rate. */
+  subtotalGross?: number;
+  /** Issue #926 — what the discount takes off the goods' net. */
+  discountNet?: number;
+  deliveryNet?: number;
+  paymentSurchargeNet?: number;
+  vatRows?: OrderVatRow[] | null;
   total: number;
   currency: string;
   /**
@@ -174,14 +221,23 @@ export interface OrderTotalPreview {
   /**
    * Issue #167 — set when the basket is priced at a quote placement will no longer honour
    * (`410 QUOTE_VALIDITY_ENDED`): `lapsed` (its validity date passed), `withdrawn` (it no longer
-   * applies), `unavailable` (quote prices cannot be confirmed at all). Absent from an older
-   * backend; read as none.
+   * applies), `unavailable` (quote prices cannot be confirmed at all), `superseded` (a newer quote
+   * replaced it, `specs/219-quote-base-document/` FR-054). Absent from an older backend; read as none.
    */
   quoteCommitmentRefusal?: QuoteCommitmentRefusal | null;
+  /**
+   * Issue #3309 — the payer the quote names for this order, which checkout keeps: an Organization, or
+   * `null` inside for the buyer itself. `refusal` says placement will stop the order. `null` or absent
+   * (also from an older backend): the buyer chooses who pays.
+   */
+  quotePayer?: { payerOrganizationId: string | null; refusal: QuotePayerRefusal | null } | null;
 }
 
+/** `quotePayerRefusalSchema` in `@endora-commerce/contracts`. */
+export type QuotePayerRefusal = 'not_usable' | 'not_permitted' | 'choose_in_cart';
+
 /** `quoteCommitmentRefusalSchema` in `@endora-commerce/contracts`. */
-export type QuoteCommitmentRefusal = 'lapsed' | 'withdrawn' | 'unavailable';
+export type QuoteCommitmentRefusal = 'lapsed' | 'withdrawn' | 'unavailable' | 'superseded';
 
 /**
  * `ctx` is required for the reason {@link placeOrder} gives: the preview is for
@@ -279,7 +335,16 @@ export async function addOrderComment(
 export interface ReorderResult {
   cartId: string;
   checkoutUrl: string;
-  unavailableItems: Array<{ productId: string; variantId?: string | null; reason: string }>;
+  /** How many of the order's lines are in the basket now; absent from an older backend. */
+  addedCount?: number;
+  unavailableItems: UnavailableOrderLine[];
+}
+
+/** A line of the order that ordering again left out. */
+export interface UnavailableOrderLine {
+  productId: string;
+  variantId?: string | null;
+  reason: string;
 }
 
 /** Reorder a past order — rebuilds the cart and returns the checkout URL (US6). */
@@ -320,8 +385,8 @@ export async function cloneOrderToQuote(
   // Required: a quote request records the channel it was raised on — the one
   // this request resolves — and its lines are checked against that channel.
   ctx: RequestContext,
-): Promise<{ quoteRequestId: string }> {
-  const result = await apiMutate<{ quoteRequestId: string }>({
+): Promise<{ quoteRequestId: string; unavailableItems?: UnavailableOrderLine[] }> {
+  const result = await apiMutate<{ quoteRequestId: string; unavailableItems?: UnavailableOrderLine[] }>({
     method: 'POST',
     path: `/api/v1/orders/${id}/clone-to-quote`,
     body: {},

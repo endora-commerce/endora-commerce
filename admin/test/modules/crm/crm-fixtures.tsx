@@ -38,6 +38,8 @@ const CRM_BUNDLE = shippedBundle('../packages/modules/crm/i18n/en.json');
 /** The shipped English bundle, for a test that mounts a zone rather than a screen. */
 export const CRM_BUNDLE_EN = CRM_BUNDLE;
 const CORE_BUNDLE = shippedBundle('../packages/modules/_i18n/i18n/en.json');
+/** `_i18n`'s shipped English bundle, beside {@link CRM_BUNDLE_EN} for a zone that uses kit components. */
+export const CORE_BUNDLE_EN = CORE_BUNDLE;
 const CRM_BUNDLE_PL = shippedBundle('../packages/modules/crm/i18n/pl.json');
 const CORE_BUNDLE_PL = shippedBundle('../packages/modules/_i18n/i18n/pl.json');
 
@@ -78,6 +80,11 @@ export function en(key: string, params?: Record<string, string | number>): strin
   return sentence(CRM_BUNDLE, 'crm', key, params);
 }
 
+/** The Polish sentence of one of the module's own keys. */
+export function pl(key: string, params?: Record<string, string | number>): string {
+  return sentence(CRM_BUNDLE_PL, 'crm', key, params);
+}
+
 /** The English sentence of a key the host's shared bundle owns. */
 export function core(key: string, params?: Record<string, string | number>): string {
   return sentence(CORE_BUNDLE, 'core', key, params);
@@ -101,6 +108,11 @@ export function renderCrm(
     readonly state?: unknown;
     /** The operator's language; English unless a test reads the Polish copy. */
     readonly language?: 'en' | 'pl';
+    /**
+     * `specs/209-quote-led-crm/` — the session's surface flags. Omitted, quote-led mode reads as
+     * off (`crm.quote_led_mode: false`), as every installation that has not switched it on.
+     */
+    readonly surfaceFlags?: Readonly<Record<string, boolean>>;
   } = {},
 ): RenderResult {
   const path = options.path ?? '/';
@@ -125,6 +137,7 @@ export function renderCrm(
         session: adminSession({ permissions: options.permissions ?? EVERY_CRM_PERMISSION }),
         presence: modulePresence({
           present: ['crm', 'orders', 'organizations', 'sales_channels', ...(options.alsoPresent ?? [])],
+          surfaceFlags: options.surfaceFlags ?? { 'crm.quote_led_mode': false },
         }),
         registry: [],
       },

@@ -441,3 +441,47 @@ describe('ScopePicker — a section of its host by default (issue #1503, SHELL-2
     }
   });
 });
+
+/**
+ * Issue #2597 — `ScopePicker` named a channel by its `en-US` name or its code,
+ * whatever the admin language. A channel is named as every kit picker names
+ * one: the admin's language, English, then any name, then its code.
+ */
+describe('ScopePicker — channel names follow the admin language', () => {
+  const CHANNELS = [
+    { id: 'channel-1', code: 'web', name: { 'en-US': 'Web store', 'de-DE': 'Webshop' }, active: true, defaultLanguage: 'en-US' },
+    { id: 'channel-2', code: 'pl', name: { 'pl-PL': 'Sklep' }, active: true, defaultLanguage: 'pl-PL' },
+  ];
+
+  beforeEach(() => {
+    vi.spyOn(apiClient, 'get').mockImplementation((path: string) => {
+      if (path.startsWith('/api/v1/admin/sales-channels?')) {
+        return Promise.resolve({ items: CHANNELS, page: 1, pageSize: 100, total: CHANNELS.length } as never);
+      }
+      return Promise.reject(new Error(`unexpected GET ${path}`)) as never;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('names a channel in a German admin’s language, and a Polish-only channel by its Polish name', async () => {
+    render(
+      <TranslationProvider language="de" initialBundle={EN} initialFallbackBundle={EN}>
+        <ScopePicker value={{ salesChannelIds: [], languages: [] }} onChange={(): void => {}} />
+      </TranslationProvider>,
+    );
+    await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2));
+    expect(screen.getByText('Webshop')).toBeTruthy();
+    expect(screen.getByText('Sklep')).toBeTruthy();
+    expect(screen.queryByText('Web store')).toBeNull();
+  });
+
+  it('names a channel in a Polish admin’s language', async () => {
+    renderInCore(<ScopePicker value={{ salesChannelIds: [], languages: [] }} onChange={(): void => {}} />, 'pl');
+    await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2));
+    expect(screen.getByText('Web store')).toBeTruthy();
+    expect(screen.getByText('Sklep')).toBeTruthy();
+  });
+});

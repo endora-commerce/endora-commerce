@@ -160,6 +160,20 @@ export interface OrderPaymentStatusApplyPort {
 }
 
 /**
+ * Container name: `orderPaymentStatusLockPort`. Owner: `orders`. Consumer: `returns`.
+ *
+ * Issue #3757 — whether a payment is recorded for an order, read on the **caller's** transaction with
+ * the row locked until it ends. A return settled without a payout commits only while no payment is recorded;
+ * a payment recorded at the same moment waits for that commit, or is seen by it.
+ *
+ * **Owner off:** unreachable, as {@link OrderPaymentStatusApplyPort}.
+ */
+export interface OrderPaymentStatusLockPort {
+  /** `null` when there is no such order. `em` must run in a transaction. */
+  lockPaymentRecorded(em: EntityManager, orderId: string): Promise<boolean | null>;
+}
+
+/**
  * Attempts the follow-up owed by a payment-status settlement after commit.
  *
  * Container name: `orderPaymentSettlementEffectsPort`. Owner: `orders`.
@@ -266,8 +280,21 @@ export interface PaymentPlacementApplyPort {
       paymentMethodId: string;
       amount: string;
       currency: string;
+      /**
+       * The order's total is 0, so nothing is owed: the row is opened paid (issue #3575).
+       * `payments` announces it as `payment.received.v1` once the order is committed.
+       */
+      settled?: boolean;
     },
   ): Promise<PaymentOpened>;
+
+  /**
+   * Keep where the gateway takes the payment, as its adapter answered it, on the open row: the
+   * buyer who leaves that page is sent back to it by `POST /orders/:orderId/payments/retry`.
+   * Whoever holds the address may be able to pay, so an implementation gives it to nobody but
+   * the buyer who may pay the order. `em` is the placement's own transaction.
+   */
+  keepGatewayUrl(em: EntityManager, input: { paymentId: string; url: string }): Promise<void>;
 
   /**
    * Move the row to this module's `deferred` status — the order is to be

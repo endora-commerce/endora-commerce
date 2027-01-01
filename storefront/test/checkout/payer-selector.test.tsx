@@ -33,7 +33,7 @@ const PAYER: CheckoutPayer = {
     { id: 'pa1', recipientName: 'Payer SA', street: 'ul. Płatnika 9', city: 'Kraków', postalCode: '30-001', country: 'PL', phone: null },
   ],
   paymentMethodIds: null,
-  creditAvailable: null,
+  creditAvailable: null, creditCurrency: null,
 };
 
 function section(payers: CheckoutPayer[], initialPayerId: string | null = null): string {
@@ -103,5 +103,28 @@ describe('checkout payer selector (FR-060, FR-061)', () => {
       </CheckoutPayerScope>,
     );
     expect(html).toContain('name="companyInvoice"');
+  });
+});
+
+/** Issue #3309 — an order from a quote keeps the payer the quote names. */
+describe('the payer a quote fixes', () => {
+  const fixed = (initialPayerId: string | null): string =>
+    renderToString(
+      <CheckoutPayerScope payers={[PAYER]} initialPayerId={initialPayerId} fixedBy="quote">
+        <PayerSelector locale="en-US" organizationName="Buyer X" />
+      </CheckoutPayerScope>,
+    );
+
+  it('shows and submits the payer, and offers no other', () => {
+    const html = fixed(PAYER.payerOrganizationId);
+    expect(html).toContain('Paid by Payer SA, as agreed in the quote.');
+    expect(html).toContain(`type="hidden" name="payerOrganizationId" value="${PAYER.payerOrganizationId}"`);
+    expect(html).not.toContain('type="radio"');
+  });
+
+  it('shows the buyer where the quote names the buyer, and submits no payer', () => {
+    const html = fixed(null);
+    expect(html).toContain('Paid by Buyer X, as agreed in the quote.');
+    expect(html).not.toContain('name="payerOrganizationId"');
   });
 });

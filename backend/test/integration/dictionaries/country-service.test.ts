@@ -8,6 +8,7 @@ import { registerTaxCountryReferences } from '../../../../packages/modules/taxes
 import { HttpError } from '@endora-commerce/platform/http';
 import { runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
 import { Country } from '../../helpers/package-entities.js';
+import { dictionariesTransactionBoundCommandBus } from '../../helpers/dictionaries-command-bus.js';
 
 /**
  * T015 / T016 / T017 / T018 / T021 — CountryService invariants
@@ -44,7 +45,12 @@ describe('CountryService — invariants', () => {
     // query the module ships rather than a stub that cannot disagree with it.
     references = new CountryReferenceRegistry();
     registerTaxCountryReferences(references, () => em);
-    service = new CountryService(() => em, undefined, undefined, () => references);
+    service = new CountryService(
+      () => em,
+      dictionariesTransactionBoundCommandBus(() => em),
+      undefined,
+      () => references,
+    );
   });
 
   afterEach(async () => {

@@ -1,11 +1,13 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { ReorderControls } from '@endora-commerce/admin-kit/components';
-import { Badge, Button, FormField, Input, Select, Switch, Textarea } from '@endora-commerce/admin-kit/ui';
+import { LocalizedTextFields, ReorderControls, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
+import { Badge, Button, FormField, Select, Switch } from '@endora-commerce/admin-kit/ui';
 import {
   FORM_LAYOUT_TEXT_LIMITS,
+  LANGUAGE_FALLBACK,
   OPERATOR_KINDS,
+  pickOperatorText,
   type EffectiveText,
   type FormLayoutDetail,
   type FormLayoutLockReason,
@@ -13,7 +15,9 @@ import {
   type OperatorKind,
 } from '@endora-commerce/contracts';
 import {
+  TEXT_KINDS,
   codeLayerOf,
+  longLanguages,
   positionOf,
   resetKind,
   sameState,
@@ -30,7 +34,7 @@ import {
   rowStatusExplanations,
   rowStatusLabels,
 } from '../lib/form-layout-labels.js';
-import { LABEL_LANGUAGES, useLanguageName } from './localized-label.js';
+import { offerFor, withMember, withoutStatus, withText } from './localized-label.js';
 
 type Field = FormLayoutDetail['fields'][number];
 
@@ -41,6 +45,12 @@ export interface FieldRowModel {
   readonly entry: Field | null;
   /** A slot's label from its contributor's bundle, and its module; `null` for a core key or a slot nobody contributes. */
   readonly slot: { readonly label: string | null; readonly module: string } | null;
+  /**
+   * The host label of a core field, already in the reader's language.
+   * `null` for a slot, or a field whose declaration names no `labelKey`.
+   * The group's accessible name stays the key.
+   */
+  readonly label: string | null;
   readonly status: FormLayoutRowStatus;
   /** Whether to show `status` — not for every field of a form whose owner is off, which the page says once. */
   readonly showStatus: boolean;
@@ -59,15 +69,20 @@ export interface FormLayoutFieldRowProps {
   /** What was read: the operator's stored row as a state. */
   readonly stored: OperatorState;
   readonly issues: readonly FieldIssue[];
+  /** The languages a text is written in, as the page read them (issue #2599). */
+  readonly languageOffer: ContentLanguageOffer;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly onChange: (next: OperatorState) => void;
   /** The kit's reorder within the field's section; absent where the field cannot move. */
   readonly move?: { readonly isFirst: boolean; readonly isLast: boolean; readonly onMove: (delta: number) => void };
   readonly onRemove?: () => void;
-  /** The form's sections and core keys, for the position choices. */
+  /** The form's sections and core keys, for the position choices. Values stay the keys. */
   readonly sections: readonly string[];
   readonly formKeys: readonly string[];
+  /** Resolved section titles and core-field labels. A missing key falls back to the key. */
+  readonly sectionLabels: ReadonlyMap<string, string>;
+  readonly fieldLabels: ReadonlyMap<string, string>;
 }
 
 const TEXT_PROPERTY: Readonly<Record<TextKind, 'labels' | 'helps' | 'placeholders'>> = {
@@ -100,11 +115,12 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
   const editable = model.editable;
   const t = useTranslation('custom_fields');
   const { t: translate, language: readerLanguage } = useTranslationContext();
-  const languageName = useLanguageName();
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const panelId = `${baseId}-panel`;
   const { key, entry } = model;
+  /** The texts whose folded languages are open (issue #3775); kept while the row is folded itself. */
+  const [openTexts, setOpenTexts] = useState<ReadonlySet<TextKind>>(() => new Set());
 
   const lockOf = (kind: OperatorKind): FormLayoutLockReason | null => model.locks.find((lock) => lock.kind === kind)?.reason ?? null;
   const accepts = (kind: OperatorKind): boolean => model.accepts.includes(kind);
@@ -116,10 +132,18 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
     }
     return overrideCodeLabels.label(t, issue.code);
   };
+  /** A text's refusal at the languages it is about: a missing one is English's, a long one each that is too long. */
+  const textErrors = (kind: TextKind): Record<string, string> => {
+    const issue = issueOf(kind);
+    const text = issueText(issue);
+    if (issue === undefined || text === undefined) return {};
+    const long = issue.code === 'too-long' ? longLanguages(kind, state[TEXT_PROPERTY[kind]]) : [];
+    return Object.fromEntries((long.length > 0 ? long : [LANGUAGE_FALLBACK]).map((language) => [language, text]));
+  };
   const codeModule = (predicate: (values: Field['code'][number]['values']) => boolean): string | null =>
     entry?.code.find((layer) => predicate(layer.values))?.module ?? null;
   // A code layer's text is a key of its own module's bundle (FR-021).
-  const textOf = (text: EffectiveText): string => (text.source === 'code' ? translate(text.module, text.key) : (text.text[readerLanguage] ?? ''));
+  const textOf = (text: EffectiveText): string => (text.source === 'code' ? translate(text.module, text.key) : pickOperatorText(text.text, readerLanguage, null));
 
   const change = (next: OperatorState): void => props.onChange(next);
   const resetButton = (kind: OperatorKind): ReactNode => {
@@ -146,12 +170,14 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
     );
   };
 
+  const sectionName = (key: string): string => props.sectionLabels.get(key) ?? key;
+  const fieldName = (key: string): string => props.fieldLabels.get(key) ?? key;
   const describePosition = (position: OperatorPosition): string =>
     position.before !== undefined
-      ? t('formLayout.position.before', { field: position.before })
+      ? t('formLayout.position.before', { field: fieldName(position.before) })
       : position.after !== undefined
-        ? t('formLayout.position.after', { field: position.after })
-        : t('formLayout.position.section', { section: position.section ?? '' });
+        ? t('formLayout.position.after', { field: fieldName(position.after) })
+        : t('formLayout.position.section', { section: sectionName(position.section ?? '') });
 
   // --- the always-visible layers --------------------------------------------------------
   const operatorKinds = OPERATOR_KINDS.filter((kind) => setsKind(stored, kind));
@@ -160,7 +186,7 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
     layers.push(
       entry?.core == null
         ? t('formLayout.layer.coreNone')
-        : t(entry.core.required ? 'formLayout.layer.coreRequired' : 'formLayout.layer.core', { section: entry.core.section }),
+        : t(entry.core.required ? 'formLayout.layer.coreRequired' : 'formLayout.layer.core', { section: sectionName(entry.core.section) }),
     );
     for (const layer of entry?.code ?? []) {
       layers.push(t('formLayout.layer.code', { origin: originLabels.label(t, layer.origin), module: layer.module, kinds: kindList(t, layer.kinds) }));
@@ -175,42 +201,36 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
   const textGroup = (kind: TextKind): ReactNode => {
     if (!accepts(kind)) return null;
     const property = TEXT_PROPERTY[kind];
-    const issue = issueOf(kind);
-    const errorId = `${baseId}-${kind}-error`;
+    // The languages' status line is said once, at the row's first text.
+    const all = offerFor(props.languageOffer, Object.keys(stored[property]));
+    const offer = TEXT_KINDS.find((text) => accepts(text.kind))?.kind === kind ? all : withoutStatus(all);
     const code = codeLayerOf(entry ?? undefined, kind);
-    const Control = kind === 'help' ? Textarea : Input;
     return (
       <fieldset key={kind} className="space-y-2">
         <legend className="text-sm font-medium">{t(`formLayout.input.texts.${kind}`)}</legend>
         {code !== null ? (
           <p className="text-xs text-muted-foreground">{t('formLayout.input.codeValue', { module: code.module, text: textOf(code.text) })}</p>
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {LABEL_LANGUAGES.map((language) => (
-            <FormField key={language} label={t(`formLayout.input.${kind}`, { language: languageName(language) })}>
-              {(control): ReactNode => (
-                <Control
-                  {...control}
-                  {...(kind === 'help' ? { rows: 2 } : {})}
-                  lang={language}
-                  value={state[property][language] ?? ''}
-                  readOnly={!editable}
-                  {...(issue === undefined
-                    ? {}
-                    : { 'aria-invalid': true as const, 'aria-describedby': [control['aria-describedby'], errorId].filter(Boolean).join(' ') })}
-                  onChange={(event: { target: { value: string } }): void =>
-                    change({ ...state, [property]: { ...state[property], [language]: event.target.value } })
-                  }
-                />
-              )}
-            </FormField>
-          ))}
-        </div>
-        {issue !== undefined ? (
-          <p id={errorId} className="text-sm text-destructive">
-            {issueText(issue)}
-          </p>
-        ) : null}
+        {offer === null ? null : (
+          <LocalizedTextFields
+            idBase={`${baseId}-${kind}`}
+            offer={offer}
+            source="translationLanguages"
+            values={state[property]}
+            onChange={(language, text): void => change({ ...state, [property]: withText(state[property], language, text) })}
+            fieldLabel={(language): string => t(`formLayout.input.${kind}`, { language })}
+            multiline={kind === 'help'}
+            disabled={!editable}
+            errors={textErrors(kind)}
+            // English is required, so it stays in view.
+            fold={{
+              name: t('formLayout.input.textOf', { kind: t(`formLayout.input.texts.${kind}`), field: model.label ?? model.slot?.label ?? key }),
+              open: openTexts.has(kind),
+              onOpenChange: (open): void => setOpenTexts((current) => withMember(current, kind, open)),
+              always: [LANGUAGE_FALLBACK],
+            }}
+          />
+        )}
         {resetButton(kind)}
       </fieldset>
     );
@@ -238,21 +258,21 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
             <optgroup label={t('formLayout.position.sections')}>
               {props.sections.map((section) => (
                 <option key={section} value={`section:${section}`}>
-                  {t('formLayout.position.section', { section })}
+                  {t('formLayout.position.section', { section: sectionName(section) })}
                 </option>
               ))}
             </optgroup>
             <optgroup label={t('formLayout.position.beforeGroup')}>
               {anchors.map((anchor) => (
                 <option key={anchor} value={`before:${anchor}`}>
-                  {t('formLayout.position.before', { field: anchor })}
+                  {t('formLayout.position.before', { field: fieldName(anchor) })}
                 </option>
               ))}
             </optgroup>
             <optgroup label={t('formLayout.position.afterGroup')}>
               {anchors.map((anchor) => (
                 <option key={anchor} value={`after:${anchor}`}>
-                  {t('formLayout.position.after', { field: anchor })}
+                  {t('formLayout.position.after', { field: fieldName(anchor) })}
                 </option>
               ))}
             </optgroup>
@@ -299,6 +319,7 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
         <span id={nameId} className="font-mono text-sm font-medium break-all">
           {key}
         </span>
+        {model.label !== null ? <span className="text-sm text-muted-foreground">{model.label}</span> : null}
         {model.slot?.label ? <span className="text-sm text-muted-foreground">{model.slot.label}</span> : null}
         {entry?.core?.required ? <Badge variant="secondary">{t('formLayout.field.required')}</Badge> : null}
         {model.showStatus && model.status !== 'active' ? <Badge variant="warning">{rowStatusLabels.label(t, model.status)}</Badge> : null}

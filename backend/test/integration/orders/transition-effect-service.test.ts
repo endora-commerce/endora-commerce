@@ -59,7 +59,7 @@ describe('OrderTransitionEffectService (spec 142, T08)', () => {
   const service = (): OrderTransitionEffectService =>
     new OrderTransitionEffectService({
       emFactory,
-      handlers: { 'stock.release': stock, 'credit.release': credit },
+      handlers: { 'stock.release': stock, 'credit.release': credit, 'stock.consume': stock },
       isPresent: (moduleId) => !absent.has(moduleId),
       log: { info: () => undefined, warn, error: () => undefined },
     });

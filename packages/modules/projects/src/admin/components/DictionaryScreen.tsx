@@ -1,72 +1,101 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Plus, ThumbsDown, UsersRound } from 'lucide-react';
-import {
-  LANGUAGE_FALLBACK,
-  PROJECT_DICTIONARY_NAME_MAX,
-  SUPPORTED_LANGUAGES,
-  type ProjectRole,
-  type SupportedLanguage,
-} from '@endora-commerce/contracts';
-import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, Input, Label } from '@endora-commerce/admin-kit/ui';
+import { Building2, Plus, ThumbsDown, UsersRound } from 'lucide-react';
+import { LANGUAGE_FALLBACK, PROJECT_DICTIONARY_NAME_MAX, type ProjectRole } from '@endora-commerce/contracts';
+import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
   ListToolbar,
+  LocalizedTextFields,
   ModalDialog,
   ResponsiveTable,
   RowActionMenu,
   RowActionMenuItem,
   RowActionMenuSeparator,
+  contentLanguageName,
+  localizedTextToSave,
+  useTranslationLanguageOffer,
+  type ContentLanguageOffer,
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { projectsApi, type ProjectDictionaryKind } from '../api.js';
 import { errorMessage } from '../lib/labels.js';
 import { ProjectConfigurationTabs } from './ProjectConfigurationTabs.js';
 
-/** A Project Role or a loss reason — one shape (`contracts/src/projects.ts`). */
+/** A Project Role, a loss reason or an Organization role — one shape (`contracts/src/projects.ts`). */
 type Entry = ProjectRole;
 
 /** The i18n key prefix of each dictionary's own sentences. */
-const PREFIX: Record<ProjectDictionaryKind, 'roles' | 'lossReasons'> = {
+const PREFIX: Record<ProjectDictionaryKind, 'roles' | 'lossReasons' | 'organizationRoles'> = {
   roles: 'roles',
   'loss-reasons': 'lossReasons',
+  'organization-roles': 'organizationRoles',
 };
 
 /**
  * A page description only where it states a rule the screen does not show:
- * a project role grants no permission. The loss reasons need none (UX audit
- * WORK-11).
+ * a project role grants no permission, and neither does an Organization role
+ * (`specs/223-project-value-and-parties/` FR-031). The loss reasons need none
+ * (UX audit WORK-11).
  */
-const DESCRIPTION: Record<ProjectDictionaryKind, 'roles.description' | null> = {
+const DESCRIPTION: Record<ProjectDictionaryKind, 'roles.description' | 'organizationRoles.description' | null> = {
   roles: 'roles.description',
   'loss-reasons': null,
+  'organization-roles': 'organizationRoles.description',
+};
+
+/**
+ * What the empty list is for and what changes once an entry exists, where the
+ * title alone does not say it (`specs/223-project-value-and-parties/`
+ * `contracts/admin-surfaces.md` §2): the Organization roles start empty (FR-027).
+ */
+const EMPTY_DESCRIPTION: Record<ProjectDictionaryKind, 'organizationRoles.empty.description' | null> = {
+  roles: null,
+  'loss-reasons': null,
+  'organization-roles': 'organizationRoles.empty.description',
 };
 
 /** The decorative icon of each dictionary's empty state. */
 const EMPTY_ICON: Record<ProjectDictionaryKind, ReactNode> = {
   roles: <UsersRound size={20} />,
   'loss-reasons': <ThumbsDown size={20} />,
+  'organization-roles': <Building2 size={20} />,
 };
 
-/** The fallback language first: its name is the row's default name, so it is the one required. */
-const LANGUAGES: readonly SupportedLanguage[] = [
-  LANGUAGE_FALLBACK,
-  ...SUPPORTED_LANGUAGES.filter((language) => language !== LANGUAGE_FALLBACK),
-];
+/** Each dictionary's list, read whole. */
+const LIST: Record<ProjectDictionaryKind, (options: { active: boolean }) => Promise<Entry[]>> = {
+  roles: (options) => projectsApi.listRoles(options),
+  'loss-reasons': (options) => projectsApi.listLossReasons(options),
+  'organization-roles': (options) => projectsApi.listOrganizationRoles(options),
+};
+
+/**
+ * The languages a row is named in: every enabled translation language (the
+ * Languages screen), plus any language the row already stores, with the
+ * fallback language first — its name is the row's default name, so it is the
+ * one required (owner ruling of 2026-12-15 on #2583).
+ */
+function fallbackFirst(offer: ContentLanguageOffer): ContentLanguageOffer {
+  return {
+    ...offer,
+    editable: [LANGUAGE_FALLBACK, ...offer.editable.filter((language) => language !== LANGUAGE_FALLBACK)],
+  };
+}
 
 export interface DictionaryScreenProps {
   kind: ProjectDictionaryKind;
 }
 
 /**
- * The screen of one configuration dictionary of `projects` — Project Roles or
- * loss reasons (`specs/163-projects-and-tasks/`, User Story 4;
+ * The screen of one configuration dictionary of `projects` — Project Roles,
+ * loss reasons or Organization roles (`specs/163-projects-and-tasks/`, User Story 4;
  * `contracts/admin-surfaces.md` §2, "Dictionary screens").
  *
- * Every row with its name in each admin language; built-in rows marked. Rows
- * are added and renamed in a dialog with one field per admin language — the
- * fallback language's name is required and is the row's default name —
+ * Every row with its name in each enabled translation language; built-in rows
+ * marked. Rows are added and renamed in a dialog with one field per enabled
+ * translation language and per language the row already stores (issue #2583)
+ * — the fallback language's name is required and is the row's default name —
  * archived and restored from the row's menu, and deleted behind a
  * confirmation. A built-in row's delete is shown disabled with the reason, so
  * the rule is visible rather than a missing entry. Archived rows are listed on
@@ -77,7 +106,10 @@ export interface DictionaryScreenProps {
  */
 export function DictionaryScreen({ kind }: DictionaryScreenProps): ReactNode {
   const t = useTranslation('projects');
+  const { language: adminLanguage } = useTranslationContext();
   const prefix = PREFIX[kind];
+  // A column per enabled translation language, once they are known (issue #2583).
+  const languages = fallbackFirst(useTranslationLanguageOffer([])).editable;
   const [showArchived, setShowArchived] = useState(false);
   const [rows, setRows] = useState<Entry[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -95,7 +127,7 @@ export function DictionaryScreen({ kind }: DictionaryScreenProps): ReactNode {
     setError(null);
     try {
       const options = { active: !showArchived };
-      const entries = await (kind === 'roles' ? projectsApi.listRoles(options) : projectsApi.listLossReasons(options));
+      const entries = await LIST[kind](options);
       if (current !== sequence.current) return;
       setRows(entries);
       setLoaded(true);
@@ -126,10 +158,10 @@ export function DictionaryScreen({ kind }: DictionaryScreenProps): ReactNode {
   };
 
   const columns: ResponsiveColumn<Entry>[] = [
-    ...LANGUAGES.map(
+    ...languages.map(
       (language, index): ResponsiveColumn<Entry> => ({
         id: `name-${language}`,
-        header: t('dictionary.col.name', { language: t(`dictionary.language.${language}`) }),
+        header: t('dictionary.col.name', { language: contentLanguageName(language, adminLanguage) }),
         primary: index === 0,
         render: (entry) =>
           index === 0 ? (
@@ -229,7 +261,14 @@ export function DictionaryScreen({ kind }: DictionaryScreenProps): ReactNode {
               </RowActionMenuItem>
             </RowActionMenu>
           )}
-          emptyState={<EmptyState icon={EMPTY_ICON[kind]} title={t(`${prefix}.empty.title`)} action={add} />}
+          emptyState={
+            <EmptyState
+              icon={EMPTY_ICON[kind]}
+              title={t(`${prefix}.empty.title`)}
+              description={EMPTY_DESCRIPTION[kind] ? t(EMPTY_DESCRIPTION[kind]) : undefined}
+              action={add}
+            />
+          }
         />
       </ListPage>
 
@@ -270,24 +309,27 @@ interface EntryDialogProps {
   onSaved: () => void;
 }
 
-/** Adding or renaming a row: one name per admin language, the fallback language's required. */
+/**
+ * Adding or renaming a row: one name per enabled translation language, the
+ * fallback language's required. The form holds the whole stored map and sends
+ * it back with its changes, so a name in a language switched off since is
+ * shown, editable, and kept on save; a cleared one is left out.
+ */
 function EntryDialog({ kind, entry, title, onClose, onSaved }: EntryDialogProps): ReactNode {
   const t = useTranslation('projects');
   const tCore = useTranslation('core');
   const formId = useId();
-  const [names, setNames] = useState<Record<string, string>>(() =>
-    Object.fromEntries(LANGUAGES.map((language) => [language, entry?.name[language] ?? ''])),
-  );
+  const [names, setNames] = useState<Record<string, string>>(() => ({ ...(entry?.name ?? {}) }));
+  const offer = fallbackFirst(useTranslationLanguageOffer(Object.keys(entry?.name ?? {})));
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fallbackLabel = t(`dictionary.language.${LANGUAGE_FALLBACK}`);
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    const name = Object.fromEntries(
-      LANGUAGES.map((language) => [language, (names[language] ?? '').trim()]).filter(([, value]) => value !== ''),
-    ) as Record<string, string>;
+    const name = localizedTextToSave(
+      Object.fromEntries(Object.entries(names).map(([language, value]) => [language, value.trim()])),
+    );
     const defaultName = name[LANGUAGE_FALLBACK];
     if (!defaultName) {
       setMissing(true);
@@ -324,36 +366,22 @@ function EntryDialog({ kind, entry, title, onClose, onSaved }: EntryDialogProps)
       }
     >
       <form id={formId} className="space-y-4" noValidate onSubmit={(event): void => void submit(event)}>
-        {LANGUAGES.map((language) => {
-          const id = `${formId}-${language}`;
-          const isFallback = language === LANGUAGE_FALLBACK;
-          const invalid = isFallback && missing;
-          const describedBy = isFallback ? [`${id}-hint`, invalid ? `${id}-error` : null].filter(Boolean).join(' ') : undefined;
-          return (
-            <div key={language} className="space-y-1">
-              <Label htmlFor={id}>{t('dictionary.field.name', { language: t(`dictionary.language.${language}`) })}</Label>
-              <Input
-                id={id}
-                value={names[language] ?? ''}
-                maxLength={PROJECT_DICTIONARY_NAME_MAX}
-                required={isFallback}
-                aria-invalid={invalid || undefined}
-                aria-describedby={describedBy}
-                onChange={(event): void => setNames((current) => ({ ...current, [language]: event.target.value }))}
-              />
-              {isFallback ? (
-                <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-                  {t('dictionary.field.fallbackHint')}
-                </p>
-              ) : null}
-              {invalid ? (
-                <p id={`${id}-error`} className="text-xs text-destructive">
-                  {t('dictionary.field.required', { language: fallbackLabel })}
-                </p>
-              ) : null}
-            </div>
-          );
-        })}
+        <LocalizedTextFields
+          idBase={`${formId}-name`}
+          source="translationLanguages"
+          offer={offer}
+          values={names}
+          maxLength={PROJECT_DICTIONARY_NAME_MAX}
+          requireFirst
+          // The fallback language's field comes first, and is the one required.
+          error={missing ? t('dictionary.field.required') : null}
+          hint={t('dictionary.field.fallbackHint')}
+          fieldLabel={(language): string => t('dictionary.field.name', { language })}
+          onChange={(language, value): void => {
+            setNames((current) => ({ ...current, [language]: value }));
+            if (missing) setMissing(false);
+          }}
+        />
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

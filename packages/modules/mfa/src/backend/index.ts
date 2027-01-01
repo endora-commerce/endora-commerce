@@ -13,11 +13,13 @@ import type {
   CustomerPasswordVerificationPort,
   CustomerAccountPreferencePort,
   CustomerSignInCompletionPort,
+  CustomerSocialLoginPort,
   MfaAdminEnforcementPort,
   MfaDeactivationGuardPort,
   MfaEnrolmentCountPort,
   MfaEnrolmentStatePort,
   MfaLoginPort,
+  OrganizationDetailsPort,
   OrganizationPermissionPort,
   PermissionReadPort,
   SettingNoticeRegistryPort,
@@ -41,6 +43,7 @@ import {
   parseEncryptionKeyList,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { registerCustomerErasure } from './customer-erasure.js';
 import type { SettingsReader } from './services/mfa-policy-resolver.js';
 import {
   OpenIdOAuthProvider,
@@ -59,6 +62,7 @@ import { MfaDeactivationGuardService } from './services/mfa-deactivation-guard.s
 import { MfaEnrolmentStateService } from './services/mfa-enrolment-state.service.js';
 import { MfaAdminEnforcementService } from './services/mfa-admin-enforcement.service.js';
 import { warnOfUnenforceableRoleRequirements } from './services/role-requirement-boot-warning.js';
+import { createSocialAccountResolvers } from './services/social-account-resolvers.js';
 import type { SocialIdentityDeps } from './services/social-identity-service.js';
 import { createCustomerChannelAccess } from './services/customer-channel-access.js';
 import {
@@ -125,8 +129,8 @@ import { MfaOrganizationMergeParticipant, type MfaMergeParticipantDeps } from '.
  * The remaining three names are genuinely independent:
  *
  *  - `mfaOauthProvider` — absent on a deployment with no social sign-in.
- *  - `mfaSocialAccountResolvers` — same, and separately omissible because a
- *    deployment can carry the provider without standalone registration.
+ *  - `mfaSocialAccountResolvers` — the accounts a social sign-in may end in,
+ *    by default the ports of `customer_accounts` and `admin_users`.
  *  - `mfaDefaultChannelIdResolver` — defaults to `async () => null`, which is
  *    exactly the `?? null` both roots already spell at the call site.
  *
@@ -190,7 +194,7 @@ export interface MfaCradle {
   };
   readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   readonly mfaOauthProvider: OAuthProviderPort | undefined;
-  readonly mfaSocialAccountResolvers: SocialIdentityDeps | undefined;
+  readonly mfaSocialAccountResolvers: SocialIdentityDeps;
   readonly mfaDefaultChannelIdResolver: () => Promise<string | null>;
   readonly mfaBaseUrls: MfaBaseUrls;
   readonly mfa: { handle: () => MfaModuleHandle; plugin: unknown };
@@ -200,6 +204,8 @@ export interface MfaCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ mfaCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // `specs/192-organization-merge/` T054 — this module's part of an
   // Organization merge, under the key its manifest declares.
   const mergeDeps = (): MfaMergeParticipantDeps => ctx.cradle<MfaMergeParticipantDeps>();
@@ -236,8 +242,16 @@ export function registerModule(ctx: ModuleContext): void {
         return config.google || config.microsoft ? new OpenIdOAuthProvider(config) : undefined;
       })
       .singleton(),
+    // Issue #3110 — it defaulted to `undefined`, so an instance registered no social sign-in route whatever
+    // its environment configured. A composition may still contribute its own.
     mfaSocialAccountResolvers: ctx
-      .asFunction((): SocialIdentityDeps | undefined => undefined)
+      .asFunction(
+        (): SocialIdentityDeps =>
+          createSocialAccountResolvers(
+            lazyPort<CustomerSocialLoginPort>(ctx, 'customerSocialLoginPort'),
+            lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          ),
+      )
       .singleton(),
     // `null` means "no system-default sales channel", which is what both roots
     // already fall back to when the resolver finds none.
@@ -318,6 +332,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `Session` entity stays behind the boundary, where its `tokenHash`
             // belongs.
             sessionService: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
+            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             // Issue #349 — the administrator's role, for its two-factor flag.
             // `admin_roles`' published `permissionService`, a proxy like every
             // port here; `admin_roles` is `nonDeactivatable` and in this
@@ -401,7 +416,7 @@ export function registerModule(ctx: ModuleContext): void {
               return salesChannelId ? resolution.getById(salesChannelId) : resolution.getSystemDefault();
             },
             ...(oauthProvider === undefined ? {} : { oauthProvider }),
-            ...(socialAccountResolvers === undefined ? {} : { socialAccountResolvers }),
+            socialAccountResolvers,
           });
         },
       )

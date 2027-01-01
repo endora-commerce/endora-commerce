@@ -136,19 +136,34 @@ describe('RfqDetail — Modify with groups (T030)', () => {
     const hall = region('Hall');
     // 2 × 10 + 4 × 5 = 40 net, 9.20 VAT, 49.20 gross; reference 2 × 12 + 4 × 6 = 48 → 8.00 discount.
     expect(hall).toHaveTextContent('2 items');
-    expect(hall).toHaveTextContent('Net 40.00 PLN');
-    expect(hall).toHaveTextContent('VAT 9.20 PLN');
-    expect(hall).toHaveTextContent('Gross 49.20 PLN');
-    expect(hall).toHaveTextContent('Discount 8.00 PLN');
+    expect(hall).toHaveTextContent('Net PLN 40.00');
+    expect(hall).toHaveTextContent('VAT PLN 9.20');
+    expect(hall).toHaveTextContent('Gross PLN 49.20');
+    expect(hall).toHaveTextContent('Discount PLN 8.00');
     // Washer has no reference: no discount there.
     expect(region('Ungrouped')).toHaveTextContent('1 item');
     expect(region('Ungrouped')).not.toHaveTextContent('Discount');
 
     const bolt = within(hall).getByRole('group', { name: 'Bolt' });
-    const agreed = within(bolt).getByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' });
+    const agreed = within(bolt).getByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' });
     await userEvent.clear(agreed);
     await userEvent.type(agreed, '11');
-    expect(region('Hall')).toHaveTextContent('Net 42.00 PLN');
+    expect(region('Hall')).toHaveTextContent('Net PLN 42.00');
+  });
+
+  // Issue #3290 — an open quote's lines can have different rates.
+  it('counts a section’s VAT at its lines’ own rates while editing', async () => {
+    const base = groupedPayload();
+    const rates: Record<string, number> = { [L1]: 0.23, [L2]: 0.08, [L3]: 0.08 };
+    await openModify({
+      ...base,
+      taxRate: 0,
+      taxRateStatus: 'mixed',
+      items: (base['items'] as Array<Record<string, unknown>>).map((it) => ({ ...it, taxRate: rates[it['id'] as string] })),
+    });
+    // 20 net at 23 % and 20 at 8 %.
+    expect(region('Hall')).toHaveTextContent('VAT PLN 6.20');
+    expect(region('Hall')).toHaveTextContent('Gross PLN 46.20');
   });
 
   it('saves groups and each line’s groupKey in display order with the revision', async () => {
@@ -292,7 +307,7 @@ describe('RfqDetail — Overview with groups (FR-032)', () => {
     const hallAt = rows.findIndex((text) => text === 'Hall');
     expect(rows[hallAt + 1]).toContain('Bolt');
     expect(rows[hallAt + 2]).toContain('Nut');
-    expect(rows[hallAt + 3]).toContain('Net 40.00 PLN');
+    expect(rows[hallAt + 3]).toContain('Net PLN\u00a040.00');
     // Approved: no Modify tab, nothing to drag or rename.
     expect(screen.queryByRole('tab', { name: /rfq\.detail\.tabs\.modify/ })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Group name' })).toBeNull();
@@ -310,5 +325,62 @@ describe('RfqDetail — Overview with groups (FR-032)', () => {
     const headers = within(table).getAllByRole('columnheader').map((cell) => cell.textContent);
     expect(headers).not.toContain('Ungrouped');
     expect(within(table).queryByText(/Net 40\.00/)).toBeNull();
+  });
+});
+
+/** Issue #3166 — a quote that became an order shows the VAT its order was placed with. */
+describe('RfqDetail — the VAT of a quote that became an order', () => {
+  const ordered = (taxRateStatus: string, rates: Record<string, number>): Record<string, unknown> => {
+    const base = groupedPayload('Completed');
+    return {
+      ...base,
+      taxRate: 0,
+      taxRateStatus,
+      items: (base['items'] as Array<Record<string, unknown>>).map((it) => ({ ...it, taxRate: rates[it['id'] as string] ?? 0 })),
+    };
+  };
+  const open = async (payload: Record<string, unknown>): Promise<string> => {
+    answer(payload);
+    renderRfqDetail(RfqDetail, 'en', BUNDLE_WITH_GROUPS);
+    return (await screen.findByText('Washer')).closest('table')!.textContent!;
+  };
+
+  it('prints one VAT row per rate, and a group’s VAT at its lines’ own rates', async () => {
+    // Hall: 20 net at 23 % and 20 at 8 % = 6.20; Washer: 10 at 8 %. In all 4.60 + 2.40.
+    const text = await open(ordered('mixed', { [L1]: 0.23, [L2]: 0.08, [L3]: 0.08 }));
+    expect(text).toContain('Net PLN\u00a040.00 · VAT PLN\u00a06.20 · Gross PLN\u00a046.20');
+    // The totals' labels are the host's `core` keys, passthrough here.
+    expect(text).toMatch(/netLabelPLN\s50\.00.*taxLabelPLN\s2\.40.*taxLabelPLN\s4\.60.*PLN\s57\.00/);
+  });
+
+  it('prints the net and names no VAT when its order cannot be read', async () => {
+    const text = await open(ordered('unknown', {}));
+    expect(text).toContain('Net PLN\u00a040.00');
+    expect(text).not.toContain('VAT');
+    expect(text).not.toContain('Gross');
+  });
+});
+
+/** Issue #3309 — the note under the totals names whose VAT they show. */
+describe('RfqDetail — whose VAT an open quote shows', () => {
+  const org = (organizationId: string) => ({ organizationId, name: organizationId, taxId: null, address: null, deleted: false });
+  const contact = { customerAccountId: 'acc', name: 'Anna', email: 'anna@example.test', organizationId: 'buyer', role: 'branch', status: 'active' };
+  const fixedAt = '2026-12-01T10:00:00.000Z';
+
+  it.each([
+    ['a fixed payer', 'payer', fixedAt, true, 'payer'],
+    ['the payer of a draft the customer has not been given', 'payer', null, false, 'payer'],
+    ['a payer the customer is not shown yet', 'payer', null, true, 'buyer'],
+    ['the buyer as payer', 'buyer', fixedAt, true, 'buyer'],
+  ] as const)('%s', async (_what, payer, payerFixedAt, sharedWithCustomer, whose) => {
+    const base = groupedPayload('Pending');
+    answer({
+      ...base,
+      taxRate: 0.23,
+      sharedWithCustomer,
+      parties: { branch: org('buyer'), payer: { ...org(payer), kind: 'linked' }, contact, payerFixedAt, payerChangeable: 'none' },
+    });
+    renderRfqDetail(RfqDetail, 'en', BUNDLE_WITH_GROUPS);
+    expect(await screen.findByText(new RegExp(`^VAT is shown for the ${whose}\\.`))).toBeInTheDocument();
   });
 });

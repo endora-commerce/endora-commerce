@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Worker } from 'bullmq';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
@@ -22,9 +22,15 @@ import {
   type TaxServicePort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, SalesChannel, storefrontAddressFor } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { ArtefactStore, type ArtefactStorePort } from './services/artefact-store.js';
+import {
+  createProductFeedRefusal,
+  createProductFeedSelectionRefusal,
+  createProductFeedViewer,
+  type ProductFeedActorRestriction,
+} from './product-visibility-refusal.js';
 import {
   NoopFeedTokenCache,
   RedisFeedTokenCache,
@@ -35,6 +41,7 @@ import {
   type AnonymousPriceResolver,
   type NamedListPriceResolver,
   type PublicImageUrlResolver,
+  type VariantAvailabilityResolver,
 } from './services/feed-generation.service.js';
 import { FeedRunService } from './services/feed-run.service.js';
 import {
@@ -68,6 +75,8 @@ import {
   type FeedScheduler,
   type ReconcileResult,
 } from './services/queues/feed-scheduler.js';
+import { EarlyRunService } from './services/early-run.service.js';
+import { FeedChangeMarker } from './services/feed-change-marker.js';
 import {
   DEFAULT_STALE_CLAIM_TIMEOUT_MINUTES,
   FeedRunReaperService,
@@ -166,14 +175,14 @@ type ModuleAttach = (app: FastifyInstance) => Promise<void>;
 
 /**
  * Availability indication, injected as a lambda — never a raw `stock_levels`
- * read. Only `inStock` is consumed: a feed's `availability` field is a binary
- * in-stock / out-of-stock signal, not a quantity, so the module deliberately
- * asks for less than the inventory service returns.
+ * read. Only `inStock` and `backorder` are consumed: a feed's `availability` field
+ * is a signal, not a quantity, so the module deliberately asks for less than the
+ * inventory service returns.
  */
 export type FeedAvailabilityResolver = (
   productIds: string[],
   salesChannelId: string,
-) => Promise<Map<string, { inStock: boolean }>>;
+) => Promise<Map<string, { inStock: boolean; backorder?: true }>>;
 
 /**
  * Category-subtree expansion, injected as a lambda for the same reason
@@ -193,7 +202,8 @@ export interface ProductFeedsSettingsReader {
 /** The four typed reads this module makes of its own settings. */
 export interface ProductFeedsSettingsAccess {
   getNumber(code: string, fallback: number): Promise<number>;
-  getStringForChannel(code: string, salesChannelId: string, fallback: string): Promise<string>;
+  /** Where links to the channel's shop start; empty when no usable address is configured. */
+  storefrontAddress(salesChannelId: string): Promise<string>;
   getBoolean(code: string, fallback: boolean): Promise<boolean>;
   getString(code: string, fallback: string): Promise<string>;
 }
@@ -203,7 +213,7 @@ export interface ProductFeedsSettingsAccess {
  *
  * Three of the four are **platform-wide** (`null`): a run's page size, its
  * concurrency and its artefact retention are properties of the job runner, not
- * of a storefront. Only `getStringForChannel` names a channel, and it is the
+ * of a storefront. Only `storefrontAddress` names a channel, and it is the
  * one that genuinely varies per feed.
  *
  * The three used to pass the nil UUID — a well-formed id that addresses no row,
@@ -238,18 +248,16 @@ export function productFeedsSettingsAccess(
         return fallback;
       }
     },
-    async getStringForChannel(
-      code: string,
-      salesChannelId: string,
-      fallback: string,
-    ): Promise<string> {
-      try {
-        const value = await settings.get(code, salesChannelId, z.string());
-        return value.trim() !== '' ? value.trim() : fallback;
-      } catch (error) {
-        rethrowIfModuleDisabled(error);
-        return fallback;
-      }
+    async storefrontAddress(salesChannelId: string): Promise<string> {
+      const address = await storefrontAddressFor(async (id) => {
+        try {
+          return await settings.get('sales_channels.storefront_url', id, z.string());
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          return null;
+        }
+      }, salesChannelId);
+      return address ?? '';
     },
     async getBoolean(code: string, fallback: boolean): Promise<boolean> {
       try {
@@ -328,9 +336,25 @@ export interface FeedPricingPort extends NamedListPricePort {
   }): Promise<Map<string, { amount: string; isSale: boolean } | null>>;
 }
 
+type FeedPriceLine = Parameters<FeedPricingPort['resolveLinePrices']>[0]['lines'][number];
+
 export interface ProductFeedsModuleOptions {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
+  /**
+   * `specs/202-product-visibility-rules/` D27 (FR-087, TM-22) — whether the acting administrator's
+   * product visibility is restricted. A restricted administrator is refused feed create, duplicate,
+   * token rotate, both file downloads and the delivery target update; since D28 – D30 (FR-105 –
+   * FR-107) they also get the masked link on every feed answer, and both previews, the run issue
+   * list and its export are narrowed through `narrowerFor`. Required: a composition
+   * without it fails to compile rather than serve feed files nobody checked. The module's own
+   * composition answers it from `adminProductVisibilityPort` through the `degrades-without` shell.
+   */
+  feedActorRestriction: ProductFeedActorRestriction;
+  /** The acting administrator of a request that passed `requireAdmin` (spec 202, FR-087). */
+  resolveAdminUserId: (request: FastifyRequest) => string;
+  /** The module's logger — each refusal of FR-087 is reported on it. */
+  log: Pick<PlatformLogger, 'warn'>;
   commandBus: CommandBus;
   eventBus: ProductFeedsEventBus;
   /**
@@ -373,6 +397,8 @@ export interface ProductFeedsModuleOptions {
   /** Feed validation refuses a price list that no longer exists (FR-021). */
   priceLists: PriceListReadPort;
   resolveAvailability: FeedAvailabilityResolver;
+  /** Issue #3571 — the same for variants, by variant id. */
+  resolveVariantAvailability: VariantAvailabilityResolver;
   /** Category-subtree expansion for the criteria compiler (FR-025). */
   expandCategoryProductIds: FeedCategoryExpander;
   /**
@@ -408,6 +434,8 @@ export interface ProductFeedsModuleOptions {
   redis?: Redis;
   /** Start this module's BullMQ consumer here (`BACKEND_ROLE !== 'api'`). */
   runWorkers?: boolean;
+  /** Whether an operator has the module on now (issue #439). Absent: always. */
+  isPresent?: () => boolean;
   /** Override the scheduler (tests, overlay). Defaults to the no-op. */
   scheduler?: FeedScheduler;
   /** Override the artefact store (tests, overlay). */
@@ -450,6 +478,10 @@ export interface ProductFeedsModuleHandle {
   runs: FeedRunService;
   /** Releases claims held by a worker that died (FR-036). */
   reaper: FeedRunReaperService;
+  /** Records on the feeds that a product started or stopped being sellable (issue #439). */
+  changeMarker: FeedChangeMarker;
+  /** Starts the early runs that are due; the worker's five-minute tick calls it. */
+  earlyRuns: EarlyRunService;
   /** Bounded artefact history — object first, then row (FR-052). */
   retention: ArtefactRetentionService;
   /** Postgres → Redis schedule reconciliation (FR-031). */
@@ -556,8 +588,17 @@ export function productFeedsModule(
   const resolveAnonymousPrice: AnonymousPriceResolver = async (input) => {
     const out = new Map<string, { amount: string; isSale: boolean }>();
     if (input.products.length === 0) return out;
+    // Issue #3571 — one line per variant where the feed lists variants, else one per product.
+    const variantIds = new Map<string, string[]>();
+    for (const variant of input.variants ?? []) {
+      variantIds.set(variant.parentProductId, [...(variantIds.get(variant.parentProductId) ?? []), variant.id]);
+    }
     const resolved = await options.pricingService.resolveLinePrices({
-      lines: input.products.map((product) => ({ key: product.id, product, variantId: null, quantity: 1 })),
+      lines: input.products.flatMap((product): FeedPriceLine[] => {
+        const own = variantIds.get(product.id);
+        if (!own) return [{ key: product.id, product, variantId: null, quantity: 1 }];
+        return own.map((variantId) => ({ key: variantId, product, variantId, quantity: 1 }));
+      }),
       context: {
         organization: null,
         customerGroupId: null,
@@ -565,8 +606,8 @@ export function productFeedsModule(
         currencyCode: input.currencyCode,
       },
     });
-    for (const [productId, price] of resolved) {
-      if (price) out.set(productId, { amount: price.amount, isSale: price.isSale });
+    for (const [id, price] of resolved) {
+      if (price) out.set(id, { amount: price.amount, isSale: price.isSale });
     }
     return out;
   };
@@ -763,6 +804,7 @@ export function productFeedsModule(
       return resolved.source === 'none' ? null : resolved.rate;
     },
     resolveAvailability: options.resolveAvailability,
+    resolveVariantAvailability: options.resolveVariantAvailability,
     resolvePublicImageUrls: options.resolvePublicImageUrls,
     loadTaxonomyResolution: (providerCode) => taxonomies.resolutionContext(providerCode),
     listActiveLanguages: async () => {
@@ -899,12 +941,7 @@ export function productFeedsModule(
       }));
     },
     loadTaxonomyResolution: (providerCode) => taxonomies.resolutionContext(providerCode),
-    storefrontOriginFor: (salesChannelId) =>
-      settings.getStringForChannel(
-        'sales_channels.storefront_url',
-        salesChannelId,
-        process.env['STOREFRONT_BASE_URL'] ?? '',
-      ),
+    storefrontOriginFor: (salesChannelId) => settings.storefrontAddress(salesChannelId),
   });
 
   // Producer + consumer. With no Redis the producer is a no-op: the route still
@@ -937,6 +974,22 @@ export function productFeedsModule(
     ...(failedRunNotifier
       ? { notifyFailedRun: (input) => failedRunNotifier.notify(input) }
       : {}),
+  });
+
+  // Issue #439 — an early run for products that started or stopped being sellable. The marker runs
+  // in every process that changes products; the start belongs to the worker's five-minute tick.
+  const changeMarker = new FeedChangeMarker({
+    emFactory: options.emFactory,
+    isPresent: options.isPresent ?? (() => true),
+    logWarn: warn,
+  });
+  const earlyRuns = new EarlyRunService({
+    emFactory: options.emFactory,
+    enqueueRun: async (job) => {
+      if (!queue) throw new Error('no generation queue in this process');
+      await queue.add('generate', job);
+    },
+    logWarn: warn,
   });
 
   // "Exists iff the setting is on" — turning the switch off REMOVES the job
@@ -976,6 +1029,7 @@ export function productFeedsModule(
           DEFAULT_TAXONOMY_FETCH_CRON,
         ),
     },
+    logWarn: warn,
   });
 
   // The schedule lifecycle (research §R5.4) and the taxonomy master switch both
@@ -996,6 +1050,7 @@ export function productFeedsModule(
     reaperWorker = buildFeedRunReaperWorker({
       redis: options.redis,
       reaper,
+      earlyRuns,
       logWarn: warn,
     });
     taxonomyRefreshWorker = buildTaxonomyRefreshWorker({
@@ -1031,6 +1086,8 @@ export function productFeedsModule(
     generation,
     runs,
     reaper,
+    changeMarker,
+    earlyRuns,
     retention,
     schedules,
     selection,
@@ -1062,15 +1119,41 @@ export function productFeedsModule(
     },
   };
 
+  // Spec 202 (FR-087) — built once, shared by the admin and the delivery routes.
+  const refuseRestricted = createProductFeedRefusal({
+    restriction: options.feedActorRestriction,
+    resolveAdminUserId: options.resolveAdminUserId,
+    log: options.log,
+  });
+  // Spec 202 D32 (FR-110) — the `PATCH` refusal of a selection change, from the same restriction;
+  // it reads the stored feed only for a restricted administrator whose body carries a selection field.
+  const refuseRestrictedSelectionChange = createProductFeedSelectionRefusal({
+    restriction: options.feedActorRestriction,
+    resolveAdminUserId: options.resolveAdminUserId,
+    log: options.log,
+    storedSelection: (feedId) => feeds.findSelection(feedId),
+  });
+  // Spec 202 (FR-105 – FR-107) — built once beside the refusal, from the same restriction: the
+  // token view and the narrower of the previews and the run issues, read per request.
+  const viewer = createProductFeedViewer({
+    restriction: options.feedActorRestriction,
+    resolveAdminUserId: options.resolveAdminUserId,
+    log: options.log,
+  });
+
   // Encapsulated, not gated — `backend.ts` mounts this through `ctx.routes`,
   // which already applies `defineModuleRoutes('product_feeds', …)` (feature 072).
   const plugin = async (outer: FastifyInstance): Promise<void> => {
     await outer.register(async (app: FastifyInstance) => {
     await registerProductFeedsAdminRoutes(app, {
       requireAdmin: options.requireAdmin,
+      refuseRestricted,
+      refuseRestrictedSelectionChange,
+      viewer,
       emFactory: options.emFactory,
       feeds,
       selection,
+      catalogProducts: options.catalogProducts,
       artefactStore,
       tokenCache,
       enqueueRun: async ({ productFeedId, feedRunId }) => {
@@ -1081,12 +1164,14 @@ export function productFeedsModule(
     if (deliveryConfig && deliveryService) {
       await registerProductFeedsDeliveryRoutes(app, {
         requireAdmin: options.requireAdmin,
+        refuseRestricted,
         config: deliveryConfig,
         delivery: deliveryService,
       });
     }
     await registerProductFeedsTemplateRoutes(app, {
       requireAdmin: options.requireAdmin,
+      viewer,
       templates,
       io: templateIo,
       preview: templatePreview,
@@ -1114,6 +1199,7 @@ export function productFeedsModule(
       (w): w is NonNullable<typeof w> => w !== undefined,
     ),
     close: async () => {
+      await changeMarker.close();
       await worker?.close().catch(() => undefined);
       await reaperWorker?.close().catch(() => undefined);
       await taxonomyRefreshWorker?.close().catch(() => undefined);

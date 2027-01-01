@@ -44,6 +44,7 @@ function channel(on: boolean): ChannelIdentityRead {
     kind: 'value',
     value: {
       code: 'b2b',
+      storefrontOrigin: null,
       anonymousAccess: true,
       prefixDefaultLanguage: on,
       urlLanguages: plEn(on),
@@ -98,6 +99,13 @@ describe('a custom prefix', () => {
     const response = await middleware(request('/en/wiadomosci/news-1'));
     expect(response.status).toBe(301);
     expect(response.headers.get('location')).toBe('http://shop.test/en/aktualnosci/news-1');
+  });
+
+  it('lets no cache keep the 301: a former prefix can become the current one again', async () => {
+    state.routing = routing('aktualnosci', { formerPrefixes: [{ languageCode: null, prefix: 'wiadomosci' }] });
+    for (const path of ['/en/wiadomosci/news-1', '/en/blog/news-1']) {
+      expect((await middleware(request(path))).headers.get('cache-control')).toBe('private, no-store');
+    }
   });
 
   it('leaves a path that only starts with the prefix’s letters alone', async () => {

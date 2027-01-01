@@ -10,8 +10,10 @@ export interface SetCustomerAccountPreferredLanguageInput {
   /**
    * `null` is a server-side write through `customerAccountCommandPort`
    * (`specs/186-aggregate-ports/` research R-17.4): it overwrites, as
-   * `self_service` does, and records `source: null` — the caller's own code
-   * replaces it when the caller names one (`self_service` is one such code).
+   * `self_service` does, and records `source: null`; the caller's own code,
+   * when it names one, is the entry's `callerSource` (issue #2672). The port
+   * passes `self_service` through for the buyer's own page, which reaches the
+   * Command through it.
    */
   readonly source: CustomerPreferredLanguageSource | null;
 }

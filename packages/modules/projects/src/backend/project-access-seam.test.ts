@@ -57,6 +57,9 @@ const SQL_WITHOUT_RULE_SCOPED_TABLES: Readonly<Record<string, string>> = {
   'services/dictionary-service.ts':
     'Project Roles and loss reasons — global dictionaries (`@GlobalEntity`); whether one is in use is asked of ' +
     '`role-service` / `loss-reason-service`.',
+  'services/organization-role-history.ts':
+    'The names of Organization roles, a global dictionary (`@GlobalEntity`), as a change of role records them — ' +
+    'no row of any Project.',
   'services/project-number.ts': 'Draws the next Project number from its sequence — no row of any Project.',
   'services/project-list-view-service.ts':
     "An administrator's saved list views (`@GlobalEntity`, issue #1734): the per-owner advisory lock and the " +
@@ -87,11 +90,21 @@ const RULE_SCOPED_READ_LEDGER: Readonly<Record<string, number>> = {
   'services/link-service.ts': 4,
   'services/loss-reason-service.ts': 1,
   'services/move-service.ts': 4,
+  // 8, `specs/223-project-value-and-parties/` research R-3: the subscriber's insert and its check on
+  // `project_links` and `project_organizations` (3), the probe's row source and the pass's select of due
+  // rows (2), the settling every link and unlink of an order runs in its own transaction (1), and the
+  // pass's give-up and put-off (2) — all but the check on `project_order_joins` alone. 12 with the unlink's
+  // settled `by_hand` row, written under the subscriber's own check (3), and the pass's read of the Organizations
+  // of the Project holding the order's quote, keyed by that Project's id, while an Organization merge runs (1).
+  'services/order-project-link-service.ts': 12,
+  'services/organization-role-service.ts': 1,
   'services/project-access.ts': 18,
   'services/project-asset-references.ts': 5,
   'services/project-audit-references.ts': 1,
   'services/project-read-service.ts': 29,
-  'services/project-service.ts': 16,
+  // 18 since `specs/223-project-value-and-parties/` FR-028: `organization_role_set` reads and writes
+  // the role of one pair of the Project the parent Command loaded through `ProjectAccess` and locked.
+  'services/project-service.ts': 18,
   'services/record-project-service.ts': 1,
   'services/role-service.ts': 3,
   // 13 since issue #462: `interruptedClaims` (the probe's row source) and `expire` (its update) read
@@ -249,6 +262,7 @@ describe('the ProjectAccess seam (R-2)', () => {
         'project_member_roles',
         'project_members',
         'project_message_reads',
+        'project_order_joins',
         'project_organizations',
         'project_references',
         'project_stage_alert_deliveries',

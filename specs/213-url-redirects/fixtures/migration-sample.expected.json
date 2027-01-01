@@ -1,0 +1,272 @@
+{
+  "description": "The dry-run report of migration-sample.csv (213 T074) under the environment of rule-import.test.ts. `line` is the row's position among the data rows, from 1: the file's own line number minus one. Rows created or unchanged without a warning are counted, not listed.",
+  "report": {
+    "created": 978,
+    "updated": 1,
+    "unchanged": 1,
+    "deleted": 1,
+    "skipped": 1,
+    "refused": 18,
+    "rows": [
+      {
+        "line": 1,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_LOOP",
+        "details": {
+          "ruleIds": [
+            null,
+            null
+          ],
+          "lines": [
+            1,
+            2
+          ],
+          "sources": [
+            {
+              "source": "/loop/a",
+              "languageCode": null
+            },
+            {
+              "source": "/loop/b",
+              "languageCode": null
+            }
+          ],
+          "sourceList": "/loop/a, /loop/b"
+        }
+      },
+      {
+        "line": 2,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_LOOP",
+        "details": {
+          "ruleIds": [
+            null,
+            null
+          ],
+          "lines": [
+            1,
+            2
+          ],
+          "sources": [
+            {
+              "source": "/loop/a",
+              "languageCode": null
+            },
+            {
+              "source": "/loop/b",
+              "languageCode": null
+            }
+          ],
+          "sourceList": "/loop/a, /loop/b"
+        }
+      },
+      {
+        "line": 3,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_CHAIN",
+        "details": {
+          "chain": [
+            null,
+            null
+          ],
+          "lines": [
+            3,
+            4
+          ]
+        }
+      },
+      {
+        "line": 5,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_TARGET_OFFSITE",
+        "details": {
+          "host": "evil.example"
+        }
+      },
+      {
+        "line": 6,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_TARGET_OFFSITE",
+        "details": {
+          "reason": "protocol_relative"
+        }
+      },
+      {
+        "line": 8,
+        "outcome": "created",
+        "warnings": [
+          "URL_REDIRECT_SHADOWS_LIVE_PAGE"
+        ]
+      },
+      {
+        "line": 9,
+        "outcome": "created",
+        "warnings": [
+          "SHADOWED_BY_LIVE_PAGE"
+        ]
+      },
+      {
+        "line": 10,
+        "outcome": "created",
+        "warnings": [
+          "OVERRIDES_ENTITY_REDIRECT"
+        ]
+      },
+      {
+        "line": 11,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_TARGET_ENTITY_NOT_FOUND",
+        "details": {
+          "entityType": "product",
+          "target": "NOPE-404"
+        }
+      },
+      {
+        "line": 12,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_TARGET_ENTITY_NOT_FOUND",
+        "details": {
+          "entityType": "product",
+          "target": "HIDDEN-1"
+        }
+      },
+      {
+        "line": 15,
+        "outcome": "refused",
+        "code": "DUPLICATE_IN_FILE",
+        "details": {
+          "line": 14
+        }
+      },
+      {
+        "line": 16,
+        "outcome": "skipped_read_only"
+      },
+      {
+        "line": 17,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED",
+        "details": {
+          "token": "^"
+        }
+      },
+      {
+        "line": 18,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED",
+        "details": {
+          "token": "\\d"
+        }
+      },
+      {
+        "line": 19,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED",
+        "details": {
+          "token": "[0-9]"
+        }
+      },
+      {
+        "line": 24,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_TARGET_INVALID",
+        "details": {
+          "reason": "dot_segment"
+        }
+      },
+      {
+        "line": 25,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_TARGET_ENTITY_NOT_FOUND",
+        "details": {
+          "entityType": "widget",
+          "target": "w-1"
+        }
+      },
+      {
+        "line": 29,
+        "outcome": "updated"
+      },
+      {
+        "line": 31,
+        "outcome": "deleted"
+      },
+      {
+        "line": 32,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_RULE_NOT_FOUND",
+        "details": {
+          "source": "/nothing/here"
+        }
+      },
+      {
+        "line": 33,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_LOOP",
+        "details": {
+          "ruleIds": [
+            "21300000-0000-4000-8000-0000000074e1",
+            "21300000-0000-4000-8000-0000000074e2"
+          ],
+          "lines": [
+            null,
+            null
+          ],
+          "sources": [
+            {
+              "source": "/expose/a",
+              "languageCode": null
+            },
+            {
+              "source": "/expose/b",
+              "languageCode": null
+            }
+          ],
+          "sourceList": "/expose/a, /expose/b"
+        }
+      },
+      {
+        "line": 34,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_LOOP",
+        "details": {
+          "ruleIds": [
+            "21300000-0000-4000-8000-0000000074f1",
+            "21300000-0000-4000-8000-0000000074f2"
+          ],
+          "lines": [
+            null,
+            null
+          ],
+          "sources": [
+            {
+              "source": "/expose2/a",
+              "languageCode": null
+            },
+            {
+              "source": "/expose2/b",
+              "languageCode": null
+            }
+          ],
+          "sourceList": "/expose2/a, /expose2/b"
+        }
+      },
+      {
+        "line": 36,
+        "outcome": "refused",
+        "code": "UNKNOWN_SALES_CHANNEL",
+        "details": {
+          "channel": "nowhere"
+        }
+      },
+      {
+        "line": 38,
+        "outcome": "refused",
+        "code": "URL_REDIRECT_LANGUAGE_NOT_SERVED",
+        "details": {
+          "languageCode": "fr"
+        }
+      }
+    ]
+  }
+}

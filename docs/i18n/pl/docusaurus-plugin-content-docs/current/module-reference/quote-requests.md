@@ -44,12 +44,14 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `taxes` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `carts` | tylko bramkowanie | rozwiązuje `cartWritePort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
+| `orders` | tylko bramkowanie | rozwiązuje `orderQuoteSourcePort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `orders` | tylko bramkowanie | rozwiązuje `orderReadPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — operatorzy nie dostają wpisów w dzwonku o zapytaniach ofertowych; każdy rekord dostarczenia zamyka się jako pominięty (moduł wyłączony). |
 | `admin_search` | nie | contributes-to `adminSearchProviderRegistry` |
 | `customer_notifications` | nie | degrades-without `customerNotificationRecordPort` — kupujący nie dostają wpisów o swoich zapytaniach ofertowych w centrum powiadomień sklepu; każdy rekord dostarczenia zamyka się jako pominięty (moduł wyłączony). |
 | `document_templates` | nie | refuses-without `documentRenderPort` — zapytań ofertowych nie można eksportować do PDF ani wybrać dla nich szablonu PDF |
 | `document_templates` | nie | contributes-to `documentTypeRegistry` |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — pozycje zapytania ofertowego nie są sprawdzane względem kategorii widoczności, a katalog pozycji i podpowiedzi akcesoriów nie są zawężane |
 | `pwa` | nie | degrades-without `customerPushPort` — kupujący nie dostają powiadomień push o swoich zapytaniach ofertowych na swoje urządzenia; każdy rekord dostarczenia zamyka się jako pominięty (moduł wyłączony). |
 | `related_payers` | nie | degrades-without `relatedPayerLinkReadPort` — zapytanie ofertowe nie ma powiązanego płatnika: kandydatami na płatnika są korzeń drzewa oddziału i sam oddział. |
 | `webhooks` | nie | contributes-to `webhookEventRegistry` |
@@ -58,14 +60,15 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `_i18n` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
-| `rfqs:handle` | Handle quote requests | `price_lists:read` |
+| `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
+| `rfqs:read` | View quote requests | `price_lists:read`, `customers:read` |
+| `rfqs:see_all` | See every quote request regardless of the visibility setting | jeden z: `rfqs:read`, `rfqs:handle` |
 
 ## Paleta poleceń
 
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
-| `open-rfq-inbox` | `/quote-requests` | `rfqs:handle` |
+| `open-rfq-inbox` | `/quote-requests` | jeden z: `rfqs:read`, `rfqs:handle` |
 
 ## Ustawienia
 
@@ -81,6 +84,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `quote_requests.line_attribute_columns` | Attribute columns on quote lines | `string_list` |
 | `quote_requests.show_add_to_quote_on_card` | Show "Add to quote" on product card | `boolean` |
 | `quote_requests.show_add_to_quote_on_pdp` | Show "Add to quote" on product detail | `boolean` |
+| `quote_requests.visibility` | Who sees a quote request | `string` |
 
 ## Tłumaczenia
 

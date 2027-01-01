@@ -1,3 +1,4 @@
+import { documentDayOf } from '@endora-commerce/contracts';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FileDown, Mail, RefreshCw } from 'lucide-react';
@@ -5,7 +6,7 @@ import type {
   InvoiceDetail as InvoiceDetailData,
   SendInvoiceEmailResult,
 } from '@endora-commerce/contracts';
-import { apiBaseUrl, apiClient, ApiError, cn, formatDateTime, formatMoney, sendInvoiceEmailMessage, useAuth, useDetailResource } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient, ApiError, cn, formatDate, formatMoney, sendInvoiceEmailMessage, useAuth, useDetailResource, formatPercent } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, PageHeader, Section, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { DetailHeaderActions, RowActionMenuItem } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -119,9 +120,12 @@ export function InvoiceDetail(): ReactNode {
       </Alert>
     );
 
-  const money = (n: number): string => formatMoney(n, invoice.currency);
+  const money = (n: number): string => formatMoney(n, invoice.currency, language);
   // The unit net price carries up to four places (owner ruling of 2026-10-25).
-  const unitMoney = (n: number): string => formatMoney(n, invoice.currency, undefined, { unitPrice: true });
+  const unitMoney = (n: number): string => formatMoney(n, invoice.currency, language, { unitPrice: true });
+  // Issue #926 — the discount has a column only where a line carries one.
+  const discounted = invoice.lines.some((l) => (l.discountNet ?? 0) > 0);
+  const columns = LINE_COLUMNS + (discounted ? 1 : 0);
   // A pending invoice's next step is its PDF (the banner below asks for it).
   const regenerateIsPrimary = canWrite && invoice.status === 'pending';
 
@@ -202,7 +206,20 @@ export function InvoiceDetail(): ReactNode {
               <Section title={t('invoiceDetail.section.details')}>
                 <dl className="space-y-1 text-sm">
                   <Row label={t('invoiceDetail.field.kind')} value={t(`invoices.kind.${invoice.kind}`)} />
-                  <Row label={t('invoiceDetail.field.issuedAt')} value={formatDateTime(invoice.issuedAt, language)} />
+                  {invoice.correctedInvoice ? (
+                    <Row
+                      label={t('invoiceDetail.field.correctedInvoice')}
+                      value={
+                        <Link
+                          to={`/invoices/${invoice.correctedInvoice.id}`}
+                          className="font-mono text-xs underline underline-offset-2"
+                        >
+                          {invoice.correctedInvoice.number}
+                        </Link>
+                      }
+                    />
+                  ) : null}
+                  <Row label={t('invoiceDetail.field.issuedAt')} value={formatDate(documentDayOf(invoice), language)} />
                   <Row label={t('invoiceDetail.field.saleDate')} value={invoice.saleDate ?? '—'} />
                   <Row label={t('invoiceDetail.field.paymentDueDate')} value={invoice.paymentDueDate ?? '—'} />
                   <Row label={t('invoiceDetail.field.paymentMethod')} value={invoice.paymentMethod ?? '—'} />
@@ -267,6 +284,7 @@ export function InvoiceDetail(): ReactNode {
                     <TableHead className="text-right">{t('invoiceDetail.col.qty')}</TableHead>
                     <TableHead className="text-right">{t('invoiceDetail.col.unitNet')}</TableHead>
                     <TableHead className="text-right">{t('invoiceDetail.col.taxRate')}</TableHead>
+                    {discounted ? <TableHead className="text-right">{t('invoiceDetail.col.discountNet')}</TableHead> : null}
                     <TableHead className="text-right">{t('invoiceDetail.col.net')}</TableHead>
                     <TableHead className="text-right">{t('invoiceDetail.col.gross')}</TableHead>
                   </TableRow>
@@ -274,7 +292,7 @@ export function InvoiceDetail(): ReactNode {
                 <TableBody>
                   {invoice.lines.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={LINE_COLUMNS} className="text-center text-muted-foreground">
+                      <TableCell colSpan={columns} className="text-center text-muted-foreground">
                         {t('common.state.empty')}
                       </TableCell>
                     </TableRow>
@@ -282,11 +300,20 @@ export function InvoiceDetail(): ReactNode {
                     invoice.lines.map((l) => (
                       <TableRow key={l.ordinal}>
                         <TableCell>{l.ordinal}</TableCell>
-                        <TableCell>{l.name}</TableCell>
-                        <TableCell>{l.unit}</TableCell>
+                        <TableCell>
+                          {l.name}
+                          {l.secondaryName ? <span className="block text-muted-foreground">{l.secondaryName}</span> : null}
+                        </TableCell>
+                        <TableCell>
+                          {l.unit}
+                          {l.secondaryUnit ? <span className="block text-muted-foreground">{l.secondaryUnit}</span> : null}
+                        </TableCell>
                         <TableCell className="text-right tabular-nums">{l.quantity}</TableCell>
                         <TableCell className="text-right tabular-nums">{unitMoney(l.unitNetPrice)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{percent(l.taxRate)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{formatPercent(l.taxRate, language)}</TableCell>
+                        {discounted ? (
+                          <TableCell className="text-right tabular-nums">{money(l.discountNet ?? 0)}</TableCell>
+                        ) : null}
                         <TableCell className="text-right tabular-nums">{money(l.netValue)}</TableCell>
                         <TableCell className="text-right tabular-nums">{money(l.grossValue)}</TableCell>
                       </TableRow>
@@ -301,20 +328,32 @@ export function InvoiceDetail(): ReactNode {
                 <tfoot className="border-t [&_td]:p-2 [&_th]:p-2">
                   {invoice.vatSummary.map((v) => (
                     <tr key={v.taxRate} className="text-muted-foreground">
-                      <th scope="row" colSpan={LINE_COLUMNS - 2} className="text-right font-medium">
-                        {t('invoiceDetail.vatRow', { rate: percent(v.taxRate), amount: money(v.vatAmount) })}
+                      <th scope="row" colSpan={columns - 2} className="text-right font-medium">
+                        {t('invoiceDetail.vatRow', { rate: formatPercent(v.taxRate, language), amount: money(v.vatAmount) })}
                       </th>
                       <td className="text-right tabular-nums">{money(v.netTotal)}</td>
                       <td className="text-right tabular-nums">{money(v.grossTotal)}</td>
                     </tr>
                   ))}
-                  <TotalRow label={t('invoiceDetail.totals.net')} value={money(invoice.netTotal)} first />
-                  <TotalRow label={t('invoiceDetail.totals.tax')} value={money(invoice.taxTotal)} />
-                  <TotalRow label={t('invoiceDetail.totals.gross')} value={money(invoice.grossTotal)} strong />
-                  <TotalRow label={t('invoiceDetail.totals.paid')} value={money(invoice.paidTotal)} />
-                  <TotalRow label={t('invoiceDetail.totals.due')} value={money(invoice.amountDue)} strong />
+                  <TotalRow columns={columns} label={t('invoiceDetail.totals.net')} value={money(invoice.netTotal)} first />
+                  <TotalRow columns={columns} label={t('invoiceDetail.totals.tax')} value={money(invoice.taxTotal)} />
+                  <TotalRow columns={columns} label={t('invoiceDetail.totals.gross')} value={money(invoice.grossTotal)} strong />
+                  {/* Issue #3282 — a reduction is nothing to pay: it replaces both rows. */}
+                  {invoice.reductionAmount != null ? (
+                    <TotalRow
+                      columns={columns}
+                      label={t('invoiceDetail.totals.reduction')}
+                      value={money(invoice.reductionAmount)}
+                      strong
+                    />
+                  ) : (
+                    <>
+                      <TotalRow columns={columns} label={t('invoiceDetail.totals.paid')} value={money(invoice.paidTotal)} />
+                      <TotalRow columns={columns} label={t('invoiceDetail.totals.due')} value={money(invoice.amountDue)} strong />
+                    </>
+                  )}
                   {invoice.overpayment > 0 ? (
-                    <TotalRow label={t('invoiceDetail.totals.overpayment')} value={money(invoice.overpayment)} />
+                    <TotalRow columns={columns} label={t('invoiceDetail.totals.overpayment')} value={money(invoice.overpayment)} />
                   ) : null}
                 </tfoot>
               </Table>
@@ -352,13 +391,8 @@ export function InvoiceDetail(): ReactNode {
   );
 }
 
-/** The lines table's column count; the footer's labels span all but the last two. */
+/** The lines table's column count without a discount; the footer's labels span all but the last two. */
 const LINE_COLUMNS = 8;
-
-/** A tax rate stored as a fraction (`0.23`), shown as a whole percentage. */
-function percent(rate: number): string {
-  return `${Math.round(rate * 100)}%`;
-}
 
 /** One term of the details description list. */
 function Row({ label, value }: { label: string; value: ReactNode }): ReactNode {
@@ -399,11 +433,13 @@ function Party(props: {
 
 /** A document total in the lines table's footer: the label across the row, the amount in the last column. */
 function TotalRow({
+  columns,
   label,
   value,
   strong = false,
   first = false,
 }: {
+  columns: number;
   label: string;
   value: string;
   strong?: boolean;
@@ -413,7 +449,7 @@ function TotalRow({
     <tr className={cn(first && 'border-t')}>
       <th
         scope="row"
-        colSpan={LINE_COLUMNS - 1}
+        colSpan={columns - 1}
         className={cn('text-right', strong ? 'font-semibold' : 'font-medium text-muted-foreground')}
       >
         {label}

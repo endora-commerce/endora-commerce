@@ -40,3 +40,14 @@ describe('puck legacy layout', () => {
     expect(withPuckLegacySideBar([])[0]).toBe(withPuckLegacySideBar([])[0]);
   });
 });
+
+/** Issue #3135 — without a label Puck names the side bar by the plugin's id. */
+describe('the name of the legacy side bar', () => {
+  it('is the label a host gives, on one instance per label', () => {
+    const [labelled] = withPuckLegacySideBar([], 'Bloki i struktura');
+    expect(labelled?.name).toBe('legacy-side-bar');
+    expect(labelled?.label).toBe('Bloki i struktura');
+    expect(withPuckLegacySideBar([], 'Bloki i struktura')[0]).toBe(labelled);
+    expect(withPuckLegacySideBar([])[0]).not.toBe(labelled);
+  });
+});

@@ -27,7 +27,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { readKnownDevice, rememberKnownDevice } from './known-device-cookie.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { runAsAnonymous, type AuditPort } from '@endora-commerce/platform/kernel';
 import type { MfaLoginService } from './services/mfa-login-service.js';
 import type { ChallengeStore } from './services/challenge-store.js';
 import type { MfaEnrolmentService } from './services/mfa-enrolment-service.js';
@@ -103,6 +103,14 @@ export async function registerMfaPublicRoutes(
   }
 }
 
+/**
+ * A customer's second step serves whoever the challenge or the ticket names,
+ * whichever customer is signed in where the request is made (issue #3397).
+ */
+function signInGate(subjectType: 'customer' | 'admin'): { preHandler?: typeof runAsAnonymous } {
+  return subjectType === 'customer' ? { preHandler: runAsAnonymous } : {};
+}
+
 /** Enforced-but-unenrolled flow: enrol using a setup ticket, then get a session. */
 function registerSetupTicketRoutes(
   app: FastifyInstance,
@@ -111,7 +119,7 @@ function registerSetupTicketRoutes(
 ): void {
   // Feature 154 — reachable whatever the sales-channel access rule decides:
   // a second-factor set-up ticket is completed before a session exists.
-  app.post(cfg.setupBeginPath, { schema: { body: mfaSetupTicketBeginSchema }, config: { salesChannelAccess: 'open' } }, async (request) => {
+  app.post(cfg.setupBeginPath, { ...signInGate(cfg.subjectType), schema: { body: mfaSetupTicketBeginSchema }, config: { salesChannelAccess: 'open' } }, async (request) => {
     const body = mfaSetupTicketBeginSchema.parse(request.body);
     const ticket = await resolveTicket(deps, body.setupTicket, cfg.subjectType);
     return {
@@ -124,7 +132,7 @@ function registerSetupTicketRoutes(
 
   app.post(
     cfg.setupCompletePath,
-    { schema: { body: mfaSetupTicketCompleteSchema }, config: { salesChannelAccess: 'open' } },
+    { ...signInGate(cfg.subjectType), schema: { body: mfaSetupTicketCompleteSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply): Promise<MfaSetupTicketCompleteResponse> => {
       const body = mfaSetupTicketCompleteSchema.parse(request.body);
       const ticket = await resolveTicket(deps, body.setupTicket, cfg.subjectType);
@@ -146,8 +154,8 @@ function registerSetupTicketRoutes(
       );
       setSessionCookie(reply, cfg.cookieName, session.cookieValue, session.expiresAt);
       await rememberDevice(deps, reply, cfg.subjectType, ticket.subjectId);
-      const cartMerge = await completeSignIn(deps, request, reply, cfg.subjectType, ticket.subjectId);
-      return { data: { status: 'authenticated', recoveryCodes, ...(cartMerge ? { cartMerge } : {}) } };
+      const basketMerge = await completeSignIn(deps, request, reply, cfg.subjectType, ticket.subjectId);
+      return { data: { status: 'authenticated', recoveryCodes, ...(basketMerge ? { basketMerge } : {}) } };
     },
   );
 }
@@ -171,9 +179,8 @@ function registerVerifyRoute(
 ): void {
   // Feature 154 — reachable whatever the sales-channel access rule decides:
   // the second factor of a sign-in is verified before a session exists.
-  app.post(cfg.path, { schema: { body: mfaVerifyRequestSchema }, config: { salesChannelAccess: 'open' } }, async (request, reply): Promise<MfaVerifyResponse> => {
+  app.post(cfg.path, { ...signInGate(cfg.subjectType), schema: { body: mfaVerifyRequestSchema }, config: { salesChannelAccess: 'open' } }, async (request, reply): Promise<MfaVerifyResponse> => {
     const body = mfaVerifyRequestSchema.parse(request.body);
-    const objectType = cfg.subjectType === 'customer' ? 'customer_account' : 'admin_user';
     const knownDevice = readKnownDevice(request, cfg.subjectType);
     const result = await deps.loginService.verifyChallenge(body.challengeId, body.code, {
       ...(request.ip ? { ip: request.ip } : {}),
@@ -184,12 +191,7 @@ function registerVerifyRoute(
         throw new HttpError(400, 'MFA_INVALID_CHALLENGE', 'This login attempt has expired. Please sign in again.');
       }
       if (result.error === 'locked') {
-        await deps.auditLogService.record({
-          action: 'mfa.second_step_locked',
-          objectType,
-          objectId: result.subject.subjectId,
-          ...(request.ip ? { ipAddress: request.ip } : {}),
-        });
+        await recordSecondStepEvent(deps, request, cfg.subjectType, 'mfa.second_step_locked', result.subject.subjectId);
         throw new HttpError(429, 'MFA_TOO_MANY_ATTEMPTS', 'Too many incorrect codes. Please sign in again.');
       }
       throw new HttpError(401, 'MFA_INVALID_CODE', 'The code is invalid or expired.');
@@ -198,12 +200,7 @@ function registerVerifyRoute(
       throw new HttpError(400, 'MFA_WRONG_SURFACE', 'This challenge is not valid here.');
     }
     if (result.factor === 'recovery') {
-      await deps.auditLogService.record({
-        action: 'mfa.recovery_code_used',
-        objectType,
-        objectId: result.subject.subjectId,
-        ...(request.ip ? { ipAddress: request.ip } : {}),
-      });
+      await recordSecondStepEvent(deps, request, cfg.subjectType, 'mfa.recovery_code_used', result.subject.subjectId);
     }
     // Feature 154 — the access rule, on the channel the sign-in was begun on.
     if (cfg.subjectType === 'customer') {
@@ -227,8 +224,36 @@ function registerVerifyRoute(
     );
     setSessionCookie(reply, cfg.cookieName, session.cookieValue, session.expiresAt);
     await rememberDevice(deps, reply, cfg.subjectType, result.subject.subjectId);
-    const cartMerge = await completeSignIn(deps, request, reply, cfg.subjectType, result.subject.subjectId);
-    return { data: { status: 'authenticated', ...(cartMerge ? { cartMerge } : {}) } };
+    const basketMerge = await completeSignIn(deps, request, reply, cfg.subjectType, result.subject.subjectId);
+    return { data: { status: 'authenticated', ...(basketMerge ? { basketMerge } : {}) } };
+  });
+}
+
+/**
+ * An event of the second sign-in step, recorded about the account where the
+ * step decides it: the step locked after too many wrong codes
+ * (`mfa.second_step_locked`), or passed with a recovery code
+ * (`mfa.recovery_code_used`).
+ */
+async function recordSecondStepEvent(
+  deps: Pick<MfaPublicDeps, 'auditLogService'>,
+  request: FastifyRequest,
+  subjectType: 'customer' | 'admin',
+  action: 'mfa.second_step_locked' | 'mfa.recovery_code_used',
+  subjectId: string,
+): Promise<void> {
+  // command-coverage-ignore: an access event of the second sign-in step,
+  // recorded where the step decides it, with no data change of its own — the
+  // attempt count lives in the challenge store, and the spent recovery code is
+  // the verifier's single-use bookkeeping (`verifySecondFactor`), as the TOTP
+  // replay step is (issue #2474).
+  await deps.auditLogService.record({
+    action,
+    objectType: subjectType === 'customer' ? 'customer_account' : 'admin_user',
+    objectId: subjectId,
+    // Issue #2502 — an entry a customer caused records no IP address; an
+    // administrator's own sign-in keeps theirs.
+    ...(subjectType === 'admin' && request.ip ? { ipAddress: request.ip } : {}),
   });
 }
 
@@ -273,7 +298,7 @@ async function completeSignIn(
   if (completion.clearAnonymousCartCookie) {
     reply.clearCookie(ANON_CART_COOKIE_NAME, { path: '/' });
   }
-  return completion.cartMerge;
+  return completion.basketMerge;
 }
 
 /** The signed-out basket's cookie, as `carts` sets it and the storefront forwards it. */

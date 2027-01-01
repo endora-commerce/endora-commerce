@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { ROBOTS_RESPONSE_HEADER, robotsDirective } from '../../lib/seo/robots-directive';
 import { isRobotsPolicyResponse, type RobotsPolicyRead } from '../../lib/seo/crawler-policy';
+import { servedAt, type ServingLanguage } from './plan';
 
 /**
  * The default robots directive on **served** responses
@@ -18,6 +19,13 @@ import { isRobotsPolicyResponse, type RobotsPolicyRead } from '../../lib/seo/cra
  * no setting — so it is green on an untouched instance (no header, no extra
  * tag) and on a `noindex` one, and is worth running on both. It needs no
  * browser.
+ *
+ * **Documents are read where the channel serves them** (issue #2781). With spec 167's
+ * "prefix the default language" on, `/` and `/cart` answer a 307 to `/pl` and `/pl/cart`
+ * (FR-011). The header is asserted on both — §6 covers every path the middleware handles,
+ * the redirect included — while everything read out of a body (the `<meta>` tags, a build
+ * asset) is read from the document itself, at its own address, after a 200. A 307 has no
+ * `<head>`, so a body test aimed at it would pass on nothing.
  *
  *     STOREFRONT_URL=http://127.0.0.1:3000 PUBLIC_API_BASE_URL=http://127.0.0.1:3001 \
  *       pnpm --filter storefront run conformance -- robots-directive
@@ -58,13 +66,35 @@ function robotsMetaContents(html: string): string[] {
 const served = (path: string): Promise<Response> =>
   fetch(`${STOREFRONT_URL}${path}`, { headers: CHANNEL_HEADERS, redirect: 'manual' });
 
+/** The channel's default URL language, from the public channel read (spec 167 FR-004). */
+async function defaultUrlLanguage(): Promise<ServingLanguage> {
+  const response = await fetch(`${BACKEND_URL}/api/v1/storefront/sales-channel`, { headers: CHANNEL_HEADERS });
+  expect(response.status, 'the public channel read must answer').toBe(200);
+  const body = (await response.json()) as { data: { urlLanguages: ServingLanguage[] } };
+  const language = body.data.urlLanguages.find((one) => one.isDefault);
+  expect(language, 'the channel must list a default language').toBeDefined();
+  return language as ServingLanguage;
+}
+
 test.describe('default robots directive on served responses', () => {
   let directive: string | null;
+  let language: ServingLanguage;
 
   test.beforeAll(async () => {
     directive = robotsDirective(await policyAccordingToBackend());
-    console.log(`[robots-directive] channel=${CHANNEL ?? '(system default)'} expects=${directive ?? '(none)'}`);
+    language = await defaultUrlLanguage();
+    console.log(
+      `[robots-directive] channel=${CHANNEL ?? '(system default)'} expects=${directive ?? '(none)'} ` +
+        `url-prefix=${language.prefixed ? `/${language.prefix}` : 'none'}`,
+    );
   });
+
+  /** A document at the address the channel serves it, asserted to be one. */
+  async function documentAt(logical: string): Promise<Response> {
+    const response = await served(servedAt(logical, language));
+    expect(response.status, `${servedAt(logical, language)} must be a document`).toBe(200);
+    return response;
+  }
 
   for (const path of ['/', '/cart', '/sitemap.xml', '/service-worker.js', '/robots.txt']) {
     test(`${path} carries the header exactly when the policy restricts`, async () => {
@@ -74,8 +104,15 @@ test.describe('default robots directive on served responses', () => {
     });
   }
 
+  for (const logical of ['/', '/cart']) {
+    test(`${logical}, read as the document it is served at, carries the header exactly when the policy restricts`, async () => {
+      const response = await documentAt(logical);
+      expect(response.headers.get(ROBOTS_RESPONSE_HEADER)).toBe(directive);
+    });
+  }
+
   test('/cart keeps its own robots tag and gains the default beside it, in <head>', async () => {
-    const tags = robotsMetaContents(await (await served('/cart')).text());
+    const tags = robotsMetaContents(await (await documentAt('/cart')).text());
     // The page's own declaration is never replaced or suppressed.
     expect(tags).toContain('noindex, nofollow');
     expect(tags).toHaveLength(directive === null ? 1 : 2);
@@ -83,15 +120,17 @@ test.describe('default robots directive on served responses', () => {
   });
 
   test('/ carries the default as a tag exactly when the policy restricts', async () => {
-    const tags = robotsMetaContents(await (await served('/')).text());
+    const tags = robotsMetaContents(await (await documentAt('/')).text());
     if (directive === null) expect(tags).toEqual([]);
     else expect(tags).toEqual([directive]);
   });
 
   test('a client cannot supply the directive the layout renders', async () => {
-    const response = await fetch(`${STOREFRONT_URL}/`, {
+    const response = await fetch(`${STOREFRONT_URL}${servedAt('/', language)}`, {
       headers: { ...CHANNEL_HEADERS, 'x-robots-default': 'noindex, nofollow' },
+      redirect: 'manual',
     });
+    expect(response.status).toBe(200);
     const tags = robotsMetaContents(await response.text());
     expect(tags).toEqual(directive === null ? [] : [directive]);
   });
@@ -108,7 +147,7 @@ test.describe('default robots directive on served responses', () => {
   });
 
   test('the build-generated files under /_next/static are exempt', async () => {
-    const html = await (await served('/')).text();
+    const html = await (await documentAt('/')).text();
     const asset = /\/_next\/static\/[^"]+\.(?:js|css)/.exec(html)?.[0];
     expect(asset, 'the home page must reference a build asset').toBeDefined();
     const response = await served(asset as string);

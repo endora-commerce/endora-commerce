@@ -156,6 +156,13 @@ export function keyOf(found: HandRelease): string {
 export interface HarnessTeardownInput {
   /** Every source under `test/`, keyed by path relative to `test/`. */
   readonly sources: ReadonlyMap<string, string>;
+  /**
+   * The same sources already parsed, keyed alike. Optional: a caller that has
+   * parsed the tree for another reason passes it, so the tree is parsed once
+   * rather than twice (the companion test, which ran up against the 30 s
+   * default on a loaded runner). A file missing from it is parsed here.
+   */
+  readonly parsed?: ReadonlyMap<string, ts.SourceFile>;
 }
 
 /** The trailing identifier of an expression: `fixture.h` → `h`, `h` → `h`. */
@@ -246,7 +253,7 @@ export function findHandReleases(input: HarnessTeardownInput): HandRelease[] {
 
   for (const [file, text] of input.sources) {
     if (file === SEAM_FILE) continue;
-    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const sf = input.parsed?.get(file) ?? ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const handles = handleNames(sf);
     if (handles.size === 0) continue;
 

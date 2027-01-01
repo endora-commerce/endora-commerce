@@ -1,4 +1,4 @@
-import { csvCell, type AdminReturnRow, type AdminReturnsListQuery } from '@endora-commerce/contracts';
+import { csvCell, csvDownload, type AdminReturnRow, type AdminReturnsListQuery } from '@endora-commerce/contracts';
 import type { ReturnListService } from './return-list-service.js';
 
 const MAX_EXPORT_ROWS = 10_000;
@@ -52,15 +52,21 @@ export class ReturnExportService {
       if (!r.authorizedBy.adminUserId) return unknown;
       return r.authorizedBy.name ?? former;
     };
+    const cell = (r: AdminReturnRow, c: (typeof COLUMNS)[number]): string => {
+      if (c === 'authorizedBy') return authorizedBy(r);
+      // Issue #3800 — no amount until the case is settled, rather than a 0 nobody decided.
+      if (c === 'totalRefundAmount' && r.resolutionType === null) return '';
+      return String((r as Record<string, unknown>)[c] ?? '');
+    };
     const lines = result.rows.map((r) =>
       COLUMNS.map((c) =>
-        csvCell(c === 'authorizedBy' ? authorizedBy(r) : String((r as Record<string, unknown>)[c] ?? ''), {
+        csvCell(cell(r, c), {
           numeric: c === 'totalRefundAmount',
         }),
       ).join(','),
     );
     return {
-      csv: [header, ...lines].join('\r\n'),
+      csv: csvDownload([header, ...lines].join('\r\n')),
       rowCount: result.rows.length,
       truncated: result.total > result.rows.length,
     };

@@ -58,6 +58,25 @@ Beyond the routes, orders dispatch to the adapters via
 The buyer's own retry (`POST /api/v1/orders/:orderId/payments/retry`) is a
 customer route and authorises through `requireCustomer`, not a permission.
 
+### Coming back to a started payment
+
+While an attempt is open, the buyer's retry starts nothing at the gateway. It
+answers `opened: false` and the page the attempt was started on
+(`nextAction.kind = 'redirect'`), so a buyer who closed the gateway's page can
+finish the payment. The platform keeps the address its adapter answered, at
+placement and at a retry, and forgets it when the attempt is paid or fails, or
+the order is over. How long the gateway's page works is up to the gateway.
+
+- The address is given only to the buyer who may open a new attempt, after the
+  same checks. It is in no admin answer, event, audit entry or log.
+- When a return lowered what is left to pay, the retry is refused with
+  `PAYMENT_AMOUNT_LOWERED`, so the buyer is not sent to a page that asks for the
+  first amount.
+- `nextAction.kind = 'none'` with `opened: false` means that the address is not
+  known: the attempt was started before this release, by an operator, or by an
+  adapter that answers no address. The shop then asks the buyer to finish on the
+  page that is still open, or to contact it.
+
 ## Refusals
 
 A retry or a settlement the payment's own state refuses has its own code and a
@@ -70,7 +89,8 @@ status is unchanged.
 | `PAYMENT_ALREADY_PAID` | `409` | a retry of a paid order (`code` `retry`), or `POST /api/v1/payments/receive` with `outcome: "failure"` for a paid payment (`code` `mark_failed`; nothing is downgraded) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency` |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay (issue #3757): an attempt takes the order's full total | — |
+| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
 
 The buyer's retry answers `PAYMENT_NOT_DUE`, `PAYMENT_ORDER_CLOSED` or
@@ -95,6 +115,32 @@ because they describe the payment. The buyer's payment-status e-mail is sent
 only when it matches the order: "paid" while the order is paid, "failed" while
 it is failed.
 
+## The payment e-mail {#payment-email}
+
+The buyer gets an e-mail when a payment for their order is received or fails
+(`payment_status_changed`). It is sent for the event, so an order that was paid
+earlier gets nothing later. It uses the order's sales channel and the language
+of the order confirmation (`orderEmailLanguagePort` of `orders`).
+
+It is switched off on **Transactional emails** in the admin, in the row
+**Payment status changed**. A deployment that contributes its own
+`paymentEmailSender` sends the e-mail itself; the platform then does not.
+
+**Copies for the shop.** The setting **Payment e-mail recipients** (`payments.status_email_recipients`,
+for all sales channels or for one) lists up to 10 addresses that get a copy of every payment e-mail;
+a channel's own list replaces the general one. It is empty until you fill it.
+
+- Each address gets its own message, in the language of the customer's. An entry that is not an
+  address is skipped and logged, and a copy that fails stops no other.
+- The copies go out also when the customer has no e-mail address. Nobody gets one while the e-mail is
+  switched off or when the order's payment status differs.
+- These people see the customer's data that the e-mail holds. Keep links that work without signing in
+  out of its template: the copy has the same content. The template that comes with the platform holds
+  none. A `paymentEmailSender` of your own is called for the copies too, with `meta.copy` set to
+  `true`; leave such links out of them.
+- The addresses for order confirmations — `orders.confirmation_recipients` and an organization's
+  own list — get confirmations only, never this e-mail.
+
 ## When the settled amount differs from what was owed
 
 A settlement is applied only when its amount and currency match what the payment
@@ -105,22 +151,27 @@ amount and currency. The amount is compared exactly and **never rounded**: a
 reported `100.004` does not match `100.00`, while `100` and `100.00` are the same
 amount. The currency code is compared without regard to case.
 
+When returns lowered the [amount to pay](orders.md#the-amount-to-pay-after-a-return), a settlement of that
+amount matches too, and the attempt then holds it, so no more than that can be refunded. A settlement of the attempt's first amount is
+still applied, because a payment opened before the return takes it.
+
 A settlement whose amount or currency differs is not applied. The payment stays
 pending, the order keeps its payment status and its status, no
 `payment.received.v1` is emitted and no "paid" e-mail is sent. The difference is
 recorded on the attempt for follow-up — the amount and currency owed, the amount
 and currency reported, the gateway's reference and when it was recorded — as
-`providerDetails.settlementMismatch`, which the payment history serves as
-`settlementMismatch` and the order's **Payment & invoices** tab shows on the attempt while it
-is unsettled. It is also logged. An operator checks the payment with the gateway
+`providerDetails.settlementMismatches`, oldest first and the last twenty of them, which the payment history
+serves as `settlementMismatches`; `settlementMismatch` beside it is the latest one. The order's **Payment &
+invoices** tab shows them on the attempt while it is unsettled, and so do the dialog that marks the order as paid
+and the settlement of a return of it. It is also logged. An operator checks the payment with the gateway
 and settles it by hand, or waits for a matching settlement, which is applied as
-usual.
+usual. The record stays when the attempt is paid or declined later, because that money did arrive somewhere.
 
 The call answers normally, with the attempt's unchanged status and a
 `settlementMismatch` field in the result, so a gateway's webhook acknowledges the
 provider and is not sent the same notification again. A repeat of the same
 notification answers `idempotent: true` and records nothing new; a different one
-replaces the record. A settlement that reports neither the amount nor the
+is added to those recorded before. A settlement that reports neither the amount nor the
 currency is applied as before, so a gateway module should pass both.
 
 ## Gateway refunds
@@ -156,9 +207,63 @@ order's paid payment is locked and the key is looked up in the refund records
   refund.
 - **A key already used for another amount** is refused with
   `422 PAYMENT_REFUND_AMOUNT_CHANGED`; `recorded` is the amount asked for first.
-- **A key still pending** — the gateway call ended without an answer — is sent
-  to the gateway again with the same key, so a gateway module recognises it.
-- **A key whose refund failed** is capped again like a new one.
+- **A key still pending** — the gateway call ended without an answer, or with a
+  failure nothing confirms — is sent to the gateway again with the same key, so
+  a gateway module recognises it. Unless the provider has reported the refund
+  since: its webhook raises the payment's refunded amount. When that holds the
+  whole refund, nothing was reported before it and the payment has no other
+  recorded refund, the key counts as refunded and the gateway is not asked. In
+  every other case the amount may be another refund's, whose report came late or
+  twice, and an operator who checked with the provider states what became of it.
+- **A key whose refund is confirmed as not made** is capped again like a new one.
+
+A refund nothing confirms holds its whole amount against its payment, one that an
+earlier version stored as failed included, until somebody confirms the outcome.
+When another refund would fit without such ones, its refusal lists their keys in
+`unconfirmedKeys`; the key of a return's refund is the id of the return, and the
+return page links them.
+
+A gateway module answers `failed` only when the gateway definitely refused the
+refund before any money moved, and then sets `nothingMoved: true`. For anything
+it does not know — a timeout, a lost connection, an error after the gateway
+accepted the refund — it throws. A `failed` without `nothingMoved` is kept
+pending, because it may hide a refund that was made. So is any `failed` answer
+to a repeated request: the gateway may refuse it exactly because the first one
+went through. A failure stored by an earlier version is read as pending too.
+Such a refund ends when the gateway confirms it, when the provider reports it,
+or when an operator who checked with the provider states on the return what
+became of it: that it was made, with the provider's reference and the date
+(`paymentRefundPort.stateMade`, audited as `payment.refund_stated_made`), or that
+it was not (`stateNotMade`, `payment.refund_stated_not_made`). The second is not
+taken while the provider has reported a refund that may be this one. On a return
+that has ended the operator states it once, with a reason, which is kept on the
+refund's record with who and when and never in the audit log (see *Returns*).
+`returns` has the reason cleared when the customer's data is erased
+(`eraseStatementReasons`, audited as `payment.erase_refund_statement_reason`).
+
+What the provider reports after the statement that a refund was not made goes before
+the statement (issue #3342). The refund is pending again (`reportedAfterStatement`), never
+made by itself, because a report names no refund; a repeated request asks no gateway until an
+operator states that the refund was made, and the amount counts against the payment. A report
+that a confirmed refund of the payment explains, or that was there when the statement was made, changes nothing. `returns`
+runs the statement inside its own Command (`stateNotMadeCommand`) when it takes a started
+settlement back, so both happen or neither does.
+
+An operator who finishes a return without its corrective invoice can state that they paid
+the refund by hand (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`).
+A gateway refund that was waiting to be paid by hand, was never recorded or was not made then
+counts as issued: nobody pays it again, and it lowers what the payment can still refund. It is
+not taken while a gateway may have made the refund.
+
+`paymentRefundRouteReadPort` answers how an order's payment can be given back, so a consumer's
+withdrawal asks for a bank account number only where the refund needs one: the way it came (a
+gateway that refunds, also while it is switched off, or a credit limit), by bank transfer, or not
+that way at all (cash on delivery, a gateway without refunds).
+
+None of this needs the gateway's module. While it is switched off or uninstalled,
+a refund already made is still answered from its record. A pending one of an
+uninstalled gateway stays pending, and is not put on the platform's books, where
+it could be paid by hand a second time.
 
 The gateway is called after the payment is released, and its answer is stored
 on the key's record. The record's claim and its outcome are written in the
@@ -166,13 +271,37 @@ audit log as `payment.refund_claim` and `payment.refund_record`, with the
 record's id, the key and the state, and no amount.
 
 A gateway order with no paid payment row has nothing to cap against: its
-refund is sent to the gateway as before, and nothing is recorded.
+refund is sent to the gateway without the cap. It is recorded all the same, so
+a retry with the same key is recognised, and it counts against the payment once
+the order has a paid one.
+
+## Before you uninstall it {#before-you-uninstall}
+
+Finish every started settlement of a return first (see *A settlement
+started and not finished* in *Returns*). A normal `module:uninstall` keeps what was refunded: install the module
+again and finish the settlement then. Never uninstall it with `--hard` while a
+settlement is started: the record of what was refunded is deleted and cannot be restored.
 
 ## Events emitted
 
 `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`. These are
 events on the in-process event bus; none of them is delivered to outbound
 webhooks.
+
+## Orders with nothing to pay {#nothing-to-pay}
+
+An order whose total is 0, for example after a discount of the whole basket, is paid at the moment
+it is placed, with every payment method:
+
+- its payment is recorded with an amount of 0 and the status `paid`;
+- the order stands at the method's `statusOnSuccess` if the order lifecycle leads there from
+  `statusOnPending`, and otherwise at `statusOnPending`;
+- the payment adapter is not called, nothing is drawn from a credit limit, and the buyer gets no
+  transfer details. The credit-limit method still needs a credit limit in the order's currency;
+- `payment.received.v1` is emitted once the order is saved, so a shipment that waits for the payment
+  is created. The payment e-mail is not sent;
+- the buyer can cancel it only while it stands at the initial order status. A method moves a paid
+  order to **paid** unless you set another `statusOnSuccess`, and from there only the shop cancels it.
 
 ## Extension points
 

@@ -35,7 +35,7 @@ export function orderSeparators<S extends Pick<QuoteRequestSeparator, 'groupId' 
 ): S[] {
   const rank = new Map([...groups].sort((a, b) => a.position - b.position).map((group, index) => [group.id, index]));
   const rankOf = (separator: S) =>
-    separator.groupId !== null ? (rank.get(separator.groupId) ?? rank.size) : rank.size;
+    separator.groupId != null ? (rank.get(separator.groupId) ?? rank.size) : rank.size;
   return [...separators].sort(
     (a, b) =>
       rankOf(a) - rankOf(b) ||
@@ -55,7 +55,7 @@ export function toSeparatorSnapshot(
   row: QuoteRequestSeparator,
   groupById: ReadonlyMap<string, Pick<OrderedGroup, 'name'>>,
 ): QuoteRequestRevisionSeparator {
-  const group = row.groupId !== null ? groupById.get(row.groupId) : undefined;
+  const group = row.groupId != null ? groupById.get(row.groupId) : undefined;
   return {
     id: row.id,
     title: row.title,
@@ -92,10 +92,9 @@ export async function writeSeparators(
   groupIdOf: (group: PlannedLineGroup) => string | null,
 ): Promise<void> {
   // command-coverage-ignore: runs only on the caller's `em` — inside the
-  // `quote_request.modify` and `quote_request.create_on_behalf` Commands' `run`,
-  // and inside `patchDraft`'s row lock beside its audit entry
-  // `quote_request.patch_draft` — so the rows commit with that write's own audit
-  // entry. Callers must run inside an audited Command or write their own audit entry.
+  // `quote_request.modify`, `quote_request.create_on_behalf` and
+  // `quote_request.patch_draft` Commands' `run` — so the rows commit with that
+  // write's own audit entry. Callers must run inside an audited Command.
   const byId = new Map(stored.map((row) => [row.id, row]));
   for (const id of plan.remove) {
     const row = byId.get(id);

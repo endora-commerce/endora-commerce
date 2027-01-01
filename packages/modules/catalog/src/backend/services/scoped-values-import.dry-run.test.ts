@@ -51,6 +51,8 @@ function productState(): ScopedProductState {
     version: '1',
     categoryIds: [],
     members: [{ id: CHANNEL, code: 'web', name: 'Web', languages: ['pl-PL'], defaultLanguage: 'pl-PL' }],
+    // Spec 202 (`202-product-visibility-rules`, T070) — no governed channel pending admission.
+    pendingChannels: [],
     channelRows: [],
     languageRows: [],
     valueOverrides: [],
@@ -83,13 +85,23 @@ const set = (field: ProductScopedWriteCell['field'], scope: ScopeRef, value: unk
   op: { op: 'set', value },
 });
 
-/** The hook data the real run's Command hands `beforeCommit`, through a bus that runs it to there. */
+/**
+ * The hook data the real run's Command hands `beforeCommit`, through a bus that runs it to there.
+ *
+ * Spec 202 (`202-product-visibility-rules`, T049) — the real run's Command is also hookable for
+ * the website rule, so its hook data carries `products` (the status moves `withProductStatusHookData`
+ * reads on the transaction; the stand-in `em` answers them with no rows) beside the field set's
+ * keys. That key is the website rule's admission, another module's hook, which the dry run says it
+ * does not know; what the field-rule check reads is the rest, so the comparison is on the rest.
+ */
 async function hookDataOfRun(cells: readonly ProductScopedWriteCell[]): Promise<ProductScopedValuesHookData | undefined> {
   let data: ProductScopedValuesHookData | undefined;
+  const em = { execute: async () => [], flush: async () => undefined } as unknown as EntityManager;
   const bus = {
     async run<T>(command: Command<T>): Promise<T> {
-      const { result } = await command.run({ em: {} as EntityManager, actor: {} as never });
-      data = command.hookData?.(result) as ProductScopedValuesHookData;
+      const { result } = await command.run({ em, actor: {} as never });
+      const { products: _products, ...fieldSetData } = command.hookData?.(result) as ProductScopedValuesHookData & { products?: unknown };
+      data = fieldSetData;
       return result;
     },
   };

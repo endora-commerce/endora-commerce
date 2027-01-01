@@ -166,7 +166,7 @@ export type RecordDocumentLookupGroup = z.infer<typeof RecordDocumentLookupGroup
  * The answer of `GET /projects/lookups/documents` and of
  * `GET /crm/lookups/documents` — one schema for both (FR-044). A group is
  * present only for a kind whose owning module is present and whose read
- * permission the caller holds (`orders:read`, `rfqs:handle`, `tasks:read`,
+ * permission the caller holds (`orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read`,
  * `crm:read`, `projects:read`).
  */
 export const RecordDocumentLookupResponseSchema = z.object({
@@ -193,12 +193,34 @@ export const RecordHistoryEntrySchema = z.object({
     id: z.string().nullable(),
     name: z.string().nullable(),
   }),
+  /**
+   * Issue #2720 — the code the caller named itself with (an integration, `import_export`, a hook
+   * module), shown beside the actor as the audit log shows it. `null` when no caller named one.
+   * Optional so an answer of a server that predates it still parses.
+   */
+  callerSource: z.string().nullable().optional(),
   before: z.unknown().nullable(),
   after: z.unknown().nullable(),
   /** What the tokens in this entry's texts name for this reader, so the history shows names. */
   references: z.array(RecordReferenceSchema),
 });
 export type RecordHistoryEntry = z.infer<typeof RecordHistoryEntrySchema>;
+
+/**
+ * A value in a history entry's state that its owner's store kept only the
+ * start of, because the whole was too long to keep: a text cut short, or the
+ * first entries of a list (issue #1031). A reader says that it is shortened.
+ */
+export interface ShortenedHistoryValue {
+  readonly shortened: true;
+  readonly value: string | ReadonlyArray<string | number | boolean>;
+}
+
+export function isShortenedHistoryValue(raw: unknown): raw is ShortenedHistoryValue {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const { shortened, value } = raw as { shortened?: unknown; value?: unknown };
+  return shortened === true && (typeof value === 'string' || Array.isArray(value));
+}
 
 /**
  * `truncated` is beside `pagination` and not part of it: it is `true` on the

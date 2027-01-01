@@ -119,6 +119,10 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'configuredPublicApiBaseUrl',
     'resolvePublicApiBaseUrl',
   ],
+  /** Issue #3206 — where links to a channel's shop start; eight modules build such links. */
+  'storefront-address.js': ['createStorefrontAddressResolver', 'storefrontAddressFor'],
+  /** Issue #3121 — the shop's office copies of an e-mail to a customer; two modules send them. */
+  'office-email-copies.js': ['OfficeEmailCopies', 'sendOfficeEmailCopies'],
   /**
    * Issue #185 — the Admin UI's base address, the platform's input every module
    * that mails an administrator links into the admin through. The boot-time
@@ -183,8 +187,10 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * and `registerRequestScopeHook`, from the same file, is not: opening the
    * scope is the host's, saying who was accepted is the gate's. It takes no
    * context, so it widens nothing a module could not already reach.
+   * `runAsAnonymous` (#3397) is the gate that accepts nobody, declared by a
+   * route whose token or password names the account.
    */
-  'request-scope-hook.js': ['scopeRequestToActor'],
+  'request-scope-hook.js': ['scopeRequestToActor', 'runAsAnonymous'],
   /**
    * D-160.10 — the port replaces the class. `RecordAuditInput` and
    * `AuditLogFilter` are the argument shapes of its own methods;
@@ -194,6 +200,25 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'ports/audit.js': ['AuditPort', 'RecordAuditInput', 'AuditLogFilter', 'AuditLogFacets', 'AuditLogPosition'],
   /** Row 37 — the return shape of every {@link AuditPort} method. */
   'audit/audit-log-entry.entity.js': ['AuditLogEntry'],
+  /**
+   * Issue #1031 — one record's history read out of the audit log with the values
+   * its module's own store kept (`specs/conventions/audit-state.md` §3). A
+   * module that shows a history reads it here instead of writing the paging,
+   * the actors and the pointers again; the shapes are the function's own.
+   */
+  'audit/record-history.js': [
+    'readRecordHistory',
+    'withoutCustomFields',
+    'RecordHistoryDeps',
+    'RecordHistoryInput',
+    'RecordHistoryStates',
+    'RecordValueChange',
+    'ServedRecordHistoryEntry',
+  ],
+  /** Issue #3627 — what a module's own value store keeps of a change, shared by the modules that have one. */
+  'audit/record-values.js': ['changedRecordValues'],
+  /** Issue #3627 — the history serves names only of what an entry itself holds. */
+  'audit/recorded-names.js': ['recordedNamesOnly'],
   /**
    * Issue #844 — the one non-append write on the audit table, a port of its own
    * beside {@link AuditPort} so that port's contract stays append-only. The
@@ -225,13 +250,16 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * `normalise` answers in one. The ladder itself stays off this barrel; the
    * predicate a route applies to a `?language=` code is on it (WP-6: the
    * palette and global search answer in every enabled language), and so is the
-   * language a message composed outside a request is worded in (issue #2457).
+   * language a message composed outside a request is worded in (issue #2457),
+   * and the enabled languages as a list, for a caller that must cover each of
+   * them (issue #2605: `organizations`' reserved role names).
    */
   'i18n/request-language.js': [
     'registerTranslationLanguageProvider',
     'TranslationLanguageProvider',
     'isEnabledTranslationLanguage',
     'messageLanguageOf',
+    'enabledTranslationLanguages',
   ],
   /** Rows 20 and 38. */
   'crypto/password-hasher.js': ['hashPassword', 'verifyPassword', 'verifyPasswordOrDummy'],
@@ -268,10 +296,28 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'sales-channels/sales-channel-resolver.service.js': ['parseHostMap', 'ResolverError'],
   /** Row 52. */
   'sales-channels/no-system-default-channel.error.js': ['NoSystemDefaultChannel'],
-  /** Row 15 is **O**; these two are `SalesChannelMembershipPort`'s own shapes. */
+  /** Row 15 is **O**; these are `SalesChannelMembershipPort`'s own shapes (the batch one: spec 202 R-11). */
   'sales-channels/sales-channel-membership.service.js': [
+    'MembershipBatchResult',
     'MembershipMutationOptions',
     'MembershipMutationResult',
+  ],
+  /**
+   * Spec 202 (R-10, TM-10) — the governor contribution, types only: the registry class is the
+   * host's and the write token is opaque, so nothing published constructs one.
+   */
+  'sales-channels/membership-governors.js': [
+    'ChannelMembershipGovernance',
+    'ChannelMembershipGovernor',
+    'ChannelMembershipGovernorRegistryPort',
+    'GovernorWriteToken',
+  ],
+  /** Issue #3268 — the admission-check contribution, types only. */
+  'sales-channels/membership-admission.js': [
+    'ChannelMembershipAdmissionCheck',
+    'ChannelMembershipAdmissionRegistryPort',
+    'MembershipAdmissionRefusal',
+    'MembershipAdmissionRequest',
   ],
   /** Row 14. */
   'sales-channels/sales-channel-resolver.middleware.js': [
@@ -355,7 +401,7 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   ],
   'ports/organizations.js': ['OrganizationReadPort', 'OrganizationSnapshot'],
   'ports/require-customer.js': ['RequireCustomerGuard'],
-  'ports/settings.js': ['SettingsReadPort', 'SettingsReadResult'],
+  'ports/settings.js': ['SettingsReadOptions', 'SettingsReadPort', 'SettingsReadResult'],
   'ports/sales-channel.js': [
     'ResolvedChannel',
     'SalesChannelAccessPort',
@@ -561,6 +607,12 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
   /** Row 5's second-largest symbol (51 reaches), plus its input shape. */
   'audit-from-context.js': ['recordAuditFromContext', 'AuditFromContextInput'],
   /**
+   * Issues #1961, #2672 — the aggregate ports' caller options: the helper every
+   * owner module applies, its options shape and the `source` refusal, which
+   * seven modules kept a copy of each.
+   */
+  'caller-options.js': ['withCallerOptions', 'assertCallerSource', 'CallerOptions'],
+  /**
    * Rows 5 and 33 — the class 75 module files name — plus `FieldRuleProbe`, the
    * argument of its `checkFieldRules` (`specs/193-admin-form-extensions/`
    * D-300.95, issue #2156): an argument shape of a published symbol.
@@ -656,6 +708,8 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
 /** `src/http/index.ts` — the `./http` subpath, as MR !880 built it. */
 const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'HttpError',
+  'localizableError',
+  'LocalizableMessageRef',
   'productAudienceOf',
   'markPersonalisedPricing',
   'StorefrontRevalidator',
@@ -1016,11 +1070,14 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'commands/hooks/registry.ts': ['CommandHookRegistry'],
   // `specs/189-command-middleware/` D-296.15 — `buyerSelfServiceCallsFrom`, the
   // callers' calls; `composeTestServer` and the backend helpers are its consumers.
+  // Issue #2574 — `keepNetworkDetailsObjectTypesFrom`, the list a root hands its
+  // `CommandBus`; `composeTestServer` is its consumer.
   'kernel/lifecycle/command-hook-inputs.ts': [
     'buyerSelfServiceActionsFrom',
     'buyerSelfServiceCallsFrom',
     'commandMiddlewareFrom',
     'hookableActionsFrom',
+    'keepNetworkDetailsObjectTypesFrom',
     'moduleDependencyClosureFrom',
   ],
   // `specs/189-command-middleware/` P1 — the command-middleware registry, beside

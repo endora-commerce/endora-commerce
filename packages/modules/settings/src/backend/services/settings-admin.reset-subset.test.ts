@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel, Setting, SettingValue } from '@endora-commerce/platform/kernel';
@@ -13,6 +14,17 @@ import { SettingsAdminService } from './settings-admin.service.js';
  * an empty subset as "clear the all-channels value", which a caller asking a
  * channel to inherit again must never reach.
  */
+/**
+ * Runs a Command straight on the fake EntityManager, children included. These
+ * tests are about what is stored; the bus's entries are
+ * `settings-admin-commands.test.ts`'s subject.
+ */
+function directCommandBus(em: unknown): Pick<CommandBus, 'run'> {
+  const run = async <T>(command: Command<T>): Promise<T> =>
+    (await command.run({ em: em as EntityManager, actor: { kind: 'system' } as never, run })).result;
+  return { run };
+}
+
 describe('SettingsAdminService.resetValuesForSubset', () => {
   const ACTOR = { actorAdminUserId: 'admin-1' };
   const stamp = new Date('2026-11-01T00:00:00.000Z');
@@ -60,6 +72,7 @@ describe('SettingsAdminService.resetValuesForSubset', () => {
       () => em as unknown as EntityManager,
       eventBus,
       cache as never,
+      directCommandBus(em),
     );
     return { service, setting, em, rows, removed };
   }

@@ -20,11 +20,11 @@ export interface RequestCustomerAccountPasswordResetInput {
  * `{ rawToken: null }`.
  *
  * Throttling is the caller's: the service counts the request in the customer
- * authentication throttle around this Command, as `requestReset` does.
+ * authentication throttle around this Command, as `countResetRequest` does.
  */
 export function makeRequestCustomerAccountPasswordResetCommand(
   input: RequestCustomerAccountPasswordResetInput,
-): Command<{ rawToken: string | null }> {
+): Command<{ rawToken: string | null; recipientEmail?: string }> {
   return {
     action: 'customer_account.password_reset_requested',
     objectType: 'customer_account',
@@ -32,9 +32,9 @@ export function makeRequestCustomerAccountPasswordResetCommand(
     run: async ({ em }) => {
       const account = await em.findOne(CustomerAccount, { id: input.customerAccountId, deletedAt: null });
       if (account === null) return { result: { rawToken: null }, skipAudit: true };
-      const rawToken = await stageResetToken(em, account.id);
+      const rawToken = await stageResetToken(em, account);
       await em.flush();
-      return { result: { rawToken }, before: null, after: null };
+      return { result: { rawToken, recipientEmail: account.email }, before: null, after: null };
     },
   };
 }

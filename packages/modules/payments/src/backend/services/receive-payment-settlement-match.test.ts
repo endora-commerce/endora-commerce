@@ -5,6 +5,7 @@ import type {
   PaymentMethodRecord,
   ReceivePayment,
 } from '@endora-commerce/contracts';
+import { settlementMismatchesOf } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 import type {
   OrderPaymentSettlementEffectsPort,
@@ -58,7 +59,7 @@ function method(): PaymentMethodRecord {
   };
 }
 
-function harness(owed: { amount: string; currency: string } = { amount: '100.00', currency: 'PLN' }): Harness {
+function harness(owed: { amount: string; currency: string } = { amount: '100.00', currency: 'PLN' }, due?: number): Harness {
   const payment = {
     id: 'pay-1',
     orderId: 'ord-1',
@@ -139,6 +140,7 @@ function harness(owed: { amount: string; currency: string } = { amount: '100.00'
     effects,
     { warn: (details, message) => warnings.push({ details, message }) },
     bus,
+    { findByOrderId: async () => (due === undefined ? null : { lowered: 100 - due, due }) },
   );
 
   return { handler, payment, applied, transitions, drained, events, warnings, flushes: () => flushes };
@@ -192,6 +194,37 @@ describe('ReceivePaymentHandler — a settlement is applied only when its amount
 
     expect(res.status).toBe('paid');
     expect(h.events.map((e) => e.name)).toEqual(['payment.received.v1']);
+  });
+
+  it('takes the amount a return lowered the order to, and holds it as received (#3757)', async () => {
+    const h = harness(undefined, 70);
+
+    const res = await settle(h, { amount: 70, currency: 'PLN' });
+
+    expect(res.status).toBe('paid');
+    expect(res.settlementMismatch).toBeUndefined();
+    expect(h.payment.amount).toBe('70.00');
+    expect(h.applied).toEqual([{ orderId: 'ord-1', paymentStatus: 'paid' }]);
+  });
+
+  it('still takes the first amount of an attempt opened before the return (#3757)', async () => {
+    const h = harness(undefined, 70);
+
+    expect((await settle(h, { amount: 100, currency: 'PLN' })).status).toBe('paid');
+    expect(h.payment.amount).toBe('100.00');
+  });
+
+  it.each([
+    { reported: { amount: 80, currency: 'PLN' }, differs: { amountDiffers: true, currencyDiffers: false } },
+    { reported: { amount: 70, currency: 'EUR' }, differs: { amountDiffers: false, currencyDiffers: true } },
+  ])('keeps $reported.amount $reported.currency a mismatch with the lowered amount (#3757)', async ({ reported, differs }) => {
+    const h = harness(undefined, 70);
+
+    const res = await settle(h, reported);
+
+    expectLeftPending(h);
+    expect(h.payment.amount).toBe('100.00');
+    expect(res.settlementMismatch).toMatchObject({ ...differs, expectedAmount: '70.00' });
   });
 
   it('applies a settlement that reports no amount or currency as before', async () => {
@@ -333,6 +366,38 @@ describe('ReceivePaymentHandler — a settlement is applied only when its amount
     expect(again).toMatchObject({ status: 'awaiting_payment', idempotent: true, settlementMismatch: { amountDiffers: true } });
     expect(h.payment.providerDetails).toEqual(first);
     expect(h.flushes()).toBe(flushesAfterFirst);
+  });
+
+  it('keeps every difference, a repeated one once, and reads a single one recorded before (#3765)', async () => {
+    const h = harness();
+    const old = { amountDiffers: true, currencyDiffers: false, expectedAmount: '100.00', expectedCurrency: 'PLN', notifiedAmount: '40', notifiedCurrency: 'PLN', externalReference: 'psp-ref-1', recordedAt: '2026-12-01T10:00:00.000Z' };
+    h.payment.providerDetails = { settlementMismatch: old };
+    const kept = () => settlementMismatchesOf(h.payment.providerDetails).map((entry) => entry.notifiedAmount);
+
+    await settle(h, { amount: 99.99, currency: 'PLN' });
+    expect(kept()).toEqual(['40', '99.99']);
+    expect((await settle(h, { amount: 40, currency: 'PLN' })).settlementMismatch).toEqual(old);
+    expect(kept()).toEqual(['40', '99.99']);
+
+    // A decline afterwards says nothing of the money that came.
+    await settle(h, { outcome: 'failure', failureReason: 'declined', providerDetails: { state: 'declined' } });
+    expect(kept()).toEqual(['40', '99.99']);
+    expect(h.payment.providerDetails).toMatchObject({ state: 'declined' });
+  });
+
+  it.each(['success', 'failure'] as const)('keeps the money reported before a %s that brings details of its own (#3765)', async (outcome) => {
+    const h = harness();
+    await settle(h, { amount: 40, currency: 'PLN' });
+    await settle(h, { outcome, amount: 100, currency: 'PLN', providerDetails: { state: 'final' } });
+    expect(h.payment.providerDetails).toMatchObject({ state: 'final', settlementMismatch: { notifiedAmount: '40' } });
+    expect(settlementMismatchesOf(h.payment.providerDetails).map((entry) => entry.notifiedAmount)).toEqual(['40']);
+  });
+
+  it('keeps no more than twenty', async () => {
+    const h = harness();
+    for (let i = 1; i <= 22; i += 1) await settle(h, { amount: i, currency: 'PLN' });
+    const kept = settlementMismatchesOf(h.payment.providerDetails);
+    expect([kept.length, kept[0]!.notifiedAmount, kept[19]!.notifiedAmount]).toEqual([20, '3', '22']);
   });
 
   it('keeps the latest difference when a different differing settlement arrives', async () => {

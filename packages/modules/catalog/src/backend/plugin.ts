@@ -12,6 +12,7 @@ import {
   type EmailMailerPort,
   type LanguageReadPort,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPricePort,
   type ListingPriceDetailPort,
   type OrgLinePricePort,
@@ -19,7 +20,7 @@ import {
   type CustomFieldDefinitionReadPort,
   type CustomFieldValuePort,
   type OrganizationDetailsPort,
-  type ProductTaxRateResolver,
+  type BuyerTaxRateReader,
   type SeoProductMetaWritePort,
 } from '@endora-commerce/contracts';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -32,6 +33,7 @@ import {
 } from './services/bulk-operation-queue.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort, SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { ListingRatingReads } from './services/listing-rating-source-registry.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
 import {
   CatalogAdminService,
@@ -41,6 +43,7 @@ import {
   type CatalogEventBus,
 } from './services/catalog-admin.service.js';
 import { CatalogAttributeReadService } from './services/catalog-attribute-read.service.js';
+import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 // D-77 — the apply seam's type is named once in this module, by
 // `commands/attribute-commands.ts`; every other file takes that re-export, so
 // the boundary ledger carries one entry rather than one per consumer.
@@ -49,12 +52,14 @@ import { CatalogBulkUpdateService } from './services/catalog-bulk-update.service
 import {
   BulkOperationService,
   type BulkNotificationRecorder,
+  type BulkOperationTranslate,
   type SearchReindexRunner,
 } from './services/bulk-operation.service.js';
 import {
   CategoryAdminService,
   type CategoryEventBus,
 } from './services/category-admin.service.js';
+import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { ProductContentService } from './services/product-content.service.js';
 import { GalleryService } from './services/gallery.service.js';
@@ -73,11 +78,15 @@ import { AttributeScopePreviewService } from './services/attribute-scope-preview
 import { ScopedValuesService } from './services/scoped-values.service.js';
 import { ProductValueResolverService } from './services/product-value-resolver.service.js';
 import { pricedContext as readCatalogContext, registerCatalogPublicRoutes } from './routes.public.js';
+import type { ProductCountCache } from './services/product-count-cache.js';
 import { registerCatalogUrlKeyPublicRoutes } from './routes.public.url-keys.js';
 import { UrlKeyResolutionService } from './services/url-key-resolution.service.js';
+import { CategoryUrlKeyResolutionService } from './services/category-url-key-resolution.service.js';
 import type { ResolveSeoProductMeta } from './services/catalog-query.service.js';
 import type { ReadSeoProductScoped } from './services/scoped-values-read.service.js';
 import { registerCatalogAdminRoutes } from './routes.admin.js';
+import type { CatalogAdminProductVisibility } from './services/admin-product-visibility.js';
+import { createCatalogRequestVisibility, installHiddenProductGuard } from './hidden-product-guard.js';
 import { registerCatalogApiKeyRoutes } from './routes.api-key.js';
 import { registerCatalogExternalRoutes } from './routes.external.js';
 import {
@@ -85,6 +94,8 @@ import {
   type ResolveAvailabilityPort,
 } from './services/catalog-org-price-decorator.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { GovernedChannelsSource } from './services/governed-pending.js';
+import { CategoryChannelVisibilityService } from './services/category-channel-visibility.service.js';
 
 /**
  * Composition root for the catalog module. Wires the ORM's per-request EM into
@@ -112,6 +123,11 @@ export interface CatalogModuleOptions {
    * once the Fastify instance exists.
    */
   categoryRevalidator?: StorefrontRevalidator;
+  /**
+   * Feature 214, ruling OQ-4a — `url_redirects`' rule read behind the admin category routes'
+   * redirect-shadow check, asked only while that module is present. Absent, no save asks.
+   */
+  redirectShadows?: RedirectShadowSource;
   requireAdmin?: RequireAdminFactory;
   /**
    * `specs/193-admin-form-extensions/` D-300.1, FR-127 — the platform's admin-read
@@ -121,6 +137,11 @@ export interface CatalogModuleOptions {
   schemaExtensionReads?: Pick<SchemaExtensionReads, 'attach'>;
   /** Audit-log writer; if provided, mutations land an AuditLogEntry. */
   auditLogService?: AuditPort;
+  /**
+   * Spec 202 — the acting administrator's id, for the visibility scope; refuses (401) a caller
+   * that is not an administrator. Optional with {@link CatalogModuleOptions.adminProductVisibility}.
+   */
+  resolveAdminUserId?: (req: FastifyRequest) => string;
   /** Resolver for who's acting — used for audit attribution. */
   resolveAdminAuditContext?: (req: FastifyRequest) => {
     actorAdminUserId: string;
@@ -149,7 +170,8 @@ export interface CatalogModuleOptions {
     LinePricesPort &
     ListingPricePort &
     ListingPriceDetailPort &
-    ListingPriceOrderPort;
+    ListingPriceOrderPort &
+    ListingPriceRangePort;
   /**
    * Feature 062 — inventory availability port for the external namespace's
    * `availability` indication. Optional: when omitted the field is omitted.
@@ -167,6 +189,8 @@ export interface CatalogModuleOptions {
    * without it the page carries no content.
    */
   isPageBuilderPresent?: () => boolean;
+  /** Issue #2678 — the source of the listing's rating order. Optional: without it none is offered. */
+  listingRatings?: ListingRatingReads;
   /**
    * Feature 163 (T118c) — `seo`'s scopes of a product for the scope overview; answers
    * `[]` while `seo` is not effectively present. Optional: without it the overview lists
@@ -199,11 +223,11 @@ export interface CatalogModuleOptions {
   organizations?: OrganizationDetailsPort;
   /**
    * Issue #852 — the buyer's VAT rate per product tax class, by the rule the
-   * cart and the order use (`createProductTaxRateResolver`). The public
+   * cart and the order use (`createBuyerTaxRateReader`). The public
    * listing and product page answer it as `vatRate`; without it they answer
    * none, and the storefront shows the net.
    */
-  productTaxRates?: ProductTaxRateResolver;
+  productTaxRates?: BuyerTaxRateReader;
   /**
    * Feature 075 — `admin_users`' read port, for the one row the bulk-operation
    * completion notice reads: the requester's e-mail address.
@@ -248,6 +272,17 @@ export interface CatalogModuleOptions {
    */
   stockFilter?: CatalogStockFilterSource;
   /**
+   * Spec 202 (R-7, TM-3, TM-5) — `product_visibility_rules`' admin scope, the owner's absence
+   * decided in front of its port. Optional so fixtures keep composing the module: without it
+   * every admin read is the system scope, and a narrowed scope reaching a service refuses.
+   */
+  adminProductVisibility?: CatalogAdminProductVisibility;
+  /**
+   * Spec 202 T070 (FR-093) — the governed channels a scoped write may name for a product not on
+   * them yet (values stored pending admission). Presence-probed by the wiring; absent = none.
+   */
+  governedChannels?: GovernedChannelsSource;
+  /**
    * Feature 022 / 163 / 174 — the platform's languages: read by the value
    * resolver, the scope overview (the active languages of a product in no
    * channel) and the scoped-values read (each channel language's name).
@@ -277,12 +312,24 @@ export interface CatalogModuleOptions {
    */
   mailer?: EmailMailerPort;
   /**
+   * Issue #2580 — this module's bundle, through `_i18n`'s `adminI18nService`: the
+   * bulk-operation e-mail is written in its requester's admin language. Optional;
+   * when omitted the e-mail is English.
+   */
+  bulkOperationTranslate?: BulkOperationTranslate;
+  /**
    * Redis connection used to back the bulk-operation queue (Principle X).
    * When provided, `create()` enqueues each operation onto a durable BullMQ
    * queue instead of processing it in-process. When omitted (tests), enqueue
    * is a no-op and queued rows stay `pending` for direct-driven assertions.
    */
   redis?: Redis;
+  /**
+   * `specs/221-numbered-pagination/` — the product count's cache, registered in `index.ts` as
+   * `catalogProductCountCache`. Absent (a composition that wires none), every count is computed
+   * per request.
+   */
+  productCountCache?: ProductCountCache;
   /** Feature 054 — enables bulk-edit undo (capture revert state + audited undo). */
   commandBus?: CommandBus;
   /**
@@ -422,6 +469,9 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.resolveSeoProductMeta,
       // Feature 172 — the product page's content, presence-probed by the caller.
       options.isPageBuilderPresent,
+      options.listingRatings,
+      // Issue #377 — what the basket charges for each variant of the page's product.
+      options.pricingService,
     );
     // Feature 163 (FR-060, FR-061) — the completeness gate, composed into the
     // operator's admin services only (this file); the integration ports registered in
@@ -447,6 +497,8 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.assets,
       options.copySeoProductMeta,
       options.stockFilter,
+      options.adminProductVisibility,
+      options.log ?? app.log,
     );
     // Feature 163 — scoped values per channel and channel × language. Needs the
     // membership accessor for FR-014 and the C4 warning, like the overrides.
@@ -458,6 +510,7 @@ export function catalogModule(options: CatalogModuleOptions) {
           options.commandBus,
           options.organizations,
           completenessGate,
+          options.governedChannels,
         )
       : undefined;
     const bulkUpdateService = new CatalogBulkUpdateService(
@@ -484,8 +537,10 @@ export function catalogModule(options: CatalogModuleOptions) {
         ? { notificationService: options.adminNotificationService }
         : {}),
       ...(options.mailer ? { mailer: options.mailer } : {}),
+      ...(options.bulkOperationTranslate ? { translate: options.bulkOperationTranslate } : {}),
       ...(options.adminUsers ? { adminUsers: options.adminUsers } : {}),
       ...(options.permissionChecker ? { permissionChecker: options.permissionChecker } : {}),
+      ...(options.adminProductVisibility ? { visibility: options.adminProductVisibility } : {}),
       ...(options.reindexSearchIndexes
         ? { reindexRunner: options.reindexSearchIndexes }
         : {}),
@@ -532,6 +587,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       // mode off the same container the ordering comes from.
       ...(options.pricingService ? { listingPriceOrder: options.pricingService } : {}),
       ...(options.productTaxRates ? { productTaxRates: options.productTaxRates } : {}),
+      ...(options.productCountCache ? { productCountCache: options.productCountCache } : {}),
     });
     // Feature 163 (R12) — which product a storefront key names at (C, L). It asks
     // the product page's own reachability decision, so a key never resolves to a
@@ -539,6 +595,8 @@ export function catalogModule(options: CatalogModuleOptions) {
     await registerCatalogUrlKeyPublicRoutes(app, {
       resolutionService: new UrlKeyResolutionService(options.emFactory, queryService),
       readContext: readCatalogContext,
+      // Feature 214 — which category a storefront key names at (C, L).
+      categoryResolutionService: new CategoryUrlKeyResolutionService(options.emFactory, options.salesChannelMembership),
     });
     const categoryAdminService = new CategoryAdminService(
       options.emFactory,
@@ -547,6 +605,11 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.customFieldValues,
       options.eventBus as CategoryEventBus,
       options.assets,
+      // Feature 214 — a write's category revalidations are posted once (a Global key change
+      // announces two events).
+      options.categoryRevalidator,
+      // Feature 214, ruling OQ-4a — a key at a URL redirects rule's source is asked about first.
+      options.redirectShadows,
     );
 
     // Feature 068 — the storefront serves the category tree from a fetch cache
@@ -610,6 +673,7 @@ export function catalogModule(options: CatalogModuleOptions) {
         pricingService: options.pricingService,
         organizations: options.organizations,
         availability: options.productAvailability,
+        catalogProducts: new CatalogProductReadService(options.emFactory),
         ...(options.resolveExternalAvailability
           ? { resolveAvailability: options.resolveExternalAvailability }
           : {}),
@@ -656,7 +720,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       : undefined;
     // Feature 163 / 174 (T039) — URL keys at G, C and C×L, and their redirects: the one key writer.
     const urlKeyService = options.salesChannelMembership
-      ? new UrlKeyService(options.emFactory, options.salesChannelMembership, options.commandBus)
+      ? new UrlKeyService(options.emFactory, options.salesChannelMembership, options.commandBus, undefined, options.governedChannels)
       : undefined;
     // Feature 174 — the editor's scoped-values read and save (one Command per save).
     const scopedValuesService =
@@ -666,6 +730,7 @@ export function catalogModule(options: CatalogModuleOptions) {
             {
               membership: options.salesChannelMembership,
               listAttributes: () => attributeReadService.listAll(),
+              ...(options.governedChannels ? { governedChannels: options.governedChannels } : {}),
               ...(options.languageService ? { languages: options.languageService } : {}),
               ...(options.assets ? { assets: options.assets } : {}),
               ...(options.organizations ? { organizations: options.organizations } : {}),
@@ -680,7 +745,7 @@ export function catalogModule(options: CatalogModuleOptions) {
                           em,
                           input.productId,
                           [{ scope: input.scope, op: input.cell.op.op === 'set' ? { op: 'set', key: String(input.cell.op.value) } : { op: 'inherit' } }],
-                          { mode: 'interactive', confirmTakeover: input.confirmTakeover },
+                          { mode: 'interactive', confirmTakeover: input.confirmTakeover, hidden: input.hidden },
                         )
                         .then((effects) => ({ before: effects.before, after: effects.after })),
                   }
@@ -698,9 +763,31 @@ export function catalogModule(options: CatalogModuleOptions) {
         ? new ProductContentService(options.emFactory, options.commandBus, attributeReadService, options.assets)
         : undefined;
 
+    // Spec 202 (R-7, TM-5) — the hidden-product guard, on this plugin's own scope: after schema
+    // validation, before any route-level preHandler and the API interceptor dispatcher.
+    const requestVisibility = createCatalogRequestVisibility({
+      visibility: options.adminProductVisibility,
+      resolveAdminUserId: options.resolveAdminUserId,
+      emFactory: options.emFactory,
+    });
+    installHiddenProductGuard(app, {
+      visibility: options.adminProductVisibility,
+      requestVisibility,
+      emFactory: options.emFactory,
+    });
+
     await registerCatalogAdminRoutes(app, {
       adminService,
+      requestVisibility,
       categoryAdminService,
+      ...(options.salesChannelMembership
+        ? {
+            categoryChannelVisibilityService: new CategoryChannelVisibilityService(
+              options.emFactory,
+              options.salesChannelMembership,
+            ),
+          }
+        : {}),
       ...(productContentService ? { productContentService } : {}),
       attributeSetService,
       galleryService,
@@ -719,7 +806,6 @@ export function catalogModule(options: CatalogModuleOptions) {
       ...(options.resolveAdminAuditContext
         ? { resolveAdminAuditContext: options.resolveAdminAuditContext }
         : {}),
-      ...(options.auditLogService ? { auditLogService: options.auditLogService } : {}),
       ...(options.schemaExtensionReads ? { schemaExtensionReads: options.schemaExtensionReads, emFactory: options.emFactory } : {}),
       productEditorPreferencesService: editorPreferencesService,
       productListViewService: listViewService,

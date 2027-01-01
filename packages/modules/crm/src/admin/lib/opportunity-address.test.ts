@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   boardAddressRedirect,
   fromSavedOpportunityView,
+  opportunityHref,
+  opportunityLinkText,
+  opportunityTitleBesideLink,
   readListFilters,
   readListSort,
   readOpportunityView,
@@ -198,5 +201,63 @@ describe('a saved view of the page', () => {
     expect(readListFilters(reopened)).toEqual(readListFilters(params(EVERYTHING)));
     expect(readListSort(reopened)).toBe('value:desc');
     expect(reopened.get('f.custom:vip.is')).toBe('true');
+  });
+});
+
+/**
+ * `specs/209-quote-led-crm/` research R-13, A-4 — one decision for every link to an Opportunity:
+ * its own page, the quote page for an active quote's Opportunity, or no link at all for a reader
+ * who may not open quotes.
+ */
+describe('where a link to an Opportunity leads', () => {
+  const OPP = '00000000-0000-4000-8000-0000000000b1';
+  const QUOTE = '00000000-0000-4000-8000-0000000000a1';
+  const classic = { id: OPP };
+  const quotes = { id: OPP, quoteRequest: { id: QUOTE, businessId: 'RFQ-0042' } };
+  const everything = (): boolean => true;
+  const noQuotes = (code: string): boolean => code !== 'rfqs:handle' && code !== 'rfqs:read';
+  const readsQuotes = (code: string): boolean => code === 'rfqs:read';
+
+  it('leads a classic Opportunity to its own page, with the tab and the Event asked for', () => {
+    expect(opportunityHref(classic, noQuotes)).toBe(`/crm/opportunities/${OPP}`);
+    expect(opportunityHref(classic, everything, { tab: 'events', event: 'e1' })).toBe(
+      `/crm/opportunities/${OPP}?tab=events&event=e1`,
+    );
+    expect(opportunityHref(classic, everything, { tab: 'overview' })).toBe(`/crm/opportunities/${OPP}`);
+  });
+
+  it("leads a quote's Opportunity to the quote page, its tabs mapped to the quote page's ids", () => {
+    expect(opportunityHref(quotes, everything)).toBe(`/quote-requests/${QUOTE}`);
+    expect(opportunityHref(quotes, everything, { tab: 'events', event: 'e1' })).toBe(
+      `/quote-requests/${QUOTE}?tab=crm.events&event=e1`,
+    );
+    for (const tab of ['notes', 'messages', 'attachments', 'history']) {
+      expect(opportunityHref(quotes, everything, { tab })).toBe(`/quote-requests/${QUOTE}?tab=crm.${tab}`);
+    }
+    // The overview and links have no place on the quote page; a contributed tab keeps its id.
+    expect(opportunityHref(quotes, everything, { tab: 'links' })).toBe(`/quote-requests/${QUOTE}`);
+    expect(opportunityHref(quotes, everything, { tab: 'tasks' })).toBe(`/quote-requests/${QUOTE}?tab=tasks`);
+  });
+
+  it('issue #3238 — leads a reader holding rfqs:read alone to the quote page', () => {
+    expect(opportunityHref(quotes, readsQuotes)).toBe(`/quote-requests/${QUOTE}`);
+  });
+
+  it("gives no link to a reader who may not open quotes (A-4), and names the quote's number", () => {
+    expect(opportunityHref(quotes, noQuotes)).toBeNull();
+    expect(opportunityHref(quotes, noQuotes, { tab: 'events', event: 'e1' })).toBeNull();
+    const t = (key: string, params?: Record<string, string | number>): string => `${key}:${params?.['number']}`;
+    expect(opportunityLinkText(quotes, 'OPP-7', t)).toBe('quoteLed.quoteName:RFQ-0042');
+    expect(opportunityLinkText(classic, 'OPP-7', t)).toBe('OPP-7');
+  });
+
+  it.each([
+    ["CRM's own title of a quote", { ...quotes, title: 'RFQ-0042 — Acme' }, 'Acme'],
+    ['that title without an Organization', { ...quotes, title: 'RFQ-0042' }, ''],
+    ["another quote's number", { ...quotes, title: 'RFQ-00421 — Acme' }, 'RFQ-00421 — Acme'],
+    ['a title somebody wrote', { ...quotes, title: 'Fleet renewal' }, 'Fleet renewal'],
+    ['no quote', { ...classic, title: 'RFQ-0042 — Acme' }, 'RFQ-0042 — Acme'],
+  ])("beside the link, a title does not repeat the quote's number: %s", (_case, opportunity, shown) => {
+    expect(opportunityTitleBesideLink(opportunity)).toBe(shown);
   });
 });

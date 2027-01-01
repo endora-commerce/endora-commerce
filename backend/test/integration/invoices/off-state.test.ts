@@ -63,7 +63,11 @@ describe('invoices off-state (Constitution XVII)', () => {
     await expectModuleAbsent(h, 'invoices', {
       routes: [
         { url: '/api/v1/admin/invoices', cookies: admin },
+        // Issue #2787 (PR 3) — the debit notes go with the module.
+        { url: '/api/v1/admin/debit-notes', cookies: admin },
         { url: `/api/v1/orders/${orderId}/invoices`, headers: channel },
+        // Issue #3291 — the seller's account is not given out by a module that is off.
+        { url: `/api/v1/orders/${orderId}/transfer-details`, headers: channel },
       ],
       adminPresence: { cookies: admin },
       settingWrite: {

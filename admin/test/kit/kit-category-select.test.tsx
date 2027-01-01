@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
-import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
+import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import type { SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
 import { renderWithI18n } from '../helpers/render-with-i18n';
 import { shippedCoreBundle } from '../helpers/core-bundle';
@@ -120,6 +120,29 @@ describe('CategorySelect', () => {
     expect(options.map((o) => o.textContent)).toEqual(['Krzesłachairs', 'Biurkadesks', 'miscmisc']);
   });
 
+  it('labels the categories for an admin language other than English or Polish (#2597)', async () => {
+    // A German admin used to be read as an English one: `de-DE` was never tried.
+    getSpy.mockResolvedValue({
+      data: [
+        { id: 'cat-1', slug: 'chairs', parentCategoryId: null, name: { 'en-US': 'Chairs', 'de-DE': 'Stühle' } },
+        { id: 'cat-2', slug: 'desks', parentCategoryId: null, name: { 'pl-PL': 'Biurka' } },
+        { id: 'cat-3', slug: 'misc', parentCategoryId: null, name: {} },
+      ],
+    });
+    const bundle = shippedCoreBundle('en');
+    render(
+      <TranslationProvider language="de" initialBundle={bundle} initialFallbackBundle={bundle}>
+        <AppLanguageContext.Provider value={{ language: 'de', setLanguage: (): void => {} }}>
+          <CategorySelect value={null} onChange={vi.fn()} />
+        </AppLanguageContext.Provider>
+      </TranslationProvider>,
+    );
+
+    await open();
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Stühlechairs', 'Biurkadesks', 'miscmisc']);
+  });
+
   it('shows the server message when the list fails to load', async () => {
     getSpy.mockRejectedValue(
       new ApiError(500, { error: { code: 'INTERNAL', message: 'Categories are unavailable.' } }),
@@ -140,6 +163,32 @@ describe('CategorySelect', () => {
     const listbox = await open();
     await waitFor(() => expect(listbox.textContent).toContain('Failed to load categories.'));
     expect(listbox.textContent).not.toContain('Create a category first.');
+  });
+
+  it('forwards the invalid state, the description and the required state to its combobox (spec 218 T038 B1)', async () => {
+    // Inside a `FormField` the picker is the control its error describes: without these, a
+    // missing category was neither announced as invalid nor reached by focus-on-error.
+    getSpy.mockResolvedValue({ data: [] });
+    renderSelect(
+      <>
+        <p id="category-error">Choose a category.</p>
+        <CategorySelect value={null} onChange={vi.fn()} invalid ariaDescribedBy="category-error" ariaRequired />
+      </>,
+    );
+
+    const input = screen.getByRole('combobox', { name: 'Select category' });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('category-error');
+    expect(input.getAttribute('aria-required')).toBe('true');
+  });
+
+  it('marks nothing when the caller does not say the field is invalid', async () => {
+    getSpy.mockResolvedValue({ data: [] });
+    renderSelect(<CategorySelect value={null} onChange={vi.fn()} />);
+
+    const input = screen.getByRole('combobox', { name: 'Select category' });
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    expect(input.hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('speaks Polish to a Polish admin', async () => {

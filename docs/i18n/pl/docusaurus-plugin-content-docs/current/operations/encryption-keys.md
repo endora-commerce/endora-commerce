@@ -7,8 +7,9 @@ sidebar_label: Klucze szyfrowania
 # Klucze szyfrowania i ponowne szyfrowanie
 
 Platforma przechowuje część wartości zaszyfrowanych algorytmem AES-256-GCM: ustawienia sekretne,
-sekretne pola konfiguracji poświadczeń, zapisaną kopię tokenu linku każdego feedu produktowego oraz
-każdy zarejestrowany sekret drugiego składnika (TOTP). Są one zaszyfrowane jednym z dwóch kluczy,
+sekretne pola konfiguracji poświadczeń, zapisaną kopię tokenu linku każdego feedu produktowego, adres
+e-mail przechowywany z dowodem zgody zanonimizowanego klienta oraz każdy zarejestrowany sekret drugiego
+składnika (TOTP). Są one zaszyfrowane jednym z dwóch kluczy,
 ustawianych w środowisku backendu. Ta strona wyjaśnia, jak zapisana wartość wskazuje swój klucz, jak
 konfiguruje się klucze, jak zmienić klucz i ponownie zaszyfrować zapisane wartości oraz co trzeba
 mieć w kopii zapasowej.
@@ -23,8 +24,9 @@ aktualizacji.
 | Klucz | Co szyfruje | Gdzie jest zapisane | Ponownie szyfruje |
 | --- | --- | --- | --- |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | Ustawienia sekretne, dla całej platformy i dla kanałów sprzedaży | `settings.global_value`, `setting_values.value` | `settings reencrypt-secrets` |
-| `SETTINGS_SECRET_ENCRYPTION_KEY` | Sekretne pola konfiguracji poświadczeń | `credential_configurations` | `credentials reencrypt-secrets` |
-| `SETTINGS_SECRET_ENCRYPTION_KEY` | Zapisana kopia tokenu linku każdego feedu produktowego | `product_feeds` | `product_feeds reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | Sekretne pola konfiguracji poświadczeń | `credential_configurations` | `settings reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | Zapisana kopia tokenu linku każdego feedu produktowego | `product_feeds` | `settings reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | Adres e-mail przechowywany z dowodem [zgody zanonimizowanego klienta](../modules/customer_accounts.md#consent-proofs) | `customer_communication_consent_proofs.address_envelope` | `settings reencrypt-secrets` |
 | `MFA_SECRET_ENCRYPTION_KEY` | Każdy zarejestrowany sekret TOTP, zarówno administratorów, jak i klientów | `mfa_enrolments.secret_ciphertext`, `secret_iv`, `secret_auth_tag` | `mfa reencrypt-secrets` |
 
 Ustawienia sekretne są magazynem jądra (`packages/platform/src/kernel/settings/`); ich polecenie
@@ -33,8 +35,9 @@ składnika należą do modułu `mfa`. Ekrany administratorów modułu
 `admin_users` pokazują tylko, czy `MFA_SECRET_ENCRYPTION_KEY` jest skonfigurowany; same nie
 przechowują żadnych zaszyfrowanych danych.
 
-Z klucza `SETTINGS_SECRET_ENCRYPTION_KEY` korzystają trzy moduły. Jego zmiana wymaga uruchomienia
-poleceń wszystkich trzech, a nie tylko `settings reencrypt-secrets`.
+Kluczem `SETTINGS_SECRET_ENCRYPTION_KEY` szyfrują wartości cztery moduły, a ponownie szyfruje je
+wszystkie jedno polecenie: `settings reencrypt-secrets` obejmuje ustawienia sekretne i wartości, które
+zgłaszają w nim `credentials`, `product_feeds` i `customer_accounts`.
 
 ## Jak zapisana wartość wskazuje swój klucz {#key-id}
 
@@ -154,21 +157,17 @@ zmieniać w różnym czasie.
    przecinkami.
 4. **Uruchom ponownie każdy proces backendu i workera.** Od tej chwili każda nowa wartość jest
    zapisywana nowym kluczem, a wartości zapisane starym nadal dają się odczytać.
-5. **Najpierw policz, potem zaszyfruj ponownie.** Uruchom każde polecenie najpierw z `--dry-run`,
+5. **Najpierw policz, potem zaszyfruj ponownie.** Uruchom polecenie najpierw z `--dry-run`,
    potem bez tej opcji (jak uruchomić polecenie tam, gdzie działa Twoja instancja:
    [Uruchamianie poleceń](#running)):
 
    ```bash
    pnpm run cli settings reencrypt-secrets --dry-run
    pnpm run cli settings reencrypt-secrets
-   pnpm run cli credentials reencrypt-secrets --dry-run
-   pnpm run cli credentials reencrypt-secrets
-   pnpm run cli product_feeds reencrypt-secrets --dry-run
-   pnpm run cli product_feeds reencrypt-secrets
    ```
 
-6. **Sprawdź wynik.** Uruchom każde polecenie drugi raz. *re-encrypted* i *unreadable* muszą
-   wynosić `0`, a polecenie musi zakończyć się kodem `0`. Jeśli cokolwiek jest *unreadable*, zob.
+6. **Sprawdź wynik.** Uruchom polecenie drugi raz. W każdym podsumowaniu *re-encrypted*
+   i *unreadable* muszą wynosić `0`, a polecenie musi zakończyć się kodem `0`. Jeśli cokolwiek jest *unreadable*, zob.
    [Gdy wartości nie da się odczytać](#unreadable); nie przechodź dalej, dopóki tego nie rozwiążesz.
 7. **Wycofaj stary klucz.** Opróżnij `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` i uruchom ponownie
    każdy proces backendu i workera. Każda zapisana wartość daje się teraz odczytać samym nowym
@@ -181,9 +180,9 @@ restartu w kroku 7 — to kolejny powód, by tego restartu nie pomijać.
 
 ## Polecenia `reencrypt-secrets` {#commands}
 
-Każdy moduł przechowujący zaszyfrowane dane deklaruje w swoim manifeście (`cliCommands`) polecenie
-`reencrypt-secrets`. Wszystkie cztery korzystają z jednej implementacji w
-`packages/platform/src/kernel/crypto/reencryption.ts` i przyjmują te same argumenty:
+Każdy klucz ma jedno polecenie: `settings reencrypt-secrets` i `mfa reencrypt-secrets`. Oba korzystają
+z jednej implementacji w `packages/platform/src/kernel/crypto/reencryption.ts` i przyjmują te same
+argumenty:
 
 ```text
 <module> reencrypt-secrets [--dry-run] [--batch-size=<n>]
@@ -197,12 +196,15 @@ Każdy moduł przechowujący zaszyfrowane dane deklaruje w swoim manifeście (`c
 
 Każdy inny argument jest odrzucany: `Unknown argument: <arg>. Accepted: --dry-run, --batch-size=<n>.`
 
-| Polecenie | Deklaruje je |
+| Polecenie | Co wykonuje |
 | --- | --- |
-| `settings reencrypt-secrets` | Moduł `settings`; logika jest w `packages/platform/src/kernel/settings/secret-reencryption.ts` |
-| `credentials reencrypt-secrets` | Moduł `credentials` |
-| `product_feeds reencrypt-secrets` | Moduł `product_feeds` |
-| `mfa reencrypt-secrets` | Moduł `mfa` |
+| `settings reencrypt-secrets` | `packages/platform/src/kernel/settings/secret-reencryption.ts` dla ustawień sekretnych, a potem każdy magazyn zgłoszony w `secretReencryptionRegistry` |
+| `mfa reencrypt-secrets` | Sekrety drugiego składnika modułu `mfa` |
+| `credentials reencrypt-secrets`, `product_feeds reencrypt-secrets` | Dawne nazwy polecenia `settings reencrypt-secrets`. Każde uruchamia to polecenie z tymi samymi argumentami i o tym informuje. Zostaną usunięte w następnym wydaniu |
+
+Moduł, który przechowuje własne wartości pod kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`, zgłasza
+`SecretReencryptionStore` w `secretReencryptionRegistry` przy starcie; polecenie obejmuje je od tej
+chwili.
 
 ### Uruchamianie poleceń {#running}
 
@@ -218,7 +220,7 @@ backend.
 
 ### Co robi polecenie {#what-it-does}
 
-- Przechodzi swoją tabelę w kolejności identyfikatorów, partia po partii, i ocenia każdą zapisaną
+- Przechodzi każdą tabelę w kolejności identyfikatorów, partia po partii, i ocenia każdą zapisaną
   wartość:
   - **already current** — zostaje bez zmian: wartość w bieżącym formacie pod bieżącym kluczem;
   - **re-encrypted** — odszyfrowana kluczem, który wskazuje jej identyfikator (a bez identyfikatora
@@ -236,7 +238,11 @@ backend.
   `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts`. Pusta wartość jest pomijana
   i nie jest liczona. W przypadku ustawień sekretnych wartości dla całej platformy są obsługiwane w
   jednej partii; `--batch-size` dotyczy wierszy dla kanałów.
-- Feed bez zapisanego tokenu jest pomijany i nie jest liczony.
+- Po ustawieniach sekretnych `settings reencrypt-secrets` wypisuje takie samo podsumowanie dla każdego innego
+  magazynu, który obejmuje. Magazyn wyłączonego modułu jest wymieniany i zostaje bez zmian, a polecenie
+  kończy się kodem `1`: zachowaj poprzedni klucz, dopóki nie włączysz modułu i nie uruchomisz polecenia
+  ponownie.
+- Feed bez zapisanego tokenu i dowód przechowywany bez adresu są pomijane i nie są liczone.
 - Każda partia jest zatwierdzana, zanim zostanie wczytana następna. Całe uruchomienie nie jest
   objęte jedną transakcją.
 
@@ -256,18 +262,19 @@ Stored secret setting values, current key id <id>:
   unreadable:      <n>
 ```
 
-Przedmiotem jest `secret setting values`, `secret credential fields`, `feed tokens` albo
-`second-factor secrets`. Przebieg próbny wypisuje nad tym jeden wiersz:
+Przedmiotem jest `secret setting values`, `secret credential fields`, `feed tokens`,
+`e-mail addresses of consent proofs` albo `second-factor secrets`. Przebieg próbny wypisuje nad tym jeden wiersz:
 `Dry run: the counts below are what a run would do; nothing was written.`
 
 Każda nieczytelna wartość dodaje wcięty wiersz z miejscem zapisu i przyczyną:
 
-| Polecenie | Miejsce |
+| Wartości | Miejsce |
 | --- | --- |
-| `settings` | `setting <code> (global value): …` albo `setting <code> (value <row id>): …` |
-| `credentials` | `configuration <code> (field <field>): …` |
-| `product_feeds` | `feed "<name>" (<id>): …` |
-| `mfa` | `enrolment <id>: …` |
+| Ustawienia sekretne | `setting <code> (global value): …` albo `setting <code> (value <row id>): …` |
+| Pola poświadczeń | `configuration <code> (field <field>): …` |
+| Tokeny feedów | `feed "<name>" (<id>): …` |
+| Dowody zgody | `consent proof <id>: …` |
+| Sekrety drugiego składnika | `enrolment <id>: …` |
 
 Przyczyna po dwukropku to jedna z:
 
@@ -285,7 +292,8 @@ Przyczyna po dwukropku to jedna z:
 | `0` | Każda wartość jest aktualna albo została ponownie zaszyfrowana; nic nie jest nieczytelne |
 | `1` | Co najmniej jedna wartość jest nieczytelna — także w przebiegu próbnym, więc przebieg próbny wykrywa je, zanim cokolwiek zostanie zapisane |
 | `1` | Zmienna bieżącego klucza nie jest ustawiona (`<VARIABLE> is not set: there is no current key to re-encrypt under.`), argument został odrzucony albo uruchomienie się nie powiodło |
-| `3` | Moduł jest wyłączony w tej instancji, więc jego polecenia się nie uruchamiają |
+| `1` | Tylko `settings reencrypt-secrets`: moduł przechowujący wartości pod tym kluczem jest wyłączony, więc zostały bez zmian |
+| `3` | Moduł deklarujący polecenie jest wyłączony w tej instancji, więc jego polecenia się nie uruchamiają |
 
 Wyłączony moduł zachowuje zapisane wartości pod kluczem, którym je zapisano. Włącz go na czas
 uruchomienia polecenia albo trzymaj poprzedni klucz w `_PREVIOUS`, dopóki tego nie zrobisz.

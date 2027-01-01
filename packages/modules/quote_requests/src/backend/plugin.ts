@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type {
   AdminNotificationRecordPort,
   AdminTenantScopePort,
@@ -16,10 +16,12 @@ import type {
   CustomFieldListFilterPort,
   CustomFieldValuePort,
   OrderReadPort,
+  OrderQuoteSourcePort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   PermissionReadPort,
+  ProductTaxRateResolver,
   SalesRepAssignmentPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
@@ -48,6 +50,10 @@ import {
   type AdminContextResolver,
 } from './routes.admin.js';
 import { registerQuoteRequestsSalesRepRoutes } from './routes.sales-reps.js';
+import type { QuoteVisibility } from './services/quote-visibility.js';
+import type { QuoteLineVisibility } from './services/admin-product-visibility.js';
+import type { LineCatalog } from './services/line-catalog.js';
+import type { AccessorySuggestions } from './services/accessory-suggestions.js';
 import { registerQuoteRequestDocumentRoutes } from './routes.document.js';
 import type { QuoteRequestDocumentService } from './document/document-service.js';
 import { registerQuoteRequestsNegotiationRoutes } from './routes.negotiation.js';
@@ -115,20 +121,34 @@ export interface QuoteRequestsModuleOptions {
    */
   assertOrganizationCanTransact?: (organizationId: string) => Promise<void>;
   /**
-   * Resolves the VAT rate (fraction, e.g. `0.23`) applied to a quote's net
-   * prices for the given Organization. Supplied by composition (reads the
-   * Organization VAT status + tax rules).
+   * Resolves the VAT rate (fraction, e.g. `0.23`) of each product class for the
+   * given Organization. Supplied by composition (reads the Organization VAT
+   * status + tax rules).
    *
    * Required since issue #124: omitting it quoted every organization at 0% VAT
    * and called that a price, which is indistinguishable from a deployment whose
    * rules genuinely say 0%. An absent `taxes` module now reaches the caller as
    * the 503 `MODULE_DISABLED` envelope through this resolver.
    */
-  resolveTaxRate: (organizationId: string) => Promise<number>;
-  /** Feature 054 — audits RFQ lifecycle writes co-transactionally when provided. */
-  auditLog?: AuditPort;
+  productTaxRates: ProductTaxRateResolver;
   /** Feature 055 — validates + reads RFQ custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
+  /**
+   * Spec 202 (T084, research R-23 decision 2) — the operator create and modify line check against
+   * the administrator's visibility category. Required: the module's presence is decided inside it
+   * (`degrades-without`), never by leaving it out.
+   */
+  productVisibility: QuoteLineVisibility;
+  /**
+   * `specs/208-quote-line-editing/` (R-7) — the identification data the two line-catalogue routes
+   * answer, narrowed to the requesting administrator's visible lines through `productVisibility`.
+   */
+  lineCatalog: LineCatalog;
+  /**
+   * `specs/208-quote-line-editing/` (R-10) — the accessories the suggestions route answers, narrowed on
+   * both ends to the requesting administrator's visible products through `productVisibility`.
+   */
+  accessorySuggestions: AccessorySuggestions;
   /** Feature 157 — the admin list's custom-field filters. */
   customFieldListFilter?: CustomFieldListFilterPort;
   /**
@@ -153,6 +173,8 @@ export interface QuoteRequestsModuleOptions {
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
   orders: OrderReadPort;
+  /** `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
+  orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
   /**
    * `specs/199-quote-request-parties/` (FR-006) — the payer's billing address on the quote.
    */
@@ -207,6 +229,8 @@ export interface QuoteRequestsModuleOptions {
    * `organizations`', so it is resolved, not rebuilt.
    */
   salesRepAssignment: SalesRepAssignmentPort;
+  /** `specs/222-quote-request-visibility/` — the one rule over the setting `quote_requests.visibility`. */
+  quoteVisibility: QuoteVisibility;
   /**
    * Feature 153 — the quote PDF's service (choices, remembered template,
    * download, e-mail), resolved when the routes are mounted. Absent: the four
@@ -267,6 +291,8 @@ export interface QuoteRequestsModuleOptions {
     sender: () => TransactionalEmailSender | undefined;
     salesChannels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
     storefrontUrl: (salesChannelId: string) => Promise<string | null>;
+    /** Issue #2991 — the time zone the channel shows dates in. */
+    timeZone: (salesChannelId: string | null) => Promise<string>;
     isPresent: (moduleId: string) => boolean;
   };
   /**
@@ -291,6 +317,17 @@ export interface QuoteRequestsModuleHandle {
   /** `specs/199-quote-request-parties/` T041 — the `parties-fill` operator command's pass. */
   partiesFill: PartiesFillService;
 }
+
+/**
+ * Where the module writes when the composition hands it no `log` (a fixture, a hand-built
+ * composition): the console, with the bound object kept whole so an `err` keeps its stack.
+ */
+const consoleLogger: PlatformLogger = {
+  // eslint-disable-next-line no-console
+  info: (obj, msg) => console.info(msg, obj),
+  warn: (obj, msg) => console.warn(msg, obj),
+  error: (obj, msg) => console.error(msg, obj),
+};
 
 export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
   register: (app: FastifyInstance) => Promise<void>;
@@ -322,6 +359,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       salesRepAssignment: options.salesRepAssignment,
       adminUsers: options.adminUsers,
       permissions: options.permissions,
+      quoteVisibility: options.quoteVisibility,
     }),
   );
   // `specs/147-saved-views/` (US3) — the Quote Request list's saved views.
@@ -356,6 +394,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     notificationService,
     ...(options.notificationKick ? { notificationKick: options.notificationKick } : {}),
     salesRepAssignment,
+    quoteVisibility: options.quoteVisibility,
     catalogProducts: options.catalogProducts,
     channelMembership: options.channelMembership,
     catalogAvailability: options.catalogAvailability,
@@ -365,9 +404,14 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     buyerLinePrices: options.buyerLinePrices,
     negotiationPolicy: options.negotiationPolicy,
     businessId: businessIdGenerator,
-    resolveTaxRate: options.resolveTaxRate,
+    productTaxRates: options.productTaxRates,
+    // Issue #3166: with `orders` off, an ordered quote's VAT is unknown and the
+    // quote still reads. Any other failure of the port is the caller's to see.
+    orders: {
+      listItemsForOrders: async (orderIds) =>
+        options.delivery.isPresent('orders') ? options.orders.listItemsForOrders(orderIds) : [],
+    },
     orgWideViewerRoleIds: orgWideViewers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.log ? { log: options.log } : {}),
     // `specs/205-quote-conversion-line-consolidation/` — absent means off.
@@ -409,16 +453,20 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     notificationService,
     ...(options.notificationKick ? { notificationKick: options.notificationKick } : {}),
     salesRepAssignment,
+    quoteVisibility: options.quoteVisibility,
     catalogProducts: options.catalogProducts,
     catalogAvailability: options.catalogAvailability,
     customerAccounts: options.customerAccounts,
     organizations: options.organizations,
     adminUsers: options.adminUsers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,
+    productVisibility: options.productVisibility,
+    // Never absent: a failed marker read after a committed write is swallowed, so it must be said.
+    log: options.log ?? consoleLogger,
     partyCandidates,
+    ...(options.orderQuoteSource ? { orderQuoteSource: options.orderQuoteSource } : {}),
   });
 
   const expiryWorker = new RfqExpiryWorker({
@@ -449,6 +497,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       sender: options.delivery.sender,
       channels: options.delivery.salesChannels,
       storefrontUrl: options.delivery.storefrontUrl,
+      timeZone: options.delivery.timeZone,
     }),
     isPresent: options.delivery.isPresent,
     ...(options.log ? { log: (message: string, context: Record<string, unknown>) => options.log!.warn(context, message) } : {}),
@@ -462,6 +511,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     eventService,
     defer: options.deferAfterCommit,
     stillPresent: options.isStillPresent,
+    ...(options.log ? { log: { warn: (context: Record<string, unknown>, message: string) => options.log!.warn(context, message) } } : {}),
   });
 
   return {
@@ -478,9 +528,12 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       await registerQuoteRequestsAdminRoutes(app, {
         adminService,
         requireAdmin: options.requireAdmin,
+        requireAdminAny: options.requireAdminAny,
         resolveAdminContext: options.resolveAdminContext,
         listViewService,
         statusName: (status, language) => quoteRequestStatusName(options.delivery.translate, status, language),
+        lineCatalog: options.lineCatalog,
+        accessorySuggestions: options.accessorySuggestions,
       });
       // D-166 — this module's one endpoint of the sales-rep pair, in this
       // module's own file. It used to `import()` `organizations`' route file
@@ -507,13 +560,15 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
         await registerQuoteRequestDocumentRoutes(app, {
           service: options.documentService(),
           requireAdmin: options.requireAdmin,
+          requireAdminAny: options.requireAdminAny,
           resolveAdminContext: options.resolveAdminContext,
         });
       }
       await registerQuoteRequestsSalesRepRoutes(app, {
         emFactory: options.emFactory,
-        requireAdmin: options.requireAdmin,
+        requireAdminAny: options.requireAdminAny,
         salesRepAssignment,
+        quoteVisibility: options.quoteVisibility,
         organizations: options.organizations,
       });
 

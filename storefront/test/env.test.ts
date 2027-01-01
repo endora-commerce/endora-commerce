@@ -179,4 +179,47 @@ describe('instrumentation register()', () => {
     expect(exited).toBeNull();
     expect(written).toBe('');
   });
+
+  // Issue #3248 — a warning, not a refusal: a shop that does not use two-step verification works
+  // without the key, so the process starts; the operator reads why the function will not.
+  it.each([
+    ['unset', undefined, 'STOREFRONT_COOKIE_SECRET is not set.'],
+    ['a placeholder', 'change-me-generate-one-for-this-storefront-please', 'STOREFRONT_COOKIE_SECRET is still a placeholder'],
+    ['short', 'short-but-not-a-placeholder', 'STOREFRONT_COOKIE_SECRET is shorter than 32 bytes.'],
+  ])('warns at start in production when STOREFRONT_COOKIE_SECRET is %s, and still starts', async (_, value, reason) => {
+    const { exited, written } = await runRegister({
+      NEXT_RUNTIME: 'nodejs',
+      NODE_ENV: 'production',
+      BACKEND_BASE_URL: 'http://backend:3001',
+      STOREFRONT_COOKIE_SECRET: value,
+    });
+    expect(exited).toBeNull();
+    expect(written).toContain(reason);
+    expect(written).toContain('two-step verification');
+    expect(written).toContain('openssl rand -hex 32');
+    expect(written).not.toContain('Refusing');
+  });
+
+  it('says nothing about STOREFRONT_COOKIE_SECRET when it is usable, or outside production', async () => {
+    expect(
+      (
+        await runRegister({
+          NEXT_RUNTIME: 'nodejs',
+          NODE_ENV: 'production',
+          BACKEND_BASE_URL: 'http://backend:3001',
+          STOREFRONT_COOKIE_SECRET: 'f'.repeat(64),
+        })
+      ).written,
+    ).toBe('');
+    expect(
+      (
+        await runRegister({
+          NEXT_RUNTIME: 'nodejs',
+          NODE_ENV: 'development',
+          BACKEND_BASE_URL: 'http://backend:3001',
+          STOREFRONT_COOKIE_SECRET: undefined,
+        })
+      ).written,
+    ).toBe('');
+  });
 });

@@ -427,6 +427,39 @@ twojego modułu powinien robić to samo.
 - Usunięcie wiersza gospodarza usuwa przez kaskadę jego wiersz poboczny. Miękkie usunięcie
   (`deleted_at`) go nie rusza.
 
+## Gdy dwa rekordy gospodarza są scalane
+
+Dwie organizacje albo dwa projekty można scalić w jeden rekord. Twoja tabela poboczna takiego
+gospodarza ma wiersz dla każdego z nich, dlatego manifest określa w `merge.participates`, co
+scalanie z nim robi. Odwołaniem jest klucz twojej encji, niezależnie od jego nazwy:
+
+<!-- verbatim-from: backend/src/apps/example/modules/example_erp_keys/manifest.ts -->
+
+```ts
+  merge: {
+    participates: [
+      {
+        host: 'organization',
+        key: 'erp-keys',
+        phase: 'configuration',
+        references: [
+          { entity: 'ExampleErpOrganizationKey', property: 'organizationId', disposition: 'survivor_wins_fill_gaps' },
+        ],
+      },
+    ],
+  },
+```
+
+`survivor_wins_fill_gaps` przenosi wiersz tylko wtedy, gdy rekord, który zostaje, nie ma własnego,
+a `kept` zostawia go przy rekordzie zarchiwizowanym. Wartość, która przenosi wiersze, wymaga też
+uczestnika, którego `registerModule` przekazuje do `ctx.merge.participate(…)`; uczestnik modułu
+referencyjnego jest w `merge.ts`. `kept` nie wymaga ani uczestnika, ani pola `phase`.
+
+Gdy moduł jest włączony, a jego tabela nie jest zadeklarowana, scalanie takiego gospodarza jest
+odrzucane kodem `409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, który wymienia moduł, encję
+i właściwość. `endora generate` wypisuje to samo jako ostrzeżenie dla modułów nakładkowych
+instancji, zanim ktokolwiek spróbuje scalić rekordy.
+
 ## Czego tabela poboczna nie dostaje
 
 Platforma nie generuje tabeli pobocznej z deklaracji. Migrację piszesz ty, a platforma ją

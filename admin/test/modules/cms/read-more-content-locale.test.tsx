@@ -8,6 +8,7 @@ import {
   fieldsPanel,
   mountPageBuilderEditor,
   selectOutlineItem,
+  serveShippedBundles,
   shippedBundles,
   stubEditorApi,
 } from './page-builder-editor-harness';
@@ -34,6 +35,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 afterEach(() => {
   vi.mocked(apiClient.get).mockReset();
+  vi.unstubAllGlobals();
 });
 
 // ProseMirror scrolls the caret into view after `focus()`, measuring a `Range`,
@@ -67,6 +69,7 @@ function summaryIn(data: Data | null): string | null {
 
 async function insertReadMore(language: 'en' | 'pl', activeLanguage: string): Promise<string | null> {
   stubEditorApi(apiClient as never);
+  serveShippedBundles();
   const editor = await mountPageBuilderEditor(page(), { language, activeLanguage });
   await selectOutlineItem(0);
   // The toolbar's own name stays in the admin language (#1680).

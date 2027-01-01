@@ -1,3 +1,4 @@
+import { stubTranslationLanguages } from '../../helpers/translation-languages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
@@ -72,6 +73,7 @@ let nativeDialogs: Array<ReturnType<typeof vi.spyOn>>;
 beforeEach(() => {
   client.create.mockReset().mockResolvedValue({ id: 'created' });
   client.update.mockReset().mockResolvedValue(EXISTING);
+  stubTranslationLanguages();
   nativeDialogs = [
     vi.spyOn(window, 'confirm').mockImplementation(() => false),
     vi.spyOn(window, 'prompt').mockImplementation(() => null),
@@ -95,7 +97,10 @@ async function openCreate(): Promise<HTMLElement> {
   renderPage();
   await screen.findByText('po_number');
   fireEvent.click(screen.getByRole('link', { name: 'New field' }));
-  return findEditor('New field');
+  const editor = await findEditor('New field');
+  // The label inputs are drawn once the enabled languages are read (issue #2599).
+  await within(editor).findByLabelText('English label');
+  return editor;
 }
 
 /** Back on the list after a save: the editor is gone and the address is the list's. */
@@ -227,6 +232,15 @@ describe('CustomFieldsPage — creating a field in the definition form (issues #
     submit(editor);
     await waitFor(() => expect(client.create).toHaveBeenCalledTimes(1));
     expect(client.create.mock.calls[0]![0]).toMatchObject({ key: 'gift_note', audience: 'customer' });
+  });
+
+  it('sends the web-address mark the operator set on a text field (feature 223, FR-044)', async () => {
+    const editor = await openCreate();
+    fillIdentity(editor, 'crm_link', 'CRM link');
+    fireEvent.click(within(editor).getByRole('checkbox', { name: 'Web address' }));
+    submit(editor);
+    await waitFor(() => expect(client.create).toHaveBeenCalledTimes(1));
+    expect(client.create.mock.calls[0]![0]).toMatchObject({ key: 'crm_link', valueType: 'text', webAddress: true });
   });
 
   describe('refuses before anything is sent', () => {

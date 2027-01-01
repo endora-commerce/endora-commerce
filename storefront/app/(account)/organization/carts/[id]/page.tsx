@@ -20,13 +20,26 @@ import { NetMoney, OrgCartOwner } from '../../../../../components/account/OrgCar
 import { orgCartOrderHref } from '../../../../../lib/account/org-cart-order';
 import { isRecordId } from '../../../../../lib/record-id';
 import { approveCartAction, rejectCartAction } from './actions';
+import { CartTotals } from '../../../../../components/CartTotals';
+import { cartTotalsStrings } from '../../../../../lib/cart-totals-strings';
+import { TableScroll } from '../../../../../components/TableScroll';
+import { formatDayAndTime } from '../../../../../lib/i18n/moment';
+import { pageTitle } from '../../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.orgCarts.heading'), robots: { index: false, follow: false } };
+}
+
+/** Why the cart was approved and is not any more; the coupon's sentence names its code. */
+const APPROVAL_RETURN_KEYS = {
+  prices_updated: 'account.orgCart.pricesUpdated',
+  cart_changed: 'account.orgCart.changed',
+} as const;
 
 /**
  * One cart of the Organization, for a member who may approve carts (issue #650;
@@ -56,7 +69,7 @@ export default async function OrganizationCartPage({
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'carts');
   if (access === 'absent') return await localeRedirect('/account');
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   const back = (
     <p className="mb-3 mt-0 text-[13px]">
@@ -66,7 +79,7 @@ export default async function OrganizationCartPage({
   if (access === 'refused') {
     return (
       <>
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error">{t('account.orgCarts.approverOnly')}</p>
       </>
     );
@@ -82,7 +95,7 @@ export default async function OrganizationCartPage({
     return (
       <>
         {back}
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error" role="alert">
           {t('account.orgCart.loadFailed')}
         </p>
@@ -93,7 +106,7 @@ export default async function OrganizationCartPage({
     return (
       <>
         {back}
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error" role="alert">
           {t('account.orgCart.notFound')}
         </p>
@@ -104,16 +117,20 @@ export default async function OrganizationCartPage({
   const doneKey = orgCartDoneKey(query.done);
   const errorKey = orgCartErrorKey(query.error);
   const reasonInvalid = query.error === 'REASON_REQUIRED' || query.error === 'REASON_TOO_LONG';
-  const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleString(locale) : '—');
+  const when = (iso: string | null): string => (iso ? formatDayAndTime(iso, locale, timeZone) : '—');
   const pending = cart.approvalStatus === 'pending';
   const ownCart = cart.ownerCustomerAccountId === me.customerAccount.id;
   const net = t('commerce.common.net');
   const orderHref = orgCartOrderHref(cart, me.customerAccount);
+  // Issue #3634 — what the approver decides on, under the lines. An empty cart comes to nothing,
+  // and an older backend answers no amounts: then the lines' total stays where it was.
+  const amounts =
+    cart.items.length > 0 && cart.grandTotal && cart.vat ? { grandTotal: cart.grandTotal, vat: cart.vat } : null;
 
   return (
     <>
       {back}
-      <h2>{format(t('account.orgCart.heading'), { owner: cart.ownerDisplayName })}</h2>
+      <h1>{format(t('account.orgCart.heading'), { owner: cart.ownerDisplayName })}</h1>
 
       {doneKey ? (
         <p className="b2b-auth__success" role="status">
@@ -126,7 +143,9 @@ export default async function OrganizationCartPage({
         </p>
       ) : null}
 
-      <dl className="my-4 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-[13px]">
+      {/* Issue #3386 — `minmax(0,1fr)`: the value column may be narrower than a long e-mail address,
+          which then breaks inside it instead of running out of the card on a phone. */}
+      <dl className="my-4 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-[13px]">
         <dt className="text-muted">{t('account.orgCarts.col.owner')}</dt>
         <dd className="m-0">
           <OrgCartOwner name={cart.ownerDisplayName} email={cart.ownerEmail} />
@@ -167,51 +186,81 @@ export default async function OrganizationCartPage({
             </dd>
           </>
         ) : null}
-        <dt className="text-muted">{t('account.common.total')}</dt>
-        {/* Issue #751 — an order empties the cart it was placed from: its total is not zero, it is not here. */}
-        <dd className="m-0 font-semibold">
-          {cart.status === 'completed' ? '—' : <NetMoney money={cart.total} netLabel={net} />}
-        </dd>
+        {amounts ? null : (
+          <>
+            <dt className="text-muted">{t('account.common.total')}</dt>
+            {/* Issue #751 — an order empties the cart it was placed from: its total is not zero, it is not here. */}
+            <dd className="m-0 font-semibold">
+              {cart.status === 'completed' ? '—' : <NetMoney locale={locale} money={cart.total} netLabel={net} />}
+            </dd>
+          </>
+        )}
       </dl>
 
-      <h3>{t('account.orgCart.lines')}</h3>
+      <h2>{t('account.orgCart.lines')}</h2>
       {cart.items.length === 0 ? (
         <p>{t('account.orgCart.noLines')}</p>
       ) : (
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              <th>{t('account.common.product')}</th>
-              <th>{t('account.common.quantity')}</th>
-              <th>{t('account.order.items.unitPrice')}</th>
-              <th>{t('account.order.items.lineTotal')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cart.items.map((line) => (
-              <tr key={line.id}>
-                <td>
-                  {line.displayName ?? t('account.orgCart.unknownProduct')}
-                  {line.productSku ? (
-                    <small className="block text-subtle">
-                      {format(t('account.common.sku'), { sku: line.productSku })}
-                    </small>
-                  ) : null}
-                </td>
-                <td>{line.quantity}</td>
-                <td>
-                  <NetMoney money={line.unitPrice} netLabel={net} />
-                </td>
-                <td>
-                  <NetMoney money={line.lineTotal} netLabel={net} />
-                </td>
+        <TableScroll label={t('account.orgCart.lines')}>
+          <table className="b2b-account__table">
+            <thead>
+              <tr>
+                <th>{t('account.common.product')}</th>
+                <th>{t('account.common.quantity')}</th>
+                <th>{t('account.order.items.unitPrice')}</th>
+                <th>{t('account.order.items.lineTotal')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cart.items.map((line) => (
+                <tr key={line.id}>
+                  <td>
+                    {line.displayName ?? t('account.orgCart.unknownProduct')}
+                    {line.variantLabel ? <small className="block [overflow-wrap:anywhere]">{line.variantLabel}</small> : null}
+                    {(line.variantSku ?? line.productSku) ? (
+                      <small className="block text-subtle">
+                        {format(t('account.common.sku'), { sku: line.variantSku ?? line.productSku ?? '' })}
+                      </small>
+                    ) : null}
+                  </td>
+                  <td>{line.quantity}</td>
+                  <td>
+                    <NetMoney locale={locale} money={line.unitPrice} netLabel={net} />
+                  </td>
+                  <td>
+                    <NetMoney locale={locale} money={line.lineTotal} netLabel={net} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
+      {amounts ? (
+        <div className="mt-4 mb-6 sm:ml-auto sm:max-w-[420px]">
+          <CartTotals
+            subtotal={cart.total}
+            discount={cart.discount ?? null}
+            grandTotal={amounts.grandTotal}
+            vat={amounts.vat}
+            itemCount={cart.items.length}
+            locale={locale}
+            displayMode="both"
+            grossTotalFirst
+            strings={{ ...cartTotalsStrings(t), grandTotalLabel: t('account.orgCart.toPay') }}
+          />
+          <p className="mb-0 mt-2 text-[12px] text-muted">{t('account.orgCart.toPayNote')}</p>
+        </div>
+      ) : null}
 
-      <h3>{t('account.orgCart.decision')}</h3>
+      <h2>{t('account.orgCart.decision')}</h2>
+      {cart.approvalReturn ? (
+        <p className="text-[13px]" role="status">
+          {cart.approvalReturn.cause === 'coupon_dropped'
+            ? format(t('account.orgCart.couponDropped'), { code: cart.approvalReturn.code })
+            : t(APPROVAL_RETURN_KEYS[cart.approvalReturn.cause])}
+        </p>
+      ) : null}
       {pending && ownCart ? (
         <p className="text-[13px] text-muted">{t('account.orgCart.ownCart')}</p>
       ) : pending ? (
@@ -219,7 +268,7 @@ export default async function OrganizationCartPage({
           <form action={approveCartAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="cartId" value={cart.id} />
             <CartSubmitButton
-              className="btn btn--dark min-h-11"
+              className="btn btn--dark min-h-touch"
               label={t('account.orgCart.approve')}
               pendingLabel={t('account.orgCart.approving')}
             />
@@ -227,7 +276,7 @@ export default async function OrganizationCartPage({
           </form>
 
           <details open={reasonInvalid} className="rounded-md border border-line p-[14px]">
-            <summary className="min-h-11 cursor-pointer content-center text-[13px] font-medium">
+            <summary className="min-h-touch cursor-pointer content-center text-[13px] font-medium">
               {t('account.orgCart.rejectToggle')}
             </summary>
             <form action={rejectCartAction} className="b2b-auth__form mt-3">
@@ -256,7 +305,7 @@ export default async function OrganizationCartPage({
               )}
               <div>
                 <CartSubmitButton
-                  className="btn btn--outline min-h-11"
+                  className="btn btn--outline min-h-touch"
                   label={t('account.orgCart.reject')}
                   pendingLabel={t('account.orgCart.rejecting')}
                 />

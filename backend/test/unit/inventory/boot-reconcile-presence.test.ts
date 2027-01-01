@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { EventBus } from '@endora-commerce/platform/events';
 import { createRootContainer, registerValues } from '@endora-commerce/platform/composition';
-import { composeModules } from '@endora-commerce/platform/composition';
+import { FormRegistry, composeModules } from '@endora-commerce/platform/composition';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { effectiveState } from '../../../src/kernel/lifecycle/effective-state.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
@@ -61,6 +61,7 @@ interface Composed {
   runBootHooks: () => Promise<void>;
   registeredEmailDefaults: string[];
   registeredPromptTools: string[];
+  registeredSettingValidators: string[];
   countryReferences: CountryReferenceRegistry;
   auditReferences: AuditReferenceRegistry;
 }
@@ -69,6 +70,7 @@ async function composeInventory(): Promise<Composed> {
   const container = createRootContainer();
   const registeredEmailDefaults: string[] = [];
   const registeredPromptTools: string[] = [];
+  const registeredSettingValidators: string[] = [];
   const countryReferences = new CountryReferenceRegistry();
   // Presence-blind on purpose: this fixture asks whether the *contribution* ran,
   // and the registry's own skip policy is pinned in
@@ -83,6 +85,10 @@ async function composeInventory(): Promise<Composed> {
     },
     promptActionToolRegistry: {
       register: (tool: { name?: string }) => registeredPromptTools.push(tool.name ?? '?'),
+    },
+    // `settings` owns this one and is not composed here either (issue #3920).
+    settingWriteValidatorRegistry: {
+      register: (validator: { codes: readonly string[] }) => registeredSettingValidators.push(...validator.codes),
     },
     // `dictionaries` owns `countryReferenceRegistry` and is not composed here.
     // Its contribution belongs with the two above: a deactivated `inventory`
@@ -99,11 +105,23 @@ async function composeInventory(): Promise<Composed> {
     container,
     eventBus: new EventBus(),
     log: { info: () => {}, warn: () => {}, error: () => {} },
+    formRegistry: new FormRegistry({ permissionChecker: () => undefined }),
+    forms: {
+      fieldSets: [],
+      adminForms: [],
+      formOverrides: [],
+      inputControls: [],
+      hookableActions: [],
+      moduleDependencies: { inventory: [] },
+      permissionCodes: [],
+      erasureActions: [{ moduleId: 'inventory', action: 'availability_notification.erase_for_account' }],
+    },
   });
   return {
     runBootHooks: () => composed.runBootHooks(),
     registeredEmailDefaults,
     registeredPromptTools,
+    registeredSettingValidators,
     countryReferences,
     auditReferences,
   };
@@ -141,6 +159,7 @@ describe('inventory boot reconcile is gated on effective presence', () => {
       runBootHooks,
       registeredEmailDefaults,
       registeredPromptTools,
+      registeredSettingValidators,
       countryReferences,
       auditReferences,
     } = await composeInventory();
@@ -150,8 +169,9 @@ describe('inventory boot reconcile is gated on effective presence', () => {
       registeredEmailDefaults,
       'a contribution hook was probed, so switching the module back on at runtime would ' +
         'contribute nothing until the next restart',
-    ).toEqual(['low_stock_alert', 'availability_back_in_stock']);
+    ).toEqual(['low_stock_alert', 'low_stock_digest', 'stock_sync_variants', 'availability_back_in_stock']);
     expect(registeredPromptTools.length).toBeGreaterThan(0);
+    expect(registeredSettingValidators).toContain('inventory.fulfilment_strategy');
     expect(
       countryReferences.owners(),
       'the warehouse country scanner was probed too, so an operator can now delete a ' +

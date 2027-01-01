@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { AdminCrawlerFilePreview, AdminZoneProps } from '@endora-commerce/contracts';
 import { composeCrawlerFile } from '@endora-commerce/contracts';
@@ -121,13 +121,13 @@ const notice = (container: HTMLElement, kind: string): HTMLElement | null =>
   container.querySelector(`[data-notice="${kind}"]`);
 
 /** The channel list the backend answers; `null` refuses it, as for somebody who may not list. */
-let channelList: Array<{ code: string; systemDefault: boolean }> | null;
+let channelList: Array<{ code: string; name: Record<string, string>; systemDefault: boolean }> | null;
 
 beforeEach(() => {
   answers = { pl: answer('pl'), de: answer('de') };
   channelList = [
-    { code: 'pl', systemDefault: false },
-    { code: 'de', systemDefault: true },
+    { code: 'pl', name: { en: 'Polish shop', pl: 'Sklep polski' }, systemDefault: false },
+    { code: 'de', name: { en: 'German shop', pl: 'Sklep niemiecki' }, systemDefault: true },
   ];
   getSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
@@ -150,6 +150,21 @@ beforeEach(() => {
 });
 
 afterEach(() => cleanup());
+
+/**
+ * The contributions' chunks, loaded before any test waits on the DOM (issue #1416).
+ *
+ * `AdminZone` renders each one through `React.lazy` with a `null` fallback, and under vitest a
+ * chunk is vite-node transforming its module graph on demand, a cost the browser does not have.
+ * On a loaded runner the first rendering test spent its whole wait budget on that transform and
+ * failed with the preview still asking. Awaiting each contribution's own factory puts the module
+ * in the cache the lazy component imports from, so every wait below covers the preview's render
+ * and its reads, and nothing else.
+ */
+beforeAll(async () => {
+  const zones = (seo.contributions.zones ?? []).filter((entry) => entry.zone === 'settings.setting.after');
+  await Promise.all(zones.map((entry) => entry.component()));
+});
 
 /** The one block: the file. */
 const file = (container: HTMLElement): HTMLElement | null => part(container, 'file');
@@ -469,6 +484,11 @@ describe('the robots.txt preview', () => {
     expect(previewCalls()).toEqual([previewUrl('pl'), previewUrl('pl')]);
   });
 
+  it('names the one channel a row is edited for by its name (issue #3214)', async () => {
+    renderWithI18n(zone({ channelCode: 'pl' }), { seo: EN });
+    expect(await screen.findByText(en('crawlerPreview.channel.label', { channel: 'Polish shop' }))).toBeTruthy();
+  });
+
   it('the all-channels value: a labelled channel picker, the default channel first, and who is not affected', async () => {
     answers['de'] = answer('de', { channelsWithOwnValue: ['pl'] });
     answers['pl'] = answer('pl', {
@@ -485,11 +505,13 @@ describe('the robots.txt preview', () => {
     // The system default leads the list and is previewed first.
     expect([...picker.options].map((option) => option.value)).toEqual(['de', 'pl']);
     expect(picker.value).toBe('de');
+    // Named by its name in the admin's language; the code stays the value (issue #3214).
+    expect([...picker.options].map((option) => option.textContent)).toEqual(['German shop', 'Polish shop']);
     await waitFor(() => expect(file(container)).not.toBeNull());
     expect(file(container)?.textContent).toBe(composeCrawlerFile(BASE, 'Disallow: /shared/\n'));
     expect(heading(en('crawlerPreview.heading.afterSaving'))).toBeTruthy();
     expect(notice(container, 'channels-with-own-value')?.textContent).toContain(
-      en('crawlerPreview.notice.channelsWithOwnValue', { channels: 'pl' }),
+      en('crawlerPreview.notice.channelsWithOwnValue', { channels: 'Polish shop' }),
     );
 
     // The operator picks the channel that has its own value: it is shown the
@@ -841,7 +863,7 @@ describe('the llms.txt preview', () => {
     // The system default channel first.
     expect(previewCalls()).toEqual([llmsUrl('de')]);
     expect(file(container)?.textContent).toBe(composeCrawlerFile('# Only DE\n', CONTENT));
-    expect(notice(container, 'channels-with-own-value')?.textContent).toContain('pl');
+    expect(notice(container, 'channels-with-own-value')?.textContent).toContain('Polish shop');
     expect(screen.getByLabelText(en('crawlerPreview.channel.pickerLabel'))).toBeTruthy();
   });
 
@@ -931,7 +953,7 @@ describe('the outdated-storefront notice on the Default robots row', () => {
     const { container } = renderWithI18n(defaultRobots({ channelCode: null }), { seo: EN });
     await waitFor(() => expect(notice(container, KIND)).not.toBeNull());
     expect(notice(container, KIND)?.textContent).toContain(
-      en('crawlerPreview.defaultRobots.storefrontOutdatedChannels', { channels: 'de' }),
+      en('crawlerPreview.defaultRobots.storefrontOutdatedChannels', { channels: 'German shop' }),
     );
     expect(previewCalls().sort()).toEqual([previewUrl('de'), previewUrl('pl')]);
   });

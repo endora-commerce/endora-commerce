@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import type { ShoppingList } from '../../../lib/api/shopping-lists';
 import { POLISH_DIACRITIC, visibleText } from './text';
 import { encodeConversionSkips } from '../../../lib/batchReport';
+import { membershipKey } from '../../../lib/shoppingListMembership';
 
 /**
  * Issue #85 — the shopping-list pages and their controls render the shop's
@@ -86,8 +87,24 @@ vi.mock('../../../lib/api/shopping-lists', () => ({
   removeShoppingListItem: async () => undefined,
   updateShoppingList: async () => undefined,
 }));
+/** The cart the page reads after an add: one that lost its approval to it, when `true` (issue #3633). */
+let approvalWithdrawn = false;
+vi.mock('../../../lib/api/cart', async (actual) => ({
+  ...(await actual<typeof import('../../../lib/api/cart')>()),
+  getCart: async () => ({
+    cart: approvalWithdrawn
+      ? { primaryCta: 'submit_for_approval', approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' } }
+      : { primaryCta: 'submit_for_approval', approvalReturn: null },
+  }),
+}));
 vi.mock('../../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt' }),
+  getProductBySlug: async () => ({
+    name: 'Bolt',
+    sku: 'BOLT-1',
+    slug: 'bolt',
+    variants: [{ id: 'v1234567890', sku: 'BOLT-1-M8', values: { size: 'm8' } }],
+    variantAxes: [{ key: 'size', label: locale === 'pl-PL' ? 'Rozmiar' : 'Size', valueType: 'select', options: [{ value: 'm8', label: 'M8' }] }],
+  }),
 }));
 vi.mock('../../../lib/actions/shoppingList', () => ({
   addToDefaultListAction: async () => ({ ok: true }),
@@ -109,6 +126,7 @@ beforeEach(() => {
   seeded = [];
   lists = [];
   detailList = list;
+  approvalWithdrawn = false;
 });
 
 describe('shopping-list overview — the shop language (issue #85)', () => {
@@ -153,7 +171,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('List name');
     expect(text).toContain('Product Qty Note');
     expect(text).toContain('SKU: BOLT-1');
-    expect(text).toContain('variant v1234567');
+    expect(text).toContain('Size: M8');
     expect(text).toContain('Convert all to cart');
     expect(text).toContain('Convert selected to a quote request');
     expect(text).toContain('Clear list');
@@ -166,7 +184,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('← Wszystkie listy');
     expect(text).toContain('Nazwa listy');
     expect(text).toContain('Produkt Ilość Notatka');
-    expect(text).toContain('wariant v1234567');
+    expect(text).toContain('Rozmiar: M8');
     expect(text).toContain('Dodaj wszystko do koszyka');
     expect(text).toContain('Dodaj zaznaczone do zapytania ofertowego');
     expect(text).toContain('Wyczyść listę');
@@ -243,8 +261,8 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
   ]);
 
   it.each([
-    ['en-US', 'Not added to the quote request', ['Bolt — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
-    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
+    ['en-US', 'Not added to the quote request', ['Bolt (Size: M8) — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
+    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt (Rozmiar: M8) — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
   ])('names each skipped row with its reason (%s)', async (l, heading, rows, archived) => {
     locale = l;
     for (const sp of [
@@ -265,7 +283,21 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
       rfqSkipped: '1',
       rfqSkips: encodeConversionSkips([{ itemId: 'i1', productId: 'p1', reason: 'product_archived' }]),
     });
-    expect(text).toContain('Bolt — Product archived');
+    expect(text).toContain('Bolt (Size: M8) — Product archived');
+  });
+
+  it.each([
+    ['en-US', 'Bolt (Size: M8) — Out of stock'],
+    ['pl-PL', 'Bolt (Rozmiar: M8) — Brak na stanie'],
+  ])('names the variant of a sold-out row (#3842) (%s)', async (l, row) => {
+    locale = l;
+    const itemId = detailList.items[0]!.id;
+    const text = await renderDetail({
+      cartAdded: '1',
+      cartSkipped: '1',
+      cartSkips: encodeConversionSkips([{ itemId, productId: detailList.items[0]!.productId, reason: 'out_of_stock' }]),
+    });
+    expect(text).toContain(row);
   });
 
   it('drops a hand-made skip list rather than rendering it', async () => {
@@ -323,8 +355,8 @@ describe('shopping-list heart — the shop language (issue #85)', () => {
 
   it('words the labelled button, its picker and its confirmation in both languages', async () => {
     const { AddToShoppingListButton } = await import('../../../components/AddToShoppingListButton');
-    // state, inList, lists, menuOpen, addedTo
-    seedState('idle', true, twoLists, true, 'Site B');
+    // state, savedLines, lists, menuOpen, addedTo
+    seedState('idle', new Set([membershipKey('p1')]), twoLists, true, 'Site B');
     const en = renderToString(
       <AddToShoppingListButton apiBase="" productId="p1" label="Add" locale="en-US" showLabel />,
     );
@@ -334,7 +366,7 @@ describe('shopping-list heart — the shop language (issue #85)', () => {
     expect(visibleText(en)).toContain('default');
     expect(visibleText(en)).not.toMatch(POLISH_DIACRITIC);
 
-    seedState('idle', true, twoLists, true, 'Site B');
+    seedState('idle', new Set([membershipKey('p1')]), twoLists, true, 'Site B');
     const pl = renderToString(
       <AddToShoppingListButton apiBase="" productId="p1" label="Dodaj" locale="pl-PL" showLabel />,
     );
@@ -384,7 +416,7 @@ describe('shopping lists — the auto-created default list is named in the shop 
         searchParams: Promise.resolve({}),
       })}</>,
     );
-    expect(detail).toContain(`<h2>${name}</h2>`);
+    expect(detail).toContain(`<h1>${name}</h1>`);
   });
 
   it('keeps the name of a default list the customer renamed, in Polish too', async () => {
@@ -438,5 +470,19 @@ describe('shopping-list detail — its links look like links (issue #1214)', () 
   it('styles the quote-request link inside the conversion notice', async () => {
     const html = await raw({ rfqAdded: '1', rfqId: 'rfq-1' });
     expect(html).toMatch(/<a class="b2b-account__link" href="\/quote-requests\/rfq-1">/);
+  });
+});
+
+describe('shopping-list detail — lines added to an approved cart (issue #3633)', () => {
+  it.each([
+    ['en-US', 'Your cart was changed after it was approved, so the approval was withdrawn.'],
+    ['pl-PL', 'Twój koszyk zmienił się po akceptacji, więc akceptacja została wycofana.'],
+  ])('says in %s that the approval was withdrawn, once a line was added', async (l, sentence) => {
+    locale = l;
+    expect(await renderDetail({ cartAdded: '2' })).not.toContain(sentence);
+    approvalWithdrawn = true;
+    expect(await renderDetail({ cartAdded: '2' })).toContain(sentence);
+    expect(await renderDetail({ cartAdded: '0' })).not.toContain(sentence);
+    expect(await renderDetail()).not.toContain(sentence);
   });
 });

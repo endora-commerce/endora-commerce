@@ -20,17 +20,19 @@ export class NewsletterTrackingService {
     const record = await em.findOne(NewsletterSendRecord, { id: sendRecordId });
     if (!record) return;
     em.create(NewsletterEngagementEvent, { sendRecordId, type: 'open' });
-    if (record.openedAt === null) record.openedAt = new Date();
+    // `??=`: the platform reads an empty column as `undefined` (`forceUndefined`), never as `null`.
+    record.openedAt ??= new Date();
     await em.flush();
   }
 
-  async recordClick(sendRecordId: string, linkId: string | null, url: string | null): Promise<void> {
+  /** Answers the subscriber the clicked e-mail was sent to, or `null` for a send that is gone. */
+  async recordClick(sendRecordId: string, linkId: string | null, url: string | null): Promise<string | null> {
     // command-coverage-ignore: engagement telemetry — records a link click,
     // high-volume delivery tracking, not an audited domain-state mutation.
     const em = this.emFactory();
-    if (!isUuidShape(sendRecordId)) return;
+    if (!isUuidShape(sendRecordId)) return null;
     const record = await em.findOne(NewsletterSendRecord, { id: sendRecordId });
-    if (!record) return;
+    if (!record) return null;
     em.create(NewsletterEngagementEvent, {
       sendRecordId,
       type: 'click',
@@ -38,7 +40,8 @@ export class NewsletterTrackingService {
       url,
     });
     record.clickCount += 1;
-    if (record.openedAt === null) record.openedAt = new Date();
+    record.openedAt ??= new Date(); // a click without an open counts as one
     await em.flush();
+    return record.subscriberId;
   }
 }

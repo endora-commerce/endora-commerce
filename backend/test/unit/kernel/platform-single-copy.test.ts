@@ -501,6 +501,30 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // pushes and document labels composed outside a request follow every
     // enabled language, so the barrel published `messageLanguageOf`. Measured,
     // not computed.
+    // **137 -> 139 is the same event, on `./commands`:** issues #2672 and #1961
+    // — the caller's code is the audit entry's own column and the helper that
+    // sets it is the platform's, so the barrel published `withCallerOptions`
+    // and `assertCallerSource`; `CallerOptions` is a type and carries no
+    // identity. Measured, not computed.
+    // **139 -> 140 is the same event, on `./kernel`:** issue #2605 — reserved
+    // organization role names cover every enabled language, so the barrel
+    // published `enabledTranslationLanguages`. Measured, not computed.
+    // **140 -> 142 is the same event, on `./kernel`:** issue #3206 — the address links to a
+    // channel's shop start with has one reader, so the barrel published
+    // `createStorefrontAddressResolver` and `storefrontAddressFor`. Measured, not computed.
+    // **142 -> 143 is the same event, on `./kernel`:** issue #3397 — a route authorised by a
+    // token runs as nobody through one hook, so the barrel published `runAsAnonymous`.
+    // Measured, not computed.
+    // **143 -> 144 is the same event, on `./kernel`:** issue #3121 — `payments` and `shipments` send
+    // the shop's office copies of their e-mails in one way, so the barrel published
+    // `sendOfficeEmailCopies`; `OfficeEmailCopies` is a type and carries no identity. Measured,
+    // not computed.
+    // **144 -> 146 is the same event, on `./kernel`:** issue #1031 — a record's history with the
+    // values its module kept is read in one place, so the barrel published `readRecordHistory` and
+    // `withoutCustomFields`; the other names are types and carry no identity. Measured, not computed.
+    // **146 -> 148 is the same event, on `./kernel`:** issue #3627 — a second module keeps the values
+    // of a change, so the barrel published `changedRecordValues` and `recordedNamesOnly`. Measured,
+    // not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -511,7 +535,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(137);
+    expect(total).toBe(148);
   });
 
   /**

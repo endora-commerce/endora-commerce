@@ -24,6 +24,7 @@ describe('I18nService.translate', () => {
       overrideRevision: 0,
       bundles: new Map(Object.entries(bundles)),
       overlay: new Map(),
+      overlayOwners: new Map(),
       instance: new Map(),
     });
     const svc = new I18nService({

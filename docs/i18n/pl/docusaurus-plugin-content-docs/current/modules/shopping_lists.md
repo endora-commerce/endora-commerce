@@ -66,8 +66,8 @@ i dla dotychczasowych członków nic się nie zmienia.
   `details`, udzielana, zanim treść żądania albo lista zostaną odczytane.
 - **Zapisanie pozycji koszyka na liście** (`POST /api/v1/cart/items/:itemId/save-to-shopping-list`)
   to ścieżka modułu `carts`; także ona wymaga `shopping_lists.create`.
-- **Lista domyślna nadal powstaje** dla każdego nowego członka organizacji, niezależnie od jego
-  roli: należy do platformy, a nie jest zapisem członka.
+- **Lista domyślna nadal powstaje** dla każdego nowego konta klienta, także prywatnego, niezależnie
+  od jego roli: należy do platformy, a nie jest zapisem członka.
 - **Po wyłączeniu** modułu oba uprawnienia znikają z edytora ról i z efektywnych uprawnień każdego
   członka; przyznane uprawnienia pozostają zapisane i obowiązują ponownie po włączeniu modułu.
 
@@ -90,9 +90,16 @@ z `shopping_lists.convert` i `carts.create`, a do zapytania ofertowego — tylko
   z jednym z powodów:
   - `product_archived`
   - `product_not_found`
-  - `variant_unavailable`
+  - `variant_unavailable` — wariant usunięto.
+  - `variant_required` — wiersz zapisano bez wariantu produktu sprzedawanego w wariantach: kupujący
+    wybiera go na stronie produktu. Nowy wiersz bez wariantu jest odrzucany z kodem
+    `422 PRODUCT_VARIANT_REQUIRED`.
   - `below_minimum` (tylko koszyk) — łączna ilość produktu w koszyku po zamianie pozostałaby poniżej
     minimalnej ilości zamówienia; pominięcie niesie `minimum`, którego pozycja nie osiągnęła.
+  - `composite_product` (tylko koszyk) — zestaw albo produkt grupowany, który dodaje się ze strony
+    produktu.
+
+Każdy wpis ma też opcjonalne `message`: powód jako zdanie w języku odpowiedzi.
 
 Produkt, którego kupujący nie może już zobaczyć albo którego kanał nie publikuje, jest pomijany
 jako `product_not_found` — dokładnie tak jak usunięty produkt, bez nazwy i bez minimum. Każda inna
@@ -123,6 +130,17 @@ przenoszenia zgłasza je w raporcie pominiętych.
   które automatycznie archiwizują nieaktualne listy.
 - **Przenoszenie wyłącznie do zapytania ofertowego** — przeniesienie już zwraca identyfikator
   zapytania; storefront może przekierować kupującego do szkicu, aby przed wysłaniem dodał notatkę.
+
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta usuwane są jego listy zakupowe, także domyślna, razem z nazwami,
+pozycjami i notatkami. Codzienny przebieg (kolejka `shopping_lists.customer-erasure`) robi to samo
+dla kont zanonimizowanych wcześniej i dla kont, które już nie istnieją. Historia audytu dostaje jeden
+wpis na konto, z samą liczbą list.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego listy zostają do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

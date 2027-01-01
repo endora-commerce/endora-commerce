@@ -3,12 +3,11 @@
 // `cms` contact-form precedent).
 import type {} from '@fastify/rate-limit';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ERROR_CODES, formSubmitBodySchema, publicFormQuerySchema } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { formSubmitBodySchema, publicFormQuerySchema } from '@endora-commerce/contracts';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { formSubmissionTooLarge } from '../services/forms-errors.js';
 import type { SubmissionActor } from '../services/submission/attribution.js';
-import { isFormId, type PublicFormService, type SubmissionChannel } from '../services/submission/submission-service.js';
+import type { PublicFormService, SubmissionChannel } from '../services/submission/submission-service.js';
 
 export interface PublicFormRoutesDeps {
   readonly publicFormService: PublicFormService;
@@ -42,16 +41,6 @@ function header(value: string | string[] | undefined): string | undefined {
 }
 
 /**
- * A malformed form id on a submission: `400`. The public read does not call this — it answers a
- * malformed id with the `unavailable` body an unknown one gets (owner ruling of 2026-11-05).
- */
-function assertFormId(formId: string): void {
-  if (!isFormId(formId)) {
-    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'A form id is a UUID.', { field: 'formId' });
-  }
-}
-
-/**
  * The public form API (`specs/170-forms-module/` contracts/public-api.md §1–§2) — the contract a
  * headless client and the reference storefront share (FR-039). No sign-in is needed; the ordinary
  * sales-channel access rule applies, and a `b2b_session` cookie attributes a submission (FR-045).
@@ -81,9 +70,12 @@ export async function registerPublicFormRoutes(app: FastifyInstance, deps: Publi
   );
 
   /**
-   * §2 — a submission. A body over the limit is refused by Fastify's parser before anything runs;
-   * the route's own error handler names that refusal `FORM_SUBMISSION_TOO_LARGE` and hands every
-   * error to the host's envelope, so the answer is the platform's error shape either way.
+   * §2 — a submission. An id that is not a UUID names no form, so it answers `409
+   * FORM_NOT_ACCEPTING` as an unknown one does (issue #781).
+   *
+   * A body over the limit is refused by Fastify's parser before anything runs; the route's
+   * own error handler names that refusal `FORM_SUBMISSION_TOO_LARGE` and hands every error to the
+   * host's envelope, so the answer is the platform's error shape either way.
    */
   app.post<{ Params: { formId: string } }>(
     `${API}/:formId/entries`,
@@ -95,7 +87,6 @@ export async function registerPublicFormRoutes(app: FastifyInstance, deps: Publi
         app.errorHandler(error.code === 'FST_ERR_CTP_BODY_TOO_LARGE' ? formSubmissionTooLarge() : error, request, reply),
     },
     async (request, reply) => {
-      assertFormId(request.params.formId);
       const query = publicFormQuerySchema.parse(request.query);
       const result = await publicFormService.submit(request.params.formId, formSubmitBodySchema.parse(request.body), {
         channel: channelOf(request),

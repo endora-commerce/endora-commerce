@@ -26,14 +26,16 @@ interface PdfMakeSingleton {
 const requireFromHere = createRequire(import.meta.url);
 const pdfMake = requireFromHere('pdfmake') as PdfMakeSingleton;
 import type {
+  AdminI18nTranslatePort,
   ComparisonOwnerView,
   ComparisonAttributeRow,
   ComparisonDisplayMode,
   ComparisonProductSummary,
 } from '@endora-commerce/contracts';
-import { unitPriceDisplayText } from '@endora-commerce/contracts';
+import { pickLocalized, unitPriceDisplayText } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { AssetByteFetcher } from './asset-byte-fetcher.js';
-import { filterRowsByMode, imageDataUri, pickOrientation } from './comparison-pdf-shared.js';
+import { filterRowsByMode, imageDataUri, pickOrientation, printedPrice } from './comparison-pdf-shared.js';
 
 /**
  * `ComparisonPdfRenderer` — feature 007 / US4 / T055.
@@ -74,7 +76,10 @@ export class ComparisonPdfRenderer {
    * holding the assets library's read port, so a library image is read by its
    * id. The default reads URLs only.
    */
-  constructor(private readonly newFetcher: () => AssetByteFetcher = () => new AssetByteFetcher()) {
+  constructor(
+    private readonly i18n: Pick<AdminI18nTranslatePort, 'translate'>,
+    private readonly newFetcher: () => AssetByteFetcher = () => new AssetByteFetcher(),
+  ) {
     if (!ComparisonPdfRenderer.fontsRegistered) {
       pdfMake.setFonts(buildFontDictionary());
       // Refuse every URL pdfmake might want to fetch directly. Image
@@ -90,14 +95,15 @@ export class ComparisonPdfRenderer {
   /**
    * Render the supplied view to a PDF Buffer. Uses a fresh
    * {@link AssetByteFetcher} per call so per-request caches do not
-   * leak across exports.
+   * leak across exports. `language` is the export's channel content
+   * language, the one the attribute rows are named in (issue #2605).
    */
   async render(
     view: ComparisonOwnerView,
-    opts: { fetcher?: AssetByteFetcher } = {},
+    opts: { fetcher?: AssetByteFetcher; language?: string; channelId?: string; placeholderIndices?: readonly number[] } = {},
   ): Promise<Buffer> {
     const fetcher = opts.fetcher ?? this.newFetcher();
-    const def = await this.buildDocumentDefinition(view, fetcher);
+    const def = await this.buildDocumentDefinition(view, fetcher, opts.language, opts.channelId, opts.placeholderIndices);
     return this.bufferiseDocument(def);
   }
 
@@ -109,7 +115,22 @@ export class ComparisonPdfRenderer {
   async buildDocumentDefinition(
     view: ComparisonOwnerView,
     fetcher: AssetByteFetcher,
+    language?: string,
+    channelId?: string,
+    placeholderIndices: readonly number[] = [],
   ): Promise<TDocumentDefinitions> {
+    const bundleLanguage = messageLanguageOf(language);
+    const translate = (key: string) => this.i18n.translate(
+      'comparisons', key, bundleLanguage, undefined,
+      channelId === undefined ? undefined : { channel: channelId },
+    );
+    const [title, modeCaption] = await Promise.all([
+      translate('pdf.title'),
+      translate(MODE_CAPTION_KEYS[view.displayMode]),
+    ]);
+    const placeholder = placeholderIndices.length > 0
+      ? { columns: new Set(placeholderIndices), name: await translate('pdf.removedProduct') }
+      : undefined;
     const visibleRows = filterRowsByMode(view.comparableAttributes, view.displayMode);
     const productImages = await Promise.all(
       view.products.map(async (p) => {
@@ -119,15 +140,16 @@ export class ComparisonPdfRenderer {
       }),
     );
 
-    const headerRow = buildHeaderRow(view.products, productImages);
-    const bodyRows = visibleRows.map((row) => buildBodyRow(row));
+    const priceWords = { net: await translate('pdf.price.net'), gross: await translate('pdf.price.gross') };
+    const headerRow = buildHeaderRow(view.products, productImages, priceWords, placeholder);
+    const bodyRows = visibleRows.map((row) => buildBodyRow(row, language ?? null));
 
     const tableBody: TableCell[][] = [headerRow, ...bodyRows];
     const columnWidths = ['*', ...view.products.map(() => '*')] as Array<string | number>;
 
     const orientation = pickOrientation(view.products.length);
     const info: TDocumentInformation = {
-      title: 'Product comparison',
+      title,
       creator: 'B2B Platform',
       producer: 'pdfmake',
     };
@@ -140,11 +162,11 @@ export class ComparisonPdfRenderer {
       defaultStyle: { fontSize: 10, font: 'Roboto' },
       content: [
         {
-          text: 'Product comparison',
+          text: title,
           style: 'h1',
         },
         {
-          text: `Mode: ${MODE_LABELS[view.displayMode]}`,
+          text: modeCaption,
           style: 'caption',
           margin: [0, 0, 0, 12],
         },
@@ -179,10 +201,10 @@ export class ComparisonPdfRenderer {
 // Pure helpers — exported for unit testing.
 // ---------------------------------------------------------------------------
 
-const MODE_LABELS: Record<ComparisonDisplayMode, string> = {
-  all: 'All attributes',
-  common: 'Common attributes only',
-  differences: 'Differences only',
+const MODE_CAPTION_KEYS: Record<ComparisonDisplayMode, string> = {
+  all: 'pdf.mode.all',
+  common: 'pdf.mode.common',
+  differences: 'pdf.mode.differences',
 };
 
 // `pickOrientation` and `filterRowsByMode` live in `comparison-pdf-shared.ts`
@@ -193,6 +215,8 @@ export { filterRowsByMode, pickOrientation };
 function buildHeaderRow(
   products: ComparisonProductSummary[],
   images: Array<string | null>,
+  priceWords: { net: string; gross: string },
+  placeholder?: { columns: ReadonlySet<number>; name: string },
 ): TableCell[] {
   const head: TableCell = { text: '', style: 'attrLabel' };
   const cells: TableCell[] = products.map((p, idx) => {
@@ -201,10 +225,11 @@ function buildHeaderRow(
     if (dataUri) {
       stack.push({ image: dataUri, fit: [120, 120], alignment: 'center' });
     }
-    stack.push({ text: p.name, style: 'productName', alignment: 'center' });
+    stack.push({ text: placeholder?.columns.has(idx) ? placeholder.name : p.name, style: 'productName', alignment: 'center' });
+    const price = printedPrice(p);
     stack.push({
       // A unit price: its significant places, up to four (owner ruling of 2026-10-25).
-      text: p.price ? `${unitPriceDisplayText(p.price.amount)} ${p.price.currency}` : '—',
+      text: price ? `${unitPriceDisplayText(price.amount)} ${price.currency}${price.kind ? ` ${priceWords[price.kind]}` : ''}` : '—',
       style: 'productPrice',
       alignment: 'center',
     });
@@ -213,9 +238,11 @@ function buildHeaderRow(
   return [head, ...cells];
 }
 
-function buildBodyRow(row: ComparisonAttributeRow): TableCell[] {
+function buildBodyRow(row: ComparisonAttributeRow, language: string | null): TableCell[] {
+  // Issue #2605 — the row's label in the export language: the exact tag, its primary language,
+  // English, then any label the row has (`pickLocalized`); English first without a language.
   const labelCell: TableCell = {
-    text: localised(row.label),
+    text: pickLocalized(row.label, language),
     style: ['attrLabel', row.rowClass],
   };
   const cells: TableCell[] = row.values.map((v) => ({
@@ -223,10 +250,6 @@ function buildBodyRow(row: ComparisonAttributeRow): TableCell[] {
     style: ['attrValue', row.rowClass],
   }));
   return [labelCell, ...cells];
-}
-
-function localised(value: Record<string, string>): string {
-  return value['en-US'] ?? value['en'] ?? Object.values(value)[0] ?? '';
 }
 
 

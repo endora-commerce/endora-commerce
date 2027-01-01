@@ -20,13 +20,18 @@ import { RemoveMemberButton } from '../../../../components/account/RemoveMemberB
 import { RevokeInvitationButton } from '../../../../components/account/RevokeInvitationButton';
 import { changeRoleAction, inviteAction, removeAction, revokeAction } from './actions';
 import { approveJoinRequestAction, loadJoinRequestPlacementsAction, rejectJoinRequestAction } from './join-request-actions';
+import { TableScroll } from '../../../../components/TableScroll';
+import { formatDay } from '../../../../lib/i18n/moment';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.members.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Members list + invite form (T155 / FR-043). Backend enforces the
@@ -47,7 +52,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * Issue #663 — the row controls in the storefront's own classes, the ones the
  * roles screen and the shopping lists already use: `industria-select` (the
  * catalogue toolbar's select) and `btn btn--outline btn--sm`, each grown to a
- * 44px target with `h-11` / `min-h-11` (Fitts's Law, WCAG 2.5.8). Save and
+ * 44px target with `h-touch` / `min-h-touch` (Fitts's Law, WCAG 2.5.8). Save and
  * Remove look alike in size but not in tone: the destructive one takes the
  * role-deletion button's `border-bad text-bad`, its label still naming it, and
  * sits in its own column, away from Save.
@@ -58,9 +63,10 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * Issue #1214 — revoking a pending invitation is the same kind of step and
  * takes the same confirmation (`RevokeInvitationButton`), naming the address.
  */
-const ROW_SELECT_CLASS = 'industria-select h-11 text-[13px]';
-const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-11';
+const ROW_SELECT_CLASS = 'industria-select h-touch text-[13px]';
+const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
 const ROW_DESTRUCTIVE_CLASS = `${ROW_ACTION_CLASS} border-bad text-bad`;
+const TAB_CLASS = 'btn btn--ghost btn--sm min-h-touch';
 
 export default async function MembersPage({
   searchParams,
@@ -73,12 +79,12 @@ export default async function MembersPage({
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'members');
   if (access === 'absent') return await localeRedirect('/account');
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   if (access === 'refused') {
     return (
       <>
-        <h2>{t('account.members.heading')}</h2>
+        <h1>{t('account.members.heading')}</h1>
         <p className="b2b-auth__error">{t('account.members.adminRequired')}</p>
       </>
     );
@@ -102,17 +108,18 @@ export default async function MembersPage({
   const joinRequestsShown = showsJoinRequestsTab({ pendingCount: pendingJoinRequestCount, decidedCount });
   const onJoinRequests = joinRequestsShown && params.tab === 'join-requests';
   const tabs = joinRequestsShown ? (
-    <nav aria-label={t('account.members.heading')} className="flex flex-wrap gap-2 mb-[16px]">
+    // Issue #3386 — `.b2b-account__tabs` paints the link marked current as the open tab.
+    <nav aria-label={t('account.members.heading')} className="b2b-account__tabs">
       <LocalizedLink
         href="/organization/members"
-        className="btn btn--outline btn--sm min-h-11"
+        className={TAB_CLASS}
         aria-current={onJoinRequests ? undefined : 'page'}
       >
         {t('account.members.tab.members')}
       </LocalizedLink>
       <LocalizedLink
         href="/organization/members?tab=join-requests"
-        className="btn btn--outline btn--sm min-h-11"
+        className={TAB_CLASS}
         aria-current={onJoinRequests ? 'page' : undefined}
       >
         {pendingJoinRequestCount > 0
@@ -132,7 +139,7 @@ export default async function MembersPage({
       params.status === 'approved' || params.status === 'rejected' ? (`account.joinRequests.status.${params.status}` as const) : null;
     return (
       <>
-        <h2>{t('account.members.heading')}</h2>
+        <h1>{t('account.members.heading')}</h1>
         {tabs}
         {joinStatusKey ? (
           <p className="b2b-auth__success" role="status">
@@ -149,6 +156,7 @@ export default async function MembersPage({
             pending={lists[0].data as CompanyJoinRequestView[]}
             decided={lists[1].data as CompanyJoinRequestView[]}
             locale={locale}
+            timeZone={timeZone}
             loadPlacements={loadJoinRequestPlacementsAction}
             approveAction={approveJoinRequestAction}
             rejectAction={rejectJoinRequestAction}
@@ -176,105 +184,114 @@ export default async function MembersPage({
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2>{t('account.members.heading')}</h2>
-        <LocalizedLink href="/organization/roles" className="btn btn--outline btn--sm min-h-11">
+        <h1>{t('account.members.heading')}</h1>
+        <LocalizedLink href="/organization/roles" className="btn btn--outline btn--sm min-h-touch">
           {t('account.members.manageRoles')}
         </LocalizedLink>
       </div>
       {tabs}
-      {statusKey ? <p className="b2b-auth__success">{t(statusKey)}</p> : null}
+      {statusKey ? (
+        <p className="b2b-auth__success" role="status">
+          {t(statusKey)}
+        </p>
+      ) : null}
       {errorKey ? (
         <p className="b2b-auth__error" role="alert">
           {t(errorKey)}
         </p>
       ) : null}
 
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.name')}</th>
-            <th>{t('account.common.email')}</th>
-            <th>{t('account.common.role')}</th>
-            <th>{t('account.members.col.actions')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {members.map((m) => (
-            <tr key={m.id}>
-              <td>
-                {m.firstName} {m.lastName}
-              </td>
-              <td>{m.email}</td>
-              <td>
-                <form action={changeRoleAction} className="flex flex-wrap items-center gap-2">
-                  <input type="hidden" name="memberId" value={m.id} />
-                  <select
-                    name="roleId"
-                    className={ROW_SELECT_CLASS}
-                    defaultValue={m.organizationRole.id}
-                    aria-label={format(t('account.members.roleOf'), { name: `${m.firstName} ${m.lastName}` })}
-                  >
-                    {roleOptions}
-                  </select>
-                  <button type="submit" className={ROW_ACTION_CLASS}>
-                    {t('account.common.save')}
-                  </button>
-                </form>
-              </td>
-              <td>
-                {m.id === me.customerAccount.id ? null : (
-                  <RemoveMemberButton
-                    memberId={m.id}
-                    memberName={`${m.firstName} ${m.lastName}`.trim() || m.email}
-                    memberEmail={m.email}
-                    locale={locale}
-                    triggerClassName={ROW_DESTRUCTIVE_CLASS}
-                    removeAction={removeAction}
-                  />
-                )}
-              </td>
+      {/* Issue #3386 — the person in one column, the e-mail under the name, as the join requests
+          tab shows a person: on a phone the role and the actions are then a shorter scroll away. */}
+      <TableScroll label={t('account.members.heading')}>
+        <table className="b2b-account__table">
+          <thead>
+            <tr>
+              <th>{t('account.members.col.person')}</th>
+              <th>{t('account.common.role')}</th>
+              <th>{t('account.members.col.actions')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {members.map((m) => (
+              <tr key={m.id}>
+                <td>
+                  {m.firstName} {m.lastName}
+                  <small className="block text-muted [overflow-wrap:anywhere]">{m.email}</small>
+                </td>
+                <td>
+                  <form action={changeRoleAction} className="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="memberId" value={m.id} />
+                    <select
+                      name="roleId"
+                      className={ROW_SELECT_CLASS}
+                      defaultValue={m.organizationRole.id}
+                      aria-label={format(t('account.members.roleOf'), { name: `${m.firstName} ${m.lastName}` })}
+                    >
+                      {roleOptions}
+                    </select>
+                    <button type="submit" className={ROW_ACTION_CLASS}>
+                      {t('account.common.save')}
+                    </button>
+                  </form>
+                </td>
+                <td>
+                  {m.id === me.customerAccount.id ? null : (
+                    <RemoveMemberButton
+                      memberId={m.id}
+                      memberName={`${m.firstName} ${m.lastName}`.trim() || m.email}
+                      memberEmail={m.email}
+                      locale={locale}
+                      triggerClassName={ROW_DESTRUCTIVE_CLASS}
+                      removeAction={removeAction}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
 
       {pendingInvitations.length > 0 ? (
         <>
-          <h3>{t('account.members.pending.heading')}</h3>
-          <table className="b2b-account__table">
-            <thead>
-              <tr>
-                <th>{t('account.common.email')}</th>
-                <th>{t('account.common.role')}</th>
-                <th>{t('account.members.pending.sent')}</th>
-                <th>{t('account.members.pending.expires')}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {pendingInvitations.map((inv) => (
-                <tr key={inv.id}>
-                  <td>{inv.email}</td>
-                  <td>{inv.organizationRole.name}</td>
-                  <td>{new Date(inv.createdAt).toLocaleDateString(locale)}</td>
-                  <td>{new Date(inv.expiresAt).toLocaleDateString(locale)}</td>
-                  <td>
-                    <RevokeInvitationButton
-                      invitationId={inv.id}
-                      email={inv.email}
-                      locale={locale}
-                      triggerClassName={ROW_DESTRUCTIVE_CLASS}
-                      revokeAction={revokeAction}
-                    />
-                  </td>
+          <h2>{t('account.members.pending.heading')}</h2>
+          <TableScroll label={t('account.members.pending.heading')}>
+            <table className="b2b-account__table">
+              <thead>
+                <tr>
+                  <th>{t('account.common.email')}</th>
+                  <th>{t('account.common.role')}</th>
+                  <th>{t('account.members.pending.sent')}</th>
+                  <th>{t('account.members.pending.expires')}</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {pendingInvitations.map((inv) => (
+                  <tr key={inv.id}>
+                    <td>{inv.email}</td>
+                    <td>{inv.organizationRole.name}</td>
+                    <td>{formatDay(inv.createdAt, locale, timeZone)}</td>
+                    <td>{formatDay(inv.expiresAt, locale, timeZone)}</td>
+                    <td>
+                      <RevokeInvitationButton
+                        invitationId={inv.id}
+                        email={inv.email}
+                        locale={locale}
+                        triggerClassName={ROW_DESTRUCTIVE_CLASS}
+                        revokeAction={revokeAction}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         </>
       ) : null}
 
-      <h3>{t('account.members.invite.heading')}</h3>
+      <h2>{t('account.members.invite.heading')}</h2>
       <form action={inviteAction} className="b2b-auth__form">
         <div className="b2b-auth__row">
           <div className="b2b-auth__field">

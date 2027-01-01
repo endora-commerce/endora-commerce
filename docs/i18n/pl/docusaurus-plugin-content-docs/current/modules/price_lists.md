@@ -291,6 +291,23 @@ organizację płatnika przez ten sam profil cenowy i te same klucze pamięci pod
 logowanie płatnika; nic nowego nie trafia do pamięci podręcznej, a kupujący bez takiego powiązania nie
 kosztuje żadnego dodatkowego zapytania.
 
+## Cena katalogowa referencyjna {#catalogue-reference-price}
+
+Moduł *Reguły widoczności produktów* zadaje jeszcze jedno pytanie o cenę: ile produkt kosztuje
+**w katalogu danej waluty**, niezależnie od tego, kto patrzy? Dla każdej waluty administrator tego
+modułu może wskazać jeden zwykły cennik dla wszystkich, przypisany do kanału sprzedaży. Cena
+katalogowa referencyjna produktu to wtedy cena, jaką daje mu ten cennik przy ilości 1, a cena bazowa
+tam, gdzie cennik nie ma dla produktu pozycji — po jednej cenie na wariant dla produktu z wariantami.
+Nie biorą w tym udziału cenniki kupujących, wyprzedaże ani inne cenniki dla wszystkich, a tryb
+wyświetlania cen jej nie ukrywa. Bez wskazanego cennika ceną katalogową referencyjną jest sama cena
+bazowa. Liczy ją ten sam silnik cen co każdą inną cenę (jest równa cenie, którą płaci anonimowy gość
+w kanale, którego jedynym cennikiem dla wszystkich jest cennik wskazany), a dopóki wskazany cennik
+nie obowiązuje — jest szkicem, jest poza swoimi datami, został usunięty, przeniesiony do innego kanału
+lub innej grupy odbiorców — waluta nie ma ceny katalogowej referencyjnej.
+
+Platforma ogłasza każdą zmianę cen, bez kwot, jako zdarzenie `price_lists.catalogue_prices_changed`,
+żeby moduł mógł odświeżyć to, co wyliczył z tych cen.
+
 ## Przykłady — sklep demonstracyjny
 
 Sklep demonstracyjny (`pnpm run cli demo seed`) zawiera trzy scenariusze, na podstawie których
@@ -346,7 +363,7 @@ odniesienia i przegrane linie.
 
 | Uprawnienie | Daje |
 | --- | --- |
-| `price_lists:read` | listę cenników, ustawienia i ceny każdego cennika, ceny bazowe, wyjaśnienie ceny, *Ustawienia cenowe* |
+| `price_lists:read` | listę cenników, ustawienia i ceny każdego cennika, ceny bazowe, wyjaśnienie ceny, *Ustawienia cenowe*. Wyjaśnienie ceny wybiera kupującego i produkt selektorami klienta i produktu, więc rola czytająca cenniki potrzebuje także `customers:read` i `catalog:read` (mówi o tym edytor ról na `/admin-roles`). |
 | `price_lists:write` | tworzenie, zmienianie, aktywowanie, planowanie, duplikowanie, importowanie i usuwanie cenników; ceny bazowe; tryby prezentacji; ustawienie ceny katalogowej. Dodawanie linii produktów korzysta też z przeglądarki produktów katalogu, więc rola edytująca cenniki potrzebuje także `catalog:read` (mówi o tym edytor ról na `/admin-roles`). |
 
 **Handlowcy** — administratorzy, których rola ogranicza do organizacji, do których sięgają:
@@ -374,8 +391,6 @@ Wpisy zapisane przed wersją 0.115.0 zachowują to, co wtedy zapisały.
 - **Promocje działają dodatkowo na ceny promocyjne i kontraktowe.** Promocja koszyka nie wie jeszcze,
   czy pozycja jest wyceniona ceną promocyjną albo kontraktową; wykluczanie takich pozycji pojawi się w
   jednym z kolejnych wydań.
-- **Lista cenników nie ma zapisanych widoków**; jej filtry są przechowywane w adresie strony, więc
-  przefiltrowaną listę można dodać do zakładek i udostępnić (zgłoszenie #408).
 - **Tuż po dużym imporcie** stronicowanie i wyszukiwanie w siatce bardzo dużego cennika (dziesiątki
   tysięcy linii) mogą przez mniej więcej minutę trwać nieco dłużej: po zapisie zbiorczym moduł prosi
   procesy w tle o odświeżenie statystyk bazy danych dla tabel cen minutę później (zgłoszenie #409).
@@ -387,7 +402,7 @@ Wpisy zapisane przed wersją 0.115.0 zachowują to, co wtedy zapisały.
 - **Zewnętrzne API katalogu** wycenia organizację klucza API z grupą klientów tej organizacji, a nie
   z własną grupą powiązanego konta klienta, a jego zbiorcze żądanie cen wskazuje wyłącznie SKU
   produktów.
-- **Feedy produktowe wyceniają produkty, nie warianty**, dla ilości 1; feed przypina się do
+- **Feedy produktowe wyceniają dla ilości 1**, a każdy wariant w jego własnej cenie, gdy feed ma pozycje wariantów; feed przypina się do
   cennika na karcie *Ustawienia* feedu, która podpowiada tylko cenniki publikujące dla niego.
 
 ## Aktualizacja ze starych cenników (uwaga migracyjna)

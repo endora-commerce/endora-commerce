@@ -9,7 +9,6 @@ import {
   getCmsBlockByCode,
   getCmsHookByCode,
   getCmsPageBySlug,
-  getCmsPageIndex,
 } from '../../lib/api/cms';
 import { getActiveMegamenu } from '../../lib/api/megamenu';
 
@@ -87,14 +86,6 @@ describe('CMS reads carry the tags a content write revalidates', () => {
       CMS_STOREFRONT_CACHE_TAGS.hooks,
       CMS_STOREFRONT_CACHE_TAGS.hook('home.top'),
     ]);
-  });
-
-  it('tags the page index on its own, so a block save does not rebuild the sitemap source', async () => {
-    stubFetch({ data: { pages: [] } });
-    await getCmsPageIndex(CTX);
-
-    expect(calls[0]!.url).toContain('/api/v1/cms/pages/by-channel');
-    expect(calls[0]!.init.next?.tags).toEqual([CMS_STOREFRONT_CACHE_TAGS.pageIndex]);
   });
 });
 

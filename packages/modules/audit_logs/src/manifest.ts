@@ -28,6 +28,18 @@ export const manifest = defineModuleManifest({
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port both route files are gated by.
   dependencies: ['auth'],
+  nonBindingDependencies: [
+    {
+      moduleId: 'admin_users',
+      name: 'adminUserReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The audit log shows the ids of the administrators instead of their names.',
+      reason:
+        'The actor column names an administrator (issue #3112). Not `dependencies`: the record has to outlive the ' +
+        'directory, so the lifecycle must not refuse to take admin_users away while the audit log is on. The port ' +
+        'refuses while its owner is absent, and `resolveActors` in `backend/index.ts` turns that one refusal into raw ids.',
+    },
+  ],
   settings: {
     moduleCode: 'audit_logs',
     groups: [{ code: 'audit_logs', name: 'Audit log' }],
@@ -62,6 +74,22 @@ export const manifest = defineModuleManifest({
    */
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  /**
+   * `audit_log:read` is a core `PERMISSION_CATALOGUE` row, which carries its
+   * label and names this module as its owner; re-declaring it adds what only
+   * this module can state (D-175, issue #177). The viewer filters by
+   * administrator with the shared administrator picker, whose list answers
+   * `admin_users:read` — a read, not the right to manage accounts — and by
+   * customer with the customer picker (`customers:read`). Advisory: the viewer
+   * still opens without them, with those two filters empty.
+   */
+  permissions: [
+    {
+      code: 'audit_log:read',
+      label: 'View audit log',
+      requires: ['admin_users:read', 'customers:read'],
+    },
+  ],
   actions: [
     {
       id: 'open-audit-log',

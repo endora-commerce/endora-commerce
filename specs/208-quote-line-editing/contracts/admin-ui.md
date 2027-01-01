@@ -3,7 +3,7 @@
 UX rules: `.claude/skills/ux-laws/SKILL.md`. The designer owns final copy and layout. This file
 fixes structure, files and behaviour only.
 
-## 1. New files (keep page edits to wiring; 202 conflicts — research R-14)
+## 1. New files (keep page edits to wiring)
 
 ```text
 packages/modules/quote_requests/src/admin/lines/
@@ -62,8 +62,8 @@ export interface SettingsSettingInputZoneProps {
 
 | Screen | Changes |
 | --- | --- |
-| `RfqDetail.tsx` read view (L1076–1200) | The inline table body moves to `QuoteLinesReadTable` in `lines/`. Columns: identity (thumbnail, name, code, link), configured attribute columns, then today's columns. Separators interleaved as `SeparatorRow`. `LineTexts` under each line. `KindSummary` under the totals. |
-| `RfqDetail.tsx` `ModifyCard` | `renderLine` uses `LineIdentityCell`, `LineAttributeCells` and `LineDescriptionField`. The `LineGroupsEditor` line list carries separators as lines of kind `separator` (see §3). Per section footer: *Add products* (dialog with `quantities`, `attributeFilters`, `alreadyAddedSelectable`) beside today's *Add line*, plus *Add separator*. `KindSummary` follows the draft. Body adds `lineDescription` and `separators`. `AccessorySuggestions` after any add. |
+| `RfqDetail.tsx` read view (L1118–1248) | The inline table body moves to `QuoteLinesReadTable` in `lines/`. Columns: identity (thumbnail, name, code, link), configured attribute columns, then today's columns. Separators interleaved as `SeparatorRow`. `LineTexts` under each line. The no-fixed-price marker stays on the line as today. `KindSummary` under the totals. |
+| `RfqDetail.tsx` `ModifyCard` | `renderLine` uses `LineIdentityCell`, `LineAttributeCells` and `LineDescriptionField`. The `LineGroupsEditor` line list carries separators as lines of kind `separator` (see §3). Per section footer: *Add products* (dialog with `quantities`, `attributeFilters`, `alreadyAddedSelectable`, `showNoFixedPriceMarker`) beside today's *Add line*, plus *Add separator*. `KindSummary` follows the draft. Body adds `lineDescription` and `separators`. `AccessorySuggestions` after any add. |
 | `RfqCreatePage.tsx` | Same `renderLine` pieces, description field, separators, dialog flags, quantities from the picker, suggestions, kind summary. |
 | Product editor (catalog) | `accessory` link sub-table (contracts/catalog.md §1.2). |
 | Generic Settings screen | Two rows from the manifest, each edited through `settings.setting.input` → `AttributeReferenceInput` (Q-11). An entry that has become unavailable stays listed and marked until it is removed. |
@@ -73,7 +73,7 @@ export interface SettingsSettingInputZoneProps {
 
 - `QuoteLinesReadTable` and the *Modify* editor take `columnCount = base + attributeColumns.length` and
   pass it to every spanning row: group heading, separator, section totals and grand total. The read
-  view's hard-coded `colSpan` values (RfqDetail L1091, L1149, L1172, L1180, L1190) go away.
+  view's hard-coded `colSpan` values (RfqDetail L1134, L1197, L1220, L1228, L1238) go away.
 - The identity column is `sticky left-0 bg-background`, and the line total is `sticky right-0 bg-background`.
 - Each attribute column has `min-w-[8rem]`. The table sits in an `overflow-x-auto` container with a
   visible scroll affordance (an edge shadow while more content is off-screen).
@@ -81,7 +81,7 @@ export interface SettingsSettingInputZoneProps {
 - There is no column cap (Q-16). The columns setting's description says the table scrolls horizontally
   beyond 4 columns.
 - A separator in a group with no product line shows the cue "Hidden from the customer: empty group".
-- A hidden product's line (Q-13) renders like a deleted product's: placeholder, no attribute values,
+- A hidden product's line, or a hidden variant's (Q-13), renders like a deleted product's: placeholder, no attribute values,
   no link, the stored name. It counts under *Unclassified* in the kind summary.
 
 ## 3. `LineGroupsEditor` and separators

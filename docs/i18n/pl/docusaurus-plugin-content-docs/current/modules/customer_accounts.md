@@ -20,7 +20,7 @@ modułu.
 | `POST /api/v1/auth/customer/logout` | Zakończenie sesji |
 | `POST /api/v1/me/password` | Zmiana hasła (odrzuca błędne `currentPassword`). Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `POST /api/v1/auth/password-reset/request` | Rozpoczęcie resetu hasła. Nowy link unieważnia wszystkie wcześniejsze niewykorzystane, więc działa tylko ten z najnowszej wiadomości. Powtarzane żądania dla jednego adresu są ograniczane (zob. niżej) |
-| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. Potwierdza też adres, na który wysłano link. Link działa tylko, dopóki konto ma ten adres; zmiana adresu kończy wszystkie otwarte linki. |
 | `GET /api/v1/admin/customer-groups` | Panel: lista grup klientów (`customer_groups:read`) |
 | `PUT /api/v1/admin/customer-groups/:code` | Panel: utworzenie lub aktualizacja grupy o tym kodzie — `name`, opcjonalnie `description` (`customer_groups:write`) |
 | `DELETE /api/v1/admin/customer-groups/:id` | Panel: usunięcie grupy klientów, `204` (`customer_groups:write`) |
@@ -148,6 +148,26 @@ i żadne inne.
 Oba odrzucają adres, który jest już zarejestrowany, kodem **409
 `EMAIL_ALREADY_REGISTERED`** — ze wstępnego sprawdzenia i z unikalnego indeksu.
 
+### Gdy konto zostaje utworzone {#account-created}
+
+Po utworzeniu i zatwierdzeniu konta polecenie ogłasza
+`customer_account.created.v1` (`CUSTOMER_ACCOUNT_CREATED_EVENT`), raz dla każdego
+konta, niezależnie od sposobu utworzenia: rejestracja firmy, rejestracja
+z prośbą o dołączenie do firmy, przyjęte zaproszenie, operator, samodzielna
+rejestracja klienta, pierwsze logowanie przez zewnętrznego dostawcę albo inny
+moduł. Zdarzenie zawiera `eventId`, `occurredAt`, `customerAccountId`
+i `organizationId`, bez danych osobowych. Moduł, który tworzy konto, sam go nie
+ogłasza.
+
+Dla klienta prywatnego `organizationId` to organizacja osobista. Samo zdarzenie
+nie mówi, która to z nich. Subskrybent przeznaczony tylko dla firm sprawdza to
+jednym odczytem i dla klienta prywatnego kończy pracę:
+
+```ts
+const organization = await organizationDetailsPort.findById(event.organizationId);
+if (!organization || organization.isPersonal) return;
+```
+
 ### Oznaczanie zweryfikowanego adresu z innego modułu
 
 `customer_account.email_verified` jest udostępnione na te same dwa sposoby:
@@ -158,9 +178,16 @@ zwraca je, by wywołujący uruchomił je jako polecenie **podrzędne** przez
 `ctx.run`. Korzysta z tego link weryfikacyjny w module `organizations`:
 oznaczenie konta, zużycie tokenu, przekazanie prośby o dołączenie i ich wpisy
 w dzienniku audytu są zatwierdzane razem, a dwa kliknięcia w ten sam link
-oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę
-i nie zapisuje nic w dzienniku; nieznany identyfikator kończy się kodem
-**404 `NOT_FOUND`**.
+oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę,
+nie zapisuje nic w dzienniku i odpowiada `alreadyVerified: true`; nieznany identyfikator kończy się kodem
+**404 `NOT_FOUND`**. Polecenie podrzędne przyjmuje też `expectedEmail`, czyli
+adres, którego potwierdzenie ma wywołujący: jeśli konto ma już inny, kończy się
+kodem **400 `TOKEN_INVALID_OR_EXPIRED`** i nie zostaje oznaczone.
+
+`passwordResetService.redeemReset(token, newPassword)` ustawia hasło i zwraca
+`{ customerAccountId, provenEmail }`: adres, na który wysłano link resetu
+(`null` dla linku, który nie wskazuje adresu). Samo nie oznacza konta; robi to `organizations`
+powyższym poleceniem podrzędnym. `confirmReset` robi to samo i nic nie zwraca.
 
 ### Co zawiera dziennik audytu
 
@@ -169,7 +196,12 @@ to, które organizacje widzi, dlatego wpisy konta zawierają nazwy i strukturę,
 nigdy jego wartości:
 
 - zmiana profilu (`customer_account.update_profile`) wymienia zmienione pola
-  jako `changedFields`, bez adresu e-mail i bez imienia i nazwiska;
+  jako `changedFields`, bez adresu e-mail i bez imienia i nazwiska. Od wersji 0.118.0 imię, nazwisko
+  i pola niestandardowe przed zmianą i po niej są wierszem tabeli `customer_account_value_changes`,
+  zapisanym w tej samej transakcji, a wpis wskazuje go przez `valueChangeId`. Wiersze czyta tylko
+  historia klienta, przez `customerAccountValueChangeReadPort`. Są przechowywane tak długo jak konto;
+  `customer_account.anonymized` je usuwa, a wiersz znaleziony przy koncie zanonimizowanym wcześniej
+  przywraca je na listę zadania anonimizacji;
 - utworzenie konta (`customer_account.create`, `.register_standalone`,
   `.register_social`) wymienia pola, z którymi konto powstało, jego rolę przez
   identyfikator i to, czy adres został potwierdzony. Od wersji 0.115.0
@@ -177,13 +209,20 @@ nigdy jego wartości:
   konto powstało, jako `changedCustomFields` — nigdy ich wartości i tylko wtedy,
   gdy jakieś są. `customer_account.create` jest poleceniem: pierwszego użytkownika rejestrującej się firmy tworzy ono
   w transakcji rejestracji, więc jego wpis powstaje razem z wpisem
-  `organization.register` i ma ten sam identyfikator żądania. Własne
-  `customer_account.create` lub `.register_standalone` kupującego, zgłoszone
-  przez inny moduł z jego uprawnieniem wywołującego (samoobsługa kupującego),
-  zapisuje też identyfikator tego modułu jako `buyerSelfServiceCaller` —
-  `customers` przy rejestracji w sklepie, `organizations` przy przyjęciu
-  zaproszenia. Utworzenie konta przez operatora oraz utworzenie uruchomione jako
-  polecenie podrzędne innego polecenia nie mają tego klucza;
+  `organization.register` i ma ten sam identyfikator żądania. Od wersji 0.116.0
+  tak samo jest przy samodzielnej rejestracji osoby: rejestracja w sklepie
+  (`customer_account.register_standalone`) i pierwsze logowanie przez dostawcę
+  tożsamości (`customer_account.register_social`) zapisują konto przez
+  podrzędne `customer_account.create`, więc każda z nich zapisuje wpis
+  `customer_account.create` obok własnego, dla tego samego konta i z tym samym
+  identyfikatorem żądania. Własne `customer_account.create` lub
+  `.register_standalone` kupującego, zgłoszone przez inny moduł z jego
+  uprawnieniem wywołującego (samoobsługa kupującego), zapisuje też
+  identyfikator tego modułu jako `buyerSelfServiceCaller` — `customers` przy
+  rejestracji w sklepie, `organizations` przy przyjęciu zaproszenia. Utworzenie
+  konta przez operatora oraz utworzenie uruchomione jako polecenie podrzędne
+  innego polecenia nie mają tego klucza: wpis podrzędny samodzielnej rejestracji
+  go nie ma, wywołującego wymienia tylko własny wpis rejestracji;
 - przeniesienie między Organizacjami (`customer_account.organization_assigned`,
   `.organization_unassigned`, `.attach_organization`) jest zapisywane jako
   `changedFields: ['organizationId', 'organizationRoleId']`, z identyfikatorami
@@ -191,16 +230,20 @@ nigdy jego wartości:
 - blokada (`customer_account.blocked`, `.unblocked`) zapisuje moment, źródło i
   `hasBlockReason`, nigdy sam powód;
 - zmiana pól niestandardowych (`customer.custom_fields.update`) wymienia
-  zmienione klucze jako `changedCustomFields`;
+  zmienione klucze jako `changedCustomFields`. Od wersji 0.118.0 zapis profilu lub pól
+  niestandardowych, który nie zmienia żadnej wartości, nie tworzy wpisu;
 - zmiana roli zapisuje rolę przez identyfikator i rodzaj, nigdy nazwę roli
   niestandardowej;
 - zmiana preferowanego języka (`customer_account.set_preferred_language`)
   zapisuje `changedFields: ['preferredLanguage']` i jej źródło jako `source`
-  (`self_service`, `sign_in`, kod przekazany przez wywołującego po stronie
-  serwera albo `null`, gdy żadnego nie przekazał), nigdy sam język;
+  (`self_service`, `sign_in` albo `null` dla każdego innego wywołującego), nigdy
+  sam język. Kod przekazany przez wywołującego po stronie serwera trafia do
+  pola `callerSource` wpisu;
 - zmiana zbiorczego widoku (`customer_account.set_subtree_rollup`) zapisuje
   flagę `subtreeRollupEnabled` przed zmianą i po niej. To polecenie, więc wpis
-  powstaje w transakcji zmiany.
+  powstaje w transakcji zmiany;
+- zgoda na e-maile (`communication_consent.grant`, `.withdraw`) zapisuje cel,
+  źródło i kanał zgody, nigdy jej treść ani język.
 
 Wartości przechowuje samo konto.
 
@@ -216,7 +259,7 @@ modułu. Pobieraj go przy każdym użyciu przez
 | Metoda | Akcja audytu | Co w panelu robi to samo |
 | --- | --- | --- |
 | `create(input, options?)` | `customer_account.create` | `POST /api/v1/admin/organizations/:id/members` |
-| `createStandalone(input, options?)` | `customer_account.register_standalone` | — (rejestracja kupującego, `POST /api/v1/customers/register`) |
+| `createStandalone(input, options?)` | `customer_account.register_standalone`, z podrzędnym `customer_account.create` | — (rejestracja kupującego, `POST /api/v1/customers/register`) |
 | `updateProfile(id, patch, options?)` | `customer_account.update_profile` | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` |
 | `block(id, { reason? }, options?)` | `customer_account.blocked` | `POST /api/v1/admin/customers/:id/block` |
 | `unblock(id, options?)` | `customer_account.unblocked` | `POST /api/v1/admin/customers/:id/unblock` |
@@ -231,6 +274,7 @@ modułu. Pobieraj go przy każdym użyciu przez
 | `setPreferredLanguage(id, { language }, options?)` | `customer_account.set_preferred_language` | — (strona konta kupującego) |
 | `removeMember(id, options?)` | `customer_account.remove_member` | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` |
 | `anonymize(id, options?)` | `customer_account.anonymized` | — (cykliczna anonimizacja po okresie przechowywania) |
+| `recordHistoryRedaction(id, version, options?)` | `customer_account.history_redaction_recorded` | — (cykliczna anonimizacja, gdy usunęła dane z historii konta) |
 
 **Jedna ścieżka zapisu.** Endpointy panelu modułów `customers` i `organizations` wywołują ten
 port, więc kliknięcie operatora i wywołanie po stronie serwera uruchamiają to samo polecenie
@@ -264,6 +308,13 @@ niczego nie zmienia, odblokowanie, przywrócenie i zapis, który nie został zat
 nie ogłaszają. Anonimizacja zachowuje własne `customer_account.anonymized.v1`. `api_keys`
 unieważnia klucze konta na wszystkie trzy.
 
+**Ogłoszenie zweryfikowanego adresu.** Gdy znacznik z `customer_account.email_verified` zostanie ustawiony
+i zatwierdzony, ogłaszane jest `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) z tymi samymi czterema polami i bez adresu. Ponowna weryfikacja
+zweryfikowanego adresu niczego nie ogłasza. Moduł, który przechowuje coś według adresu e-mail, pyta
+`customerAccountReadPort.findVerifiedByEmails(emails)` o istniejące konta, które zweryfikowały te adresy;
+konta, które tylko mają dany adres, nie ma w odpowiedzi. Tak `newsletter` wiąże swoich subskrybentów.
+
 **Kto zapisał.** Aktor jest aktorem z bieżącego kontekstu, nigdy parametrem: administrator w
 żądaniu panelu albo w `withSystemScopeActingFor`; aktor **system** w `withSystemScope` w procesie
 w tle, który nie zapisuje administratora — blokada przez system zostawia
@@ -278,7 +329,7 @@ anonimizacja dotrze do usuniętego konta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod z małych liter nazywający integrację (`erp`, `erp.customer-master`, co najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. Każda inna wartość jest
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. Każda inna wartość jest
   odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
 - `expectedVersion` — pomijana: konto nie ma wersji.
 - `extensions` — dane dla hooków poleceń akcji, pod kluczem identyfikatora modułu hooka. Hooki
@@ -288,7 +339,12 @@ anonimizacja dotrze do usuniętego konta.
   `@endora-commerce/contracts`, gdzie jest też `changeOrganization`, czyli zmiana członkostwa:
   akcja dostępna dla hooków, której ten port nie oferuje. Klucz, którego nie przejmuje żaden obecny moduł hooka na danej
   akcji — a na każdej innej metodzie każdy klucz — jest odrzucany z
-  `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek zostanie zapisane.
+  `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek zostanie zapisane. Od wersji 0.116.0 hooki
+  na `customer_account.create` działają też przy rejestracji w sklepie (`createStandalone`) i
+  przy pierwszym logowaniu przez dostawcę tożsamości, których konto zapisuje podrzędne
+  `customer_account.create`: hook `beforeCommit`, który je odrzuca, odrzuca rejestrację i nic —
+  ani konto, ani jego osobista Organizacja — nie zostaje zapisane. Te uruchomienia nie mają
+  `extensions`, a `createStandalone` nadal odrzuca każdy klucz.
 
 **Czego port nie oferuje.** Przeniesienie konta do innej organizacji (metody
 `setOrganization`, `detachToPersonalOrganization` i `attachToOrganization` starszych portów)
@@ -309,8 +365,11 @@ cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, n
 Każde konto może zapisać język, w którym czyta jego właściciel, jako
 `CustomerAccountRecord.preferredLanguage`: jeden znacznik języka, zapisany tak,
 jak zapisuje go kanał sprzedaży, który go przechwycił (`pl-PL`, `en-US`), albo
-`null`, dopóki nie jest znany. W tym języku mają być pisane e-maile tworzone dla
-konta poza żądaniem. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
+`null`, dopóki nie jest znany. Wiadomość o zamówieniu jest pisana w
+języku, w którym złożono zamówienie; język konta jest używany dla zamówienia,
+którego nie złożono na stronie sklepu (zob. moduł `orders`), i dla każdej innej wiadomości do konta: o
+zapytaniu ofertowym, koszyku czekającym na zatwierdzenie, prośbie do płatnika, reklamacji bez
+zamówienia albo o samym koncie. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
 nadal wynika z nagłówka `Accept-Language` żądania.
 
 **Skąd się bierze.**
@@ -336,8 +395,9 @@ nadal wynika z nagłówka `Accept-Language` żądania.
   zapisany język. Zob. moduł `customers`.
 
 **Odczyt.** `customerAccountReadPort` zwraca to pole w każdym rekordzie. Nadawca
-dopasowuje je do kanału, dla którego tworzy wiadomość:
-`scopeLanguageOf(renderChannel, preferredLanguage)` — dokładnie ten język, w
+dopasowuje je do kanału, dla którego tworzy wiadomość, funkcją
+`accountMessageLanguage(channel, preferredLanguage)` z
+`@endora-commerce/contracts` — dokładnie ten język, w
 przeciwnym razie język o tym samym języku bazowym, a w ostateczności domyślny
 język tego kanału. Język, którego kanał już nie oferuje, prowadzi więc do języka
 zastępczego zamiast do błędu, a gdy kanał wycofuje język, niczego się nie
@@ -356,9 +416,204 @@ logów, a anonimizacja usuwa go razem z imieniem, nazwiskiem i adresem e-mail;
 konto zanonimizowane przed wprowadzeniem tego pola, które nadal go ma, kończy
 najbliższe przejście anonimizacji.
 
+## Zgody na e-maile {#communication-consents}
+
+Niektóre e-maile wolno wysyłać tylko klientowi, który się na nie zgodził. Ten moduł prowadzi jeden rejestr
+takich zgód dla wszystkich modułów, które wysyłają takie wiadomości. Rejestr jest tutaj, bo tego modułu nie
+można wyłączyć: klient zawsze może wycofać zgodę, niezależnie od tego, czy moduł wysyłający wiadomości jest
+włączony. W tej wersji o taką zgodę prosi jeden moduł, `product_reviews`, na potrzeby próśb o opinię. Zgody na newsletter nie trafiają tutaj; prowadzi je moduł `newsletter`.
+
+**Co jest zapisywane.** Jeden wiersz na zgodę, jako dowód jej udzielenia: kiedy, gdzie (przy składaniu
+zamówienia czy na koncie), w którym kanale sprzedaży, w jakim języku, pełna nazwa nadawcy, treść dokładnie taka,
+jaką klient widział, z brzmieniem ustawionym przez wdrożenie, tekst pod nią i adres polityki prywatności, oraz
+to, z czym zgody udzielono, na przykład zamówienie. Wycofanie dopisuje do wiersza czas i sposób, a każdy e-mail
+wysłany na podstawie zgody – czas wysłania. Poza tym wiersz się nie zmienia, a ponowna zgoda tworzy nowy.
+Dziennik audytu odnotowuje każde udzielenie i wycofanie tylko za pomocą kodów i identyfikatorów, nigdy z
+treścią.
+
+Przy anonimizacji konta jego zgody trafiają do archiwum dowodów: zob.
+[Dowody zgód na e-maile](#consent-proofs).
+
+**Osobna zgoda dla każdego kanału sprzedaży.** Zgoda udzielona w jednym sklepie nie pozwala na e-mail z innego.
+Link w e-mailu wycofuje zgodę dla kanału, z którego e-mail przyszedł, a lista na koncie klienta podaje sklep przy
+każdej zgodzie.
+
+### Kto wysyła e-maile {#consent-sender}
+
+Zgoda wymienia firmę, która wysyła e-maile, i pokazuje, gdzie jest jej polityka prywatności. Podaj jedno i
+drugie dla każdego kanału sprzedaży w **Ustawieniach → Zgody na e-maile**. Domyślnie oba pola są puste.
+
+| Ustawienie | Kod | Co zawiera |
+| --- | --- | --- |
+| Pełna nazwa nadawcy | `customer_accounts.consent_sender_name` | Pełna nazwa firmy, do 200 znaków. Klient widzi ją jako nadawcę, w treści, na którą się zgadza, i jako administratora swoich danych osobowych, w tekście pod nią |
+| Adres polityki prywatności | `customer_accounts.consent_privacy_policy_url` | Pełny adres internetowy, zaczynający się od `https://` lub `http://`. Link do niego jest pod treścią |
+
+- **Dopóki któreś pole jest puste**, w kanale nie można wyrazić zgody i nic nie jest wysyłane na podstawie zgód
+  udzielonych w nim wcześniej.
+- **Zmiana pełnej nazwy** wstrzymuje e-maile do wszystkich, którzy zgodzili się pod poprzednią nazwą, bo zgodzili
+  się na wiadomości od kogoś innego. Sklep zapyta ich ponownie. Ich zgody się nie zmieniają, więc przywrócenie
+  poprzedniej nazwy przywraca też te zgody. Zgoda pod nową nazwą kończy poprzednią, która zostaje jako dowód.
+- **Zmiana adresu** nie wpływa na wcześniejsze zgody. Każda zachowuje adres, który był pokazany.
+
+Pod treścią, poza polem, klient czyta, że zgodę można wycofać w każdej chwili, że nie wpływa to na wcześniej
+wysłane wiadomości i kto jest administratorem danych, z linkiem do polityki prywatności. Brzmienie można zmienić w
+**Ustawieniach → Tłumaczenia** (`communicationConsents.notice`). Zostaw w nim `{company}`, tak samo jak
+w treści zgody: bez tego sklep nie pyta o zgodę w danym języku. Zgody udzielone wcześniej pozostają ważne.
+
+**Jak klient wycofuje zgodę.**
+
+- **Linkiem z e-maila.** Otwiera on stronę z jednym przyciskiem i nie wymaga logowania. Samo otwarcie strony
+  niczego nie wycofuje, więc program pocztowy, który sprawdza linki, nie wycofa zgody. Link użyty ponownie
+  znów potwierdza i niczego nie zapisuje. Naciśnięcie przycisku później niż 15 minut po otwarciu linku albo w
+  przeglądarce, która nie zapisuje plików cookie, kończy się prośbą o ponowne otwarcie linku.
+- **Na koncie**, na stronie *Zgody na e-maile*, która pokazuje niewycofane zgody: sklep, treść, na którą klient
+  się zgodził, i przycisk *Wycofaj* przy każdej. Menu konta pokazuje tę stronę, gdy jest na niej jakaś zgoda
+  albo gdy włączony jest moduł, który o zgodę prosi.
+
+**Zgody udziela tylko klient.** Administrator zalogowany jako klient nie może udzielić zgody w jego imieniu, może ją
+wycofać. Do usuniętego konta nic nie jest wysyłane, dopóki można je jeszcze przywrócić.
+
+**Administrator** widzi zgody klienta, także wycofane, na ekranie klienta w **Aktywność → Zgody na
+e-maile**. Lista jest tylko do odczytu.
+
+**Gdy moduł, który poprosił o zgodę, jest wyłączony**, niczego nie wysyła. Jego zgody pozostają ważne, można je
+zobaczyć i wycofać, a po włączeniu modułu znów obowiązują.
+
+**Gdy link już nie działa**, klient widzi jedną stronę, w języku e-maila, która o tym mówi i prowadzi do strony
+*Zgody na e-maile*, w razie potrzeby przez logowanie. Strona nie podaje powodu. Klient, którego konto nie ma
+dostępu do kanału sprzedaży, zamiast tego dowiaduje się, że ma skontaktować się ze sklepem; zgodę może wtedy wycofać
+administrator zalogowany jako klient. Link przestaje działać, gdy:
+
+- zmieniono klucz sesji instancji (`SESSION_COOKIE_SECRET`). Unieważnia to wszystkie wysłane linki, tak samo jak
+  wylogowuje wszystkich i unieważnia linki gości modułu `returns`. Na stronie konta nadal można wycofać zgodę;
+- klient wycofał zgodę, a potem udzielił jej ponownie. Stary link nie kończy nowej zgody; robi to link z nowszego
+  e-maila.
+
+Link do konta usuniętego lub zanonimizowanego nadal potwierdza wycofanie, bo nic już nie zostanie wysłane.
+
+**Limit dla linku** to 60 żądań na dziesięć minut na odwiedzającego. Sklep wywołuje backend w imieniu
+odwiedzającego i przekazuje jego adres, więc backend musi ufać sklepowi jako serwerowi pośredniczącemu:
+`TRUSTED_PROXY_HOPS` lub `TRUSTED_PROXY_ADDRESSES`. Bez tego wszyscy odwiedzający mają wspólny limit i zalew żądań
+od jednego z nich blokuje link wszystkim.
+
+| Metoda i ścieżka | Przeznaczenie |
+| --- | --- |
+| `GET /api/v1/me/communication-consents` | Niewycofane zgody zalogowanego klienta, każda z `id` i nazwą sklepu, oraz informacja, czy włączony jest moduł, który o zgodę prosi (`offered`). `label` ma wartość `null`, gdy moduł danej zgody jest wyłączony. `proofKeeping` to `{ years, addressKept }`: przez ile lat dowód byłby przechowywany i czy z adresem, jak w części [Dowody zgód na e-maile](#consent-proofs) |
+| `DELETE /api/v1/me/communication-consents/:consentId` | Wycofanie jednej zgody, `204`; tak samo, gdy już się skończyła. `404` dla nieznanego identyfikatora i dla zgody innego klienta |
+| `POST /api/v1/communication-consents/withdraw` | Wycofanie za pomocą `token` z linku, bez logowania, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` dla linku, który już nie działa |
+| `POST /api/v1/communication-consents/withdraw/check` | Odpowiedź, której udzieliłaby trasa powyżej; niczego nie zapisuje |
+
+### Dowody zgód na e-maile {#consent-proofs}
+
+Sklep może musieć wykazać, że klient zgodził się na e-maile, także wtedy, gdy jego konta już nie ma. Przy
+anonimizacji konta każda jego zgoda zostaje jako dowód: wszystko, co było z nią zapisane, oraz adres e-mail
+klienta. Zgoda, której nikt nie wycofał, kończy się w tym momencie. Na podstawie dowodu nigdy nie jest wysyłany
+e-mail i żaden link go nie wycofuje.
+
+To samo archiwum przechowuje zgody subskrybentów newslettera, które moduł `newsletter` przekazuje przy
+usuwaniu subskrybenta. Taki dowód zawiera kod i typ zgody, jej treść w postaci, w jakiej ją pokazano, czas i
+miejsce jej udzielenia, potwierdzenie double opt-in, jeśli było, język oraz zaszyfrowany adres. Newsletter nie
+zapisywał przy zgodach nadawcy, tekstu pod zgodą ani linku do polityki prywatności, dlatego ekran pokazuje je
+jako *nie zapisano*.
+
+- **Adres jest zaszyfrowany** kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Bez tego klucza dowód zgody konta jest
+  przechowywany bez adresu i można go znaleźć tylko po zamówieniu; zgoda newslettera nie jest wtedy
+  przechowywana wcale, a subskrybent i tak zostaje usunięty. Klucz, który jest ustawiony, ale nie działa,
+  wstrzymuje anonimizację konta ze zgodami do czasu poprawienia. Po zmianie klucza uruchom
+  `settings reencrypt-secrets`, zgodnie ze stroną *Klucze szyfrowania i ponowne szyfrowanie* w przewodniku operacyjnym: polecenie obejmuje też te adresy. Adresu,
+  którego klucz przepadł, nie da się już odczytać.
+- **Dowód jest przechowywany przez sześć lat** od końca roku kalendarzowego, w którym zgoda się skończyła albo,
+  jeśli to później, wysłano na jej podstawie ostatni e-mail. Potem usuwa go codzienne zadanie. Zgoda, która
+  skończyła się w ostatnich godzinach roku, może być przechowywana o rok dłużej, bo w każdej strefie czasowej
+  rok kończy się w innym momencie. Zadanie działa niezależnie od tego, czy moduł `customers` jest włączony.
+- **Dowód to nadal dane osobowe.** Dopóki dowody nie zostaną usunięte, zanonimizowanego klienta, który zgodził
+  się na e-maile, można na ich podstawie zidentyfikować. Uwzględnij to w rejestrze czynności przetwarzania i w
+  polityce prywatności.
+- **Konta zanonimizowane i subskrybenci newslettera usunięci, zanim zaczęto przechowywać dowody, nie mają
+  ich.** Ich zgody zostały usunięte.
+
+**Gdzie czytają o tym klient i operator.** Przy usunięciu konta nic nie jest wysyłane, dlatego obaj dowiadują
+się o tym wcześniej, słowami dwóch punktów powyżej: jak długo dowód jest przechowywany, licząc od końca roku, i
+czy zawiera adres, co ma miejsce tylko przy działającym kluczu.
+
+- Klient czyta to pod wstępem strony **Zgody na e-maile** na swoim koncie, gdy ma co najmniej jedną zgodę.
+- Operator czyta to w potwierdzeniu **Usuń** na stronie klienta, gdy klient wyraził co najmniej jedną zgodę,
+  także wycofaną.
+- Okres i to, czy adres jest przechowywany, oba miejsca biorą z odpowiedzi backendu, z pola `proofKeeping`
+  w `GET /api/v1/me/communication-consents` powyżej i w zgodach klienta w module `customers`; gdy go brak, nie
+  mówią o dowodzie nic.
+
+**Aktualizacja własnego storefrontu.** Sklep ma własną kopię storefrontu, więc akapit trafi do niego dopiero po
+skopiowaniu: akapit po wstępie i funkcja `proofKeepingNotice` w
+`app/(account)/account/communication-consents/page.tsx` oraz klucze `communicationConsents.list.proofKept.*`
+w `lib/i18n/messages/communication-consents.ts`, po angielsku i po polsku. Okres jest grupą form liczby
+mnogiej, więc zachowaj wszystkie cztery formy.
+
+**Aby znaleźć dowód**, otwórz **Dowody zgód na e-maile** z palety poleceń (⌘K lub Ctrl+K). Nie ma ich w menu
+bocznym. Szukaj po adresie e-mail, co znajduje oba rodzaje dowodów, albo po numerze zamówienia, przy którym
+udzielono zgody, co znajduje tylko dowody kont, i wybierz powód. Każdy dowód podaje swój rodzaj. Nie ma listy ani eksportu, a adres nigdy nie jest pokazywany. Ekran ostrzega, gdy części adresów nie
+można odczytać skonfigurowanymi kluczami, bo wynik może być wtedy niepełny.
+
+- Uprawnienie to `communication_consent_proofs:read`. Po instalacji nie ma go żadna rola, więc nadaj je
+  świadomie; rola z pełnym dostępem (`*`) je ma. Administrator, który widzi tylko część klientów, na przykład
+  przedstawiciel handlowy, dostaje odmowę nawet z tym uprawnieniem.
+- Każde wyszukanie trafia do dziennika audytu jako `communication_consent_proof.lookup`: kto szukał, kiedy, z
+  jakiego powodu, które dowody znaleziono i ile każdego rodzaju. To, co wpisano, nie jest zapisywane. Usunięcie dowodu to
+  `communication_consent_proof.expired`.
+
+| Metoda i ścieżka | Cel |
+| --- | --- |
+| `GET /api/v1/admin/communication-consent-proofs/search-options` | Czy można szukać po adresie (`byAddress`) i po numerze zamówienia (`byOrder`) |
+| `POST /api/v1/admin/communication-consent-proofs/lookup` | `{ by: 'address', address, reason }` albo `{ by: 'order', orderNumber, reason }`; najwyżej 100 dowodów, od zgody zakończonej najpóźniej, i dziesięć wyszukań na minutę dla każdego administratora. `reason` to `customer_request`, `complaint`, `authority_request` albo `legal_claim`. `422 COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE` bez klucza, `422 COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE` bez `orders`, `403 COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED` dla administratora, który widzi tylko część klientów, `429 COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY`, gdy trwa inne wyszukiwanie po adresie |
+
+### Prośba o zgodę z innego modułu
+
+Zadeklaruj cel w haku `ctx.onBoot`, z `customer_accounts` w `dependencies` manifestu:
+
+```ts
+ctx.onBoot(() => {
+  const purposes = lazyPort<CommunicationConsentPurposeRegistryPort>(ctx, 'communicationConsentPurposeRegistry');
+  purposes.register({
+    code: 'my_module.follow_up',
+    contributorModuleId: 'my_module',
+    resolveText: async ({ language, senderName }) =>
+      (await i18n.translate('my_module', 'followUp.consentText', language)).replace('{company}', () => senderName),
+    labelMessage: { scope: 'my_module', key: 'followUp.consentLabel' },
+  });
+});
+```
+
+Kod to identyfikator modułu, kropka i nazwa w `snake_case`. Treść może mieć do 2 000 znaków i musi zawierać
+`senderName`, czyli pełną nazwę z ustawień; bez niej sklep nie pyta o zgodę, a zgody udzielone
+wcześniej się nie zmieniają. `resolveText` dostaje też
+`shopName` i `salesChannelId`. Następnie użyj
+`communicationConsentPort` (`CommunicationConsentPort` w `@endora-commerce/contracts`):
+
+- `offeredOn(salesChannelId)` odpowiada, czy podano nadawcę i politykę prywatności kanału. Gdy zwraca `false`, nie
+  pytaj o zgodę i nie planuj e-maili;
+- `state(accountId, code, { language, salesChannelId })` zwraca informację, czy zgoda jest aktywna w kanale, oraz
+  `wording`: treść przy polu, tekst i link do polityki prywatności pod nią i skrót wszystkich trzech. Pokaż je
+  wszystkie i odeślij skrót razem z decyzją klienta, dla tego samego języka i kanału. `wording` ma wartość `null`,
+  gdy nie można wyrazić zgody: nie pokazuj wtedy pola, nawet jeśli `active` ma wartość `true`;
+- `canBeAgreedTo(code, { language, salesChannelId })` zwraca `false`, gdy `wording` ma wartość `null`. Użyj tego, żeby
+  powiedzieć sklepowi, że nikt nie jest pytany o zgodę;
+- `grant(…)` zapisuje zgodę. Skrót czegokolwiek innego niż aktualna treść jest odrzucany kodem `409 COMMUNICATION_CONSENT_TEXT_CHANGED`, więc
+  zapisana treść to zawsze ta, którą pokazano. Sesja otwarta przez administratora w imieniu klienta jest odrzucana kodem
+  `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; o tym, kto poza tym może udzielić zgody, decyduje trasa twojego modułu. `state` i `grant` odpowiadają `422 COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` dla celu, którego
+  moduł jest wyłączony, a `grant` także tam, gdzie `wording` ma wartość `null`;
+- `activeAmong(accountIds, code, salesChannelId)` zwraca konta, które zgodziły się w tym kanale na e-maile od jego
+  obecnego nadawcy, bez usuniętych. Pytaj o to tuż przed wysłaniem, dla kanału, z którego wychodzi e-mail;
+- `withdrawalToken({ customerAccountId, purposeCode, salesChannelId })` zwraca `token` do linku w e-mailu
+  i `consentId` albo `null`, gdy żadna zgoda nie jest aktywna.
+  Link to `/consent/withdraw/link?token=…` w sklepie danego kanału, z prefiksem URL języka e-maila;
+- `emailSent(consentId)` zapisuje przy zgodzie, kiedy wysłano na jej podstawie e-mail. Wywołaj to po każdym,
+  z `consentId` otrzymanym razem z tokenem.
+
 ## Encje
 
-`CustomerAccount` (e-mail, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`.
+`CustomerAccount` (e-mail, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`,
+`CustomerCommunicationConsent` (jedna zgoda na określone e-maile; zob. *Zgody na e-maile*),
+`CustomerAccountValueChange` (wartości zastąpione jedną zmianą; zob. *Co zawiera dziennik audytu*).
 `organizationRoleId` wskazuje rolę konta w organizacji. Starsze, dwuwartościowe
 pole `role` (`organization_admin | regular_user`) jest nadal utrzymywane zgodnie
 z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.

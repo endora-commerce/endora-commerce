@@ -1,8 +1,10 @@
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
+import { useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import type { AdminNotificationItem } from '../../../packages/admin-shell/src/components/notifications/useAdminNotifications';
 
@@ -64,7 +66,18 @@ function entry(overrides: Partial<AdminNotificationItem> = {}): AdminNotificatio
   };
 }
 
-function renderBell(feed: AdminNotificationItem[]): void {
+/** A screen holding an unsaved draft beside the bell (#3152). */
+function DirtyBeside(): ReactElement {
+  const guard = useUnsavedChangesGuard({ dirty: true });
+  return (
+    <>
+      <NotificationBell />
+      {guard.dialog}
+    </>
+  );
+}
+
+function renderBell(feed: AdminNotificationItem[], options: { dirty?: boolean } = {}): void {
   items = feed;
   markReadSpy.mockClear();
   markAllReadSpy.mockClear();
@@ -73,7 +86,7 @@ function renderBell(feed: AdminNotificationItem[]): void {
     <TranslationProvider language="en" initialBundle={EN} initialFallbackBundle={EN}>
       <MemoryRouter initialEntries={['/']}>
         <Routes>
-          <Route path="/" element={<NotificationBell />} />
+          <Route path="/" element={options.dirty ? <DirtyBeside /> : <NotificationBell />} />
           <Route path="/tasks/:id" element={<p>Task page</p>} />
         </Routes>
       </MemoryRouter>
@@ -200,6 +213,20 @@ describe('NotificationBell — the kit DropdownMenu keyboard contract (#1783)', 
     await userEvent.keyboard('{Enter}');
     expect(markReadSpy).toHaveBeenCalledExactlyOnceWith('n-7');
     await waitFor(() => expect(screen.getByText('Task page')).toBeInTheDocument());
+  });
+
+  it('over unsaved changes asks first, and Stay gives focus back to the bell (#3152)', async () => {
+    renderBell([entry({ id: 'n-8', title: 'Task assigned', linkPath: '/tasks/t-1' })], { dirty: true });
+    bellButton().focus();
+    await userEvent.keyboard('{Enter}');
+    const [row] = rows();
+    row!.focus();
+    await userEvent.keyboard('{Enter}');
+    const stay = await screen.findByTestId('unsaved-changes-stay');
+    expect(screen.queryByText('Task page')).not.toBeInTheDocument();
+    await userEvent.click(stay);
+    expect(screen.queryByText('Task page')).not.toBeInTheDocument();
+    expect(focused()).toBe(bellButton());
   });
 
   it('lands keyboard focus on the newest notification, so Enter twice cannot mark everything read', async () => {

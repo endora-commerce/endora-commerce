@@ -18,6 +18,7 @@ import {
 import type { SettingsAdminService, AdminAuditContext } from './services/settings-admin.service.js';
 import type { SettingPermissionLookup } from './services/setting-permissions.js';
 import type { Setting } from '@endora-commerce/platform/kernel';
+import { groupNames } from './commands/settings.commands.js';
 import type { SettingGroup } from '@endora-commerce/platform/kernel';
 import type { SettingValue } from '@endora-commerce/platform/kernel';
 import { secretValueIsSet } from '@endora-commerce/platform/kernel';
@@ -186,11 +187,13 @@ export async function registerSettingsAdminRoutes(
    */
   async function commentaryOf(
     setting: Setting,
+    language: string,
   ): Promise<{ notice?: SettingNotice; confirmation?: SettingWriteConfirmation }> {
     const input: SettingNoticeInput = {
       code: setting.code,
       ownerModuleId: setting.ownerModule,
       value: setting.valueType === 'secret' ? null : setting.globalValue ?? setting.defaultValue,
+      language,
     };
     const [notice, confirmation] = await Promise.all([
       noticeFor ? noticeFor(input) : null,
@@ -254,12 +257,13 @@ export async function registerSettingsAdminRoutes(
       activationControl: boolean;
       missingWritePermission?: string | undefined;
     }>,
+    language: string,
   ): Promise<SettingGroupDto> {
-    const commentary = await Promise.all(settings.map((s) => commentaryOf(s.setting)));
+    const commentary = await Promise.all(settings.map((s) => commentaryOf(s.setting, language)));
     return {
       id: group.id,
       code: group.code,
-      name: group.name,
+      ...groupNames(group),
       isSystemProtected: group.isSystemProtected,
       ownerModule: group.ownerModule,
       salesChannelCodes: group.salesChannels.getItems().map((c) => c.code),
@@ -310,8 +314,9 @@ export async function registerSettingsAdminRoutes(
         if (readable.length === 0 && settings.length > 0) continue;
         groups.push({ group, settings: readable });
       }
+      const language = await request.responseLanguage();
       return {
-        groups: await Promise.all(groups.map((g) => serializeGroup(g.group, g.settings))),
+        groups: await Promise.all(groups.map((g) => serializeGroup(g.group, g.settings, language))),
       };
     },
   );
@@ -327,7 +332,7 @@ export async function registerSettingsAdminRoutes(
         editable,
         activationControl,
         missingWritePermission: await missingWritePermissionOf(request, reply, setting.code),
-        ...(await commentaryOf(setting)),
+        ...(await commentaryOf(setting, await request.responseLanguage())),
       });
     },
   );
@@ -345,6 +350,8 @@ export async function registerSettingsAdminRoutes(
         ((request.body ?? {}) as SetValueWithVersion).expectedVersion ??
         parseIfMatch(request);
       const ctx = auditContext(request);
+      // Issue #2602 — a write check's refusal names channels in the reader's language.
+      const language = await request.responseLanguage();
       let result;
       if (body.scope === 'all') {
         result = await adminService.setValueForAllChannels(
@@ -352,6 +359,7 @@ export async function registerSettingsAdminRoutes(
           body.value,
           expectedVersion,
           ctx,
+          language,
         );
       } else {
         result = await adminService.setValueForSubset(
@@ -360,6 +368,7 @@ export async function registerSettingsAdminRoutes(
           body.value,
           expectedVersion,
           ctx,
+          language,
         );
       }
       setEtag(reply, result.newVersion);
@@ -368,7 +377,7 @@ export async function registerSettingsAdminRoutes(
       return serializeSetting(detail.setting, detail.values, {
         editable: detail.editable,
         activationControl: detail.activationControl,
-        ...(await commentaryOf(detail.setting)),
+        ...(await commentaryOf(detail.setting, await request.responseLanguage())),
       });
     },
   );
@@ -392,7 +401,7 @@ export async function registerSettingsAdminRoutes(
       return serializeSetting(detail.setting, detail.values, {
         editable: detail.editable,
         activationControl: detail.activationControl,
-        ...(await commentaryOf(detail.setting)),
+        ...(await commentaryOf(detail.setting, await request.responseLanguage())),
       });
     },
   );
@@ -410,7 +419,7 @@ export async function registerSettingsAdminRoutes(
         groups: result.groups.map((g) => ({
           id: g.group.id,
           code: g.group.code,
-          name: g.group.name,
+          ...groupNames(g.group),
           isSystemProtected: g.group.isSystemProtected,
           ownerModule: g.group.ownerModule,
           salesChannelCodes: g.group.salesChannels.getItems().map((c) => c.code),
@@ -442,7 +451,7 @@ export async function registerSettingsAdminRoutes(
       return {
         id: created.id,
         code: created.code,
-        name: created.name,
+        ...groupNames(created),
         isSystemProtected: created.isSystemProtected,
         ownerModule: created.ownerModule,
         salesChannelCodes: created.salesChannels.getItems().map((c) => c.code),
@@ -474,7 +483,7 @@ export async function registerSettingsAdminRoutes(
       return {
         id: updated.id,
         code: updated.code,
-        name: updated.name,
+        ...groupNames(updated),
         isSystemProtected: updated.isSystemProtected,
         ownerModule: updated.ownerModule,
         salesChannelCodes: updated.salesChannels.getItems().map((c) => c.code),

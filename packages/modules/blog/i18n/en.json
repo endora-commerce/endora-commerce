@@ -102,9 +102,9 @@
   "tagList.codeLabel": "Code (URL-safe, globally unique)",
   "tagList.codePlaceholder": "comparison",
   "tagList.createTag": "Create tag",
-  "tagList.descriptionLabel": "Description",
+  "tagList.descriptionLabelIn": "Description — {language}",
   "tagList.editTag": "Edit tag",
-  "tagList.nameLabel": "Name (en-US)",
+  "tagList.nameLabelIn": "Name — {language}",
   "tagList.newTag": "New tag",
   "tagList.saveTag": "Save tag",
   "tagList.searchPlaceholder": "Search name or code...",
@@ -431,7 +431,7 @@
   "urlKeys.takeoverConfirm": "Take over",
   "addresses.title": "Blog addresses",
   "addresses.description": "The blog's URL prefix per sales channel, and former ones that redirect.",
-  "addresses.settingsHint": "The prefixes are set in Settings (blog.url_prefix and blog.url_prefix_by_language).",
+  "addresses.settingsHint": "Prefixes are set in Settings (blog.url_prefix and blog.url_prefix_by_language).",
   "addresses.settingsLink": "Open Settings",
   "addresses.empty": "No prefix has been recorded yet. Prefixes appear here once the storefront has served the blog or a prefix has been changed.",
   "addresses.current": "Current",
@@ -496,5 +496,8 @@
   "settingLabels.blog.posts_per_page.name": "Posts per page in Category and Tag views",
   "settingLabels.blog.posts_per_page.description": "Posts per page on Category and Tag pages (1–100).",
   "module.name": "Blog",
-  "module.description": "Multi-channel, multi-language blog with categories, tags, and Page Builder posts."
+  "module.description": "Multi-channel, multi-language blog with categories, tags, and Page Builder posts.",
+  "assetReferences.post": "Blog post \"{name}\"",
+  "assetReferences.category": "Blog category \"{name}\"",
+  "assetReferences.categoryDescription": "Blog category description \"{name}\""
 }

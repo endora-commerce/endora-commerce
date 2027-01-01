@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
+import { tForLocale, type Translator } from '../../lib/i18n/messages';
 import type { CheckoutBelowMinimumRow } from '../../lib/cartMinimum';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 
@@ -16,14 +16,17 @@ export function BelowMinimumSummary({
   id,
   rows,
   locale,
+  t: providedTranslator,
 }: {
   /** The id the blocked Place Order button points at with `aria-describedby`. */
   id: string;
   rows: readonly CheckoutBelowMinimumRow[];
   locale: string;
+  /** The caller's translator, with shipped wording as the server-render fallback. */
+  t?: Translator;
 }): ReactNode {
   if (rows.length === 0) return null;
-  const t = tForLocale(locale);
+  const t = providedTranslator ?? tForLocale(locale);
   const headingId = `${id}-heading`;
   return (
     <section

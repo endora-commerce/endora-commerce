@@ -113,13 +113,16 @@ const START_QUANTITY = '1';
  * kept across the page's reloads until its own *Add* sends it.
  */
 export function QuickOrderResultQuantity(props: {
-  productId: string;
+  /** The product's id, or the variant's in a variant's row. */
+  rowId: string;
   ariaLabel: string;
   /** A build is done: forget every typed quantity. */
   forget: boolean;
+  /** The row control's look, the page's own (issue #3706). */
+  className: string;
 }): ReactNode {
   const ref = useRef<HTMLInputElement>(null);
-  const { productId, forget } = props;
+  const { rowId, forget } = props;
   useEffect(() => {
     if (forget) {
       writeItem(QUICK_ORDER_QUANTITIES_STORAGE_KEY, null);
@@ -127,14 +130,14 @@ export function QuickOrderResultQuantity(props: {
     }
     const input = ref.current;
     if (!input) return;
-    const kept = readQuantities()[productId];
+    const kept = readQuantities()[rowId];
     if (kept !== undefined && input.value === START_QUANTITY) input.value = kept;
     // This row's own Add sends the quantity, so it is no longer the buyer's to keep.
     const form = input.form;
-    const sent = (): void => writeQuantity(productId, null);
+    const sent = (): void => writeQuantity(rowId, null);
     form?.addEventListener('submit', sent);
     return () => form?.removeEventListener('submit', sent);
-  }, [productId, forget]);
+  }, [rowId, forget]);
   return (
     <input
       ref={ref}
@@ -143,9 +146,9 @@ export function QuickOrderResultQuantity(props: {
       min={1}
       max={LINE_QUANTITY_MAX}
       defaultValue={START_QUANTITY}
-      style={{ width: 64 }}
+      className={props.className}
       aria-label={props.ariaLabel}
-      onChange={(e): void => writeQuantity(productId, e.target.value === START_QUANTITY ? null : e.target.value)}
+      onChange={(e): void => writeQuantity(rowId, e.target.value === START_QUANTITY ? null : e.target.value)}
     />
   );
 }

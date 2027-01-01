@@ -86,6 +86,22 @@ add any language the seed does not ship.
 **Verify.** The storefront's first page render is in the expected language with no locale
 switch, and the Languages screen shows that language as default.
 
+### A3. The platform marker on the storefront
+
+**Why.** Every storefront page carries `<meta name="generator" content="Endora Commerce">` and every
+storefront response the header `X-Powered-By: Endora Commerce`, so technology-detection tools
+(Wappalyzer, BuiltWith and the like) recognise the shop. Neither carries a version number, and
+neither sends anything anywhere: the marker is only read from the public page by whoever visits it.
+Next.js's own `X-Powered-By: Next.js` header stays off.
+
+**Do (engineer).** The marker is on by default. If the client does not want the shop to name its
+platform, set `STOREFRONT_GENERATOR_MARKER=off` for the storefront build. `false`, `0` and `no`
+work too; any other value leaves it on. The build reads it, so changing it later means rebuilding
+the storefront.
+
+**Verify.** `curl -sI https://<storefront>/` shows `X-Powered-By: Endora Commerce`, and the home
+page's `<head>` has the generator tag, or neither if the marker was switched off.
+
 ---
 
 ## B. Environment and secrets
@@ -134,7 +150,7 @@ encryption keys are base64-decoded, so a hex string fails there (64 hex characte
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` (hex, not base64: the value goes unescaped into `DATABASE_URL`, where a `/` or `+` breaks the URL) | `docker compose` refuses to start the stack: `required variable POSTGRES_PASSWORD is missing a value`. There is no default. | Any value starts the stack, so a value copied from an example or from another deployment is a password somebody else knows. |
 | `REDIS_PASSWORD` | `openssl rand -hex 32` (hex, for the same reason: the value goes unescaped into `REDIS_URL`) | `docker compose` refuses to start the stack: `required variable REDIS_PASSWORD is missing a value`. `deploy/compose.prod.yml` starts Redis with `--requirepass` set to it, hands the backend `redis://:<password>@redis:6379`, and its healthcheck authenticates with it. | As for `POSTGRES_PASSWORD`. Changing it later takes effect at the next `up -d`, for Redis and the backend together: Redis keeps no copy of it in its volume. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | See B2. | A placeholder or a value under 32 bytes stops a production boot. See B2. |
-| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | The storefront serves pages, but a production storefront refuses to write a second-factor enrolment cookie, so no buyer can enrol a second factor: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` The storefront's own key; the backend never reads it. | A placeholder or a value under 32 bytes is refused the same way. |
+| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | The storefront serves pages and warns at start (`Warning: STOREFRONT_COOKIE_SECRET is not set. …`), but a production storefront refuses to write a second-factor enrolment cookie, so no buyer can switch two-step verification on, and a sign-in that must set it up cannot finish. The buyer reads that two-step verification is not available and to contact the store; the storefront's log says `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` The storefront's own key; the backend never reads it. | A placeholder or a value under 32 bytes is refused the same way. |
 
 **Generate the encryption keys once and keep them.** Replacing a working
 `SETTINGS_SECRET_ENCRYPTION_KEY` or `MFA_SECRET_ENCRYPTION_KEY` on its own does not re-encrypt
@@ -207,7 +223,9 @@ when the panel is served somewhere else.
 backend refuses to boot while it is empty: `Refusing to start with NODE_ENV=production: no mail
 transport is configured`. The only way past that without a relay is `MAIL_DRIVER=console`, which
 writes account verification e-mails, invitations, order confirmations and invoice deliveries to the
-container log and nowhere else. That is right for a demo, and wrong for a client's shop.
+container log and nowhere else. The console driver fits a local or demo shop that holds no real
+customer data, because it writes whole messages, links included, to the log; every other shop needs a
+real mail server.
 
 **Do (engineer).** Set `SMTP_URL` and `SMTP_FROM` to the client's relay and sender identity, on
 a domain with SPF/DKIM aligned to that sender. Leave `MAIL_DRIVER` empty.
@@ -636,7 +654,7 @@ against the product count.
 **Why.** The client's address reaches the application only through
 `X-Forwarded-For`, and the backend believes that header only from a hop it has been
 told to trust — otherwise `request.ip` is the host nginx for every request. Three
-consequences: the per-IP rate limit (1000/min) becomes one shared bucket for the whole
+consequences: the per-IP request limit (G4) becomes one shared bucket for the whole
 internet; the IP recorded on security-relevant audit rows — MFA events, admin
 impersonation, prompt-action runs — is the proxy, not the actor; and the public
 product-feed rate-limit key collapses for unauthenticated callers. This used to be an
@@ -665,6 +683,34 @@ the MFA or impersonation audit row: the address recorded must be yours, not the 
 A quick negative check is `curl -H 'X-Forwarded-For: 1.2.3.4' https://<API_DOMAIN>/...`
 from outside — with one trusted hop, the forged entry is ignored and the address logged is
 still yours, because nginx appends its own view of the peer after it.
+
+### G4. Set the request limit to the traffic the storefront carries
+
+**Why.** The backend answers a limited number of requests a minute from one client address,
+1000 unless you say otherwise. The storefront's server reads every page it renders from the
+backend, so all its visitors and all search engine crawlers count as **one** client. Past the
+limit the backend answers `429`, and the pages that need a read fail until the minute is over.
+
+**Do (engineer).** Set the limit in `deploy/.env` on the VPS, as a positive whole number:
+
+```bash
+BACKEND_RATE_LIMIT_MAX=12000
+```
+
+A starting value is **10 requests per page view × page views a second to carry × 60**. The
+12000 above carries 20 page views a second. Pages in the storefront's cache need fewer
+requests, so this leaves a margin; raise it for a large catalog that crawlers read all day.
+The limit protects the backend from one busy address, so prefer a value that fits to a very
+large one, and do not switch it off: `BACKEND_RATE_LIMIT_DISABLED` is for load testing.
+
+`compose.prod.yml` has to pass the variable to the backend container. A file made before
+0.117.0 does not: add `BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}` beside
+`TRUSTED_PROXY_HOPS`.
+
+**Verify.** After the stack restarts,
+`curl -sI https://<API_DOMAIN>/api/v1/storefront/sales-channel | grep -i x-ratelimit-limit`
+states your value. If it still states 1000, look for a warning about `BACKEND_RATE_LIMIT_MAX`
+in the backend's log: a value that is not a positive whole number is not used.
 
 ---
 

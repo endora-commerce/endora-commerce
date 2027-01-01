@@ -37,6 +37,14 @@ export type OrganizationProjectsProps = AdminZoneProps<'organization.detail.sale
 
 export function OrganizationProjects({ organizationId }: OrganizationProjectsProps): ReactNode {
   const t = useTranslation('projects');
+  /** The role this Organization holds in a Project, in words; an archived one says so. */
+  const roleLine = (row: ProjectSummary): string => {
+    const role = row.organizations.find((organization) => organization.id.toLowerCase() === organizationId.toLowerCase())?.role;
+    if (!role) return t('organizationPanel.noRole');
+    return t('organizationPanel.role', {
+      role: role.archived ? t('organizations.roleArchived', { role: role.name }) : role.name,
+    });
+  };
   const { hasPermission } = useAuth();
   const [state, setState] = useState<State>({ phase: 'loading' });
 
@@ -112,6 +120,8 @@ export function OrganizationProjects({ organizationId }: OrganizationProjectsPro
                       {row.number}
                     </Link>{' '}
                     <span className="[overflow-wrap:anywhere]">{row.title}</span>
+                    {/* `specs/223-project-value-and-parties/` FR-030 — under the title, so the table grows no column. */}
+                    <span className="block text-xs text-muted-foreground">{roleLine(row)}</span>
                   </td>
                   <td className="py-2 pr-4">
                     <StateBadge state={row.state} />

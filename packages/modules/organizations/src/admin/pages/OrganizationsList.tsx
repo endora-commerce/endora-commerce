@@ -30,6 +30,7 @@ import {
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { vatStatusLabelKey } from '../lib/vat-status-label.js';
 
 const STATUSES = ['pending_verification', 'active', 'blocked', 'rejected'] as const;
 type StatusFilter = '' | (typeof STATUSES)[number];
@@ -173,7 +174,8 @@ export function OrganizationsList({
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState<StatusFilter>(() => statusFromQuery(searchParams.get('status')) || initialStatus);
-  const [q, setQ] = useState('');
+  // `?q=` opens the list already searched, as `?status=` opens it filtered.
+  const [q, setQ] = useState(() => searchParams.get('q') ?? '');
   const [reloadKey, setReloadKey] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const canFilterCustomFields = hasPermission(CUSTOM_FIELDS_READ_PERMISSION);
@@ -411,7 +413,7 @@ export function OrganizationsList({
               id: 'vat',
               header: t('organizations.column.vat'),
               hideOnMobile: true,
-              render: (o) => own(`vatStatus.${o.vatStatus}`),
+              render: (o) => own(vatStatusLabelKey(o.vatStatus, o.isPersonal)),
             },
             {
               id: 'registered',

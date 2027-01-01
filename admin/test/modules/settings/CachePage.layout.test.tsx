@@ -33,7 +33,8 @@ const BUNDLE = passthroughBundle('settings', [
   'cache.clearSelected',
   'cache.clearAll',
   'cache.refresh',
-  'cache.cleared',
+  'cache.cleared.one',
+  'cache.cleared.other',
   'cache.disabled',
   'cache.error.load',
   'cache.error.clear',
@@ -123,6 +124,18 @@ describe('CachePage — one card, three rows (#1550)', () => {
     await userEvent.click(within(reindexRow).getByRole('button', { name: 'search.reindex.button' }));
     await waitFor(() => expect(status).toHaveTextContent('search.reindex.done'));
     expect(document.querySelector('[data-slot="alert"]')).toBeNull();
+  });
+
+  it.each([
+    [1, 'cache.cleared.one'],
+    [5, 'cache.cleared.other'],
+  ])('counts %i removed keys in the form of that number (#3198)', async (totalDeletedKeys, message) => {
+    clearSpy.mockResolvedValue({ data: { totalDeletedKeys } });
+    await renderPage();
+    const clearRow = screen.getByRole('region', { name: 'cache.clear.title' });
+    await userEvent.click(within(clearRow).getByRole('checkbox', { name: 'CMS' }));
+    await userEvent.click(within(clearRow).getByRole('button', { name: 'cache.clearSelected' }));
+    await waitFor(() => expect(within(clearRow).getByRole('status')).toHaveTextContent(message));
   });
 
   it('reports a failed clear beside the clear row, and keeps the selection for a retry', async () => {

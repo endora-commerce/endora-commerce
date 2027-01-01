@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Data } from '@puckeditor/core';
 import type {
@@ -7,10 +7,11 @@ import type {
   AutomationTriggerType,
   NewsletterCustomField,
   NewsletterTag,
+  ReentryPolicy,
 } from '@endora-commerce/contracts';
-import { isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
-import { UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { cn, isDraftEqual, randomUUID, useAuth } from '@endora-commerce/admin-kit/lib';
+import { UnsavedChangesHint, useChannelLanguages, useSalesChannelOptions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
   AlertDescription,
@@ -24,36 +25,48 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import {
-  EmailEditorPane,
   EmailSubjectWithVariables,
   EmailVariablesProvider,
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
+import { NewsletterEmailEditorPane } from '../components/NewsletterEmailEditorPane.js';
+import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
-import { automationTriggerLabels } from '../lib/labels.js';
+import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
+import { StrayVariables } from '../components/StrayVariables.js';
+import { SalesChannelField, channelMissingNotice, severalChannels } from '../components/SalesChannelField.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
 
+/** `id` tells a step from the others after an edit: a subscriber waiting in the automation goes on from theirs (issue #3169). */
 type LocalStep =
-  | { type: 'send'; subject: string; content: Data }
-  | { type: 'wait'; days: number };
+  | { id: string; type: 'send'; subject: string; content: Data }
+  | { id: string; type: 'wait'; days: number };
+
+/** The report of an automation, in the order it is read. */
+const RUN_COUNTS = ['active', 'completed', 'cancelled', 'expired'] as const;
+
+const newSendStep = (): LocalStep => ({ id: randomUUID(), type: 'send', subject: '', content: emptyData });
 
 function toApiSteps(steps: LocalStep[]): AutomationStep[] {
   return steps.map((s) =>
     s.type === 'send'
-      ? { type: 'send', subject: s.subject, content: s.content as Record<string, unknown> }
-      : { type: 'wait', days: s.days },
+      ? { id: s.id, type: 'send', subject: s.subject, content: s.content as Record<string, unknown> }
+      : { id: s.id, type: 'wait', days: s.days },
   );
 }
 
 function fromApiSteps(steps: AutomationStep[]): LocalStep[] {
-  return steps.map((s) => {
-    if (s.type === 'wait') return { type: 'wait', days: s.days };
+  return steps.map((s, index) => {
+    // The server names every step; the fallback only keeps the list keyed.
+    const id = s.id ?? `step-${index}`;
+    if (s.type === 'wait') return { id, type: 'wait', days: s.days };
     return {
+      id,
       type: 'send',
       subject: s.subject,
       content: (s.content as Data) ?? emptyData,
@@ -65,26 +78,33 @@ function fromApiSteps(steps: AutomationStep[]): LocalStep[] {
 interface AutomationDraft {
   name: string;
   language: string;
+  salesChannelId: string | null;
   triggerType: AutomationTriggerType;
   triggerTagIds: string[];
+  reentryPolicy: ReentryPolicy;
   steps: LocalStep[];
 }
 
 const blankDraft: AutomationDraft = {
   name: '',
   language: 'en-US',
+  salesChannelId: null,
   triggerType: 'all',
   triggerTagIds: [],
-  steps: [{ type: 'send', subject: '', content: emptyData }],
+  reentryPolicy: 'once',
+  steps: [newSendStep()],
 };
 
-function draftOf(detail: AutomationDetail | null): AutomationDraft {
-  if (!detail) return blankDraft;
+/** `assumedChannelId` stands for a channel that is not stored: filling it in is no change of the operator's. */
+function draftOf(detail: AutomationDetail | null, assumedChannelId: string | null): AutomationDraft {
+  if (!detail) return { ...blankDraft, salesChannelId: assumedChannelId };
   return {
     name: detail.name,
     language: detail.language,
+    salesChannelId: detail.salesChannelId ?? assumedChannelId,
     triggerType: detail.triggerType,
     triggerTagIds: detail.triggerTagIds,
+    reentryPolicy: detail.reentryPolicy,
     steps: fromApiSteps(detail.steps),
   };
 }
@@ -96,6 +116,7 @@ export function AutomationBuilder(): React.ReactElement {
   const { hasPermission } = useAuth();
   const t = useTranslation('newsletter');
   const tc = useTranslation('core');
+  const { language: uiLanguage } = useTranslationContext();
   const canWrite = hasPermission('newsletter:write');
 
   const [detail, setDetail] = useState<AutomationDetail | null>(null);
@@ -103,10 +124,21 @@ export function AutomationBuilder(): React.ReactElement {
   const [customFields, setCustomFields] = useState<NewsletterCustomField[]>([]);
   const [name, setName] = useState('');
   const [language, setLanguage] = useState('en-US');
+  const [chosenChannelId, setSalesChannelId] = useState<string | null>(null);
+  const channels = useSalesChannelOptions('/api/v1/admin/newsletter/sales-channels', hasPermission('newsletter:read'));
+  // A new automation starts with the default channel, named, and one stored without a channel gets it when it is saved
+  // in a shop with one. In a shop with several it keeps none until somebody chooses.
+  const defaultChannelId = channels.channels.find((channel) => channel.systemDefault)?.id ?? null;
+  const assumedChannelId = isNew || !severalChannels(channels) ? defaultChannelId : null;
+  const salesChannelId = chosenChannelId ?? assumedChannelId;
+  // Saved before the channels are known, an automation that names none would be stored without one.
+  const savable = Boolean(chosenChannelId) || channels.status === 'ready';
   const { languages } = useChannelLanguages(language);
   const [triggerType, setTriggerType] = useState<AutomationTriggerType>('all');
   const [triggerTagIds, setTriggerTagIds] = useState<string[]>([]);
-  const [steps, setSteps] = useState<LocalStep[]>([{ type: 'send', subject: '', content: emptyData }]);
+  const [reentryPolicy, setReentryPolicy] = useState<ReentryPolicy>('once');
+  const reentryName = useId();
+  const [steps, setSteps] = useState<LocalStep[]>(blankDraft.steps);
   const [error, setError] = useState<string | null>(null);
   const status = useInlineStatus();
 
@@ -123,8 +155,10 @@ export function AutomationBuilder(): React.ReactElement {
           setDetail(a);
           setName(a.name);
           setLanguage(a.language || 'en-US');
+          setSalesChannelId(a.salesChannelId);
           setTriggerType(a.triggerType);
           setTriggerTagIds(a.triggerTagIds);
+          setReentryPolicy(a.reentryPolicy);
           setSteps(fromApiSteps(a.steps));
         })
         .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
@@ -149,13 +183,14 @@ export function AutomationBuilder(): React.ReactElement {
         triggerType,
         triggerTagIds,
         language,
-        reentryPolicy: detail?.reentryPolicy ?? ('once' as const),
+        reentryPolicy,
         steps: toApiSteps(steps),
       };
       const saved = isNew
-        ? await newsletterClient.createAutomation(payload)
-        : await newsletterClient.updateAutomation(id!, { ...payload, expectedVersion: detail!.version });
+        ? await newsletterClient.createAutomation({ ...payload, ...(salesChannelId ? { salesChannelId } : {}) })
+        : await newsletterClient.updateAutomation(id!, { ...payload, salesChannelId, expectedVersion: detail!.version });
       setDetail(saved);
+      setSalesChannelId(saved.salesChannelId);
       status.show(t('common.saved'));
       if (isNew) navigate(`/newsletter/automations/${saved.id}`, { replace: true });
       return saved;
@@ -180,7 +215,7 @@ export function AutomationBuilder(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the fields and every step against the last saved automation.
   const dirty =
     (isNew || detail !== null) &&
-    !isDraftEqual({ name, language, triggerType, triggerTagIds, steps }, draftOf(detail));
+    !isDraftEqual({ name, language, salesChannelId, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail, assumedChannelId));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
   const { clear: clearStatus } = status;
   useEffect(() => {
@@ -188,13 +223,15 @@ export function AutomationBuilder(): React.ReactElement {
   }, [dirty, clearStatus]);
   const unsavedGuard = useUnsavedChangesGuard({
     dirty,
-    onSave: canWrite ? async () => (await save()) !== null : undefined,
+    onSave: canWrite && savable ? async () => (await save()) !== null : undefined,
     onDiscard: () => {
-      const saved = draftOf(detail);
+      const saved = draftOf(detail, assumedChannelId);
       setName(saved.name);
       setLanguage(saved.language);
+      setSalesChannelId(saved.salesChannelId);
       setTriggerType(saved.triggerType);
       setTriggerTagIds(saved.triggerTagIds);
+      setReentryPolicy(saved.reentryPolicy);
       setSteps(saved.steps);
     },
   });
@@ -207,6 +244,7 @@ export function AutomationBuilder(): React.ReactElement {
     );
   }
 
+  const sendsOnActivation = detail?.sendsOnActivation ?? 0;
   const variables = newsletterVariables(customFields.map((f) => ({ key: f.key, label: f.label })));
 
   return (
@@ -219,19 +257,42 @@ export function AutomationBuilder(): React.ReactElement {
             <>
               <InlineStatus {...status.props} />
               <UnsavedChangesHint dirty={dirty} />
-              <Button variant="outline" onClick={() => void save()}>
+              <Button variant="outline" disabled={!savable} onClick={() => void save()}>
                 {tc('common.action.save')}
               </Button>
-              <Button onClick={() => void activate()}>{t('automations.action.activate')}</Button>
+              {sendsOnActivation > 0 ? (
+                <span id="automation-due" className="text-sm text-muted-foreground">
+                  {t('automations.sendsOnActivation', { count: new Intl.NumberFormat(uiLanguage).format(sendsOnActivation) })}
+                </span>
+              ) : null}
+              <Button disabled={!savable} aria-describedby={sendsOnActivation > 0 ? 'automation-due' : undefined} onClick={() => void activate()}>
+                {t('automations.action.activate')}
+              </Button>
             </>
           ) : null
         }
       />
+      {canWrite ? null : (
+        <Alert>
+          <AlertDescription>{t('common.readOnly')}</AlertDescription>
+        </Alert>
+      )}
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
+      {canWrite && !savable && channels.status === 'error' ? (
+        <Alert variant="destructive">
+          <AlertDescription className="space-y-2">
+            <p>{tc('methodSalesChannels.loadError')}</p>
+            <Button type="button" variant="outline" size="sm" onClick={channels.retry}>
+              {tc('methodSalesChannels.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {canWrite ? <StrayVariables content={steps.map((step) => (step.type === 'send' ? [step.subject, step.content] : null))} /> : null}
 
       <EditorSection chrome="card" title={t('automation.trigger.title')} contentClassName="space-y-4">
         <FormField label={t('automation.field.name')} className="max-w-md">
@@ -242,6 +303,17 @@ export function AutomationBuilder(): React.ReactElement {
             {languages.map((code) => <option key={code} value={code}>{code}</option>)}
           </Select>
         </FormField>
+        {channels.channels.length > 1 || (chosenChannelId && chosenChannelId !== defaultChannelId && channels.status !== 'loading') ? (
+          <SalesChannelField
+            options={channels}
+            value={salesChannelId}
+            onChange={setSalesChannelId}
+            empty={salesChannelId ? null : t('automation.field.salesChannel.choose')}
+            note={channelMissingNotice(channels, salesChannelId, t) ?? t('automation.field.salesChannel.note')}
+            disabled={!canWrite}
+            t={t}
+          />
+        ) : null}
         <FormField label={t('automation.field.trigger')} className="max-w-xs">
           <Select
             value={triggerType}
@@ -270,7 +342,68 @@ export function AutomationBuilder(): React.ReactElement {
             disabled={!canWrite}
           />
         ) : null}
+        {/*
+          Issue #2466 — whether a subscriber can enter the automation again. Each
+          option is a whole `<label>` row (Fitts's Law); its accessible name is the
+          title alone and the one-line consequence under it is its description.
+        */}
+        <FormField label={t('automation.field.reentry')} group>
+          <div className="space-y-1">
+            {automationReentryLabels.options(t).map((option) => {
+              const titleId = `${reentryName}-${option.value}-title`;
+              const hintId = `${reentryName}-${option.value}-hint`;
+              return (
+                <label
+                  key={option.value}
+                  className={cn(
+                    'flex min-h-11 items-start gap-2 text-sm sm:min-h-8',
+                    canWrite ? 'cursor-pointer' : 'cursor-not-allowed',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={reentryName}
+                    value={option.value}
+                    checked={reentryPolicy === option.value}
+                    onChange={() => setReentryPolicy(option.value)}
+                    disabled={!canWrite}
+                    aria-labelledby={titleId}
+                    aria-describedby={hintId}
+                    className={cn(
+                      'mt-0.5 h-4 w-4 shrink-0 accent-primary',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                      'disabled:cursor-not-allowed disabled:opacity-50',
+                    )}
+                  />
+                  <span>
+                    <span id={titleId} className="block font-medium">
+                      {option.label}
+                    </span>
+                    <span id={hintId} className="block text-xs text-muted-foreground">
+                      {t(automationReentryHintKeys[option.value])}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </FormField>
       </EditorSection>
+
+      {detail ? (
+        <EditorSection chrome="card" title={t('automation.runs.title')}>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+            {RUN_COUNTS.map((count) => (
+              <div key={count}>
+                <dt className="text-muted-foreground">{t(`automation.runs.${count}`)}</dt>
+                <dd className="tabular-nums">{new Intl.NumberFormat(uiLanguage).format(detail.runs[count])}</dd>
+              </div>
+            ))}
+          </dl>
+          {detail.runs.cancelled > 0 ? <p className="text-sm text-muted-foreground">{t('automation.runs.cancelledHint')}</p> : null}
+          {detail.runs.expired > 0 ? <p className="text-sm text-muted-foreground">{t('automation.runs.expiredHint')}</p> : null}
+        </EditorSection>
+      ) : null}
 
       <EmailVariablesProvider variables={variables}>
         <EditorSection chrome="card" title={t('automation.steps.title')} contentClassName="space-y-4">
@@ -279,10 +412,13 @@ export function AutomationBuilder(): React.ReactElement {
             bordered box per step inside the card (Common Region) — an ordered
             list, because the order is the automation.
           */}
+          {detail?.status === 'paused' ? (
+            <p className="text-sm text-muted-foreground">{t('automation.steps.pausedHint')}</p>
+          ) : null}
           {steps.length > 0 ? (
             <ol className="divide-y">
               {steps.map((step, idx) => (
-                <li key={idx} className="space-y-2 py-4 first:pt-0 last:pb-0">
+                <li key={step.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium">
                       {t(step.type === 'send' ? 'automation.step.send' : 'automation.step.wait', { index: idx + 1 })}
@@ -333,14 +469,17 @@ export function AutomationBuilder(): React.ReactElement {
                           />
                         )}
                       </FormField>
-                      <EmailEditorPane
-                        editorKey={`automation:${id ?? 'new'}:step:${idx}:${language}`}
+                      <NewsletterEmailEditorPane
+                        editorKey={`automation:${id ?? 'new'}:step:${step.id}:${language}`}
+                        // Issue #3034 — what the canvas completes while it loads is no edit.
+                        onLoadNormalized={ignoreLoadCompletion}
                         data={step.content}
                         onChange={(content) =>
                           setSteps((p) => p.map((s, i) => (i === idx && s.type === 'send' ? { ...s, content } : s)))
                         }
-                        builderContext="newsletter"
                         previewLanguage={language}
+                        // Issue #3238 — a reader's canvas reports nothing, so the automation is never changed.
+                        readOnly={!canWrite}
                         {...(canWrite
                           ? {
                               onSaveAsTemplate: async (
@@ -384,11 +523,11 @@ export function AutomationBuilder(): React.ReactElement {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setSteps((p) => [...p, { type: 'send', subject: '', content: emptyData }])}
+                onClick={() => setSteps((p) => [...p, newSendStep()])}
               >
                 {t('automation.step.addSend')}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setSteps((p) => [...p, { type: 'wait', days: 1 }])}>
+              <Button variant="outline" size="sm" onClick={() => setSteps((p) => [...p, { id: randomUUID(), type: 'wait', days: 1 }])}>
                 {t('automation.step.addWait')}
               </Button>
             </div>

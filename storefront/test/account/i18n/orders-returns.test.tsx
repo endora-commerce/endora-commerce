@@ -18,10 +18,10 @@ const order: OrderSummary = {
   organizationId: 'org-1',
   status: 'new',
   paymentStatus: 'awaiting_payment',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'bank_transfer', name: {}, kind: 'bank_transfer' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'bank_transfer', name: 'Payment', kind: 'bank_transfer' },
   items: [
     {
       id: 'i1',
@@ -97,13 +97,19 @@ vi.mock('../../../lib/api/account', () => ({
   }),
 }));
 vi.mock('../../../lib/api/returns', () => ({
+  getWithdrawalAvailability: async () => ({ available: false }),
   getReturnable: async () => ({ eligible: false }),
   listMyReturns: async () => returns,
   getMyReturn: async () => returnCase,
   addReturnComment: async () => undefined,
 }));
-vi.mock('../../../lib/api/invoices', () => ({
-  listMyOrderInvoices: async () => [{ id: 'inv1', number: 'FV/1/2026' }],
+vi.mock('../../../lib/api/invoices', async (original) => ({
+  ...(await original<typeof import('../../../lib/api/invoices')>()),
+  getOrderTransferDetails: async () => ({ kind: 'account', bankName: '', bankAccount: '00 1111 2222', swift: '', title: 'ORD-2001-2026' }),
+  listMyOrderInvoices: async () => [
+    { id: 'inv1', kind: 'invoice', number: 'FV/1/2026' },
+    { id: 'cor1', kind: 'correction', number: 'KOR/1/2026' },
+  ],
   invoiceDownloadUrl: () => '#',
 }));
 vi.mock('../../../lib/api/payments', () => ({ retryOrderPayment: async () => ({ opened: false }) }));
@@ -138,12 +144,12 @@ describe('account orders — the shop language (issue #85)', () => {
     locale = 'en-US';
     const en = await render(Page());
     // Issue #662 — the order number comes first.
-    expect(en).toContain('Order Placed Status Payment Total');
+    expect(en).toContain('Order Placed Status Payment Total gross');
     expect(en).toContain('Awaiting payment');
     expect(en).not.toContain('awaiting_payment');
     locale = 'pl-PL';
     const pl = await render(Page());
-    expect(pl).toContain('Zamówienie Data złożenia Status Płatność Razem');
+    expect(pl).toContain('Zamówienie Data złożenia Status Płatność Razem brutto');
     expect(pl).toContain('Oczekuje na płatność');
   });
 
@@ -170,16 +176,22 @@ describe('account orders — the shop language (issue #85)', () => {
     const { default: Page } = await import('../../../app/(account)/orders/[id]/page');
     locale = 'en-US';
     const text = await render(Page({ params: Promise.resolve({ id: order.id }), searchParams: Promise.resolve({}) }));
-    expect(text).toContain('Thank you — order placed');
-    expect(text).toContain('Order ORD-2001-2026 has been received.');
-    expect(text).toContain('Pay by bank transfer using the reference printed on the proforma invoice');
+    // Issue #3286 — an order opened later is headed by its number; the thank-you has tests of its own.
+    expect(text).toContain('Order ORD-2001-2026');
+    expect(text).not.toContain('Thank you');
+    expect(text).toContain('Please pay by bank transfer to this account:');
     expect(text).toContain('Order again → cart');
     expect(text).toContain('Download invoice FV/1/2026');
+    // Issue #3284 — a correction is named as one.
+    expect(text).toContain('Download corrective invoice KOR/1/2026');
     expect(text).toContain('Order status');
     expect(text).toContain('Payment status Awaiting payment');
-    expect(text).toContain('Product Qty Unit price Line total');
+    // Issue #3798 — how it is paid and delivered, and where to.
+    expect(text).toContain('Delivery and payment Payment method Payment Delivery method Courier Delivery address Jan Kowalski');
+    expect(text).toContain('Invoice address Jan Kowalski');
+    expect(text).toContain('Product Qty Unit price net Line total gross');
     expect(text).toContain('SKU: SKU-1');
-    expect(text).toContain('Subtotal');
+    expect(text).toContain('Products net PLN 100.00');
     expect(text).toContain('This order is awaiting payment. Use the bank-transfer details above to pay.');
     expect(text).toContain('No comments yet.');
     expect(text).toContain('Add comment');
@@ -190,13 +202,16 @@ describe('account orders — the shop language (issue #85)', () => {
     const { default: Page } = await import('../../../app/(account)/orders/[id]/page');
     locale = 'pl-PL';
     const text = await render(Page({ params: Promise.resolve({ id: order.id }), searchParams: Promise.resolve({}) }));
-    expect(text).toContain('Dziękujemy — zamówienie zostało złożone');
-    expect(text).toContain('Otrzymaliśmy zamówienie ORD-2001-2026.');
+    expect(text).toContain('Zamówienie ORD-2001-2026');
+    expect(text).not.toContain('Dziękujemy');
     expect(text).toContain('Zamów ponownie → koszyk');
     expect(text).toContain('Pobierz fakturę FV/1/2026');
+    expect(text).toContain('Pobierz fakturę korygującą KOR/1/2026');
     expect(text).toContain('Status płatności Oczekuje na płatność');
-    expect(text).toContain('Produkt Ilość Cena jednostkowa Wartość');
-    expect(text).toContain('Suma częściowa');
+    expect(text).toContain('Dostawa i płatność Metoda płatności Payment Metoda dostawy Courier Adres dostawy Jan Kowalski');
+    expect(text).toContain('Dane do faktury');
+    expect(text).toContain('Produkt Ilość Cena jednostkowa netto Wartość brutto');
+    expect(text).toContain('Produkty netto 100,00 zł');
     expect(text).toContain('To zamówienie oczekuje na płatność.');
     expect(text).toContain('Nie ma jeszcze komentarzy.');
     expect(text).toContain('Dodaj komentarz');

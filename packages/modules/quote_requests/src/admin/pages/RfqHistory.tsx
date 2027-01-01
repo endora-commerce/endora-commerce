@@ -13,7 +13,8 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, type BadgeProps } from '@endora-commerce/admin-kit/ui';
 import { resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { adminNumberLocale, rfqNumberFormat } from '../number-format.js';
+import { LINK_MARK, LinkedSentence } from '../components/linked-sentence.js';
+import { rfqNumberFormat } from '../number-format.js';
 import { validityDeadlineDays } from '../validity.js';
 import { historyPartyLabels } from '../lib/labels.js';
 
@@ -65,9 +66,8 @@ interface Formatters {
   t: T;
   /** This module's own bundle (feature 162). */
   q: T;
-  amount: (n: number | null) => string;
-  /** A unit price: its significant places, up to four (owner ruling of 2026-10-25). */
-  unitAmount: (n: number | null) => string;
+  /** A unit price with its currency: its significant places, up to four (owner ruling of 2026-10-25). */
+  unitMoney: (n: number | null, currency: string) => string;
   dateTime: (iso: string) => string;
   /** `specs/192` — a validity in days as a whole phrase: "1 day", "14 days", "no deadline" (0 or none). */
   validityDays: (days: number | null) => string;
@@ -83,15 +83,13 @@ function useFormatters(): Formatters {
   const q = useTranslation('quote_requests');
   const { language, tPlural } = useTranslationContext();
   return useMemo(() => {
-    const locale = adminNumberLocale(language);
-    const numbers = rfqNumberFormat(locale);
-    const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    const numbers = rfqNumberFormat(language);
+    const dates = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : language, { dateStyle: 'medium', timeStyle: 'short' });
     const h: T = (key, params) => t(`rfq.detail.history.${key}`, params);
     return {
       t: h,
       q,
-      amount: (n) => (n === null ? h('none') : numbers.amount(n)),
-      unitAmount: (n) => (n === null ? h('none') : numbers.unitAmount(n)),
+      unitMoney: (n, currency) => (n === null ? h('none') : numbers.unitMoney(n, currency)),
       dateTime: (iso) => {
         const d = new Date(iso);
         return Number.isNaN(d.getTime()) ? iso : dates.format(d);
@@ -162,10 +160,7 @@ function changeSentence(f: Formatters, change: QuoteRequestHistoryChange): strin
       return t('change.line_added', {
         line: lineLabel(t, change.line),
         quantity: change.quantity,
-        price:
-          change.agreedUnitPrice === null
-            ? t('none')
-            : t('money', { amount: f.unitAmount(change.agreedUnitPrice), currency: change.currency }),
+        price: f.unitMoney(change.agreedUnitPrice, change.currency),
       });
     case 'line_removed':
       return t('change.line_removed', { line: lineLabel(t, change.line) });
@@ -179,9 +174,11 @@ function changeSentence(f: Formatters, change: QuoteRequestHistoryChange): strin
     case 'line_proposed_unit_price':
       return t(`change.${change.kind}`, {
         line: lineLabel(t, change.line),
-        before: f.unitAmount(change.before),
-        after: f.unitAmount(change.after),
-        currency: change.currency,
+        before: f.unitMoney(change.before, change.currency),
+        after: f.unitMoney(change.after, change.currency),
+        // Issue #3882 — each price names its currency. An override of the sentence written before
+        // still ends in {currency}; an empty value keeps it from being said twice.
+        currency: '',
       });
     case 'line_note':
       return t('change.line_note', {
@@ -333,9 +330,18 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
         <p className="mt-1 whitespace-pre-wrap break-words">{t('reason', { text: entry.reason })}</p>
       ) : null}
       {entry.note !== null ? (
-        <p className="mt-1 whitespace-pre-wrap break-words">{t('note', { text: entry.note })}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words">
+          {/* Issue #3558 — on this entry the text is the line's product, not somebody's note. */}
+          {entry.kind === 'variant_completed' ? entry.note : t('note', { text: entry.note })}
+        </p>
       ) : null}
-      {entry.relatedQuoteRequestId !== null ? (
+      {entry.relatedQuote !== undefined ? (
+        // `specs/219-quote-base-document/` (FR-013, FR-058) — the other quote by its number, as a
+        // link; `null` (out of the reader's reach) says the sentence without number or link.
+        <p className="mt-1 text-muted-foreground empty:hidden">
+          <RelatedQuoteLine kind={entry.kind} related={entry.relatedQuote} t={t} />
+        </p>
+      ) : entry.relatedQuoteRequestId !== null ? (
         <p className="mt-1 text-muted-foreground">
           {t('relatedRequest', { id: entry.relatedQuoteRequestId.slice(0, 8) })}
         </p>
@@ -345,7 +351,10 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
       ) : null}
       {entry.delivery ? (
         <div className="mt-1 space-y-0.5 text-muted-foreground">
-          <p className="break-words">{t('pdfSent.recipients', { recipients: entry.delivery.recipients.join(', ') })}</p>
+          {/* None once the contact's account was anonymised (issue #3914). */}
+          {entry.delivery.recipients.length > 0 ? (
+            <p className="break-words">{t('pdfSent.recipients', { recipients: entry.delivery.recipients.join(', ') })}</p>
+          ) : null}
           <p>
             {entry.delivery.templateName !== null
               ? t('pdfSent.template', { name: entry.delivery.templateName })
@@ -451,4 +460,21 @@ export function RfqHistory({ quoteRequestId }: { quoteRequestId: string }): Reac
       ) : null}
     </div>
   );
+}
+
+/**
+ * What an entry says about the other quote of the chain it names (`relatedQuote`). A derivation and a
+ * closure say it in their title already, so their body is the number alone, as a link; `null` (out of
+ * the reader's reach) is said in a sentence without a number, or not at all for a closure.
+ */
+function RelatedQuoteLine(props: {
+  kind: QuoteRequestHistoryEntry['kind'];
+  related: { id: string; businessId: string } | null;
+  t: (key: string, params?: Record<string, string | number>) => string;
+}): ReactNode {
+  const { kind, related, t } = props;
+  const titled = kind === 'derived_quote_created' || kind === 'superseded';
+  if (related === null) return kind === 'superseded' ? null : t('relatedOutOfReach');
+  if (titled) return <LinkedSentence sentence={LINK_MARK} quote={related} />;
+  return <LinkedSentence sentence={t(kind === 'resubmitted' ? 'relatedRequest' : 'createdBasedOn', { id: LINK_MARK })} quote={related} />;
 }

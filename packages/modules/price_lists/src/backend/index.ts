@@ -8,6 +8,7 @@ import type {
   CatalogCategoryReadPort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogueReferencePricePort,
   CustomerAccountReadPort,
   CustomerGroupReadPort,
   OrganizationDetailsPort,
@@ -18,15 +19,26 @@ import type {
   DictionaryReferenceRegistryPort,
   SalesRepAssignmentPort,
 } from '@endora-commerce/contracts';
+import { CATALOGUE_PRICES_CHANGED_EVENT, type CataloguePricesChangedEvent } from '@endora-commerce/contracts';
+import type { EventBus } from '@endora-commerce/platform/events';
+import { randomUUID } from 'node:crypto';
+import {
+  CatalogueReferencePriceService,
+  advanceCatalogueChangeWatermark,
+} from './services/catalogue-reference-price.js';
+import { cataloguePricesChangeOf } from './services/catalogue-prices-changed.js';
 import type { SalesChannelMembershipPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { PRICING_SETTING_CODES, type AuditReferenceRegistryPort, type SettingsAdminPort } from '@endora-commerce/contracts';
 import {
+  effectiveState,
   lazyPort,
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
+import type { AdminProductVisibilityPort } from '@endora-commerce/contracts';
+import { createPriceBookProductVisibility } from './services/admin-product-visibility.js';
 import { registerPriceListAuditReferences } from './services/audit-references.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { priceListsModule, type PriceListsModuleOptions } from './plugin.js';
@@ -46,6 +58,7 @@ import type {
   PricingGenerationPublisher,
   PricingGenerationSubscriber,
 } from './services/pricing-generation.js';
+import { CategoryUpdateBatch } from './services/category-update-batch.js';
 import type { SurfaceChange } from './services/surface-change.js';
 import { PriceListReadService } from './services/price-list-read-port.js';
 import { createPriceBookWritePort } from './services/price-book-write-port.js';
@@ -63,6 +76,7 @@ import { PriceProfilePrice } from './entities/price-profile-price.entity.js';
 import { PriceProfileStaleProduct } from './entities/price-profile-stale-product.entity.js';
 import { PriceListValueChange } from './entities/price-list-value-change.entity.js';
 import { PriceListRowValueChange } from './entities/price-list-row-value-change.entity.js';
+import { PriceBookListSavedView } from './entities/price-book-list-saved-view.entity.js';
 import {
   PRICE_LISTS_MERGE_PARTICIPATION_KEY,
   PriceListOrganizationMergeParticipant,
@@ -110,9 +124,14 @@ import {
  * composition's answer to "who is acting", not the module's.
  */
 
+/** This module's own signal: the category changes of a commit are collected (issue #3312). Nothing else may subscribe to it. */
+const CATEGORY_UPDATES_COLLECTED_EVENT = 'price_lists.category_updates_collected.v1';
+
 /** What `price_lists` resolves from the container, and the names it owns. */
 export interface PriceListsCradle {
   readonly emFactory: () => EntityManager;
+  /** The platform's acting-admin resolver (401 for a caller that is not an administrator). */
+  readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   /**
    * Feature 160 — the platform's channel-bridge registry, resolved by
    * container name (as `catalog` does): the shape is the narrow one this
@@ -161,9 +180,13 @@ export interface PriceListsCradle {
   readonly priceListsTableMaintenance: TableMaintenanceProducer;
   readonly pricingService: PricingServiceContract;
   readonly priceListService: ReturnType<typeof priceListsModule>['handle']['priceListService'];
+  /** Spec 202 (R-6) — `price_lists.catalogue_prices_changed` is announced on it. */
+  readonly eventBus: EventBus;
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // Spec 202 (T044) — resolved per call, never captured: its owner is deactivatable.
+  const productVisibilityPort = lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort');
   ctx.di.register({
     // Contribution point, defaulted to the module's own constant (T143a). A
     // root that wants the shipped behaviour now writes nothing; the harness
@@ -204,14 +227,36 @@ export function registerModule(ctx: ModuleContext): void {
               await priceListsSurfaceProducer.enqueue();
             },
             requestTableMaintenance: () => priceListsTableMaintenance.request(),
+            // Spec 202 (R-6, TM-7 (5)) — once per bump, by the writer, after commit: move
+            // the change watermark, then announce what moved, names only. A bump that moved
+            // nothing a price is read from is not announced.
+            announceCataloguePricesChanged: async (change) => {
+              const described = cataloguePricesChangeOf(change);
+              if (!described) return;
+              await advanceCatalogueChangeWatermark(emFactory());
+              const event: CataloguePricesChangedEvent = {
+                eventId: randomUUID(),
+                occurredAt: new Date().toISOString(),
+                change: described,
+              };
+              ctx.cradle<PriceListsCradle>().eventBus.emit(CATALOGUE_PRICES_CHANGED_EVENT, event);
+            },
             emFactory,
             commandBus,
             enableStatusSweeper: priceListsEnableStatusSweeper,
             pricingCacheTtlMs: priceListsPricingCacheTtlMs,
             pricingGenerationPublisher: redis,
             requireAdmin: deferRequireAdmin(() => ctx.cradle<PriceListsCradle>().requireAdmin),
+            log: ctx.log,
             resolveAdminAuditContext: (req: FastifyRequest) =>
               ctx.cradle<PriceListsCradle>().priceListsAdminAuditContext(req),
+            // Spec 202 (T044) — `product_visibility_rules` is `degrades-without`: presence is
+            // decided here, in front of the port; absent, the grid reads with the system scope.
+            productVisibility: createPriceBookProductVisibility({
+              isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+              port: () => productVisibilityPort,
+            }),
+            resolveAdminUserId: (req: FastifyRequest) => ctx.cradle<PriceListsCradle>().adminContextResolver(req).adminUserId,
             resolveOrgChain: (orgId) =>
               ctx.cradle<PriceListsCradle>().organizationInheritancePort.priceListOrgChain(orgId),
             // Feature 075 Phase C. `lazyPort` rather than a cradle read: these
@@ -340,6 +385,39 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  /**
+   * Container name: `catalogueReferencePricePort`. Owner: `price_lists`. Spec 202
+   * (`specs/202-product-visibility-rules/` contracts/ports.md §3, research R-4) — the
+   * catalogue price of a product in one currency over the fixed profile `[base book,
+   * designated book]`, a designation's in-force state, the books a currency may designate
+   * and the change watermark. A capability read port beside `pricingService`: it reads the
+   * engine, writes nothing and checks no permission (the caller is the gate). Consumer:
+   * `product_visibility_rules`.
+   *
+   * **Owner off:** this module is non-deactivatable, so the gate never refuses in practice;
+   * were it off, resolving would throw `ModuleDisabledError` and a caller fails closed.
+   */
+  ctx.di.providePort<CatalogueReferencePricePort>(
+    'catalogueReferencePricePort',
+    ctx
+      .asFunction(
+        ({ priceLists, emFactory }: PriceListsCradle): CatalogueReferencePricePort =>
+          new CatalogueReferencePriceService({
+            emFactory,
+            books: () => priceLists.handle.pricingEngine.bookPricing,
+            productsByIds: (ids) => lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort').findPricingRefsByIds(ids),
+            bookChannels: async (bookId) =>
+              (
+                await lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity(
+                  'price-list',
+                  bookId,
+                )
+              ).map((c) => c.id),
+          }),
+      )
+      .singleton(),
+  );
+
   ctx.di.providePort<PriceListReadPort>(
     'priceListReadPort',
     ctx.asFunction(({ emFactory }: PriceListsCradle) => new PriceListReadService(emFactory)).singleton(),
@@ -424,7 +502,7 @@ export function registerModule(ctx: ModuleContext): void {
    * channel's currencies), so their events bump the pricing generation, which
    * clears every process's cached prices, and mark on the price surface what
    * they concern (`contracts/price-surface.md` §4, owner ruling 2026-10-23): a
-   * product event that product, a category event the products of its subtree,
+   * product event that product, a category event the products whose display mode it can change,
    * an attribute event the products the rows on that attribute select, a
    * channel event every profile of the channel. `ctx.subscribe`, so nothing
    * runs while the module is off. A product's category assignment change is a
@@ -450,13 +528,6 @@ export function registerModule(ctx: ModuleContext): void {
     ['product.archived.v1', product],
     ['product.deleted.v1', product],
     [
-      'category.updated.v1',
-      (p: Payload): SurfaceChange => {
-        const id = text(p['categoryId']);
-        return id ? { kind: 'categories', categoryIds: [id] } : { kind: 'all' };
-      },
-    ],
-    [
       'attribute.updated.v1',
       (p: Payload): SurfaceChange => {
         const key = text(p['attributeKey']);
@@ -472,6 +543,23 @@ export function registerModule(ctx: ModuleContext): void {
       await ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change);
     });
   }
+
+  /**
+   * Issue #3312 — `category.updated.v1` too, collected: a categories import announces one per
+   * category it changed, and each bump clears every process's cached prices. The bus
+   * dispatches the signal after the commit's own events, so it bumps once for all of them. One
+   * signal per event, so that one lost to a switch-off leaves no change waiting.
+   */
+  const updatedCategories = new CategoryUpdateBatch((change) =>
+    ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change),
+  );
+  ctx.subscribe('category.updated.v1', (payload) => {
+    updatedCategories.collect(text((payload as unknown as Payload)['categoryId']));
+    ctx
+      .cradle<PriceListsCradle>()
+      .eventBus.emit(CATEGORY_UPDATES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+  });
+  ctx.subscribe(CATEGORY_UPDATES_COLLECTED_EVENT, () => updatedCategories.markCollected());
 
   /**
    * Feature 161 (G15) — a catalogue variant delete cascades its price rows
@@ -591,7 +679,8 @@ export function registerModule(ctx: ModuleContext): void {
     new PriceListOrganizationMergeParticipant({
       emFactory: () => ctx.cradle<PriceListsCradle>().emFactory(),
       commandBus: () => ctx.cradle<PriceListsCradle>().commandBus,
-      bumpPricing: (change) => ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change),
+      bumpPricing: (change, bumpOptions) =>
+        ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change, bumpOptions),
     }),
   );
 }
@@ -627,6 +716,8 @@ export const entities = [
   // Issue #470 (owner ruling O-3) — the book's price-change history.
   PriceListValueChange,
   PriceListRowValueChange,
+  // Issue #408 — an administrator's saved views of the price-book list.
+  PriceBookListSavedView,
 ];
 
 /**

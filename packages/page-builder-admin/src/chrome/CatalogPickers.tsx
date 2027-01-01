@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Field } from '@puckeditor/core';
-import { PB_DATA_METADATA, PB_FIELD_INPUT_CLASS } from '@endora-commerce/page-builder-core';
+import { PB_DATA_METADATA, PB_FIELD_INPUT_CLASS, useContentLocale } from '@endora-commerce/page-builder-core';
+import { categoryHasSlug, pickLocalized, productHasSlug } from '@endora-commerce/contracts';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { apiClient, normalize } from '@endora-commerce/admin-kit/lib';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { fetchStoredProducts, type StoredProduct } from './stored-products.js';
 
 /** The page builder's field input class (feature 163, T116: Puck's own class name went stale in 0.23). */
 const inputClassName = PB_FIELD_INPUT_CLASS;
@@ -35,30 +37,32 @@ function slugsKey(slugs: string[]): string {
   return slugs.join('\0');
 }
 
-interface AdminProduct {
-  id: string;
-  slug: string;
-  /** Feature 174 (FR-031) — the Global name; the admin list answers no per-language map. */
-  name: string;
-  sku: string;
-  status?: string;
-}
+type AdminProduct = StoredProduct;
 
 interface AdminCategory {
   id: string;
   parentCategoryId: string | null;
   name: Record<string, string>;
   slug: string;
+  /** The slugs it had before: a stored selection may still name one (issues #3087, #3088). */
+  formerSlugs?: string[];
   sortOrder: number;
 }
 
+interface CategoryOption {
+  slug: string;
+  formerSlugs?: string[];
+  label: string;
+}
+
 /**
- * A category's name in the editor's language: categories keep their per-language map (feature 174,
- * `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * A category's name in the language being edited: categories keep their per-language map (feature
+ * 174, `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * Issue #2602 — `pickLocalized`'s order (exact, primary, English, any name), not Polish first.
  */
-function pickCategoryName(name: Record<string, string> | string, fallback: string): string {
+function pickCategoryName(name: Record<string, string> | string, fallback: string, language: string): string {
   if (typeof name === 'string') return name || fallback;
-  return name['pl-PL'] ?? name['en-US'] ?? Object.values(name)[0] ?? fallback;
+  return pickLocalized(name, language) || fallback;
 }
 
 /** Feature 174 (FR-031) — the product's Global name, else the fallback. */
@@ -66,7 +70,34 @@ function productTitle(name: string, fallback: string): string {
   return name || fallback;
 }
 
-function flattenCategories(categories: AdminCategory[]): { slug: string; label: string }[] {
+/** A stored slug's product as the field names it; the bare slug while it is read, or when it names none. */
+function storedProductLabel(stored: readonly StoredProduct[], slug: string): string {
+  const product = stored.find((candidate) => productHasSlug(candidate, slug));
+  return product ? `${productTitle(product.name, product.slug)} (${product.sku})` : slug;
+}
+
+/** The products of a stored selection, read by its slugs (issue #3088). */
+function useStoredProducts(slugs: string[]): { stored: StoredProduct[]; loading: boolean } {
+  const key = slugsKey(slugs);
+  const [read, setRead] = useState<{ key: string; stored: StoredProduct[] }>({ key: '', stored: [] });
+
+  useEffect(() => {
+    if (!key) return undefined;
+    let cancelled = false;
+    void fetchStoredProducts(key.split('\0'))
+      .catch((): StoredProduct[] => [])
+      .then((stored) => {
+        if (!cancelled) setRead({ key, stored });
+      });
+    return (): void => {
+      cancelled = true;
+    };
+  }, [key]);
+
+  return { stored: read.stored, loading: key !== '' && read.key !== key };
+}
+
+function flattenCategories(categories: AdminCategory[], language: string): CategoryOption[] {
   const byParent = new Map<string | null, AdminCategory[]>();
   for (const cat of categories) {
     const key = cat.parentCategoryId;
@@ -74,12 +105,16 @@ function flattenCategories(categories: AdminCategory[]): { slug: string; label: 
     list.push(cat);
     byParent.set(key, list);
   }
-  const walk = (parentId: string | null, level: number): { slug: string; label: string }[] => {
+  const walk = (parentId: string | null, level: number): CategoryOption[] => {
     const nodes = byParent.get(parentId) ?? [];
     return nodes.flatMap((cat) => {
       const prefix = level > 0 ? `${'—'.repeat(level)} ` : '';
       return [
-        { slug: cat.slug, label: `${prefix}${pickCategoryName(cat.name, cat.slug)}` },
+        {
+          slug: cat.slug,
+          ...(cat.formerSlugs ? { formerSlugs: cat.formerSlugs } : {}),
+          label: `${prefix}${pickCategoryName(cat.name, cat.slug, language)}`,
+        },
         ...walk(cat.id, level + 1),
       ];
     });
@@ -87,9 +122,15 @@ function flattenCategories(categories: AdminCategory[]): { slug: string; label: 
   return walk(null, 0);
 }
 
-function useCategoryOptions(): { categories: { slug: string; label: string }[]; loading: boolean } {
-  const [categories, setCategories] = useState<{ slug: string; label: string }[]>([]);
+/**
+ * The categories as options, named in the language being edited (the builder names it through
+ * `PageBuilderContentLocaleProvider`); outside a builder, in the admin's (issue #2602).
+ */
+function useCategoryOptions(): { categories: CategoryOption[]; loading: boolean } {
+  const [rows, setRows] = useState<AdminCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const { language: adminLanguage } = useTranslationContext();
+  const language = useContentLocale() ?? adminLanguage;
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +138,7 @@ function useCategoryOptions(): { categories: { slug: string; label: string }[]; 
       setLoading(true);
       try {
         const res = await apiClient.get<{ data: AdminCategory[] }>('/api/v1/admin/catalog/categories');
-        if (!cancelled) setCategories(flattenCategories(res.data));
+        if (!cancelled) setRows(res.data);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -107,6 +148,7 @@ function useCategoryOptions(): { categories: { slug: string; label: string }[]; 
     };
   }, []);
 
+  const categories = useMemo(() => flattenCategories(rows, language), [rows, language]);
   return { categories, loading };
 }
 
@@ -135,12 +177,17 @@ function ModalShell({
 function ProductSearchModal({
   open,
   selectedSlugs,
+  stored,
+  storedLoading,
   multiple = true,
   onClose,
   onApply,
 }: {
   open: boolean;
   selectedSlugs: string[];
+  /** The products of `selectedSlugs`: a selection may name one by a key it had before. */
+  stored: StoredProduct[];
+  storedLoading: boolean;
   multiple?: boolean;
   onClose: () => void;
   onApply: (slugs: string[]) => void;
@@ -188,18 +235,23 @@ function ProductSearchModal({
     return (): void => window.clearTimeout(id);
   }, [open, load]);
 
-  const toggle = (slug: string): void => {
+  const names = (product: AdminProduct, slug: string): boolean =>
+    productHasSlug(stored.find((candidate) => candidate.id === product.id) ?? product, slug);
+  const chosen = (product: AdminProduct, slugs: string[]): boolean => slugs.some((slug) => names(product, slug));
+
+  const toggle = (product: AdminProduct): void => {
     if (multiple) {
-      setDraft((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
+      setDraft((prev) => (chosen(product, prev) ? prev.filter((slug) => !names(product, slug)) : [...prev, product.slug]));
       return;
     }
     // Single-select: apply immediately (same UX as asset picker).
-    onApply([slug]);
+    onApply([product.slug]);
     onClose();
   };
 
   if (!open) return null;
 
+  const busy = loading || storedLoading;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
@@ -235,15 +287,15 @@ function ProductSearchModal({
           </select>
         </div>
 
-        <div className="rounded-md border" aria-busy={loading}>
-          {loading ? (
+        <div className="rounded-md border" aria-busy={busy}>
+          {busy ? (
             <p className="p-4 text-sm text-muted-foreground">{t('common.state.loading')}</p>
           ) : products.length === 0 ? (
             <p className="p-4 text-sm text-muted-foreground">{t('pageBuilder.catalogPicker.noProducts')}</p>
           ) : (
             <ul className="divide-y">
               {products.map((product) => {
-                const checked = draft.includes(product.slug);
+                const checked = chosen(product, draft);
                 return (
                   <li key={product.id}>
                     <label className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-muted/40">
@@ -252,7 +304,7 @@ function ProductSearchModal({
                         name="product-pick"
                         className="mt-1"
                         checked={checked}
-                        onChange={(): void => toggle(product.slug)}
+                        onChange={(): void => toggle(product)}
                       />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium">
@@ -348,12 +400,17 @@ function CategorySearchModal({
 
   if (!open) return null;
 
-  const toggle = (slug: string): void => {
+  const chosen = (category: CategoryOption, slugs: string[]): boolean =>
+    slugs.some((slug) => categoryHasSlug(category, slug));
+
+  const toggle = (category: CategoryOption): void => {
     if (multiple) {
-      setDraft((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
+      setDraft((prev) =>
+        chosen(category, prev) ? prev.filter((slug) => !categoryHasSlug(category, slug)) : [...prev, category.slug],
+      );
       return;
     }
-    onApply([slug]);
+    onApply([category.slug]);
     onClose();
   };
 
@@ -379,7 +436,7 @@ function CategorySearchModal({
           ) : (
             <ul className="divide-y">
               {filtered.map((cat) => {
-                const checked = draft.includes(cat.slug);
+                const checked = chosen(cat, draft);
                 return (
                   <li key={cat.slug}>
                     <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted/40">
@@ -387,7 +444,7 @@ function CategorySearchModal({
                         type={multiple ? 'checkbox' : 'radio'}
                         name="category-pick"
                         checked={checked}
-                        onChange={(): void => toggle(cat.slug)}
+                        onChange={(): void => toggle(cat)}
                       />
                       <span className="text-sm">{cat.label}</span>
                     </label>
@@ -481,44 +538,9 @@ function ProductSlugsFieldControl({
 }): ReactElement {
   const selected = Array.isArray(value) ? value : [];
   const [modalOpen, setModalOpen] = useState(false);
-  const [labels, setLabels] = useState<Record<string, string>>({});
+  const { stored, loading } = useStoredProducts(selected);
 
-  useEffect(() => {
-    if (selected.length === 0) {
-      setLabels({});
-      return;
-    }
-    let cancelled = false;
-    void (async (): Promise<void> => {
-      try {
-        const params = new URLSearchParams();
-        params.set('pageSize', '50');
-        const res = await apiClient.get<{ data: AdminProduct[] }>(
-          `/api/v1/admin/catalog/products?${params.toString()}`,
-        );
-        if (cancelled) return;
-        const next: Record<string, string> = {};
-        for (const product of res.data) {
-          if (selected.includes(product.slug)) {
-            next[product.slug] = `${productTitle(product.name, product.slug)} (${product.sku})`;
-          }
-        }
-        for (const slug of selected) {
-          if (!next[slug]) next[slug] = slug;
-        }
-        setLabels(next);
-      } catch {
-        if (!cancelled) {
-          setLabels(Object.fromEntries(selected.map((slug) => [slug, slug])));
-        }
-      }
-    })();
-    return (): void => {
-      cancelled = true;
-    };
-  }, [selected]);
-
-  const listItems = selected.map((slug) => ({ slug, label: labels[slug] ?? slug }));
+  const listItems = selected.map((slug) => ({ slug, label: storedProductLabel(stored, slug) }));
 
   return (
     <FieldShell label={label}>
@@ -540,6 +562,8 @@ function ProductSlugsFieldControl({
       </div>
       <ProductSearchModal
         open={modalOpen}
+        stored={stored}
+        storedLoading={loading}
         selectedSlugs={selected}
         onClose={(): void => setModalOpen(false)}
         onApply={onChange}
@@ -562,8 +586,10 @@ function CategorySlugsFieldControl({
   const selected = Array.isArray(value) ? value : [];
   const { categories } = useCategoryOptions();
   const [modalOpen, setModalOpen] = useState(false);
-  const labelBySlug = useMemo(() => new Map(categories.map((c) => [c.slug, c.label])), [categories]);
-  const listItems = selected.map((slug) => ({ slug, label: labelBySlug.get(slug) ?? slug }));
+  const listItems = selected.map((slug) => ({
+    slug,
+    label: categories.find((category) => categoryHasSlug(category, slug))?.label ?? slug,
+  }));
 
   return (
     <FieldShell label={label}>
@@ -608,7 +634,7 @@ export function SingleCategoryFieldControl({
   const { categories, loading } = useCategoryOptions();
   const [modalOpen, setModalOpen] = useState(false);
   const selected = typeof value === 'string' ? value : '';
-  const selectedLabel = categories.find((c) => c.slug === selected)?.label ?? selected;
+  const selectedLabel = categories.find((c) => categoryHasSlug(c, selected))?.label ?? selected;
 
   const selectedSlugs = useMemo(() => (selected ? [selected] : []), [selected]);
 
@@ -656,38 +682,9 @@ export function SingleProductFieldControl({
 }): ReactElement {
   const selected = typeof value === 'string' ? value : '';
   const [modalOpen, setModalOpen] = useState(false);
-  const [selectedLabel, setSelectedLabel] = useState(selected);
-
-  useEffect(() => {
-    if (!selected) {
-      setSelectedLabel('');
-      return;
-    }
-    let cancelled = false;
-    void (async (): Promise<void> => {
-      try {
-        const params = new URLSearchParams();
-        params.set('q', selected);
-        params.set('pageSize', '5');
-        const res = await apiClient.get<{ data: AdminProduct[] }>(
-          `/api/v1/admin/catalog/products?${params.toString()}`,
-        );
-        const product = res.data.find((p) => p.slug === selected);
-        if (!cancelled) {
-          setSelectedLabel(
-            product ? `${productTitle(product.name, product.slug)} (${product.sku})` : selected,
-          );
-        }
-      } catch {
-        if (!cancelled) setSelectedLabel(selected);
-      }
-    })();
-    return (): void => {
-      cancelled = true;
-    };
-  }, [selected]);
-
   const selectedSlugs = useMemo(() => (selected ? [selected] : []), [selected]);
+  const { stored, loading } = useStoredProducts(selectedSlugs);
+  const selectedLabel = selected ? storedProductLabel(stored, selected) : '';
 
   return (
     <FieldShell label={label}>
@@ -709,6 +706,8 @@ export function SingleProductFieldControl({
       </div>
       <ProductSearchModal
         open={modalOpen}
+        stored={stored}
+        storedLoading={loading}
         selectedSlugs={selectedSlugs}
         multiple={false}
         onClose={(): void => setModalOpen(false)}

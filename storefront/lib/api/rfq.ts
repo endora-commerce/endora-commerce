@@ -1,7 +1,13 @@
-import { storefrontQuoteRequestNegotiationSchema, type QuoteRequestParties } from '@endora-commerce/contracts';
-import { apiGetAuthed, apiMutate } from './mutations';
-import { backendBaseUrl } from '../env.mjs';
-import { activeChannelHeaders } from './channel-headers';
+import {
+  storefrontQuoteRequestNegotiationSchema,
+  type CustomerQuoteRequestSection,
+  type CustomerQuoteRequestSectionCounts,
+  type QuoteRequestParties,
+  type QuoteTaxRateStatus,
+  type RelatedQuote,
+} from '@endora-commerce/contracts';
+import { apiGetAuthed, apiGetAuthedEnvelope, apiMutate } from './mutations';
+import { apiGet, type RequestContext } from './client';
 
 /**
  * Storefront Quote Requests bindings — feature 008 workflow.
@@ -23,7 +29,15 @@ export type RfqStatus =
   | 'Canceled'
   | 'Approved'
   | 'Completed'
-  | 'Expired';
+  | 'Expired'
+  /** `specs/219-quote-base-document/` (FR-050) — closed and final: a newer quote replaced it. */
+  | 'Superseded';
+
+/**
+ * `specs/219-quote-base-document/` (customer-api.md §1) — another quote of the chain, only ever one
+ * this user may open: its id, number (`businessId`) and status.
+ */
+export type { RelatedQuote };
 
 export interface RfqItem {
   id: string;
@@ -32,6 +46,8 @@ export interface RfqItem {
   productSlug: string | null;
   variantId: string | null;
   variantLabel: string | null;
+  /** Issue #3558 — the seller still has to set this line's variant; absent on an older backend. */
+  needsVariant?: boolean;
   quantity: number;
   desiredUnitPrice: number | null;
   agreedUnitPrice: number | null;
@@ -71,6 +87,11 @@ export interface RfqEvent {
   actorRoleLabel: string | null;
   payload: Record<string, unknown>;
   revisionId: string | null;
+  /**
+   * `specs/219-quote-base-document/` (customer-api.md §2) — the quote this entry names, resolved for
+   * this user: `null` when they may not open it, absent on an entry that names none.
+   */
+  relatedQuote?: RelatedQuote | null;
   createdAt: string;
 }
 
@@ -118,6 +139,8 @@ export interface RfqDetail {
   customerAccountId: string;
   status: RfqStatus;
   awaitingCustomerRevisionAcceptance: boolean;
+  /** Issue #3558 — a line has `needsVariant`: the quote cannot be ordered until the seller sets it. */
+  awaitingSeller?: boolean;
   currentRevisionNumber: number;
   lastCustomerSeenRevisionNumber: number;
   headerNote: string | null;
@@ -139,6 +162,11 @@ export interface RfqDetail {
   convertedOrderId: string | null;
   /** Flat VAT rate (fraction) applied to this quote's net prices. */
   taxRate?: number;
+  /**
+   * Issue #3166 — how to read the rate: `mixed` = each line's own, `unknown` = show no VAT (the
+   * quote became an order whose rates cannot be read); absent on an older backend = one rate.
+   */
+  taxRateStatus?: QuoteTaxRateStatus;
   /** `specs/199-quote-request-parties/` (FR-023) — the document currency; absent on an older backend. */
   currency?: string;
   /**
@@ -151,6 +179,13 @@ export interface RfqDetail {
    * an older backend.
    */
   parties?: Pick<QuoteRequestParties, 'branch' | 'payer' | 'contact'>;
+  /**
+   * `specs/219-quote-base-document/` (FR-021 – FR-023) — the quote this one is based on and the
+   * quotes based on it (newest first), each only when this user may open it; a quote they may not
+   * open is absent and unannounced. Absent on an older backend.
+   */
+  baseQuote?: RelatedQuote | null;
+  derivedQuotes?: RelatedQuote[];
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -168,6 +203,7 @@ export interface RfqSummary {
   totalAtAgreedPrice: number | null;
   /** Flat VAT rate (fraction) applied to this quote's net totals. */
   taxRate?: number;
+  taxRateStatus?: QuoteTaxRateStatus;
   currency: string;
   submittedAt: string | null;
   expiresAt: string | null;
@@ -185,10 +221,29 @@ export interface CreateRfqLine {
   lineNote?: string;
 }
 
-export async function listRfqs(sessionCookie: string): Promise<RfqSummary[]> {
-  return apiGetAuthed<RfqSummary[]>({
-    path: '/api/v1/quote-requests',
+/** `specs/225-quote-decline-reasons/` (FR-038, R-12) — the two sections of the account quote list. */
+export type RfqSection = CustomerQuoteRequestSection;
+
+export interface RfqSectionList {
+  data: RfqSummary[];
+  /** Absent on an older backend, which ignores the section and answers every quote. */
+  counts?: CustomerQuoteRequestSectionCounts;
+}
+
+/**
+ * One section of the caller's quote list, with how many quotes each section holds — one read, so
+ * the rows and both counts come from the same visibility condition. In the shop's language, as
+ * every authenticated read.
+ */
+export async function listRfqSection(
+  sessionCookie: string,
+  section: RfqSection,
+  ctx: RequestContext = {},
+): Promise<RfqSectionList> {
+  return await apiGetAuthedEnvelope<RfqSectionList>({
+    path: `/api/v1/quote-requests?section=${section}`,
     sessionCookie,
+    ctx,
   });
 }
 
@@ -202,12 +257,15 @@ export async function getRfqById(sessionCookie: string, id: string): Promise<Rfq
 export async function createRfq(
   sessionCookie: string,
   body: { headerNote?: string; items: CreateRfqLine[] },
+  /** The page's language and channel: the stored line names and variant labels are written in it. */
+  ctx: RequestContext,
 ): Promise<RfqDetail> {
   const result = await apiMutate<RfqDetail>({
     method: 'POST',
     path: '/api/v1/quote-requests',
     body,
     sessionCookie,
+    ctx,
   });
   return result.data!;
 }
@@ -322,20 +380,15 @@ export async function getQuoteRequestNegotiation(sessionCookie: string | null): 
   }
 }
 
-export async function getStorefrontQuoteRequestSettings(): Promise<{
+export async function getStorefrontQuoteRequestSettings(ctx: RequestContext = {}): Promise<{
   showAddToQuoteOnCard: boolean;
   showAddToQuoteOnPdp: boolean;
 }> {
-  const baseUrl = backendBaseUrl();
   try {
-    const res = await fetch(`${baseUrl}/api/v1/storefront/settings/quote-requests`, {
-      headers: await activeChannelHeaders(),
-      cache: 'no-store',
-    });
-    if (!res.ok) return { showAddToQuoteOnCard: true, showAddToQuoteOnPdp: true };
-    const body = (await res.json()) as {
-      data: { showAddToQuoteOnCard: boolean; showAddToQuoteOnPdp: boolean };
-    };
+    const body = await apiGet<{ data: { showAddToQuoteOnCard: boolean; showAddToQuoteOnPdp: boolean } }>(
+      '/api/v1/storefront/settings/quote-requests',
+      ctx,
+    );
     return body.data;
   } catch {
     return { showAddToQuoteOnCard: true, showAddToQuoteOnPdp: true };

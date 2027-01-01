@@ -21,7 +21,8 @@ export function OrgCartOwner({
   return (
     <>
       {name}
-      {email && email !== name ? <small className="block text-subtle">{email}</small> : null}
+      {/* Issue #3386 — an address has no space to wrap at; it breaks anywhere rather than overflow. */}
+      {email && email !== name ? <small className="block text-subtle [overflow-wrap:anywhere]">{email}</small> : null}
     </>
   );
 }
@@ -29,18 +30,21 @@ export function OrgCartOwner({
 /**
  * An amount as stored on the cart's lines — net — labelled so, as the cart
  * page labels its amounts. The API answers no gross for these surfaces, so
- * none is derived here.
+ * none is derived here. Formatted in the page language, as every other amount
+ * in the shop is (issue #3385), not in the currency's home format.
  */
 export function NetMoney({
   money,
   netLabel,
+  locale,
 }: {
   money: { amount: number; currency: string };
   netLabel: string;
+  locale: string;
 }): ReactNode {
   return (
     <>
-      {formatMoney(money.amount, money.currency)}
+      {formatMoney(money.amount, money.currency, locale)}
       <span className="ml-[3px] text-[10px] font-normal text-muted">{netLabel}</span>
     </>
   );

@@ -56,6 +56,7 @@ const identity: ChannelIdentityRead = {
   kind: 'value',
   value: {
     code: 'b2b',
+    storefrontOrigin: null,
     anonymousAccess: true,
     prefixDefaultLanguage: true,
     urlLanguages: [
@@ -72,6 +73,10 @@ vi.mock('../../lib/channel/channel-identity', () => ({ readChannelIdentity: vi.f
 vi.mock('../../lib/blog/blog-routing', () => ({
   readBlogRouting: vi.fn(async () => null),
   blogRouteDecision: vi.fn(() => null),
+}));
+// Spec 213 — the middleware's URL redirect map read: no map here.
+vi.mock('../../lib/redirects/redirect-map', () => ({
+  readRedirectMap: vi.fn(async () => null),
 }));
 vi.mock('../../lib/api/backend-reachability', () => ({ backendReachability: vi.fn(async () => 'reachable') }));
 

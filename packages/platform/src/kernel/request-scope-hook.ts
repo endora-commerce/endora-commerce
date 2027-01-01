@@ -6,7 +6,7 @@ import {
   RequestTenantContextCell,
   type TenantContext,
 } from '../tenancy/tenant-context.js';
-import { enterPlatformScope } from './scope.js';
+import { enterPlatformScope, type RequestCaller } from './scope.js';
 import { refuseMergingTenantWrite } from '../tenancy/merge-freeze.js';
 import {
   markUnscopedRequestContext,
@@ -97,6 +97,8 @@ function requestMetaOf(request: FastifyRequest): RequestMeta {
  */
 interface RequestScopeBinding {
   readonly cell: RequestTenantContextCell;
+  /** Issue #2574 — updated with the context, read by the audit writers. */
+  readonly caller: RequestCaller;
   derivedFrom: unknown;
   readonly buildTenantContext: (request: FastifyRequest) => Promise<TenantContext>;
 }
@@ -126,6 +128,14 @@ function unscopedReasonOf(actor: unknown): UnscopedRequestReason | undefined {
     return 'unbound-api-key';
   }
   return undefined;
+}
+
+/**
+ * Whether the request's actor identifies nobody: no actor, or an anonymous
+ * one (issue #2574). An unbound API key identifies itself, so it is not one.
+ */
+function identifiesNobody(actor: unknown): boolean {
+  return unscopedReasonOf(actor) === 'unauthenticated';
 }
 
 /**
@@ -175,9 +185,27 @@ export async function scopeRequestToActor(request: FastifyRequest): Promise<void
   const tenant = await binding.buildTenantContext(request);
   markWhenUnscoped(request, tenant);
   binding.cell.current = tenant;
+  binding.caller.identifiesNobody = identifiesNobody(actor);
   binding.derivedFrom = actor;
   // `specs/192-organization-merge/` R-6 seam 1 — the actor is known now.
   refuseMergingTenantWrite(binding.cell.current, request.method);
+}
+
+/**
+ * A `preHandler` for a route that serves whoever a token, a password or a new
+ * account names, not whoever is signed in where the request is made (issue
+ * #3397): a sign-in, a registration, a link from an e-mail. The actor the
+ * request came with — a customer, an admin, an API key — is dropped, and the
+ * request runs in the context the platform derives for no actor. A request
+ * that was anonymous already is left as it is.
+ *
+ * A route that needs the session in one of its cases calls it in the handler,
+ * after that case.
+ */
+export async function runAsAnonymous(request: FastifyRequest): Promise<void> {
+  const carrier = request as { actor?: { readonly kind?: string } | undefined };
+  if (carrier.actor !== undefined && carrier.actor.kind !== 'anonymous') carrier.actor = { kind: 'anonymous' };
+  await scopeRequestToActor(request);
 }
 
 export async function registerRequestScopeHook(
@@ -203,8 +231,10 @@ export async function registerRequestScopeHook(
             }
             markWhenUnscoped(request, tenant);
             const cell = new RequestTenantContextCell(tenant);
+            const caller: RequestCaller = { identifiesNobody: identifiesNobody(derivedFrom) };
             bindings.set(request, {
               cell,
+              caller,
               derivedFrom,
               buildTenantContext: options.buildTenantContext,
             });
@@ -218,6 +248,7 @@ export async function registerRequestScopeHook(
               {
                 entryPoint: 'http',
                 requestMeta: requestMetaOf(request),
+                requestCaller: caller,
                 requestTenantCell: cell,
               },
             ).catch((err: unknown) => {

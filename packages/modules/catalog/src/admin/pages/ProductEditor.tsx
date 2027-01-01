@@ -13,6 +13,7 @@ import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash
 import {
   ERROR_CODES,
   PRODUCT_FORMS,
+  type CustomFieldAdminAccess,
   type ExtensionAttributes,
   type ScopeMissingValue,
   type ScopeRef,
@@ -24,7 +25,9 @@ import {
   ApiError,
   apiClient,
   refusedFieldPath,
+  useAdminName,
   useAuth,
+  useModulePresence,
   INERT_SAVE_SESSION,
   SaveSessionProvider,
   useSaveSession,
@@ -54,14 +57,19 @@ import {
   TableHeader,
   TableRow,
   useInlineStatus,
+  focusInvalidDecimal,
 } from '@endora-commerce/admin-kit/ui';
 import {
   DeclaredFormProvider,
   DeclaredFormSection,
+  LocalizedTextFields,
   ModalDialog,
   ProductPicker,
   SaveSessionSummary,
+  localizedTextToSave,
+  useContentLanguageOffer,
   useUnsavedChangesGuard,
+  type UnsavedChangesAsk,
   type UnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -77,7 +85,7 @@ import { ArchivedPill, ProductStatusPill } from '../components/ProductStatusPill
 import { ProductScopeBar } from '../components/ProductScopeBar.js';
 import { ProductEditorSaveAction } from '../components/ProductEditorSaveAction.js';
 import { DetailsTab, FormLayoutTabNotice, useProductContentFormController } from '../components/editor/DetailsTab.js';
-import { EditorField, ProductEditorContextProvider, fieldDomId, type ProductEditorContextValue } from '../components/editor/editor-context.js';
+import { EditorField, ProductEditorContextProvider, fieldDomId, type ProductEditorContextValue, type StockDrafts } from '../components/editor/editor-context.js';
 import {
   ProductContentFormProvider,
   changedSlotCount,
@@ -90,7 +98,7 @@ import { useConfirmRemoval } from '../components/editor/confirm-removal.js';
 import { RowRemoveButton } from '../components/editor/RowRemoveButton.js';
 import { ProductCreateForm } from './ProductCreateForm.js';
 import { describeIncompletePair } from '../lib/product-scopes-api.js';
-import { takeoverDetails, urlKeyErrorMessage, describeKeyInLanguage } from '../lib/product-url-keys-api.js';
+import { takeoverDetails, urlKeyErrorMessage, describeKeyInLanguage, isValidUrlKey, urlKeyGrammarRefusal } from '../lib/product-url-keys-api.js';
 import {
   initialEditorState,
   fieldViewAt,
@@ -100,6 +108,7 @@ import {
   type ImmediateFamily,
   type ScopedEditorState,
 } from '../lib/scoped-editor-store.js';
+import { fieldAdminAccess, isHiddenField } from '../lib/attribute-admin-access.js';
 import { getEditorPreference, getScopedValues, putEditorPreference, saveScopedValues } from '../lib/scoped-values-api.js';
 import { editorFieldPathOf } from '../lib/product-form-fields.js';
 import { DEFAULT_TAB_ID, REMOVED_TABS, TAB_IDS, isOwnTab, type TabId } from '../lib/product-editor-tabs.js';
@@ -254,6 +263,8 @@ function ScopedProductEditor({
     [setSearchParamsAndDropState],
   );
   const { hasPermission } = useAuth();
+  const { isPresent, isLoading: presenceLoading } = useModulePresence();
+  const inventoryPresent = isPresent('inventory');
   const canWrite = hasPermission('catalog:write');
   const readOnly = !canWrite;
   const session = useSaveSession();
@@ -542,6 +553,31 @@ function ScopedProductEditor({
     [productId, setSearchParams, t, adminLanguage, announce, onScopeOpened],
   );
 
+  /**
+   * Issue #3558 — what is typed on the Inventory tab and not applied. Its rows write by themselves,
+   * so the one Save neither counts nor sends it; leaving the product asks about it. A scope switch
+   * keeps it.
+   */
+  const [stockDrafts, setStockDrafts] = useState<StockDrafts>(new Map());
+  /** The open question is about a scope switch, not about leaving. */
+  const askingScopeRef = useRef(false);
+  const askScopeSwitch = useCallback((action: () => void, ask: UnsavedChangesAsk): void => {
+    askingScopeRef.current = true;
+    confirmLeaveRef.current(
+      () => {
+        askingScopeRef.current = false;
+        action();
+      },
+      {
+        ...ask,
+        onStay: () => {
+          askingScopeRef.current = false;
+          ask.onStay?.();
+        },
+      },
+    );
+  }, []);
+
   /** The host's staged cells plus every participant's changes (FR-010, FR-030). */
   const hasUnsaved = useCallback((): boolean => stateRef.current.staged.size + sessionRef.current.dirtyCount + slotCountRef.current > 0, []);
 
@@ -575,7 +611,7 @@ function ScopedProductEditor({
     if (!skipGuardRef.current && loadedKeyRef.current !== null && hasUnsaved()) {
       const target = urlScope;
       const field = searchParams.get('field');
-      confirmLeaveRef.current(
+      askScopeSwitch(
         () => {
           skipGuardRef.current = false;
           void load(target, { field });
@@ -673,7 +709,7 @@ function ScopedProductEditor({
         return;
       }
       if (hasUnsaved()) {
-        confirmLeaveRef.current(() => go(next, note, field, tab), {
+        askScopeSwitch(() => go(next, note, field, tab), {
           message: plural('productEditor.guard.body', stateRef.current.staged.size + sessionRef.current.dirtyCount + slotCountRef.current),
         });
         return;
@@ -733,6 +769,11 @@ function ScopedProductEditor({
         const parent = scopeShortWords(parentScope(s.scope), data.validScopes, t, adminLanguage);
         const errors: Record<string, string> = {};
         for (const [path, op] of s.staged) {
+          // A key outside the contract's grammar is said on its field, before the request.
+          if (path === 'urlKey' && op.op === 'set' && typeof op.value === 'string' && !isValidUrlKey(op.value)) {
+            errors[path] = t('productEditor.save.error.urlKeyInvalid');
+            continue;
+          }
           if (op.op !== 'empty') continue;
           if (fieldViewAt(data, path)?.required || refusesEmpty(path, s)) {
             errors[path] =
@@ -845,7 +886,7 @@ function ScopedProductEditor({
     async (confirmTakeover?: string[]): Promise<boolean> => {
       const s = stateRef.current;
       const current = sessionRef.current;
-      if (!s.data) return false;
+      if (!s.data || focusInvalidDecimal(document)) return false;
       const host = hostPart(s, confirmTakeover);
       if (host === null && current.dirtyCount === 0) return false;
       const total = (host?.count ?? 0) + current.dirtyCount;
@@ -900,6 +941,15 @@ function ScopedProductEditor({
     if (e.code === ERROR_CODES.URL_KEY_TAKEN) {
       dispatch({ type: 'errors', errors: { urlKey: urlKeyErrorMessage(err, t) ?? t('errors.URL_KEY_TAKEN') } });
       setFormError({ kind: 'validation', count: 1 });
+      setTimeout(() => document.getElementById(fieldDomId('urlKey'))?.focus(), 0);
+      return;
+    }
+    // The request validation refused the key's grammar: said on the key's field, in the operator's
+    // words, never as the generic validation sentence alone.
+    const urlKeyRefusal = urlKeyGrammarRefusal(err);
+    if (urlKeyRefusal) {
+      dispatch({ type: 'errors', errors: { urlKey: t('productEditor.save.error.urlKeyInvalid') } });
+      setFormError(urlKeyRefusal.unmapped > 0 ? { kind: 'message', text: e.message } : { kind: 'validation', count: 1 });
       setTimeout(() => document.getElementById(fieldDomId('urlKey'))?.focus(), 0);
       return;
     }
@@ -971,7 +1021,9 @@ function ScopedProductEditor({
     let unshown = 0;
     for (const entry of details) {
       const path = typeof entry['path'] === 'string' ? editorFieldPathOf(entry['path']) : undefined;
-      const shown = path !== undefined && s.data !== null && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
+      // Issue #1336 — a hidden attribute is not on screen: a refusal there stays a form-level message.
+      const shown =
+        path !== undefined && s.data !== null && !isHiddenField(s.data, path) && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
       if (!shown) {
         unshown += 1;
         continue;
@@ -1024,9 +1076,22 @@ function ScopedProductEditor({
   // Back link included; the scope switches and the browser's Back / Forward between scopes ask
   // through `confirm`, each worded for the switch.
   const unsavedGuard = useUnsavedChangesGuard({
-    dirty: totalUnsaved > 0,
-    onSave: async (): Promise<boolean> => {
+    dirty: totalUnsaved + stockDrafts.size > 0,
+    onSave: totalUnsaved === 0 ? undefined : async (): Promise<boolean> => {
+      const leaving = !askingScopeRef.current;
+      askingScopeRef.current = false;
       const ok = await save();
+      if (ok && leaving && stockDrafts.size > 0) {
+        // Saved, but leaving would drop what is typed on the Inventory tab: show it instead.
+        setFormError({ kind: 'message', text: t('productEditor.guard.stockLeft') });
+        setSearchParams((prev) => {
+          const sp = new URLSearchParams(prev);
+          sp.set('tab', 'inventory');
+          return sp;
+        });
+        setTimeout(() => document.getElementById('product-save-error')?.focus(), 0);
+        return false;
+      }
       if (!ok) {
         // The summary focuses itself when it has something to say; else the form error.
         setTimeout(() => {
@@ -1040,8 +1105,11 @@ function ScopedProductEditor({
       sessionRef.current.discardAll();
       declaredRef.current.discardSlots();
     },
-    title: t('productEditor.guard.title', { scope: words(state.scope) }),
-    message: plural('productEditor.guard.bodyLeave', totalUnsaved),
+    title: totalUnsaved === 0 ? t('productEditor.guard.stockTitle') : t('productEditor.guard.title', { scope: words(state.scope) }),
+    message: [
+      ...(totalUnsaved > 0 ? [plural('productEditor.guard.bodyLeave', totalUnsaved)] : []),
+      ...(stockDrafts.size > 0 ? [plural('productEditor.guard.stock', stockDrafts.size)] : []),
+    ].join(' '),
   });
   confirmLeaveRef.current = unsavedGuard.confirm;
 
@@ -1125,6 +1193,7 @@ function ScopedProductEditor({
     if (id === 'composite') return type === 'grouped' || type === 'bundle';
     if (id === 'channels') return channelContributions.length > 0;
     if (id === 'seo') return seoContributions.length > 0;
+    if (id === 'inventory') return inventoryPresent;
     // D-300.81: with both of its keys hidden the Media section is not laid out, and the tab goes.
     if (id === 'media') return declared.sections.some((section) => section.key === 'media');
     return true;
@@ -1133,6 +1202,7 @@ function ScopedProductEditor({
   // editor's own. The kit has already applied both presence axes, the permission and `match`, and
   // reserves the editor's own ids and retired aliases from the zone's declaration. `productType` is
   // empty until the product is read, so a tab narrowed to a type is drawn once the type is known.
+  // Count loaders wait on `ready` until then (#2285), so a tab without `match` does not run twice.
   // Layer 2a (FR-030): the props carry the editor's save session, so a contributed panel may join
   // the one Save; `panelKey` is the reload key, so Reload remounts the open panel (FR-034).
   // Layer 2b (FR-040): `scopeLevel` is the editor's level, so a tab whose declared `scopes` leave it
@@ -1144,6 +1214,7 @@ function ScopedProductEditor({
     [productId, productType, state.scope, sessionHandle],
   );
   const contributed = useRecordTabZone('product.editor.tabs', tabZoneProps, {
+    ready: type !== null,
     panelKey: reloadKey,
     scopeLevel: state.scope.level,
     fallback: (
@@ -1340,8 +1411,10 @@ function ScopedProductEditor({
       afterCopy,
       reloadDiscarding: () => reloadDiscardingRef.current(),
       saveSession: session.handle,
+      stockDrafts,
+      setStockDrafts,
     }),
-    [productId, state, readOnly, scopeLabel, parentLabel, requestScope, refreshFamily, missingText, afterCopy, session.handle],
+    [productId, state, readOnly, scopeLabel, parentLabel, requestScope, refreshFamily, missingText, afterCopy, session.handle, stockDrafts],
   );
 
   const archivedAt = archivedOverride !== undefined ? archivedOverride : (data?.product.archivedAt ?? null);
@@ -1380,6 +1453,30 @@ function ScopedProductEditor({
   const seoErrors: Record<string, string> = {};
   for (const [path, message] of Object.entries(state.errors)) if (path.startsWith('seo:')) seoErrors[path.slice(4)] = message;
 
+  // How the product is ordered (#3845): the catalog's own sections, on the Inventory tab beside the
+  // stock while `inventory` is on, at the end of Details while it is off and that tab is gone.
+  const orderingSections = (
+    <>
+      <ProductOrderRulesCard productType={type ?? 'simple'} />
+      {type === 'simple' || type === 'configurable' ? (
+        <PackagingUnitsEditor
+          productId={productId}
+          canWrite={canWrite}
+          atGlobal={atGlobal}
+          onChanged={(): Promise<void> => refreshFamily('packagingUnits')}
+          renderName={(unit): ReactNode => (
+            <EditorField<string>
+              fieldPath={`packagingUnit:${unit.id}:name`}
+              label={t('packagingUnits.nameFor', { quantity: String(unit.baseQuantity) })}
+              textField
+              render={(p): ReactNode => <TextControl {...p} maxLength={160} />}
+            />
+          )}
+        />
+      ) : null}
+    </>
+  );
+
   const panel = (): ReactNode => {
     if (!data && loadError) {
       return (
@@ -1411,13 +1508,16 @@ function ScopedProductEditor({
     switch (activeTab) {
       case 'details':
         return (
-          <DetailsTab
-            attributeSets={attributeSets}
-            categories={categories}
-            categoriesLoading={categoriesLoading}
-            referenceError={referenceError}
-            onRetryReference={loadReference}
-          />
+          <div className="space-y-(--section-gap)">
+            <DetailsTab
+              attributeSets={attributeSets}
+              categories={categories}
+              categoriesLoading={categoriesLoading}
+              referenceError={referenceError}
+              onRetryReference={loadReference}
+            />
+            {inventoryPresent || presenceLoading ? null : orderingSections}
+          </div>
         );
       case 'attributes':
         return (
@@ -1478,8 +1578,8 @@ function ScopedProductEditor({
       case 'inventory':
         return (
           // Issue #1488 (CAT-06): one card per tab, its sections inside it, a rule between them.
-          // Feature 180 (FR-025): the product-row settings save with the one Save; only the
-          // per-warehouse table applies immediately, and its section carries the badge.
+          // Feature 180 (FR-025): the product-row settings save with the one Save; the tables
+          // *Stock by warehouse* and *Stock by variant* apply immediately, and their sections carry the badge.
           <div className="space-y-(--section-gap)">
             {atGlobal ? null : globalOnlyNotice}
             {structuralReadOnly ? (
@@ -1491,23 +1591,7 @@ function ScopedProductEditor({
             ) : (
               <ProductInventoryTab productId={productId} />
             )}
-            <ProductOrderRulesCard productType={type ?? 'simple'} />
-            {type === 'simple' || type === 'configurable' ? (
-              <PackagingUnitsEditor
-                productId={productId}
-                canWrite={canWrite}
-                atGlobal={atGlobal}
-                onChanged={(): Promise<void> => refreshFamily('packagingUnits')}
-                renderName={(unit): ReactNode => (
-                  <EditorField<string>
-                    fieldPath={`packagingUnit:${unit.id}:name`}
-                    label={t('packagingUnits.nameFor', { quantity: String(unit.baseQuantity) })}
-                    textField
-                    render={(p): ReactNode => <TextControl {...p} maxLength={160} />}
-                  />
-                )}
-              />
-            ) : null}
+            {orderingSections}
           </div>
         );
       case 'links':
@@ -1785,6 +1869,7 @@ function ScopedProductEditor({
           >
             <ProductScopeOverview
               productId={productId}
+              fieldAccess={(field): CustomFieldAdminAccess => fieldAdminAccess(state.data, field)}
               links={{
                 href: (scope, field): string => {
                   const sp = searchWithScope(searchParams, scope);
@@ -1823,10 +1908,12 @@ function ScopedProductEditor({
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
               {takeovers.map((k) => (
                 <li key={`${k.languageCode ?? ''}|${k.key}`}>
-                  {t('productEditor.urlKeys.takeover.item', {
-                    product: k.losingProductName,
-                    key: describeKeyInLanguage(k.key, k.languageCode, t),
-                  })}
+                  {k.losingProductName === undefined
+                    ? t('productEditor.urlKeys.takeover.itemAnother', { key: describeKeyInLanguage(k.key, k.languageCode, t) })
+                    : t('productEditor.urlKeys.takeover.item', {
+                        product: k.losingProductName,
+                        key: describeKeyInLanguage(k.key, k.languageCode, t),
+                      })}
                 </li>
               ))}
             </ul>
@@ -1867,7 +1954,7 @@ function ScopedProductEditor({
           >
             <p id="product-whole-confirm-body" className="text-sm">
               {t(wholeProductDialog === 'duplicate' ? 'productEditor.duplicateConfirm' : 'productEditor.deleteConfirm')}
-              {stagedCount > 0
+              {stagedCount + stockDrafts.size > 0
                 ? ` ${t(wholeProductDialog === 'duplicate' ? 'productEditor.duplicateUnsaved' : 'productEditor.deleteUnsaved')}`
                 : null}
             </p>
@@ -1921,7 +2008,9 @@ function ScopedProductEditor({
 // surfaces SELF_LINK_NOT_ALLOWED / LINK_ALREADY_EXISTS / TARGET_NOT_FOUND.
 // ---------------------------------------------------------------------------
 
-const LINK_KINDS = ['related', 'up_sell', 'cross_sell'] as const;
+// Spec 208 (FR-033) — `accessory` is admin-only: it drives quote accessory suggestions and never
+// reaches a storefront. Same sub-table, add and remove as the other kinds.
+const LINK_KINDS = ['related', 'up_sell', 'cross_sell', 'accessory'] as const;
 type LinkKind = (typeof LINK_KINDS)[number];
 
 interface AdminProductLink {
@@ -2048,8 +2137,10 @@ function ProductLinksSection({ productId, readOnly = false }: { productId: strin
       related: [],
       up_sell: [],
       cross_sell: [],
+      accessory: [],
     };
-    for (const link of links) result[link.kind].push(link);
+    // A kind this screen does not know is not drawn, rather than breaking the panel.
+    for (const link of links) result[link.kind]?.push(link);
     for (const kind of LINK_KINDS) {
       result[kind].sort((a, b) => a.position - b.position);
     }
@@ -2072,83 +2163,115 @@ function ProductLinksSection({ productId, readOnly = false }: { productId: strin
       ) : (
         <div className="space-y-(--section-gap)">
           {LINK_KINDS.map((kind) => (
-            <EditorSection key={kind} as="h3" title={`${t(`productEditor.links.kind.${kind}`)} (${byKind[kind].length})`}>
-              {byKind[kind].length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t('productEditor.links.empty')}</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t('productEditor.links.column.target')}</TableHead>
-                      <TableHead>{t('productEditor.links.column.sku')}</TableHead>
-                      <TableHead>{t('productEditor.links.column.position')}</TableHead>
-                      {readOnly ? null : <TableHead className="w-[1%] whitespace-nowrap">{t('productEditor.links.column.actions')}</TableHead>}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {byKind[kind].map((link) => {
-                      const target = targetsById.get(link.targetProductId);
-                      const isMissing = !target;
-                      // `inactive` is plain off; archived is its own fact.
-                      const isInactive = target?.status === 'inactive';
-                      const isArchived = target?.archivedAt != null;
-                      return (
-                        <TableRow key={link.id}>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={
-                                  isMissing || isInactive || isArchived ? 'text-muted-foreground' : ''
-                                }
-                              >
-                                {target
-                                  ? pickProductName(target.name, target.slug)
-                                  : `${link.targetProductId.slice(0, 8)}…`}
-                              </span>
-                              {isMissing ? (
-                                <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
-                                  {t('productEditor.links.badge.missing')}
-                                </span>
-                              ) : null}
-                              {isInactive ? (
-                                <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
-                                  {t('productEditor.links.badge.inactive')}
-                                </span>
-                              ) : null}
-                              {isArchived ? (
-                                <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
-                                  {t('productEditor.links.badge.archived')}
-                                </span>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell className="font-mono text-xs">
-                            {target?.sku ?? '—'}
-                          </TableCell>
-                          <TableCell>{link.position}</TableCell>
-                          {readOnly ? null : (
-                            <TableCell>
-                              <RowRemoveButton
-                                label={t('productEditor.links.action.removeFor', {
-                                  product: target ? pickProductName(target.name, target.slug) : `${link.targetProductId.slice(0, 8)}…`,
-                                })}
-                                onClick={() => void handleDelete(link.id)}
-                              />
-                            </TableCell>
-                          )}
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-            </EditorSection>
+            <ProductLinkSubTable
+              key={kind}
+              kind={kind}
+              links={byKind[kind]}
+              targetsById={targetsById}
+              readOnly={readOnly}
+              onRemove={(linkId) => void handleDelete(linkId)}
+            />
           ))}
         </div>
       )}
 
       {readOnly ? null : <CreateProductLinkInline onCreate={handleCreate} sourceProductId={productId} />}
       {removalDialog}
+    </EditorSection>
+  );
+}
+
+/**
+ * One kind's sub-table of the links panel — the same component for every kind, accessories included
+ * (spec 208 FR-033). An empty accessory list says what accessories are for (U5).
+ */
+function ProductLinkSubTable({
+  kind,
+  links,
+  targetsById,
+  readOnly,
+  onRemove,
+}: {
+  kind: LinkKind;
+  links: readonly AdminProductLink[];
+  targetsById: ReadonlyMap<string, AdminProductSummary>;
+  readOnly: boolean;
+  onRemove: (linkId: string) => void;
+}): ReactNode {
+  const t = useTranslation('catalog');
+  return (
+    <EditorSection as="h3" title={`${t(`productEditor.links.kind.${kind}`)} (${links.length})`}>
+      {links.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {t(kind === 'accessory' ? 'productEditor.links.emptyAccessory' : 'productEditor.links.empty')}
+        </p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('productEditor.links.column.target')}</TableHead>
+              <TableHead>{t('productEditor.links.column.sku')}</TableHead>
+              <TableHead>{t('productEditor.links.column.position')}</TableHead>
+              {readOnly ? null : <TableHead className="w-[1%] whitespace-nowrap">{t('productEditor.links.column.actions')}</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {links.map((link) => {
+              const target = targetsById.get(link.targetProductId);
+              const isMissing = !target;
+              // `inactive` is plain off; archived is its own fact.
+              const isInactive = target?.status === 'inactive';
+              const isArchived = target?.archivedAt != null;
+              return (
+                <TableRow key={link.id}>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={
+                          isMissing || isInactive || isArchived ? 'text-muted-foreground' : ''
+                        }
+                      >
+                        {target
+                          ? pickProductName(target.name, target.slug)
+                          : `${link.targetProductId.slice(0, 8)}…`}
+                      </span>
+                      {isMissing ? (
+                        <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                          {t('productEditor.links.badge.missing')}
+                        </span>
+                      ) : null}
+                      {isInactive ? (
+                        <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                          {t('productEditor.links.badge.inactive')}
+                        </span>
+                      ) : null}
+                      {isArchived ? (
+                        <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                          {t('productEditor.links.badge.archived')}
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {target?.sku ?? '—'}
+                  </TableCell>
+                  <TableCell>{link.position}</TableCell>
+                  {readOnly ? null : (
+                    <TableCell>
+                      <RowRemoveButton
+                        label={t('productEditor.links.action.removeFor', {
+                          product: target ? pickProductName(target.name, target.slug) : `${link.targetProductId.slice(0, 8)}…`,
+                        })}
+                        onClick={() => onRemove(link.id)}
+                      />
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
     </EditorSection>
   );
 }
@@ -2433,6 +2556,7 @@ interface AdminBundleSlot {
 function BundleSlotsSection({ productId, readOnly = false }: { productId: string; readOnly?: boolean }): ReactNode {
   const t = useTranslation('catalog');
   const { ask, dialog: removalDialog } = useConfirmRemoval();
+  const adminName = useAdminName();
   const [slots, setSlots] = useState<AdminBundleSlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -2465,7 +2589,7 @@ function BundleSlotsSection({ productId, readOnly = false }: { productId: string
   }, [refresh]);
 
   const handleCreateSlot = useCallback(
-    async (input: { name: string; minQuantity: string; maxQuantity: string }): Promise<void> => {
+    async (input: { name: Record<string, string>; minQuantity: string; maxQuantity: string }): Promise<void> => {
       begin();
       const min = Number(input.minQuantity);
       const max = Number(input.maxQuantity);
@@ -2477,18 +2601,18 @@ function BundleSlotsSection({ productId, readOnly = false }: { productId: string
         await apiClient.post(
           `/api/v1/admin/catalog/products/${productId}/bundle-slots`,
           {
-            name: { 'en-US': input.name },
+            name: input.name,
             ...(Number.isFinite(min) ? { minQuantity: min } : {}),
             maxQuantity: max,
           },
         );
-        showStatus(t('productEditor.bundle.success.addSlot', { name: input.name }));
+        showStatus(t('productEditor.bundle.success.addSlot', { name: adminName(input.name, '') }));
         await refresh();
       } catch (err) {
         setError(err instanceof ApiError ? err.envelope.error.message : t('productEditor.bundle.error.addSlot'));
       }
     },
-    [productId, refresh, begin, showStatus, t],
+    [productId, refresh, begin, showStatus, t, adminName],
   );
 
   const handleDeleteSlot = useCallback(
@@ -2595,7 +2719,7 @@ function BundleSlotRow({
 }): ReactNode {
   const t = useTranslation('catalog');
   const [optionId, setOptionId] = useState('');
-  const slotName = slot.name['en-US'] ?? Object.values(slot.name)[0] ?? '—';
+  const slotName = useAdminName()(slot.name, '—');
 
   return (
     <li className="py-3 first:pt-0 last:pb-0">
@@ -2693,10 +2817,12 @@ function BundleSlotRow({
 function CreateBundleSlotInline({
   onCreate,
 }: {
-  onCreate: (input: { name: string; minQuantity: string; maxQuantity: string }) => Promise<void>;
+  onCreate: (input: { name: Record<string, string>; minQuantity: string; maxQuantity: string }) => Promise<void>;
 }): ReactNode {
   const t = useTranslation('catalog');
-  const [name, setName] = useState('');
+  // One field per language the sales channels offer (#2600), not an English one only.
+  const [names, setNames] = useState<Record<string, string>>({});
+  const nameOffer = useContentLanguageOffer([]);
   const [minQuantity, setMinQuantity] = useState('0');
   const [maxQuantity, setMaxQuantity] = useState('1');
 
@@ -2706,13 +2832,13 @@ function CreateBundleSlotInline({
       role="group"
       aria-label={t('productEditor.bundle.addTitle')}
     >
-      <div className="space-y-1 md:col-span-2">
-        <Label htmlFor="bsname">{t('productEditor.bundle.field.slotName')}</Label>
-        <Input
-          id="bsname"
-          value={name}
-          onChange={(e): void => setName(e.target.value)}
-          placeholder={t('productEditor.bundle.field.slotNamePlaceholder')}
+      <div className="md:col-span-4">
+        <LocalizedTextFields
+          idBase="bsname"
+          offer={nameOffer}
+          values={names}
+          onChange={(language, value): void => setNames((previous) => ({ ...previous, [language]: value }))}
+          fieldLabel={(language): string => t('productEditor.bundle.field.slotNameIn', { language })}
         />
       </div>
       <div className="space-y-1">
@@ -2741,9 +2867,10 @@ function CreateBundleSlotInline({
           variant="outline"
           className="max-lg:min-h-11"
           onClick={() => {
-            if (!name) return;
+            const name = localizedTextToSave(names);
+            if (Object.keys(name).length === 0) return;
             void onCreate({ name, minQuantity, maxQuantity }).then(() => {
-              setName('');
+              setNames({});
               setMinQuantity('0');
               setMaxQuantity('1');
             });

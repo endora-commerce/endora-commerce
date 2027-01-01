@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -18,6 +18,9 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { AlternativeResolution, ReturnCaseDetail } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
+import { RefundAccountField } from '../components/RefundAccountField.js';
+import { lateWithdrawal } from '../lib/late-withdrawal.js';
+import { browserTimeZone, consentDateError, localDateTimeValue, withdrawalStatedAt, type ConsentDateError } from '../lib/consent-date.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 
 /** The id of the panel, which the settlement form's hint moves focus to. */
@@ -26,26 +29,13 @@ export const CONSUMER_WITHDRAWAL_PANEL_ID = 'consumer-withdrawal';
 const RESOLUTIONS: readonly AlternativeResolution[] = ['credit', 'replacement', 'repair'];
 const NOTE_MAX = 2000;
 
-/** `YYYY-MM-DDTHH:mm` in the browser's zone, the value a `datetime-local` input holds. */
-export function localDateTimeValue(at: Date): string {
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
-
-/** The browser's IANA zone, the one a `datetime-local` value is read in. */
-function browserTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
-
 export type ConsentField = 'resolution' | 'givenAt' | 'note';
-export type ConsentFieldError = 'resolution' | 'givenAtMissing' | 'givenAtFuture' | 'givenAtBeforeFiled' | 'note';
+export type ConsentFieldError = 'resolution' | ConsentDateError | 'note';
 export type ConsentFormErrors = Partial<Record<ConsentField, ConsentFieldError>>;
 
 /**
  * What stops the consent dialog from saving, field by field. Checked on submit,
  * rather than through a Save button that stays disabled without saying why.
- * The date rules mirror the server's (`consentDateRefusal`), so the operator
- * meets them beside the field instead of in a `422` after the round trip.
  */
 export function consentFormErrors(input: {
   resolution: AlternativeResolution | null;
@@ -56,10 +46,8 @@ export function consentFormErrors(input: {
 }): ConsentFormErrors {
   const errors: ConsentFormErrors = {};
   if (input.resolution === null) errors.resolution = 'resolution';
-  const givenAt = input.givenAt ? new Date(input.givenAt) : null;
-  if (!givenAt || Number.isNaN(givenAt.getTime())) errors.givenAt = 'givenAtMissing';
-  else if (givenAt.getTime() > input.now.getTime()) errors.givenAt = 'givenAtFuture';
-  else if (givenAt.getTime() < new Date(input.submittedAt).getTime()) errors.givenAt = 'givenAtBeforeFiled';
+  const dateError = consentDateError(input);
+  if (dateError) errors.givenAt = dateError;
   if (input.note.trim().length === 0) errors.note = 'note';
   return errors;
 }
@@ -82,7 +70,7 @@ function joinIds(...ids: Array<string | false>): string | undefined {
  * Rendered only for a case classified as a consumer withdrawal. A settled
  * case's consent is frozen, and a case in a terminal status is closed (PO
  * ruling on #945): either way the actions go and the consent on record stays
- * readable.
+ * readable, as it does for an operator without `returns:write` (#3338).
  */
 export function ConsumerWithdrawalPanel(props: {
   rc: ReturnCaseDetail;
@@ -97,8 +85,11 @@ export function ConsumerWithdrawalPanel(props: {
   const tc = useTranslation('core');
   const [dialog, setDialog] = useState<'record' | 'revoke' | null>(null);
   const status = useInlineStatus();
+  const { hasPermission } = useAuth();
   const consent = rc.alternativeResolutionConsent;
   const settled = rc.resolutionType !== null;
+  // What to check before refusing, so only while the case can still be refused.
+  const late = settled || closed ? null : lateWithdrawal(rc);
   const resolutionLabel = (resolution: string): string => tc(`returns.detail.resolution.${resolution}`);
 
   return (
@@ -108,6 +99,15 @@ export function ConsumerWithdrawalPanel(props: {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">{t('consent.explanation')}</p>
+        {late ? (
+          <Alert variant={late.inShopPeriod ? 'default' : 'warning'}>
+            <AlertDescription>
+              {t(late.inShopPeriod ? 'consent.lateInShopPeriod' : 'consent.late', { date: formatDateTime(late.endedAt, language, rc.timeZone) })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {/* The sentence is about a personal account; whoever marked the case has judged the purchase (issue #3722). */}
+        {rc.buyerTaxId && !rc.withdrawalMark ? <p>{t('consent.buyerTaxId', { taxId: rc.buyerTaxId })}</p> : null}
         {consent ? (
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
             <dt className="text-muted-foreground">{t('consent.resolution')}</dt>
@@ -129,7 +129,7 @@ export function ConsumerWithdrawalPanel(props: {
           <p className="text-muted-foreground">{t('consent.frozen')}</p>
         ) : closed ? (
           <p className="text-muted-foreground">{t('consent.closed')}</p>
-        ) : (
+        ) : !hasPermission('returns:write') ? null : (
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" onClick={() => setDialog('record')}>
               {consent ? t('consent.change') : t('consent.record')}
@@ -147,10 +147,13 @@ export function ConsumerWithdrawalPanel(props: {
           </div>
         )}
         <InlineStatus {...status.props} />
+        <div className="border-t pt-3">
+          <RefundAccountField rc={rc} closed={closed} onChanged={onChanged} />
+        </div>
         {dialog === 'record' && (
           <RecordConsentDialog
             caseId={rc.id}
-            submittedAt={rc.submittedAt}
+            submittedAt={withdrawalStatedAt(rc)}
             replacing={consent !== null}
             initialResolution={consent?.resolution ?? null}
             resolutionLabel={resolutionLabel}

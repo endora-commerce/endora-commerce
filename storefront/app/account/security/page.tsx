@@ -8,26 +8,30 @@ import {
   requestMfaSocialLinkTicket,
   startMfaSetup,
   unlinkMfaSocialIdentity,
+  type MfaStatus,
 } from '../../../lib/api/mfa';
 import { getFederatedSignInProviders } from '../../../lib/api/federated-sign-in';
 import { FEDERATED_SIGN_IN_START_PATH } from '../../../lib/auth/federated-sign-in-start-path';
 import { SocialLinksPanel } from '../../../components/account/SocialLinksPanel';
+import { ForgetFlash } from '../../../components/ForgetFlash';
 import { LinkProviderPanel, providerLabel } from '../../../components/account/LinkProviderPanel';
 import { getServerContext } from '../../../lib/server-context';
 import {
   clearMfaSetupCookie,
   getMfaSetupCookie,
   getSessionCookie,
-  readAndClearMfaRecoveryFlash,
+  readMfaRecoveryFlash,
   setMfaRecoveryFlash,
   setMfaSetupCookie,
 } from '../../../lib/session';
 import type { Metadata } from 'next';
 import { localeRedirect, localizedPath } from '../../../lib/i18n/navigation';
-import { SECURITY_ERRORS } from '../../../lib/auth/mfa-errors';
+import { SECURITY_ERRORS, isTwoStepNotSetUp } from '../../../lib/auth/mfa-errors';
+import { assertCookieSecretUsable, reportedCookieSecretRefusal } from '../../../lib/cookie-secret';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { format } from '../../../lib/i18n/format';
 import { formatCount } from '../../../lib/orderMinimum';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 type Translate = ReturnType<typeof tForLocale>;
 
@@ -36,7 +40,9 @@ type Translate = ReturnType<typeof tForLocale>;
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.security.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Storefront account security page (feature 042, US1). Lets a customer enable
@@ -57,14 +63,26 @@ export default async function SecurityPage({
   // "Turn on two-step verification" for a capability that was switched off, and every server
   // action below answered 503 on the click. Absence is projected rather than
   // inferred from that 503: the page is not rendered at all.
-  const { modules, locale, ctx } = await getServerContext();
+  const { modules, locale, ctx, timeZone } = await getServerContext();
   if (!modules.isPresent('mfa')) notFound();
   const t = tForLocale(locale);
 
   const params = await searchParams;
 
-  const status = await getMfaStatus(session);
-  const recoveryFlash = await readAndClearMfaRecoveryFlash();
+  let status: MfaStatus;
+  try {
+    status = await getMfaStatus(session);
+  } catch (err) {
+    if (!isTwoStepNotSetUp(err)) throw err;
+    // Issue #3221 — present, but without its encryption key: nothing on this page can work.
+    return (
+      <div className="b2b-auth">
+        <h1>{t('auth.security.heading')}</h1>
+        <p className="b2b-auth__notice">{t('auth.security.notSetUp')}</p>
+      </div>
+    );
+  }
+  const recoveryFlash = await readMfaRecoveryFlash();
   const availableProviders = await getFederatedSignInProviders(ctx);
   // `?linked=` is a provider name the page knows, or nothing.
   const linked = params.linked === 'google' || params.linked === 'microsoft' ? params.linked : null;
@@ -99,6 +117,7 @@ export default async function SecurityPage({
       <SocialLinksPanel
         links={status.socialLinks}
         locale={locale}
+        timeZone={timeZone}
         unlinkAction={unlinkSocialAction}
       />
 
@@ -119,7 +138,9 @@ function StartPanel({ t }: { t: Translate }): ReactNode {
       <h2>{t('auth.security.start.heading')}</h2>
       <p>{t('auth.security.start.intro')}</p>
       <form action={startAction}>
-        <button type="submit">{t('auth.security.start.submit')}</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="submit" className="btn btn--primary min-h-touch justify-center whitespace-normal text-center">{t('auth.security.start.submit')}</button>
+        </div>
       </form>
     </section>
   );
@@ -152,8 +173,8 @@ async function ConfirmPanel({ t }: { t: Translate }): Promise<ReactNode> {
             placeholder="123456"
           />
         </div>
-        <div className="b2b-auth__actions">
-          <button type="submit">{t('auth.security.confirm.submit')}</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="submit" className="btn btn--primary min-h-touch justify-center whitespace-normal text-center">{t('auth.security.confirm.submit')}</button>
         </div>
       </form>
     </section>
@@ -184,20 +205,20 @@ function ActivePanel({
             <label htmlFor="disable-code">{t('auth.security.active.disableLabel')}</label>
             <input id="disable-code" name="code" autoComplete="one-time-code" required placeholder="123456" />
           </div>
-          <div className="b2b-auth__actions">
-            <button type="submit">{t('auth.security.active.disable')}</button>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="submit" className="btn btn--outline min-h-touch justify-center whitespace-normal text-center">{t('auth.security.active.disable')}</button>
           </div>
         </form>
       ) : (
         <p className="b2b-auth__notice">{t('auth.security.active.disableBlocked')}</p>
       )}
-      <form action={regenerateAction} className="b2b-auth__form">
+      <form action={regenerateAction} className="b2b-auth__form mt-6">
         <div className="b2b-auth__field">
           <label htmlFor="regen-code">{t('auth.security.active.regenerateLabel')}</label>
           <input id="regen-code" name="code" inputMode="numeric" required placeholder="123456" />
         </div>
-        <div className="b2b-auth__actions">
-          <button type="submit">{t('auth.security.active.regenerate')}</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="submit" className="btn btn--outline min-h-touch justify-center whitespace-normal text-center">{t('auth.security.active.regenerate')}</button>
         </div>
       </form>
     </section>
@@ -216,6 +237,7 @@ function RecoveryCodes({ codes, t }: { codes: string[]; t: Translate }): ReactNo
           </li>
         ))}
       </ul>
+      <ForgetFlash name="recovery-codes" />
     </section>
   );
 }
@@ -225,9 +247,12 @@ async function startAction(): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/account/security');
   try {
+    // Issue #3248 — before the backend is asked: what it answers has to be sealed into a cookie.
+    assertCookieSecretUsable();
     const { secret, otpauthUri } = await startMfaSetup(session);
     await setMfaSetupCookie({ secret, otpauthUri });
   } catch (err) {
+    if (reportedCookieSecretRefusal(err)) return await localeRedirect('/account/security?error=MFA_UNAVAILABLE');
     return await localeRedirect(`/account/security?error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
   }
   return await localeRedirect('/account/security?step=confirm');
@@ -239,10 +264,15 @@ async function confirmAction(formData: FormData): Promise<void> {
   if (!session) return await localeRedirect('/login?next=/account/security');
   const code = ((formData.get('code') as string) ?? '').trim();
   try {
+    // Issue #3248 — not switched on when its recovery codes could not be shown.
+    assertCookieSecretUsable();
     const { recoveryCodes } = await activateMfa(session, code);
     await clearMfaSetupCookie();
     await setMfaRecoveryFlash(recoveryCodes);
   } catch (err) {
+    if (reportedCookieSecretRefusal(err)) {
+      return await localeRedirect('/account/security?step=confirm&error=MFA_UNAVAILABLE');
+    }
     return await localeRedirect(`/account/security?step=confirm&error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
   }
   return await localeRedirect('/account/security');
@@ -267,9 +297,12 @@ async function regenerateAction(formData: FormData): Promise<void> {
   if (!session) return await localeRedirect('/login?next=/account/security');
   const code = ((formData.get('code') as string) ?? '').trim();
   try {
+    // Issue #3248 — new codes replace the old ones, so none are issued that could not be shown.
+    assertCookieSecretUsable();
     const { recoveryCodes } = await regenerateMfaRecoveryCodes(session, code);
     await setMfaRecoveryFlash(recoveryCodes);
   } catch (err) {
+    if (reportedCookieSecretRefusal(err)) return await localeRedirect('/account/security?error=MFA_UNAVAILABLE');
     return await localeRedirect(`/account/security?error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
   }
   return await localeRedirect('/account/security');

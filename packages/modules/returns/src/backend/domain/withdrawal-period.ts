@@ -20,7 +20,8 @@ import type { OrderReturnContext } from '@endora-commerce/contracts';
  * 2011/83 recital 41 applies): the anchor's own day is not counted, the period
  * ends at the end of its last day, and a last day on a Saturday or Sunday moves
  * to the following Monday. Public holidays are not modelled — there is no
- * calendar — and the grace below covers them.
+ * calendar — so the shop is told to accept a statement on the next working day,
+ * and the grace below keeps the function available for it.
  *
  * **The grace.** The operator may complete an order before the parcel arrives,
  * so the withdrawal function stays available for {@link WITHDRAWAL_GRACE_DAYS}
@@ -75,6 +76,12 @@ export function withdrawalPeriod(anchor: Date | null, settings: WithdrawalPeriod
   };
 }
 
+/** The end of the channel's free-return window when it is later than the statutory end; `null` otherwise. */
+export function longerShopPeriodEnd(period: WithdrawalPeriod): Date | null {
+  const { endsAt, freeWindowEndsAt } = period;
+  return endsAt !== null && freeWindowEndsAt !== null && freeWindowEndsAt > endsAt ? freeWindowEndsAt : null;
+}
+
 /** Whether `at` falls in the statutory period. Always `true` before the period has started. */
 export function isWithinStatutoryPeriod(period: WithdrawalPeriod, at: Date): boolean {
   return period.endsAt === null || at.getTime() <= period.endsAt.getTime();
@@ -101,14 +108,14 @@ function hasFreeWindow(days: number): boolean {
   return Number.isFinite(days) && days > 0;
 }
 
-interface CalendarDay {
+export interface CalendarDay {
   readonly year: number;
   readonly month: number;
   readonly day: number;
 }
 
 /** The calendar day `at` falls on in `timeZone`. */
-function calendarDay(at: Date, timeZone: string): CalendarDay {
+export function calendarDay(at: Date, timeZone: string): CalendarDay {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
   const part = (type: 'year' | 'month' | 'day') => Number(parts.find((p) => p.type === type)?.value);
   return { year: part('year'), month: part('month'), day: part('day') };
@@ -119,14 +126,34 @@ function addDays(d: CalendarDay, days: number): CalendarDay {
   return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate() };
 }
 
-/** The last millisecond of `d` in `timeZone`: one before the next day's midnight there. */
+/** The first instant of `day` (`YYYY-MM-DD`) in `timeZone`. */
+export function startOfDay(day: string, timeZone: string): Date {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  return dayStart({ year, month, day: date }, timeZone);
+}
+
+/** The last millisecond of `d` in `timeZone`: one before the next day starts there. */
 function endOfDay(d: CalendarDay, timeZone: string): Date {
-  const next = addDays(d, 1);
-  const wallClock = Date.UTC(next.year, next.month - 1, next.day);
-  // The offset at the wall-clock time read as UTC is right except across a
-  // change between the two; asking again at the first answer settles it.
-  const first = wallClock - offsetMinutes(timeZone, new Date(wallClock)) * 60_000;
-  return new Date(wallClock - offsetMinutes(timeZone, new Date(first)) * 60_000 - 1);
+  return new Date(dayStart(addDays(d, 1), timeZone).getTime() - 1);
+}
+
+/**
+ * The first instant of `d` in `timeZone`: its midnight or, where the clock changes at midnight and
+ * skips it, the first moment the day has (America/Santiago in September, #3802).
+ */
+function dayStart(d: CalendarDay, timeZone: string): Date {
+  const wallClock = Date.UTC(d.year, d.month - 1, d.day);
+  // The offset at the wall-clock time read as UTC is right except across a change between the
+  // two; asking again at the first answer settles it. Across the change one of the two answers
+  // may lie in the day before.
+  const instantAt = (offsetOf: number) => wallClock - offsetMinutes(timeZone, new Date(offsetOf)) * 60_000;
+  const first = instantAt(wallClock);
+  const second = instantAt(first);
+  const inTheDay = [first, second].filter((instant) => {
+    const day = calendarDay(new Date(instant), timeZone);
+    return Date.UTC(day.year, day.month - 1, day.day) === wallClock;
+  });
+  return new Date(inTheDay.length > 0 ? Math.min(...inTheDay) : Math.max(first, second));
 }
 
 /** How far `timeZone` is ahead of UTC at `at`, in minutes. */

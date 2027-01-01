@@ -26,8 +26,14 @@
 #
 # ## When it runs
 #
-# GitLab's two rules: every push to `master`, unfiltered, and a pull request that
-# touches GitLab's `changes:` list with `.gitlab-ci.yml` replaced by this file.
+# A push to `master` and a pull request, each when it touches one of the paths
+# below, and every night on `master` whatever changed: a dependency the list does
+# not name is caught then. `workflow_dispatch` is for the release, which needs a
+# green run on its own commit (`.changeset/README.md`). GitLab ran every push to
+# `master`; that is the deliberate difference, and
+# `actions-tranche-one-parity.test.ts` holds both lists to be the same (#2849).
+#
+# The paths are GitLab's `changes:` list with `.gitlab-ci.yml` replaced by this file.
 # Not a required check: a skipped workflow reports no status, so a required one
 # would block every pull request outside the filter.
 
@@ -57,6 +63,30 @@ on:
       - '.github/workflows/acceptance-package-schema.yml'
   push:
     branches: [master]
+    paths:
+      - 'backend/scripts/generate-composer.ts'
+      - 'backend/src/db/migrations-registry.generated.ts'
+      - 'backend/src/db/entities-registry.generated.ts'
+      - 'backend/src/db/configured-migrations.ts'
+      - 'packages/platform/src/db/**/*'
+      - 'packages/platform/src/migrations/**/*'
+      - '**/package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'backend/src/composition.ts'
+      - 'backend/src/overlay/**/*'
+      - 'backend/src/lifecycle/**/*'
+      - 'backend/src/manifest-index.generated.ts'
+      - 'backend/src/manifest-locations.ts'
+      - 'backend/src/apps/**/*'
+      - 'backend/acceptance/**/*'
+      - 'backend/scripts/acceptance/**/*'
+      - '.github/workflows/acceptance-package-schema.yml'
+  schedule:
+    # Apart from the other nightly runs, and not together with the backend suite
+    # (22:03): the whole organisation shares 20 concurrent jobs.
+    - cron: '47 0 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: acceptance-package-schema-${{ github.ref }}

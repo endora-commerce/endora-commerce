@@ -37,7 +37,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `settings:read` | View settings | — |
-| `settings:write` | Edit settings | — |
+| `settings:write` | Edit settings | `assets.read` |
 
 ## Command palette
 
@@ -78,4 +78,4 @@ Run these in the root of an instance. In a checkout of the Endora Commerce repos
 | Command | What it does |
 | --- | --- |
 | `pnpm run cli settings cache-clear` | Flush selected (or all) Redis cache namespaces. |
-| `pnpm run cli settings reencrypt-secrets` | Re-encrypt stored secret setting values into the current format under the current key. |
+| `pnpm run cli settings reencrypt-secrets` | Re-encrypt every value stored under SETTINGS_SECRET_ENCRYPTION_KEY into the current format under the current key. |

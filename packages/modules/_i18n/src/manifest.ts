@@ -226,7 +226,7 @@ export const manifest = defineModuleManifest({
     { code: 'MODULE_NOT_FOUND' },
     { code: 'MODULE_SETTING_READ_ONLY' },
 
-    // T3 — the envelope's generic vocabulary (7). Each of these is what dozens
+    // T3 — the envelope's generic vocabulary (10). Each of these is what dozens
     // of modules answer with for a condition that is about the request rather
     // than about a noun, so its sentence has to be generic and the specific case
     // is a token on it (issue #65) or an interpolated value (issue #161).
@@ -234,6 +234,23 @@ export const manifest = defineModuleManifest({
       'organization_cannot_transact',
       'customer_outside_assignment_scope',
       'reorder_disabled',
+      // `specs/202-product-visibility-rules/` (FR-098, FR-100; research R-25 decision 5) — a
+      // restricted administrator refused an API key; `details.reason` is
+      // `product_visibility_restricted` beside it.
+      'product_visibility_restricted_api_key_create',
+      // … and refused the start of an impersonation (FR-099).
+      'product_visibility_restricted_impersonation_start',
+      // … and refused five product feed actions (spec 202 D27, FR-087): create, duplicate, token
+      // rotate, both file downloads and the delivery target update.
+      'product_visibility_restricted_product_feed_create',
+      'product_visibility_restricted_product_feed_duplicate',
+      'product_visibility_restricted_product_feed_token_rotate',
+      'product_visibility_restricted_product_feed_download',
+      'product_visibility_restricted_product_feed_delivery_update',
+      // … and two more (spec 202 D32, FR-110): generate, and an edit that changes what the feed
+      // selects or prices.
+      'product_visibility_restricted_product_feed_generate',
+      'product_visibility_restricted_product_feed_selection_update',
     ] },
     { code: 'INTERNAL', tokens: ['customer_account_organization_missing'] },
     { code: 'NOT_FOUND' },
@@ -252,6 +269,10 @@ export const manifest = defineModuleManifest({
     { code: 'UNAUTHORIZED' },
     { code: 'VALIDATION_FAILED' },
     { code: 'VERSION_CONFLICT', tokens: ['organization_version_mismatch'] },
+    // Issue #2225 — Postgres deadlock / serialization failure at the HTTP
+    // boundary. The noun is a concurrent write the platform's error envelope
+    // maps; no module owns the SQLSTATE.
+    { code: 'TRANSACTION_CONFLICT' },
 
     // T3 by D-122 — a noun with two claimants or none (8). Identical claimants
     // are the proof: `admin_users` and `customer_accounts` each own an account
@@ -390,23 +411,39 @@ export const manifest = defineModuleManifest({
  * static check script and by `src/db/configured-migrations.ts`; a static import
  * of `I18nService` would pull an ORM-dependent graph into all of them.
  *
- * A fresh `I18nService` per call is correct and not a lost cache:
- * `getMergedBundleForLanguage` revalidates against `MAX(version)` in the table
- * on every read, so the running server picks the new rows up on its next
- * request without having been the instance that wrote them.
+ * A fresh `I18nService` per call is correct and not a lost cache: the running
+ * backends do not read these rows per request, they serve a translation
+ * snapshot, and every one of them drops it on the module state change the
+ * orchestrator publishes after this pass — on a first install and on the
+ * refresh of an installed module alike (D-174, issue #2483).
+ *
+ * **The bundle refresh is all this does.** Moving operators' overrides to the
+ * keys a module renamed (FR-071) runs Commands through the Command Bus, and
+ * re-deriving override statuses (FR-041) reads the sales channels and every
+ * module's overlay sources; a platform command has no composed container to
+ * reach either (D-157.2). Both are completed by the next boot composition or
+ * `i18n:reload` (spec 206 FR-041, amended), so when a bundle changed this pass
+ * says so — on `module:install` the line reaches the command's error channel.
  */
 export const lifecycleParticipant: ModuleLifecycleParticipant<EntityManager> = {
-  async onModuleInstalled({ moduleId, manifest: installed, modulePath, em }) {
+  async onModuleInstalled({ moduleId, manifest: installed, modulePath, em, log }) {
     // The declaration belongs to the module being installed, so the decision
     // is this one's to make: a manifest with no `i18n` block ships no bundle.
     if (!installed.i18n) return;
     const { I18nService } = await import('./backend/services/i18n-service.js');
-    await new I18nService({ em: () => em }).installBundlesForModule(
+    const { changed } = await new I18nService({ em: () => em }).installBundlesForModule(
       moduleId,
       modulePath,
       installed.i18n.bundlesDir,
       em,
     );
+    if (changed.length > 0) {
+      log.info(
+        `translation bundles of "${moduleId}" changed (${changed.join(', ')}); ` +
+          `run \`i18n:reload\` to apply its key renames and re-derive override statuses now, ` +
+          `or they are applied at the next start`,
+      );
+    }
   },
   async onModuleHardUninstalled({ moduleId, em }) {
     // Unconditional, and deliberately not gated on the manifest's `i18n`

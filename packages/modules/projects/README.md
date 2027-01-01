@@ -19,6 +19,7 @@ A module is not imported by application code. The platform discovers the extensi
 | `@endora-commerce/mod-projects/backend` | the composition root the platform calls, with the entities, services, routes and workers it registers |
 | `@endora-commerce/mod-projects/migrations` | the module’s own schema migrations, in the order the platform runs them |
 | `@endora-commerce/mod-projects/tailwind.css` | the Tailwind source declaration for the admin code above |
+| `@endora-commerce/mod-projects/test-support` | development-only — the test doubles, fixtures and volatile tables this module’s own tests need |
 
 ## Depends on
 
@@ -38,9 +39,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
-- `bullmq` ^5
+- `bullmq` ^6
 - `fastify` ^5.11.0
-- `ioredis` ^5
+- `ioredis` ^6
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
 - `react-router-dom` ^7 — *optional*

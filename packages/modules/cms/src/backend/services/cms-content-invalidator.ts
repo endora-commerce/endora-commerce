@@ -52,13 +52,24 @@ export class CmsContentInvalidator {
    * A page changed — named by every slug and path it is, or was, served under.
    * `addressesMoved` (R19D) says a nested page's path moved: the resolver
    * writes that path into the links of other pages, so every page goes.
+   * `pageIds` (213 T089a) names the pages the write wrote, and the descendants
+   * whose address it can move; the change carries them for the URL address
+   * source.
    */
-  async pagesChanged(slugs: Iterable<string>, options: { addressesMoved?: boolean } = {}): Promise<void> {
+  async pagesChanged(
+    slugs: Iterable<string>,
+    options: { addressesMoved?: boolean; pageIds?: Iterable<string> } = {},
+  ): Promise<void> {
     const named = nonEmpty(slugs);
     if (named.length === 0) return;
     await this.cache?.invalidatePagesBySlug(named);
     if (options.addressesMoved) await this.cache?.invalidateAllPages();
-    await this.publish(options.addressesMoved ? { kind: 'page', slugs: named, addressesMoved: true } : { kind: 'page', slugs: named });
+    await this.publish({
+      kind: 'page',
+      slugs: named,
+      ...(options.addressesMoved ? { addressesMoved: true as const } : {}),
+      ...(options.pageIds === undefined ? {} : { pageIds: nonEmpty(options.pageIds) }),
+    });
   }
 
   /**

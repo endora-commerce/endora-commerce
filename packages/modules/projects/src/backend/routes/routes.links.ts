@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { CreateProjectLinkBodySchema, RecordProjectParamsSchema, supportedLanguageOf } from '@endora-commerce/contracts';
+import { CreateProjectLinkBodySchema, RecordProjectParamsSchema } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { LinkService } from '../services/link-service.js';
 import type { RecordProjectService } from '../services/record-project-service.js';
@@ -16,7 +16,8 @@ export interface LinkRoutesDeps {
  *
  * Reading a Project's links is `projects:read`; linking and unlinking
  * `projects:write`. The owner's read code of a kind — `orders:read`,
- * `rfqs:handle`, `crm:read`, `tasks:read` — is asked **by the services**, after
+ * `rfqs:read` or `rfqs:handle` (linking a Quote Request: `rfqs:handle`), `crm:read`,
+ * `tasks:read` — is asked **by the services**, after
  * the owner's presence is decided, never as a route gate: `crm`,
  * `quote_requests` and `tasks` can be switched off, and a gate naming their
  * code would answer 403 where the contract says 503 (D-173). Removing a link
@@ -28,7 +29,7 @@ export async function registerLinkRoutes(app: FastifyInstance, deps: LinkRoutesD
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/projects/:id/links',
     { preHandler: requireAdmin('projects:read') },
-    async (request) => ({ data: await links.list(request.params.id, supportedLanguageOf(await request.responseLanguage())) }),
+    async (request) => ({ data: await links.list(request.params.id, await request.responseLanguage()) }),
   );
 
   app.post<{ Params: { id: string } }>(
@@ -38,7 +39,7 @@ export async function registerLinkRoutes(app: FastifyInstance, deps: LinkRoutesD
       const link = await links.add(
         request.params.id,
         CreateProjectLinkBodySchema.parse(request.body),
-        supportedLanguageOf(await request.responseLanguage()),
+        await request.responseLanguage(),
       );
       reply.code(201);
       return { data: link };

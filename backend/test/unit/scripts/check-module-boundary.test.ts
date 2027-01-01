@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { LEDGER_SHARD_FIXTURE_PREFIX } from '../../helpers/temp-fixture-dirs.js';
 import {
   adminHostFilesWalked,
   adminRegistryLayersWalked,
@@ -2712,7 +2713,7 @@ describe('a shard declares one entry type, and its permanence rule runs over it'
    */
   async function loadWritten(files: Record<string, string>): Promise<LedgerShard[]> {
     const here = fileURLToPath(new URL('.', import.meta.url));
-    const directory = mkdtempSync(join(here, 'ledger-shard-fixture-'));
+    const directory = mkdtempSync(join(here, LEDGER_SHARD_FIXTURE_PREFIX));
     try {
       for (const [name, body] of Object.entries(files)) {
         writeFileSync(join(directory, `${name}.ts`), body);

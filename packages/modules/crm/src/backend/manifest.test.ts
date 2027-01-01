@@ -5,7 +5,7 @@ import { manifest } from '../manifest.js';
 describe('crm manifest', () => {
   it('is an operator-toggleable module, on by default', () => {
     expect(manifest.id).toBe('crm');
-    expect(manifest.activation).toEqual({ settingCode: 'crm.enabled', default: true });
+    expect(manifest.activation).toEqual({ settingCode: 'crm.enabled', default: true, keepsPersonalDataWhileOff: true });
   });
 
   it('declares its activation control as a boolean setting of its own group', () => {
@@ -19,6 +19,12 @@ describe('crm manifest', () => {
       const setting = manifest.settings?.settings.find((s) => s.code === code);
       expect(setting, code).toMatchObject({ groupCode: 'crm', valueType: 'boolean', defaultValue: false });
     }
+  });
+
+  it('declares quote-led mode, platform-wide and off by default (`specs/209-quote-led-crm/` FR-001)', () => {
+    const setting = manifest.settings?.settings.find((s) => s.code === 'crm.quote_led_mode');
+    expect(setting).toMatchObject({ groupCode: 'crm', valueType: 'boolean', defaultValue: false });
+    // `surfaceFlag: true` is asserted once Phase 9 adds the field to the manifest kit.
   });
 
   it('declares what a board card shows, defaulting to the card as it was (User Story 19)', () => {

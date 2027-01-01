@@ -9,9 +9,10 @@ import { TranslationKeyRenamesSchema, isSourcePluralGroup, type TranslationBundl
  * A module that renames a key may ship `<bundlesDir>/renames.json`,
  * `{ "old.key": "new.key" }` (a plural group by its base key), so that the
  * overrides operators wrote for the old key follow it. On every reconcile —
- * boot, `i18n:reload`, `module:install` — each override whose key is a rename
- * source moves to the target, one `i18n.translation_override.renamed` Command
- * each, run by the system. An override is left where it is when:
+ * boot and `i18n:reload`; `module:install` refreshes the bundles only and
+ * leaves this to the next of them (issue #2483) — each override whose key is a
+ * rename source moves to the target, one `i18n.translation_override.renamed`
+ * Command each, run by the system. An override is left where it is when:
  *
  *   - `target_missing` — the module's English bundle has no such key: the
  *     status derivation then lists the override `orphaned`, as it does for any

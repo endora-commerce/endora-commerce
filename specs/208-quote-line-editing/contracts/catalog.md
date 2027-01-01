@@ -47,10 +47,15 @@ group in T029 calls every reader below with one accessory seeded.
 ```ts
 /**
  * The admin/listing thumbnail of each product: thumbnail → base_image → first by position → legacy
- * product_assets (the `resolvePrimaryAssetUrls` chain). Absent key = no image. No policy: vetted ids only.
+ * product_assets (the `resolvePrimaryAssetUrls` chain). One entry per requested id, `null` = no image, as
+ * `baseImageUrls`. No policy: it answers for any id, so callers pass vetted ids only.
  */
-primaryImageUrls(productIds: readonly string[], channelId: string, languageCode?: string): Promise<Map<string, string>>;
+primaryImageUrls(productIds: readonly string[], channelId: string | null, languageCode?: string | null): Promise<Map<string, string | null>>;
 ```
+
+A new required method: callers are unaffected, and an implementation or a test fake of the port outside
+this repository must add it (the changeset says so, T032). `quote_requests` passes only the products of lines
+the requesting admin may see.
 
 ## 3. Admin product list attribute filter (R-8, Q-10, Q-12)
 
@@ -65,7 +70,11 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
   `FILTER_NOT_ALLOWED` with `details[].path = 'filter[attr.<key>]'`.
 - At most 10 keys and 20 values per key; more → 400 `VALIDATION_FAILED`.
 - `<value>` is validated by the attribute's type:
-  - number must parse (else 400);
+  - number (and price) must be a plain decimal: an optional sign, digits with an optional fraction or a
+    bare fraction, an optional exponent (`DECIMAL_NUMBER`, `/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/`
+    after trimming), and finite. `0x10`, `0b1`, `0o7`, `Infinity` and `1e999` answer 400
+    `VALIDATION_FAILED` at `filter[attr.<key>]`, as does any value that does not fit its type (review fix
+    round 2);
   - boolean must be `true`/`false` (else 400);
   - select/multiselect must be an option value;
   - any other type takes any string.
@@ -78,16 +87,38 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
   - number: JSON number and decimal string;
   - boolean: JSON boolean and string.
 - Product- and variant-level predicates are AND-ed. A product is listed once.
-- `pagination.total` and `counts` honour the filter. `resolveProductIds` (bulk "select all matching")
-  shares it.
-- The 202 admin visibility rules (after #2388) apply as to any request of this route, and the variant
+- `pagination.total` and the page honour the filter, and `resolveProductIds` (bulk "select all matching")
+  shares it. **`counts` (the tab badges) do not**: they ignore every filter of the list today, the search
+  included (`#productListCounts(em, visible)`), and stay narrowed by the admin's visibility only (corrected
+  at build, stage 4).
+- A request with an attribute filter counts as `narrowed`, and never takes the `visibilityOnly` shortcut
+  of `listProducts`, which sums the total from the badge rows (they ignore the filter).
+- `POST …/products/resolve-ids` takes the filter in its body as
+  `attributeFilters: [{ key, values: string[] }]` (`adminProductAttributeFiltersSchema`, part of
+  `adminProductListFiltersSchema`), at most 10 entries, 20 values each, 50 in total, a key named once. A
+  list, not a record: an object parse silently drops a key such as `__proto__`, and an ignored filter would
+  hand "select all matching" more products than the list shows.
+- The admin visibility rules (202, merged) apply as to any request of this route, and the variant
   `EXISTS` ANDs 202's variant-qualification predicate (202 FR-040), so a hidden variant cannot make its
-  product match (S1). `resolveProductIds` and `counts` use the same predicate.
+  product match (S1). `resolveProductIds` uses the same predicate; `counts` take the product visibility
+  clause only, as above.
 - Attribute lookup is exact (a `Map` of `listAll()`; a dotted key or `__proto__` is never a prototype
-  hit). There are at most 50 value terms per request in total, and the list and counts queries run
-  under `set local statement_timeout = '5s'`. All values are bound parameters (S8).
-- `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` already returns `isVariantAxis`
-  (`routes.admin.ts` L1122–1130). The filter bar groups on it, so no change is needed there.
+  hit). There are at most 50 value terms per request in total, and the list's page and total statements
+  (and `resolveProductIds`') run with `statement_timeout = '5s'`, set with `set_config(…, true)` inside a
+  transaction of their own (a savepoint inside a caller's) and put back after. All values are bound
+  parameters (S8).
+- **A filter running past those 5 seconds** is not a server fault but an answer about the filter: 400
+  `VALIDATION_FAILED` with `details: [{ path: 'filter', issue: 'attribute_filter_too_broad' }]`, asking to
+  narrow it (a search term, a category, fewer values). Only SQLSTATE `57014` reached under this bound is
+  translated; the original error is logged. The admin picker shows it as a request to narrow the filters,
+  keeping the previous rows and the selection, and offers no Retry, which would rerun the same query
+  (review fix rounds 1 and 2).
+- `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` returned `id`, `key`, `label`,
+  `labelDefault` and `valueType` only (this line used to say it already returned `isVariantAxis`; it did
+  not). Stage 4 adds, additively, `isVariantAxis` on every row and
+  `options: [{ value, label, labelDefault }]` (in option order) on `select`, `multiselect` and `enum` rows
+  (`CTT/catalog/attributes-by-flag-variant-axis-options.test.ts`). The filter bar groups on the first and
+  offers the second.
 - `ProductBrowserQuery` (`AK/product-browser/product-browser-api.ts`) gains
   `attributeFilters?: Record<string, string[]>`, serialised as above. Level is the server's business;
   the client does not send it.

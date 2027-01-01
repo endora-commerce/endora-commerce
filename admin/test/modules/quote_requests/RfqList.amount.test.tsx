@@ -36,7 +36,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       patch: vi.fn(),
       delete: vi.fn(),
     },
-    useAuth: () => ({ me: { role: { code: 'platform_admin' } } }),
+    useAuth: () => ({ me: { role: { code: 'platform_admin' } }, hasPermission: () => true }),
   };
 });
 
@@ -129,17 +129,19 @@ describe.each(['en', 'pl'] as const)('RfqList — the amount and its agreement m
     );
     const rowOf = (n: number) => screen.getByText(`#QR-${n}`).closest('tr')!;
     await screen.findByText('#QR-1');
-    // The Total column: RFQ, Organization, Payer, Customer, Status, Lines, Currency, Total (199 R3-R8).
-    const total = (n: number) => within(rowOf(n)).getAllByRole('cell')[7]!;
+    // The Total column: RFQ, Organization, Payer, Customer, Status, Origin, Lines, Currency, Total (199 R3-R8).
+    const total = (n: number) => within(rowOf(n)).getAllByRole('cell')[8]!;
 
-    expect(total(1)).toHaveTextContent(/^33,50\sPLN$/);
+    // Issue #2604 — in the admin language's conventions, not Polish for everyone.
+    const money = (whole: number, part: string): string => (language === 'en' ? `PLN\\s${whole}\\.${part}` : `${whole},${part}\\szł`);
+    expect(total(1)).toHaveTextContent(new RegExp(`^${money(33, '50')}$`));
     expect(within(rowOf(1)).queryByText(partial)).toBeNull();
     expect(within(rowOf(1)).queryByText(notYet)).toBeNull();
 
-    expect(total(2)).toHaveTextContent(/^35,00\sPLN/);
+    expect(total(2)).toHaveTextContent(new RegExp(`^${money(35, '00')}`));
     expect(within(rowOf(2)).getByText(partial)).toBeInTheDocument();
 
-    expect(total(3)).toHaveTextContent(/^39,00\sPLN/);
+    expect(total(3)).toHaveTextContent(new RegExp(`^${money(39, '00')}`));
     expect(within(rowOf(3)).getByText(notYet)).toBeInTheDocument();
 
     expect(total(4)).toHaveTextContent(/^—$/);

@@ -16,32 +16,8 @@ import {
   type StatusTransitionRecord,
 } from '../domain/status-authorship.js';
 import { ORDER_STATUS_TRANSITION_ACTION } from './order-transition-service.js';
+import { statusTransitionRecordOf, type OrderTransitionHistoryReader } from './order-transition-history.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
-
-/**
- * The audit read this service needs, narrowed to the one call (issue #284).
- *
- * `audit_log_entries` is a kernel table and a module may relate into the
- * kernel, so this is the kernel's own `AuditPort` seen through the single
- * method that is used — structural, so nothing here depends on the writer half
- * and a unit test can hand over a list of rows without an EntityManager.
- */
-export interface OrderTransitionHistoryReader {
-  findByObjectIds(input: {
-    action: string;
-    objectType: string;
-    objectIds: readonly string[];
-  }): Promise<
-    ReadonlyArray<{
-      objectId: string;
-      actedAt: Date;
-      stateAfter?: Record<string, unknown> | null;
-      actorAdminUserId?: string | null;
-      impersonatedCustomerAccountId?: string | null;
-      actorCustomerAccountId?: string | null;
-    }>
-  >;
-}
 
 /**
  * The lifecycle write the buyer's cancellation runs, answered as an outcome:
@@ -230,6 +206,7 @@ export class CustomerOrderCancellationService {
     for (const order of own) {
       const permitted = isBuyerCancellable({
         paymentStatus: order.paymentStatus,
+        total: order.total,
         status: order.status,
         initialStatusCode,
         statusOnFailure: failureStatusOf(order),
@@ -285,27 +262,7 @@ export class CustomerOrderCancellationService {
       objectType: 'order',
       objectIds: [...currentStatusByOrder.keys()],
     });
-    const records: StatusTransitionRecord[] = entries.map((entry) => ({
-      orderId: entry.objectId,
-      actedAt: entry.actedAt,
-      statusAfter: readStatus(entry.stateAfter),
-      actorAdminUserId: entry.actorAdminUserId ?? null,
-      impersonatedCustomerAccountId: entry.impersonatedCustomerAccountId ?? null,
-      actorCustomerAccountId: entry.actorCustomerAccountId ?? null,
-      source: readSource(entry.stateAfter),
-    }));
+    const records: StatusTransitionRecord[] = entries.map(statusTransitionRecordOf);
     return currentStatusAuthors(records, currentStatusByOrder);
   }
-}
-
-/** `stateAfter.status` when the entry carries a readable one, else `null`. */
-function readStatus(state: Record<string, unknown> | null | undefined): string | null {
-  const status = state?.['status'];
-  return typeof status === 'string' ? status : null;
-}
-
-/** `stateAfter.source` when the entry carries a code, else `null`. */
-function readSource(state: Record<string, unknown> | null | undefined): string | null {
-  const source = state?.['source'];
-  return typeof source === 'string' ? source : null;
 }

@@ -17,7 +17,10 @@ import type {
   TranslateOptions,
 } from '@endora-commerce/contracts';
 import {
+  accountMessageLanguage,
+  pickOperatorText,
   storefrontPagePathFor,
+  translationLanguageOf,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import {
@@ -106,6 +109,7 @@ const CENTRE_SENTENCES: Readonly<Record<QuoteRequestNotificationChange, (number:
   revised: (number) => `Your offer for quote request ${number} is ready`,
   approved: (number) => `Quote request ${number} was approved`,
   canceled: (number) => `Quote request ${number} was canceled`,
+  variant_completed: (number) => `Quote request ${number} has been completed by the seller`,
 };
 
 /** The changes the centre has a sentence for — every one the matrix writes a `customer_in_app` record for. */
@@ -244,10 +248,12 @@ export interface ChannelAdapterDeps {
   channels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
   /**
    * A channel's storefront address: `sales_channels.storefront_url`, then
-   * `STOREFRONT_BASE_URL` (`resolveCustomerStorefrontUrl`); `null` when neither
+   * `STOREFRONT_BASE_URL` (`storefrontAddressFor`); `null` when neither
    * is configured, and the customer e-mail then carries no link.
    */
   storefrontUrl: (salesChannelId: string) => Promise<string | null>;
+  /** The time zone the request's channel writes its dates in, the platform's for none (issue #2991). */
+  timeZone: (salesChannelId: string | null) => Promise<string>;
   /**
    * The Admin UI's base address, read per send; `null` when it is not
    * configured, and the operator e-mail then carries no link. The platform's
@@ -270,22 +276,16 @@ function customerName(account: CustomerAccountRecord | null): string {
   return [account.firstName, account.lastName].filter(Boolean).join(' ').trim() || account.email;
 }
 
-/** An Admin UI language preference as an e-mail language: Polish for Polish, English for everything else. */
-export function operatorEmailLanguage(preferredLanguage: string | null): 'en-US' | 'pl-PL' {
-  const primary = preferredLanguage?.split('-', 1)[0]?.trim().toLowerCase();
-  return primary === 'pl' ? 'pl-PL' : 'en-US';
-}
-
-/** A channel's name in `language`, falling back through its primary subtag and its default language. */
+/**
+ * A channel's name in the e-mail's `language`, in the operator-text order (issue
+ * #2457, `pickOperatorText`): the exact tag, then a name of the same primary
+ * language, then the name in the channel's default language, then the English
+ * name, then the code — never a name in a third language. A language that is not
+ * enabled is read as English, the language the e-mail's body is then sent in.
+ */
 function channelName(channel: Pick<SalesChannel, 'name' | 'defaultLanguage' | 'code'>, language: string): string {
-  const primary = language.split('-', 1)[0]?.toLowerCase();
-  return (
-    channel.name[language] ??
-    Object.entries(channel.name).find(([tag]) => tag.split('-', 1)[0]?.toLowerCase() === primary)?.[1] ??
-    channel.name[channel.defaultLanguage] ??
-    Object.values(channel.name)[0] ??
-    channel.code
-  );
+  const reader = messageLanguageOf(language) === translationLanguageOf(language) ? language : 'en';
+  return pickOperatorText(channel.name, reader, channel.name[channel.defaultLanguage]).trim() || channel.code;
 }
 
 export function createChannelAdapters(deps: ChannelAdapterDeps): Record<DeliveredChannel, ChannelAdapter> {
@@ -327,13 +327,14 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
     const { em, rfq, sourceEvent } = context;
     const payload = sourceEvent.payload;
     const previousId = typeof payload['sourceRfqId'] === 'string' ? payload['sourceRfqId'] : null;
-    const [organization, actor, previous, revision] = await Promise.all([
+    const [organization, actor, previous, revision, timeZone] = await Promise.all([
       deps.organizations.findById(rfq.organizationId),
       sourceEvent.actorCustomerAccountId
         ? deps.customerAccounts.findById(sourceEvent.actorCustomerAccountId)
         : Promise.resolve(null),
       previousId ? em.findOne(QuoteRequest, { id: previousId }) : Promise.resolve(null),
       sourceEvent.revisionId ? em.findOne(QuoteRequestRevision, { id: sourceEvent.revisionId }) : Promise.resolve(null),
+      deps.timeZone(rfq.salesChannelId ?? null),
     ]);
     return {
       organizationName: organization?.name ?? '',
@@ -342,7 +343,7 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
       previousNumber: previous ? quoteRequestNumber(previous) : '',
       revisionNumber: String(revision?.revisionNumber ?? rfq.currentRevisionNumber),
       reason: typeof payload['reason'] === 'string' ? payload['reason'] : '',
-      validUntil: formatQuoteDate(rfq.expiresAt?.toISOString() ?? null, language),
+      validUntil: formatQuoteDate(rfq.expiresAt?.toISOString() ?? null, language, timeZone),
     };
   };
 
@@ -411,7 +412,9 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
       async deliver(context) {
         const admin = await handler(context.record.recipientId);
         if (!admin || !admin.email) return { status: 'skipped_no_recipient' };
-        const language = operatorEmailLanguage(admin.preferredLanguage);
+        // The administrator's saved admin language while it is enabled, else
+        // English — none saved included (issue #2457).
+        const language = messageLanguageOf(admin.preferredLanguage);
         const known = await facts(context, await channelOf(context.rfq), language);
         const lineCount = await context.em.count(QuoteRequestItem, { quoteRequestId: context.rfq.id });
         // The bell entry's address, made absolute on `ADMIN_BASE_URL` — or no
@@ -446,9 +449,10 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
         const { rfq, record } = context;
         const account = await viewer(rfq, record.recipientId);
         if (!account || !account.email) return { status: 'skipped_no_recipient' };
-        // The request's channel decides the language (FR-021); without one, English.
+        // The recipient's language while the request's channel offers it, else that
+        // channel's default (FR-021, issue #3346).
         const channel = await channelOf(rfq);
-        const language = channel?.defaultLanguage || 'en-US';
+        const language = accountMessageLanguage(channel, account.preferredLanguage);
         const known = await facts(context, channel, language);
         const base = channel ? (await deps.storefrontUrl(channel.id))?.trim().replace(/\/+$/, '') ?? '' : '';
         // Issue #2003 — the request's page in the e-mail's language, under the
@@ -517,13 +521,14 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
         // The centre's re-check: a push needs no e-mail address either.
         const account = await viewer(rfq, record.recipientId);
         if (!account) return { status: 'skipped_no_recipient' };
-        // The centre's sentence, rendered once in the channel's default language
-        // (matrix §2): the device shows it as it is. A request raised with no
-        // channel is pushed on the system default channel, so in its language.
+        // The centre's sentence, rendered once in the recipient's language as the
+        // e-mail is (matrix §2, issue #3346): the device shows it as it is. A request
+        // raised with no channel is pushed on the system default channel, so that
+        // channel's languages count.
         const channel = rfq.salesChannelId
           ? await deps.channels.getById(rfq.salesChannelId)
           : await deps.channels.getSystemDefault();
-        const language = pushLanguage(channel?.defaultLanguage);
+        const language = pushLanguage(accountMessageLanguage(channel, account.preferredLanguage));
         const text = quoteRequestCentreText(record.change, quoteRequestNumber(rfq));
         // Spec 206 (FR-008 c) — composed outside any request: worded for the
         // channel whose language it is pushed in.

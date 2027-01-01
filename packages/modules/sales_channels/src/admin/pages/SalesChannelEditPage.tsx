@@ -17,6 +17,8 @@ import {
   ChannelIdentityForm,
   type ChannelIdentityFormValue,
 } from '../components/ChannelIdentityForm.js';
+import { ChannelTimeZone } from '../components/ChannelTimeZone.js';
+import { DeleteBlockedByDefault, defaultRefusal, type DefaultRefusal } from '../components/DeleteBlockedByDefault.js';
 import { DefaultChannelBadge } from '../components/DefaultChannelBadge.js';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -64,6 +66,7 @@ export function SalesChannelEditPage(): ReactNode {
   const [loading, setLoading] = useState(!isCreate);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteBlocked, setDeleteBlocked] = useState<DefaultRefusal | null>(null);
 
   useEffect(() => {
     if (isCreate) return;
@@ -98,7 +101,7 @@ export function SalesChannelEditPage(): ReactNode {
       try {
         const created = await salesChannelsClient.create({
           code: value.code,
-          name: { 'en-US': value.name },
+          name: value.name,
           ...(value.themeCode ? { themeCode: value.themeCode } : {}),
           languages: value.languages,
           defaultLanguage: value.defaultLanguage,
@@ -146,6 +149,23 @@ export function SalesChannelEditPage(): ReactNode {
     }
   }, [channel, setChannelFromToggle, t]);
 
+  /** Moves the records only this channel has to the default one and deletes the channel. */
+  const deleteWithRebind = useCallback(async (): Promise<void> => {
+    if (!channel) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await salesChannelsClient.delete(channel.code, { fallbackToDefault: true });
+      navigate('/sales-channels');
+    } catch (err) {
+      const blocked = defaultRefusal(err);
+      setDeleteBlocked(blocked);
+      if (!blocked) setError(err instanceof ApiError ? err.envelope.error.message : t('edit.error.delete'));
+    } finally {
+      setSaving(false);
+    }
+  }, [channel, navigate, t]);
+
   const handleDelete = useCallback(async (): Promise<void> => {
     if (!channel || channel.systemDefault) return;
     const ok = await confirm({
@@ -156,6 +176,7 @@ export function SalesChannelEditPage(): ReactNode {
     if (!ok) return;
     setSaving(true);
     setError(null);
+    setDeleteBlocked(null);
     try {
       try {
         await salesChannelsClient.delete(channel.code, { fallbackToDefault: false });
@@ -174,11 +195,8 @@ export function SalesChannelEditPage(): ReactNode {
             confirmLabel: t('edit.action.rebindAndDelete'),
             destructive: true,
           });
-          if (rebind) {
-            await salesChannelsClient.delete(channel.code, { fallbackToDefault: true });
-          } else {
-            return;
-          }
+          if (rebind) await deleteWithRebind();
+          return;
         } else {
           throw err;
         }
@@ -189,7 +207,7 @@ export function SalesChannelEditPage(): ReactNode {
     } finally {
       setSaving(false);
     }
-  }, [channel, navigate, confirm, t, tc]);
+  }, [channel, navigate, confirm, deleteWithRebind, t, tc]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('edit.loading')}</p>;
@@ -248,6 +266,14 @@ export function SalesChannelEditPage(): ReactNode {
           ) : null
         }
       />
+      {deleteBlocked ? (
+        <DeleteBlockedByDefault
+          blocked={deleteBlocked}
+          busy={saving}
+          onDelete={() => void deleteWithRebind()}
+          onCancel={() => { setDeleteBlocked(null); }}
+        />
+      ) : null}
       {channel && !isCreate ? (
         // Feature 180, WP-9 — one save session per channel, the existing-channel branch only:
         // a create form has no id and mounts no zone.
@@ -349,7 +375,7 @@ function ChannelEditSection({
               try {
                 const updated = await salesChannelsClient.update(channel.code, {
                   expectedVersion: channel.version,
-                  name: { 'en-US': value.name },
+                  name: value.name,
                   ...(value.themeCode !== undefined ? { themeCode: value.themeCode || null } : {}),
                   languages: value.languages,
                   defaultLanguage: value.defaultLanguage,
@@ -417,6 +443,7 @@ function ChannelEditSection({
         }}
         after={
           <div ref={zoneRef} style={{ marginTop: 24 }}>
+            <ChannelTimeZone channelCode={channel.code} saveSession={session.handle} />
             {/* Feature 091 / P7c — the place below this screen's identity form.
                 `inventory` contributes its warehouse routing panel here; this screen
                 used to import that panel out of `admin/src/modules/warehouses/`. The

@@ -20,10 +20,10 @@ const order: OrderSummary = {
   organizationId: 'org-1',
   status: 'new',
   paymentStatus: 'awaiting_payment',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'pickup', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'bank_transfer', name: {}, kind: 'bank_transfer' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'pickup', name: 'Method', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'bank_transfer', name: 'Method', kind: 'bank_transfer' },
   items: [
     {
       id: 'i1',
@@ -60,6 +60,8 @@ vi.mock('../../lib/api/orders', async () => {
   );
   return { ...actual, getMyOrder: async () => currentOrder };
 });
+const getOrderTransferDetails = vi.fn(async (): Promise<unknown> => ({ kind: 'sent_by_shop' }));
+vi.mock('../../lib/api/invoices', () => ({ getOrderTransferDetails }));
 vi.mock('../../components/analytics/EcommerceTrackers', () => ({
   PurchaseTracker: ({
     order: payload,
@@ -80,6 +82,36 @@ async function renderSuccessPage(): Promise<string> {
   return renderToString(element as React.ReactElement);
 }
 
+describe('checkout success page — how to pay by transfer (issue #3291)', () => {
+  beforeEach(() => {
+    currentOrder = order;
+    getOrderTransferDetails.mockClear();
+  });
+
+  it('shows the account the API answers for the order', async () => {
+    getOrderTransferDetails.mockResolvedValueOnce({ kind: 'account', bankName: '', bankAccount: '00 1111', swift: '', title: 'ORD-4001-2026' });
+    expect(await renderSuccessPage()).toContain('00 1111');
+    expect(getOrderTransferDetails).toHaveBeenCalledWith('session-cookie', order.id);
+  });
+
+  it('says nothing of a transfer when the order awaits none', async () => {
+    getOrderTransferDetails.mockResolvedValueOnce(null);
+    expect(await renderSuccessPage()).not.toContain('bank transfer');
+  });
+
+  it('says nothing of a transfer for an order with nothing to pay, whatever the API would answer (#3575)', async () => {
+    currentOrder = { ...order, total: 0, status: 'paid', paymentStatus: 'paid' };
+    expect(await renderSuccessPage()).not.toContain('bank transfer');
+    expect(getOrderTransferDetails).not.toHaveBeenCalled();
+  });
+
+  it('asks for nothing when the order is paid another way', async () => {
+    currentOrder = { ...order, paymentMethod: { id: 'p2', code: 'cod', name: 'Method', kind: 'pickup' } };
+    await renderSuccessPage();
+    expect(getOrderTransferDetails).not.toHaveBeenCalled();
+  });
+});
+
 describe('checkout success page — GA4 purchase conversion (issue #277)', () => {
   beforeEach(() => {
     currentOrder = order;
@@ -95,7 +127,7 @@ describe('checkout success page — GA4 purchase conversion (issue #277)', () =>
     currentOrder = {
       ...order,
       paymentStatus: 'paid',
-      paymentMethod: { id: 'p3', code: 'stripe_card', name: {}, kind: 'gateway' },
+      paymentMethod: { id: 'p3', code: 'stripe_card', name: 'Method', kind: 'gateway' },
     };
     expect(await renderSuccessPage()).toContain('data-transaction="ORD-4001-2026"');
   });
@@ -104,7 +136,7 @@ describe('checkout success page — GA4 purchase conversion (issue #277)', () =>
     currentOrder = {
       ...order,
       paymentStatus: 'awaiting_payment',
-      paymentMethod: { id: 'p3', code: 'stripe_card', name: {}, kind: 'gateway' },
+      paymentMethod: { id: 'p3', code: 'stripe_card', name: 'Method', kind: 'gateway' },
     };
     expect(await renderSuccessPage()).not.toContain('data-purchase-tracker');
   });

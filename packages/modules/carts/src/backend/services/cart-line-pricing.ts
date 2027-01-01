@@ -1,6 +1,7 @@
 import { compareDecimals, unitPriceHalfUp } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  CatalogProductReadPort,
   CatalogProductRecord,
   LinePricesPort,
   LinePriceResult,
@@ -8,6 +9,8 @@ import type {
   ProductDisplayModePort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import type { Cart } from '../entities/cart.entity.js';
+import type { CartItem } from '../entities/cart-item.entity.js';
 
 /**
  * What a cart line may cost at its **current** quantity — the one answer
@@ -229,6 +232,65 @@ export class CartLinePricing {
   }
 }
 
+/** What pricing a cart's lines reads of a line. */
+export type PricedCartLine = Pick<CartItem, 'id' | 'productId' | 'variantId' | 'quantity'>;
+
+/**
+ * What each of a signed-in buyer's cart lines may be ordered at now, by line id, in
+ * the context the cart is priced in; a line whose product is gone has no answer.
+ * Placement compares the stored prices with it, and the approval limit is judged on
+ * it, so both speak of one price.
+ */
+export async function currentCartLinePrices<T extends PricedCartLine>(
+  reads: { readonly linePricing: CartLinePricing; readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds'> },
+  em: EntityManager,
+  input: {
+    readonly organizationId: string | null;
+    readonly cart: Pick<Cart, 'id' | 'salesChannelId' | 'customerAccountId' | 'buyingForOrganizationId' | 'buyingForTerms'>;
+    readonly items: readonly T[];
+    readonly agreement: (item: T) => CartLineAgreement;
+  },
+): Promise<{ answers: Map<string, CartLinePriceAnswer>; products: CatalogProductRecord[] }> {
+  const { cart, items } = input;
+  if (!cart.salesChannelId) {
+    throw new Error(`[carts] cart ${cart.id} records no sales channel to price it on.`);
+  }
+  // Placement is a signed-in buyer's, whoever places it.
+  // D-287 P0 — the basket's customer, whose own group the lines were added
+  // at; the drift check must price on it too or it would report drift on
+  // every line of a customer with their own group.
+  const ctx = await reads.linePricing.contextFor(em, {
+    organizationId: input.organizationId,
+    signedIn: true,
+    salesChannelId: cart.salesChannelId,
+    customerAccountId: cart.customerAccountId ?? null,
+    // `specs/182-related-payers/` FR-117 — the drift check prices in the cart's context.
+    pricingOrganizationId: cart.buyingForTerms === 'payer' ? (cart.buyingForOrganizationId ?? null) : null,
+  });
+  const products = await reads.catalogProducts.findByIds([...new Set(items.map((it) => it.productId))]);
+  const productById = new Map(products.map((p) => [p.id, p]));
+  // D-287 P0 — every line in one batched resolution; it was one per line,
+  // inside the placement transaction.
+  const answers = await reads.linePricing.orderablePrices(
+    ctx,
+    items.flatMap((item) => {
+      const product = productById.get(item.productId);
+      return product
+        ? [
+            {
+              key: item.id,
+              product,
+              variantId: item.variantId ?? null,
+              quantity: item.quantity,
+              agreed: input.agreement(item),
+            },
+          ]
+        : [];
+    }),
+  );
+  return { answers, products };
+}
+
 /** The agreed price, when the line holds the quantity it was agreed for. */
 export function agreedUnitPriceFor(
   quantity: number,
@@ -267,4 +329,21 @@ export function agreementOf(item: {
     unitPrice: item.agreedUnitPrice ?? null,
     currency: item.agreedCurrency ?? null,
   };
+}
+
+/** What a stored line's price becomes, by line id. */
+export type StoredLinePrices = ReadonlyMap<string, Pick<CartItem, 'unitPrice' | 'currency'> & { priceSource: CartItem['priceSource'] | null }>;
+
+/** Stores `prices` on `lines`, flushing nothing; a line it does not name keeps its price. */
+export function storeLinePrices(lines: readonly CartItem[], prices: StoredLinePrices): boolean {
+  let changed = false;
+  for (const line of lines) {
+    const price = prices.get(line.id);
+    if (!price) continue;
+    if (storedPriceDiffers(line, price)) changed = true;
+    line.unitPrice = price.unitPrice;
+    line.currency = price.currency;
+    line.priceSource = price.priceSource ?? null;
+  }
+  return changed;
 }

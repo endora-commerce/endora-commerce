@@ -5,11 +5,30 @@ title: Product links
 # Product links
 
 Directed links between Products that drive cross-merchandising on the
-PDP and cart. Three kinds:
+PDP and cart, and an admin-only list of accessories. Four kinds:
 
 - **Related** — "Related products" section on the PDP
 - **Up-sell** — "You might also like" on the PDP
 - **Cross-sell** — "You may also need" on the cart page
+- **Accessory** — admin-only: kept for the admin panel and never shown to customers. No admin
+  screen suggests accessories yet; the suggestions for a quote are available through the admin
+  API (the Quote Requests module's *Accessory suggestions*).
+
+In the admin, the product editor's links tab lists each kind in its own sub-table, accessories
+last, and adds a link of any kind with the same form. The same target may be linked under
+several kinds — for example as both a cross-sell and an accessory — and each link is added,
+ordered and removed on its own.
+
+## Accessories stay in the admin {#accessories-stay-in-the-admin}
+
+Only the admin link routes read and write `accessory`. Every other reader — the storefront
+`GET /api/v1/catalog/products/:idOrSlug/links` (where `?kind=accessory` answers `400`), the
+product detail's `links`, the API-key external detail, the cart up-sell strip, and the ports
+`catalogProductReadPort.listLinksBySourceIds` and `productLinkService` — reads one positive list
+of the three public kinds, so a link kind added later is private by default. The published
+`ProductLinkKind` keeps its three members; the admin schemas use `adminProductLinkKindSchema`.
+Admin features read accessories through `catalogProductReadPort.listAccessoryLinksBySourceIds`.
+Product duplication copies accessory links with the rest.
 
 ## DB-level guarantees
 
@@ -20,7 +39,9 @@ impossible:
   appear once per kind, never twice for the same kind
 - `CHECK source_product_id <> target_product_id` — defence-in-depth
   against self-links beyond the API-layer guard
-- `CHECK kind IN ('related','up_sell','cross_sell')`
+- `CHECK kind IN ('related','up_sell','cross_sell','accessory')` — widened from three kinds by
+  `20261216T101034_catalog_product_link_accessory_kind.ts`, whose `down()` deletes accessory
+  links before restoring the three-kind check
 
 Both FK columns cascade on product delete: link rows have no value when
 either side is gone.
@@ -29,11 +50,11 @@ either side is gone.
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/admin/catalog/products/:id/links?kind=...` | admin | List links optionally filtered by kind |
+| `GET /api/v1/admin/catalog/products/:id/links?kind=...` | admin | List links of every kind, accessories included, optionally filtered by kind |
 | `POST /api/v1/admin/catalog/products/:id/links` | admin | Bulk create — all-or-nothing transaction |
 | `DELETE /api/v1/admin/catalog/products/:id/links/:linkId` | admin | Remove a single link |
 | `PUT /api/v1/admin/catalog/products/:id/links/:kind/order` | admin | Reorder by id list |
-| `GET /api/v1/catalog/products/:idOrSlug/links?kind=...` | storefront | Storefront read; archived/channel-restricted targets filtered server-side |
+| `GET /api/v1/catalog/products/:idOrSlug/links?kind=...` | storefront | Storefront read of the three public kinds; archived/channel-restricted targets filtered server-side; `?kind=accessory` answers `400` |
 
 ## Bulk create semantics
 

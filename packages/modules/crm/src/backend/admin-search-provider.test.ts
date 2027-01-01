@@ -83,3 +83,38 @@ describe('crm admin search provider — mapping', () => {
     });
   });
 });
+
+describe('crm admin search provider — a quote’s opportunity (`specs/209-quote-led-crm/` R-13)', () => {
+  it('leads an active quote’s opportunity to its quote, and every other one to its own screen', async () => {
+    const classic: OpportunityAdminSearchRow = { ...row, id: 'o2', number: 'SZ-0002' };
+    const activeQuotes = vi.fn(async () => new Map([['o1', { id: 'q1', businessId: 'ZO/2026/000001' }]]));
+    const mayOpenQuotes = vi.fn(async (adminUserId: string) => adminUserId === 'handler');
+    const provider = createOpportunityAdminSearchProvider({
+      search: async () => ({ rows: [row, classic], hasMore: false }),
+      activeQuotes,
+      mayOpenQuotes,
+    });
+    const result = await provider.search(query({ adminUserId: 'handler' }));
+    expect(activeQuotes).toHaveBeenCalledWith(['o1', 'o2']);
+    expect(mayOpenQuotes).toHaveBeenCalledWith('handler');
+    expect(result.hits.map((hit) => hit.targetRoute)).toEqual(['/quote-requests/q1', '/crm/opportunities/o2']);
+  });
+
+  it('keeps the CRM’s route for a searcher who may not open quotes — never a link to a page they cannot open (A-4)', async () => {
+    const provider = createOpportunityAdminSearchProvider({
+      search: async () => ({ rows: [row], hasMore: false }),
+      activeQuotes: async () => new Map([['o1', { id: 'q1', businessId: 'ZO/2026/000001' }]]),
+      mayOpenQuotes: async () => false,
+    });
+    expect((await provider.search(query({ adminUserId: 'seller' }))).hits.map((hit) => hit.targetRoute)).toEqual([
+      '/crm/opportunities/o1',
+    ]);
+  });
+
+  it('asks nothing when there is no hit', async () => {
+    const activeQuotes = vi.fn(async () => new Map<string, { id: string; businessId: string }>());
+    const provider = createOpportunityAdminSearchProvider({ search: async () => ({ rows: [], hasMore: false }), activeQuotes });
+    await provider.search(query());
+    expect(activeQuotes).not.toHaveBeenCalled();
+  });
+});

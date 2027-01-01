@@ -3,12 +3,14 @@ import type {
   CandidateWarehouse,
   ChannelWarehouse,
   InventoryStockReadPort,
+  OrganizationRestrictionPort,
   StockLevelRecord,
   WarehouseChannelAssignmentRecord,
   WarehouseRecord,
 } from '@endora-commerce/contracts';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
+import { countedRows, perVariantProducts, productStockMode } from './stock-scope.js';
 import {
   DEFAULT_WAREHOUSE_CODE,
   DEFAULT_WAREHOUSE_ID,
@@ -32,18 +34,27 @@ import { WarehouseChannelAssignment } from '../entities/warehouse-channel-assign
  * in another module's transaction.
  */
 export class InventoryStockReadService implements InventoryStockReadPort {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /** Whose warehouses an organization may order from; `organizations` is a declared dependency. */
+    private readonly organizationRestriction: OrganizationRestrictionPort,
+  ) {}
 
   async listStockForProducts(
     productIds: readonly string[],
     options?: { warehouseId?: string },
   ): Promise<StockLevelRecord[]> {
     if (productIds.length === 0) return [];
-    const rows = await this.emFactory().find(StockLevel, {
+    const em = this.emFactory();
+    const rows = await em.find(StockLevel, {
       productId: { $in: [...productIds] },
       ...(options?.warehouseId ? { warehouseId: options.warehouseId } : {}),
     });
-    return rows.map(toStockLevelRecord);
+    const perVariant = await perVariantProducts(em, productIds);
+    return rows.map((row) => ({
+      ...toStockLevelRecord(row),
+      counted: !row.retiredAt && Boolean(row.variantId) === perVariant.has(row.productId),
+    }));
   }
 
   /**
@@ -152,6 +163,15 @@ export class InventoryStockReadService implements InventoryStockReadPort {
     ];
   }
 
+  async listOrderWarehouses(salesChannelId: string, organizationId: string | null): Promise<ChannelWarehouse[]> {
+    const ofChannel = await this.listChannelWarehouses(salesChannelId);
+    if (organizationId === null) return ofChannel;
+    // No `catch`: a failed read refuses the order rather than reading as "no limit".
+    const assigned = await this.organizationRestriction.allowedIdsFor(organizationId, 'warehouseIds');
+    if (assigned === null || assigned.length === 0) return ofChannel;
+    return ofChannel.filter(({ warehouseId }) => assigned.includes(warehouseId));
+  }
+
   async candidatesFor(input: {
     productId: string;
     variantId?: string | null;
@@ -177,19 +197,26 @@ export class InventoryStockReadService implements InventoryStockReadPort {
     );
     if (warehouses.length === 0) return [];
 
+    // Issue #3558 — the row the variant draws on. While the variants share the product's stock,
+    // whatever is reserved on any row of the product is taken off its quantity, as at placement.
+    const shared = (await productStockMode(em, input.productId)) === 'shared';
+    const stockVariantId = shared ? null : (input.variantId ?? null);
     const stock = await em.find(StockLevel, {
       productId: input.productId,
-      variantId: input.variantId ?? null,
+      ...(shared ? {} : { variantId: stockVariantId }),
       warehouseId: { $in: warehouses.map((w) => w.id) },
     });
-    const byWarehouse = new Map(stock.map((s) => [s.warehouseId, s]));
+    const byWarehouse = new Map<string, number>();
+    for (const row of stock) {
+      const onHand = (row.variantId ?? null) === stockVariantId ? row.onHand : 0;
+      byWarehouse.set(row.warehouseId, (byWarehouse.get(row.warehouseId) ?? 0) + onHand - row.reserved);
+    }
 
     return warehouses.map((warehouse) => {
-      const level = byWarehouse.get(warehouse.id);
       return {
         warehouseId: warehouse.id,
         warehouseCode: warehouse.code,
-        available: level ? level.onHand - level.reserved : 0,
+        available: byWarehouse.get(warehouse.id) ?? 0,
         isDefault: defaultIds.has(warehouse.id),
       };
     });
@@ -211,7 +238,7 @@ export class InventoryStockReadService implements InventoryStockReadPort {
     const threshold = quotedColumn(columns.lowStockThreshold);
     // `count(*) > 0`: an aggregate without `group by` answers one row even over
     // no rows, and a product with no stock row is neither low nor out.
-    const stocked = `select 1 from stock_levels sl where sl.product_id = ${productId} having count(*) > 0`;
+    const stocked = `select 1 from stock_levels sl where sl.product_id = ${productId} and ${countedRows('sl')} having count(*) > 0`;
     if (state === 'out') {
       return {
         sql: `(${manageStock} is not false and exists (${stocked} and coalesce(sum(sl.on_hand), 0) <= 0))`,

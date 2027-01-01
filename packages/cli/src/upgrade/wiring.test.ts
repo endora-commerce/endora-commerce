@@ -138,16 +138,43 @@ describe('planWiring / applyWiringPlan', () => {
     expect(read(root, 'admin/tsconfig.json')).toContain('../apps/*/modules/*/admin/**/*');
   });
 
-  it("reports an edited admin/vite.config.ts and leaves it, while main.tsx still moves", () => {
+  // #1958: `main.tsx` imports an alias only the new `vite.config.ts` provides, so the
+  // admin wiring files move together or not at all.
+  it.each(['admin/vite.config.ts', 'admin/src/main.tsx', 'admin/tsconfig.json'])(
+    'leaves every admin wiring file as it is while %s is edited, and reports each one',
+    (editedPath) => {
+      const root = instance0112();
+      const admin = ['admin/src/main.tsx', 'admin/vite.config.ts', 'admin/tsconfig.json'];
+      const edited = `${read(root, editedPath)}${editedPath.endsWith('.json') ? '\n' : '// mine\n'}`;
+      writeFileSync(join(root, editedPath), edited, 'utf8');
+      const before = Object.fromEntries(admin.map((path) => [path, read(root, path)]));
+
+      const plan = planWiring(root);
+      expect(plan.changes.map((change) => change.what)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^admin\//)]));
+      expect(plan.edited.filter((entry) => entry.what.startsWith('admin/')).map((entry) => entry.what).sort()).toEqual(
+        [...admin].sort(),
+      );
+      const heldBack = plan.edited.filter((entry) => entry.what.startsWith('admin/') && entry.what !== editedPath);
+      for (const entry of heldBack) expect(entry.remedy).toContain(editedPath);
+
+      applyWiringPlan(plan);
+      for (const path of admin) expect(read(root, path), path).toBe(before[path]);
+      // The backend wiring still moves.
+      expect(read(root, 'backend/src/index.ts')).toBe(currentWiring({ name: NAME, scope: SCOPE }).files['backend/src/index.ts']);
+    },
+  );
+
+  it('holds back only the admin wiring files it would have rewritten, not one already current', () => {
     const root = instance0112();
-    const edited = `${read(root, 'admin/vite.config.ts')}// mine\n`;
-    writeFileSync(join(root, 'admin/vite.config.ts'), edited, 'utf8');
+    const current = currentWiring({ name: NAME, scope: SCOPE });
+    writeFileSync(join(root, 'admin/tsconfig.json'), current.files['admin/tsconfig.json']!, 'utf8');
+    writeFileSync(join(root, 'admin/vite.config.ts'), `${read(root, 'admin/vite.config.ts')}// mine\n`, 'utf8');
 
     const plan = planWiring(root);
-    expect(plan.edited.map((entry) => entry.what)).toEqual(['admin/vite.config.ts']);
-    applyWiringPlan(plan);
-    expect(read(root, 'admin/vite.config.ts')).toBe(edited);
-    expect(read(root, 'admin/src/main.tsx')).toContain('DEPLOYMENT_ADMIN_CONTRIBUTIONS');
+    expect(plan.edited.map((entry) => entry.what).filter((what) => what.startsWith('admin/')).sort()).toEqual([
+      'admin/src/main.tsx',
+      'admin/vite.config.ts',
+    ]);
   });
 
   it('writes no admin file into an instance scaffolded without an admin member', () => {
@@ -180,6 +207,68 @@ describe('planWiring / applyWiringPlan', () => {
     const current = currentWiring({ name: NAME, scope: SCOPE });
     expect(read(root, 'admin/tsconfig.json')).toBe(current.files['admin/tsconfig.json']);
     expect(read(root, 'admin/tsconfig.json')).not.toContain('baseUrl');
+  });
+
+  // #1943: the client's own file, so the one line is inserted and nothing else moves.
+  describe('the root tsconfig.json', () => {
+    const withRoot = (text: string): string => {
+      const root = instance0112();
+      writeFileSync(join(root, 'tsconfig.json'), text, 'utf8');
+      return root;
+    };
+    const WHAT = 'tsconfig.json compilerOptions.experimentalDecorators';
+
+    it('gains experimentalDecorators, its comments, order and formatting kept, and only once', () => {
+      const rest = [
+        '  // the strictest we can live with',
+        '      "target": "ES2023", /* and no lower */',
+        '      "strict": true,',
+        '  },',
+        '  "exclude": ["dist"],',
+        '}',
+        '',
+      ].join('\r\n');
+      const root = withRoot(`{\r\n  "compilerOptions": {\r\n${rest}`);
+
+      const plan = planWiring(root);
+      expect(plan.edited).toEqual([]);
+      expect(plan.changes.map((change) => change.what)).toContain(WHAT);
+      applyWiringPlan(plan);
+      expect(read(root, 'tsconfig.json')).toBe(
+        `{\r\n  "compilerOptions": {\r\n  "experimentalDecorators": true,\r\n${rest}`,
+      );
+      expect(planWiring(root).changes).toEqual([]);
+    });
+
+    it('gains it inside a single-line file as well', () => {
+      const root = withRoot('{ "compilerOptions": { "strict": true } }');
+      applyWiringPlan(planWiring(root));
+      expect(read(root, 'tsconfig.json')).toBe(
+        '{ "compilerOptions": { "experimentalDecorators": true, "strict": true } }',
+      );
+    });
+
+    it('is told, not changed, when the operator set it to false', () => {
+      const text = '{\n  "compilerOptions": { "experimentalDecorators": false }\n}\n';
+      const root = withRoot(text);
+      const plan = planWiring(root);
+      expect(plan.edited).toEqual([{ what: WHAT, remedy: expect.stringContaining('it is `false`') as string }]);
+      applyWiringPlan(plan);
+      expect(read(root, 'tsconfig.json')).toBe(text);
+    });
+
+    it.each(['{}', '{ "compilerOptions": {} }', ''])('is told, not changed, when there is nothing to insert beside: %j', (text) => {
+      const plan = planWiring(withRoot(text));
+      expect(plan.edited.map((entry) => entry.what)).toEqual([WHAT]);
+      expect(plan.changes.map((change) => change.what)).not.toContain(WHAT);
+    });
+
+    it('is left alone when a configuration it extends already sets it', () => {
+      const root = withRoot('{ "extends": "./base.json", "compilerOptions": { "strict": true } }');
+      writeFileSync(join(root, 'base.json'), '{ "compilerOptions": { "experimentalDecorators": true } }', 'utf8');
+      const plan = planWiring(root);
+      expect([...plan.changes, ...plan.edited].map((entry) => entry.what)).not.toContain(WHAT);
+    });
   });
 
   it('records a previous rendering that is not the current one', () => {

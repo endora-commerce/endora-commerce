@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -8,33 +9,29 @@ import {
   type UpdateMetaCustomEventMapping,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { MetaCustomEventMapping } from '../entities/meta-custom-event-mapping.entity.js';
-
-export interface MetaAuditContext {
-  actorAdminUserId: string | null;
-}
-
-export interface MetaAuditSink {
-  record(input: {
-    action: string;
-    objectType: string;
-    objectId: string;
-    actorAdminUserId?: string | null;
-    stateBefore?: Record<string, unknown>;
-    stateAfter?: Record<string, unknown>;
-  }): Promise<unknown>;
-}
+import {
+  makeCreateMetaCustomEventMappingCommand,
+  makeDeleteMetaCustomEventMappingCommand,
+  makeUpdateMetaCustomEventMappingCommand,
+  type MetaCustomEventMappingCommandDeps,
+} from '../commands/custom-event-mapping.commands.js';
 
 /**
  * CRUD + storefront resolution for Meta custom-event mappings (feature 064,
  * US4). Boundary validation lives in the Zod schemas at the route; this service
- * owns the optimistic-version guard, persistence, and audit.
+ * owns the reads. Its writes are Commands (issue #2474): the Command Bus runs
+ * each one, under the optimistic-version guard, and records its one audit entry
+ * in the write's own transaction.
  */
 export class MetaCustomEventMappingsService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly audit?: MetaAuditSink,
+    /** Issue #2474 — runs the mapping Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
+    /** Fired after a committed create/update/delete so callers can invalidate caches. */
     private readonly onChange?: () => void,
   ) {}
 
@@ -52,88 +49,40 @@ export class MetaCustomEventMappingsService {
     return this.toDto(row);
   }
 
-  async create(
-    input: CreateMetaCustomEventMapping,
-    ctx: MetaAuditContext,
-  ): Promise<MetaCustomEventMappingDto> {
-    const em = this.emFactory();
-    const row = em.create(MetaCustomEventMapping, {
-      salesChannelId: input.salesChannelId ?? null,
-      triggerAction: input.triggerAction,
-      eventName: input.eventName,
-      enabled: input.enabled ?? true,
-    });
-    await em.persist(row).flush();
-    await this.audit?.record({
-      action: 'meta_ads.custom_event.created',
-      objectType: 'meta_custom_event_mapping',
-      objectId: row.id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateAfter: { triggerAction: row.triggerAction, eventName: row.eventName },
-    });
+  /** Runs `meta_ads.custom_event.created`. */
+  async create(input: CreateMetaCustomEventMapping): Promise<MetaCustomEventMappingDto> {
+    const row = await this.commandBus.run(
+      makeCreateMetaCustomEventMappingCommand(
+        {
+          salesChannelId: input.salesChannelId ?? null,
+          triggerAction: input.triggerAction,
+          eventName: input.eventName,
+          enabled: input.enabled ?? true,
+        },
+        randomUUID(),
+      ),
+    );
     this.onChange?.();
     return this.toDto(row);
   }
 
-  async update(
-    id: string,
-    input: UpdateMetaCustomEventMapping,
-    ctx: MetaAuditContext,
-  ): Promise<MetaCustomEventMappingDto> {
-    const em = this.emFactory();
+  /**
+   * Runs `meta_ads.custom_event.updated`. A malformed or unknown id is refused
+   * (404) and a stale version (409); a refusal writes and records nothing.
+   */
+  async update(id: string, input: UpdateMetaCustomEventMapping): Promise<MetaCustomEventMappingDto> {
     if (!isUuidShape(id)) throw this.notFound(id);
-    const row = await em.findOne(MetaCustomEventMapping, { id });
-    if (!row) throw this.notFound(id);
-    if (row.version !== input.version) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.VERSION_CONFLICT,
-        'Custom event mapping was modified concurrently.',
-      );
-    }
-    const before = {
-      triggerAction: row.triggerAction,
-      eventName: row.eventName,
-      enabled: row.enabled,
-    };
-
-    if (input.salesChannelId !== undefined) row.salesChannelId = input.salesChannelId;
-    if (input.triggerAction !== undefined) row.triggerAction = input.triggerAction;
-    if (input.eventName !== undefined) row.eventName = input.eventName;
-    if (input.enabled !== undefined) row.enabled = input.enabled;
-    row.version += 1;
-    await em.persist(row).flush();
-
-    await this.audit?.record({
-      action: 'meta_ads.custom_event.updated',
-      objectType: 'meta_custom_event_mapping',
-      objectId: row.id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateBefore: before,
-      stateAfter: {
-        triggerAction: row.triggerAction,
-        eventName: row.eventName,
-        enabled: row.enabled,
-      },
-    });
+    const row = await this.commandBus.run(
+      makeUpdateMetaCustomEventMappingCommand(this.commandDeps(), id, input),
+    );
     this.onChange?.();
     return this.toDto(row);
   }
 
-  async remove(id: string, ctx: MetaAuditContext): Promise<void> {
-    const em = this.emFactory();
+  /** Runs `meta_ads.custom_event.deleted`. A malformed or unknown id is refused (404). */
+  async remove(id: string): Promise<void> {
     if (!isUuidShape(id)) throw this.notFound(id);
-    const row = await em.findOne(MetaCustomEventMapping, { id });
-    if (!row) throw this.notFound(id);
-    const before = { triggerAction: row.triggerAction, eventName: row.eventName };
-    await em.remove(row).flush();
-    await this.audit?.record({
-      action: 'meta_ads.custom_event.deleted',
-      objectType: 'meta_custom_event_mapping',
-      objectId: id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateBefore: before,
-    });
+    await this.commandBus.run(makeDeleteMetaCustomEventMappingCommand(this.commandDeps(), id));
     this.onChange?.();
   }
 
@@ -153,6 +102,14 @@ export class MetaCustomEventMappingsService {
       triggerAction: r.triggerAction as MetaTriggerAction,
       eventName: r.eventName,
     }));
+  }
+
+  private commandDeps(): MetaCustomEventMappingCommandDeps {
+    return {
+      notFound: (id) => this.notFound(id),
+      versionConflict: () =>
+        new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Custom event mapping was modified concurrently.'),
+    };
   }
 
   private notFound(id: string): HttpError {

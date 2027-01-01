@@ -6,6 +6,7 @@ import {
   ENTITY_EXTENSIONS_INPUT_KEY,
   ERROR_CODES,
   type CustomFieldDefinitionDto,
+  type ImpersonationStartResponse,
 } from '@endora-commerce/contracts';
 import {
   ApiError,
@@ -13,9 +14,9 @@ import {
   apiClient,
   formatDateTime,
   refusedFieldPath,
-  storefrontBaseUrl,
   useAuth,
   useDetailResource,
+  useModulePresence,
   useSaveSession,
   useUnsavedChangesPrompt,
   type DeclaredFormSubmission,
@@ -36,6 +37,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { OrdersPanel, QuoteRequestsPanel, CartsPanel } from '../panels/HistoryPanels.js';
+import { ConsentsPanel } from '../panels/ConsentsPanel.js';
 import {
   OrganizationAssignmentField,
   CustomerGroupField,
@@ -57,8 +59,11 @@ import {
   useDeclaredForm,
 } from '@endora-commerce/admin-kit/components';
 import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
-import { History, UserRound } from 'lucide-react';
-import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
+import { History, ShoppingCart, UserRound } from 'lucide-react';
+import { CustomerHistory } from '../components/CustomerHistory.js';
+import { DeleteCustomerDialog } from '../components/DeleteCustomerDialog.js';
+import { CUSTOMER_TAB_IDS, DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
+import { languageName } from '../lib/language-name.js';
 
 interface AdminCustomerDetail {
   id: string;
@@ -85,29 +90,6 @@ interface AdminCustomerDetail {
   extensions?: Record<string, Record<string, unknown> | null>;
 }
 
-/**
- * Issue #1328 — a language tag by name, in the admin's language: `en-US` reads
- * "English (US)" to an English-speaking operator and "Angielski (USA)" to a
- * Polish-speaking one. `null` when no name is known for the tag's language, so
- * the row shows the tag alone rather than the tag echoed back as a "name".
- */
-function languageName(tag: string, adminLanguage: string): string | null {
-  try {
-    const names = new Intl.DisplayNames([adminLanguage], {
-      type: 'language',
-      languageDisplay: 'standard',
-      style: 'short',
-    });
-    const base = tag.split('-')[0] ?? tag;
-    if ((names.of(base) ?? base).toLowerCase() === base.toLowerCase()) return null;
-    const name = names.of(tag);
-    if (!name) return null;
-    return name.charAt(0).toLocaleUpperCase(adminLanguage) + name.slice(1);
-  } catch {
-    return null;
-  }
-}
-
 /** The e-mail language row's value: the language's name, the tag as secondary text. */
 function EmailLanguage({ tag, adminLanguage }: { tag: string; adminLanguage: string }): ReactNode {
   const name = languageName(tag, adminLanguage);
@@ -126,17 +108,25 @@ function EmailLanguage({ tag, adminLanguage }: { tag: string; adminLanguage: str
  * Issue #1328 — what the operator's last impersonation step left: nothing yet, a
  * session this screen started (so it offers no second start), or one it ended.
  */
-type ImpersonationState = { phase: 'idle' } | { phase: 'active' } | { phase: 'ended' };
+type ImpersonationState =
+  | { phase: 'idle' }
+  /**
+   * Issue #3912 — `storefrontUrl` is the start's single-use hand-off link to the
+   * channel's storefront, which sets the session on its own host. The cookie the
+   * start set belongs to the API host, which a storefront on another host never reads.
+   */
+  | { phase: 'active'; storefrontUrl: string }
+  | { phase: 'ended' };
 
 /**
  * Issue #1471 — the account actions that take something away from the
  * customer, each asked about before it runs: its request, and the bundle prefix
  * of its question (`detail.confirm.<kind>.{title,message,action}`).
  */
-type ConfirmedAction = 'block' | 'resetMfa' | 'delete';
+type ConfirmedAction = 'block' | 'resetMfa';
 
 /**
- * Issue #1517 (UX audit SALES-22) — the screen's two tabs, Profile and Activity, kept in `?tab=` so
+ * Issue #1517 (UX audit SALES-22) — the screen's own tabs, Profile, Activity and History, kept in `?tab=` so
  * a link can open either; `specs/197-universal-record-tabs/` WP-6 — and the tabs other modules add
  * through `customer.detail.tabs`. The screen's own tabs are `../lib/customer-detail-tabs.ts`.
  */
@@ -246,7 +236,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const t = useTranslation('customers');
   const tCore = useTranslation('core');
   const adminLanguage = useTranslationContext().language;
-  const { hasPermission } = useAuth();
+  const { hasPermission, productVisibilityRestricted } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   // `specs/197-universal-record-tabs/` WP-6 (RT10 – RT12): the tabs other modules add, between
   // Profile and Activity. The kit has already applied both presence axes and the permission, and
@@ -315,6 +305,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const [endingImpersonation, setEndingImpersonation] = useState(false);
   // Issue #1471 — the account action being asked about, its in-flight request and refusal.
   const [confirming, setConfirming] = useState<ConfirmedAction | null>(null);
+  // Deleting has its own dialog: other modules may ask there what else ends with the account.
+  const [deleting, setDeleting] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   // Where focus goes once the dialog or the session closes: the control that held it is
@@ -326,6 +318,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   // After a delete the menu holds nothing for a deleted account; Restore, which replaces it,
   // takes focus.
   const restoreButtonRef = useRef<HTMLButtonElement>(null);
+  const focusRestoreOnceDeleted = useRef(false);
+  useEffect(() => {
+    if (!focusRestoreOnceDeleted.current || restoreButtonRef.current === null) return;
+    focusRestoreOnceDeleted.current = false;
+    restoreButtonRef.current.focus();
+  });
   useEffect(() => {
     if (impersonation.phase === 'active') storefrontLinkRef.current?.focus();
     if (impersonation.phase === 'ended') {
@@ -376,6 +374,17 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
    * (FR-016).
    */
   const canManage = hasPermission('customers:manage');
+  /**
+   * Issue #3238 — each account action is offered on the code its own route enforces:
+   * `POST …/mfa/reset` asks `mfa:reset` and `POST …/impersonate` asks
+   * `customers:impersonate`; Block, Unblock, Reset password, Delete and Restore ask
+   * `customers:manage` ({@link canManage}). The reset is `mfa`'s route, so it goes with that module (#3845).
+   */
+  const { isPresent } = useModulePresence();
+  const canResetMfa = isPresent('mfa') && hasPermission('mfa:reset');
+  const canImpersonate = hasPermission('customers:impersonate');
+  // Issue #3239 — what the last detach did; cleared by an assignment or a new detach.
+  const [orgNotice, setOrgNotice] = useState<string | null>(null);
   // T138 (D-300.56) — while a stored customer field is keyed `extensions`, the route refuses every
   // slot value, so the page does not offer that save: the slot fields are read-only, and a notice
   // in their section says why. Unknown (still reading, or the read failed) is not taken: the
@@ -526,17 +535,24 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     actionStatus.clear();
     try {
       if (action === 'block') await apiClient.post(`/api/v1/admin/customers/${id}/block`, {});
-      else if (action === 'resetMfa') await apiClient.post(`/api/v1/admin/customers/${id}/mfa/reset`, {});
-      else await apiClient.delete(`/api/v1/admin/customers/${id}`);
+      else await apiClient.post(`/api/v1/admin/customers/${id}/mfa/reset`, {});
       setConfirming(null);
       await refresh();
       actionStatus.show(t(`detail.done.${action}`));
-      if (action === 'delete') setTimeout(() => restoreButtonRef.current?.focus(), 0);
     } catch (err) {
       setConfirmError(err instanceof ApiError ? err.envelope.error.message : t('detail.actionError'));
     } finally {
       setConfirmBusy(false);
     }
+  };
+
+  /** The delete dialog closed after the account was deleted, whatever became of the choices beside it. */
+  const afterDelete = async (): Promise<void> => {
+    setDeleting(false);
+    actionStatus.clear();
+    focusRestoreOnceDeleted.current = true;
+    await refresh();
+    actionStatus.show(t('detail.done.delete'));
   };
 
   const startImpersonation = async (): Promise<void> => {
@@ -546,8 +562,11 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     try {
       // The customer route takes the reason and stores it outside the audit log (#1317),
       // and serves org-less customers too — the organization route needs an organization.
-      await apiClient.post(`/api/v1/admin/customers/${id}/impersonate`, reason === '' ? {} : { reason });
-      setImpersonation({ phase: 'active' });
+      const started = await apiClient.post<{ data: ImpersonationStartResponse }>(
+        `/api/v1/admin/customers/${id}/impersonate`,
+        reason === '' ? {} : { reason },
+      );
+      setImpersonation({ phase: 'active', storefrontUrl: started.data.storefrontHandoff.url });
       setImpersonateOpen(false);
       setImpersonateReason('');
     } catch (err) {
@@ -638,7 +657,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               status={actionStatus.props}
               moreBusy={busy}
               secondary={
-                c.blocked || c.deleted ? (
+                canManage && (c.blocked || c.deleted) ? (
                   <>
                     {c.blocked ? (
                       <Button
@@ -686,12 +705,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               {/* A deleted account takes none of these: Restore comes first. Block is
                   reversible (Unblock), so it is not styled destructive; its weight is in the
                   confirmation (issue #1471). */}
-              {!c.deleted && !c.blocked ? (
+              {canManage && !c.deleted && !c.blocked ? (
                 <RowActionMenuItem onSelect={(): void => askToConfirm('block')}>
                   {t('detail.action.block')}
                 </RowActionMenuItem>
               ) : null}
-              {!c.deleted ? (
+              {canManage && !c.deleted ? (
                 <RowActionMenuItem
                   onSelect={(): void =>
                     void act(
@@ -704,13 +723,22 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                 </RowActionMenuItem>
               ) : null}
               {/* Feature 042 — Platform-Admin 2FA reset (gated by mfa:reset). */}
-              {!c.deleted ? (
+              {canResetMfa && !c.deleted ? (
                 <RowActionMenuItem onSelect={(): void => askToConfirm('resetMfa')}>
                   {t('detail.action.resetMfa')}
                 </RowActionMenuItem>
               ) : null}
-              {/* Issue #1328 — asks for a reason first; no second start while this one is open. */}
-              {!c.deleted ? (
+              {/* Issue #1328 — asks for a reason first; no second start while this one is open.
+                  `specs/202-product-visibility-rules/` FR-102 — the server refuses a restricted
+                  administrator the start (FR-099), so the entry says why instead, in a short
+                  reason, and stays reachable with the arrow keys. `disabled` keeps its one meaning
+                  here: this screen's own session is already running. */}
+              {canImpersonate && !c.deleted && productVisibilityRestricted ? (
+                <RowActionMenuItem disabledReason={t('detail.impersonate.restricted.hint')}>
+                  {t('detail.action.impersonate')}
+                </RowActionMenuItem>
+              ) : null}
+              {canImpersonate && !c.deleted && !productVisibilityRestricted ? (
                 <RowActionMenuItem
                   disabled={impersonation.phase === 'active'}
                   onSelect={(): void => {
@@ -721,9 +749,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                   {t('detail.action.impersonate')}
                 </RowActionMenuItem>
               ) : null}
-              {!c.deleted ? <RowActionMenuSeparator /> : null}
-              {!c.deleted ? (
-                <RowActionMenuItem destructive onSelect={(): void => askToConfirm('delete')}>
+              {canManage && !c.deleted ? <RowActionMenuSeparator /> : null}
+              {canManage && !c.deleted ? (
+                <RowActionMenuItem destructive onSelect={(): void => setDeleting(true)}>
                   {t('detail.action.delete')}
                 </RowActionMenuItem>
               ) : null}
@@ -757,7 +785,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               </p>
               <div className="flex flex-wrap gap-3">
                 <Button asChild>
-                  <a ref={storefrontLinkRef} href={`${storefrontBaseUrl.replace(/\/+$/, '')}/account`} target="_blank" rel="noopener noreferrer">
+                  <a ref={storefrontLinkRef} href={impersonation.storefrontUrl} target="_blank" rel="noopener noreferrer">
                     {t('detail.impersonate.openStorefront')}
                     <span className="sr-only"> {t('detail.impersonate.newTab')}</span>
                   </a>
@@ -790,7 +818,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             // Zeigarnik: the tab says it holds what the page Save has not written yet.
             unsaved: unsaved ? t('detail.tabs.unsaved') : undefined,
           },
-          // The contributed run goes before Activity, the customer's history, which stays last
+          // The contributed run goes before Activity and History, which stay last
           // (RT11), each with its own label, count and module, which the kit draws as
           // `data-module` (FR-006b).
           ...contributed.tabs.map((item) => ({
@@ -802,7 +830,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             // Layer 2a: the kit's words while a participant of this tab holds a change (FR-032).
             unsaved: item.unsaved,
           })),
-          { value: 'activity', label: t('detail.tabs.activity'), icon: <History /> },
+          { value: 'activity', label: t('detail.tabs.activity'), icon: <ShoppingCart /> },
+          { value: 'history', label: t('detail.tabs.history'), icon: <History /> },
         ]}
         value={tab}
         onValueChange={selectTab}
@@ -828,8 +857,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               <OrganizationAssignmentField
                 key={c.organizationId ?? 'none'}
                 customerId={id}
+                customerName={`${c.firstName} ${c.lastName}`.trim() || c.email}
+                customerEmail={c.email}
                 organizationId={c.organizationId}
                 organizationName={c.organizationName}
+                canManage={canManage}
+                onNotice={setOrgNotice}
                 onChanged={(): void => void refresh()}
               />
               <CustomerGroupField
@@ -839,8 +872,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                 onChanged={(): void => void refresh()}
               />
             </div>
+            {/* Issue #3239 — outside the organization field, which remounts on the new
+                organization: this live region stays mounted, so the change is announced. */}
+            <p id="customer-organization-status" role="status" className="text-sm text-muted-foreground">
+              {orgNotice ?? ''}
+            </p>
           </EditorSection>
-          <AddressesPanel customerId={id} onChanged={(): void => void refresh()} />
+          <AddressesPanel customerId={id} organizationId={c.organizationId} onChanged={(): void => void refresh()} />
           {/* Feature 091 / P7b — the twin of `organization.detail.after`. **One mount**: the
               member carries no prop that could tell two mounts apart, so a second one would
               render every contribution twice; its own member rather than shared with the
@@ -892,6 +930,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               entityType="customer"
               {...(customerDefinitions.definitions === null ? {} : { definitions: customerDefinitions.definitions })}
               values={customFieldDraft === undefined ? storedValues : { ...storedValues, ...customFieldDraft }}
+              storedValues={storedValues}
               onChange={(bag): void => {
                 setCustomFieldDraft(bag);
                 setCustomFieldErrors({});
@@ -906,15 +945,18 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
         {tab === 'activity' ? (
           <div className="space-y-(--section-gap)">
             <OrdersPanel customerId={id} />
-            <QuoteRequestsPanel customerId={id} />
+            {isPresent('quote_requests') ? <QuoteRequestsPanel customerId={id} /> : null}
             <CartsPanel customerId={id} />
+            <ConsentsPanel customerId={id} />
           </div>
         ) : null}
+
+        {tab === 'history' ? <CustomerHistory customerId={id} reloadKey={JSON.stringify(c)} /> : null}
 
         {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
             saves its own data, immediately, or joins the page's one Save through the session in
             its props (layer 2a), its draft kept by the session while the panel is unmounted. */}
-        {tab !== 'profile' && tab !== 'activity' ? (
+        {!(CUSTOMER_TAB_IDS as readonly string[]).includes(tab) ? (
           <div data-customer-contributed-tab={tab}>{contributed.renderPanel(tab)}</div>
         ) : null}
       </RecordTabs>
@@ -959,6 +1001,16 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
           error={confirmError}
           onConfirm={(): void => void runConfirmed(confirming)}
           onCancel={(): void => setConfirming(null)}
+        />
+      ) : null}
+
+      {deleting ? (
+        <DeleteCustomerDialog
+          customerId={c.id}
+          name={fullName}
+          email={c.email}
+          onCancel={(): void => setDeleting(false)}
+          onDeleted={(): void => void afterDelete()}
         />
       ) : null}
     </DeclaredFormProvider>

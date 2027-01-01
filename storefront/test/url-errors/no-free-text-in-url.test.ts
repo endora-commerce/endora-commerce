@@ -51,18 +51,29 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'code',
     why: 'a join-request withdrawal refusal code, worded by `JOIN_REQUEST_NOTICE_ERRORS` (`specs/191-membership-join-requests/`)',
   },
+  requestsError: {
+    kind: 'code',
+    why: 'a refusal code of the consent to review requests, worded by `REQUEST_CONSENT_ERRORS` (`specs/215-product-reviews/`)',
+  },
   formsReason: { kind: 'code', why: 'a form-submission outcome code' },
   newsletter: { kind: 'code', why: 'a newsletter sign-up outcome code' },
+  signup: { kind: 'code', why: 'the account newsletter page’s sign-up outcome, `pending` or `active`, compared and never printed' },
   status: { kind: 'code', why: 'an outcome code (`pending` / `active` / `error`, `created` / `removed` / `default`)' },
   outcome: { kind: 'code', why: 'a payment-return outcome code, read through `parseReturnOutcome`' },
   // Ids and tokens — looked up server-side, or never printed.
+  at: { kind: 'id', why: 'the id of a part of the page, a constant of the source; compared, never printed (`lib/arrived-at.ts`)' },
   id: { kind: 'id', why: 'an order id the page looks up' },
   orderId: { kind: 'id', why: 'an order id the page looks up' },
+  case: { kind: 'id', why: 'a return case’s id the receipt of a withdrawal looks up (issue #905)' },
   rfqId: { kind: 'id', why: 'a quote-request id the page looks up' },
   // `specs/199-quote-request-parties/` T049 — the checkout a converted quote opens: both ids are
   // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).
   cartId: { kind: 'id', why: 'the basket id the checkout looks up, uuid-shaped or refused' },
   fromRfq: { kind: 'id', why: 'the quote id the checkout looks up, uuid-shaped or refused' },
+  consent: {
+    kind: 'id',
+    why: 'a consent’s id, written only when it has the shape of a UUID; the list keys its answer on it and never prints it (`specs/215-product-reviews/`)',
+  },
   listAdded: { kind: 'id', why: 'a shopping-list id; the page reads the name of the buyer’s own list (issue #790)' },
   qtyError: { kind: 'id', why: 'the shopping-list line id the refusal sits beside' },
   errorItem: { kind: 'id', why: 'the cart line id the refusal sits beside' },
@@ -101,8 +112,17 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'structured',
     why: 'the quote-request conversion’s skips, in the `cartSkips` shape and through the same reader (`lib/batchReport.ts`; #1161)',
   },
+  leftOut: {
+    kind: 'structured',
+    why: 'the lines ordering again left out — product/variant ids and reason codes, no names — matched against the order’s own lines on read (`lib/orders/left-out.ts`; #3558)',
+  },
+  sku: {
+    kind: 'id',
+    why: 'a product’s SKU beside a refused variant, written and read only as `^[\\p{L}\\p{N}][\\p{L}\\p{N}._/+-]{0,63}$` (`lib/url-typed-values.ts`; #3558)',
+  },
   // Numbers.
   page: { kind: 'number', why: 'a page number' },
+  reviewsPage: { kind: 'number', why: 'a page number of a product’s reviews' },
   attempt: { kind: 'number', why: 'a payment-status poll attempt, parsed as a number' },
   min: {
     kind: 'number',
@@ -114,6 +134,8 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   sent: { kind: 'number', why: 'a line count' },
   rejected: { kind: 'number', why: 'a line count' },
+  // Issue #943 — how many lines of a quick-order cart build the full cart refused.
+  full: { kind: 'number', why: 'a line count' },
   cartAdded: { kind: 'number', why: 'a line count' },
   cartSkipped: { kind: 'number', why: 'a line count' },
   rfqAdded: { kind: 'number', why: 'a line count' },
@@ -148,8 +170,10 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   currency: {
     kind: 'code',
-    why: 'the ISO 4217 code of the amounts beside it, written and read only as `^[A-Z]{3}$` (`lib/url-typed-values.ts`)',
+    why: 'the ISO 4217 code for the figures or a checkout currency refusal, written and read only as `^[A-Z]{3}$` (`lib/url-typed-values.ts`)',
   },
+  // Issue #3638 — an order whose coupon came off the cart.
+  why: { kind: 'code', why: 'why the coupon no longer counts: one of the fixed reasons of `lib/checkout/coupon-removed.ts`, or `other`; the coupon’s own code travels in a cookie' },
   // A path and a query.
   next: { kind: 'path', why: 'an in-site return path; the login flow refuses anything else' },
   from: {
@@ -262,16 +286,22 @@ const CODE_CALL =
  * The list stays short: a new entry is a reason to call a vocabulary instead.
  */
 const CODE_IN_TEMPLATE = new Map<string, string>([
+  ['lib/checkout/currency-mismatch.ts:reason=detail.reason', 'a CheckoutCurrencyMismatch reason, classified against the three fixed diagnoses'],
+  ['lib/checkout/currency-mismatch.ts:currency=detail.currency', 'a CheckoutCurrencyMismatch currency validated by writeCurrency before the redirect'],
+  ['lib/checkout/coupon-removed.ts:why=removed.reason', 'an OrderCouponRemoved reason, one of the five fixed reasons or `other`; the code of the coupon travels in a cookie'],
+  ['lib/checkout/coupon-removed.ts:currency=removed.currency', 'an OrderCouponRemoved currency validated by writeCurrency before the redirect'],
   ['app/(auth)/login/mfa/page.tsx:error=errorCode', '`signInErrorParam(err, …)`, held to compare against `CHANNEL_NOT_PERMITTED_ERROR`'],
   ['app/account/organization-security/actions.ts:error=code', "`'FORBIDDEN' | 'FAILED'`"],
   ['app/(auth)/invitations/[token]/accept/page.tsx:error=code', 'an `InvitationAcceptCode`, the closed return of `INVITATION_ACCEPT_ERRORS.failureCode` (#808)'],
   ['app/(account)/organization/carts/[id]/actions.ts:error=parsed.code', 'the refusal half of `parseRejectReason`, `\'REASON_REQUIRED\' | \'REASON_TOO_LONG\'` — read off a variable, so no call is visible'],
   ['app/(account)/quick-order/page.tsx:problem=overflow', "`'preview_too_large' | 'preview_full'`"],
+  ['app/(account)/newsletter/page.tsx:signup=answer', "`'pending' | 'active'`, the `NewsletterSubscribeResponse` status"],
   ['components/newsletter/NewsletterSignup.tsx:status=status', "`'pending' | 'active'`"],
   ['lib/payments/post-payment-landing.ts:outcome=reason', 'a `PaymentFailureReason`'],
   ['lib/payments/post-payment-landing.ts:outcome=outcome', 'a `PaymentReturnOutcome`'],
   ['components/SocialLoginButtons.tsx:provider=provider', 'a `FederatedProvider`, the closed `mfaSocialProviderSchema` union (#1279)'],
   ['app/auth/federated/complete/route.ts:error=error', "`'sign_in_expired' | 'sign_in_failed'`, federated sign-in codes (#1279)"],
+  ['app/auth/impersonation/complete/route.ts:error=error', "`'IMPERSONATION_LINK_INVALID' | 'LOGIN_FAILED'`, support-session hand-off codes (#3912)"],
 ]);
 
 const files = SCANNED.flatMap((dir) => sources(join(ROOT, dir))).map((path) => relative(ROOT, path).split('\\').join('/'));

@@ -62,7 +62,7 @@ function mount(node: React.ReactNode): HTMLElement {
 
 function table(rejectAction: (fd: FormData) => Promise<void>, locale = 'en-US', kind?: 'invitations') {
   return mount(
-    <IncomingRequestsTable
+    <IncomingRequestsTable timeZone="Europe/Warsaw"
       requests={[REQUEST]}
       locale={locale}
       acceptAction={async () => undefined}

@@ -156,8 +156,15 @@ export interface OffStateSurfaces {
    * Routes the module owns — admin and storefront alike. Each must answer the
    * `MODULE_DISABLED` envelope while off and stop doing so once restored.
    * Required and non-empty.
+   *
+   * `'none'` is for a module that serves no route **yet** — one landing in parts,
+   * whose data comes before its API. It is measured, not believed: the served
+   * OpenAPI document must hold no path with the module's segment (its id with
+   * hyphens), so the declaration fails with the module's first route and has to
+   * become a probe list. It needs `adminPresence`, which is then the surface the
+   * off state is measured on.
    */
-  readonly routes: readonly (string | OffStateProbe)[];
+  readonly routes: readonly (string | OffStateProbe)[] | 'none';
   /**
    * The admin presence projection (`GET /api/v1/admin/module-presence`). Give
    * it the admin's session cookies; the module must be reported absent while
@@ -235,13 +242,39 @@ function label(probe: string | OffStateProbe): string {
   return `${p.method ?? 'GET'} ${p.url}`;
 }
 
+function probesOf(surfaces: OffStateSurfaces): readonly (string | OffStateProbe)[] {
+  return surfaces.routes === 'none' ? [] : surfaces.routes;
+}
+
+/** Holds a `routes: 'none'` declaration to the document of what the platform serves. */
+async function expectNoRoutesServed(server: ServerLike, moduleId: string, surfaces: OffStateSurfaces): Promise<void> {
+  if (!surfaces.adminPresence) {
+    throw new Error(
+      `[off-state] "${moduleId}" declared no routes and no adminPresence, so there is ` +
+        `no surface to measure and the test passes vacuously — give it the admin's cookies.`,
+    );
+  }
+  const res = await server.app.inject({
+    method: 'GET',
+    url: '/api/v1/_openapi.json',
+    cookies: surfaces.adminPresence.cookies,
+  });
+  const paths = Object.keys((JSON.parse(res.body) as { paths?: Record<string, unknown> }).paths ?? {});
+  expect(paths.length, `[off-state] the OpenAPI document must list the platform's routes`).toBeGreaterThan(0);
+  const segment = moduleId.replace(/_/g, '-');
+  expect(
+    paths.filter((path) => path.split('/').includes(segment)),
+    `[off-state] "${moduleId}" declares \`routes: 'none'\` and serves these — probe them instead`,
+  ).toEqual([]);
+}
+
 async function expectRoutesRefused(
   server: ServerLike,
   moduleId: string,
   surfaces: OffStateSurfaces,
   phase: string,
 ): Promise<void> {
-  for (const probe of surfaces.routes) {
+  for (const probe of probesOf(surfaces)) {
     const res = await server.app.inject(toInject(probe));
     expect(
       res.statusCode,
@@ -268,7 +301,7 @@ async function expectRoutesAnswering(
   surfaces: OffStateSurfaces,
   phase: string,
 ): Promise<void> {
-  for (const probe of surfaces.routes) {
+  for (const probe of probesOf(surfaces)) {
     const res = await server.app.inject(toInject(probe));
     if (successBodyOf(probe) === 'non-json') {
       // Its body is not parsed: an XML or plain-text answer is the route
@@ -533,7 +566,9 @@ export async function expectModuleAbsent(
   moduleId: string,
   surfaces: OffStateSurfaces,
 ): Promise<void> {
-  if (surfaces.routes.length === 0) {
+  if (surfaces.routes === 'none') {
+    await expectNoRoutesServed(server, moduleId, surfaces);
+  } else if (surfaces.routes.length === 0) {
     throw new Error(
       `[off-state] "${moduleId}" declared no routes. An off-state test that ` +
         `asserts nothing passes vacuously — list the module's routes.`,

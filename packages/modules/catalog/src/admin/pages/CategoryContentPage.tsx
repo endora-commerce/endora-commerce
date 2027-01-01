@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import type { AdminCategoryContent, AdminZoneProps } from '@endora-commerce/contracts';
-import { ApiError, apiClient, useAuth, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, preferredContentLanguage, useAdminName, useAuth, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, InlineStatus, PageHeader, TabPanel, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { ContentLanguageTabs, adminLanguageToLocale, offerContentLanguages, pickCategoryDisplayName, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
+import { ContentLanguageTabs, offerContentLanguages, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
-import { ContentLanguageNotes, OutsideLanguageNotice, offeredLanguages, readChannelLanguages } from '../components/ContentLanguageNotes.js';
+import { ContentLanguageNotes, OutsideLanguageNotice, contentLanguageFallback, offeredLanguages, readChannelLanguages } from '../components/ContentLanguageNotes.js';
 
 interface CategoryRow {
   id: string;
@@ -41,6 +41,7 @@ const CONTENT_TABS_ID = 'category-content-language';
 export function CategoryContentPage(): ReactNode {
   const t = useTranslation('catalog');
   const { language: adminLanguage } = useTranslationContext();
+  const adminName = useAdminName();
   const { id } = useParams();
   const categoryId = id ?? '';
   const { hasPermission } = useAuth();
@@ -90,13 +91,15 @@ export function CategoryContentPage(): ReactNode {
         const row = list.data.find((c) => c.id === categoryId) ?? null;
         const stored = content.data.content?.languages ?? {};
         // A category's content is keyed like its name, so a language either carries is stored.
+        const storedLanguages = [...new Set<string>([...Object.keys(row?.name ?? {}), ...Object.keys(stored)])];
         const nextOffer = offerContentLanguages(
           channels,
-          [...new Set<string>([...Object.keys(row?.name ?? {}), ...Object.keys(stored)])],
-          [adminLanguageToLocale(adminLanguage)],
+          storedLanguages,
+          contentLanguageFallback(storedLanguages, adminLanguage),
         );
         draft.current = { ...stored };
-        const first = offeredLanguages(nextOffer)[0] ?? '';
+        // #2597 — the editable tab of the admin's language when one is offered, else the first.
+        const first = preferredContentLanguage(nextOffer.editable, adminLanguage) ?? offeredLanguages(nextOffer)[0] ?? '';
         setCategory(row);
         setOffer(nextOffer);
         setActiveLanguage(first);
@@ -166,9 +169,7 @@ export function CategoryContentPage(): ReactNode {
   // axes and the contributor's own permission.
   const editors = useAdminZone('category.content.editor', zoneProps);
 
-  const name = category
-    ? pickCategoryDisplayName(category.name, category.slug, adminLanguageToLocale(adminLanguage))
-    : '';
+  const name = category ? adminName(category.name, category.slug) : '';
 
   return (
     <div className="space-y-4">

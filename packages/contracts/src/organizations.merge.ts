@@ -11,7 +11,7 @@ import {
   RECORD_MERGE_CHOICES,
   RECORD_MERGE_STATES,
   recordMergePreviewSchema,
-  recordMergeRecordSchema,
+  recordMergeRecordViewSchema,
   type RecordMergeChoice,
   type RecordMergeRecord,
 } from './record-merge.js';
@@ -144,7 +144,7 @@ export type OrganizationMergePreviewResponse = z.infer<typeof organizationMergeP
  * and the screen shows the id. The loser's name is read even once it is
  * archived. Not on the port: server code holds the ids and asks for names itself.
  */
-export const organizationMergeViewSchema = recordMergeRecordSchema.extend({
+export const organizationMergeViewSchema = recordMergeRecordViewSchema.extend({
   survivorName: z.string().nullable(),
   loserName: z.string().nullable(),
   actorName: z.string().nullable(),

@@ -1,10 +1,12 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { RecordAlternativeConsentRequest } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
-import { consentDateRefusal } from '../domain/consumer-withdrawal.js';
+import { consentDateRefusal, withdrawalStatedAt } from '../domain/consumer-withdrawal.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 
 export interface ReturnConsentServiceDeps {
@@ -61,14 +63,14 @@ export class ReturnConsentService {
           );
         }
         const givenAt = new Date(input.consentGivenAt);
-        const refusal = consentDateRefusal(givenAt, rc.submittedAt, this.now());
+        const refusal = consentDateRefusal(givenAt, withdrawalStatedAt(rc), this.now());
         if (refusal) {
           throw new HttpError(
             422,
             ERROR_CODES.VALIDATION_FAILED,
             refusal === 'consent_in_future'
               ? 'The consent cannot be dated in the future.'
-              : 'The consent cannot be dated before the return was filed.',
+              : 'The consent cannot be dated before the consumer withdrew.',
             { code: refusal },
           );
         }
@@ -95,6 +97,8 @@ export class ReturnConsentService {
         { code: 'consent_frozen' },
       );
     }
+    // Issue #2903 — the settlement was decided under the consent as it is now.
+    if (hasUnfinishedSettlement(rc)) throw settlementUnfinished(rc);
     if ((await this.deps.graphService.loadGraph()).isTerminal(rc.statusCode)) {
       throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'This case is closed, so its consent can no longer change.', {
         code: 'case_closed',
@@ -127,7 +131,7 @@ export class ReturnConsentService {
 }
 
 async function loadCase(em: EntityManager, id: string): Promise<ReturnCase> {
-  const rc = await em.findOne(ReturnCase, { id });
+  const rc = await em.findOne(ReturnCase, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
   if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
   return rc;
 }

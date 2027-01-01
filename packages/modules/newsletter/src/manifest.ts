@@ -127,9 +127,67 @@ export const manifest = defineModuleManifest({
     'email',
     'sales_channels',
     'settings',
+    'transactional_emails',
+  ],
+  /**
+   * Issue #3755 — a deleted subscriber's consents are kept as proof in `customer_accounts`' archive of
+   * e-mail consents, on the deletion's own transaction. `refuses-without`, not `dependencies`: the erasure
+   * reads `consentProofArchivePort` through `lazyPort` with no fallback, so without the owner it stops
+   * rather than delete consents unarchived. Binding on the owner would change nothing an operator can do:
+   * `customer_accounts` declares `activation.nonDeactivatable`, and `customers` above already reaches it
+   * for every order the lifecycle and the migrations take from `dependencies`. It is no claim on this
+   * module's own switch either, which `keepsPersonalDataWhileOff` below describes.
+   */
+  nonBindingDependencies: [
+    {
+      moduleId: 'customer_accounts',
+      name: 'consentProofArchivePort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'a newsletter subscriber can be deleted neither by an operator nor with the anonymisation of their account, since the proof of their consents could not be kept',
+      reason:
+        'Issue #3755 — both erasure Commands hand every consent of the subscribers they delete to the archive, ' +
+        'through a `lazyPort` on a `di.providePort` name resolved inside the Command, with no fallback and no ' +
+        '`catch`. `customer_accounts` is non-deactivatable, so the refusal is never met in practice.',
+    },
   ],
   settings: newsletterSettingsManifest,
-  activation: { settingCode: 'newsletter.enabled', default: true },
+  transactionalEmails: [
+    {
+      code: 'newsletter_confirmation',
+      name: 'Newsletter sign-up confirmation',
+      group: 'newsletter',
+      variables: [
+        {
+          key: 'confirmUrl',
+          label: 'Confirmation link',
+          sampleValue: 'https://shop.example/api/v1/newsletter/confirm?token=sample',
+        },
+      ],
+    },
+    {
+      // Issue #3755 — the one notice an erased subscriber's address gets.
+      code: 'newsletter_erasure_notice',
+      name: 'Newsletter subscriber deleted',
+      group: 'newsletter',
+      variables: [
+        {
+          key: 'keptUntil',
+          label: 'Proof of consent kept until',
+          sampleValue: '1 January 2033',
+        },
+      ],
+    },
+  ],
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily check are gated by presence, so an erasure that falls
+  // due while this module is off waits for its next pass after it is switched on again,
+  // and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'newsletter.enabled',
+    default: true,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `ALREADY_SUBSCRIBED` — D-129's remaining sweep, MR 4
    * (`specs/090-module-owned-error-codes/d129-sweep.md` §5.2, Appendix A;
@@ -184,6 +242,9 @@ export const manifest = defineModuleManifest({
     { code: 'NEWSLETTER_AUTOMATION_ACTIVE' },
     { code: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE' },
     { code: 'NEWSLETTER_CAMPAIGN_NOT_EDITABLE' },
+    { code: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE' },
+    { code: 'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE' },
+    { code: 'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY' },
     { code: 'NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN' },
     { code: 'NEWSLETTER_EMAIL_BLOCK_CODE_TAKEN' },
     { code: 'NEWSLETTER_EMAIL_BLOCK_SYSTEM' },
@@ -278,6 +339,9 @@ export const manifest = defineModuleManifest({
     {
       code: 'newsletter:write',
       label: 'Manage newsletter subscribers, campaigns, automations, and provider',
+      // Issue #177 (advisory, D-175) — the e-mail builder's image field
+      // chooses from the assets library.
+      requires: ['assets.read'],
     },
   ],
   actions: [

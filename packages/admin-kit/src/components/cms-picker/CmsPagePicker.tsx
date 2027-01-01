@@ -42,7 +42,8 @@ function listCmsPages(query: {
 
 export interface CmsPagePickerProps {
   value: string | null;
-  onChange: (pageId: string | null) => void;
+  /** `page` is the row chosen, for a host that shows it at once; absent when cleared. */
+  onChange: (pageId: string | null, page?: CmsPageSummary) => void;
   salesChannelId?: string;
   placeholder?: string;
   emptyMessage?: string;
@@ -51,6 +52,10 @@ export interface CmsPagePickerProps {
   ariaLabel?: string;
   id?: string;
   className?: string;
+  /** The field fails the host's check: `aria-invalid` on it. The message is the host's. */
+  invalid?: boolean | undefined;
+  /** Ids of the host's text that describes the field, such as its error. */
+  ariaDescribedBy?: string | undefined;
   /**
    * Pages never offered, whatever the search returns — a page editor's own
    * page and its descendants, for a parent picker (feature 163). A filter on
@@ -149,7 +154,7 @@ export function CmsPagePicker(props: CmsPagePickerProps): ReactNode {
     <Combobox<string>
       options={options}
       value={props.value}
-      onChange={props.onChange}
+      onChange={(pageId) => props.onChange(pageId, pageId === null ? undefined : cache.get(pageId))}
       onSearchChange={handleSearchChange}
       manualFilter
       loading={searching}
@@ -160,6 +165,8 @@ export function CmsPagePicker(props: CmsPagePickerProps): ReactNode {
       ariaLabel={props.ariaLabel ?? t('cmsPicker.pages.label')}
       id={props.id ?? ''}
       className={props.className ?? ''}
+      {...(props.invalid === true ? { invalid: true } : {})}
+      {...(props.ariaDescribedBy !== undefined ? { ariaDescribedBy: props.ariaDescribedBy } : {})}
       selectedLabel={selectedLabel}
     />
   );

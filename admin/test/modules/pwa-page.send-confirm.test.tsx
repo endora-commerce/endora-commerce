@@ -22,6 +22,7 @@ installOffsetParentShim();
 const CHANNEL = '22222222-2222-4222-8222-222222222222';
 const CONFIG: PwaAdminConfig = {
   salesChannelId: CHANNEL,
+  channelsWithOwnValues: [],
   appName: 'Shop',
   shortName: 'Shop',
   themeColor: '#1d4ed8',
@@ -159,7 +160,7 @@ describe('PWA screen — a push send asks first (#1462)', () => {
     await answerConfirm(true);
 
     const dialog = screen.getByRole('dialog');
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The notification could not be sent');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('The notification could not be sent'));
     expect(post).toHaveBeenCalledTimes(1);
   });
 

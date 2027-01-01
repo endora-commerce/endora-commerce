@@ -71,6 +71,8 @@ const DETAILS: Record<string, string | number> = {
   vatRatePercent: '23',
   remaining: '20.00',
   chargeKind: 'delivery',
+  // Issue #2903 — the return an invoice waits for.
+  reference: 'RMA-7',
 };
 
 const KEYS = [
@@ -82,7 +84,16 @@ const KEYS = [
   'errors.INVOICE_NUMBER_ALREADY_ISSUED.other_channel',
   'errors.INVOICE_NUMBER_ALREADY_ISSUED.same_channel',
   'errors.INVOICE_ORDER_REFUNDED',
+  'errors.INVOICE_RETURN_UNFINISHED',
   'errors.INVOICE_SELLER_DATA_MISSING',
+  'errors.INVOICE_SELLER_DATA_MISSING.tax_id',
+  'errors.INVOICE_SELLER_DATA_MISSING.legal_name',
+  'errors.INVOICE_SELLER_DATA_MISSING.address_line1',
+  'errors.INVOICE_SELLER_DATA_MISSING.postal_code',
+  'errors.INVOICE_SELLER_DATA_MISSING.city',
+  'errors.INVOICE_SELLER_DATA_MISSING.country',
+  'errors.PROFORMA_ALREADY_ISSUED',
+  'errors.PROFORMA_ORDER_CANCELLED',
   'errors.INVOICE_CORRECTION_CURRENCY_MISMATCH',
   'errors.INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES',
   'errors.INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES.below_charges',

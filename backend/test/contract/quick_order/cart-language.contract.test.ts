@@ -50,6 +50,7 @@ describe('Quick order build to the basket in the request language (issue #1293)'
       TEST_ORGANIZATION_ID,
     ]);
     const product = await createMinimumProduct(h.em(), {
+      manageStock: false,
       sku: `QO1293-${run}`,
       nameEn: `Quick order ${run}`,
       namePl: `Szybkie zamówienie ${run}`,
@@ -63,6 +64,7 @@ describe('Quick order build to the basket in the request language (issue #1293)'
     );
     everywhereId = (
       await createMinimumProduct(h.em(), {
+        manageStock: false,
         sku: `QO1293-ALL-${run}`,
         nameEn: `Everywhere ${run}`,
         namePl: `Wszędzie ${run}`,
@@ -71,6 +73,7 @@ describe('Quick order build to the basket in the request language (issue #1293)'
     ).id;
     polishOffId = (
       await createMinimumProduct(h.em(), {
+        manageStock: false,
         sku: `QO1293-PLOFF-${run}`,
         nameEn: `English only ${run}`,
         namePl: `Tylko angielski ${run}`,
@@ -145,6 +148,7 @@ describe('Quick order build to the basket in the request language (issue #1293)'
     variantId: null,
     quantity: 1,
     reason: 'product_not_found',
+    message: expect.any(String) as string,
   });
 
   it('adds the product in a language it is on: `pl-PL`', async () => {

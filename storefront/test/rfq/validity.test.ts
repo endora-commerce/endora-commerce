@@ -140,12 +140,12 @@ describe('formatValidityInstant', () => {
     // `expiresAt` is `now + days * 86_400_000`, so it rarely lands on midnight:
     // "valid until 12.09.2026" for an offer that lapses at 09:14 that morning
     // is the same defect as not rendering it.
-    const rendered = formatValidityInstant('2026-09-12T09:14:00.000Z', 'en-US');
+    const rendered = formatValidityInstant('2026-09-12T09:14:00.000Z', 'en-US', 'Europe/Warsaw');
     expect(rendered).toMatch(/\d{1,2}:\d{2}/);
     expect(rendered).toContain('2026');
   });
 
   it('hands back the raw value rather than "Invalid Date" for input it cannot parse', () => {
-    expect(formatValidityInstant('not-a-date', 'en-US')).toBe('not-a-date');
+    expect(formatValidityInstant('not-a-date', 'en-US', 'Europe/Warsaw')).toBe('not-a-date');
   });
 });

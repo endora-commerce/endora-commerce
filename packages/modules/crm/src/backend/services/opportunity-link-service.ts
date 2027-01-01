@@ -12,20 +12,26 @@ import {
   type OrderReadPort,
   type OrderRecord,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmOpportunityLink } from '../entities/crm-opportunity-link.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { CrmQuoteRequestDocument, CrmQuoteRequests } from './crm-quote-requests.js';
+import type { QuoteLedGuard } from './quote-led-guard.js';
+import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 import { isUuid, loadOpportunity } from './opportunity-access.js';
 import { recordValueChange } from './opportunity-audit-state.js';
 import { carryIntoOpportunityBestEffort, type OpportunityCarrySource } from './opportunity-custom-field-carry.js';
 import { assertMayReadQuoteRequests, type OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityLinkServiceDeps {
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/222-quote-request-visibility/` FR-014). */
+  quotesNarrowed: () => Promise<boolean>;
+  /** `specs/209-quote-led-crm/` research R-10 — an operator's link acts are refused in the mode. */
+  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /** `orders`' read port — lazy, resolved per call. */
@@ -40,9 +46,10 @@ export interface OpportunityLinkServiceDeps {
   /**
    * Whether the caller may read what a link points at, in the module that owns
    * it: without `orders:read` a linked Order shows nothing of itself, and
-   * without `rfqs:handle` neither does a linked Quote Request.
+   * without `rfqs:read` or `rfqs:handle` neither does a linked Quote Request.
+   * Linking a Quote Request asks `linkQuoteRequests` — `rfqs:handle` (issue #3238).
    */
-  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests'>;
+  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'linkQuoteRequests'>;
   /**
    * `custom_fields`' carry port (feature 162): a document's values the
    * Opportunity it joins receives into its empty fields. Lazy, resolved per call.
@@ -150,6 +157,7 @@ export class OpportunityLinkService {
   ): Promise<OpportunityLink> {
     const em = this.deps.emFactory();
     const opportunity = await loadOpportunity(em, opportunityId);
+    await this.deps.quoteLed?.refuseInMode('link', opportunity.id);
     const { document, organizationId } = await this.#resolve(input.documentKind, input.documentId);
     if (organizationId !== opportunity.organizationId) {
       throw new HttpError(
@@ -177,6 +185,7 @@ export class OpportunityLinkService {
         objectType: 'crm_opportunity',
         objectId: opportunity.id,
         run: async ({ em: tx, actor }) => {
+          await this.deps.quoteLed?.refuseInMode('link', opportunity.id);
           const parent = await loadOpportunity(tx, opportunityId);
           const created = tx.create(CrmOpportunityLink, {
             opportunityId: parent.id,
@@ -234,7 +243,11 @@ export class OpportunityLinkService {
    * and writes nothing. The Command reads no other module's port, so nothing
    * else can be mistaken for that.
    */
-  async linkAutomatically(link: AutomaticLink): Promise<'linked' | 'already-linked'> {
+  async linkAutomatically(
+    link: AutomaticLink,
+    /** CRM's capability (research R-10): the order joining its quote's Opportunity carries it. */
+    system?: QuoteLedSystem,
+  ): Promise<'linked' | 'already-linked'> {
     const existing = await this.deps
       .emFactory()
       .findOne(CrmOpportunityLink, { documentKind: link.documentKind, documentId: link.documentId });
@@ -245,6 +258,8 @@ export class OpportunityLinkService {
         objectType: 'crm_opportunity',
         objectId: link.opportunityId,
         run: async ({ em }) => {
+          // Research R-10 — an automatic link without CRM's capability is refused in the mode.
+          if (!isQuoteLedSystem(system)) await this.deps.quoteLed?.refuseInMode('link', link.opportunityId);
           // Locked, as an edit locks it (#404): a carry plans over the
           // Opportunity's bag and writes the whole of it back, so an edit
           // committing in between would otherwise be overwritten.
@@ -332,7 +347,7 @@ export class OpportunityLinkService {
    * Request is linked to (FR-027). Answers the Opportunity's id, or `null` when
    * the Order names no Quote Request or that one is linked nowhere.
    */
-  async linkOrderPlacedFromQuoteRequest(order: OrderRecord): Promise<string | null> {
+  async linkOrderPlacedFromQuoteRequest(order: OrderRecord, system?: QuoteLedSystem): Promise<string | null> {
     if (!order.sourceQuoteRequestId) return null;
     const source = await this.deps
       .emFactory()
@@ -348,7 +363,7 @@ export class OpportunityLinkService {
       documentId: order.id,
       linkSource: 'quote_conversion',
       carry: { sourceType: 'order', recordId: order.id, sourceValues: order.customFieldValues ?? {} },
-    });
+    }, system);
     return opportunity.id;
   }
 
@@ -359,11 +374,13 @@ export class OpportunityLinkService {
   }
 
   async setSyncStatus(opportunityId: string, linkId: string, syncStatus: boolean): Promise<OpportunityLink> {
+    await this.#refuseHiddenQuote(opportunityId, linkId);
     const link = await this.deps.commandBus.run({
       action: 'crm.opportunity.link_sync_set',
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
+        await this.deps.quoteLed?.refuseInMode('link', opportunityId);
         const found = await this.#load(em, opportunityId, linkId);
         const before = { linkId: found.id, documentId: found.documentId, syncStatus: found.syncStatus };
         found.syncStatus = syncStatus;
@@ -377,11 +394,13 @@ export class OpportunityLinkService {
 
   /** `crm.opportunity.link_remove` — the route's `DELETE …/links/:linkId` and `opportunityCommandPort.unlink`. */
   async remove(opportunityId: string, linkId: string, caller: CallerOptions = {}): Promise<void> {
+    await this.#refuseHiddenQuote(opportunityId, linkId);
     await this.deps.commandBus.run(withCallerOptions({
       action: 'crm.opportunity.link_remove',
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
+        await this.deps.quoteLed?.refuseInMode('link', opportunityId);
         const found = await this.#load(em, opportunityId, linkId);
         const before = {
           linkId: found.id,
@@ -418,6 +437,24 @@ export class OpportunityLinkService {
   }
 
   /**
+   * A link to a quote that exists but is hidden from the caller is not theirs to change
+   * (`specs/222-quote-request-visibility/` FR-011): 404, as for a link that is not there. A link
+   * whose quote is gone stays removable, which is why the system is asked second. Before the
+   * Command, since a Command here reads no other module's port.
+   */
+  async #refuseHiddenQuote(opportunityId: string, linkId: string): Promise<void> {
+    // The setting first: off, the Command alone answers, in its own order of refusals.
+    if (!this.deps.quoteRequests.isPresent() || !(await this.deps.quotesNarrowed())) return;
+    const link = await this.#load(this.deps.emFactory(), opportunityId, linkId);
+    if (link.documentKind !== 'quote_request') return;
+    if (await this.deps.quoteRequests.findRecord(link.documentId)) return;
+    const exists = await withSystemScope('crm: whether a linked quote is hidden or gone', () =>
+      this.deps.quoteRequests.findRecord(link.documentId),
+    );
+    if (exists) throw linkNotFound();
+  }
+
+  /**
    * The document a link request names, as the caller may see it, with the
    * Organization it belongs to. Missing and out of scope are one answer.
    */
@@ -433,9 +470,10 @@ export class OpportunityLinkService {
     // Presence first. With the quote desk switched off there is nothing to
     // link to, and the answer is the one that module's own routes give.
     if (!this.deps.quoteRequests.isPresent()) throw new ModuleDisabledError('quote_requests');
-    // Then the code that module reads a request with: the answer to a link
-    // shows the request's number, status and amount (research N-R13).
-    await assertMayReadQuoteRequests(this.deps.mayRead.quoteRequests);
+    // Then the code linking a request asks for — `rfqs:handle`, which also reads
+    // it: the answer to a link shows the request's number, status and amount
+    // (research N-R13). A reader holding `rfqs:read` alone does not link (issue #3238).
+    await assertMayReadQuoteRequests(this.deps.mayRead.linkQuoteRequests, 'link');
     const quoteRequest = await this.deps.quoteRequests.load(documentId);
     if (!quoteRequest) {
       throw new HttpError(404, ERROR_CODES.CRM_DOCUMENT_NOT_FOUND, 'Quote request not found.');

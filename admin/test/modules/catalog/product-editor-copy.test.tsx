@@ -60,6 +60,13 @@ function copyAnswer(over: { overwrites?: unknown[]; applied?: number; version?: 
 
 type User = ReturnType<typeof userEvent.setup>;
 
+/** Copy, once the dry run has answered: until then the button is disabled. */
+async function confirmCopy(user: User, dialog: HTMLElement): Promise<void> {
+  const button = await within(dialog).findByRole('button', { name: 'Copy to 1 channel' });
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
+  await user.click(button);
+}
+
 async function openCopy(user: User, field = NAME): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: tr('productEditor.copy.menu', { field }) }));
   await user.click(await screen.findByRole('menuitem', { name: tr('productEditor.copy.action', { language: 'Polish' }) }));
@@ -119,14 +126,14 @@ describe('copy to other channels (feature 174, T116, FR-086)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('Copied Name to 1 channel.')).toBeInTheDocument();
     // Focus goes back to the field's menu button, not to the body.
-    expect(screen.getByRole('button', { name: tr('productEditor.copy.menu', { field: NAME }) })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: tr('productEditor.copy.menu', { field: NAME }) })).toHaveFocus());
   });
 
   it('the next Save sends the version the copy answered (the copy bumps it, R7)', async () => {
     const user = userEvent.setup();
     renderEditor(ProductEditor, { url: atCL() });
     const dialog = await openCopy(user);
-    await user.click(await within(dialog).findByRole('button', { name: 'Copy to 1 channel' }));
+    await confirmCopy(user, dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const description = screen.getByRole('checkbox', { name: new RegExp(`for ${DESCRIPTION}$`) });
     await user.click(description);
@@ -181,7 +188,7 @@ describe('copy to other channels (feature 174, T116, FR-086)', () => {
     const user = userEvent.setup();
     renderEditor(ProductEditor, { url: atCL() });
     const dialog = await openCopy(user);
-    await user.click(await within(dialog).findByRole('button', { name: 'Copy to 1 channel' }));
+    await confirmCopy(user, dialog);
     expect(await within(dialog).findByText(en['productEditor.copy.conflict']!)).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     // Not a dead end: the dialog offers to reload the product, which closes it and reads it again.

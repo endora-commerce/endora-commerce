@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/cms-components",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": [
     "*.css"
@@ -66,15 +66,15 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "leaflet": "^1.9.4",
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.95.0",
     "react-icons": "^5.5.0"
   },
   "devDependencies": {
     "@endora-commerce/page-builder-core": "workspace:^",
     "@tailwindcss/cli": "4",
     "@types/leaflet": "^1.9.23",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react-dom": "^19.3.1",
     "tailwindcss": "4",

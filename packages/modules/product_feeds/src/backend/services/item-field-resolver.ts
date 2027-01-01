@@ -153,6 +153,7 @@ function resolveSource(
   item: FeedItemSource,
   context: FeedResolutionContext,
   packQuantity: number,
+  backorder: boolean,
 ): FieldOutcome {
   const none: FieldOutcome = { value: '', issues: [] };
   switch (field.sourceKind) {
@@ -198,7 +199,7 @@ function resolveSource(
       return { value: packCountMeasure(packQuantity), issues: [] };
     case 'availability':
       if (item.inStock === null) return none;
-      return { value: item.inStock ? 'in_stock' : 'out_of_stock', issues: [] };
+      return { value: item.inStock ? 'in_stock' : backorder ? 'backorder' : 'out_of_stock', issues: [] };
     case 'stock_quantity':
       return item.stockQuantity === null ? none : { value: String(item.stockQuantity), issues: [] };
     case 'link': {
@@ -220,7 +221,9 @@ function resolveSource(
       // language, under that language's path prefix; `productPath` is the one
       // product URL composer.
       const path = productPath({ key: item.slug, languageCode: feedLinkLanguage(context), channel: context.channelUrl });
-      return { value: `${origin}${path}`, issues: [] };
+      // Issue #377 — the page of a variant opens with that variant chosen: its price, stock and images.
+      const variant = item.variantId !== null && item.sku ? `?variant=${encodeURIComponent(item.sku)}` : '';
+      return { value: `${origin}${path}${variant}`, issues: [] };
     }
     case 'image_link': {
       const first = item.imageUrls[0];
@@ -324,6 +327,56 @@ export function feedLinkLanguage(context: { languageCode: string; channelUrl?: C
   ).languageCode;
 }
 
+/** The field that says when a backordered item ships, in the vocabulary of Google. */
+const isShippingDateField = (field: ResolvableTemplateField): boolean => /^(g:)?availability_date$/i.test(field.outputName);
+
+/** An ISO 8601 date after `now` and at most a year ahead, which is what Google takes. */
+export function isShippingDateAhead(value: string, now: Date): boolean {
+  const parts = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}(?::\d{2})?)(Z|[+-]\d{2}:?\d{2})?)?$/.exec(value.trim());
+  if (!parts) return false;
+  const [, day, time = '00:00', zone = 'Z'] = parts;
+  // `2027-02-31` parses as the 3rd of March.
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return false;
+  const at = Date.parse(`${day}T${time}${zone.replace(/^([+-]\d{2})(\d{2})$/, '$1:$2')}`);
+  const yearAhead = new Date(now);
+  yearAhead.setUTCFullYear(yearAhead.getUTCFullYear() + 1);
+  return at > now.getTime() && at <= yearAhead.getTime();
+}
+
+/**
+ * Issue #3884 — whether the item is written as `backorder`: nothing is left of it, it can be ordered, and
+ * the template gives the date it ships, without which Google does not show such an item. `undefined`: the
+ * template has no such date beside the shop's own availability, so there is nothing to decide. Meta's feed
+ * has no value for it.
+ */
+function backorderOf(input: ResolveFeedItemInput, packQuantity: number): boolean | undefined {
+  const template = input.templateFields ?? input.fields;
+  const date = template.find(isShippingDateField);
+  if (!date || input.context.providerCode === 'meta' || !template.some((f) => f.sourceKind === 'availability')) return undefined;
+  if (input.item.inStock !== false || !input.item.backorder) return false;
+  return isShippingDateAhead(resolveValue(date, input, packQuantity, false).value, input.now ?? new Date());
+}
+
+/** One field's value: its source, else its fallback, transformed. */
+function resolveValue(
+  field: ResolvableTemplateField,
+  input: ResolveFeedItemInput,
+  packQuantity: number,
+  backorder: boolean,
+): FieldOutcome {
+  const sourced = resolveSource(field, input.item, input.context, packQuantity, backorder);
+  // The fallback did its job, so a diagnostic about the empty source would
+  // be noise. Feature 174 retired the one reason that used to survive a
+  // fallback (`missing_translation`: a product's text has a value at every
+  // language through Global), so none is carried.
+  const { value, issues } =
+    sourced.value === '' && field.fallbackValue != null && field.fallbackValue !== ''
+      ? { value: field.fallbackValue, issues: [] }
+      : sourced;
+  return { value: applyTransform(value, field, input.context), issues };
+}
+
 export function resolveFeedItem(input: ResolveFeedItemInput): ResolvedFeedItem {
   const fields: FeedItemField[] = [];
   const issues: ResolvedItemIssue[] = [];
@@ -335,21 +388,12 @@ export function resolveFeedItem(input: ResolveFeedItemInput): ResolvedFeedItem {
     return { fields: [], issues: [pack.skip], skipped: true, skipReason: pack.skip.reason };
   }
 
+  const backorder = backorderOf(input, pack.quantity);
+
   for (const field of input.fields) {
-    const sourced = resolveSource(field, input.item, input.context, pack.quantity);
-    let value = sourced.value;
-    let carryIssues = sourced.issues;
-
-    if (value === '' && field.fallbackValue != null && field.fallbackValue !== '') {
-      value = field.fallbackValue;
-      // The fallback did its job, so a diagnostic about the empty source would
-      // be noise. Feature 174 retired the one reason that used to survive a
-      // fallback (`missing_translation`: a product's text has a value at every
-      // language through Global), so none is carried.
-      carryIssues = [];
-    }
-
-    value = applyTransform(value, field, input.context);
+    // The date belongs to a backordered item alone.
+    if (backorder === false && isShippingDateField(field)) continue;
+    const { value, issues: carryIssues } = resolveValue(field, input, pack.quantity, backorder === true);
 
     if (value === '') {
       if (field.providerRequired) {

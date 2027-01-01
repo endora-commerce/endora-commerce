@@ -20,8 +20,6 @@ export interface PayerCandidate {
 export interface PayerCandidatesInput {
   /** The quote's branch: the Organization that buys. */
   readonly branchId: string;
-  /** The root of the branch's tree; the branch itself when it is a root. */
-  readonly rootId: string;
   /** The branch's usable payer links, oldest first; `[]` when `related_payers` is absent (FR-014). */
   readonly linked: readonly LinkedPayer[];
 }
@@ -33,13 +31,13 @@ export interface PayerCandidates {
 }
 
 /**
- * The candidates in order — each linked payer, the root unless it is the
- * branch, the branch itself — each Organization once, with the first kind it
- * got. Organizations between the branch and the root are never candidates
- * (PQ-1 = A): the caller passes only the root.
+ * The candidates in order — each linked payer, then the branch itself — each
+ * Organization once, with the first kind it got. A head office pays for a
+ * branch only through a payer link, as on any order (issue #3309); until then
+ * the root of the tree was a candidate without one.
  *
- * Preset: one linked payer → that payer; several → `null`; none → the root,
- * else the branch. Payers are counted, not links: two links to one payer are one.
+ * Preset: one linked payer → that payer; several → `null`; none → the branch.
+ * Payers are counted, not links: two links to one payer are one.
  */
 export function payerCandidates(input: PayerCandidatesInput): PayerCandidates {
   const candidates: PayerCandidate[] = [];
@@ -57,11 +55,10 @@ export function payerCandidates(input: PayerCandidatesInput): PayerCandidates {
       addressScope: link.addressScope,
     });
   }
-  if (input.rootId !== input.branchId) add({ organizationId: input.rootId, kind: 'root' });
   add({ organizationId: input.branchId, kind: 'self' });
 
   // Counted once deduplicated: two links to one payer are one payer (follow-up to #2291).
   const linkedPayers = [...new Set(input.linked.map((link) => link.payerOrganizationId))];
-  const preset = linkedPayers.length === 1 ? linkedPayers[0]! : linkedPayers.length > 1 ? null : input.rootId;
+  const preset = linkedPayers.length === 1 ? linkedPayers[0]! : linkedPayers.length > 1 ? null : input.branchId;
   return { candidates, preset };
 }

@@ -26,7 +26,7 @@ import {
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { useAuth } from '@endora-commerce/admin-kit/lib';
+import { useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { blogClient } from '../api/blog-client.js';
 import { PostStatusBadge } from '../components/PostStatusBadge.js';
@@ -40,11 +40,6 @@ const POST_STATUSES: readonly BlogPostStatus[] = ['draft', 'published', 'archive
 type StatusFilter = BlogPostStatus | '';
 
 const rowId = (row: { id: string }): string => row.id;
-
-function pickPrimaryName(name: Record<string, string> | undefined | null, fallback: string): string {
-  if (!name) return fallback;
-  return name['en-US'] ?? Object.values(name)[0] ?? fallback;
-}
 
 /**
  * The blog post list — the kit's `ListPage` (issue #1495, UX audit
@@ -65,6 +60,8 @@ function pickPrimaryName(name: Record<string, string> | undefined | null, fallba
  */
 export function BlogPostListPage(): ReactNode {
   const t = useTranslation('blog');
+  // Issue #2602 — a post's, tag's or category's name in the admin's language.
+  const pickPrimaryName = useAdminName();
   const { hasPermission } = useAuth();
   // The create route this screen links to takes the **write** code (feature
   // 091, batch 16), so the button is gated on the same one; so are the row

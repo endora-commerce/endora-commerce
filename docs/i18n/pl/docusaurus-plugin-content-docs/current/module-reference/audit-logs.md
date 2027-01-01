@@ -30,10 +30,13 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | Moduł | Wiążąca | Co to oznacza |
 | --- | --- | --- |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `admin_users` | nie | degrades-without `adminUserReadPort` — dziennik audytu pokazuje identyfikatory administratorów zamiast ich nazw |
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `audit_log:read` | View audit log | `admin_users:read`, `customers:read` |
 
 ## Paleta poleceń
 

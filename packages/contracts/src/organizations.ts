@@ -139,6 +139,12 @@ export type Organization = z.infer<typeof organizationSchema>;
  * non-exposing module is simply not a key (FR-052).
  */
 export const adminOrganizationSchema = organizationSchema.extend({
+  /**
+   * Present when the Organization has a parent the caller does not reach: `parentId` is then
+   * `null` although the Organization is no root. `path` holds only the Organizations the caller
+   * reaches, so it starts at the topmost of them. `GET …/:id/ancestors` names the others.
+   */
+  parentOutOfReach: z.literal(true).optional(),
   /*
    * Issue #599 — the keys every admin organization reply (the list, the detail
    * and each write's answer) has carried, which the contract did not declare.
@@ -162,6 +168,22 @@ export const adminOrganizationSchema = organizationSchema.extend({
       outcome: vatValidationOutcomeSchema.nullable(),
       provider: vatValidationProviderSchema.nullable(),
       validatedAt: isoDateTimeSchema.nullable(),
+      /**
+       * Issue #1878 — the automatic retry of a lookup the registry did not answer;
+       * `null` when nothing is retried. `nextAttemptAt` is `null` once the
+       * automatic attempts have ended without an answer.
+       */
+      retry: z
+        .object({
+          nextAttemptAt: isoDateTimeSchema.nullable(),
+          /** Automatic attempts made so far, of `maxAttempts`. */
+          attempts: z.number().int().nonnegative(),
+          maxAttempts: z.number().int().positive(),
+          /** When the first lookup went unanswered. */
+          since: isoDateTimeSchema,
+        })
+        .nullable()
+        .optional(),
     })
     .optional(),
   /** Feature 055 — this Organization's custom-field values. */
@@ -203,6 +225,26 @@ export const organizationTreeNodeSchema = z.object({
 export type OrganizationTreeNode = z.infer<typeof organizationTreeNodeSchema>;
 
 /**
+ * An Organization above the one asked about that the caller does not reach: its
+ * name, and nothing else. No id, because every address of it answers 404.
+ */
+export const organizationOutOfReachSchema = z.strictObject({
+  name: z.string(),
+  outOfReach: z.literal(true),
+});
+export type OrganizationOutOfReach = z.infer<typeof organizationOutOfReachSchema>;
+
+/** A tree node as the subtree and ancestors answers give it to one caller. */
+export const organizationReachedNodeSchema = organizationTreeNodeSchema.extend({
+  /**
+   * Present when the node has a parent the caller does not reach: `parentId` is
+   * then `null` although the node is no root. The ancestors answer names it.
+   */
+  parentOutOfReach: z.literal(true).optional(),
+});
+export type OrganizationReachedNode = z.infer<typeof organizationReachedNodeSchema>;
+
+/**
  * A node of `organizationDetailsPort.listTree` (`specs/199-quote-request-parties/`
  * contracts/admin-api.md §11): a tree node with the Organization's company tax ID
  * (`organizationCompanyTaxId`; `null` for a personal Organization or none recorded).
@@ -212,15 +254,24 @@ export const organizationTreeListNodeSchema = organizationTreeNodeSchema.extend(
 });
 export type OrganizationTreeListNode = z.infer<typeof organizationTreeListNodeSchema>;
 
-/** `GET /admin/organizations/:id/subtree` — descendants (incl. self), pre-order. */
+/**
+ * `GET /admin/organizations/:id/subtree` — descendants (incl. self) the caller
+ * reaches, pre-order. One below a branch out of reach hangs from its nearest
+ * listed ancestor: `parentId` names that one, `depth` is one more than its. The
+ * first item is the Organization asked about; when the caller does not reach its
+ * parent it carries `parentOutOfReach` and no `parentId`.
+ */
 export const organizationSubtreeResponseSchema = z.object({
-  items: z.array(organizationTreeNodeSchema),
+  items: z.array(organizationReachedNodeSchema),
 });
 export type OrganizationSubtreeResponse = z.infer<typeof organizationSubtreeResponseSchema>;
 
-/** `GET /admin/organizations/:id/ancestors` — ancestor chain, nearest-first. */
+/**
+ * `GET /admin/organizations/:id/ancestors` — ancestor chain, nearest-first. One
+ * the caller does not reach keeps its place in the chain by its name alone.
+ */
 export const organizationAncestorsResponseSchema = z.object({
-  items: z.array(organizationTreeNodeSchema),
+  items: z.array(z.union([organizationReachedNodeSchema, organizationOutOfReachSchema])),
 });
 export type OrganizationAncestorsResponse = z.infer<typeof organizationAncestorsResponseSchema>;
 
@@ -438,7 +489,8 @@ export type CustomerLoginResponse = z.infer<typeof customerLoginResponseSchema>;
 /**
  * Issue #368 — what a completed customer sign-in does beyond issuing the
  * session: the anonymous basket (`b2b_cart_anon`) is merged into the
- * customer's and the anonymous comparison (`compare_token`) is adopted.
+ * customer's and the anonymous comparison (`compare_token`) is adopted. Each is
+ * a {@link CustomerSignInStep} its own module registers.
  *
  * `organizations` owns the step and runs it from its password sign-in; a route
  * that establishes the session itself — `mfa`'s second-step verify, its
@@ -469,7 +521,19 @@ export interface CustomerSignInCompletionInput {
 }
 
 export interface CustomerSignInCompletion {
-  /** The merge as the storefront reads it; `null` when no basket was carried or the merge failed. */
+  /**
+   * The merge as the storefront reads it; `null` when no basket was carried or the merge failed. A route
+   * answers it as `basketMerge`.
+   */
+  basketMerge: CartMergeOutcomePublic | null;
+  /**
+   * Always `null` since issue #3096. A storefront of 0.116.0 or older that
+   * is told `adopted` or `merged` here deletes a cookie while it renders, and answers errors until that
+   * cookie expires. Such a storefront does not know `basketMerge`, so its buyer gets the merged basket
+   * without the message, whichever side is upgraded first.
+   *
+   * @deprecated since 0.117.0; use `basketMerge` instead.
+   */
   cartMerge: CartMergeOutcomePublic | null;
   /**
    * Whether the response should clear `b2b_cart_anon`: the basket it pointed at
@@ -485,10 +549,75 @@ export interface CustomerSignInCompletion {
  * and never captured into a singleton (issue #368). `complete` does not throw
  * for a failed merge: it logs the failure and answers "nothing merged".
  * Consumers: `mfa`'s second-step verify and enforced-enrolment completion
- * (#368) and its federated sign-in exchange (#1188, #1279).
+ * (#368) and its federated sign-in exchange (#1188, #1279), and `customers`' private
+ * registration, which signs the new customer in (#3096).
  */
 export interface CustomerSignInCompletionPort {
   complete(input: CustomerSignInCompletionInput): Promise<CustomerSignInCompletion>;
+}
+
+/** Which account is asked to prove its e-mail address, and where the message comes from. */
+export interface CustomerEmailVerificationRequest {
+  readonly customerAccountId: string;
+  /** The channel the message goes out on, and whose shop its link opens; `null`: the account's Organization's own. */
+  readonly salesChannelId: string | null;
+  /** The language of the message and of the page its link opens; `null`: the one the account prefers. */
+  readonly language: string | null;
+}
+
+/**
+ * Container name: `customerEmailVerificationPort`. Owner: `organizations`.
+ *
+ * Asks an account to prove its e-mail address (issue #3174): queues the message
+ * whose link stamps the account's `emailVerifiedAt`. It is sent to the address
+ * the account has when the job runs, and to nobody when the account is gone,
+ * blocked or verified by then. Call it after the write it follows has
+ * committed. Resolves once the request is queued; a rejection means that it is
+ * not, and a caller logs it rather than failing its own answer. Not limited:
+ * a route that lets a person ask counts first.
+ *
+ * Consumer: `customers`' private registration.
+ */
+export interface CustomerEmailVerificationPort {
+  request(input: CustomerEmailVerificationRequest): Promise<void>;
+}
+
+/** What a {@link CustomerSignInStep} is told about the sign-in that has just completed. */
+export interface CustomerSignInStepInput {
+  readonly customerAccountId: string;
+  /** `null` for an account without an organization. */
+  readonly organizationId: string | null;
+  /** The sign-in request's cookies: a step reads the one its own module set. */
+  readonly cookies: Readonly<Record<string, string | undefined>>;
+  /** The channel the sign-in belongs to, when its request does not say; `null`: the request's own. */
+  readonly salesChannelId: string | null;
+}
+
+export interface CustomerSignInStepResult {
+  /** The guest basket's merge. Only the module that owns baskets answers it. */
+  readonly cartMerge?: CartMergeOutcome;
+}
+
+/**
+ * One thing a module does when a customer has signed in (issue #3096): `carts` merges the guest basket,
+ * `comparisons` takes the guest comparison over.
+ */
+export interface CustomerSignInStep {
+  /** `<contributorModuleId>.<snake_case>`, unique. */
+  readonly code: string;
+  readonly contributorModuleId: string;
+  run(input: CustomerSignInStepInput): Promise<CustomerSignInStepResult | void>;
+}
+
+/**
+ * Container name: `customerSignInStepRegistry`. Owner: `organizations`.
+ *
+ * Register each step from a contribution `ctx.onBoot` hook, without a presence probe: whether the
+ * contributor is present is asked at every sign-in. Steps run one after another, by code. A step is
+ * best-effort: one that throws is logged and stops neither the sign-in nor the other steps.
+ */
+export interface CustomerSignInStepRegistryPort {
+  register(step: CustomerSignInStep): void;
 }
 
 export const changePasswordRequestSchema = z.object({
@@ -508,8 +637,39 @@ export const createAddressRequestSchema = z.object({
 });
 export type CreateAddressRequest = z.infer<typeof createAddressRequestSchema>;
 
-export const updateAddressRequestSchema = createAddressRequestSchema.partial();
+export const updateAddressRequestSchema = createAddressRequestSchema.partial().extend({
+  /** `null` removes the phone number. */
+  phone: z.string().max(32).nullable().optional(),
+});
 export type UpdateAddressRequest = z.infer<typeof updateAddressRequestSchema>;
+
+/**
+ * Platform admin — `PATCH /admin/organizations/:id/addresses/:addressId`. An address keeps its
+ * kind, so `kind` is refused rather than ignored.
+ */
+export const adminUpdateAddressRequestSchema = updateAddressRequestSchema
+  .omit({ kind: true })
+  .extend({
+    /** The `updatedAt` the address was read at; `409 VERSION_CONFLICT` when it was changed since. */
+    expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+export type AdminUpdateAddressRequest = z.infer<typeof adminUpdateAddressRequestSchema>;
+
+/** One address of `/admin/organizations/:id/addresses`. */
+export interface AdminOrganizationAddress {
+  id: string;
+  organizationId: string;
+  kind: z.infer<typeof addressKindSchema>;
+  recipientName: string;
+  street: string;
+  city: string;
+  postalCode: string;
+  country: string;
+  phone: string | null;
+  isDefault: boolean;
+  updatedAt: string;
+}
 
 /**
  * The account details an invitee supplies. The body of
@@ -532,6 +692,25 @@ export const acceptInvitationByTokenRequestSchema = acceptInvitationRequestSchem
   token: z.string().min(1).max(256),
 });
 export type AcceptInvitationByTokenRequest = z.infer<typeof acceptInvitationByTokenRequestSchema>;
+
+/**
+ * Issue #3411 — `POST /api/v1/organizations/invitations/inspect`: whether an invitation link can
+ * still be redeemed, asked before the invitation page shows its form. The token travels in the body,
+ * as on `accept`.
+ */
+export const inspectInvitationRequestSchema = z.object({
+  token: z.string().min(1).max(256),
+});
+export type InspectInvitationRequest = z.infer<typeof inspectInvitationRequestSchema>;
+
+/**
+ * `usable` and nothing else: `false` alike for a used, expired, revoked or unknown token, so the
+ * answer tells nothing that submitting the form would not. An object, so it can gain fields.
+ */
+export const inspectInvitationResponseSchema = z.object({
+  data: z.object({ usable: z.boolean() }),
+});
+export type InspectInvitationResponse = z.infer<typeof inspectInvitationResponseSchema>;
 
 /**
  * Issue #1468 (SALES-01, DEC-07) — the refusal of `status` on the admin PATCH. Moderation is the
@@ -563,7 +742,7 @@ export const adminPatchOrganizationRequestSchema = z.object({
   fulfilmentStrategy: fulfilmentStrategySchema.nullable().optional(),
   fulfilmentStrategyWarehouseOrder: z.array(uuidSchema).nullable().optional(),
   /** Feature 055 — custom-field values for this organization (validated on write). */
-  customFieldValues: z.record(z.string(), z.unknown()).optional(),
+  customFieldValues: customFieldValuesSchema.optional(),
   expectedUpdatedAt: z.string().optional(),
   /**
    * `specs/193-admin-form-extensions/` FR-013 — the slot fields' values of the
@@ -666,7 +845,7 @@ export type CustomerMeResponse = z.infer<typeof customerMeResponseSchema>;
 /**
  * `POST /api/v1/auth/customer/login` — the first sign-in step (issue #599).
  * Only `authenticated` sets the session cookie and names the account;
- * `cartMerge` is present when the request carried a guest basket the merge
+ * `basketMerge` is present when the request carried a guest basket the merge
  * acted on. The other two arms hand the client the opaque ticket its second
  * step takes.
  */
@@ -675,6 +854,8 @@ export const customerSignInResponseSchema = z.object({
     z.object({
       status: z.literal('authenticated'),
       customerAccount: customerAccountSchema,
+      basketMerge: cartMergeOutcomePublicSchema.optional(),
+      /** No longer answered (issue #3096). @deprecated since 0.117.0; use `basketMerge` instead. */
       cartMerge: cartMergeOutcomePublicSchema.optional(),
     }),
     z.object({ status: z.literal('mfaRequired'), challengeId: z.string().min(1) }),
@@ -1066,8 +1247,8 @@ export type OrganizationConvertToCompanyInput = Omit<
  * `patchRestriction` — the operations whose admin route checks a version — and
  * a row that has moved on is refused `409 VERSION_CONFLICT` with
  * `currentVersion`; absent, they write over the version they read, the status
- * guard still applying. Every other method ignores it. `source` is recorded on
- * the audit entry beside the actor; a code outside
+ * guard still applying. Every other method ignores it. `source` is recorded as
+ * the audit entry's `callerSource`, beside the actor; a code outside
  * `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED` before
  * anything is read or written. `extensions` reaches the command hooks of the
  * action (`organization.create`, `organization.set_custom_field_values`,
@@ -1090,7 +1271,7 @@ export interface OrganizationCommandPort {
   /**
    * `organization.create` — the Command the admin create runs, the channels
    * bound in the same transaction, optionally as a branch under `parentId`.
-   * Refusals: `409 ORGANIZATION_TAX_ID_EXISTS`, `422 UNKNOWN_SALES_CHANNEL`,
+   * Refusals: `409 ORGANIZATION_TAX_ID_EXISTS`, `422 ORGANIZATION_TAX_ID_INVALID`, `422 UNKNOWN_SALES_CHANNEL`,
    * `409 DICTIONARY_ENTRY_NOT_FOUND` / `DICTIONARY_ENTRY_INACTIVE` (the
    * country), `422 CUSTOM_FIELD_VALUE_INVALID`, `404 NOT_FOUND` (the parent),
    * `422 ORGANIZATION_TREE_INVALID` (the depth bound). Ignores
@@ -1176,7 +1357,7 @@ export interface OrganizationCommandPort {
    * `withSystemScope` in a worker). For admin routes and server code — an ERP
    * import — and never for a customer-facing route. No VAT validation: trigger
    * one after it resolves if you need it. Refusals: `404 NOT_FOUND`,
-   * `409 ORGANIZATION_CONVERSION_REFUSED`, `409 ORGANIZATION_TAX_ID_EXISTS`,
+   * `409 ORGANIZATION_CONVERSION_REFUSED`, `409 ORGANIZATION_TAX_ID_EXISTS`, `422 ORGANIZATION_TAX_ID_INVALID`,
    * and whatever a command hook on the action vetoes with. `options.extensions`
    * reaches those hooks (issue #1057). Ignores `expectedVersion`.
    */
@@ -1194,7 +1375,7 @@ export interface OrganizationCommandPort {
    * is not audited, unless a command hook on the action noted a write of its
    * own; `options.extensions` reaches those hooks (issue #1057). No VAT validation runs: trigger one after it resolves if you
    * need it. Refusals: `404 NOT_FOUND`, `409 ORGANIZATION_TAX_ID_CHANGE_REFUSED`
-   * (`not_company` | `deleted`), `409 ORGANIZATION_TAX_ID_EXISTS`,
+   * (`not_company` | `deleted`), `409 ORGANIZATION_TAX_ID_EXISTS`, `422 ORGANIZATION_TAX_ID_INVALID` (a new value only),
    * `409 ORGANIZATION_WRITE_CONTENDED`. Ignores `expectedVersion`.
    */
   changeTaxId(
@@ -1408,12 +1589,14 @@ export interface OrganizationDetailsPort {
   countByIds(ids: readonly string[]): Promise<number>;
   /**
    * Diacritic-insensitive name search over `nameSearch`, ordered by name.
-   * An empty `query` returns the first `limit` organisations.
+   * An empty `query` returns the first `limit` organisations. `liveOnly` leaves
+   * out the deleted and the merged ones, before `limit` counts; without it both
+   * are answered, because a historical record still has to resolve.
    */
   searchByName(
     query: string,
     limit: number,
-    options?: EntityExtensionReadOptions,
+    options?: { liveOnly?: boolean } & EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<OrganizationRecord>[]>;
   /** The same search, ids only — for the order list's organisation filter. */
   searchIdsByName(query: string): Promise<string[]>;
@@ -1983,6 +2166,8 @@ export interface VatValidator {
     taxId: string;
     /** Optional country hint extracted upstream (VIES needs the country split). */
     countryCode?: string | undefined;
+    /** How long to wait for the registry; absent, the adapter's own time (issue #1878). */
+    timeoutMs?: number | undefined;
   }): Promise<VatValidationResult>;
 }
 
@@ -2017,6 +2202,20 @@ export interface OrganizationTaxProfilePort {
     vatStatus: 'vat_payer' | 'vat_exempt' | 'reverse_charge';
     country: string | null;
   } | null>;
+}
+
+/**
+ * Container name: `organizationMailChannelPort`. Owner: `organizations`.
+ *
+ * The sales channel an e-mail to a customer is written on when no request names one
+ * (issue #3206): the channel their Organization registered on, while it is still connected to it
+ * and the channel is active; else the only active channel it is connected to; else the default one. It is the rule the
+ * module's own e-mails follow (issue #3174).
+ *
+ * **Owner off:** the seam fails closed — the call answers 503 `MODULE_DISABLED`.
+ */
+export interface OrganizationMailChannelPort {
+  mailChannelIdFor(organizationId: string): Promise<string>;
 }
 
 // --- Sales-channel assignment and admin creation (feature 154) ------------
@@ -2114,3 +2313,16 @@ export const OrganizationSalesChannelOptionsResponseSchema = z.object({
 export type OrganizationSalesChannelOptionsResponse = z.infer<
   typeof OrganizationSalesChannelOptionsResponseSchema
 >;
+
+/**
+ * Container name: `personalOrganizationReadPort`. Owner: `organizations`.
+ *
+ * Whether the shop has a private customer at all (issue #905): the personal Organization of a
+ * registered person. For what is shown to consumers only, such as the way to withdraw from a
+ * contract, on a shop that no longer lets one register alone.
+ *
+ * The answer may be some minutes old. **Owner off:** the seam fails closed.
+ */
+export interface PersonalOrganizationReadPort {
+  anyExists(): Promise<boolean>;
+}

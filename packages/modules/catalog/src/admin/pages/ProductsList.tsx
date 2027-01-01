@@ -18,6 +18,8 @@ import {
 import { ProductsBulkEditDialog } from '../components/ProductsBulkEditDialog.js';
 import type { ProductLabel } from '../lib/product-labels.js';
 import { ArchivedPill, ProductStatusPill } from '../components/ProductStatusPills.js';
+import { ProductVisibilityBanner } from '../components/ProductVisibilityBanner.js';
+import type { AdminProductListVisibility } from '@endora-commerce/contracts';
 import {
   BULK_EDIT_HARD_MAX,
   productListNarrowing,
@@ -39,6 +41,7 @@ import {
   SavedViewsControl,
   useConfirmDialog,
   useListPagination,
+  useViewportTier,
 } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -193,6 +196,8 @@ interface ProductsResponse {
   counts: ProductListCounts;
   /** Issue #1624 — whether a `stock` filter would be applied (false while inventory is off). */
   stockFilterAvailable?: boolean;
+  /** Spec 202 — present only when the caller's role narrows the list (FR-023). */
+  visibility?: AdminProductListVisibility;
 }
 
 /** `all` / `active` / `inactive` count non-archived products. */
@@ -229,6 +234,8 @@ function isTypeFilter(value: unknown): value is TypeFilter {
 
 export function ProductsList(): ReactNode {
   const t = useTranslation('catalog');
+  const tc = useTranslation('core');
+  const tier = useViewportTier();
   const { language } = useTranslationContext();
   const { confirm, confirmDialog } = useConfirmDialog();
   const navigate = useNavigate();
@@ -245,6 +252,7 @@ export function ProductsList(): ReactNode {
   const [rows, setRows] = useState<AdminProduct[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<ProductListCounts>({ all: 0, active: 0, inactive: 0, archived: 0 });
+  const [listVisibility, setListVisibility] = useState<AdminProductListVisibility | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   // Issue #1749 — a failed load is the list's state (the kit error with Retry);
   // a failed action on it (a bulk delete, a saved view) is a notice above the
@@ -341,6 +349,7 @@ export function ProductsList(): ReactNode {
       setTotal(res.pagination.total);
       setCounts(res.counts);
       setStockFilterAvailable(res.stockFilterAvailable === true);
+      setListVisibility(res.visibility);
       syncTotal(res.pagination.total);
       setLoadedOnce(true);
     } catch (err) {
@@ -643,7 +652,10 @@ export function ProductsList(): ReactNode {
     </Button>
   );
 
-  const emptyList = filtersActive ? (
+  const emptyList = listVisibility?.reason === 'no_category' ? (
+    // Spec 202 FR-023 — the role sees no products; inviting a first product would mislead.
+    <EmptyState icon={<Package size={20} />} title={t('productsList.visibility.noCategoryEmpty')} />
+  ) : filtersActive ? (
     <EmptyState
       variant="no-results"
       title={t('productsList.empty.title')}
@@ -670,6 +682,9 @@ export function ProductsList(): ReactNode {
       icon={<Package size={20} />}
       title={statusFilter === 'active' ? t('productsList.empty.activeTitle') : t('productsList.empty.inactiveTitle')}
     />
+  ) : listVisibility ? (
+    // Spec 202 — the role's category shows nothing: the catalogue is not empty, so no first-product invite.
+    <EmptyState icon={<Package size={20} />} title={t('productsList.visibility.noneVisibleEmpty')} />
   ) : (
     <EmptyState
       icon={<Package size={20} />}
@@ -679,6 +694,9 @@ export function ProductsList(): ReactNode {
     />
   );
 
+  // Cards have no header to hold the page's box, so the bar holds it from before
+  // the first tick (issue #3869), in one place, so that ticking it keeps its focus.
+  const showPageBox = tier !== 'desktop' && filtered.length > 0;
   const pageCheckbox = (
     <Checkbox
       aria-label={t('productsList.selection.selectPage')}
@@ -898,6 +916,7 @@ export function ProductsList(): ReactNode {
         onRetry={(): void => void refresh()}
         notice={
           <>
+            <ProductVisibilityBanner visibility={listVisibility} />
             {actionError ? (
               <Alert variant="destructive">
                 <AlertDescription>{actionError}</AlertDescription>
@@ -941,68 +960,84 @@ export function ProductsList(): ReactNode {
             ) : null}
 
             {/* The bulk bar is the results card's header row (the sales lists' pattern). */}
-            {selectedCount > 0 ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm">
-                {pageCheckbox}
-                <span className="font-medium" data-testid="selection-summary">
-                  {t('productsList.selection.selected', { count: selectedCount })}{' '}
-                  {selection.mode === 'collection'
-                    ? t('productsList.selection.scopeCollection')
-                    : t('productsList.selection.scopePage')}
-                </span>
-                <div className="ml-auto flex flex-wrap gap-1.5">
-                  {/* On the Archived tab the one thing a selection is for is bringing it
-                      back, so Restore leads as the primary and Bulk edit steps down (Von
-                      Restorff), and Delete stays last (owner P-4 → B). */}
-                  {restoreFromBar ? (
+            {selectedCount > 0 || showPageBox ? (
+              <div
+                data-testid="selection-bar"
+                className={`flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm ${
+                  selectedCount > 0 ? 'border-border bg-muted' : 'border-transparent'
+                }`}
+              >
+                {showPageBox ? (
+                  <label className="inline-flex min-h-11 shrink-0 items-center gap-2 pr-1">
+                    {pageCheckbox}
+                    <span className="font-medium">{tc('common.rowSelection.selectAllShort')}</span>
+                  </label>
+                ) : (
+                  pageCheckbox
+                )}
+                {selectedCount > 0 ? (
+                  <>
+                    <span className="font-medium" data-testid="selection-summary">
+                      {t('productsList.selection.selected', { count: selectedCount })}{' '}
+                      {selection.mode === 'collection'
+                        ? t('productsList.selection.scopeCollection')
+                        : t('productsList.selection.scopePage')}
+                    </span>
+                    <div className="ml-auto flex flex-wrap gap-1.5">
+                      {/* On the Archived tab the one thing a selection is for is bringing it
+                          back, so Restore leads as the primary and Bulk edit steps down (Von
+                          Restorff), and Delete stays last (owner P-4 → B). */}
+                      {restoreFromBar ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={resolvingSelection}
+                          onClick={(): void => {
+                            void openBulkEdit('confirmArchive');
+                          }}
+                        >
+                          <ArchiveRestore aria-hidden="true" /> {t('productsList.bulk.restore')}
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={restoreFromBar ? 'outline' : 'default'}
+                        disabled={resolvingSelection}
+                        aria-busy={resolvingSelection || undefined}
+                        onClick={(): void => {
+                          void openBulkEdit();
+                        }}
+                      >
+                        <PenSquare aria-hidden="true" />{' '}
+                        {resolvingSelection ? t('productsList.selection.resolving') : t('productsList.bulk.edit')}
+                      </Button>
+                      {/* Outline, in the destructive colour: it asks first, and a filled red button
+                          would compete with the primary (Von Restorff). */}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="text-destructive hover:text-destructive"
+                        disabled={deleting || resolvingSelection}
+                        aria-busy={deleting || undefined}
+                        onClick={(): void => void handleBulkDelete()}
+                      >
+                        <Trash2 aria-hidden="true" /> {deleting ? '…' : t('productsList.bulk.delete')}
+                      </Button>
+                    </div>
                     <Button
                       type="button"
-                      size="sm"
-                      disabled={resolvingSelection}
-                      onClick={(): void => {
-                        void openBulkEdit('confirmArchive');
-                      }}
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 max-lg:size-11"
+                      aria-label={t('productsList.selection.clear')}
+                      onClick={clearSelection}
                     >
-                      <ArchiveRestore aria-hidden="true" /> {t('productsList.bulk.restore')}
+                      <X aria-hidden="true" />
                     </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={restoreFromBar ? 'outline' : 'default'}
-                    disabled={resolvingSelection}
-                    aria-busy={resolvingSelection || undefined}
-                    onClick={(): void => {
-                      void openBulkEdit();
-                    }}
-                  >
-                    <PenSquare aria-hidden="true" />{' '}
-                    {resolvingSelection ? t('productsList.selection.resolving') : t('productsList.bulk.edit')}
-                  </Button>
-                  {/* Outline, in the destructive colour: it asks first, and a filled red button
-                      would compete with the primary (Von Restorff). */}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive hover:text-destructive"
-                    disabled={deleting || resolvingSelection}
-                    aria-busy={deleting || undefined}
-                    onClick={(): void => void handleBulkDelete()}
-                  >
-                    <Trash2 aria-hidden="true" /> {deleting ? '…' : t('productsList.bulk.delete')}
-                  </Button>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 max-lg:size-11"
-                  aria-label={t('productsList.selection.clear')}
-                  onClick={clearSelection}
-                >
-                  <X aria-hidden="true" />
-                </Button>
+                  </>
+                ) : null}
               </div>
             ) : null}
           </>

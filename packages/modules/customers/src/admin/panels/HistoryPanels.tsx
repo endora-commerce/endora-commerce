@@ -6,7 +6,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { cartStatusLabels, orderStatusName, quoteRequestStatusLabels } from '../lib/labels.js';
 
 /** Generic read-only fetch-on-mount section for the customer detail's Activity tab. */
-function usePanelData<T>(path: string, enabled: boolean): { rows: T[]; loading: boolean; error: string | null } {
+export function usePanelData<T>(path: string, enabled: boolean): { rows: T[]; loading: boolean; error: string | null } {
   const t = useTranslation('customers');
   const [rows, setRows] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
@@ -140,6 +140,7 @@ interface CartsData {
 }
 
 export function CartsPanel({ customerId }: { customerId: string }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('customers');
   const [data, setData] = useState<CartsData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -171,7 +172,7 @@ export function CartsPanel({ customerId }: { customerId: string }): ReactNode {
             <span className="font-mono text-xs">{it.productId.slice(0, 8)}</span>
             <span>× {it.quantity}</span>
             {/* A unit price: its significant places, up to four (owner ruling of 2026-10-25). */}
-            <span>{formatMoney(Number(it.unitPrice), it.currency, undefined, { unitPrice: true })}</span>
+            <span>{formatMoney(Number(it.unitPrice), it.currency, language, { unitPrice: true })}</span>
           </li>
         ))}
       </ul>

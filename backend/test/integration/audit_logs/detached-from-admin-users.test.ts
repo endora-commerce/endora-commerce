@@ -160,9 +160,8 @@ describe('audit_logs — owns its surface [integration]', () => {
   });
 
   it('gates the actor enrichment rather than letting it answer from an absent module', async () => {
-    // `auditActorResolver` is the name `audit_logs` owns and defaults to
-    // absent; a composition root contributes an adapter over `admin_users`'
-    // `adminUserService`, whose port gate is what makes the enrichment
+    // `auditActorResolver` is `audit_logs`' own read of `admin_users`'
+    // `adminUserReadPort` (issue #3112), whose gate is what makes the enrichment
     // withdraw. The route's read absorbs exactly this rejection and falls back
     // to the raw id (`audit_logs/backend.ts`), so this is the input that
     // degrade is written for — asserted directly, because the guard now

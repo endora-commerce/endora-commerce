@@ -8,7 +8,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Input } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { errorMessage, moneyLabel, normaliseAmount } from '../lib/labels.js';
 import { useOpportunityUpdate } from '../lib/use-opportunity-update.js';
@@ -57,7 +57,11 @@ export interface OpportunityValueProps {
  */
 export function OpportunityValue(props: OpportunityValueProps): ReactNode {
   const returnHere = useReturnHere();
-  const { opportunity, canWrite, onChange, reload } = props;
+  const { opportunity, onChange, reload } = props;
+  // `specs/209-quote-led-crm/` T070 — a quote's value is computed from the quote and its order:
+  // shown, never edited, and its mode is not offered.
+  const canWrite = props.canWrite && opportunity.quoteRequest === undefined;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   // Which statuses count is `crm:configure`'s to change: only its holder is sent there.
   const canConfigure = useAuth().hasPermission('crm:configure');
@@ -72,7 +76,7 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {/* One unbroken line: the display box breaks anywhere, a figure must not (#1567). */}
       <span className="whitespace-nowrap text-xl font-semibold tabular-nums">
-        {moneyLabel(computed ? opportunity.computedValue : opportunity.manualValue, opportunity.currency)}
+        {moneyLabel(computed ? opportunity.computedValue : opportunity.manualValue, opportunity.currency, language)}
       </span>
       <Badge variant="outline" className="gap-1 font-normal">
         {computed ? (
@@ -103,7 +107,7 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
         await reload();
         setError(t('value.error.conflict'));
       } else {
-        setError(errorMessage(failure, t('value.error.switch')));
+        setError(errorMessage(failure, t('value.error.switch'), t));
       }
     } finally {
       setBusy(false);
@@ -132,7 +136,7 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
         {link?.available && link.total ? (
           <span className="tabular-nums text-muted-foreground">
             {' '}
-            ({moneyLabel(link.total, link.currency ?? opportunity.currency)})
+            ({moneyLabel(link.total, link.currency ?? opportunity.currency, language)})
           </span>
         ) : null}
         {link?.available && link.total && link.agreement && link.agreement !== 'agreed' ? (
@@ -233,7 +237,7 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
       {computed && opportunity.manualValue !== null ? (
         <p className="text-sm text-muted-foreground">
           {t('value.estimateKept', {
-            amount: moneyLabel(opportunity.manualValue, opportunity.currency),
+            amount: moneyLabel(opportunity.manualValue, opportunity.currency, language),
           })}
         </p>
       ) : null}

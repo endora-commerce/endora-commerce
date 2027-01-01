@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { FileText, Plus } from 'lucide-react';
 import type { DocumentTemplateSummary, DocumentTypeSummary } from '@endora-commerce/contracts';
-import { ApiError, cn, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, cn, formatDateTime, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import {
   ListPage,
   ResponsiveTable,
@@ -26,6 +26,7 @@ import {
   listTemplates,
   previewDocument,
   setDefaultTemplate,
+  type SalesChannelChoice,
 } from '../api.js';
 import { NewTemplateDialog, type NewTemplateValues } from '../components/NewTemplateDialog.js';
 import { PdfPreviewDialog, usePdfPreview } from '../components/PdfPreviewDialog.js';
@@ -95,7 +96,13 @@ export function DocumentTemplatesPage(): ReactNode {
   const pdf = usePdfPreview();
 
   const [types, setTypes] = useState<TypeState[] | null>(null);
-  const [channels, setChannels] = useState<{ id: string; name: string }[]>([]);
+  const [channelChoices, setChannelChoices] = useState<SalesChannelChoice[]>([]);
+  // Issue #2602 — the scope choice names a channel in the admin's language.
+  const adminName = useAdminName();
+  const channels = useMemo(
+    () => channelChoices.map((channel) => ({ id: channel.id, name: adminName(channel.name, channel.code) })),
+    [channelChoices, adminName],
+  );
   const [loadError, setLoadError] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<NewDialogState | null>(null);
@@ -130,7 +137,7 @@ export function DocumentTemplatesPage(): ReactNode {
 
   useEffect(() => {
     void load();
-    void listSalesChannels().then(setChannels);
+    void listSalesChannels().then(setChannelChoices);
   }, [load]);
 
   useEffect(() => {

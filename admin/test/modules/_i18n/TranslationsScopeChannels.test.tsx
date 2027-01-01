@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
+import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { shippedCoreBundle } from '../../helpers/core-bundle';
 import {
   adminSession,
@@ -61,14 +61,23 @@ function answer(url: string): unknown {
 
 const { TranslationsPage } = await import('../../../../packages/modules/_i18n/src/admin/pages/TranslationsPage');
 
-function renderPage(): ReturnType<typeof renderWithSession> {
-  return renderWithSession(
+/** `language` other than English nests the admin language under the session's English provider. */
+function renderPage(language = 'en'): ReturnType<typeof renderWithSession> {
+  const page = (
     // The kit's picker reads the admin language, a context with no fallback.
-    <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => {} }}>
+    <AppLanguageContext.Provider value={{ language, setLanguage: (): void => {} }}>
       <MemoryRouter initialEntries={['/settings/translations']}>
         <TranslationsPage />
       </MemoryRouter>
-    </AppLanguageContext.Provider>,
+    </AppLanguageContext.Provider>
+  );
+  const core = shippedCoreBundle('en');
+  return renderWithSession(
+    language === 'en' ? page : (
+      <TranslationProvider language={language} initialBundle={core} initialFallbackBundle={core}>
+        {page}
+      </TranslationProvider>
+    ),
     {
       // Only the two translation codes: no `sales_channels:read`.
       session: adminSession({ permissions: ['translations:read', 'translations:write'] }),
@@ -138,5 +147,45 @@ describe('Settings → Translations — the Scope picker’s channels (spec 206 
     renderPage();
     expect(await screen.findByText('Outlet')).toBeTruthy();
     expect(listedUrls().some((url) => url.startsWith('/api/v1/admin/sales-channels'))).toBe(false);
+  });
+
+  it('names the channels in an admin language other than English or Polish (#2597)', async () => {
+    const channels = [
+      { id: CHANNEL_ID, code: 'b2b', name: { 'en-US': 'Wholesale', 'pl-PL': 'Hurt', 'de-DE': 'Großhandel' }, active: true },
+      { id: OTHER_CHANNEL_ID, code: 'outlet', name: { 'pl-PL': 'Wyprzedaż' }, active: false },
+    ];
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === SCOPE_CHANNELS_URL) return { data: channels };
+      if (url.startsWith('/api/v1/admin/i18n/translations?')) {
+        return {
+          data: {
+            items: [
+              messageRow({
+                perLanguage: {
+                  en: { effective: { other: 'Send request' }, inheritedFrom: { layer: 'default', language: 'en' } },
+                  // A German admin's editor opens on German.
+                  de: {
+                    effective: null,
+                    inheritedFrom: null,
+                    override: { forms: { other: 'Altes Etikett' }, status: 'orphaned', revision: 7, salesChannelId: OTHER_CHANNEL_ID },
+                  },
+                },
+              }),
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 25,
+          },
+        };
+      }
+      return answer(url);
+    });
+    renderPage('de');
+
+    // The orphan's channel, named in neither German nor English: its Polish name.
+    expect(await screen.findByText('Wyprzedaż')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('combobox', { name: 'Scope' }));
+    const options = await within(await screen.findByRole('listbox')).findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['Großhandelb2b']);
   });
 });

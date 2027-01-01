@@ -11,6 +11,7 @@ import {
   roundHalfUp,
   taxAmountHalfUp,
   unitPriceHalfUp,
+  vatByRate,
 } from '@endora-commerce/contracts';
 import type {
   CatalogAttributeView,
@@ -23,7 +24,8 @@ import type {
   DocumentValueKind,
   QuoteRequestDocumentData,
 } from '@endora-commerce/contracts';
-import { localized, quoteDocumentTexts } from './texts.js';
+import { localized } from '../../document/texts.js';
+import { quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 
 /**
  * The quote's **line collection** `lines` — the field catalogue a Line items
@@ -41,8 +43,9 @@ import { localized, quoteDocumentTexts } from './texts.js';
  *   the discount fields have **no value** (never `0`), so a column shown "only
  *   if any line has a value" disappears when nobody got one (owner's example).
  * - **Totals** follow the quote screens' rule: computed only when every line
- *   has an agreed price; VAT from the net total at the quote's one rate; gross
- *   = net + VAT. Lines in different currencies have no money total.
+ *   has an agreed price; VAT per rate on the sum of the nets at that rate; gross
+ *   = net + VAT. Lines in different currencies have no money total, and a quote
+ *   whose order's rates cannot be read has a net and no VAT (issue #3166).
  * - List price and the discount fields are **internal** (owner answer Q7): the
  *   editor warns on a column that prints one.
  */
@@ -72,7 +75,19 @@ const unitMoney = (amount: number | string, currency: string): DocumentValue => 
   currency,
   unitPrice: true,
 });
-const ratePercent = (rate: number): DocumentValue => ({ kind: 'percent', value: round2(decimalProduct(rate, 100)) });
+const ratePercent = (rate: number | null): DocumentValue =>
+  rate === null ? null : { kind: 'percent', value: round2(decimalProduct(rate, 100)) };
+
+/** The quote's one rate; `null` when it has none to name (issue #3166). */
+function quoteRateOf(data: QuoteRequestDocumentData): number | null {
+  if ((data.quote.taxRateStatus ?? 'single') !== 'single') return null;
+  return Number.isFinite(data.quote.taxRate) ? data.quote.taxRate : 0;
+}
+
+/** The rate a line is shown at; `null` when its quote's VAT is not known. */
+function lineRateOf(data: QuoteRequestDocumentData, line: Line): number | null {
+  return data.quote.taxRateStatus === 'mixed' ? (line.taxRate ?? null) : quoteRateOf(data);
+}
 const text = (value: string | null | undefined): DocumentValue =>
   typeof value === 'string' && value.trim() !== '' ? { kind: 'text', value } : null;
 
@@ -161,14 +176,14 @@ function lineDiscountOf(line: Line): string | null {
 
 /** The values of every line, by field path. */
 export function quoteLineItems(data: QuoteRequestDocumentData): DocumentItem[] {
-  const rate = Number.isFinite(data.quote.taxRate) ? data.quote.taxRate : 0;
   return data.lines.map((line) => {
+    const rate = lineRateOf(data, line);
     const currency = line.lineCurrency;
     const agreed = line.agreedUnitPrice;
     const list = line.referenceUnitPrice;
     const unitDiscount = unitDiscountOf(line);
     const net = agreed !== null ? lineAmountHalfUp(agreed, line.quantity) : null;
-    const vat = net !== null ? taxAmountHalfUp(net, rate, 'fraction') : null;
+    const vat = net !== null && rate !== null ? taxAmountHalfUp(net, rate, 'fraction') : null;
     const values: Record<string, DocumentValue> = {
       productName: text(line.productName),
       variant: text(line.variantLabel),
@@ -182,7 +197,7 @@ export function quoteLineItems(data: QuoteRequestDocumentData): DocumentItem[] {
       listUnitPrice: list !== null && line.referenceCurrency ? unitMoney(list, line.referenceCurrency) : null,
       proposedUnitPrice: line.proposedUnitPrice !== null ? unitMoney(line.proposedUnitPrice, currency) : null,
       unitPrice: agreed !== null ? unitMoney(agreed, currency) : null,
-      unitGrossPrice: agreed !== null ? unitMoney(grossUnitPriceHalfUp(agreed, rate, 'fraction'), currency) : null,
+      unitGrossPrice: agreed !== null && rate !== null ? unitMoney(grossUnitPriceHalfUp(agreed, rate, 'fraction'), currency) : null,
       discountPercent:
         unitDiscount !== null && list !== null
           ? { kind: 'percent', value: Number(quotientHalfUp(decimalProduct(unitDiscount, 100), list)) }
@@ -208,9 +223,12 @@ export function quoteLineItems(data: QuoteRequestDocumentData): DocumentItem[] {
 
 /** The quote's totals — every line or none (R-11). */
 export function quoteSummary(data: QuoteRequestDocumentData): Record<string, DocumentValue> {
-  const rate = Number.isFinite(data.quote.taxRate) ? data.quote.taxRate : 0;
   const lines = data.lines;
-  const vatRate = ratePercent(rate);
+  const rates = lines.map((line) => lineRateOf(data, line));
+  const known = rates.filter((rate): rate is number => rate !== null);
+  // One rate on these lines, or none to name; the quote's own where there is no line.
+  const vatRate =
+    lines.length === 0 ? ratePercent(quoteRateOf(data)) : ratePercent(new Set(rates).size === 1 ? rates[0]! : null);
   const currencies = new Set(lines.map((line) => line.lineCurrency));
   const none = { listTotal: null, discountTotal: null, netTotal: null, vatRate, vatTotal: null, grossTotal: null };
   if (currencies.size > 1) return none;
@@ -220,7 +238,14 @@ export function quoteSummary(data: QuoteRequestDocumentData): Record<string, Doc
   const net = everyPriced
     ? moneySum(lines.map((line) => lineAmountHalfUp(line.agreedUnitPrice ?? 0, line.quantity)))
     : null;
-  const vat = net !== null ? taxAmountHalfUp(net, rate, 'fraction') : null;
+  // The order's own method: per rate, on the sum of the nets at that rate.
+  const vat =
+    net !== null && known.length === lines.length
+      ? vatByRate(
+          lines.map((line, index) => ({ net: lineAmountHalfUp(line.agreedUnitPrice ?? 0, line.quantity), rate: known[index]! })),
+          'fraction',
+        ).vat
+      : null;
 
   const everyListed =
     lines.length > 0 &&
@@ -297,6 +322,8 @@ export function quoteLineDividers(data: QuoteRequestDocumentData): DocumentItemD
 export interface QuoteLinesCollectionDeps {
   /** The attributes shown on the product page — read once per catalogue request. */
   readonly attributes: () => Promise<readonly CatalogAttributeView[]>;
+  /** Issue #2582 — this module's bundle, for the names in the document's language. Absent: English/Polish. */
+  readonly translate?: QuoteDocumentTranslate;
 }
 
 /** The `lines` collection the *Quote request* document type declares. */
@@ -307,7 +334,7 @@ export function createQuoteLinesCollection(
     key: QUOTE_LINES_COLLECTION,
     labelKey: 'documentTypes.quoteRequest.collections.lines',
     async fields(language) {
-      const texts = quoteDocumentTexts(language);
+      const texts = await quoteDocumentTextsIn(deps.translate, language);
       const out: DocumentFieldDefinition[] = LINE_FIELDS.map((field) =>
         definitionOf(field, texts.fields[field.path] ?? field.path),
       );
@@ -325,7 +352,7 @@ export function createQuoteLinesCollection(
     },
     items: quoteLineItems,
     async summaryFields(language) {
-      const texts = quoteDocumentTexts(language);
+      const texts = await quoteDocumentTextsIn(deps.translate, language);
       return SUMMARY_FIELDS.map((field) => definitionOf(field, texts.totals[field.path] ?? field.path));
     },
     summary: quoteSummary,

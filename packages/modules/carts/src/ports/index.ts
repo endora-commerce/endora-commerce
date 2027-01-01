@@ -33,7 +33,8 @@
  * No entity class leaves by this door, type-only included (D-168).
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CartCustomerContext, CartRecord, CartWithItems } from '@endora-commerce/contracts';
+import type { CartApprovalStatus, CartCustomerContext, CartRecord, CartWithItems, CouponDropReason } from '@endora-commerce/contracts';
+export type CartLinePriceDrift = import('@endora-commerce/contracts').CartLinePriceDrift;
 
 /**
  * Container name: `cartPlacementApplyPort`. Owner: `carts`.
@@ -61,7 +62,7 @@ import type { CartCustomerContext, CartRecord, CartWithItems } from '@endora-com
  * **Why the read takes an `EntityManager` too**, when D-169 says a read handed
  * one is a write seam re-opened to serve a read. Because it is not a read this
  * module offers anybody — it is the first step of *this* protocol, and the rows
- * it returns are the rows {@link CartPlacementApplyPort.completeForOrder} then
+ * it returns are the rows {@link CartPlacementApplyPort.closeForOrder} then
  * writes. Reading them on a second `EntityManager` would put a commit boundary
  * between the totals a placement quotes and the basket it clears. The
  * standalone read is a different method on a different port and takes no
@@ -101,7 +102,7 @@ export interface CartPlacementApplyPort {
    *
    * `null` unless the cart is a working basket of `ctx.customerAccountId` on
    * `ctx.salesChannelId` — the caller answers that `409 CART_EMPTY`, as it does
-   * a missing active basket. {@link completeForOrder} finishes it like any other.
+   * a missing active basket. {@link closeForOrder} finishes it like any other.
    */
   readWorkingForPlacement(
     em: EntityManager,
@@ -120,11 +121,37 @@ export interface CartPlacementApplyPort {
    * `completed`, stamp `completed_order_id` and release the anonymous-cart
    * token.
    *
+   * `judged` is the basket as the read above answered it, the one the order was
+   * allowed and priced on (issue #3526). The cart is locked and compared with it
+   * first. When a judged line, the coupon, the payer, the approval, the quote
+   * mark or the status is another by now, or the cart is gone, this throws
+   * `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`) and the caller lets
+   * its transaction roll back. A cart another order was placed from is refused
+   * the same way with `details.code: 'cart_ordered'`. A line added since is no part of the order: it
+   * moves to the buyer's next active cart.
+   *
+   * The caller runs it once the order row exists and **before anything with an
+   * effect outside the database**, a payment above all: from here on the cart is
+   * locked until the transaction ends, so no second order can be placed from it.
+   *
    * Runs on the same `em` as the read above and as the order's own writes, for
-   * the reason `carts_completed_order_fk` gives. It is a no-op for a cart that
-   * is not there, which cannot happen on the placement path — the caller read
-   * it one transaction-step ago — and is the honest answer rather than a throw
-   * if it ever does.
+   * the reason `carts_completed_order_fk` gives.
+   */
+  closeForOrder(
+    em: EntityManager,
+    input: {
+      judged: CartWithItems;
+      orderId: string;
+      /** The approval {@link judgeApproval} found the limit gives; written to the cart's history. */
+      automaticApproval?: CartApprovalJudgement['automatic'];
+    },
+  ): Promise<void>;
+  /**
+   * {@link closeForOrder} without the comparison: it completes the cart with
+   * whatever it holds by now, lines the order never had included, and is a no-op
+   * for a cart that is not there. Placement no longer calls it.
+   *
+   * @deprecated since 0.118.0; use {@link CartPlacementApplyPort.closeForOrder} instead.
    */
   completeForOrder(
     em: EntityManager,
@@ -167,13 +194,16 @@ export interface CartPlacementApplyPort {
    *
    * "Approved as it stands": the basket is `approved` **and** its lines
    * (product, variant, quantity, unit price) and its payer are those the
-   * approval covered. An `approved` basket whose contents moved is judged as
-   * one that was never approved. That needs the basket's id, which
+   * approval covered, **and** its coupon still counts. An `approved` basket
+   * whose contents moved, or whose coupon expired, is judged as one that was
+   * never approved. That needs the basket's id, which
    * `readActiveForPlacement`'s record carries; an `approved` basket named
    * without one cannot be matched to its approval and is judged the same way.
    * Pass `em` — the transaction the basket was read on — so the comparison
    * reads the basket placement holds; without it the basket is read on this
    * module's own `EntityManager`.
+   *
+   * @deprecated since 0.118.0; use {@link CartPlacementApplyPort.judgeApproval} instead.
    */
   awaitsApproval(
     input: {
@@ -189,20 +219,48 @@ export interface CartPlacementApplyPort {
     },
     em?: EntityManager,
   ): Promise<boolean>;
+  /**
+   * {@link awaitsApproval}, and why not: `automatic` is set when the basket's owner
+   * needs approval and only the Organization's approval limit makes it unnecessary
+   * (`specs/225-cart-approval-limit/`). The caller hands it to {@link closeForOrder}.
+   * The basket is judged as it stands on `em`, the transaction it was read on.
+   */
+  judgeApproval(
+    input: Parameters<CartPlacementApplyPort['awaitsApproval']>[0],
+    em: EntityManager,
+  ): Promise<CartApprovalJudgement>;
+  /**
+   * The basket's coupon when it no longer counts — it expired, its usage limit
+   * is used up, its minimum spend is not reached, or the basket's sales channel
+   * does not offer it — else `null`. A coupon that counts and gives nothing
+   * because another promotion is better for the buyer answers `null`.
+   *
+   * Placement asks on the `em` it reads the basket with, so it never orders at
+   * a total the buyer was not shown. It changes nothing.
+   */
+  unusableCoupon(em: EntityManager, input: { cartId: string }): Promise<CartUnusableCoupon | null>;
+  /**
+   * Take a coupon that no longer counts off the basket, on this module's **own**
+   * `EntityManager`, and send a basket in approval back one step — for the
+   * caller whose placement refused the basket for its coupon, after that
+   * transaction rolled back. Answers the coupon and the approval state it left,
+   * or `null` when the basket has no such coupon.
+   */
+  dropUnusableCoupon(input: {
+    cartId: string;
+  }): Promise<(CartUnusableCoupon & { approvalStatus: CartApprovalStatus }) | null>;
 }
 
-/** One line {@link CartPlacementApplyPort.findPriceDrift} reports. */
-export interface CartLinePriceDrift {
-  cartItemId: string;
-  productId: string;
-  variantId: string | null;
-  quantity: number;
-  /** Decimal string — the price the line holds. */
-  storedUnitPrice: string;
-  storedCurrency: string;
-  /** Decimal string — the price it may be ordered at now; `null` when it may not be ordered. */
-  currentUnitPrice: string | null;
-  currentCurrency: string | null;
-  /** Feature 160 (FR-030) — the tier that prices the line now; `null` when it may not be ordered. */
-  currentPriceSource?: 'agreed' | 'base' | 'catalogue' | 'buyer' | 'sale' | null;
+/** A coupon that no longer counts for the basket it is on, and why. */
+export interface CartUnusableCoupon {
+  readonly code: string;
+  readonly reason: CouponDropReason;
+}
+
+/** {@link CartPlacementApplyPort.judgeApproval}'s answer. */
+export interface CartApprovalJudgement {
+  /** The basket may not be ordered yet. */
+  readonly awaits: boolean;
+  /** The limit and the net value of the goods it covered, two-place decimals of one currency. */
+  readonly automatic: { readonly limit: string; readonly amount: string; readonly currency: string } | null;
 }

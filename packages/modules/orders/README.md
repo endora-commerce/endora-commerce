@@ -20,6 +20,7 @@ A module is not imported by application code. The platform discovers the extensi
 | `@endora-commerce/mod-orders/migrations` | the module’s own schema migrations, in the order the platform runs them |
 | `@endora-commerce/mod-orders/ports` | type-only — the port interfaces other modules resolve this one through |
 | `@endora-commerce/mod-orders/tailwind.css` | the Tailwind source declaration for the admin code above |
+| `@endora-commerce/mod-orders/test-support` | development-only — the test doubles, fixtures and volatile tables this module’s own tests need |
 
 ## Depends on
 
@@ -33,7 +34,6 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@endora-commerce/mod-carts`
 - `@endora-commerce/mod-credit-limits`
 - `@endora-commerce/mod-inventory`
-- `@endora-commerce/mod-invoices`
 - `@endora-commerce/mod-promotions`
 - `@endora-commerce/platform`
 
@@ -43,9 +43,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
-- `bullmq` ^5
+- `bullmq` ^6
 - `fastify` ^5.11.0
-- `ioredis` ^5
+- `ioredis` ^6
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
 - `react-router-dom` ^7 — *optional*

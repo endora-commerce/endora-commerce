@@ -27,7 +27,9 @@ switched off by a special case.
   new account is logged in automatically. While the setting is off, the
   storefront's `/register-customer` page shows a notice with a link to the
   organization registration instead of the form, so a visitor does not fill
-  it in only to be refused.
+  it in only to be refused. The new account is asked to verify its e-mail
+  address; it can order and use the account meanwhile (see *Verifying a
+  customer's e-mail address* in the `organizations` module).
 - A first sign-in through an external identity provider (for example Google)
   creates an account under the same setting, read for the sales channel the
   sign-in was started on. Where the setting is off for that channel, no
@@ -83,20 +85,38 @@ switched off by a special case.
   number), stored with the session record rather than in the audit log. Once the
   support session starts, the screen links to the storefront, where you act as
   the customer in the same browser, and offers *End support session*; the
-  storefront's banner ends it too. While that session is open the screen offers
+  storefront's banner ends it too. The link opens the storefront of the sales
+  channel you started on, also when it is served from another host than the API.
+  It signs the storefront in once, within two minutes; opened again while that
+  storefront holds the support session for that customer, it opens the account.
+  A browser without that session, including one still in another customer's
+  support session, needs a new start. While that session is open the screen offers
   no second start. A refused start is shown in the dialog.
+  With the `product_visibility_rules` module on, an administrator whose role has
+  limited product visibility cannot start one: *Impersonate* stays in the menu,
+  disabled, with a short reason as its second line, and
+  `POST /api/v1/admin/customers/:id/impersonate` answers `403 FORBIDDEN` with
+  `details.reason: "product_visibility_restricted"` after the
+  `customers:impersonate` check and before the customer id is checked or looked
+  up, so the answer is the same whether the customer exists. With the module
+  absent or off the action works as before. The *Product visibility rules* page
+  describes the rule.
 - Admin-triggered password reset (emails a set-password link). The e-mail is the
   `customer_password_reset_by_admin` transactional e-mail, which a store edits under
-  **Transactional emails** like any other; it is sent in the language of the default sales
-  channel, and its link opens the reset page under that language's prefix. It cannot be
+  **Transactional emails** like any other; it is written for the sales channel the
+  customer's organization registered on, while it is still connected to it, else for the only
+  active channel it is connected to, else for the default one: in the
+  customer's e-mail language when that channel offers it, else in the channel's default one, with a
+  link to the reset page, in the same language, of that channel's shop (its **Storefront URL**, else
+  `STOREFRONT_BASE_URL`). It cannot be
   switched off, because it is how the customer gets back into the account.
 - NIP/VAT validation (VIES / Biała lista port).
 - Organization assign, and detach-from-organization, which moves the customer to
   their own personal organization rather than leaving them without one.
   Direct customer-group assignment (overrides the Organization's group when
   resolving pricing and promotions).
-- Read-only orders, quote requests, and (current + abandoned) carts, on the screen's
-  **Activity** tab.
+- Read-only orders, quote requests, (current + abandoned) carts and consents to e-mails, on the
+  screen's **Activity** tab.
 - An "online customers" view backed by recent session activity.
 
 **One Save on the customer screen.** The customer screen (`/customers/:id`) has one Save in its
@@ -117,16 +137,59 @@ own any more. Save reads "Save 2 changes" once there is something to save.
   unsaved changes asks first.
 
 Save is shown to an operator with `customers:manage`, or one who may change one of the panels.
-**Two tabs.** The screen is one card with two tabs. **Profile** holds the account information
-with the **Organization** and **Customer group** fields, the addresses, the panels other modules
-add, and the custom fields; **Activity** holds the orders, quote requests and carts. A link can
-open Activity directly (`/customers/:id?tab=activity`). While something on Profile is unsaved, its
-tab says so, and switching to Activity keeps the change.
+**Three tabs.** The screen is one card with three tabs. **Profile** holds the account information
+with the **Organization** and **Customer group** fields, the addresses (read-only here, with a link
+to the organization, where they are edited), the panels other modules
+add, and the custom fields; **Activity** holds the orders, quote requests, carts and e-mail
+consents; **History** holds what was changed on the account (see *The change history* below). A link can
+open a tab directly (`/customers/:id?tab=activity`, `?tab=history`). While something on Profile is unsaved, its
+tab says so, and switching to another tab keeps the change.
+
+**E-mail consents**, on *Activity*, lists every consent the customer has given to e-mails, withdrawn ones
+included, because they are the proof: when it was given, at checkout or in the account, for which shop
+and in which language, the sender, the exact text, when and how it was withdrawn, and the last e-mail sent
+under it. It is read only. To withdraw a consent for a customer, impersonate them and open *E-mail
+consents* in their account; nobody can agree for them. A consent asked for by a module that is off is
+headed by its code. *Not withdrawn* does not mean that e-mails go out now: they stop while the sender's
+legal name differs from the one shown. Newsletter consents are in the *Newsletter* module.
 
 For module authors: other modules may add tabs to this screen, between **Profile** and
 **Activity**, through the record-tab zone `customer.detail.tabs`, which hands a contribution
 `{ customerId, saveSession }`: a contributed tab either saves its own data at once or joins the
 screen's one Save. This module names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
+
+### The change history {#change-history}
+
+The **History** tab lists what was done to the account, newest first: the action, who did it and
+when. A history reaches back 499 entries; when earlier ones exist, the tab says so.
+
+For the **first name**, the **last name** and the **custom fields** it shows the value before and the
+value after, whoever made the change: an operator, an integration or the customer. Other changes are
+named without values:
+
+- the e-mail address: the history says that it changed, and the old one is not stored in the history;
+- the organization, the role and the e-mail language; the history does not name the other organization;
+- a block says whether the shop or the customer's organization made it and whether a reason was given,
+  not the reason itself;
+- a password change, two-step verification and a support session (impersonation) without any detail,
+  so without the reason given for the session;
+- a custom field of the *page builder* type;
+- a change recorded before 0.118.0 names the fields that changed.
+
+A text longer than 500 characters is stored shortened, a list up to 50 items, and the tab says
+*(shortened)*. Creating an account shows no values: they are on the page until something changes them.
+
+The tab needs what the page needs: `customers:read`, and the customer in the reader's reach. Custom
+fields need `custom_fields:read` too; without it the history shows neither their values nor their
+names. When a customer moves to another organization, an operator who does not reach every
+organization (a sales representative) sees the changes made before the last move without values: the
+field, the date and the author only. An operator without that limit sees the values.
+
+**What is stored, and for how long.** The values are personal data: names and custom fields. They are
+rows of `customer_account_value_changes`, owned by the *Customer accounts* module, which only this
+history reads; they are never in the platform audit log, its export or the webhooks. They have no time
+limit of their own: they are kept as long as the account and are **deleted when the account is
+anonymised**, in the same transaction. Add this to your record of processing activities.
 
 The account actions — block, password reset, two-factor reset, impersonate and delete — are in the
 header's **More** menu, with Delete last and set apart. A blocked customer shows **Unblock** beside
@@ -157,6 +220,32 @@ already deleted that organization. Placed orders keep their address snapshots.
 The anonymization audit entries record that the data was erased, not the data
 itself.
 
+The delete dialog also asks what else should end with the account. With the Newsletter module on, and only
+when the account has an active or pending subscription, it offers **Also unsubscribe from the newsletter**, already
+selected; see the Newsletter module's documentation. If the account is deleted but the unsubscribe fails, the
+dialog stays open, says so and offers to try again. If the question itself cannot be loaded, the dialog says so
+and deletes the account only when you confirm once more.
+
+With the Returns module on, and only when a refund is still owed to the customer, the dialog also tells you to
+let the customer know that the bank account number given for that refund is kept until 30 days after it is paid
+out. A case where nothing is owed, because no payment was recorded for the order, keeps no number. The rest of
+their data in returns goes when the account is anonymised; see *The account of the refund* in the
+Returns module's documentation. Only operators who may read returns see this note. If it cannot be checked, the
+dialog says so and still deletes the account; if you confirm before the check is back, the dialog waits for it and
+says what it found before you confirm again, as it does for the newsletter.
+
+A module adds such a question through the admin zone `customer.delete.choices`, which hands it
+`{ customerId, saveSession }`. `saveSession` is the dialog's own: a choice staged with `useSaveParticipant` is
+written after the deletion, through the module's own route, and not at all if the deletion is refused.
+`DELETE /api/v1/admin/customers/:id` knows nothing of these choices, so an integration that calls it deletes the
+account and changes no subscription.
+
+The customer's consents to e-mails are kept after anonymization as proof, for six years after the end of the
+year they ended or were last used in. The proof holds the customer's e-mail address, encrypted, when an
+encryption key is configured, so it is still personal data: see *Consents to e-mails* in the `customer_accounts`
+module. The delete dialog says so for a customer who gave any consent, with the period and whether the address is
+kept, as `customer_accounts` states them.
+
 Reasons that operators wrote about the customer are erased too: the account's
 block reason and, for an individual, the block and rejection reasons on their
 personal organization. A company organization keeps its reasons. The block or
@@ -167,18 +256,28 @@ reason existed.
 The audit history written earlier about the customer is erased in place as
 well. This covers the entry for the block with its reason, profile edits, and
 address changes. It applies to the rows about the account and, for an
-individual, about their personal organization, that organization's addresses
-(including the ones the customer deleted earlier) and their retired personal
-addresses. Every row keeps its action, actors, time and object, and every
+individual, about their personal organization and that organization's
+addresses (including the ones the customer deleted earlier). Every row keeps its action, actors, time and object, and every
 recorded field keeps its name. Names, e-mails, addresses, free text and every
 custom field value become `[erased]`, which the audit viewer shows as *Erased*.
 On the rows the customer wrote for themselves, the IP address and user agent
 are erased too. Rows about other records, such as the customer's orders, keep
-their own history. Each anonymized customer gets one `audit.redacted` entry,
-written by the system, that holds only counts and ids. The rule itself is
+their state, action, object and time, but the customer's IP address and browser
+are erased on whatever record the entry sits. That includes entries written
+before 0.110.0, which name no acting customer. An entry an operator wrote
+keeps the operator's address. Each anonymized customer gets one `audit.redacted` entry,
+written by the system, that holds only counts and ids. The erasure changes
+audit entries only: consents and withdrawal statements stay in their own
+stores. The rule itself is
 described in the audit log module's documentation, under *Redaction on
 anonymisation*. The history is erased before the account itself, so an account
 counts as anonymized only once its history is erased too.
+
+When the redaction rules change, the sweep redacts the history of accounts
+anonymized earlier again, by the current rules, in bounded daily batches until
+none is left. The account records which version of the rules last redacted its
+history. Only the history is redacted again: nothing else about the account
+changes, and no anonymization event is sent a second time.
 
 The sweep also erases the reasons operators and approvers gave for rejecting
 the account's carts, keeping each cart's status; the carts module documents
@@ -218,36 +317,37 @@ keeps the original anonymization date, and does not announce the anonymization
 again, so what other modules do on anonymization, such as Forms erasing the
 customer's entries, does not run a second time.
 
-## The personal address book is retired
+## The personal address book is removed
 
-Until release 1 of this change, this module kept a second, *personal* address
-book (`customer_addresses`). No order could be placed to one of its addresses.
-It is retired for everyone, in two releases:
+This module used to keep a second, *personal* address book
+(`customer_addresses`), and no order could be placed to one of its addresses.
+It was removed in two releases. Release 1 (0.110.0) retired it: its endpoints
+answered `410 Gone`, and a one-time background job moved an individual's rows
+into their personal organization's book and erased every other row. Release 2
+(0.118.0) dropped the table and the remaining code:
 
-- **Release 1 (this one).** Every former personal-book endpoint answers
-  `410 Gone` with `CUSTOMER_ADDRESS_BOOK_RETIRED`, in Polish or English. A
-  one-time background job, run by the worker process while this module is on,
-  processes the remaining rows:
-  - an individual's rows are **moved** into their personal organization's book.
-    An address the book already holds is not copied twice, and an existing
-    default stays the default. Each row is audited `customer_address.merge`;
-  - every other row (a company member's, an individual's whose personal
-    organization was already anonymized, or an account whose organization cannot
-    be found) is **erased**: blanked, soft-deleted and audited
-    `customer_address.erased`;
-  - a row the address book refuses — for example a country that is no longer
-    active — stays, marked with the reason (`customer_address.merge_refused`).
-    Only the operator sees it, in the customer's *Addresses* section.
-- **Release 2.** The table and the remaining code are removed. The upgrade
-  refuses while any row is left.
+- The former endpoints `GET` and `POST /api/v1/me/customer/addresses`,
+  `PATCH` and `DELETE /api/v1/me/customer/addresses/:addressId`,
+  `PUT /api/v1/me/customer/addresses/:addressId/default` and
+  `POST /api/v1/admin/customers/:id/addresses` answer `404`, like any unknown
+  route. The error code `CUSTOMER_ADDRESS_BOOK_RETIRED` is gone.
+- `PUT /api/v1/me/customer/defaults` accepts only the payment and delivery
+  method. A body naming `billingAddressId`, `shippingAddressId` or any other
+  field answers `400 VALIDATION_FAILED` and changes nothing.
+- The customer's *Addresses* section in the Admin UI lists the Organization
+  book only, and `GET /api/v1/admin/customers/:id/addresses` answers
+  `{ organization }`.
+- The upgrade to 0.118.0 refuses while any live row of the table is left, a row
+  the job refused included, and changes nothing. It names both counts and the
+  upgrade note *Personal address book removed (release 2 of 2)*, which says how
+  to clear them.
+- At each boot of a process that runs workers, the job's queue
+  (`customers.address-book-retirement`) is removed from Redis with whatever a
+  release-1 process left in it.
 
-The upgrade note *Personal address book retired (release 1 of 2)* covers the
-operator's side.
-
-When the anonymization sweep anonymizes an account, it also blanks every row of
-that account in this book the same way, whether the row was moved, erased,
-deleted by the customer or refused, with one `customer_address.anonymized`
-audit entry each. This applies to every account, a company member's included.
+The audit entries written about the table's rows (`customer_address.*`) stay,
+and the audit log still shows them. Their recorded values are ids, codes, dates
+and flags, never an address.
 
 ## Public surface
 
@@ -260,10 +360,9 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `GET /api/v1/storefront/settings/customer-registration` | anon | Whether standalone registration is offered (`allowRegistrationWithoutOrganization`) |
 | `GET /api/v1/me/customer` | customer | Own profile, with `organizationRole`, the effective `permissions` and `preferredLanguage` (`null` while unknown) |
 | `PATCH /api/v1/me/customer/preferred-language` | customer | Body `{ preferredLanguage }`: the customer's e-mail language. A language the request's sales channel offers, matched without regard to case and stored as the channel spells it; answers `{ data: { preferredLanguage } }`. Otherwise `422 PREFERRED_LANGUAGE_NOT_OFFERED`. Audited as `customer_account.set_preferred_language`, without the language |
-| `POST /api/v1/me/customer/change-password` | customer | Change password. A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
-| `GET/POST /api/v1/me/customer/addresses` · `PATCH/DELETE .../:id` · `PUT .../:id/default` | customer | Retired: `410 CUSTOMER_ADDRESS_BOOK_RETIRED`. Use `/api/v1/organizations/mine/addresses` |
+| `POST /api/v1/me/customer/change-password` | customer | Change password. Refused in a session an administrator opened on the customer's behalf (`403 IMPERSONATION_NOT_PERMITTED`), before the current password is checked. A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `GET /api/v1/me/customer/defaults` | customer | Default payment/delivery method, and the Organization book's default addresses |
-| `PUT /api/v1/me/customer/defaults` | customer | Set the default payment/delivery method. A body naming `billingAddressId` or `shippingAddressId` answers `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
+| `PUT /api/v1/me/customer/defaults` | customer | Set the default payment/delivery method. A body naming any other field, `billingAddressId` or `shippingAddressId` included, answers `400 VALIDATION_FAILED` |
 | `GET /api/v1/me/customer/orders` | customer | Own order history |
 | `GET /api/v1/me/customer/quote-requests` | customer | Own RFQ history |
 | `GET /api/v1/admin/customers` | admin | List (authority-scoped). `customFieldFilters` — the Customer custom fields marked as list filters, as JSON, the shape the Orders and Projects lists take; a field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it. A filter narrows what the caller reaches, never widens it |
@@ -276,10 +375,11 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `POST/DELETE /api/v1/admin/customers/:id/organization` | admin | Assign / unassign organization. Assigning a customer to another customer's personal organization answers `422 ORGANIZATION_PERSONAL` (token `assign_member`) and writes nothing; the owner may be assigned back to their own |
 | `PUT /api/v1/admin/customers/:id/customer-group` | admin | Set / clear customer group |
 | `PATCH /api/v1/admin/customers/:id/custom-fields` | admin | Merge the customer's custom-field values (`customers:manage`); a refused value answers `422 CUSTOM_FIELD_VALUE_INVALID` and writes nothing. The body key `extensions` carries the values of the fields modules add to the customer page, per module id, handed to `customer.custom_fields.update`; a key no present module claims answers `422 COMMAND_EXTENSION_UNCLAIMED`. With no customer field keyed `extensions`, a value that is not such an object answers `422 VALIDATION_FAILED`. With a customer field keyed `extensions` (made before the key was reserved), the key means that field, and module values sent under it answer `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. Nothing is written on any refusal |
-| `GET /api/v1/admin/customers/:id/addresses` | admin | Read-only: `{ organization, personal }` — the Organization book, and the personal-book rows the retirement job refused, each with `mergeRefusal` |
-| `POST /api/v1/admin/customers/:id/addresses` | admin | Retired: `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
+| `GET /api/v1/admin/customers/:id/addresses` | admin | Read-only: `{ organization }` — the customer's Organization book |
 | `POST /api/v1/admin/customers/:id/vat-validate` | admin | Validate a NIP/VAT number |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | admin | Read-only history panels |
+| `GET /api/v1/admin/customers/:id/communication-consents` | admin | Read-only: the customer's consents to e-mails, withdrawn ones included, and `proofKeeping`: for how many years their proof is kept after a deletion and whether with the address (`customers:read`) |
+| `GET /api/v1/admin/customers/:id/history` | admin (`customers:read`) | The customer's change history, newest first (`?limit&cursor`), with values (see *The change history*). `404` outside a sales representative's reach, as for a customer that does not exist |
 | `GET /api/v1/admin/customers/online` | admin | Currently-online customers |
 
 ## Settings
@@ -297,10 +397,15 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
   deletion/anonymization state (`deletion_requested_by_admin_user_id`,
   `anonymized_at`) to `customer_accounts`.
 - `20260611T140404_customers_customer_addresses_init.ts` — the `customer_addresses` table (one default
-  per `(customer, kind)`), the retired personal address book.
+  per `(customer, kind)`), the personal address book.
 - `20261105T180317_customers_address_book_retirement.ts` — the retirement job's provenance columns
-  (`merged_into_address_id`, `merged_at`, `merge_refusal`) and an index over the rows it has yet to
-  process. Release 2 drops the table.
+  (`merged_into_address_id`, `merged_at`, `merge_refusal`) and an index over the rows it had yet to
+  process.
+- `20261227T163343_customers_drop_customer_addresses.ts` — drops `customer_addresses`. It refuses,
+  changing nothing, while any live row is left, and names how many the job has not processed and how
+  many it refused. Its `down()` re-creates the table empty.
+
+Since that migration the module owns no table.
 
 Default payment/delivery preferences reuse the `quick_order_default_preferences`
 table; no new table is introduced for them.

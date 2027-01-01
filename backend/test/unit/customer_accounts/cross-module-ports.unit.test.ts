@@ -1,7 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AuthSessionPort, MfaLoginPort } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
+import { CommandBus } from '@endora-commerce/platform/commands';
 import { hashPassword, verifyPassword } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 // This test constructs the service itself, over a stubbed `EntityManager`, and
 // its stub compares the class it is handed by **identity**. So the entity has
 // to be the copy the service under test holds — the package's own source, the
@@ -195,8 +197,20 @@ describe('customer_accounts — sessions over a port, MFA over a contract, crypt
     const { em } = ownTablesOnly(account);
     const { port } = sessionPort({ cookieValue: 'cookie-value', expiresAt: new Date() });
 
-    const service = new CustomerAuthService(em, port);
-    await service.changePassword('c-1', 'a-very-strong-pass', 'an-even-stronger-pass');
+    // Issue #2474 — the change is the `customer_account.change_password`
+    // Command, so a hand-built service is handed a bus over the same stub.
+    const recorded: string[] = [];
+    const stub = em();
+    const bus = new CommandBus(
+      { em: { fork: () => ({ ...stub, transactional: async <T>(fn: (inner: EntityManager) => Promise<T>) => fn(stub) }) } } as never,
+      { recordWithin: (_em: unknown, input: { action: string }) => recorded.push(input.action) } as never,
+      { run: async <T>(fn: () => Promise<T>) => fn(), emit: () => undefined } as never,
+    );
+    const service = new CustomerAuthService(em, port, undefined, bus as never);
+    await withSystemScope('test: a customer changes the password', () =>
+      service.changePassword('c-1', 'a-very-strong-pass', 'an-even-stronger-pass'),
+    );
+    expect(recorded).toEqual(['customer_account.change_password']);
 
     // The relocation is the same function: what this module writes is what the
     // kernel's verifier accepts, and the old secret stops working.

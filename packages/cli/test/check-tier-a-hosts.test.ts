@@ -92,6 +92,54 @@ describe('check:transaction-context over a package', () => {
   });
 });
 
+/* ----------------------------------------------------- query-builder-scope */
+
+describe('check:query-builder-scope over a package', () => {
+  const ENTITY = {
+    path: 'src/backend/entities/widget.entity.ts',
+    content: "@Entity({ tableName: 'widgets' })\n@OrgScoped()\nexport class Widget {}\n",
+  };
+  const reader = (body: string) => ({
+    path: 'src/backend/index.ts',
+    content: `export async function read(em: any) {\n${body}\n}\n`,
+  });
+
+  it('reports a builder over a scoped entity that takes no filters', () => {
+    const dir = fixture({
+      files: [MANIFEST, ENTITY, reader("  return em.createQueryBuilder(Widget, 'w').execute();")],
+    });
+
+    const result = only(dir, 'check:query-builder-scope');
+
+    expect(result.verdict).toBe('ran');
+    expect(result.findings.map((finding) => finding.location)).toEqual(['src/backend/index.ts:2']);
+    expect(result.findings[0]?.message).toContain('applyFilters()');
+  });
+
+  it('says nothing of one that applies them, or that says what it is for', () => {
+    const dir = fixture({
+      files: [
+        MANIFEST,
+        ENTITY,
+        reader(
+          [
+            "  const qb = em.createQueryBuilder(Widget, 'w');",
+            '  await qb.applyFilters();',
+            '  // unfiltered-query-builder: the page a worker goes through.',
+            "  const all = await em.createQueryBuilder(Widget, 'w').execute();",
+            '  return [await qb.execute(), all];',
+          ].join('\n'),
+        ),
+      ],
+    });
+
+    const result = only(dir, 'check:query-builder-scope');
+
+    expect(result.verdict).toBe('ran');
+    expect(result.findings).toEqual([]);
+  });
+});
+
 /* ------------------------------------------------------- entity-decorators */
 
 describe('check:entity-decorators over a package (#1866)', () => {
@@ -144,6 +192,59 @@ describe('check:entity-decorators over a package (#1866)', () => {
     const result = only(dir, 'check:entity-decorators');
     expect(result.verdict).toBe('ran');
     expect(result.findings).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------- entity-null-comparisons */
+
+describe('check:entity-null-comparisons over a package (#3257)', () => {
+  const ENTITY = {
+    path: 'src/backend/entities/widget.entity.ts',
+    content: 'export class Widget { note!: string | null; }\n',
+  };
+  const reader = (body: string) => ({
+    path: 'src/backend/index.ts',
+    content: `import type { Widget } from './entities/widget.entity.js';\n${body}\n`,
+  });
+
+  it('reports an entity property compared with null alone', () => {
+    const dir = fixture({
+      files: [MANIFEST, ENTITY, reader('export const empty = (w: Widget) => w.note === null;')],
+    });
+
+    const result = only(dir, 'check:entity-null-comparisons');
+
+    expect(result.verdict).toBe('ran');
+    expect(result.findings.map((finding) => finding.location)).toEqual(['src/backend/index.ts:2']);
+    expect(result.findings[0]?.message).toContain('Widget.note');
+  });
+
+  it('says nothing of `== null`', () => {
+    const dir = fixture({
+      files: [MANIFEST, ENTITY, reader('export const empty = (w: Widget) => w.note == null;')],
+    });
+
+    const result = only(dir, 'check:entity-null-comparisons');
+
+    expect(result.verdict).toBe('ran');
+    expect(result.findings).toEqual([]);
+  });
+
+  it('is unreadable when the compared type comes from a package that is not installed', () => {
+    const dir = fixture({
+      files: [
+        MANIFEST,
+        {
+          path: 'src/backend/index.ts',
+          content: "import type { Thing } from '@acme/things';\nexport const f = (t: Thing) => t.note === null;\n",
+        },
+      ],
+    });
+
+    const result = only(dir, 'check:entity-null-comparisons');
+
+    expect(result.verdict).toBe('unreadable');
+    expect(result.explanation).toContain('@acme/things');
   });
 });
 

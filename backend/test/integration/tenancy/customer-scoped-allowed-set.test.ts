@@ -42,7 +42,8 @@ import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
  *    book (`specs/173-b2c-address-book-merge/` OD-1) through the customer's
  *    `@OrgScoped` account, so a customer outside the scope reads as absent and
  *    discloses no book. The personal book this used to seed through
- *    `CustomerAddress` is retired, and its admin write with it (#798).
+ *    `CustomerAddress` was retired (#798) and, in release 2, dropped with its
+ *    admin write.
  *
  * Every assertion runs in both directions: a guard that refuses everybody
  * passes the out-of-scope half on its own. The writes assert the **stored
@@ -246,6 +247,38 @@ describe('@CustomerScoped surfaces honour the sales-rep assignment scope', () =>
     expect(asRep.body).toContain(`history probe own ${stamp}`);
   });
 
+  it('answers the detail of a cart outside the scope exactly as an unknown cart, serving none of its lines, and serves its lines inside it (#2537)', async () => {
+    // One line on each side, so "refused" cannot pass on an empty cart and
+    // "served" has a line of the cart's own to carry.
+    const lines: Record<'own' | 'foreign', string> = { own: randomUUID(), foreign: randomUUID() };
+    for (const key of ['own', 'foreign'] as const) {
+      await h.em().getConnection().execute(
+        `insert into "cart_items" (id, cart_id, product_id, quantity, unit_price, currency, created_at, updated_at)
+         values (?, ?, ?, 1, 10, 'PLN', now(), now())`,
+        [lines[key], carts[`${key}-read`], randomUUID()],
+      );
+    }
+    const detail = (id: string, session: string) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/carts/${id}`, cookies: { b2b_session: session } });
+    const errorOf = (res: { json: () => unknown }) => {
+      const { requestId: _requestId, ...rest } = (res.json() as { error: Record<string, unknown> }).error;
+      return rest;
+    };
+
+    const foreign = await detail(carts['foreign-read']!, repCookie);
+    const unknown = await detail(randomUUID(), repCookie);
+    expect(unknown.statusCode).toBe(404);
+    expect(foreign.statusCode).toBe(404);
+    expect(errorOf(foreign)).toEqual(errorOf(unknown));
+    expect(foreign.body).not.toContain(lines.foreign);
+
+    const own = await detail(carts['own-read']!, repCookie);
+    expect(own.statusCode, own.body).toBe(200);
+    expect((own.json() as { data: { items: Array<{ id: string }> } }).data.items.map((item) => item.id)).toEqual([
+      lines.own,
+    ]);
+  });
+
   it('refuses rejecting a cart outside the scope, writing nothing', async () => {
     const refused = await h.app.inject({
       method: 'POST',
@@ -288,7 +321,7 @@ describe('@CustomerScoped surfaces honour the sales-rep assignment scope', () =>
     expect(organizationRecipients(served.body)).toContain(`Recipient own ${stamp}`);
   });
 
-  it('writes nothing through the retired address write, inside the scope or outside it', async () => {
+  it('writes nothing through the removed address write, inside the scope or outside it', async () => {
     const before = {
       own: await addressCount(assignedOrgId),
       foreign: await addressCount(foreignOrgId),
@@ -317,8 +350,8 @@ describe('@CustomerScoped surfaces honour the sales-rep assignment scope', () =>
       payload,
       cookies: { b2b_session: repCookie },
     });
-    expect(own.statusCode).toBe(410);
-    expect((own.json() as { error: { code: string } }).error.code).toBe('CUSTOMER_ADDRESS_BOOK_RETIRED');
+    // `specs/173-b2c-address-book-merge/` release 2 — no route any more.
+    expect(own.statusCode).toBe(404);
 
     expect({
       own: await addressCount(assignedOrgId),

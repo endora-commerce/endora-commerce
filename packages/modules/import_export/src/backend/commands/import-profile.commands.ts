@@ -20,6 +20,8 @@ export function auditStateOf(row: ImportProfile): AuditState {
     entity: row.entity,
     sourceLanguageForGlobal: row.sourceLanguageForGlobal ?? null,
     localeMapping: row.localeMapping,
+    // Spec 216 (FR-012) — ticking or unticking it is an audited change of the profile.
+    allowSeoColumns: row.allowSeoColumns,
   };
 }
 
@@ -63,6 +65,7 @@ export function createImportProfileCommand(input: {
   readonly entity: 'products';
   readonly sourceLanguageForGlobal: string | null;
   readonly localeMapping: PimLocaleMappingEntry[];
+  readonly allowSeoColumns: boolean;
 }): Command<ImportProfileResult> {
   return {
     action: 'import_profile.create',
@@ -77,6 +80,7 @@ export function createImportProfileCommand(input: {
         entity: input.entity,
         sourceLanguageForGlobal: input.sourceLanguageForGlobal,
         localeMapping: input.localeMapping,
+        allowSeoColumns: input.allowSeoColumns,
         createdAt: now,
         updatedAt: now,
       });
@@ -94,6 +98,7 @@ export function updateImportProfileCommand(input: {
     entity?: 'products' | undefined;
     sourceLanguageForGlobal?: string | null | undefined;
     localeMapping?: PimLocaleMappingEntry[] | undefined;
+    allowSeoColumns?: boolean | undefined;
   };
 }): Command<ImportProfileResult> {
   return {
@@ -109,6 +114,7 @@ export function updateImportProfileCommand(input: {
       if (patch.entity !== undefined) row.entity = patch.entity;
       if (patch.sourceLanguageForGlobal !== undefined) row.sourceLanguageForGlobal = patch.sourceLanguageForGlobal;
       if (patch.localeMapping !== undefined) row.localeMapping = patch.localeMapping;
+      if (patch.allowSeoColumns !== undefined) row.allowSeoColumns = patch.allowSeoColumns;
       row.updatedAt = new Date();
       await ctx.em.flush();
       return { result: { row }, before, after: auditStateOf(row) };

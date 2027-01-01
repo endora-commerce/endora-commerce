@@ -39,11 +39,29 @@ vi.mock(
   '../../../../packages/modules/transactional_emails/src/admin/components/EmailEditorPane',
   () => ({
     // Issue #1461 — the stub can emit a canvas edit.
-    EmailEditorPane: ({ onChange }: { onChange?: (data: unknown) => void }): ReactElement => (
+    // Issue #3034 — or report what it completed by itself while loading, as the real one does.
+    EmailEditorPane: ({
+      onChange,
+      onLoadNormalized = onChange,
+    }: {
+      onChange?: (data: unknown) => void;
+      onLoadNormalized?: (data: unknown) => void;
+    }): ReactElement => (
       <div data-testid="canvas-stub">
         canvas
         <button type="button" onClick={() => onChange?.({ root: { props: {} }, content: [{ type: 'Text', props: { id: 't1' } }] })}>
           edit-canvas
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onLoadNormalized?.({
+              root: { props: {} },
+              content: [{ type: 'transactional_emails.EmailLogo', props: { id: 'l1', src: '{{var branding.logoUrl}}' } }],
+            })
+          }
+        >
+          complete-on-load
         </button>
       </div>
     ),
@@ -97,9 +115,11 @@ const detail = {
   description: null,
   active: true,
   languages: ['en-US', 'pl-PL'],
+  editableLanguages: ['en-US', 'pl-PL', 'de-DE', 'de-AT'],
   variables: [],
   scope: { salesChannelId: null, language: 'en-US' },
-  effective: { subject: 'Your order {{var order.businessId}}', content, source: 'default' },
+  contentLanguages: ['en-US', 'pl-PL'],
+  effective: { subject: 'Your order {{var order.businessId}}', content, source: 'default', language: 'en-US' },
   default: { subject: 'Your order', content },
   hasGlobalOverride: false,
   hasChannelOverride: false,
@@ -120,7 +140,7 @@ function precedes(a: Element, b: Element): boolean {
   return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
-function renderAt(path: string, routePath: string, element: ReactElement): void {
+function renderAt(path: string, routePath: string, element: ReactElement, language: 'en' | 'pl' = 'en'): void {
   renderWithI18n(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -128,6 +148,7 @@ function renderAt(path: string, routePath: string, element: ReactElement): void 
       </Routes>
     </MemoryRouter>,
     { transactional_emails: en, core },
+    { language },
   );
 }
 
@@ -214,6 +235,18 @@ describe('EmailEditor in the shared editor shell', () => {
     expect(scope.options[0]?.textContent).toBe(copy('scope.global'));
     // By the channel's name, not its code (#1536, CONTENT-19).
     expect(scope.options[1]?.textContent).toBe('Web shop');
+  });
+
+  it('offers every language the e-mail may be edited in, by name (issue #2457)', async () => {
+    await open();
+
+    const language = screen.getByLabelText(copy('editor.language')) as HTMLSelectElement;
+    expect(Array.from(language.options).map((option) => option.value)).toEqual(['en-US', 'pl-PL', 'de-DE', 'de-AT']);
+    const names = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' });
+    expect(Array.from(language.options).map((option) => option.textContent)).toEqual(
+      ['en-US', 'pl-PL', 'de-DE', 'de-AT'].map((code) => names.of(code)),
+    );
+    expect(language.options[3]?.textContent).not.toBe('de-AT');
   });
 
   it('says where the content comes from in words, not as the API code (#1536)', async () => {
@@ -370,6 +403,14 @@ describe('EmailEditor — unsaved changes', () => {
     expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
   });
 
+  it('what the canvas completes while it loads is not unsaved, and a canvas edit after it is (#3034)', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'complete-on-load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit-canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
+  });
+
   it('asks before a language switch would reload over the edit; Stay keeps both', async () => {
     await open();
     fireEvent.change(screen.getByLabelText(copy('editor.subject')), { target: { value: 'Thanks' } });
@@ -390,7 +431,35 @@ describe('EmailEditor — unsaved changes', () => {
   });
 });
 
+describe('EmailFragmentEditor — the language it opens in (#3241)', () => {
+  async function openedLanguage(kind: 'block' | 'template', written: string[]): Promise<string> {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { ...fragment, content: Object.fromEntries(written.map((code) => [code, content])) },
+    } as never);
+    renderAt(`/transactional-emails/${kind}s/fragment-1`, `/transactional-emails/${kind}s/:id`, <EmailFragmentEditor kind={kind} />, 'pl');
+    await screen.findByRole('heading', { level: 1, name: 'Shop footer' });
+    return (screen.getByLabelText(copy('editor.language')) as HTMLSelectElement).value;
+  }
+
+  it.each(['block', 'template'] as const)('is the operator’s own where the %s has content in it', async (kind) => {
+    expect(await openedLanguage(kind, ['en-US', 'pl-PL'])).toBe('pl-PL');
+  });
+
+  it('is the first language where the operator’s own has no content', async () => {
+    expect(await openedLanguage('block', ['en-US'])).toBe('en-US');
+  });
+});
+
 describe('EmailFragmentEditor — unsaved changes', () => {
+  it('what the canvas completes while it loads is not unsaved, and a canvas edit after it is (#3034)', async () => {
+    renderAt('/transactional-emails/blocks/fragment-1', '/transactional-emails/blocks/:id', <EmailFragmentEditor kind="block" />);
+    await screen.findByRole('heading', { level: 1, name: 'Shop footer' });
+    fireEvent.click(screen.getByRole('button', { name: 'complete-on-load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit-canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
+  });
+
   it('a canvas edit is unsaved; a language switch asks and Discard switches', async () => {
     renderAt('/transactional-emails/blocks/fragment-1', '/transactional-emails/blocks/:id', <EmailFragmentEditor kind="block" />);
     await screen.findByRole('heading', { level: 1, name: 'Shop footer' });

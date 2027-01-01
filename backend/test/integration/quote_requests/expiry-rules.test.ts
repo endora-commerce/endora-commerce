@@ -49,8 +49,9 @@ describe('quote_requests expiry sweep — which requests are due, and who wins a
     deps: { emFactory: () => EntityManager };
   }
   /**
-   * The admin service's operator writes are Commands since issue #1824: they
-   * run on the Command Bus's transactional EntityManager, not on `emFactory`'s.
+   * The admin service's operator writes are Commands since issue #1824, and the
+   * buyer's answer to an offer since issue #2474: they run on the Command Bus's
+   * transactional EntityManager, not on `emFactory`'s.
    */
   interface CommandRunner {
     run<T>(command: { run: (ctx: { em: EntityManager }) => Promise<T> }): Promise<T>;
@@ -64,7 +65,7 @@ describe('quote_requests expiry sweep — which requests are due, and who wins a
         quoteRequests: {
           handle(): {
             expiryWorker: { sweep(now?: Date): Promise<Sweep>; hasExpirable(now?: Date): Promise<boolean>; deps: WorkerDeps };
-            rfqService: ServiceWithEm;
+            rfqService: ServiceWithEm & AdminServiceWithBus;
             adminService: AdminServiceWithBus;
           };
         };
@@ -454,11 +455,16 @@ describe('quote_requests expiry sweep — which requests are due, and who wins a
     };
 
     /**
-     * {@link duringNext} for a write that runs as a Command (issue #1824): the
-     * injection happens inside the next Command's own `em.find` — between its
-     * reading the request and its taking the row.
+     * {@link duringNext} for a write that runs as a Command (issues #1824,
+     * #2474): `inject` runs inside the next Command's own `em.find` —
+     * between its reading the request and its taking the row — or its own
+     * `em.flush`, while it holds the row.
      */
-    const duringNextCommandFind = (service: AdminServiceWithBus, inject: () => Promise<void>): (() => void) => {
+    const duringNextCommand = (
+      service: AdminServiceWithBus,
+      method: 'find' | 'flush',
+      inject: () => Promise<void>,
+    ): (() => void) => {
       const original = service.deps.commandBus;
       let done = false;
       service.deps.commandBus = {
@@ -467,8 +473,8 @@ describe('quote_requests expiry sweep — which requests are due, and who wins a
             ...command,
             run: (ctx) => {
               const target = ctx.em as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-              const real = target['find']!.bind(ctx.em);
-              target['find'] = async (...args: unknown[]) => {
+              const real = target[method]!.bind(ctx.em);
+              target[method] = async (...args: unknown[]) => {
                 if (!done) {
                   done = true;
                   await inject();
@@ -515,7 +521,7 @@ describe('quote_requests expiry sweep — which requests are due, and who wins a
       const id = await submitted();
       await quote(id);
       await quietFor(id, EXPIRY_DAYS + 1);
-      const restore = duringNextCommandFind(handle().adminService, async () => {
+      const restore = duringNextCommand(handle().adminService, 'find', async () => {
         await worker().sweep();
       });
       try {
@@ -540,7 +546,7 @@ describe('quote_requests expiry sweep — which requests are due, and who wins a
       const versionBefore = (await row(id)).version;
       let swept: Sweep | undefined;
       // The accept holds the row and is about to write it when the sweep runs.
-      const restore = duringNext(handle().rfqService, 'flush', async () => {
+      const restore = duringNextCommand(handle().rfqService, 'flush', async () => {
         swept = await worker().sweep();
       });
       try {

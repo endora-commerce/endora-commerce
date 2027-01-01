@@ -95,6 +95,8 @@ function service(em: Record<string, unknown>, filterAvailable = vi.fn(async () =
     catalogProducts: { findByIds: async () => [record] },
     catalogAvailability: { filterAvailable },
     rfqService: { generateBusinessId },
+    // Spec 202 — the visibility line check passes every line; it is not what this file is about.
+    productVisibility: { assertLinesInCategory: async () => {} },
   } as never);
   return { svc, generateBusinessId, filterAvailable, listChannelsForEntity };
 }

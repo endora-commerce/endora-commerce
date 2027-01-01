@@ -106,7 +106,7 @@ describe('Order reorder — current prices, and lines with none reported (#166)'
       async () => true,
     );
 
-    const result = await service.reorder(orderId, ctx);
+    const result = await service.reorder(orderId, ctx, { lineCheck: { kind: 'buyer' } });
 
     expect(result.unavailableItems).toEqual([
       { productId: unpricedProductId, variantId: null, reason: 'no_price' },

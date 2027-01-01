@@ -118,15 +118,17 @@ describe('category create and delete — channel bind, events, re-index (#1970, 
       revalidator.revalidate = originalRevalidate;
     });
 
-    // Search's subtree re-index is recorded instead of run: no Meilisearch here.
-    const indexer = h.search.indexer as unknown as { reindexCategorySubtree: (em: unknown, id: string) => Promise<number> };
-    const originalReindex = indexer.reindexCategorySubtree;
-    indexer.reindexCategorySubtree = async (_em: unknown, id: string) => {
+    // Search marks the deleted category's subtree for the queued index sync
+    // (spec 202, R-22) instead of re-indexing inline. The subtree read is
+    // recorded and still answered by the real indexer: no Meilisearch write here.
+    const indexer = h.search.indexer as unknown as { categorySubtreeProductIds: (id: string) => Promise<string[]> };
+    const originalSubtree = indexer.categorySubtreeProductIds.bind(indexer);
+    indexer.categorySubtreeProductIds = async (id: string) => {
       reindexed.push(id);
-      return 0;
+      return originalSubtree(id);
     };
     restores.push(() => {
-      indexer.reindexCategorySubtree = originalReindex;
+      indexer.categorySubtreeProductIds = originalSubtree;
     });
   });
 
@@ -216,7 +218,7 @@ describe('category create and delete — channel bind, events, re-index (#1970, 
       expect(created.length).toBe(before);
     });
 
-    it('a delete announces category.deleted.v1, flushes the navigation cache and re-indexes the category’s products', async () => {
+    it('a delete announces category.deleted.v1, flushes the navigation cache and marks the category’s products for re-indexing', async () => {
       const s = slug();
       const category = await asAdmin(() => port.create({ name: { en: `Doomed ${s}` }, slug: s }));
       const product = await h.app.inject({

@@ -71,6 +71,36 @@ describe('shopping_lists off-state (Constitution XVII)', () => {
       adminPresence: { cookies: admin },
     });
   });
+
+  /**
+   * Issue #3111 — the basket's own two list routes are `carts`', so no route gate of this module covers them.
+   * The buyer's permission leaves with the module and answers first; what the bridge itself answers is
+   * `cart-shopping-list-registry.test.ts`'s.
+   */
+  it('refuses the basket\'s list routes while off, and serves them again after', async () => {
+    const post = (url: string, payload: object = {}) =>
+      h.app.inject({ method: 'POST', url, cookies: customer, payload });
+    const list = (await post('/api/v1/shopping-lists', { name: 'Basket off-state' })).json().data.id as string;
+    const basket = await post('/api/v1/cart/items', {
+      productId: '00000000-0000-4000-8000-000000000101',
+      quantity: 1,
+    });
+    const line = basket.json().data.items[0].id as string;
+    const save = () => post(`/api/v1/cart/items/${line}/save-to-shopping-list`, { shoppingListId: list });
+    const take = () => post(`/api/v1/cart/from-shopping-list/${list}`);
+
+    for (const axis of ['deactivated', 'platform-unavailable'] satisfies OffStateAxis[]) {
+      await withModuleOff('shopping_lists', axis, async () => {
+        expect((await save()).statusCode).toBe(403);
+        expect((await take()).statusCode).toBe(403);
+      });
+    }
+    expect((await save()).statusCode).toBe(204);
+    const taken = await take();
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect(taken.json().data.appendedLineCount).toBe(1);
+  });
+
   /**
    * `specs/170-organization-roles/` WP-06 (T087; FR-007, FR-025, US 8, SC-007)
    * — US 8 — its two permissions follow the module's presence. While it is off, on either axis,

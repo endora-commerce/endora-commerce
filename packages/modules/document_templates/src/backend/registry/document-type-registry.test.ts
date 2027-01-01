@@ -5,6 +5,7 @@ import type {
   DocumentFieldDefinition,
   DocumentTypeRegistration,
 } from '@endora-commerce/contracts';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { DocumentTypeRegistrationError, DocumentTypeRegistry } from './document-type-registry.js';
 
 /**
@@ -242,6 +243,26 @@ describe('DocumentTypeRegistry — a collection’s catalogue, per call (153)', 
     expect(catalogue.fields[0]).toMatchObject({ label: 'Lp.', valueKind: 'number', group: 'line', audience: 'customer', defaultAlign: 'right' });
     expect((await registry.catalogue('acme.note', 'lines', 'en-US')).fields[0]!.label).toBe('No.');
     expect(catalogue.summaryFields.map((f) => f.path)).toEqual(['total']);
+  });
+
+  it('issue #2582 — labels the position in the document’s language from the bundle, any enabled language', async () => {
+    const unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    try {
+      const translator = {
+        translate: vi.fn(async (key: string, language: string) =>
+          language === 'de' && key === 'itemsTable.position' ? 'Nr.' : `document_templates.${key}`,
+        ),
+        translatePlural: vi.fn(async (key: string) => `document_templates.${key}`),
+      };
+      const registry = new DocumentTypeRegistry(() => true, () => undefined, translator);
+      registry.register(registration({ collections: [collection()] }));
+      expect((await registry.catalogue('acme.note', 'lines', 'de-DE')).fields[0]!.label).toBe('Nr.');
+      expect(translator.translate).toHaveBeenCalledWith('itemsTable.position', 'de');
+      // The bundle answering its placeholder: the built-in label.
+      expect((await registry.catalogue('acme.note', 'lines', 'pl-PL')).fields[0]!.label).toBe('Lp.');
+    } finally {
+      unregister();
+    }
   });
 
   it('drops a bad path, a reserved family and a duplicate — logged once — and keeps the rest', async () => {

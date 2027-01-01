@@ -4,10 +4,15 @@ import { scopesForKeyKind } from './key-kind.js';
 
 describe('scopesForKeyKind (issue #1551, SHELL-15)', () => {
   it('a platform key is offered every scope except the order scopes (B1)', () => {
-    expect(scopesForKeyKind('platform')).toEqual(['catalog:read', 'catalog:write', 'platform.api_description.read']);
+    expect(scopesForKeyKind('platform')).toEqual([
+      'catalog:read',
+      'catalog:write',
+      'inventory:write',
+      'platform.api_description.read',
+    ]);
   });
 
-  it('an organization key is offered every scope except catalog:write (B2)', () => {
+  it('an organization key is offered every scope except catalog:write and inventory:write (B2)', () => {
     expect(scopesForKeyKind('organization')).toEqual([
       'catalog:read',
       'orders:read',

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
-import { ApiError, apiClient, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { ApiError, apiClient, useSurfaceVisibility, formatNumber } from '@endora-commerce/admin-kit/lib';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ListPage, ResponsiveTable, type ListPageLoad } from '@endora-commerce/admin-kit/components';
 import { Button, EmptyState } from '@endora-commerce/admin-kit/ui';
 import { productInventoryHref } from '../lib/labels.js';
@@ -26,6 +26,7 @@ interface LowStockResponse {
  * Alerts panel surfaces but with no row cap.
  */
 export function LowStockPage(): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('core');
   // The screen's own gate (2026-08-29) — see `InventoryPage` for the reasoning
   // in full.
@@ -78,12 +79,7 @@ export function LowStockPage(): ReactNode {
             <EmptyState
               icon={<AlertTriangle size={20} />}
               title={t('inventory.lowStock.empty')}
-              description={
-                <>
-                  {t('inventory.lowStock.emptyHintPrefix')} <code className="font-mono">lowStockThreshold</code>{' '}
-                  {t('inventory.lowStock.emptyHintSuffix')}
-                </>
-              }
+              description={t('inventory.lowStock.emptyHint')}
             />
           }
           columns={[
@@ -99,13 +95,13 @@ export function LowStockPage(): ReactNode {
               id: 'onHand',
               header: t('inventory.column.cumulativeOnHand'),
               className: 'text-right font-semibold tabular-nums',
-              render: (r) => r.cumulativeOnHand.toLocaleString(),
+              render: (r) => formatNumber(r.cumulativeOnHand, language),
             },
             {
               id: 'threshold',
               header: t('inventory.column.threshold'),
               className: 'text-right tabular-nums',
-              render: (r) => r.lowStockThreshold.toLocaleString(),
+              render: (r) => formatNumber(r.lowStockThreshold, language),
             },
           ]}
           renderActions={(r) => (

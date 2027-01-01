@@ -91,7 +91,16 @@ export type DocumentCoreBlocks = 'all' | 'none' | readonly CoreBlockName[];
 // Content — the per-language Page Builder envelope (data-model.md §3)
 // ---------------------------------------------------------------------------
 
-const pageMarginSchema = z.number().min(0).max(144);
+/** The lowest and highest value each numeric page setting takes. */
+export const DOCUMENT_PAGE_NUMBER_RANGES = {
+  marginTop: { min: 0, max: 144 },
+  marginRight: { min: 0, max: 144 },
+  marginBottom: { min: 0, max: 144 },
+  marginLeft: { min: 0, max: 144 },
+  baseFontSize: { min: 6, max: 18 },
+} as const;
+
+const inRange = (range: { readonly min: number; readonly max: number }) => z.number().min(range.min).max(range.max);
 
 /**
  * Root props of one language's tree. Every key optional: the type's
@@ -102,11 +111,11 @@ export const documentRootPropsSchema = z
   .object({
     pageSize: z.enum(['A4', 'LETTER']).optional(),
     orientation: z.enum(['auto', 'portrait', 'landscape']).optional(),
-    marginTop: pageMarginSchema.optional(),
-    marginRight: pageMarginSchema.optional(),
-    marginBottom: pageMarginSchema.optional(),
-    marginLeft: pageMarginSchema.optional(),
-    baseFontSize: z.number().min(6).max(18).optional(),
+    marginTop: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginTop).optional(),
+    marginRight: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginRight).optional(),
+    marginBottom: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginBottom).optional(),
+    marginLeft: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginLeft).optional(),
+    baseFontSize: inRange(DOCUMENT_PAGE_NUMBER_RANGES.baseFontSize).optional(),
     headerText: z.string().max(500).optional(),
     footerText: z.string().max(500).optional(),
     showPageNumbers: z.boolean().optional(),
@@ -438,10 +447,8 @@ export function isValidSectionPartition(sections: readonly DocumentItemSection[]
 
 /**
  * The facility's own texts around sections — the default *Other items* heading
- * and the item count — in the document's language (contract §3). Here rather
- * than in the facility's backend so the editor canvas prints what the PDF
- * prints (153 FR-036). Polish and English ship; any other language reads
- * English. The count's form is chosen by `Intl.PluralRules`.
+ * and the item count — in the document's language (contract §3). The shape is
+ * shared so the editor canvas prints what the PDF prints (153 FR-036).
  */
 export interface DocumentSectionTexts {
   readonly otherItems: string;
@@ -458,6 +465,18 @@ const SECTION_TEXTS: Readonly<
   },
 };
 
+/**
+ * The built-in English and Polish wording of {@link DocumentSectionTexts}; any
+ * other language reads English. The count's form is chosen by
+ * `Intl.PluralRules`.
+ *
+ * The facility reads these texts from the `document_templates` bundle in the
+ * document's language, so every enabled language and the Translations screen's
+ * wording reach the PDF and the canvas (issue #2582). This table is their
+ * built-in answer, for when the bundle cannot give one, shared here so the
+ * renderer and the editor's canvas fall back to the same words: the canvas
+ * draws it until the layout language's bundle has arrived.
+ */
 export function documentSectionTexts(language: string): DocumentSectionTexts {
   const texts = language.toLowerCase().split('-')[0] === 'pl' ? SECTION_TEXTS.pl : SECTION_TEXTS.en;
   const locale = language || 'en-US';
@@ -503,6 +522,13 @@ export const itemsTableEntryConditionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('has_value'), field: fieldPath.optional() }),
 ]);
 
+export const itemsTableDetailEntrySchema = z.object({
+  field: fieldPath,
+  label: z.string().max(ITEMS_TABLE_LIMITS.maxLabelLength).default(''),
+  visibleWhen: itemsTableEntryConditionSchema.default({ op: 'has_value' }),
+});
+export type ItemsTableDetailEntry = z.infer<typeof itemsTableDetailEntrySchema>;
+
 export const itemsTableColumnSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
   field: fieldPath,
@@ -518,15 +544,13 @@ export const itemsTableColumnSchema = z.object({
    * saved before it prints exactly as it did.
    */
   link: booleanLike.default(false),
+  /**
+   * Issue #3418 — what the cell prints below the value, in smaller type: entries as the detail
+   * row's, on one line. Empty by default, so every layout saved before it prints as it did.
+   */
+  under: z.array(itemsTableDetailEntrySchema).max(ITEMS_TABLE_LIMITS.maxDetailEntries).default([]),
 });
 export type ItemsTableColumn = z.infer<typeof itemsTableColumnSchema>;
-
-export const itemsTableDetailEntrySchema = z.object({
-  field: fieldPath,
-  label: z.string().max(ITEMS_TABLE_LIMITS.maxLabelLength).default(''),
-  visibleWhen: itemsTableEntryConditionSchema.default({ op: 'has_value' }),
-});
-export type ItemsTableDetailEntry = z.infer<typeof itemsTableDetailEntrySchema>;
 
 export const itemsTableDetailRowSchema = z.object({
   enabled: booleanLike.default(false),
@@ -589,6 +613,12 @@ export function itemsTableGroupingMode(raw: unknown): ItemsTableGroupingMode {
   return 'sections';
 }
 
+/** The lowest and highest value of the Line items table's own numeric settings. */
+export const ITEMS_TABLE_NUMBER_RANGES = {
+  fontSize: { min: 6, max: 14 },
+  marginBottom: { min: 0, max: 144 },
+} as const;
+
 /**
  * The stored props of one `document_templates.ItemsTable` node
  * (`specs/153-quote-request-pdf-template/data-model.md` §2), validated when a
@@ -606,10 +636,10 @@ export const itemsTablePropsSchema = z
     emptyText: z.string().max(ITEMS_TABLE_LIMITS.maxTableEmptyTextLength).optional(),
     headerBackground: hexColor.optional(),
     borderColor: hexColor.optional(),
-    fontSize: numberLike(6, 14).optional(),
+    fontSize: numberLike(ITEMS_TABLE_NUMBER_RANGES.fontSize.min, ITEMS_TABLE_NUMBER_RANGES.fontSize.max).optional(),
     stripedRows: booleanLike.optional(),
     stripeColor: hexColor.optional(),
-    marginBottom: numberLike(0, 144).optional(),
+    marginBottom: numberLike(ITEMS_TABLE_NUMBER_RANGES.marginBottom.min, ITEMS_TABLE_NUMBER_RANGES.marginBottom.max).optional(),
   })
   .passthrough()
   .superRefine((props, ctx) => {
@@ -640,6 +670,8 @@ export interface DocumentRenderContext {
   readonly preview: boolean;
   /** Usable width in points after margins and orientation. */
   readonly pageWidth: number;
+  /** The IANA time zone a moment is printed in: the document's sales channel's (issue #2991). */
+  readonly timeZone: string;
 }
 
 /** One configurable field of a block, as the builder descriptor serves it. */
@@ -663,6 +695,9 @@ export const documentFieldDescriptorSchema = z.object({
     .array(z.object({ label: z.string(), value: z.union([z.string(), z.number(), z.boolean()]) }))
     .optional(),
   refKind: z.string().optional(),
+  /** The lowest and highest value a `number` field takes. */
+  min: z.number().optional(),
+  max: z.number().optional(),
 });
 export type DocumentFieldDescriptor = z.infer<typeof documentFieldDescriptorSchema>;
 
@@ -709,9 +744,16 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
   readonly languages?: readonly string[];
 
   readonly variables?: readonly { readonly key: string; readonly labelKey: string }[];
+  /**
+   * The merge fields' values. `prepared` is what {@link prepareRender} answered
+   * for this render — always run first — so a value needing an asynchronous
+   * read (a translated status name) is read there and picked up here; it is
+   * `undefined` for a type without `prepareRender` (issue #2582).
+   */
   resolveVariables?(
     data: TData,
     context: DocumentRenderContext,
+    prepared?: TPrepared,
   ): Readonly<Record<string, string | null>>;
 
   /** The built-in layout, per language. A fresh object per call. */
@@ -722,14 +764,27 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
   readonly pageDefaults?: DocumentPageDefaults;
   suggestOrientation?(data: TData): 'portrait' | 'landscape';
 
-  /** Per-render precomputation handed to every block. */
+  /**
+   * Per-render precomputation handed to every block, and to
+   * {@link resolveVariables}. `language` is the language the document prints in
+   * — the chosen tree's — so wording a block draws synchronously can be read
+   * here, once, from the type's bundle in any enabled language (issue #2582).
+   */
   prepareRender?(
     data: TData,
-    input: { readonly placedBlocks: ReadonlySet<string> | null; readonly preview: boolean },
+    input: {
+      readonly placedBlocks: ReadonlySet<string> | null;
+      readonly preview: boolean;
+      readonly language: string;
+    },
   ): Promise<TPrepared>;
 
-  /** Fictitious, JSON-serialisable sample for the editor and the preview. */
-  sampleData(language: string): TData;
+  /**
+   * Fictitious, JSON-serialisable sample for the editor and the preview. It
+   * may be built asynchronously — to read its sample wording from the type's
+   * bundle — and is awaited either way.
+   */
+  sampleData(language: string): TData | Promise<TData>;
 
   /**
    * The line collections a Line items table can print (feature 153). A type

@@ -360,8 +360,20 @@ describe('contract-surface comparison — findings (T034)', () => {
 
   // The per-action listings an overlay or a third-party module writes in its own
   // manifest and the platform reads as composition input (issue #2243).
-  it.each(['erasureActions', 'ruleCheckActions', 'buyerSelfServiceActions', 'buyerSelfServiceCalls'])(
-    'holds the per-action manifest field `%s` on the surface: removed or narrowed is reported',
+  // `keepNetworkDetailsObjectTypes` (issue #2574) lists object types, not actions, and is held the same way.
+  // The four form declarations (issue #2305) are lists of objects, and are held the same way too.
+  it.each([
+    'erasureActions',
+    'ruleCheckActions',
+    'buyerSelfServiceActions',
+    'buyerSelfServiceCalls',
+    'keepNetworkDetailsObjectTypes',
+    'fieldSets',
+    'adminForms',
+    'formOverrides',
+    'inputControls',
+  ])(
+    'holds the manifest field `%s` on the surface: removed or narrowed is reported',
     { timeout: TIMEOUT },
     (field) => {
       const withField = replace('});\n', `  ${field}: z.array(z.string()).readonly().optional(),\n});\n`);
@@ -467,6 +479,10 @@ describe('contract-surface comparison — refusals (T035)', () => {
       git('commit', '-q', '--allow-empty', '-m', 'two');
       expect(resolveContractBase(repo, undefined)).toEqual({ ref: 'v0.1.0', tag: 'v0.1.0' });
       expect(resolveContractBase(repo, 'HEAD')).toEqual({ ref: 'HEAD', tag: 'v0.1.0' });
+      // A pre-release is passed over, not refused.
+      git('tag', 'v0.2.0-rc.1');
+      expect(resolveContractBase(repo, undefined)).toEqual({ ref: 'v0.1.0', tag: 'v0.1.0' });
+      git('tag', '-d', 'v0.2.0-rc.1');
       const missing = resolveContractBase(repo, 'v9.9.9');
       expect('reason' in missing && missing.reason).toMatch(/does not resolve to a commit/);
     });
@@ -988,6 +1004,74 @@ describe('contract-surface comparison — record-tab host `saveSession` and `sco
       'zone:product.editor.tabs#scope:channel_language',
       'zone:product.editor.tabs#scope:global',
     ]);
+  });
+});
+
+describe('contract-surface comparison — a parameter shipped deprecated (issue #2539)', () => {
+  const SIGNATURE = '  archive(id: string)';
+  const ARCHIVE = 'port:widgetPort#archive';
+  const CHANGED = `contract-changed-without-deprecation ${ARCHIVE}`;
+  const marked = (version = '0.1.0'): string => `/** @deprecated since ${version}; no replacement: nothing reads it. */`;
+  const archive = (parameters: string): Edit => ({ [WIDGETS]: replace(SIGNATURE, `  archive(${parameters})`) });
+  const change = (base: string, head: string): ContractSurfaceResult => verdict({ base: archive(base), head: archive(head) });
+
+  it.each([
+    ['the last one is gone', `id: string, ${marked()} audit: object`, 'id: string'],
+    ['an optional one is gone', `id: string, ${marked()} audit?: object`, 'id: string'],
+    ['one between two others is gone', `id: string, ${marked()} audit: object, force?: boolean`, 'id: string, force?: boolean'],
+    ['its type changed', `id: string, ${marked()} audit: object`, 'id: string, audit: string'],
+    ['an optional one changed its type', `id: string, ${marked()} audit?: object`, 'id: string, audit?: string'],
+  ])('accepts the method when %s', { timeout: TIMEOUT }, (_name, base, head) => {
+    const result = change(base, head);
+    expect(result.findings).toEqual([]);
+    expect(result.changed).toEqual([ARCHIVE]);
+  });
+
+  it.each([
+    ['the base did not mark it', 'id: string, audit: object', 'id: string'],
+    ['the base marker is outside the grammar', `id: string, /** @deprecated Ignored. */ audit: object`, 'id: string'],
+    ['another parameter changed too', `id: string, ${marked()} audit: object`, 'id: number'],
+    ['a required one replaced it', `id: string, ${marked()} audit: object`, 'id: string, reason: string'],
+    ['a caller could leave it out and no longer can', `id: string, ${marked()} audit?: object`, 'id: string, audit: string'],
+  ])('refuses the method when %s', { timeout: TIMEOUT }, (_name, base, head) => {
+    expect(kinds(change(base, head))).toEqual([CHANGED]);
+  });
+
+  it('refuses a parameter taken out in the release that marks it', { timeout: TIMEOUT }, () => {
+    expect(kinds(change('id: string, audit: object', `id: string, ${marked('0.2.0')} audit: string`))).toEqual([CHANGED]);
+  });
+
+  it('licenses no return type and no removal of the method', { timeout: TIMEOUT }, () => {
+    const base = archive(`id: string, ${marked()} audit: object`);
+    const widened = verdict({
+      base,
+      head: { [WIDGETS]: replace(`${SIGNATURE}: Promise<void>`, '  archive(id: string): Promise<string>') },
+    });
+    expect(kinds(widened)).toEqual([CHANGED]);
+    expect(widened.findings[0]?.message).toContain('return type');
+    const removed = verdict({ base, head: { [WIDGETS]: replace(`${SIGNATURE}: Promise<void>;`, '') } });
+    expect(kinds(removed)).toEqual([`contract-removed-without-deprecation ${ARCHIVE}`]);
+  });
+
+  it('reads a member declared as a function property', { timeout: TIMEOUT }, () => {
+    const property = (parameters: string): Edit => ({
+      [WIDGETS]: replace(`${SIGNATURE}: Promise<void>`, `  archive: (${parameters}) => Promise<void>`),
+    });
+    expect(verdict({ base: property(`id: string, ${marked()} audit: object`), head: property('id: string') }).findings).toEqual([]);
+  });
+
+  it('gives a method with a rest parameter no licence', { timeout: TIMEOUT }, () => {
+    expect(kinds(change(`id: string, ${marked()} audit: object, ...tags: string[]`, 'id: string, ...tags: string[]'))).toEqual([CHANGED]);
+  });
+
+  it('holds the marker to the grammar and to the release it ships in', { timeout: TIMEOUT }, () => {
+    const at = (marker: string): string[] => kinds(change('id: string, audit?: object', `id: string, ${marker} audit?: object`));
+    expect(at('/** @deprecated Ignored. */')).toEqual([`deprecation-unparseable ${ARCHIVE}(audit)`]);
+    expect(at(marked('0.1.0'))).toEqual([`deprecation-backdated ${ARCHIVE}(audit)`]);
+    expect(at(marked('0.9.0'))).toEqual([`deprecation-postdated ${ARCHIVE}(audit)`]);
+    expect(at(marked('0.2.0'))).toEqual([]);
+    const shipped = `id: string, ${marked('0.1.0')} audit?: object`;
+    expect(change(shipped, shipped).findings).toEqual([]);
   });
 });
 

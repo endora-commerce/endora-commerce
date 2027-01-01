@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import {
+  CUSTOMER_ACCOUNT_CREATED_EVENT,
   ERROR_CODES,
   normalizeEmailAddress,
   type CustomerAccountCreateHookData,
   type CustomerAccountCreatePreparation,
+  type CustomerAccountCreatedEventV1,
   type CustomerAccountOutbox,
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
@@ -21,10 +23,12 @@ import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../service
  *
  * One implementation of an account's creation, run three ways: by
  * `CustomerAccountCommandPort.create` through `commandBus.run` (the admin
- * member create, the invitation accept), and as the **child** of
- * `organizations`' `organization.register` through `ctx.run`, on that
- * registration's transaction — so an Organization never commits without its
- * administrator, nor an administrator without the Organization.
+ * member create, the invitation accept), and as the **child** of a
+ * registration through `ctx.run`, on that registration's transaction —
+ * `organizations`' `organization.register`, and since issue #2023 this module's
+ * own `customer_account.register_standalone` and `customer_account.register_social`
+ * — so an Organization never commits without its administrator, nor an
+ * administrator without the Organization.
  *
  * The password is hashed by {@link prepareCustomerAccountCreate}, before any
  * transaction opens: argon2 is slow by design, and a registration holding its
@@ -39,6 +43,10 @@ import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../service
  * confirmed (`specs/conventions/audit-state.md`, D-288). Since issue #2470 it
  * also names, as `changedCustomFields`, the keys of the custom fields the
  * account was created with — never their values, and only when there are any.
+ *
+ * Issue #2654 — the Command announces `customer_account.created.v1` itself, once
+ * the transaction it belongs to has committed, so every way an account comes to
+ * exist is announced exactly once and no caller has to.
  *
  * Issue #2146 — a personal Organization belongs to the customer it was created
  * for (#1407). The Command asks `organizations`' rule first, on its own `em`, so
@@ -80,10 +88,21 @@ export interface CustomerAccountCreatePrepared {
   command(target: { organizationId: string; organizationRoleId: string }): Command<CustomerAccountRecord>;
 }
 
+/** Module-local options of a preparation; the published member port never passes them. */
+export interface CustomerAccountCreatePrepareOptions {
+  /**
+   * Issue #2023 — `false` when nobody chose the password: the federated
+   * sign-in's account is given a random one, and keeps `passwordSetAt` null
+   * (issue #222). Absent, the password was typed by its holder or an operator.
+   */
+  readonly passwordChosen?: boolean;
+}
+
 /** Hashes the password now and returns the factory of the Command that writes the account. */
 export async function prepareCustomerAccountCreate(
   input: CustomerAccountCreatePreparation,
   deps: CustomerAccountCreateDeps,
+  options: CustomerAccountCreatePrepareOptions = {},
 ): Promise<CustomerAccountCreatePrepared> {
   const passwordHash = await (deps.hash ?? hashPassword)(input.password);
   // `specs/191-membership-join-requests/` R-10 — assigned now, so a caller
@@ -92,13 +111,23 @@ export async function prepareCustomerAccountCreate(
   const customerAccountId = randomUUID();
   return {
     customerAccountId,
-    command: (target) => makeCreateCustomerAccountCommand(deps, { ...input, ...target, passwordHash }, customerAccountId),
+    command: (target) =>
+      makeCreateCustomerAccountCommand(
+        deps,
+        { ...input, ...target, passwordHash, passwordChosen: options.passwordChosen !== false },
+        customerAccountId,
+      ),
   };
 }
 
 function makeCreateCustomerAccountCommand(
   deps: CustomerAccountCreateDeps,
-  input: CustomerAccountCreatePreparation & { organizationId: string; organizationRoleId: string; passwordHash: string },
+  input: CustomerAccountCreatePreparation & {
+    organizationId: string;
+    organizationRoleId: string;
+    passwordHash: string;
+    passwordChosen: boolean;
+  },
   customerAccountId: string,
 ): Command<CustomerAccountRecord> {
   // The names of the fields the account was created with, as its audit entry
@@ -119,6 +148,15 @@ function makeCreateCustomerAccountCommand(
     ...(deps.buyerSelfService ? { buyerSelfService: deps.buyerSelfService } : {}),
     // `specs/193-admin-form-extensions/` FR-110: hookable, both phases.
     hookData: (record): CustomerAccountCreateHookData => ({ customerAccount: record }),
+    event: (record) => ({
+      eventName: CUSTOMER_ACCOUNT_CREATED_EVENT,
+      payload: {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        customerAccountId: record.id,
+        organizationId: input.organizationId,
+      } satisfies CustomerAccountCreatedEventV1,
+    }),
     outboxData: (record): CustomerAccountOutbox => ({
       customerAccountId: record.id,
       organizationId: record.organizationId,
@@ -136,8 +174,9 @@ function makeCreateCustomerAccountCommand(
         passwordHash: input.passwordHash,
         // Issue #222 — a password somebody supplied, so the account has one on
         // record from its first moment: the holder typed it at registration, or
-        // an operator set it on the member surface and hands it over.
-        passwordSetAt: new Date(),
+        // an operator set it on the member surface and hands it over. Issue
+        // #2023 — the federated sign-in's random one was chosen by nobody.
+        passwordSetAt: input.passwordChosen ? new Date() : null,
         firstName: input.firstName,
         lastName: input.lastName,
         organizationRoleId: input.organizationRoleId,

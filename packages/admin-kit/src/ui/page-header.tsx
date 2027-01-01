@@ -18,7 +18,8 @@ import { HelpTip } from './help-tip.js';
 export interface PageHeaderProps {
   title: ReactNode;
   /**
-   * **Opt-in, one line, clamped to it.** Only for something the screen does not
+   * **Opt-in, one line, clamped to it** — on a phone it wraps instead, so that
+   * the end is not lost (issue #3869). Only for something the screen does not
    * already show — a count, a scope, a state — never a restatement of the
    * title. The content rule (≤ 80 characters) is in
    * `specs/conventions/module-i18n.md`; longer text goes to `help`.
@@ -89,9 +90,10 @@ export function PageHeader({
         ) : (
           heading
         )}
-        {description ? <p className="line-clamp-1 text-sm text-muted-foreground">{description}</p> : null}
+        {description ? <p className="line-clamp-1 text-sm text-muted-foreground max-lg:line-clamp-none">{description}</p> : null}
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {/* Wraps: on a phone two actions can be wider than the screen, which clips them (issue #3277). */}
+      {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
 }

@@ -7,7 +7,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { callProjects, createProject, deleteProjects } from './helpers.js';
 
 /**
@@ -38,6 +38,7 @@ describe('projects dictionaries — concurrent writes (#453)', () => {
   let h: BackendServerHandle;
   const createdRoles: string[] = [];
   const createdReasons: string[] = [];
+  const createdOrganizationRoles: string[] = [];
   const createdProjects: string[] = [];
 
   beforeAll(async () => {
@@ -55,12 +56,19 @@ describe('projects dictionaries — concurrent writes (#453)', () => {
         `{${createdReasons.join(',')}}`,
       ]);
     }
+    if (createdOrganizationRoles.length > 0) {
+      await connection.execute(`delete from "project_organization_roles" where "id" = any(?::uuid[])`, [
+        `{${createdOrganizationRoles.join(',')}}`,
+      ]);
+    }
     await teardownBackendServer(h);
   });
 
   const DICTIONARIES = [
     { path: '/roles', table: 'project_roles', created: createdRoles },
     { path: '/loss-reasons', table: 'project_loss_reasons', created: createdReasons },
+    // `specs/223-project-value-and-parties/` FR-026.
+    { path: '/organization-roles', table: 'project_organization_roles', created: createdOrganizationRoles },
   ] as const;
 
   type Dictionary = (typeof DICTIONARIES)[number];
@@ -335,6 +343,48 @@ describe('projects dictionaries — concurrent writes (#453)', () => {
         expect(response.statusCode, response.body).toBe(200);
       } finally {
         await other.rollback();
+      }
+    });
+  });
+  /**
+   * `specs/223-project-value-and-parties/` research R-7 — no advisory lock for an
+   * Organization role: `project_organizations.role_id` has a foreign key, and a
+   * write that gives a role holds it `for key share`, which the delete's row lock
+   * waits for. The delete then finds the role in use.
+   */
+  describe('an Organization role delete and a write that gives it', () => {
+    const organizationRoles = DICTIONARIES[2];
+
+    it('a delete waits behind an uncommitted write of the role, then finds it in use — 409, never a 500', async () => {
+      const roleId = remember(organizationRoles, await add(organizationRoles, `Racing ${randomUUID().slice(0, 8)}`))!;
+      expect(roleId).not.toBeNull();
+      const project = await createProject(h, {
+        title: `Role race ${randomUUID().slice(0, 8)}`,
+        visibility: 'everyone',
+        organizationIds: [TEST_ORGANIZATION_ID],
+      });
+      createdProjects.push(project.id);
+      // The write, played by hand: the role given to the Organization, uncommitted.
+      const other = h.em().fork();
+      await other.begin();
+      let committed = false;
+      try {
+        await other.execute(`update "project_organizations" set "role_id" = ? where "project_id" = ? and "organization_id" = ?`, [
+          roleId,
+          project.id,
+          TEST_ORGANIZATION_ID,
+        ]);
+        const deleting = tracked(callProjects(h, 'DELETE', `/organization-roles/${roleId}`));
+        await pause();
+        expect(deleting.settled(), 'the delete did not wait for the write').toBe(false);
+        await other.commit();
+        committed = true;
+
+        const response = await deleting.promise;
+        expect(response.statusCode, response.body).toBe(409);
+        expect(errorCode(response)).toBe(ERROR_CODES.PROJECT_DICTIONARY_ENTRY_IN_USE);
+      } finally {
+        if (!committed) await other.rollback();
       }
     });
   });

@@ -4,10 +4,14 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  SalesChannelStorefrontUrlSettingSchema,
+  createDegradingAdminProductVisibility,
+  isRestrictedAdmin,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
 import type {
   AdminAuthenticationThrottlePort,
+  AdminProductVisibilityPort,
   AdminPasswordVerificationPort,
   AdminRolePort,
   AdminUserPreferencePort,
@@ -28,9 +32,14 @@ import {
   lazyPort,
   requireModuleEnabled,
   deferRequireAdmin,
+  deferRequireAdminAny,
 } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type {
+  RequireAdminAnyFactory,
+  RequireAdminFactory,
+  SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
 import { adminModule } from './plugin.js';
 import { AdminUser } from './entities/admin-user.entity.js';
 import { AdminUserPreference } from './entities/admin-user-preference.entity.js';
@@ -42,6 +51,7 @@ import {
   createImpersonationPort,
 } from './services/admin-user-ports.js';
 import type { AttemptCounterStore } from './services/authentication-throttle.js';
+import type { ImpersonationHandoffStore } from './services/impersonation-handoff.js';
 import { describeAdministratorsWithoutRole } from './services/admin-user-service.js';
 import { eraseImpersonationReasons } from './services/impersonation-reason-erasure.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
@@ -71,24 +81,21 @@ import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.
  * checklist item 6) — and how the harness came to capture the gate at compose
  * time, so no off-state test could observe `mfa` switched off at all.
  *
- * **`auditActorResolver` stays a root contribution**, against the prediction in
- * `audit_logs/backend.ts` that it would move here. `audit_logs` owns that name
- * and defaults it absent, and the generated composer runs `admin_users` before
- * `audit_logs` — so a registration here would be overwritten by the owner's
- * default a moment later. What the conversion does buy is the gate: the root's
- * adapter now reads the `adminUserService` **port**, whose own gate raises
- * `ModuleDisabledError` when this module is off, so no composition root has to
- * hard-code `isPresent('admin_users')` to decide it.
+ * **`auditActorResolver` is not registered here.** `audit_logs` owns that name and
+ * fills it itself, from this module's `adminUserReadPort` (issue #3112).
  */
 
 /** What `admin_users` resolves from the container, and the names it owns. */
 export interface AdminUsersCradle {
   readonly emFactory: () => EntityManager;
   /** The host's Redis client, as far as this module uses it. */
-  readonly redis: AttemptCounterStore;
+  readonly redis: AttemptCounterStore & ImpersonationHandoffStore;
+  /** The platform's `STOREFRONT_BASE_URL` (issue #3912 — the support-session hand-off). */
+  readonly storefrontBaseUrl: string;
   readonly auditLogService: AuditPort;
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
+  readonly requireAdminAny: RequireAdminAnyFactory;
   /** Who the acting admin is — production reads `actor`, the harness `testActor`. */
   readonly adminContextResolver: (req: FastifyRequest) => { adminUserId: string };
   readonly authSessionPort: AuthSessionPort;
@@ -132,12 +139,33 @@ export function registerModule(ctx: ModuleContext): void {
     return new Set(await mfaEnrolmentStatePort.activeSubjectIds('admin', adminUserIds));
   };
 
+  // `specs/202-product-visibility-rules/` (FR-099, FR-102; research R-25 decision 3) — the
+  // administrator's product visibility, through the `degrades-without` shell
+  // the manifest declares: the presence probe answers first, so with
+  // `product_visibility_rules` absent, disabled or switched off nobody is
+  // restricted and the port is never resolved. A failure while present is not
+  // caught. Read per call: a mapping change applies on the next request.
+  const productVisibility = createDegradingAdminProductVisibility({
+    isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+    port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+  });
+
   ctx.di.register({
     admin: ctx
-      .asFunction(({ emFactory, redis, auditLogService }: AdminUsersCradle) =>
+      .asFunction(({ emFactory, redis, auditLogService, storefrontBaseUrl }: AdminUsersCradle) =>
         adminModule({
           emFactory,
           redis,
+          // Issue #3912 — the storefront a support session is handed to: the
+          // start channel's `sales_channels.storefront_url`, else this. Read at
+          // call time; operator configuration only.
+          storefrontBaseUrl,
+          readChannelStorefrontUrl: (salesChannelId) =>
+            lazyPort<SettingsReadPort>(ctx, 'settingsReadPort').get(
+              'sales_channels.storefront_url',
+              salesChannelId,
+              SalesChannelStorefrontUrlSettingSchema,
+            ),
           log: ctx.log,
           auditLogService,
           // Read per call: an account's create and update run as Commands, and
@@ -159,6 +187,9 @@ export function registerModule(ctx: ModuleContext): void {
           ),
           organizationRoleReadPort: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
           requireAdmin: deferRequireAdmin(() => ctx.cradle<AdminUsersCradle>().requireAdmin),
+          requireAdminAny: deferRequireAdminAny(
+            () => ctx.cradle<AdminUsersCradle>().requireAdminAny,
+          ),
           resolveAdminContext: (req) => ctx.cradle<AdminUsersCradle>().adminContextResolver(req),
           // D-96 — the degrade is performed by **not resolving**. The port's
           // gate throws `ModuleDisabledError` when `mfa` is absent, and there
@@ -182,6 +213,9 @@ export function registerModule(ctx: ModuleContext): void {
           // registration is a singleton, and a cradle parameter would resolve
           // the reader once, at composition.
           settingsReadPort: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          productVisibilityRestriction: {
+            isRestricted: (adminUserId) => isRestrictedAdmin(productVisibility, adminUserId),
+          },
         }),
       )
       .singleton(),
@@ -257,7 +291,10 @@ export function registerModule(ctx: ModuleContext): void {
     'impersonationPort',
     ctx
       .asFunction(({ admin }: AdminUsersCradle) =>
-        createImpersonationPort(() => admin.handle.impersonationService),
+        createImpersonationPort(
+          () => admin.handle.impersonationService,
+          () => admin.handle.impersonationHandoff,
+        ),
       )
       .singleton(),
   );

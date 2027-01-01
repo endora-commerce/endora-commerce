@@ -49,7 +49,7 @@ describe('price-book lines — statements per page do not grow with the book (16
     const url = `/api/v1/admin/price-books/${bookId}/lines?lang=en&pageSize=100&${query}`;
     const warm = await api.get<PriceBookLinesResponse>(url);
     expect(warm.status, warm.raw).toBe(200);
-    const { statements, result } = await measureStatements(h.em(), () => api.get<PriceBookLinesResponse>(url));
+    const { statements, result } = await measureStatements(h, () => api.get<PriceBookLinesResponse>(url));
     expect(result.status, result.raw).toBe(200);
     return { statements, body: result.body };
   };

@@ -385,8 +385,8 @@ describe('the real tree', () => {
   });
 
   it('gives every worker in the queue-consumer roots its own site', () => {
-    // Three `new Worker(...)` in one file: under the file-level population these
-    // were one answer, and the second and third were vouched for by the first.
+    // Six `new Worker(...)` in one file (the erasure notice's since issue #3755): under the file-level population these
+    // were one answer, and the rest were vouched for by the first.
     // The path follows the module (feature 080, T040b): `newsletter` is a
     // package, and `absoluteOf` already resolves a `packages/` path against the
     // repository rather than against `backend/` — the same two bases a real run
@@ -394,9 +394,9 @@ describe('the real tree', () => {
     const sites = sitesIn(
       'packages/modules/newsletter/src/backend/services/queues/newsletter-queues.ts',
     );
-    expect(sites).toHaveLength(3);
+    expect(sites).toHaveLength(6);
     expect(sites.every((s) => s.kind === 'worker' && s.scoped)).toBe(true);
-    expect(new Set(sites.map(keyOf)).size).toBe(3);
+    expect(new Set(sites.map(keyOf)).size).toBe(6);
   });
 });
 

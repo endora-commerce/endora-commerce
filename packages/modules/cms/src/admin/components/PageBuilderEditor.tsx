@@ -8,7 +8,8 @@ import {
   type Data,
   type PuckAction,
 } from '@puckeditor/core';
-import '@puckeditor/core/puck.css';
+// Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
+import '@puckeditor/core/no-external.css';
 // Self-contained, prefix-isolated (`cmsc:`) stylesheet for the shared CMS components
 // (feature 041, FR-012b). This is the admin's ONLY change; it carries its own token
 // values + no preflight, so it cannot restyle admin chrome.
@@ -25,10 +26,13 @@ import {
   contextAdmits,
   countComponentNames,
   filterConfigByContext,
+  contentDefaultsFromBundle,
   isSectionBackgroundField,
   PageBuilderContentLocaleProvider,
+  useContentLocale,
   withContentDefaultProps,
   type BrandColorRole,
+  type ContentDefault,
   type PageBuilderContext,
 } from '@endora-commerce/page-builder-core';
 import {
@@ -44,10 +48,10 @@ import type {
   CmsPageBuilderTranslationCapability,
 } from '@endora-commerce/contracts';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
-import { cn, useAuth } from '@endora-commerce/admin-kit/lib';
+import { cn, pickLocalizedEntry, useAuth } from '@endora-commerce/admin-kit/lib';
 import { PuckPageBuilderTranslateAction } from './PageBuilderTranslateAction.js';
 import { TranslationNotice, useTranslationNotice } from './TranslationNotice.js';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext, useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { useBlockContributions } from '@endora-commerce/admin-kit/zones';
 import { cmsClient } from '../api/cms-client.js';
 import {
@@ -76,6 +80,8 @@ import {
   isEmptyPageBuilderData,
   PageBuilderLoadingSkeleton,
   PageBuilderOverlayBridge,
+  usePuckChrome,
+  withRootNameLabel,
 } from '@endora-commerce/page-builder-admin';
 import { AdminCatalogPreviewProvider } from './AdminCatalogPreviewProvider.js';
 import { createAdminBackgroundField, withAdminSectionAssetInput } from './BackgroundFields.js';
@@ -164,20 +170,29 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boole
 }
 
 /**
- * Renders a block/template's stored content (per-language Puck trees) into an
- * on-canvas preview so the InsertBlock/InsertTemplate embeds show their actual
- * content instead of just printing the referenced code. Prefers Polish, then
- * English, then any available language.
+ * A block/template's stored content (per-language Puck trees) drawn on the
+ * canvas, so the InsertBlock/InsertTemplate embeds show their actual content
+ * instead of just printing the referenced code. Issue #2602 — the tree of the
+ * content language being edited (the editor names it through
+ * `PageBuilderContentLocaleProvider`), else the admin's; then English, then any.
  */
-function previewNode(content: { languages?: Record<string, unknown> }): ReactNode {
-  const langs = content.languages ?? {};
-  const tree = langs['pl-PL'] ?? langs['en-US'] ?? Object.values(langs)[0] ?? null;
+function EmbedTreePreview({ languages }: { languages: Record<string, unknown> }): ReactNode {
+  const { language: adminLanguage } = useTranslationContext();
+  const contentLocale = useContentLocale();
+  const tree = pickLocalizedEntry(languages, contentLocale ?? adminLanguage);
   if (!tree) return null;
   return (
     <PreviewBoundary>
       <Render config={defaultPageBuilderConfig} data={tree as Data} />
     </PreviewBoundary>
   );
+}
+
+function previewNode(content: { languages?: Record<string, unknown> }): ReactNode {
+  const languages = content.languages ?? {};
+  // No tree in any language: the embed keeps its code-only fallback.
+  if (!pickLocalizedEntry(languages, null)) return null;
+  return <EmbedTreePreview languages={languages} />;
 }
 
 /**
@@ -543,6 +558,8 @@ export interface PageBuilderEditorConfigInput {
   pageContainer?: boolean;
   /** The content language being edited: a dropped block's copy defaults are seeded in it (#1684). */
   contentLocale?: string | null;
+  /** The content defaults in `contentLocale`, from the `core` bundle (#2557); without it, the built-in table. */
+  contentDefault?: ContentDefault;
 }
 
 /** `null` when `scope` has no such key: a missing key resolves to its `<scope>.<key>` placeholder. */
@@ -610,13 +627,18 @@ export function buildPageBuilderEditorConfig(input: PageBuilderEditorConfigInput
   // R17 (T200): the fields the page builder owns are translated once, in the `core` bundle.
   const sharedFieldLabel = (key: string): string | undefined =>
     scopedOrUndefined(translateInScope, 'core', `pageBuilder.sharedFields.${key}`);
-  const translated = applyPageBuilderTranslations(rooted, t, blockLabel, fieldLabel, sharedFieldLabel);
-  return withContentDefaultProps(translated, input.contentLocale, CMS_CONTENT_DEFAULT_PROPS);
+  const named = withRootNameLabel(rooted, translateInScope('core', 'pageBuilder.rootName'));
+  const translated = applyPageBuilderTranslations(named, t, blockLabel, fieldLabel, sharedFieldLabel);
+  return withContentDefaultProps(translated, input.contentLocale, CMS_CONTENT_DEFAULT_PROPS, input.contentDefault);
 }
+
+/** Issue #3134 — what the canvas allows an administrator who may only read the content. */
+const READ_ONLY_PERMISSIONS = { drag: false, duplicate: false, delete: false, edit: false, insert: false } as const;
 
 export function PageBuilderEditor({
   data,
   onChange,
+  onLoadNormalized,
   contentKey,
   pageContainer = false,
   context = 'cms',
@@ -629,9 +651,24 @@ export function PageBuilderEditor({
   resource,
   savedVersion,
   salesChannelId = null,
+  readOnly = false,
 }: {
   data: Data | null;
   onChange: (data: Data) => void;
+  /**
+   * Issue #3134 — shows the content without letting it change: no block can be
+   * added, moved, removed or edited, and the toolbar offers no action that
+   * writes (copy from a language, clear, templates, translation).
+   */
+  readOnly?: boolean;
+  /**
+   * Takes the documents the canvas completes by itself while it loads: Puck
+   * runs each block's `resolveData` once on mount, and a document stored by an
+   * earlier builder gains the defaults it lacks. Nobody edited anything, so a
+   * host that asks "are there unsaved changes?" must not hear it as an edit.
+   * Without this handler they reach `onChange`, as they always have.
+   */
+  onLoadNormalized?: (data: Data) => void;
   /**
    * Identity of the content currently loaded into the editor — typically
    * `${resourceId}:${language}`. Puck seeds its internal editor state from
@@ -833,8 +870,10 @@ export function PageBuilderEditor({
     };
   }, []);
 
-  const viewports = useMemo(() => buildViewports(descriptor), [descriptor]);
-  const plugins = useMemo(() => withPuckLegacySideBar([createPageBuilderEditorPlugin()]), []);
+  const chrome = usePuckChrome('page');
+  const viewports = useMemo(() => chrome.nameViewports(buildViewports(descriptor)), [chrome, descriptor]);
+  const editorPlugin = useMemo(() => createPageBuilderEditorPlugin(), []);
+  const plugins = useMemo(() => withPuckLegacySideBar([editorPlugin], chrome.sideBarLabel), [editorPlugin, chrome.sideBarLabel]);
   /** Holds canvas data across remount until parent `data` catches up (clear / copy-from). */
   const pendingSeedRef = useRef<Data | null>(null);
   const editorData = pendingSeedRef.current ?? data ?? emptyData;
@@ -854,6 +893,15 @@ export function PageBuilderEditor({
 
   const brandColors = useMemo(() => brandPaletteColors(descriptor?.brandTokens), [descriptor?.brandTokens]);
 
+  // Issue #2557 — what the builder seeds into the page is read from the `core`
+  // bundle in the content language being edited, any enabled language; the
+  // built-in en/pl table answers until that bundle has been read.
+  const contentIn = useTranslationIn('core', activeLanguage);
+  const contentDefault = useMemo(
+    () => (contentIn.ready ? contentDefaultsFromBundle(contentIn, activeLanguage) : undefined),
+    [contentIn, activeLanguage],
+  );
+
   const config = useMemo(
     () =>
       buildPageBuilderEditorConfig({
@@ -866,6 +914,7 @@ export function PageBuilderEditor({
         storedBlockNames: storedBlockNamesKey === '' ? [] : storedBlockNamesKey.split('\n'),
         pageContainer,
         contentLocale: activeLanguage,
+        ...(contentDefault ? { contentDefault } : {}),
       }),
     [
       descriptor,
@@ -877,6 +926,7 @@ export function PageBuilderEditor({
       storedBlockNamesKey,
       contributedEditors,
       activeLanguage,
+      contentDefault,
     ],
   );
   const lastValidDataRef = useRef(editorData);
@@ -884,6 +934,7 @@ export function PageBuilderEditor({
 
   useEffect(() => {
     pendingSeedRef.current = null;
+    editedRef.current = false;
     lastValidDataRef.current = data ?? emptyData;
     knownRowIdsRef.current = collectRowIds(data ?? emptyData);
     setRowLayoutPickerForId(null);
@@ -895,6 +946,13 @@ export function PageBuilderEditor({
   useEffect(() => {
     lastValidDataRef.current = editorData;
   }, [editorData]);
+
+  // Whether the action behind the next report is Puck completing a block on load: a `replace` while
+  // no block is selected, before anything was edited. An edit of a block's field replaces the block
+  // that **is** selected, an edit of the document's own fields is a `replaceRoot`, and after the
+  // first edit every report is one, so an edit is never taken for a completion.
+  const loadReplacementRef = useRef(false);
+  const editedRef = useRef(false);
 
   const handleEditorChange = useCallback(
     (next: Data) => {
@@ -918,6 +976,11 @@ export function PageBuilderEditor({
       }
       knownRowIdsRef.current = nextRowIds;
       lastValidDataRef.current = next;
+      if (loadReplacementRef.current && !editedRef.current && onLoadNormalized) {
+        onLoadNormalized(next);
+        return;
+      }
+      editedRef.current = true;
       onChange(next);
 
       if (newRowId) {
@@ -925,7 +988,7 @@ export function PageBuilderEditor({
         window.setTimeout(() => setRowLayoutPickerForId(rowId), 0);
       }
     },
-    [onChange],
+    [onChange, onLoadNormalized],
   );
 
   const applyCanvasData = useCallback(
@@ -933,6 +996,7 @@ export function PageBuilderEditor({
       pendingSeedRef.current = next;
       lastValidDataRef.current = next;
       knownRowIdsRef.current = collectRowIds(next);
+      editedRef.current = true;
       onChange(next);
       // Puck treats `data` as initial only — remount so the canvas reseeds.
       setCanvasEpoch((epoch) => epoch + 1);
@@ -974,6 +1038,7 @@ export function PageBuilderEditor({
     onApplyTemplate: null as null | ((templateId: string) => Promise<void>),
     drawerSearchPlaceholder: t('pageBuilder.drawer.searchPlaceholder'),
     drawerSearchEmpty: t('pageBuilder.drawer.searchEmpty'),
+    readOnly,
     translate: null as null | {
       capability: CmsPageBuilderTranslationCapability;
       activeLanguage: string;
@@ -986,7 +1051,7 @@ export function PageBuilderEditor({
     languages,
     activeLanguage,
     editorData: editorData,
-    onCopyFromLanguage: onResolveLanguageContent
+    onCopyFromLanguage: !readOnly && onResolveLanguageContent
       ? async (sourceLanguage: string): Promise<void> => {
           const resolved = await onResolveLanguageContent(sourceLanguage);
           if (isEmptyPageBuilderData(resolved)) {
@@ -995,16 +1060,18 @@ export function PageBuilderEditor({
           applyCanvasData(structuredClone(resolved as Data));
         }
       : null,
-    onClearCanvas: (): void => {
-      applyCanvasData(emptyPageBuilderData());
-    },
-    onSaveAsTemplate: onSaveAsTemplate
+    onClearCanvas: readOnly
+      ? null
+      : (): void => {
+          applyCanvasData(emptyPageBuilderData());
+        },
+    onSaveAsTemplate: !readOnly && onSaveAsTemplate
       ? async (meta, canvasData): Promise<void> => {
           await onSaveAsTemplate(meta, canvasData);
         }
       : null,
-    onListTemplatesForApply: onListTemplatesForApply ?? null,
-    onApplyTemplate: onResolveTemplateLayout
+    onListTemplatesForApply: readOnly ? null : (onListTemplatesForApply ?? null),
+    onApplyTemplate: !readOnly && onResolveTemplateLayout
       ? async (templateId: string): Promise<void> => {
           const next = await onResolveTemplateLayout(templateId);
           applyCanvasData(structuredClone(next));
@@ -1012,8 +1079,9 @@ export function PageBuilderEditor({
       : null,
     drawerSearchPlaceholder: t('pageBuilder.drawer.searchPlaceholder'),
     drawerSearchEmpty: t('pageBuilder.drawer.searchEmpty'),
+    readOnly,
     translate:
-      canTranslate && translation && activeLanguage
+      !readOnly && canTranslate && translation && activeLanguage
         ? { capability: translation, activeLanguage }
         : null,
   };
@@ -1053,6 +1121,7 @@ export function PageBuilderEditor({
   const handlePuckAction = useMemo(
     () =>
       createPuckActionHandler(dispatchRef, (action, appState) => {
+        loadReplacementRef.current = action.type === 'replace' && appState.ui.itemSelector === null;
         if (action.type !== 'insert' || action.componentType !== 'cms.Row') return;
 
         const rowId = resolveInsertedRowId(action, appState.data);
@@ -1094,7 +1163,10 @@ export function PageBuilderEditor({
         label?: string;
         children: ReactNode;
         parentAction: ReactNode;
-      }): ReactElement => <PageBuilderActionBar {...props} />,
+      }): ReactElement => (
+        // Issue #3238 — read at render, as the drawer reads it: the bar's own writes go when read-only.
+        <PageBuilderActionBar {...props} readOnly={headerActionsStateRef.current.readOnly} />
+      ),
       componentOverlay: (props: {
         children: ReactNode;
         hover: boolean;
@@ -1116,8 +1188,10 @@ export function PageBuilderEditor({
             searchPlaceholder={state.drawerSearchPlaceholder}
             emptyLabel={state.drawerSearchEmpty}
           >
-            {/* Feature 163 (FR-042, R-22) — ready-made sections, beside the row layout picker's presets. */}
-            <SectionPresetsPanel />
+            {/* Feature 163 (FR-042, R-22) — ready-made sections, beside the row layout picker's presets.
+                A preset is inserted with Puck's own dispatch, which the read-only permissions do not
+                reach, so a read-only editor offers none (issue #3238). */}
+            {state.readOnly ? null : <SectionPresetsPanel />}
             {children}
           </PageBuilderDrawer>
         );
@@ -1209,7 +1283,7 @@ export function PageBuilderEditor({
             InsertBlock / InsertTemplate embeds so they render their content on
             the canvas. */}
         <AdminCmsAssetProvider embeds={embeds} data={editorData}>
-          <AdminCatalogPreviewProvider>
+          <AdminCatalogPreviewProvider language={activeLanguage}>
             <PageBuilderColorPaletteProvider
               initialEntries={descriptor?.colorPalette ?? []}
               brandColors={brandColors}
@@ -1217,15 +1291,17 @@ export function PageBuilderEditor({
               <PreviewBrandTokensProvider tokens={descriptor?.brandTokens ?? null}>
               {/* Issue #1684 — what the builder seeds into the document (the
                   read-more summary) is in the content language being edited. */}
-              <PageBuilderContentLocaleProvider locale={activeLanguage}>
+              <PageBuilderContentLocaleProvider locale={activeLanguage} contentDefault={contentDefault}>
               <Puck
                 key={`${contentKey ?? 'pb'}:${canvasEpoch}`}
                 config={config}
                 data={editorData}
                 onChange={handleEditorChange}
                 onAction={handlePuckAction}
+                {...(readOnly ? { permissions: READ_ONLY_PERMISSIONS } : {})}
                 viewports={viewports}
                 iframe={{ enabled: true, waitForStyles: true }}
+                dictionary={chrome.dictionary}
                 plugins={plugins}
                 dnd={PUCK_LEGACY_DND}
                 overrides={puckOverrides}

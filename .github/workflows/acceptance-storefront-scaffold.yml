@@ -26,8 +26,15 @@
 #
 # ## When it runs
 #
-# Every push to `master`, unfiltered, and a pull request touching GitLab's
-# `changes:` list with `.gitlab-ci.yml` replaced by this file. Not a required
+# A push to `master` and a pull request, each when it touches one of the paths
+# below, and every night on `master` whatever changed: a dependency the list does
+# not name is caught then. `workflow_dispatch` is for the release, which needs a
+# green run on its own commit (`.changeset/README.md`). GitLab ran every push to
+# `master`; that is the deliberate difference, and
+# `actions-tranche-one-parity.test.ts` holds both lists to be the same (#2849).
+#
+# The paths are GitLab's `changes:` list with `.gitlab-ci.yml` replaced by this
+# file. Not a required
 # check: a skipped workflow reports no status.
 
 name: acceptance-storefront-scaffold
@@ -49,6 +56,23 @@ on:
       - '.github/workflows/acceptance-storefront-scaffold.yml'
   push:
     branches: [master]
+    paths:
+      - 'packages/cli/src/new-storefront/**/*'
+      - 'packages/cli/src/bin/endora.ts'
+      - 'storefront/**/*'
+      - 'packages/contracts/**/*'
+      - 'packages/cms-components/**/*'
+      - 'packages/page-builder-core/**/*'
+      - 'backend/scripts/acceptance/storefront-scaffold*.ts'
+      - 'backend/acceptance/storefront-scaffold-expected-state.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/acceptance-storefront-scaffold.yml'
+  schedule:
+    # Apart from the other nightly runs, and not together with the backend suite
+    # (22:03): the whole organisation shares 20 concurrent jobs.
+    - cron: '17 1 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: acceptance-storefront-scaffold-${{ github.ref }}

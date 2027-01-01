@@ -10,7 +10,9 @@ the impersonation flow.
 
 ## Public surface
 
-User + role CRUD is gated by the `admin_users:manage` permission.
+User + role CRUD is gated by the `admin_users:manage` permission. The list of
+administrators also answers `admin_users:read`, which lets its holder list them — for the
+administrator picker, such as the audit log's administrator filter — and nothing else.
 
 | Verb + Path | Purpose |
 | --- | --- |
@@ -18,7 +20,7 @@ User + role CRUD is gated by the `admin_users:manage` permission.
 | `POST /api/v1/auth/admin/logout` | Destroy admin session |
 | `GET /api/v1/admin/me` | The signed-in administrator, with their role, permissions and Admin UI preferences; any admin session, no permission code |
 | `PATCH /api/v1/admin/me` | The signed-in administrator edits their own first and last name and changes their own password; no permission code is needed. A new `password` must come with `currentPassword`: without it the request is refused with 400 `VALIDATION_FAILED`, with a wrong one with 403 `CURRENT_PASSWORD_INVALID`, with a new password equal to the current one with 400 `NEW_PASSWORD_UNCHANGED`, and a refused request changes nothing — not the name either. An accepted password change signs out every other session of the account (see *Sessions and password changes*). Repeated wrong current passwords are throttled like wrong passwords at sign-in (429 `ADMIN_AUTHENTICATION_THROTTLED`) |
-| `GET /api/v1/admin/admin-users` | List admin users (deleted rows filtered) |
+| `GET /api/v1/admin/admin-users` | List admin users (deleted rows filtered); `admin_users:read` or `admin_users:manage` |
 | `POST /api/v1/admin/admin-users` | Create admin user. `adminRoleId` is required: an account with no role is refused with 400 `ADMIN_USER_ROLE_REQUIRED`. Rejects dup email with `EMAIL_ALREADY_REGISTERED` |
 | `PATCH /api/v1/admin/admin-users/:id` | Update name / role assignment / status; it sets no password — a `password` field is refused with 400 `VALIDATION_FAILED`. A role can be changed for another, never cleared: `adminRoleId: null` is refused with 400 `ADMIN_USER_ROLE_REQUIRED`. Setting `status: 'inactive'` signs the account out of every session |
 | `POST /api/v1/admin/admin-users/:id/password` | Set another administrator's password; signs the account out of every session (see *Sessions and password changes*) |
@@ -31,8 +33,9 @@ User + role CRUD is gated by the `admin_users:manage` permission.
 | `GET /api/v1/admin/me/preferences` | The signed-in administrator's own Admin UI preferences; no permission code is needed (see *Admin UI preferences*) |
 | `PATCH /api/v1/admin/me/preferences` | Change one or more of them; an invalid body is refused with 400 `VALIDATION_FAILED` and nothing is written |
 | `POST /api/v1/admin/me/preferences/legacy-import` | The one-time carry-over of the browser's page sizes; never overwrites a stored value |
-| `POST /api/v1/admin/organizations/:id/impersonate` | Begin impersonation (`customers:impersonate`); writes `impersonation.start` audit row before issuing the cookie |
-| `POST /api/v1/admin/impersonation/end` | Restore the original admin session |
+| `POST /api/v1/admin/organizations/:id/impersonate` | Begin impersonation (`customers:impersonate`); writes `impersonation.start` audit row before issuing the cookie, and answers `storefrontHandoff` — the link that opens the session on the storefront (see *Impersonation model*) |
+| `POST /api/v1/admin/impersonation/end` | End the support session. With `admin_shadow_session` (the Admin UI, on the API host) the original admin session is restored (`restored: true`); with the support session's cookie alone (the storefront) the session ends and nothing is restored (`restored: false`) |
+| `POST /api/v1/auth/impersonation/exchange` | The storefront's server-to-server redemption of a `storefrontHandoff` code; no session needed. Answers the support session's cookie, or `400 IMPERSONATION_HANDOFF_INVALID` |
 
 ## What `admin_users:manage` reaches
 
@@ -180,6 +183,13 @@ Both password writes are recorded in the audit log as `admin_user.change_passwor
 `via` field tells them apart — `self_service` or `peer_reset` — as does its actor, and it never
 carries the password or its hash. A self-service request that also changes the name records an
 `admin_user.update` entry beside it.
+
+Creating an account, editing it, setting its password and deleting it each run as a Command, so
+the audit entry is committed in the same transaction as the write and names whoever was in scope:
+the operator, the administrator editing their own account, or no administrator for
+`admin_users create`. A self-service request that changes the name and the password commits both
+entries together. An entry an administrator caused also records the request's IP address and user
+agent; the command-line restore records neither, as it runs outside any request.
 
 ## Repeated wrong passwords and codes are throttled
 
@@ -402,7 +412,8 @@ text in the reader's language (else the channel's default language).
 
 Every administrator's layout of the Admin UI is kept on the server, with their account: the
 entries they pinned to the sidebar, the sidebar groups they folded, whether the sidebar is
-collapsed to icons (rail mode), and how many rows each list shows. It follows them to any
+collapsed to icons (rail mode), how many rows each list shows, and whether the settings panel
+beside the page builder is open. It follows them to any
 browser and to the installed app, and nobody else sees it.
 
 ### For operators
@@ -423,6 +434,13 @@ browser and to the installed app, and nobody else sees it.
 - **Pins you cannot open are not shown.** If you lose the permission an entry needs, or its
   module is switched off, its pin disappears everywhere — and comes back in the same place
   when access returns. Nothing is deleted.
+- **The settings panel in the page builder** — **Hide settings** and **Show settings** in the page,
+  block, template, blog post and blog category editors are remembered for you: once for screens at
+  least 1800 pixels wide, where the panel stands beside the canvas, and once for narrower ones,
+  where it lies over it. Until you choose, the panel is open on the wide ones and hidden on the
+  others. What another device changes applies the next time an editor opens. A new entry always
+  opens with the panel showing. The choice each browser kept before is not carried over, because it
+  was not tied to an administrator.
 - **If a change cannot be saved** (for example while offline) it stays in effect on this
   screen and one notice says so below the top bar; it is saved again when the connection
   returns or the page comes back to the foreground. Close the notice with **Dismiss**.
@@ -439,8 +457,10 @@ browser and to the installed app, and nobody else sees it.
   administrator row and kept when the account is deactivated or soft-deleted.
 - **The closed set** is `ADMIN_PREFERENCE_KEYS` in `@endora-commerce/contracts`:
   `sidebarPins` (destinations, at most 200, each a sidebar route), `sidebarCollapsedGroups`
-  (group keys, at most 32; the Pinned section folds as `pinned`), `sidebarRailMode` (boolean)
-  and `listPageSizes` (list id → one of 5, 10, 20, 50, 100, 500; at most 128 lists). The bounds
+  (group keys, at most 32; the Pinned section folds as `pinned`), `sidebarRailMode` (boolean),
+  `listPageSizes` (list id → one of 5, 10, 20, 50, 100, 500; at most 128 lists), `listViewModes`
+  (list id → `list` or `board`; at most 128 lists) and `pageBuilderSettingsPanel` (`wide` or
+  `narrow` → `open` or `closed`). The bounds
   protect the server; they are not product limits, and the Admin UI never refuses a pin. Writes
   are strict (`adminPreferencesPatchSchema`): an unknown key, a wrong shape, a duplicate or a
   value beyond a bound is 400 `VALIDATION_FAILED` and nothing is written. Reads are tolerant: a
@@ -449,7 +469,8 @@ browser and to the installed app, and nobody else sees it.
   `POST /api/v1/admin/me/preferences/legacy-import` need a session and no permission code, and
   no route takes an administrator id — so nobody, the wildcard role included, can read or change
   another administrator's preferences. A `PATCH` replaces each sidebar preference it names and
-  merges `listPageSizes` per list (`null` forgets a list); the import adds only lists the server
+  merges `listPageSizes` and `listViewModes` per list and `pageBuilderSettingsPanel` per width
+  class (`null` forgets an entry); the import adds only lists the server
   does not hold. Every answer is the whole document. `GET /api/v1/admin/me` also carries
   `preferences`, so the Admin UI opens already pinned, folded and collapsed; when they cannot be
   read the field is `null`, sign-in still succeeds, and the Admin UI saves nothing until a later
@@ -458,7 +479,8 @@ browser and to the installed app, and nobody else sees it.
   list its remembered page size: pick a list id (`'catalog-products'`) and nothing else. Two
   screens naming the same id share one value. The value is read when the list opens, so a change
   made on another device applies the next time it opens. `useAdminPreference(key)` and
-  `useAdminPreferencesStatus()` read and write the sidebar preferences; `AuthProvider` provides
+  `useAdminPreferencesStatus()` read and write the sidebar preferences,
+  `usePageBuilderSettingsPanelPreference()` the page builder's panel; `AuthProvider` provides
   them, so there is nothing else to mount.
 - **No audit entry.** These are personal UI settings, not business records: the writes do not go
   through the Command Bus and the audit log does not record them.
@@ -482,6 +504,39 @@ transaction before the session is minted: a start that fails at either write
 leaves neither and signs nobody in. When the customer account is anonymised,
 its reasons are erased (`impersonation.reasons_erase`, recording how many). No
 screen shows a stored reason yet.
+
+**The storefront on another host.** A start sets the session's cookie on the API's host. A storefront
+served from another host (`api.example.com` and `shop.example.com`) never reads it, so both starts,
+this module's and the `customers` module's, also answer `storefrontHandoff`: a link to
+`/auth/impersonation/complete?code=…` on the storefront of the sales channel the start was made on.
+That is the channel's *Storefront URL* setting (`sales_channels.storefront_url`), else
+`STOREFRONT_BASE_URL`; nothing the request carries chooses it. The storefront redeems the code at
+`POST /api/v1/auth/impersonation/exchange` and sets the same session's cookie on its own host. The code
+works once and for two minutes. Only that channel's storefront can redeem it, and only while the
+administrator still holds `customers:impersonate`, is not restricted in product visibility, and the
+session has not been ended. Any other attempt answers `400 IMPERSONATION_HANDOFF_INVALID`, and the
+storefront's sign-in page says that the link expired. Only the code's SHA-256 is stored, and the
+session is sealed with a key derived from the code. The code is never logged. Ending the session from
+the storefront's banner or from the Admin UI ends this one session either way. On one host the
+start's cookie already reaches the storefront, so the link opens the account at once. While the
+storefront holds the support session for that customer, opening the link again opens the account as
+well: a second click, a click after the two minutes, and a code refused because the storefront
+resolves another channel. The link names the customer account it is for (`customer`, beside the
+code), and only a support session for that account counts. A browser without it, with another
+customer's support session, or with an ordinary customer session sees the expired-link notice.
+
+**Restricted product visibility.** With the `product_visibility_rules` module on, an
+administrator whose role has limited product visibility cannot start an impersonation: the start
+answers `403 FORBIDDEN` with
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_impersonation_start" }`,
+after the `customers:impersonate` check and before the customer or organisation is looked up. The
+same refusal guards the `customers` module's start route, through `ImpersonationPort.assertMayStart`.
+An impersonation already running is not ended: it lasts until it is ended or expires, at most 30
+days from its start, and neither a role change nor signing out of the Admin UI ends it.
+Deactivating the administrator or resetting their password does. `GET /api/v1/admin/me` answers
+`productVisibilityRestricted: true` for such an administrator and leaves the field out otherwise,
+so the Admin UI can disable the actions the server refuses. With the module absent or off nobody is
+refused and the field is absent. The *Product visibility rules* page describes the rule.
 
 ## Entities
 

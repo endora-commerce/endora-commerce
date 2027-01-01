@@ -140,6 +140,14 @@ export const GroupManifestEntrySchema = z.object({
 });
 export type GroupManifestEntry = z.infer<typeof GroupManifestEntrySchema>;
 
+/**
+ * The declared default of every surface flag, pinned by `SettingManifestEntrySchema`, and so the
+ * value a flag is judged by wherever it is unknown (maintainer review of `specs/209-quote-led-crm/`,
+ * 2026-12-12): a surface conditioned on `equals: false` behaves as before the flag existed, and one
+ * conditioned on `equals: true` stays hidden until the flag is known to be on.
+ */
+export const SURFACE_FLAG_DEFAULT = false;
+
 export const SettingManifestEntrySchema = z
   .object({
     code: z.string().regex(settingCodeRe),
@@ -230,6 +238,19 @@ export const SettingManifestEntrySchema = z
      * A code the permission catalogue does not know refuses the boot.
      */
     writePermission: z.string().min(1).optional(),
+    /**
+     * `specs/209-quote-led-crm/` R-11 — publish this setting's **global** value to every admin
+     * session as a surface flag, so a nav entry, palette action, zone or record-tab contribution
+     * can be shown or hidden by it (`whenSetting`). Booleans only. The value travels on the
+     * authenticated presence payload (`AdminModulePresenceResponse.surfaceFlags`), so declare it
+     * only for a setting every administrator may know the value of. A display rule only: the
+     * routes behind a conditioned surface still enforce the setting themselves.
+     *
+     * Its `defaultValue` must be `false` ({@link SURFACE_FLAG_DEFAULT}): a session that does not
+     * know the flag — no payload yet, a failed read, a backend that predates flags — judges a
+     * condition on it by that default, so a surface flag names what an operator switches **on**.
+     */
+    surfaceFlag: z.boolean().optional(),
   })
   .refine((s) => s.valueType !== 'secret' || s.defaultValue === '', {
     message:
@@ -265,6 +286,16 @@ export const SettingManifestEntrySchema = z
   .refine((s) => s.multiline !== true || (s.valueType === 'string' && s.enumOptions === undefined), {
     message: "multiline is only supported for valueType 'string' without enumOptions.",
     path: ['multiline'],
+  })
+  .refine((s) => s.surfaceFlag !== true || s.valueType === 'boolean', {
+    message: "surfaceFlag is only supported for valueType 'boolean'.",
+    path: ['surfaceFlag'],
+  })
+  .refine((s) => s.surfaceFlag !== true || s.valueType !== 'boolean' || s.defaultValue === SURFACE_FLAG_DEFAULT, {
+    message:
+      'A surfaceFlag setting must declare defaultValue: false — a session that does not know the flag judges ' +
+      'every whenSetting on it by that default.',
+    path: ['defaultValue'],
   });
 export type SettingManifestEntry = z.infer<typeof SettingManifestEntrySchema>;
 
@@ -274,6 +305,127 @@ export const ModuleSettingsManifestSchema = z.object({
   settings: z.array(SettingManifestEntrySchema).default([]),
 });
 export type ModuleSettingsManifest = z.infer<typeof ModuleSettingsManifestSchema>;
+
+// ---------------------------------------------------------------------------
+// Surface flags — `specs/209-quote-led-crm/` R-11
+// ---------------------------------------------------------------------------
+
+/**
+ * The surface flags an admin session reads: setting code → global value, for the settings
+ * declared `surfaceFlag: true` by a present module and only those. A flag the record lacks
+ * (undeclared, owner absent, read failed) — or a session with no record at all (presence not
+ * loaded or failed, a backend that predates flags) — reads as its declared default,
+ * {@link SURFACE_FLAG_DEFAULT}, on the admin and in the palette alike.
+ */
+export const SurfaceFlagsSchema = z.record(z.string().regex(settingCodeRe), z.boolean());
+export type SurfaceFlags = z.infer<typeof SurfaceFlagsSchema>;
+
+/**
+ * A condition on one surface flag — `whenSetting` on a nav entry, a palette action, a zone or
+ * record-tab contribution. The surface is visible while the flag's value — its declared default,
+ * `false`, when the flag is unknown — equals `equals`.
+ */
+export const SurfaceSettingConditionSchema = z
+  .object({
+    code: z.string().regex(settingCodeRe),
+    equals: z.boolean(),
+  })
+  .strict();
+export type SurfaceSettingCondition = z.infer<typeof SurfaceSettingConditionSchema>;
+
+/** The part of a module manifest {@link declaredSurfaceFlags} reads. */
+export interface SurfaceFlagManifestSource {
+  readonly id: string;
+  readonly settings?:
+    | { readonly settings: readonly Pick<SettingManifestEntry, 'code' | 'valueType' | 'surfaceFlag'>[] }
+    | undefined;
+}
+
+/** Every setting declared `surfaceFlag: true` (booleans only), as code → declaring module. */
+export function declaredSurfaceFlags(
+  manifests: readonly SurfaceFlagManifestSource[],
+): ReadonlyMap<string, string> {
+  const declared = new Map<string, string>();
+  for (const manifest of manifests) {
+    for (const setting of manifest.settings?.settings ?? []) {
+      if (setting.surfaceFlag === true && setting.valueType === 'boolean') declared.set(setting.code, manifest.id);
+    }
+  }
+  return declared;
+}
+
+/**
+ * Does `condition` hold under `flags`? The flag's value is compared with `equals`; a flag `flags`
+ * does not carry — or no `flags` at all — reads as {@link SURFACE_FLAG_DEFAULT}. `flags` is the
+ * record the presence payload carries or a reader of it. The one predicate: the palette's server
+ * filter (`admin_actions`) and the admin's `useSurfaceVisibility` both call it.
+ */
+export function surfaceConditionHolds(
+  condition: SurfaceSettingCondition | null | undefined,
+  flags: Readonly<SurfaceFlags> | ((code: string) => boolean | undefined) | null | undefined,
+): boolean {
+  if (condition == null) return true;
+  return surfaceFlagValue(condition.code, flags) === condition.equals;
+}
+
+function surfaceFlagValue(
+  code: string,
+  flags: Readonly<SurfaceFlags> | ((code: string) => boolean | undefined) | null | undefined,
+): boolean {
+  if (flags == null) return SURFACE_FLAG_DEFAULT;
+  if (typeof flags === 'function') return flags(code) ?? SURFACE_FLAG_DEFAULT;
+  return Object.prototype.hasOwnProperty.call(flags, code) ? (flags[code] ?? SURFACE_FLAG_DEFAULT) : SURFACE_FLAG_DEFAULT;
+}
+
+/**
+ * The declared surface flags' current global values, read per call — the same reading the
+ * module-presence payload serves the admin (`specs/209-quote-led-crm/` R-11). Registered by
+ * `_lifecycle`. A flag whose read failed is left out (logged by the provider), so a condition
+ * on it is judged by the flag's declared default.
+ *
+ * Container name: `surfaceFlagsReadPort`. Owner: `_lifecycle`.
+ */
+export interface SurfaceFlagsReadPort {
+  read(): Promise<SurfaceFlags>;
+}
+
+/** One `whenSetting` written somewhere, and where — for the refusal's message. */
+export interface SurfaceConditionUse {
+  readonly code: string;
+  /** Who wrote it: `<module> <surface kind> <id or route>`, or `<file>:<line>`. */
+  readonly site: string;
+}
+
+export interface WhenSettingRefusal {
+  readonly kind: 'whenSetting-undeclared';
+  readonly code: string;
+  readonly site: string;
+  readonly message: string;
+}
+
+/**
+ * Refuse a `whenSetting` naming a setting no manifest declares `surfaceFlag: true`. The payload
+ * never carries such a flag, so the condition would be judged by the default for ever — the
+ * surface always shown or never, whatever the setting says, silently; the composition refuses
+ * it instead.
+ */
+export function refuseUndeclaredWhenSettings(
+  uses: readonly SurfaceConditionUse[],
+  declared: ReadonlySet<string> | ReadonlyMap<string, string>,
+): WhenSettingRefusal[] {
+  return uses
+    .filter((use) => !declared.has(use.code))
+    .map((use) => ({
+      kind: 'whenSetting-undeclared' as const,
+      code: use.code,
+      site: use.site,
+      message:
+        `${use.site} is conditioned on the setting '${use.code}', which no module declares as a ` +
+        'boolean with surfaceFlag: true; the payload never carries it, so the surface would follow its default ' +
+        "(false) for ever. Declare the flag in " +
+        "the owning module's settings manifest, or remove the condition.",
+    }));
+}
 
 /**
  * Identity-with-validation helper for module authors. Modules export a single
@@ -313,6 +465,17 @@ export const SettingValueByChannelSchema = z.object({
 export const SettingNoticeSchema = z.object({
   code: z.string().min(1),
   message: z.string().min(1),
+  /** What the translated sentence interpolates, a sales channel's name say. */
+  params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+  /**
+   * Issue #3898 — an admin screen the notice leads to, as a path inside the admin (`/orders/…`);
+   * the Settings screen renders the sentence as a link to it. Never another origin.
+   */
+  href: z
+    .string()
+    .max(200)
+    .regex(/^\/(?![/\\])/, 'an admin path')
+    .optional(),
 });
 export type SettingNotice = z.infer<typeof SettingNoticeSchema>;
 
@@ -433,6 +596,12 @@ export const SettingGroupDtoSchema = z.object({
   id: z.uuid(),
   code: z.string(),
   name: z.string(),
+  /**
+   * The name the owning module declares, sent only while an operator's own `name` stands in its
+   * place (issue #3869). Then `name` is shown as it is, in every language. Renaming the group to
+   * this name gives the module's names back.
+   */
+  declaredName: z.string().optional(),
   isSystemProtected: z.boolean(),
   ownerModule: z.string(),
   salesChannelCodes: z.array(z.string()),
@@ -499,7 +668,8 @@ export const GroupCreateRequestSchema = z.object({
 });
 
 export const GroupUpdateRequestSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
+  /** Empty gives a module's group its own names back (issue #3869); an operator's group refuses it. */
+  name: z.string().trim().max(200).optional(),
   salesChannelCodes: z.array(z.string()).optional(),
 });
 
@@ -773,6 +943,16 @@ export interface SettingWriteValidationInput {
   readonly projection: readonly SettingWriteChannelProjection[];
   /** Channel ids the write targets; empty for a platform-wide (`scope: 'all'`) write. */
   readonly targetedChannelIds: readonly string[];
+  /**
+   * The write's own transaction, handed **only** to a validator that declares
+   * `transactional: true`: a MikroORM `EntityManager`, typed `unknown` here because contracts take
+   * no ORM dependency. Such a validator runs inside the Command that stores the value, so a
+   * transaction-scoped lock it takes on `em` (`pg_advisory_xact_lock`) is held until the value
+   * commits, and its reads see what the write sees (`specs/213-url-redirects/` T136, review N6:
+   * `url_redirects.case_sensitive` against a concurrent rule save). Absent for every other
+   * validator, which runs before the Command and reads on its own.
+   */
+  readonly em?: unknown;
 }
 
 export interface SettingWriteValidator {
@@ -785,6 +965,14 @@ export interface SettingWriteValidator {
    * every future debugging session ask.
    */
   readonly codes: readonly string[];
+  /**
+   * Opt in to running inside the write's transaction (`SettingWriteValidationInput.em`). Leave it
+   * unset unless the rule needs a lock held until the value commits: a transactional validator
+   * holds the write's transaction and its connection for as long as it runs, so one that resolves
+   * a host or reads on another connection must not set it. Unset, the validator runs before the
+   * Command, as it always has.
+   */
+  readonly transactional?: boolean;
   /** Throws an `HttpError` to refuse. Resolving is acceptance. */
   validate(input: SettingWriteValidationInput): Promise<void>;
 }
@@ -803,6 +991,8 @@ export interface SettingNoticeInput {
    * whose value never leaves `settings`.
    */
   readonly value: unknown;
+  /** The reader's language, for a name the notice carries in `params`. */
+  readonly language?: string;
 }
 
 export interface SettingNoticeProvider {
@@ -857,6 +1047,49 @@ export interface SettingsValueChangedPayload {
    */
   readonly actorAdminUserId?: string | null;
   readonly actorSessionId?: string | null;
+}
+
+/** What re-encrypting one store did. */
+export interface SecretReencryptionOutcome {
+  /** The id of the key the values are under now. */
+  readonly keyId: string;
+  readonly counts: { readonly reencrypted: number; readonly alreadyCurrent: number; readonly unreadable: number };
+  /** One line per value no configured key opens: where it is stored and why, never the value. */
+  readonly unreadable: readonly string[];
+}
+
+/** Values a module keeps encrypted under `SETTINGS_SECRET_ENCRYPTION_KEY`, outside the settings. */
+export interface SecretReencryptionStore {
+  readonly contributorModuleId: string;
+  /** What is stored, as a plural noun for the command's report, in English. */
+  readonly subject: string;
+  /**
+   * Re-encrypts every value that is not under the current key, reading those under a previous one. A value
+   * no configured key opens is counted and left as stored. With `dryRun` it writes nothing.
+   */
+  reencrypt(options: { readonly dryRun: boolean; readonly batchSize: number }): Promise<SecretReencryptionOutcome>;
+}
+
+/**
+ * Container name: `secretReencryptionRegistry`. Owner: `settings`. A contribution seam like
+ * {@link SettingWriteValidatorRegistryPort}: pushed into once from a boot hook. `settings
+ * reencrypt-secrets` re-encrypts every store whose module is present, after the secret settings.
+ */
+export interface SecretReencryptionRegistryPort {
+  register(store: SecretReencryptionStore): void;
+}
+
+/**
+ * Container name: `secretReencryptionCommand`. Owner: `settings`. The body of `settings
+ * reencrypt-secrets`, for a module whose own command of that name stands in for it (issue #3721).
+ */
+export interface SecretReencryptionCommandPort {
+  /** Takes the command's arguments, prints its report and answers its exit code. */
+  run(context: {
+    readonly argv: readonly string[];
+    readonly out: (line: string) => void;
+    readonly err: (line: string) => void;
+  }): Promise<number>;
 }
 
 /**

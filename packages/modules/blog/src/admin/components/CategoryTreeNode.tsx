@@ -4,11 +4,7 @@ import { Plus } from 'lucide-react';
 import type { BlogCategoryTreeNode as TreeNode } from '@endora-commerce/contracts';
 import { Badge, Button } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-
-function pickName(name: Record<string, string> | undefined | null, fallback: string): string {
-  if (!name) return fallback;
-  return name['en-US'] ?? Object.values(name)[0] ?? fallback;
-}
+import { useAdminName } from '@endora-commerce/admin-kit/lib';
 
 interface NodeRowProps {
   node: TreeNode;
@@ -43,10 +39,12 @@ export function CategoryTreeNode({
   canCreate,
 }: NodeRowProps): ReactNode {
   const t = useTranslation('blog');
+  // Issue #2602 — a post's, tag's or category's name in the admin's language.
+  const pickName = useAdminName();
 
   return (
     <div
-      className="flex items-center gap-2 border-b py-2"
+      className="flex flex-wrap items-center gap-2 border-b py-2"
       style={{ paddingLeft: `${depth * 24}px` }}
     >
       <span className="font-medium">
@@ -70,7 +68,7 @@ export function CategoryTreeNode({
           {t('state.system')}
         </Badge>
       ) : null}
-      <span className="ml-auto flex gap-1">
+      <span className="ml-auto flex flex-wrap justify-end gap-1">
         <Button
           type="button"
           variant="outline"

@@ -37,7 +37,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `settings:read` | View settings | — |
-| `settings:write` | Edit settings | — |
+| `settings:write` | Edit settings | `assets.read` |
 
 ## Paleta poleceń
 
@@ -79,4 +79,4 @@ polecenia mają postać `pnpm --filter backend run cli -- settings <command>`.
 | Polecenie | Działanie |
 | --- | --- |
 | `pnpm run cli settings cache-clear` | Czyści wybrane (albo wszystkie) przestrzenie nazw pamięci podręcznej w Redis. |
-| `pnpm run cli settings reencrypt-secrets` | Ponownie szyfruje zapisane wartości ustawień sekretnych do bieżącego formatu bieżącym kluczem. |
+| `pnpm run cli settings reencrypt-secrets` | Ponownie szyfruje każdą wartość zapisaną pod `SETTINGS_SECRET_ENCRYPTION_KEY` do bieżącego formatu bieżącym kluczem. |

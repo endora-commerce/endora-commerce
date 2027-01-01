@@ -20,12 +20,14 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
 const listLanguages = vi.fn();
 const listCountries = vi.fn();
 const listTranslations = vi.fn();
+const listTranslatedLanguages = vi.fn();
 
 vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => ({
   dictionaryClient: {
     listLanguages: (...args: unknown[]) => listLanguages(...args),
     listCountries: (...args: unknown[]) => listCountries(...args),
     listTranslations: (...args: unknown[]) => listTranslations(...args),
+    listTranslatedLanguages: (...args: unknown[]) => listTranslatedLanguages(...args),
   },
 }));
 
@@ -162,8 +164,9 @@ function countriesCell(code: string): HTMLElement {
 async function renderTab(rows: DictionaryLanguage[] = ROWS): Promise<void> {
   listLanguages.mockResolvedValue({ data: rows });
   listCountries.mockResolvedValue({ data: COUNTRIES });
-  listTranslations.mockResolvedValue({ data: [] });
-  renderWithI18n(<LanguagesTab />, bundle);
+  listTranslations.mockReset().mockResolvedValue({ data: [] });
+  listTranslatedLanguages.mockReset().mockResolvedValue({ data: {} });
+  renderWithI18n(<LanguagesTab canWrite />, bundle);
   await waitFor(() => expect(visibleCodes().length).toBeGreaterThan(0));
 }
 
@@ -241,10 +244,11 @@ describe('LanguagesTab — the ISO 639-1 catalogue', () => {
     await waitFor(() => expect(visibleCodes()).toEqual(['de', 'eo', 'rm']));
   });
 
-  it('asks for translations of the active languages only, and draws no translation badge for the rest', async () => {
+  it('asks for the translations of the whole list at once, and draws no translation badge for an inactive language', async () => {
     await renderTab();
-    await waitFor(() => expect(listTranslations).toHaveBeenCalledTimes(2));
-    expect(listTranslations.mock.calls.map((call) => call[1]).sort()).toEqual(['en-US', 'pl-PL']);
+    await waitFor(() => expect(listTranslatedLanguages).toHaveBeenCalledTimes(1));
+    expect(listTranslatedLanguages).toHaveBeenCalledWith('language');
+    expect(listTranslations).not.toHaveBeenCalled();
 
     expect(rowFor('de').textContent).toContain('badge.inactive');
     expect(rowFor('de').textContent).not.toContain('badge.translations');

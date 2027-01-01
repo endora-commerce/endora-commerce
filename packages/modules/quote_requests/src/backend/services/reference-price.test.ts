@@ -4,6 +4,7 @@ import type {
   BuyerLinePricePort,
   BuyerLinePriceQuery,
 } from '@endora-commerce/contracts';
+import { QUOTE_REQUEST_LINE_ITEMS_MAX } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import {
   assertValidSuppliedReferences,
@@ -202,6 +203,16 @@ describe('resolveReferencePrices', () => {
     expect(out.every((r) => r?.amount === '120.0000')).toBe(true);
     // Keys stay the line's index in the request, across chunks.
     expect(queries[1]?.lines[0]?.key).toBe(String(REFERENCE_PRICE_CHUNK_SIZE));
+  });
+
+  // Issue #943 — the port resolves its pricing context once per call, so a quote is one call.
+  it('asks once for a quote of 1,000 lines', async () => {
+    expect(REFERENCE_PRICE_CHUNK_SIZE).toBe(QUOTE_REQUEST_LINE_ITEMS_MAX);
+    const { port, queries } = answeringPort();
+    const lines = Array.from({ length: QUOTE_REQUEST_LINE_ITEMS_MAX }, (_, i) => line(`p-${i}`));
+    const out = await resolveReferencePrices(port, { owner: OWNER, salesChannelId: null, lines });
+    expect(queries.map((q) => q.lines.length)).toEqual([QUOTE_REQUEST_LINE_ITEMS_MAX]);
+    expect(out.every((r) => r?.amount === '120.0000')).toBe(true);
   });
 
   it('asks with the line quantity and never multiplies by the packaging unit (T6)', async () => {

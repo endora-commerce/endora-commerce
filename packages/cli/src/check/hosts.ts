@@ -18,7 +18,7 @@
  *   3. otherwise `ran`, with the estate's own `read:` line.
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import ts from 'typescript';
@@ -42,13 +42,21 @@ import {
   PREFIX as BLOCK_RENDERERS_PREFIX,
 } from '../rules/block-renderers.js';
 import { checkBundlePairing, type ModuleUnderCheck } from '../rules/bundle-pairing.js';
+import {
+  checkModuleLayers,
+  describeModuleLayersPackage,
+  judgedLayersDeclared,
+  PREFIX as MODULE_LAYERS_PREFIX,
+} from '../rules/module-layers.js';
 import { checkExtensibleTables, publishedBindings } from '../rules/extensible-tables.js';
 import {
   ENTITY_HINT,
   checkMergeParticipation,
+  mergeDeclarationsFromManifest,
   persistedEntitiesFromSource,
   polymorphicCandidatesFromSource,
   polymorphicReferenceAdvisories,
+  type ManifestMergeDeclarations,
   type PolymorphicCandidate,
 } from '../rules/merge-participation.js';
 import {
@@ -65,6 +73,14 @@ import {
   collectSourceFiles as collectEntityDecoratorFiles,
   findingMessage as entityDecoratorsMessage,
 } from '../rules/entity-decorators.js';
+import {
+  PREFIX as ENTITY_NULL_PREFIX,
+  checkEntityNullComparisons,
+  collectEntityNullSources,
+  describeEntityNullComparison,
+  keyOf as entityNullKeyOf,
+  readCompilerOptions,
+} from '../rules/entity-null-comparisons.js';
 import {
   checkNulBytes,
   isScannablePath,
@@ -144,11 +160,21 @@ import {
 } from '../rules/port-catches.js';
 import { readPeerOwners } from './peer-owners.js';
 import {
+  PREFIX as QUERY_BUILDER_PREFIX,
+  checkQueryBuilderScope,
+  classificationsOf,
+  describeQueryBuilderFinding,
+  keyOf as queryBuilderKeyOf,
+} from '../rules/query-builder-scope.js';
+import {
+  ENTITY_DECORATOR_HINT,
   analyzeEmittedFiles,
+  analyzeSource as analyzeEntitySource,
   classifyFindings,
   declaredEntityClasses,
   PREFIX as TENANT_PREFIX,
   remedyFor as tenantRemedy,
+  walk as walkEntitySources,
   walkEmitted,
 } from '../rules/entity-tenant-classification.js';
 
@@ -390,6 +416,54 @@ const blockRenderers: PackageRuleHost = (layout) => {
     result.findings.map((finding) => ({
       rule: id,
       key: `${finding.kind}|${layout.keyOf(finding.path)}|${String(finding.line)}`,
+      location: `${layout.keyOf(finding.path)}:${String(finding.line)}`,
+      message: `${finding.kind}: ${finding.detail}`,
+    })),
+  );
+};
+
+/* ------------------------------------------------------------ module-layers */
+
+/**
+ * A package's admin layer and its backend layer do not import each other, and
+ * its neutral layers stay neutral (issue #2745).
+ *
+ * The subject is the package's own declaration: an `exports` subpath publishing
+ * an admin, a backend or a neutral layer. A package with none of them has no
+ * layer to cross and is `not-applicable`. The walk is every source file under
+ * the package's source root, tests included, and the coverage token holds the
+ * judged layers the map publishes against those the walk read a file of.
+ */
+const moduleLayers: PackageRuleHost = (layout) => {
+  const id = 'check:module-layers';
+  const pkg = describeModuleLayersPackage(layout.packageRoot);
+  if (pkg === null) {
+    return unreadable(
+      id,
+      `${layout.packageRoot} could not be read as a module package: its \`package.json\` ` +
+        `declares no \`endora: { "type": "module", "id": … }\`.`,
+      null,
+    );
+  }
+  const declared = judgedLayersDeclared(pkg);
+  if (declared.length === 0) return notApplicable(id, absentDeclaration(entryOf(id)));
+
+  const result = checkModuleLayers([pkg]);
+  const readSize: ReadSizeInput = {
+    prefix: MODULE_LAYERS_PREFIX,
+    files: result.filesRead,
+    sites: result.sitesJudged,
+    coverage: [{ source: PACKAGE_EXPORTS, expected: declared.length, covered: result.layersRead.size }],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.findings.map((finding) => ({
+      rule: id,
+      key: `${finding.kind}|${layout.keyOf(finding.path)}|${String(finding.specifier)}`,
       location: `${layout.keyOf(finding.path)}:${String(finding.line)}`,
       message: `${finding.kind}: ${finding.detail}`,
     })),
@@ -1106,6 +1180,63 @@ const portShape: PackageRuleHost = (layout) => {
   );
 };
 
+/* ------------------------------------------------- entity-null-comparisons */
+
+/**
+ * Issue #3257 — a nullable column of a loaded entity compared with `null` alone.
+ *
+ * The package's own `tsconfig.json` says how its imports resolve. An import that
+ * resolves to nothing is `unreadable` when a compared property has no type for
+ * it: that is a package whose dependencies are not installed, not a clean one.
+ */
+const entityNullComparisons: PackageRuleHost = (layout) => {
+  const id = 'check:entity-null-comparisons';
+  const entry = entryOf(id);
+  const files = collectEntityNullSources(layout.sourceRoot);
+  const coverage = coverageOf(layout, files, opensTypeScript);
+  if (isRefusal(coverage)) return unreadable(id, coverage.refusal, null);
+  if (coverage === null) return notApplicable(id, absentDeclaration(entry));
+
+  const configPath = join(layout.packageRoot, 'tsconfig.json');
+  const result = checkEntityNullComparisons({
+    sources: new Map(files.map((file) => [file, readFileSync(file, 'utf8')])),
+    options: existsSync(configPath)
+      ? readCompilerOptions(configPath)
+      : {
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.ESNext,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+        },
+  });
+  if (result.unresolvedImports.length > 0) {
+    return unreadable(
+      id,
+      `a property compared with \`null\` has no type, and these imports resolve to nothing: ` +
+        `${result.unresolvedImports.join(', ')}. Install the package's dependencies and run it again.`,
+      null,
+    );
+  }
+  const readSize: ReadSizeInput = {
+    prefix: ENTITY_NULL_PREFIX,
+    files: files.length,
+    sites: result.sites,
+    coverage: [coverage],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.violations.map((found) => ({
+      rule: id,
+      key: entityNullKeyOf({ ...found, file: layout.keyOf(found.file) }),
+      location: `${layout.displayOf(found.file)}:${found.line}`,
+      message: describeEntityNullComparison(found),
+    })),
+  );
+};
+
 /* ------------------------------------------------------ transaction-context */
 
 /**
@@ -1150,6 +1281,47 @@ const transactionContext: PackageRuleHost = (layout) => {
         `cannot see what the transaction has written. Use the EntityManager's own ` +
         `\`em.execute(sql, params)\`, which passes the transaction context and is ` +
         `identical outside a transaction.`,
+    })),
+  );
+};
+
+/* ----------------------------------------------------- query-builder-scope */
+
+/**
+ * A query builder over a tenant-scoped entity applies the entity filters, or
+ * says why it does not. An entity of another package is not among the sources
+ * read here, so a builder over one is judged as over a scoped entity.
+ */
+const queryBuilderScope: PackageRuleHost = (layout) => {
+  const id = 'check:query-builder-scope';
+  const entry = entryOf(id);
+  const files = walkEntitySources(layout.sourceRoot);
+  const coverage = coverageOf(layout, files, opensTypeScript);
+  if (isRefusal(coverage)) return unreadable(id, coverage.refusal, null);
+  if (coverage === null) return notApplicable(id, absentDeclaration(entry));
+
+  const sources = new Map(files.map((file) => [layout.keyOf(file), readFileSync(file, 'utf8')]));
+  const classifications = classificationsOf(
+    [...sources].flatMap(([file, text]) => (ENTITY_DECORATOR_HINT.test(text) ? analyzeEntitySource(text, file) : [])),
+  );
+  const result = checkQueryBuilderScope({ sources, classifications });
+  const readSize: ReadSizeInput = {
+    prefix: QUERY_BUILDER_PREFIX,
+    files: sources.size,
+    sites: result.sites,
+    coverage: [coverage],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.findings.map((found) => ({
+      rule: id,
+      key: queryBuilderKeyOf(found),
+      location: `${found.file}:${found.line}`,
+      message: describeQueryBuilderFinding(found),
     })),
   );
 };
@@ -1254,7 +1426,8 @@ function posixKey(path: string): string {
 interface EmittedAction {
   readonly id: string;
   readonly targetRoute: string;
-  readonly requiredPermission?: string;
+  /** One code, or a list any one of which suffices (issue #3451). */
+  readonly requiredPermission?: string | readonly string[];
 }
 
 /** The manifest shape this run reads out of the package's root export. */
@@ -1347,11 +1520,21 @@ function readEmittedManifest(layout: PackageLayout): EmittedManifest | null {
           const actionId = literal(property(element, 'id'));
           const targetRoute = literal(property(element, 'targetRoute'));
           if (actionId === null || targetRoute === null) continue;
-          const required = literal(property(element, 'requiredPermission'));
+          const requiredNode = property(element, 'requiredPermission');
+          // A list is read only when every member is a literal; anything else
+          // reads as absent, as an unreadable single code does.
+          const required =
+            requiredNode !== undefined && ts.isArrayLiteralExpression(requiredNode)
+              ? requiredNode.elements.map((member) => literal(member))
+              : literal(requiredNode);
+          const readable =
+            required === null || (Array.isArray(required) && required.some((code) => code === null))
+              ? null
+              : (required as string | string[]);
           actions.push({
             id: actionId,
             targetRoute,
-            ...(required === null ? {} : { requiredPermission: required }),
+            ...(readable === null ? {} : { requiredPermission: readable }),
           });
         }
       }
@@ -1874,26 +2057,16 @@ const extensibleTables: PackageRuleHost = (layout) => {
 
 /* ------------------------------------------------------- merge-participation */
 
-/** One `merge.participates` entry, as the emitted manifest declares it in literals. */
-interface EmittedMergeParticipation {
-  readonly host: 'organization' | 'project';
-  readonly key: string;
-  readonly phase?: string;
-  readonly references: readonly {
-    readonly entity: string;
-    readonly property: string;
-    readonly polymorphic?: { readonly discriminator: string; readonly value: string };
-    readonly disposition: 're_point' | 'union' | 'survivor_wins' | 'survivor_wins_fill_gaps' | 'sum' | 'stricter' | 'kept';
-  }[];
-}
-
 /**
- * The manifest's `merge.participates`, read as literal AST nodes from the
- * emitted manifest — the file the platform composes — under the same currency
- * rule as {@link readEmittedManifest}. `null` when the artefact is stale or a
- * declaration is not written in literals: fail closed, never a guess.
+ * The manifest's `merge.participates` and `extends`, read as literal AST nodes
+ * from the emitted manifest — the file the platform composes — under the same
+ * currency rule as {@link readEmittedManifest}. `null` when the artefact is
+ * stale or a declaration is not written in literals: fail closed, never a guess.
  */
-function readEmittedMergeParticipations(layout: PackageLayout): EmittedMergeParticipation[] | null {
+function readEmittedMergeDeclarations(layout: PackageLayout): {
+  readonly participations: NonNullable<ManifestMergeDeclarations['participations']>;
+  readonly sideTables: NonNullable<ManifestMergeDeclarations['sideTables']>;
+} | null {
   const root = layout.layers.find((layer) => layer.subpath === '.');
   if (root === undefined) return null;
   const artefact = join(layout.packageRoot, ...root.target.replace(/^\.\//, '').split('/'));
@@ -1902,83 +2075,8 @@ function readEmittedMergeParticipations(layout: PackageLayout): EmittedMergePart
   } catch {
     return null;
   }
-  const sf = ts.createSourceFile(artefact, readFileSync(artefact, 'utf8'), ts.ScriptTarget.Latest, true);
-  const property = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
-    object.properties.find(
-      (member): member is ts.PropertyAssignment =>
-        ts.isPropertyAssignment(member) &&
-        (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) &&
-        member.name.text === name,
-    )?.initializer;
-  const literal = (node: ts.Node | undefined): string | null =>
-    node !== undefined && ts.isStringLiteralLike(node) ? node.text : null;
-  let unreadableDeclaration = false;
-  const out: EmittedMergeParticipation[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(node)) {
-      const merge = property(node, 'merge');
-      if (merge !== undefined && ts.isObjectLiteralExpression(merge)) {
-        const participates = property(merge, 'participates');
-        if (participates !== undefined) {
-          if (!ts.isArrayLiteralExpression(participates)) {
-            unreadableDeclaration = true;
-            return;
-          }
-          for (const element of participates.elements) {
-            const references = ts.isObjectLiteralExpression(element) ? property(element, 'references') : undefined;
-            const host = ts.isObjectLiteralExpression(element) ? literal(property(element, 'host')) : null;
-            const key = ts.isObjectLiteralExpression(element) ? literal(property(element, 'key')) : null;
-            if (host === null || key === null || references === undefined || !ts.isArrayLiteralExpression(references)) {
-              unreadableDeclaration = true;
-              continue;
-            }
-            const phase = literal(property(element as ts.ObjectLiteralExpression, 'phase'));
-            const refs: EmittedMergeParticipation['references'][number][] = [];
-            for (const reference of references.elements) {
-              if (!ts.isObjectLiteralExpression(reference)) {
-                unreadableDeclaration = true;
-                continue;
-              }
-              const entity = literal(property(reference, 'entity'));
-              const prop = literal(property(reference, 'property'));
-              const disposition = literal(property(reference, 'disposition'));
-              const polymorphic = property(reference, 'polymorphic');
-              if (entity === null || prop === null || disposition === null) {
-                unreadableDeclaration = true;
-                continue;
-              }
-              let poly: { discriminator: string; value: string } | undefined;
-              if (polymorphic !== undefined) {
-                const discriminator = ts.isObjectLiteralExpression(polymorphic) ? literal(property(polymorphic, 'discriminator')) : null;
-                const value = ts.isObjectLiteralExpression(polymorphic) ? literal(property(polymorphic, 'value')) : null;
-                if (discriminator === null || value === null) {
-                  unreadableDeclaration = true;
-                  continue;
-                }
-                poly = { discriminator, value };
-              }
-              refs.push({
-                entity,
-                property: prop,
-                disposition: disposition as EmittedMergeParticipation['references'][number]['disposition'],
-                ...(poly ? { polymorphic: poly } : {}),
-              });
-            }
-            out.push({
-              host: host as EmittedMergeParticipation['host'],
-              key,
-              ...(phase !== null ? { phase } : {}),
-              references: refs,
-            });
-          }
-          return;
-        }
-      }
-    }
-    node.forEachChild(visit);
-  };
-  sf.forEachChild(visit);
-  return unreadableDeclaration ? null : out;
+  const { participations, sideTables } = mergeDeclarationsFromManifest(readFileSync(artefact, 'utf8'), artefact);
+  return participations === null || sideTables === null ? null : { participations, sideTables };
 }
 
 /**
@@ -2005,17 +2103,18 @@ const mergeParticipation: PackageRuleHost = (layout) => {
   if (population.length === 0) {
     return notApplicable(id, 'the package declares no persisted entity, so no row of it can reference a mergeable record');
   }
-  const declared = readEmittedMergeParticipations(layout);
+  const declared = readEmittedMergeDeclarations(layout);
   if (declared === null) {
     return unreadable(
       id,
-      "the module manifest's `merge.participates` could not be read as literals at the package's root `exports` " +
+      "the module manifest's `merge.participates` or `extends` could not be read as literals at the package's root `exports` " +
         'target. Build the package, and write the declaration as literal objects.',
       null,
     );
   }
-  const declarations = declared.map((participation) => ({ moduleId: layout.moduleId, ...participation }));
-  const result = checkMergeParticipation({ population, declarations });
+  const declarations = declared.participations.map((participation) => ({ moduleId: layout.moduleId, ...participation }));
+  const sideTables = declared.sideTables.map((side) => ({ moduleId: layout.moduleId, ...side }));
+  const result = checkMergeParticipation({ population, declarations, sideTables });
   const readSize: ReadSizeInput = {
     prefix: '[merge-participation]',
     files: files.length,
@@ -2057,11 +2156,14 @@ export const PACKAGE_HOSTS: ReadonlyMap<string, PackageRuleHost> = new Map<
   ['check:extensible-tables', extensibleTables],
   ['check:kernel-boundary', kernelBoundary],
   ['check:merge-participation', mergeParticipation],
+  ['check:module-layers', moduleLayers],
   ['check:nul-bytes', nulBytes],
   ['check:platform-surface', platformSurface],
   ['check:port-catches', portCatches],
   ['check:port-shape', portShape],
   ['check:queue-names', queueNames],
   ['check:subscribe-seam', subscribeSeam],
+  ['check:entity-null-comparisons', entityNullComparisons],
+  ['check:query-builder-scope', queryBuilderScope],
   ['check:transaction-context', transactionContext],
 ]);

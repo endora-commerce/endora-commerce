@@ -5,35 +5,39 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { AvailabilityNotificationService } from './services/availability-notification-service.js';
 import { AvailabilityWorker } from './services/availability-worker.js';
 import { CsvStockImporter } from './services/csv-stock-importer.js';
+import { perVariantProducts } from './services/stock-scope.js';
+import type { StockImportNotifier } from './services/stock-import-notices.js';
+import type { OrderWarehouses } from './services/stock-scope.js';
 import { ThresholdSettingsMirror } from './services/threshold-settings-mirror.js';
 import { WarehouseService } from './services/warehouse-service.js';
 import { StockLevelService } from './services/stock-level-service.js';
 import { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import { ThresholdAdminService } from './services/threshold-admin-service.js';
-import { LowStockAlertService, type InventoryTemplateEmailPort } from './services/low-stock-alert-service.js';
+import {
+  LowStockAlertService,
+  type InventoryTemplateEmailPort,
+  type InventoryTranslate,
+} from './services/low-stock-alert-service.js';
 import { registerInventoryRoutes } from './routes.js';
 import { registerInventoryAdminRoutes } from './routes.admin.js';
+import { registerInventoryExternalRoutes, type InventoryApiKeyGate } from './routes.external.js';
+import { StockSyncService } from './services/stock-sync-service.js';
+import type { InventoryProductVisibility } from './services/admin-product-visibility.js';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type {
   CatalogCategoryReadPort,
   CatalogCategoryCommandPort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  ChannelWarehouse,
   CustomerAccountReadPort,
   DictionaryValidator,
   EmailMailerPort,
+  OrderExternalReferencePort,
+  OrderReadPort,
 } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-
-export interface InventoryAuditContext {
-  actorAdminUserId: string;
-  impersonatedCustomerAccountId?: string | null;
-  ipAddress?: string | null;
-  userAgent?: string | null;
-  requestId?: string | null;
-}
 
 /**
  * Composition root for the inventory module — feature 010.
@@ -55,6 +59,14 @@ export interface InventoryModuleOptions {
   catalogCategories: CatalogCategoryReadPort;
   catalogCategoryCommands: CatalogCategoryCommandPort;
   customerAccounts: CustomerAccountReadPort;
+  /**
+   * Spec 202 (T052, FR-083) — `product_visibility_rules`' scope for the admin
+   * stock lists, presence-decided by the wiring (`degrades-without`). Absent
+   * (fixtures), the lists are not narrowed.
+   */
+  productVisibility?: InventoryProductVisibility;
+  /** Spec 202 — the acting administrator of an admin request, for {@link productVisibility}. */
+  resolveAdminUserId?: (req: FastifyRequest) => string;
   /**
    * `catalogProductAvailabilityPort`, owned by `catalog` (feature 163) — the
    * notify-when-available seam and the storefront stock figure answer only
@@ -92,6 +104,12 @@ export interface InventoryModuleOptions {
    * template through it, and the owner is a non-deactivatable declared dependency.
    */
   templateEmail: InventoryTemplateEmailPort;
+  /**
+   * Issue #2581 — this module's bundle, through `_i18n`'s `adminI18nService`: the
+   * low-stock alert's fallback text in the system-default channel's language.
+   * Optional; when omitted the fallback is English.
+   */
+  translate?: InventoryTranslate;
   /** Channel id used to read inventory.* settings for low-stock alerts. */
   settingsChannelId?: string;
   /** Lazy lookup for the system-default channel id; used by the
@@ -99,26 +117,35 @@ export interface InventoryModuleOptions {
    *  when omitted. */
   resolveSystemDefaultChannelId?: () => Promise<string | null>;
   dictionaryValidator?: DictionaryValidator;
-  /** Feature 024 — optional cross-module hook so warehouse / stock /
-   *  threshold / CSV-import mutations land in the audit log. Tests that
-   *  don't care about audit can omit it. */
-  auditLogService?: AuditPort;
   /**
-   * Issue #1973 — the Command Bus the `low_stock_threshold.update` write runs
-   * on (Principle XIII). Required: the write has no unaudited path.
+   * The Command Bus every write of this module's admin screens runs on
+   * (Principle XIII): `low_stock_threshold.update` (issue #1973), and the
+   * warehouse, channel assignment, stock level and CSV import writes (issue
+   * #2474). Required: none of them has an unaudited path.
    */
   commandBus: CommandBus;
-  /** Feature 024 — resolves the admin actor identity for audit entries. */
-  resolveAdminAuditContext?: (request: FastifyRequest) => {
-    actorAdminUserId: string;
-    impersonatedCustomerAccountId?: string | null;
-  };
+  /** The warehouses an order of the caller's organization is placed against (issue #3840). */
+  listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => Promise<ChannelWarehouse[]>;
+  /** The same for the back-in-stock message, by the channel and organization of a request for it. */
+  orderWarehouses: OrderWarehouses;
   /**
-   * Feature 026 US4 — when provided, the storefront stock-figure endpoint
-   * intersects its candidate warehouse set with the Organization's assigned
-   * warehouses. Empty / null ⇒ platform defaults apply.
+   * `specs/219-erp-stock-sync/` — `orders`' external references, which a stock
+   * synchronisation's completion asks which allocations the ERP already holds
+   * (FR-016). Resolved per use.
    */
-  resolveOrganizationWarehouseAllowList?: (req: FastifyRequest) => Promise<string[] | null>;
+  orderReferences: OrderExternalReferencePort;
+  /**
+   * Issue #3841 — `orders`' read port, which the stock screens ask how many reserved pieces belong
+   * to orders already sent. Resolved per use.
+   */
+  orderReads: Pick<OrderReadPort, 'listSentLines'>;
+  /** Issue #3589 — tells what a warehouse's stock file changed. */
+  stockImportNotifier?: Pick<StockImportNotifier, 'announce' | 'announceProducts'>;
+  /**
+   * `api_keys`' gate for the ERP's stock synchronisation routes. When supplied,
+   * `/api/v1/external/inventory/stock-syncs` is registered.
+   */
+  requireApiKey?: InventoryApiKeyGate;
 }
 
 /**
@@ -150,6 +177,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     options.customerAccounts,
     options.catalogAvailability,
     options.templateEmail,
+    options.orderWarehouses,
   );
   const lowStockAlertService = new LowStockAlertService(
     options.emFactory,
@@ -158,6 +186,17 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     options.settingsService,
     options.settingsChannelId,
     options.templateEmail,
+    {
+      // Owner ruling Q6 (issue #2581) — the alert's one language: the system-default
+      // channel's default language, handed to the template send and the fallback.
+      ...(options.channelResolver
+        ? {
+            resolveAlertLanguage: async (): Promise<string | null> =>
+              (await options.channelResolver!.getSystemDefault()).defaultLanguage || null,
+          }
+        : {}),
+      ...(options.translate ? { translate: options.translate } : {}),
+    },
   );
 
   let thresholdSettingsMirror: ThresholdSettingsMirror | undefined;
@@ -186,19 +225,17 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.customerAccounts,
       options.catalogAvailability,
+      options.orderWarehouses,
       mailer,
       options.templateEmail,
     );
-    const warehouseChannelService = new WarehouseChannelService(
-      options.emFactory,
-      options.auditLogService,
-    );
+    const warehouseChannelService = new WarehouseChannelService(options.emFactory, options.commandBus);
     const stockLevelService = new StockLevelService(
       options.emFactory,
       options.catalogProducts,
       options.catalogCategories,
-      options.eventBus,
-      options.auditLogService,
+      options.commandBus,
+      options.orderReads,
     );
     const thresholdAdminService = new ThresholdAdminService(
       options.emFactory,
@@ -207,6 +244,18 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.commandBus,
     );
+    const stockSyncService = new StockSyncService({
+      emFactory: options.emFactory,
+      commandBus: options.commandBus,
+      catalogProducts: options.catalogProducts,
+      orderReferences: options.orderReferences,
+      lowStockAlerts: lowStockAlertService,
+      ...(options.stockImportNotifier ? { notifier: options.stockImportNotifier } : {}),
+      ...(options.eventBus ? { eventBus: options.eventBus } : {}),
+    });
+    if (options.requireApiKey) {
+      await registerInventoryExternalRoutes(app, { stockSyncService, requireApiKey: options.requireApiKey });
+    }
     await registerInventoryRoutes(app, {
       emFactory: options.emFactory,
       catalogProducts: options.catalogProducts,
@@ -216,25 +265,23 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       availabilityService,
       requireCustomer: options.requireCustomer,
       resolveCustomerContext: options.resolveCustomerContext,
-      warehouseChannelService,
       stockLevelService,
       ...(options.channelResolver ? { channelResolver: options.channelResolver } : {}),
       ...(options.settingsService ? { settingsService: options.settingsService } : {}),
-      ...(options.resolveOrganizationWarehouseAllowList
-        ? { resolveOrganizationWarehouseAllowList: options.resolveOrganizationWarehouseAllowList }
-        : {}),
+      listOrderWarehouses: options.listOrderWarehouses,
     });
     if (options.requireAdmin) {
       const warehouseService = new WarehouseService(
         options.emFactory,
+        options.commandBus,
         options.dictionaryValidator,
-        options.auditLogService,
       );
       const csvStockImporter = new CsvStockImporter(
-        options.emFactory,
         options.catalogProducts,
+        options.commandBus,
         options.eventBus,
-        options.auditLogService,
+        options.stockImportNotifier,
+        (productIds) => perVariantProducts(options.emFactory(), productIds),
       );
       await registerInventoryAdminRoutes(app, {
         emFactory: options.emFactory,
@@ -246,10 +293,11 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
         lowStockAlertService,
         availabilityNotificationService: availabilityService,
         csvStockImporter,
+        stockSyncService,
         requireAdmin: options.requireAdmin,
-        ...(options.resolveAdminAuditContext
-          ? { resolveAdminAuditContext: options.resolveAdminAuditContext }
-          : {}),
+        // Each on its own: visibility without the resolver must reach the routes, which refuse it.
+        ...(options.productVisibility ? { productVisibility: options.productVisibility } : {}),
+        ...(options.resolveAdminUserId ? { resolveAdminUserId: options.resolveAdminUserId } : {}),
       });
     }
   };

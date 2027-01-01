@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, type OrganizationDetailsPort, type RecordMergeRecord } from '@endora-commerce/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ERROR_CODES, recordMergeRecordViewSchema, type OrganizationDetailsPort, type RecordMergeRecord } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import type { RecordMergeRuntime } from '@endora-commerce/platform/composition';
 import type { RecordMergeService, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -98,6 +98,7 @@ describe('Organization merge — the organizations host', () => {
     survivorId: string,
     loserId: string,
     fieldChoices: Record<string, 'survivor' | 'loser'> = {},
+    customFieldChoices: Record<string, 'survivor' | 'loser'> = {},
   ): Promise<RecordMergeRecord> {
     const record = await runWithTenantContext(admin, () =>
       cradle().commandBus.run(
@@ -108,7 +109,7 @@ describe('Organization merge — the organizations host', () => {
             survivorId,
             loserId,
             fieldChoices,
-            customFieldChoices: {},
+            customFieldChoices,
             source: null,
             participantCounts: {},
           },
@@ -211,6 +212,82 @@ describe('Organization merge — the organizations host', () => {
       expect(res.statusCode, res.body).toBe(422);
       expect(res.json().error.code).toBe(ERROR_CODES.RECORD_MERGE_SAME_RECORD);
     });
+
+    describe('a field marked as a web address (`specs/223-project-value-and-parties/` FR-046)', () => {
+      const KEY = `merge_link_${randomUUID().slice(0, 8)}`;
+      let definitionId: string;
+
+      beforeAll(async () => {
+        const res = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/custom-fields/definitions',
+          cookies,
+          payload: {
+            entityType: 'organization',
+            key: KEY,
+            label: {},
+            labelDefault: KEY,
+            valueType: 'text',
+            required: false,
+            sortOrder: 0,
+            config: {},
+            options: [],
+            webAddress: true,
+          },
+        });
+        expect(res.statusCode, res.body).toBe(201);
+        definitionId = res.json().data.id;
+      });
+
+      afterAll(async () => {
+        await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/custom-fields/definitions/${definitionId}`, cookies });
+      });
+
+      it('refuses a start choosing the merged record’s stored value that is not an address, naming the field', async () => {
+        const survivor = await company();
+        // Stored before the field was marked: the insert goes round the value service.
+        const loser = await company({ custom: { [KEY]: 'not an address' } });
+        const res = await startRoute(survivor.id, {
+          loserId: loser.id,
+          acknowledgeIrreversible: true,
+          customFieldChoices: { [KEY]: 'loser' },
+        });
+        expect(res.statusCode, res.body).toBe(422);
+        expect(res.json().error.code).toBe(ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID);
+        expect(res.json().error.details).toEqual([{ path: KEY, issue: expect.any(String) }]);
+        expect(await sql<unknown[]>('select 1 from "record_merges" where "loser_id" = ?', [loser.id])).toEqual([]);
+      });
+
+      it('starts with the default choice, which keeps the survivor’s value', async () => {
+        const survivor = await company();
+        const loser = await company({ custom: { [KEY]: 'not an address' } });
+        const res = await startRoute(survivor.id, { loserId: loser.id, acknowledgeIrreversible: true });
+        expect(res.statusCode, res.body).toBe(202);
+      });
+
+      it('stops the finalize with the refusal’s code when the chosen value stopped being an address after the start', async () => {
+        const survivor = await company();
+        const loser = await company({ custom: { [KEY]: 'https://crm.example.com/accounts/42' } });
+        const merge = await begin(survivor.id, loser.id, {}, { [KEY]: 'loser' });
+        // Changed round the freeze, as a definition marked after the start would leave it.
+        await sql(`update "organizations" set "custom_field_values" = ?::jsonb where "id" = ?`, [
+          JSON.stringify({ [KEY]: 'not an address' }),
+          loser.id,
+        ]);
+        expect(await h.recordMergeRuntime.run(merge.id)).toBe('stopped');
+        const record = await cradle().recordMergeService.get(merge.id);
+        expect(record).toMatchObject({ state: 'needs_attention', lastErrorCode: ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID });
+        const [row] = await sql<Array<{ custom_field_values: Record<string, unknown>; deleted_at: Date | null }>>(
+          'select "custom_field_values", "deleted_at" from "organizations" where "id" = ?',
+          [loser.id],
+        );
+        expect(row!.deleted_at).toBeNull();
+        expect(
+          (await sql<Array<{ custom_field_values: Record<string, unknown> }>>('select "custom_field_values" from "organizations" where "id" = ?', [survivor.id]))[0]!
+            .custom_field_values,
+        ).toEqual({});
+      });
+    });
   });
 
   describe('a merge run by the platform runner through the host’s own phases', () => {
@@ -225,6 +302,12 @@ describe('Organization merge — the organizations host', () => {
     beforeAll(async () => {
       survivor = await company({ name: 'Survivor Co', custom: { tier: 'gold' }, emails: ['a@example.test'] });
       loser = await company({ name: 'Loser Co', custom: { tier: 'silver', region: 'north' }, emails: ['b@example.test', 'A@example.test'] });
+      // Issue #1878 — the registry did not answer for the loser's number, and is asked again.
+      await sql(
+        `update "organizations" set "vat_validation_outcome" = 'deferred', "vat_validated_at" = now(), "tax_id_retry_attempts" = 2,
+                "tax_id_retry_at" = '2099-01-02T00:00:00Z', "tax_id_retry_since" = '2099-01-01T00:00:00Z' where "id" = ?`,
+        [loser.id],
+      );
       child = await company({ parentId: loser.id });
       customRoleId = randomUUID();
       await sql(
@@ -332,6 +415,16 @@ describe('Organization merge — the organizations host', () => {
         [survivor.id, channelId],
       );
       expect(channels).toHaveLength(1);
+    });
+
+    it('takes the schedule of an unanswered lookup over with the tax ID and its outcome (#1878)', async () => {
+      const [row] = await sql<unknown[]>(
+        `select "vat_validation_outcome", "tax_id_retry_attempts", "tax_id_retry_at" = '2099-01-02T00:00:00Z' as "at",
+                "tax_id_retry_since" = '2099-01-01T00:00:00Z' as "since" from "organizations" where "id" = ?`,
+        [survivor.id],
+      );
+      expect(row).toEqual({ vat_validation_outcome: 'deferred', tax_id_retry_attempts: 2, at: true, since: true });
+      await sql(`update "organizations" set "tax_id_retry_at" = null where "id" in (?, ?)`, [survivor.id, loser.id]);
     });
 
     it('applies the chosen values, the e-mail union and the filled custom fields, and takes the loser’s tax ID (FR-030 – FR-033)', async () => {
@@ -468,6 +561,86 @@ describe('Organization merge — the organizations host', () => {
       });
       expect(cancel.statusCode).toBe(409);
       expect(cancel.json().error.code).toBe('VERSION_CONFLICT');
+    });
+  });
+
+  describe('a step that keeps failing (#2015)', () => {
+    it('leaves the merge resumable and the loser frozen until a resume gets through', async () => {
+      const survivor = await company();
+      const loser = await company({ name: 'Frozen Co' });
+      const merge = await begin(survivor.id, loser.id);
+      const failing = h.recordMergeRuntime.registry.participantsOf('organization').find((each) => !each.trailing)!;
+      const applyBatch = vi.spyOn(failing.participant, 'applyBatch').mockRejectedValue(
+        Object.assign(new Error('statement timeout'), { code: 'STEP_TIMEOUT' }),
+      );
+      /** The earlier attempts have failed already, so a run does not sit out their backoff. */
+      const lastAttemptNext = () =>
+        sql(
+          `update "record_merge_steps" set "attempts" = 4 where "merge_id" = ? and "module_id" = ? and "participation_key" = ?`,
+          [merge.id, failing.moduleId, failing.key],
+        );
+      const read = async (): Promise<RecordMergeRecord> => (await cradle().recordMergeService.get(merge.id))!;
+      const act = async (action: 'resume' | 'cancel') =>
+        h.app.inject({
+          method: 'POST',
+          url: `/api/v1/admin/organization-merges/${merge.id}/${action}`,
+          cookies,
+          payload: { expectedVersion: (await read()).version },
+        });
+      const expectStoppedAndFrozen = async () => {
+        const stopped = await read();
+        expect(stopped).toMatchObject({ state: 'needs_attention', lastErrorCode: 'STEP_TIMEOUT', completedAt: null });
+        expect(stopped.steps.find((step) => step.moduleId === failing.moduleId && step.key === failing.key)?.state).toBe('failed');
+        const write = await h.app.inject({
+          method: 'PATCH',
+          url: `/api/v1/admin/organizations/${loser.id}`,
+          cookies,
+          payload: { name: 'Renamed while stopped' },
+        });
+        expect(write.statusCode, write.body).toBe(409);
+        expect(write.json().error.code).toBe('RECORD_MERGE_IN_PROGRESS');
+        const locks = await sql<unknown[]>('select 1 from "record_merge_locks" where "merge_id" = ?', [merge.id]);
+        expect(locks).toHaveLength(2);
+      };
+      try {
+        await lastAttemptNext();
+        expect(await h.recordMergeRuntime.run(merge.id)).toBe('stopped');
+        await expectStoppedAndFrozen();
+        // Nothing runs it again on its own.
+        expect(await h.recordMergeRuntime.run(merge.id)).toBe('idle');
+        // The structure step has committed, so resuming is the only way on (FR-011).
+        const cancel = await act('cancel');
+        expect(cancel.statusCode, cancel.body).toBe(409);
+        expect(cancel.json().error.code).toBe('RECORD_MERGE_NOT_CANCELLABLE');
+
+        // Resumed too early, it stops again and keeps the freeze.
+        expect((await act('resume')).statusCode).toBe(200);
+        await lastAttemptNext();
+        expect(await h.recordMergeRuntime.run(merge.id)).toBe('stopped');
+        await expectStoppedAndFrozen();
+      } finally {
+        applyBatch.mockRestore();
+      }
+
+      expect((await act('resume')).statusCode).toBe(200);
+      expect(await h.recordMergeRuntime.run(merge.id)).toBe('completed');
+      const done = await read();
+      expect(done).toMatchObject({ state: 'completed', lastErrorCode: null });
+      const answer = await h.app.inject({ method: 'GET', url: `/api/v1/admin/organization-merges/${merge.id}`, cookies });
+      // As the contract writes it: an empty field is there as `null`, on the merge and on every step.
+      expect(recordMergeRecordViewSchema.safeParse(answer.json().data).error).toBeUndefined();
+      const list = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/organization-merges?organizationId=${loser.id}`,
+        cookies,
+      });
+      expect(recordMergeRecordViewSchema.safeParse(list.json().data[0]).error).toBeUndefined();
+      expect(done.steps.every((step) => step.state === 'done' || step.state === 'deferred')).toBe(true);
+      const [archived] = await sql<Array<{ merged_into_organization_id: string | null; name: string }>>(
+        `select "merged_into_organization_id", "name" from "organizations" where "id" = ?`,
+        [loser.id],
+      );
+      expect(archived).toEqual({ merged_into_organization_id: survivor.id, name: 'Frozen Co' });
     });
   });
 

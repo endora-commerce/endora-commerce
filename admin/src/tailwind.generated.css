@@ -44,6 +44,7 @@
 @import "@endora-commerce/mod-delivery-methods/tailwind.css";
 @import "@endora-commerce/mod-dictionaries/tailwind.css";
 @import "@endora-commerce/mod-document-templates/tailwind.css";
+@import "@endora-commerce/mod-filter-landing-pages/tailwind.css";
 @import "@endora-commerce/mod-forms/tailwind.css";
 @import "@endora-commerce/mod-google-analytics/tailwind.css";
 @import "@endora-commerce/mod-i18n/tailwind.css";
@@ -62,6 +63,8 @@
 @import "@endora-commerce/mod-payments/tailwind.css";
 @import "@endora-commerce/mod-price-lists/tailwind.css";
 @import "@endora-commerce/mod-product-feeds/tailwind.css";
+@import "@endora-commerce/mod-product-reviews/tailwind.css";
+@import "@endora-commerce/mod-product-visibility-rules/tailwind.css";
 @import "@endora-commerce/mod-projects/tailwind.css";
 @import "@endora-commerce/mod-promotions/tailwind.css";
 @import "@endora-commerce/mod-pwa/tailwind.css";
@@ -72,9 +75,11 @@
 @import "@endora-commerce/mod-sales-channels/tailwind.css";
 @import "@endora-commerce/mod-seo/tailwind.css";
 @import "@endora-commerce/mod-settings/tailwind.css";
+@import "@endora-commerce/mod-staff-announcements/tailwind.css";
 @import "@endora-commerce/mod-tasks/tailwind.css";
 @import "@endora-commerce/mod-taxes/tailwind.css";
 @import "@endora-commerce/mod-transactional-emails/tailwind.css";
+@import "@endora-commerce/mod-url-redirects/tailwind.css";
 @import "@endora-commerce/mod-webhooks/tailwind.css";
 @import "@endora-commerce/page-builder-admin/tailwind.css";
 @import "@endora-commerce/page-builder-core/tailwind.css";

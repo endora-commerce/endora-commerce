@@ -1,12 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  BUILT_IN_QUOTE_TRIGGERS,
   OPPORTUNITY_BOARD_BUILTIN_FIELD_KEYS,
   calendarScopeSchema,
   customFieldCarrySkipReasonSchema,
   opportunityEventReminderChannelSchema,
   opportunityEventReminderStateSchema,
   opportunityEventRuleSchema,
+  stallGroupBySchema,
 } from '@endora-commerce/contracts';
 import { manifest } from '../manifest.js';
 import { contributions } from './index.js';
@@ -53,12 +55,16 @@ describe('crm admin contributions', () => {
     ).toEqual([
       ['/crm/opportunities', 'crm:read'],
       ['/crm/opportunities/new', 'crm:write'],
+      // `specs/224-crm-stalled-opportunities/` — the list with *Stalled only* fixed on.
+      ['/crm/opportunities/stalled', 'crm:read'],
       ['/crm/opportunities/:id', 'crm:read'],
       ['/crm/workflow', 'crm:configure'],
       // Issue #1559: the workflow configuration's tabs are routes of their own.
       ['/crm/workflow/order-sync', 'crm:configure'],
       ['/crm/workflow/value', 'crm:configure'],
       ['/crm/workflow/board-card', 'crm:configure'],
+      // `specs/209-quote-led-crm/` T071 — offered as a tab in quote-led mode only.
+      ['/crm/workflow/quote-triggers', 'crm:configure'],
       // The board's former address, redirecting to `?view=board` (issue #1558).
       ['/crm/board', 'crm:read'],
       // The configuration's Tags tab (issue #1557), and its old address, a redirect.
@@ -87,15 +93,80 @@ describe('crm admin contributions', () => {
     ).toEqual([
       // One row for the list and the board since issue #1558 (DEC-13).
       ['/crm/opportunities', 'crm', 'crm:read'],
+      // Its quote-led twin (`specs/209-quote-led-crm/` FR-032): one of the two is shown.
+      ['/crm/board', 'crm', 'crm:read'],
       // The screens of every day first, then the manager's, then the one
       // configuration row (Workflow | Tags since issue #1557).
       ['/crm/calendar', 'crm', 'crm:read'],
       ['/crm/analytics', 'crm', 'crm:analytics'],
       ['/crm/workflow', 'crm', 'crm:configure'],
     ]);
-    const weights = (contributions.nav ?? []).map((row) => row.weight ?? 0);
-    expect(weights).toEqual([...weights].sort((a, b) => a - b));
-    expect(new Set(weights).size).toBe(weights.length);
+    // In each mode the rows shown are ordered and no two share a weight.
+    for (const mode of [false, true]) {
+      const shown = (contributions.nav ?? []).filter(
+        (row) => row.whenSetting === undefined || row.whenSetting.equals === mode,
+      );
+      const weights = shown.map((row) => row.weight ?? 0);
+      expect(weights).toEqual([...weights].sort((a, b) => a - b));
+      expect(new Set(weights).size).toBe(weights.length);
+    }
+  });
+
+  it('swaps Opportunities for the Quotes board in quote-led mode, in the sidebar and the palette (`specs/209-quote-led-crm/` FR-030, FR-032)', () => {
+    const mode = (equals: boolean) => ({ code: 'crm.quote_led_mode', equals });
+    const nav = new Map((contributions.nav ?? []).map((row) => [row.labelKey, row]));
+    expect(nav.get('nav.opportunities.label')?.whenSetting).toEqual(mode(false));
+    expect(nav.get('nav.quotesBoard.label')).toMatchObject({
+      to: '/crm/board',
+      icon: 'PanelLeft',
+      weight: 100,
+      requiredPermission: 'crm:read',
+      whenSetting: mode(true),
+    });
+    // The rest of the sidebar is the same in both modes.
+    for (const key of ['nav.calendar.label', 'nav.analytics.label', 'nav.configuration.label']) {
+      expect(nav.get(key)?.whenSetting, key).toBeUndefined();
+    }
+    const actions = new Map((manifest.actions ?? []).map((action) => [action.id, action]));
+    for (const id of ['open-opportunities', 'new-opportunity', 'open-opportunity-board', 'open-stalled-opportunities']) {
+      expect(actions.get(id)?.whenSetting, id).toEqual(mode(false));
+    }
+    expect(actions.get('open-quotes-board')).toMatchObject({
+      labelKey: 'actions.openQuotesBoard.label',
+      targetRoute: '/crm/board',
+      requiredPermission: 'crm:read',
+      whenSetting: mode(true),
+    });
+    for (const id of ['open-crm-analytics', 'open-crm-calendar', 'open-crm-tags', 'open-crm-workflow']) {
+      expect(actions.get(id)?.whenSetting, id).toBeUndefined();
+    }
+    // The flag every condition names is declared a surface flag, or the composition refuses it.
+    const setting = manifest.settings?.settings.find((entry) => entry.code === 'crm.quote_led_mode');
+    expect(setting).toMatchObject({ valueType: 'boolean', surfaceFlag: true });
+  });
+
+  it('offers the stalled list in the palette, under Hourglass, after the workflow (`specs/224-crm-stalled-opportunities/`)', () => {
+    const action = (manifest.actions ?? []).find((entry) => entry.id === 'open-stalled-opportunities');
+    expect(action).toMatchObject({
+      labelKey: 'actions.openStalledOpportunities.label',
+      descriptionKey: 'actions.openStalledOpportunities.description',
+      keywordsKey: 'actions.openStalledOpportunities.keywords',
+      icon: 'Hourglass',
+      targetRoute: '/crm/opportunities/stalled',
+      requiredPermission: 'crm:read',
+      weight: 327,
+    });
+  });
+
+  it('finds the analytics by stall words, in English and Polish (`specs/224-crm-stalled-opportunities/` FR-034, OQ-9)', () => {
+    // In quote-led mode the stalled list is withdrawn; the analytics action is how ⌘K reaches stalls.
+    const action = (manifest.actions ?? []).find((entry) => entry.id === 'open-crm-analytics');
+    expect(action?.keywords).toEqual(expect.arrayContaining(['stalled', 'stuck', 'stale', 'idle']));
+    expect(action?.keywordsKey).toBe('actions.openCrmAnalytics.keywords');
+    const words = (language: 'en' | 'pl') =>
+      (bundle(language)['actions.openCrmAnalytics.keywords'] ?? '').split(',').map((word) => word.trim());
+    expect(words('en')).toEqual(expect.arrayContaining(['stalled', 'stuck', 'stale', 'idle']));
+    expect(words('pl')).toEqual(expect.arrayContaining(['utknięte', 'zastój']));
   });
 
   it('points every sidebar row and every palette action at a route it declares', () => {
@@ -112,12 +183,16 @@ describe('crm admin contributions', () => {
       'open-opportunities',
       'new-opportunity',
       'open-opportunity-board',
+      // `specs/209-quote-led-crm/` FR-032 — shown instead of the three above in quote-led mode.
+      'open-quotes-board',
       'open-crm-analytics',
       // Added with its route, never before (Principle XVI).
       'open-crm-calendar',
       // The two configuration screens the sidebar lists (issue #516).
       'open-crm-tags',
       'open-crm-workflow',
+      // `specs/224-crm-stalled-opportunities/` — the stalled list; absent in quote-led mode (OQ-9).
+      'open-stalled-opportunities',
     ]);
     for (const action of actions) {
       expect(paths.has(action.targetRoute), action.id).toBe(true);
@@ -183,7 +258,6 @@ describe('crm admin copy', () => {
     // enumerated from the vocabulary that produces it.
     const families: Record<string, readonly string[]> = {
       'workflow.kind.': ['open', 'won', 'lost'],
-      'workflow.field.name.': ['en', 'pl'],
       'opportunity.state.': ['open', 'won', 'lost'],
       'opportunity.source.': ['manual', 'order', 'quote_request'],
       'opportunity.status.closed.': ['won', 'lost'],
@@ -237,6 +311,10 @@ describe('crm admin copy', () => {
       'events.reminder.': [...opportunityEventReminderStateSchema.options],
       'events.channel.': [...opportunityEventReminderChannelSchema.options],
       'events.saved.': ['created', 'updated', 'deleted'],
+      // `specs/224-crm-stalled-opportunities/` — the stall figures' breakdowns, from the
+      // contract's own vocabulary, and what became of a stalled Opportunity.
+      'analytics.stall.groupBy.': [...stallGroupBySchema.options],
+      'analytics.stall.outcome.': ['won', 'lost', 'closed', 'movedOn', 'stillStalled'],
     };
     const composed = sources.flatMap(({ text }) =>
       [...text.matchAll(/\bt\(\s*`([^`$]+)\$\{/g)].map((match) => match[1] as string),
@@ -282,9 +360,15 @@ describe('crm admin copy', () => {
     // `transactionalEmails.<code>.name|description` from the sending module's
     // bundle (issue #1809), held repo-wide by
     // `backend/test/unit/_i18n/manifest-prose-bundles.test.ts`.
+    // `quoteLed.trigger` is the eleventh: a quote trigger's label, which the
+    // trigger registry names as `quoteLed.trigger.<code>.label`
+    // (`backend/services/quote-trigger-registry.ts`, `specs/209-quote-led-crm/`), held below.
+    // Its `.reason` sentences are the backend's (`backend/domain/quote-trigger-sentences.ts`). And
+    // `seed.stage` is the twelfth: the names of the stages quote-led mode seeds, copied into the
+    // stage by the backend (`backend/domain/quote-led-seed.ts`); both are held by their tests.
     const own = Object.keys(en).filter(
       (key) =>
-        !/^(nav|actions|adminRoles|errors|auditLog|notifications|adminSearch|settingGroups|settingLabels|transactionalEmails)\./.test(
+        !/^(nav|actions|adminRoles|errors|auditLog|notifications|adminSearch|settingGroups|settingLabels|transactionalEmails|quoteLed\.trigger|seed\.stage)\./.test(
           key,
         ),
     );
@@ -297,6 +381,13 @@ describe('crm admin copy', () => {
       return !text.includes(`\`${prefix}\${`) && !text.includes(`\`${grandPrefix}\${`);
     });
     expect(unused).toEqual([]);
+  });
+
+  it('names every built-in quote trigger in both languages (`specs/209-quote-led-crm/`)', () => {
+    for (const code of BUILT_IN_QUOTE_TRIGGERS) {
+      expect(en[`quoteLed.trigger.${code}.label`], `en ${code}`).toEqual(expect.any(String));
+      expect(pl[`quoteLed.trigger.${code}.label`], `pl ${code}`).toEqual(expect.any(String));
+    }
   });
 
   it('carries the same keys in both languages, each with the same placeholders', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailHtmlToPlainText, sanitizeEmailHtml } from './sanitize-email-html.js';
+import { emailHtmlToPlainText, linksAsWords, sanitizeEmailHtml } from './sanitize-email-html.js';
 
 describe('sanitizeEmailHtml', () => {
   it('keeps whitelisted tags and strips script/style', () => {
@@ -71,5 +71,25 @@ describe('sanitizeEmailHtml', () => {
     expect(text).toContain('Hello {{var subscriber.email}}');
     expect(text).toContain('[Photo]');
     expect(text).toContain('Bye');
+  });
+});
+
+describe('an address with several parameters', () => {
+  it('is kept as it is, however often it is sanitized', () => {
+    const html = '<a href="https://shop.test/p?a=1&amp;b=2" target="_blank" rel="noreferrer">See it</a>';
+    expect(sanitizeEmailHtml(html)).toBe(html);
+    expect(sanitizeEmailHtml('<a href="https://shop.test/p?a=1&b=2">See it</a>')).toBe(html);
+  });
+});
+
+describe('linksAsWords (issue #3180)', () => {
+  it.each([
+    ['a link with words', '<a href="https://shop.test/p?a=1&amp;b=2">See it</a>', 'See it: https://shop.test/p?a=1&b=2'],
+    ['a link whose words are its address', '<a href="https://shop.test/">https://shop.test/</a>', 'https://shop.test/'],
+    ['an e-mail address', '<a href="mailto:a@shop.test">a@shop.test</a>', 'a@shop.test'],
+    ['an address that is a variable', '<a href="{{var url}}">{{var name}}</a>', '{{var name}}{{if url}}: {{var url}}{{/if}}'],
+    ['a linked image', '<a href="https://shop.test/"><img src="https://shop.test/a.png" alt="Offer" /></a>', '[Offer]: https://shop.test/'],
+  ])('%s', (_name, html, expected) => {
+    expect(emailHtmlToPlainText(linksAsWords(sanitizeEmailHtml(html)))).toBe(expected);
   });
 });

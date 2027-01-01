@@ -50,6 +50,7 @@ const sidebars = {
         'architecture/admin-record-tabs',
         'architecture/permissions',
         'architecture/pim-connector',
+        'architecture/channel-membership-governors',
       ],
     },
     {

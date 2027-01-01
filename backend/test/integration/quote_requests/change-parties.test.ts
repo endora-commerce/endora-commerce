@@ -135,6 +135,17 @@ describe('Change parties (199 T029)', () => {
     ids.headOther = await account(ids.head, 'head-other', { subtreeRollupEnabled: true });
     ids.headPlain = await account(ids.head, 'head-plain');
     await setRelatedPayers(true);
+    // The head office pays for both branches, through a payer link each (issue #3309).
+    await makeAddress(h.em(), ids.head, 'billing');
+    for (const branch of [ids.a, ids.b]) {
+      const link = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${branch}/related-payers`,
+        cookies: ADMIN,
+        payload: { payerOrganizationId: ids.head },
+      });
+      expect(link.statusCode, link.body).toBe(201);
+    }
   }, 180_000);
 
   afterAll(async () => {
@@ -155,6 +166,24 @@ describe('Change parties (199 T029)', () => {
       ['parties-changed', { type: 'parties-changed', contact: { before: ids.a2, after: ids.b1 }, branch: { before: ids.a, after: ids.b } }],
     ]);
     expect(await preparedByChange(id)).toEqual([]);
+  });
+
+  it('219 — the branch of a quote with a base, or with derived quotes, is fixed; its contact still changes (T020)', async () => {
+    const sql = (statement: string, params: unknown[]) => h.em().fork().getConnection().execute(statement, params);
+    for (const shape of ['with a base', 'with a derived quote', 'with a cancelled derived quote'] as const) {
+      const base = await draft(ids.a, ids.a1);
+      const derived = await draft(ids.a, ids.a1);
+      await sql(`update "quote_requests" set "base_quote_request_id" = ? where "id" = ?`, [base, derived]);
+      if (shape === 'with a cancelled derived quote') await sql(`update "quote_requests" set "status" = 'Canceled' where "id" = ?`, [derived]);
+      const subject = shape === 'with a base' ? derived : base;
+      const before = await row(subject);
+      const res = await change(subject, { organizationId: ids.b, customerAccountId: ids.b1 });
+      expect(res.statusCode, `${shape}: ${res.body}`).toBe(409);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('RFQ_BASE_QUOTE_ORGANIZATION_FIXED');
+      expect(await row(subject)).toEqual(before);
+      const contact = await change(subject, { customerAccountId: ids.a2 });
+      expect(contact.statusCode, `${shape}: ${contact.body}`).toBe(200);
+    }
   });
 
   it('US1-10: a branch whose candidates leave out the stored payer is refused different_customer; nothing changes', async () => {

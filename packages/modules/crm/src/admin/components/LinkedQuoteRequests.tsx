@@ -22,7 +22,7 @@ import {
   TableRow,
   type ComboboxOption,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { CreateDocumentButton, CreatedDocumentNotice } from './CreateFromOpportunity.js';
 import { errorMessage, moneyLabel } from '../lib/labels.js';
@@ -33,8 +33,11 @@ const SEARCH_DEBOUNCE_MS = 250;
 /** The module that owns Quote Requests; its presence is the server's to say. */
 const QUOTE_REQUESTS_MODULE = 'quote_requests';
 
-/** The code the Quote Requests module reads a request with; linking one asks for it too. */
-const QUOTE_REQUESTS_READ = 'rfqs:handle';
+/**
+ * The code linking a Quote Request asks for. Reading one also accepts `rfqs:read` (issue #3238),
+ * which the server decides per link (`available`); linking stays on `rfqs:handle`.
+ */
+const QUOTE_REQUESTS_LINK = 'rfqs:handle';
 
 /**
  * A Quote Request status as a bundle key: `Created from admin` →
@@ -83,10 +86,11 @@ export interface LinkedQuoteRequestsProps {
 export function LinkedQuoteRequests(props: LinkedQuoteRequestsProps): ReactNode {
   const returnHere = useReturnHere();
   const { opportunity, canWrite, reload } = props;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const { isPresent } = useModulePresence();
   const { hasPermission } = useAuth();
-  const canLink = canWrite && hasPermission(QUOTE_REQUESTS_READ);
+  const canLink = canWrite && hasPermission(QUOTE_REQUESTS_LINK);
   const headingId = useId();
   const pickerId = useId();
   const [switchedOff, setSwitchedOff] = useState(false);
@@ -161,7 +165,7 @@ export function LinkedQuoteRequests(props: LinkedQuoteRequestsProps): ReactNode 
       setNotice(done);
     } catch (failure) {
       if (disabledModuleOf(failure) === QUOTE_REQUESTS_MODULE) setSwitchedOff(true);
-      else setError(errorMessage(failure, t('links.error.generic')));
+      else setError(errorMessage(failure, t('links.error.generic'), t));
     } finally {
       setBusy(null);
     }
@@ -259,7 +263,7 @@ export function LinkedQuoteRequests(props: LinkedQuoteRequestsProps): ReactNode 
                     ) : null}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {shown ? moneyLabel(item.total, item.currency ?? opportunity.currency) : null}
+                    {shown ? moneyLabel(item.total, item.currency ?? opportunity.currency, language) : null}
                     {shown && item.total !== undefined && item.agreement && item.agreement !== 'agreed' ? (
                       <Badge variant="outline" className="ml-2 font-normal">
                         {t(item.agreement === 'partial' ? 'links.quote.partiallyAgreed' : 'links.quote.notYetAgreed')}

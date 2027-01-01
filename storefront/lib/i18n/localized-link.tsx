@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { createContext, forwardRef, useCallback, useContext, type ComponentProps, type ReactNode } from 'react';
-import { localizePath, type UrlLanguageState } from './locale-path';
+import { leavesLanguage, localizePath, type UrlLanguageState } from './locale-path';
 
 /**
  * The client half of the storefront's link helper (feature 167,
@@ -35,7 +35,11 @@ export function useLocalizedPath(): (path: string, languageCode?: string) => str
 
 type LinkProps = ComponentProps<typeof Link>;
 
-/** `next/link` with the current language's prefix on a root-relative `href`. Same props. */
+/**
+ * `next/link` with the current language's prefix on a root-relative `href`. Same props. A link into
+ * another language is a plain `<a>`: the header, the footer and the document's language are rendered
+ * once per load, so such a page is loaded, not navigated to (issue #3211).
+ */
 export const LocalizedLink = forwardRef<HTMLAnchorElement, LinkProps>(function LocalizedLink({ href, ...rest }, ref) {
   const state = useContext(LocalePathContext);
   const localized =
@@ -44,6 +48,12 @@ export const LocalizedLink = forwardRef<HTMLAnchorElement, LinkProps>(function L
       : href.pathname
         ? { ...href, pathname: localizePath(href.pathname, state) }
         : href;
+  // Asked of the address the link ends up with: a logical path names no language of its own.
+  if (typeof localized === 'string' && /^\/(?!\/)/.test(localized) && leavesLanguage(localized.split(/[?#]/)[0]!, state)) {
+    const { as: _as, replace: _replace, scroll: _scroll, shallow: _shallow, passHref: _passHref, prefetch: _prefetch,
+      locale: _locale, legacyBehavior: _legacyBehavior, onNavigate: _onNavigate, ...anchor } = rest;
+    return <a ref={ref} href={localized} {...anchor} />;
+  }
   return <Link ref={ref} href={localized} {...rest} />;
 });
 
@@ -62,7 +72,7 @@ export const LocalizedAnchor = forwardRef<HTMLAnchorElement, ComponentProps<'a'>
 
 /**
  * A `<form>` whose root-relative string `action` takes the current language's
- * prefix — for the header search, the footer newsletter form and the like, which
+ * prefix — for the header search and the like, which
  * post or navigate to a storefront page. Same props as `<form>`.
  */
 export const LocalizedForm = forwardRef<HTMLFormElement, ComponentProps<'form'>>(function LocalizedForm(

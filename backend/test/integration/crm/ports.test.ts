@@ -92,6 +92,11 @@ describe('crm published ports (User Story 14)', () => {
         salesChannelId: null,
         statusCode: 'new',
         statusKind: 'open',
+        // `specs/209-quote-led-crm/` contracts/events-and-ports.md §6 — the stage's true kind, and
+        // the quote and payer a classic Opportunity has neither of.
+        stageKind: 'open',
+        quoteRequestId: null,
+        payerOrganizationId: null,
         assignedAdminUserId: expect.toSatisfy((value: unknown) => value === null || typeof value === 'string'),
         value: '1500.00',
         valueMode: 'manual',

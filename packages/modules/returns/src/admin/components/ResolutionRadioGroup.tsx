@@ -21,17 +21,20 @@ export interface ResolutionRadioGroupProps<T extends string> {
   /** Options that cannot be chosen, with the short reason shown beside them. */
   closed?: ReadonlySet<string>;
   closedReason?: string;
+  /** One line under an option saying what choosing it does; it describes the radio. */
+  hint?: (option: T) => string | undefined;
   /** Element ids that describe the group (a hint, an error). */
   describedBy?: string;
   required?: boolean;
   invalid?: boolean;
-  /** Receives the checked radio, or the first one when none is checked: a dialog's initial focus. */
+  /** Receives the checked radio, or the first open one when none is checked: a dialog's initial focus. */
   focusRef?: Ref<HTMLInputElement>;
 }
 
 export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGroupProps<T>): ReactNode {
-  const { name, legend, options, value, onChange, label, closed, closedReason, describedBy, required, invalid, focusRef } =
+  const { name, legend, options, value, onChange, label, closed, closedReason, hint, describedBy, required, invalid, focusRef } =
     props;
+  const firstOpen = options.find((option) => !closed?.has(option));
   return (
     <fieldset
       role="radiogroup"
@@ -42,9 +45,11 @@ export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGro
       {...(invalid ? { 'aria-invalid': true } : {})}
     >
       <legend id={`${name}-legend`} className="mb-1 text-sm font-medium leading-none">{legend}</legend>
-      {options.map((option, index) => {
+      {options.map((option) => {
         const isClosed = closed?.has(option) === true;
-        return (
+        const hintText = hint?.(option);
+        const hintId = `${name}-${option}-hint`;
+        const row = (
           <label
             key={option}
             htmlFor={`${name}-${option}`}
@@ -52,7 +57,7 @@ export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGro
           >
             <input
               id={`${name}-${option}`}
-              ref={value === option || (value === null && index === 0) ? focusRef : undefined}
+              ref={value === option || (value === null && option === firstOpen) ? focusRef : undefined}
               type="radio"
               name={name}
               value={option}
@@ -60,12 +65,24 @@ export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGro
               checked={value === option}
               disabled={isClosed}
               onChange={() => onChange(option)}
+              {...(hintText ? { 'aria-describedby': hintId } : {})}
             />
             <span>
               {label(option)}
               {isClosed && closedReason ? <span className="text-xs"> ({closedReason})</span> : null}
             </span>
           </label>
+        );
+        if (!hintText) return row;
+        // The hint sits outside the label, so it describes the radio without
+        // becoming part of its name; indented under the label's text.
+        return (
+          <div key={option}>
+            {row}
+            <p id={hintId} className="pl-6 text-xs text-muted-foreground">
+              {hintText}
+            </p>
+          </div>
         );
       })}
     </fieldset>

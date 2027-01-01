@@ -157,8 +157,27 @@ describe('eventWhen', () => {
     expect(eventWhen(allDay, 'en-US')).toBe('June 11, 2026');
   });
 
+  // Issue #2457 — the reader's admin language may be any enabled language, and
+  // arrives as a translation language (`pl`, `en`, `de`), not a regional tag.
+  it('words a timed Event in German for a German reader, with a 24-hour clock', () => {
+    const midnight = { allDay: false, startsAt: new Date('2026-10-11T22:00:00Z'), timeZone: 'Europe/Warsaw' };
+    expect(eventWhen(evening, 'de')).toBe('8. Oktober 2026, 18:42 (Europe/Warsaw)');
+    expect(eventWhen(midnight, 'de')).toBe('12. Oktober 2026, 00:00 (Europe/Warsaw)');
+    expect(eventWhen({ allDay: true, startsAt: evening.startsAt, timeZone: 'Europe/Warsaw' }, 'de')).toBe('8. Oktober 2026');
+  });
+
+  it('words English and Polish by their translation language exactly as by their regional tag', () => {
+    const midnight = { allDay: false, startsAt: new Date('2026-10-11T22:00:00Z'), timeZone: 'Europe/Warsaw' };
+    for (const event of [evening, midnight]) {
+      expect(eventWhen(event, 'pl')).toBe(eventWhen(event, 'pl-PL'));
+      expect(eventWhen(event, 'en')).toBe(eventWhen(event, 'en-US'));
+    }
+    expect(eventWhen(midnight, 'pl')).toBe('12 października 2026, 00:00 (Europe/Warsaw)');
+    expect(eventWhen(midnight, 'en')).toBe('October 12, 2026, 12:00 AM (Europe/Warsaw)');
+  });
+
   it('is one line of plain text, whatever the language', () => {
-    for (const language of ['pl-PL', 'en-US'] as const) {
+    for (const language of ['pl-PL', 'en-US', 'pl', 'en', 'de'] as const) {
       // `Intl` separates "6:42" from "PM" with a narrow no-break space; a bell param and a subject get a plain one.
       expect(eventWhen(evening, language)).toMatch(/^[\x20-\x7e\u00a1-\u017f]+$/);
     }

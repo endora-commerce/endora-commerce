@@ -5,6 +5,8 @@ import {
   MFA_CHALLENGE_COOKIE_NAME,
   RETURNS_GUEST_SESSION_COOKIE,
 } from '@endora-commerce/contracts';
+import { COUPON_CODE } from './checkout/coupon-removed';
+import type { Flash } from './flash';
 import { openCookieValue, sealCookieValue } from './sealed-cookie';
 import { siteUrl } from './seo/site-url';
 
@@ -30,7 +32,7 @@ import { siteUrl } from './seo/site-url';
  * private network therefore still gets its cookies back, and a development
  * server behind a TLS proxy marks them `Secure`.
  */
-async function secureCookie(): Promise<boolean> {
+export async function secureCookie(): Promise<boolean> {
   if (siteUrl().protocol === 'https:') return true;
   const forwarded = (await headers()).get('x-forwarded-proto');
   return forwarded?.split(',')[0]?.trim().toLowerCase() === 'https';
@@ -47,6 +49,8 @@ const ANON_COMPARE_COOKIE = 'compare_token';
 // Published by the contracts package: the backend sets the same cookie when a
 // federated sign-in carries the signed-out basket over (issue #1188).
 const CART_MERGE_FLASH_COOKIE = CART_MERGE_FLASH_COOKIE_NAME;
+const REMOVED_COUPON_FLASH_COOKIE = 'b2b_removed_coupon_flash';
+const SIGN_IN_EMAIL_FLASH_COOKIE = 'b2b_sign_in_email_flash';
 // Published by the contracts package: the backend sets the same cookie when a
 // federated sign-in hands over to the second step.
 const MFA_CHALLENGE_COOKIE = MFA_CHALLENGE_COOKIE_NAME;
@@ -173,11 +177,14 @@ export async function setMfaRecoveryFlash(codes: string[]): Promise<void> {
   });
 }
 
-export async function readAndClearMfaRecoveryFlash(): Promise<string[] | null> {
+/**
+ * Read the recovery codes to show, or `null`. The render that shows them only reads: it may not
+ * change a cookie (`lib/flash.ts`), so the page drops them with `ForgetFlash`.
+ */
+export async function readMfaRecoveryFlash(): Promise<string[] | null> {
   const jar = await cookies();
   const raw = jar.get(MFA_RECOVERY_FLASH_COOKIE)?.value;
   if (!raw) return null;
-  jar.delete(MFA_RECOVERY_FLASH_COOKIE);
   const value = openCookieValue(MFA_RECOVERY_FLASH_COOKIE, raw);
   return Array.isArray(value) && value.every((code) => typeof code === 'string') ? (value as string[]) : null;
 }
@@ -260,9 +267,9 @@ export async function clearAnonCartCookie(): Promise<void> {
 
 /**
  * Flash-cookie writer used by the login server action after a successful
- * cart-merge. The next authenticated page render reads-and-clears the
- * cookie via `readAndClearCartMergeFlash` and shows a confirmation
- * toast. Lifetime is 30 seconds — long enough to survive the redirect,
+ * cart-merge. The next page render reads the cookie via
+ * `readCartMergeFlash` and shows a confirmation toast, which drops it.
+ * Lifetime is 30 seconds — long enough to survive the redirect,
  * short enough that a dropped render does not leave the toast latent for
  * tomorrow's session.
  */
@@ -278,18 +285,71 @@ export async function setCartMergeFlash(outcome: CartMergeFlashOutcome): Promise
 }
 
 /**
- * Read-and-clear the cart-merge flash cookie. Returns the outcome on the
- * single render that follows the login, then deletes the cookie so the
- * toast never appears twice.
+ * Read the outcome of the sign-in's cart merge, or `null`. The render that shows the toast only
+ * reads: it may not change a cookie (`lib/flash.ts`), so the toast drops it with `ForgetFlash`.
  */
-export async function readAndClearCartMergeFlash(): Promise<CartMergeFlashOutcome | null> {
+export async function readCartMergeFlash(): Promise<CartMergeFlashOutcome | null> {
   const jar = await cookies();
   const value = jar.get(CART_MERGE_FLASH_COOKIE)?.value ?? null;
-  if (value === 'adopted' || value === 'merged') {
-    jar.delete(CART_MERGE_FLASH_COOKIE);
-    return value;
+  return value === 'adopted' || value === 'merged' ? value : null;
+}
+
+/**
+ * The code of the coupon a refused order lost (issue #3638), for the checkout failure page the
+ * redirect leads to. It lives for a minute; past that the page says the same without the code.
+ */
+export async function setRemovedCouponFlash(code: string | null): Promise<void> {
+  const jar = await cookies();
+  if (code === null) {
+    jar.delete(REMOVED_COUPON_FLASH_COOKIE);
+    return;
   }
-  return null;
+  jar.set(REMOVED_COUPON_FLASH_COOKIE, code, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: await secureCookie(),
+    maxAge: 60,
+  });
+}
+
+export async function readRemovedCouponFlash(): Promise<string | null> {
+  const value = (await cookies()).get(REMOVED_COUPON_FLASH_COOKIE)?.value ?? '';
+  return COUPON_CODE.test(value) ? value : null;
+}
+
+/**
+ * The e-mail address of a sign-in that was refused (issue #3822), so that the form shows it again.
+ * It lives for a minute and never travels in the address.
+ */
+export async function setSignInEmailFlash(email: string | null): Promise<void> {
+  const jar = await cookies();
+  if (!email || email.length > 254) {
+    jar.delete(SIGN_IN_EMAIL_FLASH_COOKIE);
+    return;
+  }
+  jar.set(SIGN_IN_EMAIL_FLASH_COOKIE, email, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: await secureCookie(),
+    maxAge: 60,
+  });
+}
+
+export async function readSignInEmailFlash(): Promise<string> {
+  return (await cookies()).get(SIGN_IN_EMAIL_FLASH_COOKIE)?.value ?? '';
+}
+
+const FLASH_COOKIES: Readonly<Record<Flash, string>> = {
+  'cart-merge': CART_MERGE_FLASH_COOKIE,
+  'recovery-codes': MFA_RECOVERY_FLASH_COOKIE,
+};
+
+/** Forget a one-time notice that was shown. For a route handler or a server action. */
+export async function clearFlash(flash: Flash): Promise<void> {
+  const jar = await cookies();
+  jar.delete(FLASH_COOKIES[flash]);
 }
 
 /**

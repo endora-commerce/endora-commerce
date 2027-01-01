@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  canonicalUuidSchema,
   isoDateTimeSchema,
   moneySchema,
   multilingualStringSchema,
@@ -15,15 +16,24 @@ import {
 } from './custom-fields.js';
 import type { BulkImportReport } from './import-export.js';
 import type { AttributeScope } from './product-value-resolver.js';
+import type { AdminProductVisibilityScope } from './product-visibility.js';
 import { ORDER_MINIMUM_MAX } from './order-minimums.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import { productPagePathsSchema } from './product-url-keys.js';
+import {
+  categoryChannelUrlKeysSchema,
+  categoryConfirmRedirectShadowsSchema,
+  type CategoryUrlKeyWrite,
+  type CategoryUrlKeyWriteOutcome,
+} from './category-url-keys.js';
 import type { FieldPath, ScopeLevel } from './product-scope-model.js';
-import type { ProductScopedWriteCell, ProductScopedWriteInput, ProductScopedWriteResult } from './product-scopes.js';
+import type { SeoColumnFamily } from './seo.js';
+import type { ProductScopeStatus, ProductScopedWriteCell, ProductScopedWriteInput, ProductScopedWriteResult } from './product-scopes.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 import { scopeVersionTokenSchema } from './scoped-write-encoding.js';
 import { EntityExtensionsInputSchema } from './schema-extensions.js';
+import { utf8ByteLength } from './utf8-length.js';
 
 /**
  * Catalog module contracts — Source of truth per Principle V.
@@ -224,7 +234,10 @@ export type ProductAvailabilityBand = z.infer<typeof productAvailabilityBandSche
 
 export const productAvailabilitySchema = z.object({
   band: productAvailabilityBandSchema,
+  /** Whether pieces are there. */
   inStock: z.boolean(),
+  /** Issue #3884 — nothing is left, and the product can be ordered all the same. Only with `inStock: false`. */
+  backorder: z.literal(true).optional(),
 });
 export type ProductAvailability = z.infer<typeof productAvailabilitySchema>;
 
@@ -358,8 +371,36 @@ export const productVariantSchema = z.object({
   sku: z.string().min(1).max(255),
   variantAttributeValues: z.record(z.string(), z.unknown()),
   stockLevel: z.number().int().nullable(),
+  /**
+   * Issue #3579 — whether the shop offers it for choosing. `false`: it has no value for one of the
+   * product's variant attributes, or the same values as another. It can still be ordered by its SKU.
+   */
+  offered: z.boolean(),
+  /** Issue #377 — its value on each axis of `variantAxes` it has one on, as the `value` of an option there. */
+  values: z.record(z.string(), z.string()).optional(),
+  /**
+   * Issue #377 — what this viewer pays for one piece, net: the price of the basket. `null` when
+   * nothing prices it or the viewer is shown no prices. On the product page's own read only.
+   */
+  price: z.object({ amount: z.string(), currency: z.string().length(3) }).nullable().optional(),
+  /** Issue #377 — the items of `gallery` that show this variant; none: the whole gallery does. */
+  galleryItemIds: z.array(uuidSchema).optional(),
 });
 export type ProductVariant = z.infer<typeof productVariantSchema>;
+
+/**
+ * Issue #377 — one attribute a buyer chooses a variant by, in the order of the product's attribute
+ * set. `options` holds the values the offered variants have. `label` is in the request's language;
+ * it is `null` for a value that is no option of a list (a number, a date, yes or no, a text), which
+ * the reader formats by `valueType`.
+ */
+export const productVariantAxisSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  valueType: z.string(),
+  options: z.array(z.object({ value: z.string(), label: z.string().nullable() })),
+});
+export type ProductVariantAxis = z.infer<typeof productVariantAxisSchema>;
 
 // --- Product detail (PDP response) ------------------------------------------
 
@@ -380,7 +421,14 @@ export type SeoMeta = z.infer<typeof seoMetaSchema>;
  * this `*Inline` alias exists only to avoid a circular import.
  */
 /** One language's Page Builder document. Opaque beyond being a JSON object. */
-const pageBuilderTreeSchema = z.record(z.string(), z.unknown());
+const pageBuilderTreeSchema = z
+  .record(z.string(), z.unknown())
+  .describe('The Page Builder document of one language, as the Page Builder writes it.');
+
+/** The attribute values a write sends: by attribute key, judged against the attributes on write. */
+const attributeValuesInputSchema = z
+  .record(z.string(), z.unknown())
+  .describe('Attribute values by attribute key, each of the type its attribute states.');
 
 /**
  * Feature 172 — one content attribute as the product page renders it: the
@@ -403,6 +451,11 @@ export type ProductPageContentAttribute = z.infer<typeof productPageContentAttri
  */
 export const productDetailQuerySchema = z.object({
   include: z.enum(['content']).optional(),
+  /**
+   * Issue #3088 — `accept`: a slug no product has now also finds the product that had it as its
+   * Global key last. For a slug stored in a document; an address is resolved with `resolve`.
+   */
+  formerSlug: z.enum(['accept']).optional(),
 });
 export type ProductDetailQuery = z.infer<typeof productDetailQuerySchema>;
 
@@ -417,19 +470,52 @@ const productLinkSummarySchemaInline = z.object({
     name: z.string(),
     primaryAssetUrl: z.string().nullable(),
     price: moneySchema.nullable(),
+    /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+    vatRate: z.number().finite().nonnegative().nullable().optional(),
   }),
 });
+
+/**
+ * Issue #3558 — what a set (a grouped product or a bundle) says about a member that is sold in
+ * variants: the buyer chooses one of `variants` on the page of the set.
+ */
+const setMemberVariantFields = {
+  /** Present on a `configurable` member only: the variants to choose from; empty: it has no variant and cannot be ordered. */
+  variants: z
+    .array(
+      z.object({
+        id: uuidSchema,
+        sku: z.string(),
+        variantAttributeValues: z.record(z.string(), z.unknown()),
+        /** Issue #377 — as `values` of a product's variant. */
+        values: z.record(z.string(), z.string()).optional(),
+      }),
+    )
+    .optional(),
+  /** Issue #377 — what names the values of `variants`, as `variantAxes` of a product. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
+  /** `price` is the lowest: the variants resolve to different prices. */
+  priceVariesByVariant: z.boolean().optional(),
+} as const;
 
 export const productDetailSchema = productSummarySchema.extend({
   description: z.string(),
   attributeValues: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   assets: z.array(productAssetSchema),
   variants: z.array(productVariantSchema),
+  /** Issue #377 — what a variant is chosen by; empty for a product not sold in variants. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   categories: z.array(
     z.object({
       id: uuidSchema,
       name: z.string(),
+      /** The Global key — an identifier (`filter[category]`, search, stored links). */
       slug: z.string(),
+      /**
+       * Feature 214 — the effective URL key at the request's sales channel and language. The
+       * category's link is `categoryLogicalPath(urlKey)`, which the storefront localises.
+       */
+      urlKey: z.string(),
     }),
   ),
   seo: seoMetaSchema,
@@ -501,6 +587,9 @@ export const productDetailSchema = productSummarySchema.extend({
           name: z.string(),
           primaryAssetUrl: z.string().nullable(),
           price: moneySchema.nullable(),
+          /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+          vatRate: z.number().finite().nonnegative().nullable().optional(),
+          ...setMemberVariantFields,
         }),
       }),
     )
@@ -525,6 +614,9 @@ export const productDetailSchema = productSummarySchema.extend({
               name: z.string(),
               primaryAssetUrl: z.string().nullable(),
               price: moneySchema.nullable(),
+              /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+              vatRate: z.number().finite().nonnegative().nullable().optional(),
+              ...setMemberVariantFields,
             }),
           }),
         ),
@@ -690,7 +782,24 @@ export type CatalogBulkPriceResponse = z.infer<typeof catalogBulkPriceResponseSc
 export interface CategoryNode {
   id: string;
   name: string;
+  /**
+   * The Global key (`categories.slug`) — an identifier: `filter[category]`, search's
+   * `categorySlugs` and stored page-builder links name a category by it (feature 214, FR-012).
+   */
   slug: string;
+  /**
+   * Feature 214 — the effective URL key at the request's sales channel and language: the one field
+   * a category link is built from, with `categoryLogicalPath(urlKey)` (`/c/<key>`, no language
+   * prefix — the storefront localises it).
+   */
+  urlKey: string;
+  /**
+   * Issues #3087, #3088 — the Global keys this category had before, and the slugs the 0.117.0
+   * upgrade replaced where the storefront served them; left out when there are none, and without a
+   * key another live category has now. Page Builder documents may name the category by one, so a
+   * stored slug is matched with `categoryHasSlug`. Never a link: use `urlKey`.
+   */
+  formerSlugs?: string[] | undefined;
   sortOrder: number;
   productCount: number;
   children: CategoryNode[];
@@ -701,6 +810,8 @@ export const categoryNodeSchema: z.ZodType<CategoryNode> = z.lazy(() =>
     id: uuidSchema,
     name: z.string(),
     slug: z.string(),
+    urlKey: z.string(),
+    formerSlugs: z.array(z.string()).optional(),
     sortOrder: z.number().int(),
     productCount: z.number().int().nonnegative(),
     children: z.array(categoryNodeSchema),
@@ -758,7 +869,7 @@ const baseProductRequestObject = z.object({
   /** Feature 174 (FR-014) — the Global description; `null` = none. */
   description: z.string().max(PRODUCT_DESCRIPTION_MAX).nullable(),
   categoryIds: z.array(uuidSchema),
-  attributeValues: z.record(z.string(), z.unknown()),
+  attributeValues: attributeValuesInputSchema,
   stockMode: stockModeSchema.optional(),
   visibility: productVisibilitySchema,
   // Feature 022 — accepted by the single-product PATCH and the bulk
@@ -766,8 +877,6 @@ const baseProductRequestObject = z.object({
   // `archivedAt` (FR-010); `draft` / `archived` are refused (FR-112).
   status: productStatusSchema.optional(),
   allowedOrganizationIds: z.array(uuidSchema).optional(),
-  assetIds: z.array(uuidSchema).optional(),
-  initialStock: z.number().int().nonnegative().optional(),
   /**
    * Feature 002 — Attribute Set the Product is wired to. Optional in the
    * request: when omitted, the system Default Set is used.
@@ -777,7 +886,8 @@ const baseProductRequestObject = z.object({
    * Feature 002 — virtual product download fields (data-model.md §1.1).
    * Exactly one MUST be set when type='virtual'; both MUST be null on
    * any other type. Refine below enforces the cross-field rule on the
-   * create-side; updates land it via service-layer guard (T047).
+   * create-side. An update that sends either one is held to it on the row it
+   * leaves (issue #3600): `422 VALIDATION_FAILED`, `details.field`.
    */
   downloadAssetId: uuidSchema.nullable().optional(),
   downloadUrl: z.string().url().max(2048).nullable().optional(),
@@ -826,22 +936,41 @@ const baseProductRequestObject = z.object({
   extensions: EntityExtensionsInputSchema.optional(),
 });
 
-export const createProductRequestSchema = baseProductRequestObject.refine(
-  (v) => {
-    const hasAsset = v.downloadAssetId != null;
-    const hasUrl = v.downloadUrl != null;
-    if (v.type === 'virtual') return hasAsset !== hasUrl; // exactly one of
-    return !hasAsset && !hasUrl; // non-virtual must have neither
-  },
-  {
-    message:
-      'virtual products require exactly one of `downloadAssetId` or `downloadUrl`; non-virtual products MUST have neither.',
-    path: ['downloadUrl'],
-  },
-);
+const downloadMatchesType = (v: {
+  type: ProductType;
+  downloadAssetId?: string | null | undefined;
+  downloadUrl?: string | null | undefined;
+}): boolean => {
+  const hasAsset = v.downloadAssetId != null;
+  const hasUrl = v.downloadUrl != null;
+  if (v.type === 'virtual') return hasAsset !== hasUrl; // exactly one of
+  return !hasAsset && !hasUrl; // non-virtual must have neither
+};
+const DOWNLOAD_MATCHES_TYPE = {
+  message:
+    'virtual products require exactly one of `downloadAssetId` or `downloadUrl`; non-virtual products MUST have neither.',
+  path: ['downloadUrl'],
+};
+
+export const createProductRequestSchema = baseProductRequestObject.refine(downloadMatchesType, DOWNLOAD_MATCHES_TYPE);
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 
-// `type` is immutable after creation (409 FIELD_IMMUTABLE if sent).
+/**
+ * Issues #3600, #3601 — the body of `PUT /api/v1/catalog/products/by-sku/:sku`: a create request
+ * that may leave out what a known product then keeps — its `description`, and both download fields
+ * of a virtual product. A new product without a description has none; a new virtual product still
+ * needs exactly one download field, which the route checks with {@link createProductRequestSchema}.
+ */
+export const upsertProductRequestSchema = baseProductRequestObject
+  .partial({ description: true })
+  .refine(
+    (v) => (v.downloadAssetId === undefined && v.downloadUrl === undefined) || downloadMatchesType(v),
+    DOWNLOAD_MATCHES_TYPE,
+  );
+export type UpsertProductRequest = z.infer<typeof upsertProductRequestSchema>;
+
+// `type` is immutable after creation: the stored type may be sent again, another
+// one is refused with 409 FIELD_IMMUTABLE.
 // Feature 012 / FR-016 — `sku` is now editable. Collision with another
 // product's or variant's SKU is refused with 409 SKU_ALREADY_EXISTS (tokens
 // `held_by_product` / `held_by_variant`, issue #624); snapshot tables on
@@ -849,7 +978,6 @@ export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 // frozen at snapshot time.
 export const updateProductRequestSchema = baseProductRequestObject
   .partial()
-  .omit({ type: true })
   .extend({
     /**
      * Feature 163 (FR-023) — the global publication window, inclusive at both
@@ -866,6 +994,16 @@ export const updateProductRequestSchema = baseProductRequestObject
     version: scopeVersionTokenSchema.optional(),
   });
 export type UpdateProductRequest = z.infer<typeof updateProductRequestSchema>;
+
+/**
+ * Issue #3600 — names a product create or update does not write because they have an endpoint of
+ * their own, which is the value. A request that sends one is refused with `422 VALIDATION_FAILED`,
+ * `details.field` and `details.endpoint`; `null` and an empty list ask for nothing and are accepted.
+ */
+export const PRODUCT_FIELDS_WRITTEN_ELSEWHERE = {
+  assetIds: 'POST /api/v1/admin/catalog/products/:productId/gallery',
+  initialStock: 'PUT /api/v1/admin/inventory/levels',
+} as const;
 
 // Admin batch-by-id lookup. The body carries the id set (deduped server-
 // side) plus optional pagination so callers can stream large lookups
@@ -914,10 +1052,67 @@ export type ProductStockFilter = z.infer<typeof productStockFilterSchema>;
  *   MODULE_DISABLED` while `inventory` is off, never ignored; the list answers
  *   `stockFilterAvailable: false` beside its page so a client does not offer it.
  */
+/** `specs/208-quote-line-editing/` R-8 — at most this many attribute keys per admin list request. */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_KEYS_MAX = 10;
+/** At most this many values for one attribute key. */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_VALUES_MAX = 20;
+/** At most this many values across every key of one request (S8). */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX = 50;
+
+/**
+ * `specs/208-quote-line-editing/` R-8 (Q-10, Q-12) — the admin list's attribute filter, as one entry per
+ * attribute key: OR within an entry's `values`, AND across entries and with every other filter.
+ *
+ * The key must name an attribute with `isFilterable = true` (else `400 FILTER_NOT_ALLOWED`, path
+ * `filter[attr.<key>]`) and each value must fit the attribute's type (a number parses, a boolean is
+ * `true`/`false`, a select or multiselect value is one of its options; else `400 VALIDATION_FAILED`).
+ * An attribute with `isVariantAxis = true` is matched on the product's live variants, every such key on
+ * one and the same variant; any other on the product's own values.
+ *
+ * On `GET /api/v1/admin/catalog/products` it is sent as repeatable `filter[attr.<key>]=<value>` query
+ * parameters; in the `resolve-ids` body as this list. A list rather than a record, so a key such as
+ * `__proto__` is refused by name instead of being dropped by an object parse — an ignored filter would
+ * hand "select all matching" more products than the list shows.
+ */
+export const adminProductAttributeFiltersSchema = z
+  .array(
+    z
+      .object({
+        key: z.string().min(1).max(200),
+        values: z.array(z.string().min(1).max(200)).min(1).max(ADMIN_PRODUCT_ATTRIBUTE_FILTER_VALUES_MAX),
+      })
+      .strict(),
+  )
+  .max(ADMIN_PRODUCT_ATTRIBUTE_FILTER_KEYS_MAX)
+  .superRefine((entries, ctx) => {
+    const seen = new Set<string>();
+    let terms = 0;
+    entries.forEach((entry, i) => {
+      if (seen.has(entry.key)) ctx.addIssue({ code: 'custom', path: [i, 'key'], message: 'Each attribute key may be named once.' });
+      seen.add(entry.key);
+      terms += entry.values.length;
+    });
+    if (terms > ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX) {
+      ctx.addIssue({ code: 'custom', path: [], message: `At most ${ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX} attribute values per request.` });
+    }
+  });
+export type AdminProductAttributeFilters = z.infer<typeof adminProductAttributeFiltersSchema>;
+
+/** Issue #3088 — the most stored slugs one admin products read takes. */
+export const ADMIN_PRODUCT_SLUGS_MAX = 50;
+
 export const adminProductListFiltersSchema = z.object({
   categoryId: uuidSchema.optional(),
   salesChannelId: uuidSchema.optional(),
   stock: productStockFilterSchema.optional(),
+  /** Spec 208 — {@link adminProductAttributeFiltersSchema}. */
+  attributeFilters: adminProductAttributeFiltersSchema.optional(),
+  /**
+   * Issue #3088 — `slugs=a,b` on the products list: exactly the products these stored slugs mean, by
+   * the Global key they have or one they had before. Each row then carries `formerSlugs`; match a
+   * slug to its row with `productHasSlug`.
+   */
+  slugs: z.array(z.string().min(1).max(160)).min(1).max(ADMIN_PRODUCT_SLUGS_MAX).optional(),
 });
 export type AdminProductListFilters = z.infer<typeof adminProductListFiltersSchema>;
 
@@ -968,7 +1163,7 @@ const bulkUpdateFieldsObject = z.object({
   // Feature 022 — assign (or clear, with null) the Attribute Set on every
   // selected product.
   attributeSetId: uuidSchema.nullable().optional(),
-  attributeValues: z.record(z.string(), z.unknown()).optional(),
+  attributeValues: attributeValuesInputSchema.optional(),
   /** Feature 155 — set (or unset) the returnable flag on every selected product. */
   returnable: z.boolean().optional(),
   /**
@@ -997,7 +1192,7 @@ export const bulkUpdateProductsRequestSchema = z.object({
   // code along with `details.maxBatchSize` / `details.recommendedSplitInto`.
   // An upper hard limit at 10_000 prevents pathological payloads from
   // ever reaching the cap check.
-  productIds: z.array(uuidSchema).min(1).max(10_000),
+  productIds: z.array(canonicalUuidSchema).min(1).max(10_000),
   fields: bulkUpdateFieldsObject.refine(
     (f) =>
       f.status !== undefined ||
@@ -1036,6 +1231,12 @@ export const bulkUpdateProductResultSchema = z.object({
       // completeness gate in `refuse` mode (FR-061).
       'scope_invalid',
       'completeness_gate',
+      // Spec 202 (FR-059) — a bulk edit never switches on a product on a governed sales channel
+      // (`PRODUCT_REACTIVATION_GOVERNED`); the product editor does.
+      'governed_reactivation',
+      // Issue #3268 — the product was left off a sales channel where another product has its URL
+      // key; `details.urlKeyConflicts` names each. What else the edit changed is in `changedFields`.
+      'url_key_taken',
     ])
     .optional(),
   details: z
@@ -1043,6 +1244,20 @@ export const bulkUpdateProductResultSchema = z.object({
       code: z.string().optional(),
       message: z.string().optional(),
       attribute: z.string().optional(),
+      urlKeyConflicts: z
+        .array(
+          z.object({
+            channelCode: z.string(),
+            key: z.string(),
+            /** The languages of the key on that channel, as text. */
+            language: z.string(),
+            /** Absent when the caller may not see the other product. */
+            productName: z.string().optional(),
+            /** The key is a former address of the other product. */
+            former: z.boolean().optional(),
+          }),
+        )
+        .optional(),
     })
     .optional(),
   changedFields: z.array(z.string()).optional(),
@@ -1196,12 +1411,32 @@ export const adminProductVariantSchema = z.object({
   updatedAt: z.string(),
 });
 export type AdminProductVariant = z.infer<typeof adminProductVariantSchema>;
-export const adminProductVariantsResponseSchema = z.object({ data: z.array(adminProductVariantSchema) });
+/**
+ * Issue #3579 — what is wrong with a stored variant's values, computed on each read: axes without a
+ * value, axes whose value they do not have, keys that are no variant axis of the product, and the
+ * ids of the other complete variants with the same values. All empty: nothing is.
+ */
+export const adminProductVariantProblemsSchema = z.object({
+  missingAxes: z.array(z.string()),
+  wrongValues: z.array(z.string()),
+  unknownKeys: z.array(z.string()),
+  sameValuesAs: z.array(z.string().uuid()),
+});
+export type AdminProductVariantProblems = z.infer<typeof adminProductVariantProblemsSchema>;
+export const adminProductVariantsResponseSchema = z.object({
+  data: z.array(
+    adminProductVariantSchema.extend({
+      problems: adminProductVariantProblemsSchema,
+      /** Issue #377 — the images of the product's gallery that show this variant. */
+      galleryItemIds: z.array(z.string().uuid()),
+    }),
+  ),
+});
 export type AdminProductVariantsResponse = z.infer<typeof adminProductVariantsResponseSchema>;
 
 export const createVariantRequestSchema = z.object({
   sku: z.string().min(1).max(255),
-  variantAttributeValues: z.record(z.string(), z.unknown()),
+  variantAttributeValues: attributeValuesInputSchema,
   stockLevel: z.number().int().nonnegative().optional(),
 });
 export type CreateVariantRequest = z.infer<typeof createVariantRequestSchema>;
@@ -1481,6 +1716,13 @@ export const createCategoryRequestSchema = z.object({
    * the administrator's rules inside the creating Command.
    */
   customFieldValues: customFieldValuesSchema.optional(),
+  /**
+   * Feature 214 (`contracts/admin-api.md` §3) — the category's Channel and Channel × language URL
+   * keys, written through the one key writer inside the creating Command. `slug` is the Global key.
+   */
+  channelUrlKeys: categoryChannelUrlKeysSchema.optional(),
+  /** Feature 214, ruling OQ-4a — keys whose shadowing of a URL redirects rule the operator confirmed. */
+  confirmRedirectShadows: categoryConfirmRedirectShadowsSchema.optional(),
 });
 export type CreateCategoryRequest = z.infer<typeof createCategoryRequestSchema>;
 
@@ -1504,7 +1746,14 @@ export const updateCategoryRequestSchema = z
     /** Feature 013 / US5 — Library Asset rendered as the category's main image. */
     mainImageAssetId: uuidSchema.nullable().optional(),
     /** Feature 055 — custom-field values for this category (validated on write). */
-    customFieldValues: z.record(z.string(), z.unknown()).optional(),
+    customFieldValues: customFieldValuesSchema.optional(),
+    /**
+     * Feature 214 (`contracts/admin-api.md` §3) — Channel and Channel × language URL keys. Absent ⇒
+     * no key row changes; listed entries are applied, the others are left as they are.
+     */
+    channelUrlKeys: categoryChannelUrlKeysSchema.optional(),
+    /** Feature 214, ruling OQ-4a — keys whose shadowing of a URL redirects rule the operator confirmed. */
+    confirmRedirectShadows: categoryConfirmRedirectShadowsSchema.optional(),
   })
   .strict();
 export type UpdateCategoryRequest = z.infer<typeof updateCategoryRequestSchema>;
@@ -1529,29 +1778,6 @@ export const PAGE_BUILDER_CONTENT_MAX_BYTES = 1_048_576;
  * is held to the same number.
  */
 export const CATEGORY_CONTENT_MAX_BYTES = PAGE_BUILDER_CONTENT_MAX_BYTES;
-
-/**
- * The UTF-8 length of a string, counted rather than encoded: this package
- * compiles for the admin, the storefront and the backend alike and declares
- * neither `TextEncoder` nor `Buffer`. A lone surrogate counts three bytes,
- * which is what an encoder writes for it.
- */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const unit = text.charCodeAt(index);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
-      const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else bytes += 3;
-    } else bytes += 3;
-  }
-  return bytes;
-}
 
 /**
  * The content an operator authors for a category's storefront page: one Page
@@ -1659,6 +1885,8 @@ export const adminProductContentAttributeSchema = z.object({
   label: z.record(z.string(), z.string()),
   labelDefault: z.string(),
   position: z.number().int().nonnegative(),
+  /** Issue #1336 — the attribute's admin access level (feature 175 FR-036); absent = `edit`. */
+  adminAccess: customFieldAdminAccessSchema.optional(),
   languages: z.array(adminProductContentLanguageStatusSchema),
 });
 export type AdminProductContentAttribute = z.infer<typeof adminProductContentAttributeSchema>;
@@ -1693,6 +1921,10 @@ export type AdminAttributeUsage = z.infer<typeof adminAttributeUsageSchema>;
  * **viewer's own** resolved unit price at quantity 1 — the figure the card
  * renders — never a stored base price, a channel price or anything a search
  * index carries.
+ *
+ * `-rating` (issue #2678) is best rated first, products without a rating last and newest first. It is
+ * offered where a listing's `capabilities.ratingOrdering` is `true`; anywhere else the listing is
+ * answered in its default order. There is no ascending member.
  */
 export const productListSortSchema = z.enum([
   'relevance',
@@ -1701,8 +1933,39 @@ export const productListSortSchema = z.enum([
   '-name',
   'price',
   '-price',
+  '-rating',
 ]);
 export type ProductListSort = z.infer<typeof productListSortSchema>;
+
+/**
+ * Issue #2678 — the rated products of one channel, as a statement for a `from (…)`: one row per
+ * product with at least one counted rating, columns `product_id` (uuid) and `score` (bigint, not
+ * negative, higher is better). `?` in `sql` binds `params` in order.
+ */
+export interface ListingRatedProducts {
+  readonly sql: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * Issue #2678 — where a listing's `-rating` order comes from. The contributor decides which ratings
+ * count and how a product with few of them is scored. It says nothing of who may see a product: the
+ * listing's own statement narrows the rows.
+ */
+export interface ListingRatingSource {
+  /** Asked at every read: a contributor that is off offers no rating order. */
+  readonly contributorModuleId: string;
+  /** Whether listings of this channel may be ordered by rating. */
+  offered(channelId: string): Promise<boolean>;
+  /** The rated products as this channel shows them in this language; `null` where the order is not offered. */
+  ratedProducts(input: { readonly channelId: string; readonly languageCode: string }): Promise<ListingRatedProducts | null>;
+}
+
+/** Container name: `catalogListingRatingSourceRegistry`. Owner: `catalog`. Contribution-only: push at boot. */
+export interface CatalogListingRatingSourceRegistryPort {
+  /** One source: a second one is refused with a logged error and without throwing. */
+  register(source: ListingRatingSource): void;
+}
 
 /** The two orderings feature 086 added, as a narrowing a consumer can reuse. */
 export function isPriceSort(sort: ProductListSort | undefined): sort is 'price' | '-price' {
@@ -1745,6 +2008,90 @@ export const productListIdsSchema = z
   ])
   .pipe(z.array(uuidSchema).min(1).max(PRODUCT_LIST_MAX_IDS));
 
+/**
+ * `specs/221-numbered-pagination/` — the largest page number the storefront listing accepts
+ * (`GET /api/v1/catalog/products?page=`).
+ */
+export const PRODUCT_LIST_MAX_PAGE = 25_000;
+
+/**
+ * `specs/221-numbered-pagination/` — the largest `limit` accepted beside `page`: the largest page
+ * size the reference storefront offers. With {@link PRODUCT_LIST_MAX_PAGE} it bounds a page's offset
+ * at 2.4 million rows. Without `page`, `limit` keeps its own rule (1 – 200).
+ */
+export const PRODUCT_LIST_PAGE_MAX_LIMIT = 96;
+
+const PRODUCT_LIST_PAGE_RANGE_ISSUE = `must be an integer between 1 and ${String(PRODUCT_LIST_MAX_PAGE)}`;
+
+/**
+ * `specs/221-numbered-pagination/` — `?page=`, a position in the listing's default ordering: an
+ * integer from 1 to {@link PRODUCT_LIST_MAX_PAGE}. A malformed, out-of-range or repeated value is
+ * refused (`400 VALIDATION_FAILED`) rather than dropped, because a caller asking for a page is a
+ * program, and silently answering page 1 would hide its bug.
+ */
+export const productListPageSchema = z.coerce
+  .number({ error: PRODUCT_LIST_PAGE_RANGE_ISSUE })
+  .int({ error: PRODUCT_LIST_PAGE_RANGE_ISSUE })
+  .min(1, { error: PRODUCT_LIST_PAGE_RANGE_ISSUE })
+  .max(PRODUCT_LIST_MAX_PAGE, { error: PRODUCT_LIST_PAGE_RANGE_ISSUE });
+
+/**
+ * The parameter a refusal of a `page` request names ({@link ProductListPageRefusal}): `page`, or
+ * `limit` for a page size above {@link PRODUCT_LIST_PAGE_MAX_LIMIT}.
+ *
+ * @extensible unknown values: report the refusal against the request as a whole.
+ */
+export type ProductListPageRefusalPath = 'page' | 'limit';
+
+/** One refusal of a `page` request: the parameter it names and the issue, as `VALIDATION_FAILED` details carry them. */
+export interface ProductListPageRefusal {
+  readonly path: ProductListPageRefusalPath;
+  readonly issue: string;
+}
+
+/**
+ * `specs/221-numbered-pagination/` FR-042 — what a listing request with `page` may not combine:
+ * `cursor`, `q`, `ids` or `changedSince` (each named), an ordering other than absent, `relevance` or
+ * `-createdAt`, or a price bound (one issue for both), and a `limit` above
+ * {@link PRODUCT_LIST_PAGE_MAX_LIMIT} (on `limit`). Empty without `page`, and empty for an admissible
+ * request. {@link productListQuerySchema} applies it; a hand parser of the same query applies it to
+ * what it read, so the two refuse alike.
+ */
+export function productListPageRefusals(query: {
+  readonly page?: number | undefined;
+  readonly cursor?: string | undefined;
+  readonly q?: string | undefined;
+  readonly ids?: unknown;
+  readonly changedSince?: string | undefined;
+  readonly sort?: string | undefined;
+  readonly minPrice?: number | undefined;
+  readonly maxPrice?: number | undefined;
+  readonly limit?: number | undefined;
+}): ProductListPageRefusal[] {
+  if (query.page === undefined) return [];
+  const refusals: ProductListPageRefusal[] = [];
+  for (const name of ['cursor', 'q', 'ids', 'changedSince'] as const) {
+    if (query[name] !== undefined) refusals.push({ path: 'page', issue: `cannot be combined with ${name}` });
+  }
+  const defaultOrder = query.sort === undefined || query.sort === 'relevance' || query.sort === '-createdAt';
+  if (!defaultOrder || query.minPrice !== undefined || query.maxPrice !== undefined) {
+    refusals.push({ path: 'page', issue: 'is available with the default ordering only' });
+  }
+  if (query.limit !== undefined && query.limit > PRODUCT_LIST_PAGE_MAX_LIMIT) {
+    refusals.push({ path: 'limit', issue: `must be at most ${String(PRODUCT_LIST_PAGE_MAX_LIMIT)} with page` });
+  }
+  return refusals;
+}
+
+/**
+ * Issue #3340 — which prices `minPrice` and `maxPrice` compare: `net`, or
+ * `displayed`, the ones the page shows this caller (gross where the cards show
+ * gross ones only). Absent is `net`, what the two always meant. Since issue #3438
+ * it is the basis of a price sort too.
+ */
+export const priceRangeBasisRequestSchema = z.enum(['net', 'displayed']);
+export type PriceRangeBasisRequest = z.infer<typeof priceRangeBasisRequestSchema>;
+
 export const productListQuerySchema = z
   .object({
     q: z.string().optional(),
@@ -1754,6 +2101,12 @@ export const productListQuerySchema = z
     cursor: z.string().optional(),
     sort: productListSortSchema.optional(),
     changedSince: isoDateTimeSchema.optional(),
+    /**
+     * `specs/221-numbered-pagination/` — the page of the listing's default ordering
+     * ({@link productListPageSchema}); absent, the listing is exactly what it was. Refused beside
+     * what {@link productListPageRefusals} names.
+     */
+    page: productListPageSchema.optional(),
 
     /**
      * Feature 086 — inclusive bounds on the **viewer's own** resolved unit
@@ -1766,6 +2119,7 @@ export const productListQuerySchema = z
      */
     minPrice: z.coerce.number().nonnegative().finite().optional(),
     maxPrice: z.coerce.number().nonnegative().finite().optional(),
+    priceBasis: priceRangeBasisRequestSchema.optional(),
   })
   .refine(
     (v) => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice,
@@ -1777,7 +2131,12 @@ export const productListQuerySchema = z
       message: 'minPrice must not exceed maxPrice',
       path: ['minPrice'],
     },
-  );
+  )
+  .superRefine((v, ctx) => {
+    for (const refusal of productListPageRefusals(v)) {
+      ctx.addIssue({ code: 'custom', message: refusal.issue, path: [refusal.path] });
+    }
+  });
 export type ProductListQuery = z.infer<typeof productListQuerySchema>;
 
 /**
@@ -1792,15 +2151,51 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
  * care, and a control that offers an ordering the API refuses is a worse defect
  * than no control.
  *
- * It is **not** on the filter-definitions endpoint, which is anonymous and
- * shared (FR-010): a per-viewer answer may not travel on a response whose cache
- * key omits the viewer.
+ * It is **not** on the filter-definitions endpoint, which is shared for
+ * anonymous callers (FR-010): a per-viewer answer may not travel on a response
+ * whose cache key omits the viewer.
  */
 export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
   priceOrdering: z.boolean(),
+  /**
+   * How this page shows prices to this viewer. Absent from an older backend, and where no price list
+   * answers.
+   */
+  priceDisplayMode: productResolvedPriceSchema.shape.displayMode.optional(),
+  /**
+   * Issue #3340 — which prices this request's `minPrice` and `maxPrice` compare, sent or not, so a page
+   * can label its fields. Absent from an older backend, which compares net ones.
+   */
+  priceRangeBasis: z.enum(['net', 'gross']).optional(),
+  /**
+   * Issue #2678 — may this page be ordered by rating (`sort=-rating`)? Absent from an older backend,
+   * which cannot.
+   */
+  ratingOrdering: z.boolean().optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
+
+/**
+ * `specs/221-numbered-pagination/` FR-041 — on a listing answer iff the request carried `page`: the
+ * page answered and its size. No total: the number of pages is the product count's
+ * ({@link productCountResponseSchema}).
+ */
+export const productListPageInfoSchema = z.object({
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type ProductListPageInfo = z.infer<typeof productListPageInfoSchema>;
+
+/**
+ * `specs/221-numbered-pagination/` FR-046 — `GET /api/v1/catalog/product-count`, which reads the
+ * listing's `filter[category]` and `filter[attr.<key>]`.
+ */
+export const productCountResponseSchema = z.object({
+  /** Products the caller may see in this listing, at most five minutes old; `null` = not computed in time. */
+  totalItems: z.number().int().nonnegative().nullable(),
+});
+export type ProductCountResponse = z.infer<typeof productCountResponseSchema>;
 
 // --- Notify-when-available --------------------------------------------------
 
@@ -1947,6 +2342,14 @@ export const reorderGalleryRequestSchema = z
   })
   .strict();
 export type ReorderGalleryRequest = z.infer<typeof reorderGalleryRequestSchema>;
+
+/** Issue #377 — the variants one image of the gallery shows; an empty list: none in particular. */
+export const setGalleryItemVariantsRequestSchema = z
+  .object({
+    variantIds: z.array(uuidSchema).max(5_000),
+  })
+  .strict();
+export type SetGalleryItemVariantsRequest = z.infer<typeof setGalleryItemVariantsRequestSchema>;
 
 // --- Feature 002 — Attachments (US3) ----------------------------------------
 
@@ -2110,11 +2513,23 @@ export type ReorderPackagingUnitsRequest = z.infer<typeof reorderPackagingUnitsR
 export const productLinkKindSchema = z.enum(['related', 'up_sell', 'cross_sell']);
 export type ProductLinkKind = z.infer<typeof productLinkKindSchema>;
 
+/**
+ * `specs/208-quote-line-editing/` R-5 — every stored link kind, as the admin HTTP surface reads and
+ * writes it: the three public kinds plus `accessory`, which is admin-only (it drives quote accessory
+ * suggestions) and never reaches a storefront, API-key or port read (FR-035).
+ *
+ * Deliberately a second schema, not a fourth member of {@link productLinkKindSchema}: that set sits in
+ * read positions of published ports (`CatalogProductLinkRow.kind`), where a new member is a break.
+ * Use this one in admin HTTP schemas only.
+ */
+export const adminProductLinkKindSchema = z.enum(['related', 'up_sell', 'cross_sell', 'accessory']);
+export type AdminProductLinkKind = z.infer<typeof adminProductLinkKindSchema>;
+
 export const productLinkSchema = z.object({
   id: uuidSchema,
   sourceProductId: uuidSchema,
   targetProductId: uuidSchema,
-  kind: productLinkKindSchema,
+  kind: adminProductLinkKindSchema,
   position: z.number().int().nonnegative(),
 });
 export type ProductLink = z.infer<typeof productLinkSchema>;
@@ -2129,8 +2544,8 @@ export const bulkCreateLinksRequestSchema = z.object({
   links: z
     .array(
       z.object({
-        targetProductId: uuidSchema,
-        kind: productLinkKindSchema,
+        targetProductId: canonicalUuidSchema,
+        kind: adminProductLinkKindSchema,
         position: z.number().int().nonnegative().optional(),
       }),
     )
@@ -2163,7 +2578,7 @@ export type GroupedItem = z.infer<typeof groupedItemSchema>;
 
 export const createGroupedItemRequestSchema = z
   .object({
-    childProductId: uuidSchema,
+    childProductId: canonicalUuidSchema,
     quantity: z.number().int().positive(),
     position: z.number().int().nonnegative().optional(),
   })
@@ -2224,7 +2639,7 @@ export type UpdateBundleSlotRequest = z.infer<typeof updateBundleSlotRequestSche
 
 export const createBundleSlotOptionRequestSchema = z
   .object({
-    optionProductId: uuidSchema,
+    optionProductId: canonicalUuidSchema,
     defaultQuantity: z.number().int().positive().optional(),
     position: z.number().int().nonnegative().optional(),
   })
@@ -2288,6 +2703,8 @@ export const productLinkSummarySchema = z.object({
     name: z.string(),
     primaryAssetUrl: z.string().nullable(),
     price: moneySchema.nullable(),
+    /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+    vatRate: z.number().finite().nonnegative().nullable().optional(),
   }),
 });
 export type ProductLinkSummary = z.infer<typeof productLinkSummarySchema>;
@@ -2572,6 +2989,10 @@ export interface CatalogCategoryRecord {
   id: string;
   parentCategoryId: string | null;
   name: Record<string, string>;
+  /**
+   * The category's **Global URL key** (feature 214), unique among live categories. Its Channel and
+   * Channel × language keys are read with {@link CatalogCategoryReadPort.effectiveUrlKeys}.
+   */
   slug: string;
   sortOrder: number;
   metaTitleOverride: Record<string, string> | null;
@@ -2611,6 +3032,17 @@ export interface CatalogProductVariantRecord {
   updatedAt: Date;
 }
 
+/**
+ * Issue #3558 — what a buyer reads for a variant: its SKU and, by language tag, its label
+ * ("Colour: Red · Size: M"). `labels` has every language that was asked for; a text with no
+ * translation is the attribute's default one.
+ */
+export interface CatalogVariantDescription {
+  readonly variantId: string;
+  readonly sku: string;
+  readonly labels: Readonly<Record<string, string>>;
+}
+
 /** A packaging unit — "box of 12" — a cart line may be placed in. */
 export interface CatalogPackagingUnitRecord {
   id: string;
@@ -2635,11 +3067,28 @@ export interface CatalogProductLinkRow {
 }
 
 /**
+ * `specs/208-quote-line-editing/` R-5 — an admin-only accessory link
+ * ({@link CatalogProductReadPort.listAccessoryLinksBySourceIds}). It carries no `kind`: every row is an
+ * accessory, and the public {@link ProductLinkKind} stays closed.
+ */
+export interface CatalogAccessoryLinkRow {
+  id: string;
+  sourceProductId: string;
+  targetProductId: string;
+  position: number;
+}
+
+/**
  * A product as pricing resolves it ({@link CatalogProductReadPort.listPricingRefs}):
  * the id, and the attribute values an attribute row of a price book matches.
  */
 export interface CatalogProductPricingRef {
   id: string;
+  /**
+   * The product's type, which decides its VAT rate (issue #3438). A provider that leaves it out keeps
+   * the price sort on net prices.
+   */
+  type?: ProductType;
   attributeValues: Record<string, unknown>;
 }
 
@@ -2671,6 +3120,37 @@ export interface CatalogProductValueOverrideRecord {
 export interface CatalogProductLookupOptions {
   liveOnly?: boolean;
   activeOnly?: boolean;
+}
+
+/**
+ * Issue #3410 — how {@link CatalogProductReadPort.findBySkus} and
+ * {@link CatalogProductReadPort.findVariantsBySkus} compare a requested SKU with a stored one.
+ *
+ * - `'exact'` (the default, and the answer when the option is absent): the SKU as written. A SKU
+ *   is unique case-sensitively, so `DEMO-X` and `demo-x` may both be live and are two SKUs.
+ * - `'insensitive'`: equal ignoring letter case, as Postgres `lower()` compares them. Only live
+ *   rows (`deletedAt` null) are candidates, and every one is answered — not one per SKU — so a
+ *   caller grouping the answer by the lower-cased SKU sees whether a requested SKU matched one row
+ *   or several.
+ */
+export interface CatalogSkuMatchOptions {
+  matchCase?: 'exact' | 'insensitive';
+}
+
+/**
+ * Issue #3410 — what a `matchCase: 'insensitive'` answer of
+ * {@link CatalogProductReadPort.findBySkus} / {@link CatalogProductReadPort.findVariantsBySkus}
+ * adds to each row, and the only thing a caller should group it by.
+ *
+ * `matchedSkus` is every requested SKU, as the caller wrote it, that this row's SKU equals
+ * ignoring letter case, as Postgres compares them: `lower(stored) = lower(requested)`, both
+ * lowered by the database. Never re-derive it with JavaScript's `toLowerCase()`, which lowers some
+ * characters differently (`İ`, U+0130, is `i` in the database and `i` + U+0307 in JavaScript), so
+ * two rows could count as one or a row miss its requested SKU. Each requested SKU appears once,
+ * sorted. An exact answer — no `matchCase`, or `'exact'` — never carries the field.
+ */
+export interface CatalogSkuMatch {
+  matchedSkus?: readonly string[];
 }
 
 /**
@@ -2716,11 +3196,20 @@ export interface CatalogProductReadPort {
     sku: string,
     options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogProductRecord> | null>;
-  /** At most one product per SKU, chosen as {@link findBySku} chooses it. */
+  /**
+   * At most one product per SKU, chosen as {@link findBySku} chooses it.
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live product whose SKU equals one of `skus` ignoring letter case, an exact match
+   * among them, each with its own stored SKU; `liveOnly` is implied, and `activeOnly` and `include`
+   * apply as without it. Each row then carries `matchedSkus` ({@link CatalogSkuMatch}): the
+   * requested SKUs it matched, as the database lowers them. Without `matchCase`, the lookup is
+   * exact, as it always was, and no row carries `matchedSkus`.
+   */
   findBySkus(
     skus: readonly string[],
-    options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
-  ): Promise<WithEntityExtensions<CatalogProductRecord>[]>;
+    options?: CatalogProductLookupOptions & EntityExtensionReadOptions & CatalogSkuMatchOptions,
+  ): Promise<Array<WithEntityExtensions<CatalogProductRecord> & CatalogSkuMatch>>;
   /** `count === ids.length` existence check, without loading the rows. */
   countByIds(ids: readonly string[]): Promise<number>;
   /** Every product, ordered by sku — the bulk export and the price-list backfill. */
@@ -2743,13 +3232,31 @@ export interface CatalogProductReadPort {
   /**
    * At most one variant per SKU: the live one, else the most recently deleted. A variant is
    * deleted with its product and its SKU may then be reused (issue #693).
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live variant whose SKU equals one of `skus` ignoring letter case, each with its
+   * own stored SKU and with `matchedSkus` ({@link CatalogSkuMatch}). Without `matchCase`, the
+   * lookup is exact, as it always was, and no row carries `matchedSkus`.
    */
-  findVariantsBySkus(skus: readonly string[]): Promise<CatalogProductVariantRecord[]>;
+  findVariantsBySkus(
+    skus: readonly string[],
+    options?: CatalogSkuMatchOptions,
+  ): Promise<Array<CatalogProductVariantRecord & CatalogSkuMatch>>;
   /** A variant, but only if it belongs to that parent. */
   findVariantInProduct(
     parentProductId: string,
     variantId: string,
   ): Promise<CatalogProductVariantRecord | null>;
+
+  /**
+   * Issue #3558 — the SKU and the label of the given variants, as they are now, in each of
+   * `languages`. The attributes stand in the order of the product's attribute set. An id with no
+   * variant contributes nothing. No policy: a caller names only variants of lines it has vetted.
+   */
+  describeVariants(
+    variantIds: readonly string[],
+    languages: readonly string[],
+  ): Promise<CatalogVariantDescription[]>;
 
   /** A packaging unit, but only if it belongs to that product. */
   findPackagingUnitInProduct(
@@ -2769,11 +3276,26 @@ export interface CatalogProductReadPort {
    */
   listPackagingUnitsByProductIds(productIds: readonly string[]): Promise<CatalogPackagingUnitRecord[]>;
 
-  /** Links out of the given products, optionally narrowed to one kind. */
+  /**
+   * Links out of the given products, optionally narrowed to one kind. Only the public kinds
+   * (`related`, `up_sell`, `cross_sell`): an admin-only `accessory` link is never returned
+   * (`specs/208-quote-line-editing/` FR-035) — read those through {@link listAccessoryLinksBySourceIds}.
+   */
   listLinksBySourceIds(
     sourceProductIds: readonly string[],
     kind?: ProductLinkKind,
   ): Promise<CatalogProductLinkRow[]>;
+
+  /**
+   * `specs/208-quote-line-editing/` R-5 — the admin-only `accessory` links out of the given products,
+   * ordered by `position`, then id. Unknown ids contribute nothing. The target's status, archive and
+   * deletion are not consulted: the caller filters the targets it reads.
+   *
+   * **No policy, like every method of this port: it answers for any id.** Callers MUST pass only
+   * product ids they have already vetted (an administrator's visible products, or lines of a document
+   * the caller owns). Accessory links are admin data: never surface them to a buyer.
+   */
+  listAccessoryLinksBySourceIds(sourceProductIds: readonly string[]): Promise<CatalogAccessoryLinkRow[]>;
 
   /**
    * Attribute-value overrides for the given products — every channel's, or
@@ -2784,6 +3306,25 @@ export interface CatalogProductReadPort {
     productIds: readonly string[],
     options?: CatalogValueOverrideLookupOptions,
   ): Promise<CatalogProductValueOverrideRecord[]>;
+
+  /**
+   * The **stored** channel status (scope level `channel`, feature 163) of each product on
+   * `salesChannelId`: `'active'` / `'inactive'`, or `null` when the cell inherits the global status
+   * (no row, or a row whose status is `null`). Every id asked for is a key; an unknown id answers
+   * `null`. Per-language statuses are not consulted, and no membership, archive or deletion filter
+   * applies — the effective channel status is `stored ?? product.status`, the caller's to compose.
+   *
+   * `options.em` (a MikroORM `EntityManager`, typed `unknown` here because contracts take no ORM
+   * dependency) runs the read on the caller's transaction, so a writer records the value its own
+   * transaction sees. Added by `specs/202-product-visibility-rules/` R-11 (the admission records the
+   * effective channel status); `productRuleGovernancePort.excludedOnlyByRule` (gated, Phase 9b) can
+   * read the same cell through it.
+   */
+  listChannelStatuses(
+    salesChannelId: string,
+    productIds: readonly string[],
+    options?: { em?: unknown },
+  ): Promise<Map<string, ProductScopeStatus | null>>;
 
   /**
    * The ids of products whose own attribute value selects `value` — feature
@@ -2836,6 +3377,13 @@ export interface CatalogProductMembership {
 /** {@link CatalogProductReadPort.pageProductsByAdminName}'s query. */
 export interface CatalogAdminNamePageQuery {
   readonly membership: CatalogProductMembership;
+  /**
+   * Spec 202 (T043, TM-3) — whose products the page may name: the caller's admin visibility
+   * scope, applied inside the statement (page and total). Optional so the port stays compatible:
+   * absent reads as the system scope (nothing narrowed). An admin caller always passes it —
+   * `price_lists` holds that with a test.
+   */
+  readonly scope?: AdminProductVisibilityScope;
   readonly search?: string | null;
   readonly offset: number;
   readonly limit: number;
@@ -2906,6 +3454,22 @@ export interface CatalogCategoryReadPort {
     categoryId: string,
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogCategoryRecord>[]>;
+  /**
+   * Which of `categoryIds` the sales channel shows (issue #2680): each one that is reachable —
+   * live, active, every ancestor live and active — and, on a channel with category assignments,
+   * assigned together with every ancestor. A channel with no assignments shows every reachable
+   * category. `channelId` is a resolved channel; ids not shown are simply absent from the set.
+   */
+  servedOnChannel(categoryIds: readonly string[], channelId: string): Promise<Set<string>>;
+
+  /**
+   * Whether the sales channel has any assignment of a live category, that is whether it shows only
+   * its assigned categories (`true`) or every category (`false`) under the rule of
+   * {@link servedOnChannel}. An assignment of a deleted category does not count (ruling on
+   * PR #2921), so a channel whose only assigned categories are deleted answers `false`. A channel id
+   * that names no channel has no assignments and answers `false`.
+   */
+  channelRestrictsCategories(channelId: string): Promise<boolean>;
 
   /**
    * The category assignments of the given products (feature 075 / D-87).
@@ -2935,6 +3499,14 @@ export interface CatalogCategoryReadPort {
    * A caller that wants the live set narrows the rows it gets back.
    */
   listProductIdsInSubtree(categoryId: string): Promise<string[]>;
+
+  /**
+   * {@link listProductIdsInSubtree} over a set: the distinct ids of the products assigned to any of
+   * `categoryIds` or to any category below one of them, in one read (issue #2680). Structural in
+   * the same way. An empty set answers `[]`. **A required method**: an implementation of
+   * `CatalogCategoryReadPort`, and a test double of it, must add it.
+   */
+  listProductIdsInSubtrees(categoryIds: readonly string[]): Promise<string[]>;
 
   /**
    * Ids of the products assigned to `categoryId` itself — not to anything below
@@ -2992,6 +3564,29 @@ export interface CatalogCategoryReadPort {
   countLiveProductsByCategory(
     categoryIds: readonly string[],
   ): Promise<CatalogCategoryProductCount[]>;
+  /**
+   * Feature 214 — the effective URL key per channel language of each live category: its
+   * Channel × language key, else its Channel key, else its Global key (`slug`). Every live category
+   * is answered for every language of the channel, also one the channel does not show (a key is
+   * stored whether or not it is shown; {@link servedOnChannel} answers that, issue #2680).
+   * **Applies no reachability**: an inactive category, or one under an inactive ancestor, still has
+   * keys here; a caller that links filters `isActive` and the ancestors itself. An unknown channel
+   * answers an empty map. One statement per id chunk.
+   *
+   * categoryId → languageCode (the channel's spelling) → effective key.
+   */
+  effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
+  /**
+   * Feature 218 (`specs/218-filter-landing-pages/contracts/sources-and-events.md` §6) — for each
+   * **reachable** category among the ids (live, active, every ancestor the same — the tree's rule),
+   * its effective logical path (`/c/<key>`) per language of the channel. Only
+   * the categories the channel shows are answered, by the rule of {@link servedOnChannel} (#2680).
+   * Every other id, and every id on an unknown channel, is absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
+   * paths are exactly the ones the category route and its address source answer.
+   *
+   * categoryId → languageCode (the channel's spelling) → logical path.
+   */
+  reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
 }
 
 /** One category's live product count — see `countLiveProductsByCategory`. */
@@ -3016,17 +3611,48 @@ export interface CatalogCategoryProductCount {
  * One row of a categories import.
  *
  * Absent fields are left unchanged on an existing row; `parentSlug: null` means
- * root. `slug` addresses the row: a slug that exists is updated, one that does
- * not is created, and a slug introduced earlier in the same call resolves as a
- * parent for a later one.
+ * root. Without `id`, `slug` addresses the row: a slug that exists is updated,
+ * one that does not is created, and a slug introduced earlier in the same call
+ * resolves as a parent for a later one. Slugs are compared after the URL-key
+ * normalisation (NFC, lower case), so `Buty` names the category `buty`.
  */
 export interface CategoryImportRow {
+  /**
+   * Feature 214 (ruling OQ-3) — when set, the row is matched by id: it must name a live category
+   * (an unknown id is a row error), and a `slug` different from the category's renames its Global
+   * URL key.
+   */
+  id?: string;
+  /** The category's Global URL key (feature 214). */
   slug: string;
   parentSlug?: string | null;
   sortOrder?: number;
   /** Per-locale, merged into the stored JSONB rather than replacing it. */
   name?: Record<string, string>;
   isActive?: boolean;
+  /**
+   * Feature 214 — the row's Channel and Channel × language keys (`channelId` non-null), applied
+   * through catalog's one key writer in **integration** mode: a key another category holds, or a
+   * new key beyond the call's 1 000th, is not written and is reported as a `fieldErrors` entry under
+   * its `column`; the row's other fields apply.
+   */
+  urlKeys?: readonly CategoryImportUrlKey[];
+}
+
+/** One scoped key of a {@link CategoryImportRow}, and the file column it came from. */
+export interface CategoryImportUrlKey extends CategoryUrlKeyWrite {
+  channelId: string;
+  /** Echoed in `BulkImportReport.fieldErrors[].column`; absent → `urlKey@<channel id>[/<language>]`. */
+  column?: string;
+}
+
+/** Feature 214 — one own Channel or Channel × language key of a category, as the categories export writes it. */
+export interface CategoryUrlKeyExportRow {
+  categoryId: string;
+  channelId: string;
+  /** `null` for the Channel key. */
+  languageCode: string | null;
+  key: string;
 }
 
 /**
@@ -3050,8 +3676,16 @@ export interface ProductImportRow {
   cells?: ProductImportCell[];
 }
 
-/** One cell of a {@link ProductImportRow}: a scoped write and the file column it came from. */
-export interface ProductImportCell extends ProductScopedWriteCell {
+/**
+ * One cell of a {@link ProductImportRow}: a scoped write and the file column it came from.
+ *
+ * Spec 216 (research R-14) — `field` also takes any SEO column family (`seo:<field>`, a row of
+ * `SEO_PRODUCT_FILE_COLUMNS`), so a column added to that table later reaches `importProducts` with
+ * no type change. A parameter type only (write direction): `FieldPath`, which published answers
+ * carry, is not widened.
+ */
+export interface ProductImportCell extends Omit<ProductScopedWriteCell, 'field'> {
+  field: FieldPath | SeoColumnFamily;
   /** Echoed in `BulkImportReport.fieldErrors[].column`; absent → `<field>@<scope>`. */
   column?: string;
 }
@@ -3075,6 +3709,19 @@ export interface ScopedValuesExport {
   columns: Array<{ field: FieldPath; channelId: string; channelCode: string; languageCode: string | null }>;
   /** Product id → column key ({@link scopedColumn}) → the own value there. A scope that inherits is absent (`INHERIT`). */
   values: Record<string, Record<string, ScopedExportValue>>;
+  /**
+   * Spec 216 (`contracts/ports.md` §4) — the Global SEO columns (`seo:<field>`) at which any product
+   * holds an own Global value, in `SEO_PRODUCT_FILE_COLUMNS` position order; each product's value in
+   * {@link values} under the column, absent where the product holds none (the file cell is empty,
+   * never `INHERIT`). Absent while `seo` is off or the export asks for `columns: 'catalog'`.
+   */
+  globalColumns?: Array<{ field: SeoColumnFamily }>;
+  /**
+   * Spec 216 — every Channel and Channel × language SEO column (`seo:<field>@<channel code>[/<language>]`)
+   * at which any product holds an own value, ordered by table position, channel code, then the channel
+   * scope before its languages; values in {@link values}. SEO columns never enter {@link columns}.
+   */
+  seoScopedColumns?: Array<{ field: SeoColumnFamily; channelId: string; channelCode: string; languageCode: string | null }>;
 }
 
 /** The products-file column of a scope: `<field>@<channel code>` or `<field>@<channel code>/<language>`. */
@@ -3096,7 +3743,22 @@ export function scopedColumn(field: string, channelCode: string, languageCode: s
  * say, not this line's: a module declaring `nonDeactivatable` never enters one.
  */
 export interface CatalogBulkImportPort {
+  /**
+   * All-or-nothing per call (one `catalog.categories.import` Command): a row error — an unknown
+   * `id` or `parentSlug`, a slug outside the URL-key grammar, a taken Global key on a new category —
+   * applies nothing. Feature 214: keys go through catalog's one writer in integration mode, so a
+   * taken scoped key, a taken Global key on a rename and a new key beyond the call's 1 000th are
+   * `fieldErrors` entries (`CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN`, `limit_reached`) and the
+   * rest applies. Each category whose keys changed announces `category.url_keys.updated.v1`, and
+   * `category.updated.v1` too when its Global key changed.
+   */
   importCategories(rows: readonly CategoryImportRow[]): Promise<BulkImportReport>;
+  /**
+   * Feature 214 — every live category's own Channel and Channel × language keys, for the categories
+   * export's `urlKey@<channel code>[/<language>]` columns. A key of a language its channel no longer
+   * offers is included; the caller has no column for it.
+   */
+  exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>;
   /**
    * Feature 174 (`contracts/import-profiles-and-csv.md` §2) — **per product**: each row applies in
    * its own Command `product.scoped_values.import` (one audit entry, `source: 'import_export'`), so
@@ -3110,9 +3772,27 @@ export interface CatalogBulkImportPort {
    * `dryRun` validates every row and cell the same way and writes nothing (URL keys are checked
    * for grammar only).
    */
-  importProducts(rows: readonly ProductImportRow[], options?: { dryRun?: boolean }): Promise<BulkImportReport>;
-  /** Feature 174 (FR-043, FR-114) — the scoped columns of a products export, and their own values. */
-  exportScopedValues(): Promise<ScopedValuesExport>;
+  importProducts(
+    rows: readonly ProductImportRow[],
+    options?: {
+      dryRun?: boolean;
+      /**
+       * Spec 216 (FR-010 – FR-013) — the run's profile allows SEO columns. `seo:<field>` cells are
+       * written only with `writeSeo`, through `seo`'s write port inside the row's Command; with `seo`
+       * absent they are refused `not_supported` and the rest applies. Without it every `seo:<field>`
+       * cell is refused `not_supported`, as on the connector path.
+       */
+      writeSeo?: boolean;
+    },
+  ): Promise<BulkImportReport>;
+  /**
+   * Feature 174 (FR-043, FR-114) — the scoped columns of a products export, and their own values.
+   * Spec 216 (`contracts/products-csv-seo.md` §6): `columns` chooses what the file carries — `all`
+   * (default) the catalog columns and, while `seo` is present, the SEO columns
+   * ({@link ScopedValuesExport.globalColumns}, {@link ScopedValuesExport.seoScopedColumns}); `catalog`
+   * no SEO column; `seo` the SEO columns only (`columns` empty).
+   */
+  exportScopedValues(options?: { columns?: 'all' | 'catalog' | 'seo' }): Promise<ScopedValuesExport>;
   /**
    * Feature 172 (FR-041) — the keys of the Page Builder content attributes. A
    * products file may not carry a value under one: content is authored on the
@@ -3223,7 +3903,7 @@ export interface CatalogAttributeOptionLabels {
   labelDefault: string;
 }
 
-/** Which of the three quick-search predicates a hit satisfied. */
+/** Which of the three quick-search predicates a hit satisfied; `sku` is the product's SKU or one of its variants'. */
 export type CatalogQuickSearchField = 'sku' | 'name' | 'attribute';
 
 export interface CatalogQuickSearchParams {
@@ -3266,8 +3946,20 @@ export interface CatalogQuickSearchHit {
    */
   name: string;
   status: ProductStatus;
+  /** Issue #3558 — a `configurable` product is ordered as one of its variants. */
+  type: ProductType;
   matchedOn: CatalogQuickSearchField[];
+  /**
+   * Issue #3855 — the variants of a `configurable` product whose SKU matched, in SKU order, at most
+   * {@link CATALOG_QUICK_SEARCH_VARIANTS_MAX}. A variant is named only when its SKU says more than
+   * the product's: a needle the product's own SKU contains names none, unless it is the variant's
+   * whole SKU. Absent when none is named.
+   */
+  matchedVariants?: Array<{ variantId: string; sku: string }>;
 }
+
+/** The most variants of one product a quick-search hit names. */
+export const CATALOG_QUICK_SEARCH_VARIANTS_MAX = 10;
 
 /**
  * Container name: `catalogQuickSearchPort`. Owner: `catalog`.
@@ -3476,7 +4168,7 @@ export type CatalogProductCreateInput = Omit<CreateProductRequest, 'extensions'>
  * product's editor version (`products.scope_version`, which the admin `PATCH`
  * takes as `version`); `update` and `setCustomFieldValues` honour it, and a
  * product that has moved on is refused `409 VERSION_CONFLICT`. Every other
- * method ignores it. `source` is recorded on the audit entry beside the actor;
+ * method ignores it. `source` is recorded as the audit entry's `callerSource`, beside the actor;
  * a code outside `aggregateCommandSourceSchema` is refused
  * `422 VALIDATION_FAILED` before anything is read or written. `extensions`
  * reach the method's Command: `create`, `update`, `setCustomFieldValues` and
@@ -3516,13 +4208,22 @@ export interface CatalogProductCommandPort {
   restore(id: string, options?: AggregateCommandOptions): Promise<CatalogProductRecord>;
   /** `product.delete` (soft); `409 PRODUCT_DELETE_BLOCKED` while an order or cart line names it. */
   delete(id: string, options?: AggregateCommandOptions): Promise<void>;
-  /** `product_variant.create`; `400 PRODUCT_TYPE_MISMATCH` unless the product is `configurable`. */
+  /**
+   * `product_variant.create`; `400 PRODUCT_TYPE_MISMATCH` unless the product is `configurable`.
+   *
+   * Issue #3579 — a value that is sent must be right: `400 ATTRIBUTE_VALUE_REJECTED` names in its
+   * details the key that is no variant axis of the product (`not_variant_axis`) or the axis and the
+   * value it does not have (`variant_value_not_allowed`). A text that is exactly one number is stored as the number on a number
+   * axis, and a number as its text on a text axis. A missing axis is accepted, and so are the
+   * values another variant has: two variants can exchange theirs in two writes. Both are marked in the
+   * admin until it is resolved.
+   */
   createVariant(
     productId: string,
     req: CreateVariantRequest,
     options?: AggregateCommandOptions,
   ): Promise<CatalogProductVariantRecord>;
-  /** `product_variant.update`; `404 NOT_FOUND` for a variant that is not the product's. */
+  /** `product_variant.update`; `404 NOT_FOUND` for a variant that is not the product's. The values are checked as in `createVariant`; one that is stored may be sent again. */
   updateVariant(
     productId: string,
     variantId: string,
@@ -3701,6 +4402,17 @@ export const categoryDeletedEventSchema = z.object({
 export type CategoryDeletedEvent = z.infer<typeof categoryDeletedEventSchema>;
 
 /**
+ * `category.url_keys.updated.v1` payload — feature 214 (`contracts/ports-and-events.md` §5): a
+ * key write changed one of the category's URL keys (the admin create and update, the command port's
+ * `setUrlKeys`, the categories import, the upgrade's announcement). A write that changed the Global
+ * key emits `category.updated.v1` as well. Internal: not offered to webhooks.
+ */
+export const categoryUrlKeysUpdatedEventSchema = z.object({
+  categoryId: z.string().uuid(),
+});
+export type CategoryUrlKeysUpdatedEvent = z.infer<typeof categoryUrlKeysUpdatedEventSchema>;
+
+/**
  * Container name: `catalogCategoryCommandPort`. Owner: `catalog`
  * (`specs/186-aggregate-ports/` US8, D-293, issue #1826).
  *
@@ -3725,12 +4437,16 @@ export type CategoryDeletedEvent = z.infer<typeof categoryDeletedEventSchema>;
  * **Inputs and refusals are the admin route's**, as the platform's `HttpError`
  * with its `code`: `422 VALIDATION_FAILED` for an input outside the route's
  * schema, `404 NOT_FOUND` for an unknown, soft-deleted or malformed id or
- * parent, `409 CATEGORY_SLUG_TAKEN`, `409 CATEGORY_MOVE_CYCLE`,
+ * parent, `409 CATEGORY_SLUG_TAKEN` (feature 214: the Global key is unique among all live
+ * categories and their Channel and Channel × language keys), `409 CATEGORY_URL_KEY_TAKEN`,
+ * `422 SCOPE_INVALID`, `409 CATEGORY_MOVE_CYCLE`,
  * `409 CATEGORY_HAS_CHILDREN`, `422 CUSTOM_FIELD_VALUE_INVALID`.
  *
  * **Options** ({@link AggregateCommandOptions}): `expectedVersion` is
  * **ignored** — a category has no `version` column and no admin route checks
- * one. `source` is recorded on the audit entry beside the actor; a code
+ * one — but a value that is not a non-negative integer is refused
+ * `422 VALIDATION_FAILED` before anything is read or written, as
+ * {@link CatalogProductCommandPort} refuses it. `source` is recorded as the audit entry's `callerSource`, beside the actor; a code
  * outside `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED`
  * before anything is read or written. `extensions` reaches the command hooks
  * of the action; no category action is declared hookable, so today every key
@@ -3761,7 +4477,8 @@ export interface CatalogCategoryCommandPort {
   /**
    * `category.update` — the admin `PATCH`; an absent key is left as it is.
    * `customFieldValues` is a patch merged over the stored bag and validated
-   * with the administrator's rules, as in the admin editor. A slug in the
+   * with the administrator's rules, as in the admin editor; a key whose value
+   * is `undefined` counts as absent, and `null` clears the field. A slug in the
    * input must pass the admin schema's kebab-case pattern.
    */
   update(id: string, input: UpdateCategoryInput, options?: AggregateCommandOptions): Promise<CatalogCategoryRecord>;
@@ -3793,7 +4510,9 @@ export interface CatalogCategoryCommandPort {
    * `category.inventory_thresholds.set` — the category's three inventory
    * display-band thresholds, as `inventory`'s threshold admin sets them
    * (research R-20.3). An absent key is left alone and `null` clears the
-   * override; a patch that changes nothing writes and records nothing. Emits
+   * override; a patch that changes nothing writes and records nothing. A value
+   * is an integer or an integer written as a string (`"5"`); a key other than
+   * the three is ignored; a non-integer is refused `422 VALIDATION_FAILED`. Emits
    * no event: no product document carries the thresholds.
    */
   setInventoryThresholds(
@@ -3801,6 +4520,22 @@ export interface CatalogCategoryCommandPort {
     patch: CategoryInventoryThresholdPatch,
     options?: AggregateCommandOptions,
   ): Promise<CatalogCategoryRecord>;
+  /**
+   * Feature 214 — `category.url_keys.set`: the category's keys at the scopes named, in
+   * **integration mode**: a key another category holds is not written and is reported; the rest is
+   * written. One audited Command per call (ambient actor, no permission checked — the caller's own
+   * gate), emits `category.url_keys.updated.v1` (and `category.updated.v1` for a Global key change).
+   * Spec 213 observes the resulting address change through those events. An unknown channel or a
+   * language it does not offer is refused `422 SCOPE_INVALID` for the whole call; a missing
+   * category `404 NOT_FOUND`. At most 1 000 new keys per call (`limit_reached` beyond).
+   * Integration mode never asks for confirmation: a key that shadows a url_redirects rule is
+   * written and carries `warnings` (ruling OQ-4a). One outcome per write, in the order given.
+   */
+  setUrlKeys(
+    id: string,
+    writes: readonly CategoryUrlKeyWrite[],
+    options?: AggregateCommandOptions,
+  ): Promise<{ outcomes: CategoryUrlKeyWriteOutcome[] }>;
 }
 
 /**
@@ -3869,6 +4604,8 @@ export interface CatalogGalleryBatchItem {
   productId: string;
   assetId: string;
   position: number;
+  /** Issue #377 — the variants the operator chose this image for; absent or empty: none in particular. */
+  variantIds?: readonly string[];
 }
 
 /**
@@ -3956,6 +4693,27 @@ export interface CatalogGalleryPort {
     channelId: string | null,
     languageCode?: string | null,
   ): Promise<Map<string, CatalogBaseImage | null>>;
+  /**
+   * `specs/208-quote-line-editing/` (R-7) — the admin/listing thumbnail of each
+   * of a batch of products: the gallery's `thumbnail`, else its `base_image`,
+   * else its first item by position, else the first legacy `product_assets` row
+   * by position (the chain the catalogue's own listings use). Unlike
+   * {@link baseImageUrls} it falls back.
+   *
+   * The returned map holds **one entry per requested id**, as
+   * {@link baseImageUrls}: `null` where the product has no image or is gone.
+   * `channelId` and `languageCode` as {@link listForProducts}: an item hidden at
+   * that scope is never a candidate; `null` answers the global gallery.
+   *
+   * **No policy.** It answers for any id, whatever the caller may see, so a
+   * caller passes vetted ids only — never ids straight from a request body
+   * without its own visibility check.
+   */
+  primaryImageUrls(
+    productIds: readonly string[],
+    channelId: string | null,
+    languageCode?: string | null,
+  ): Promise<Map<string, string | null>>;
   create(
     productId: string,
     req: CreateGalleryItemRequest,
@@ -4384,3 +5142,15 @@ export const CATALOG_WEBHOOK_EVENT_SCHEMAS = {
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_UPDATED]: ProductUpdatedEventV1Schema,
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_ARCHIVED]: ProductArchivedEventV1Schema,
 } as const;
+
+/**
+ * Container name: `catalogReturnableReadPort`. Owner: `catalog`.
+ *
+ * Whether any product of the shop may be returned (issue #905): one marked returnable itself or on
+ * a sales channel, neither deleted nor archived. No product is until somebody marks it.
+ *
+ * **Owner off:** the seam fails closed.
+ */
+export interface CatalogReturnableReadPort {
+  anyReturnable(): Promise<boolean>;
+}

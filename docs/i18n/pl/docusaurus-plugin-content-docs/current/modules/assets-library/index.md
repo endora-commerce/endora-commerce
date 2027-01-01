@@ -21,6 +21,7 @@ Biblioteka zasobów (Assets Library) to warstwa plików cyfrowych platformy. Zap
 - Widoczność zależną od czytającego: plik używany tylko przez rekordy, których ktoś nie może
   zobaczyć — prywatne zadanie, projekt, którego nie jest członkiem, szansę sprzedażową spoza jego
   zasięgu — jest przed nim ukryty. Zobacz [Kto widzi które pliki](#who-sees-which-files).
+- Kod QR pliku i liczbę jego otwarć. Zobacz [Kod QR i otwarcia](#qr-code).
 - Okresowe czyszczenie, które trwale usuwa pliki usunięte miękko i podmienione wersje po upływie
   okresu przechowywania.
 
@@ -45,7 +46,7 @@ Biblioteka zasobów (Assets Library) to warstwa plików cyfrowych platformy. Zap
 
 Panel otwiera bibliotekę z menu bocznego albo z palety poleceń (⌘K / CTRL+K → „Biblioteka
 zasobów”, dla każdego z uprawnieniem `assets.read`). Panel szczegółów pliku zawiera link do
-udostępnienia, stały link, **Podmień plik**, poprzednią wersję z przyciskiem **Przywróć poprzednią
+udostępnienia, stały link, kod QR, **Podmień plik**, poprzednią wersję z przyciskiem **Przywróć poprzednią
 wersję** oraz usuwanie. Każda kontrolka zapisu wymaga uprawnienia `assets.write`.
 
 ## Ograniczenia przesyłania
@@ -60,7 +61,9 @@ aktywnego adaptera:
   (file-type); plik jest odrzucany, gdy którykolwiek z nich nie pasuje.
 - `assets.max_file_size_mb` — limit rozmiaru w MB (liczba całkowita). `0` (domyślnie) wyłącza limit.
   Limit jest odczytywany przy każdym żądaniu i dotyczy faktycznie odebranych bajtów, więc
-  zaostrzony limit działa bez restartu.
+  zaostrzony, podniesiony lub zniesiony limit działa bez restartu. Plik większy niż limit jest
+  odrzucany z `413 ASSET_UPLOAD_TOO_LARGE` i nic z niego nie zostaje zapisane: nie powstaje żaden
+  zasób, a podmiana pozostawia plik zasobu bez zmian.
 
 Niezależnie od `assets.allowed_file_types` dokumenty, które przeglądarka wykonałaby — HTML, XHTML,
 XML (w tym arkusze XSL) i JavaScript — są odrzucane odpowiedzią `415 ASSET_UPLOAD_TYPE_NOT_ALLOWED`;
@@ -168,7 +171,7 @@ rekord, do którego zadanie należy; Projekty — członkostwo; CRM — `crm:rea
   pliku.
 - Użycie go w innym miejscu też jest odrzucane jak dla brakującego pliku, a brakujący plik jest tam
   odrzucany również. Dotyczy to osadzenia go na stronie, w bloku lub szablonie CMS, na stronie
-  kategorii, w treści produktu, we wpisie na blogu lub w opisie kategorii bloga, w szablonie
+  kategorii, w treści produktu, we wpisie na blogu lub w opisie kategorii bloga, na stronie docelowej filtrów, w szablonie
   dokumentu i jego podglądzie oraz w e-mailu, bloku e-maila lub szablonie e-maila. Dotyczy też
   wybrania go jako obrazu udostępniania strony, domyślnego obrazu udostępniania, logo sklepu, logo
   e-maili, ikony aplikacji lub logo kanału sprzedaży. Plik, który jest już
@@ -332,6 +335,91 @@ wpisywania i prosi o potwierdzenie przed zmianą lub usunięciem ustawionego sta
 Ustawienie i usunięcie stałego linku to audytowane komendy `asset.permalink_set` i
 `asset.permalink_remove`. Wyszukiwanie na liście dopasowuje także stałe linki.
 
+## Kod QR i otwarcia {#qr-code}
+
+Plik publiczny może mieć **kod QR** do druku na opakowaniu, ulotce lub maszynie. Kod zawiera adres
+sklepu, `https://<sklep>/q/<kod>`, a nigdy adres pliku. Ścieżka w skonfigurowanym adresie sklepu, na przykład
+`/pl`, jest pomijana. Platforma szuka pliku przy każdym skanie, więc
+wydrukowany kod otwiera aktualny plik także po jego podmianie, zmianie nazwy, zmianie stałego linku
+i przeniesieniu do innego magazynu.
+
+1. Otwórz plik w bibliotece i wybierz **Utwórz kod QR**. Potrzebne jest uprawnienie `assets.write`
+   i plik publiczny. Plik ma jeden kod, który nigdy się nie zmienia.
+2. Jeśli masz więcej niż jeden kanał sprzedaży, wybierz **Domenę w kodzie**. Ten sam kod działa
+   w domenie każdego kanału. Kanału bez adresu sklepu (`sales_channels.storefront_url` albo
+   `STOREFRONT_BASE_URL` wdrożenia) nie ma na liście.
+3. Pobierz kod jako **SVG**, który skaluje się bez strat, albo **PNG** o szerokości około 2000 pikseli.
+   Oba mają margines wymagany przez normę, a kod daje się odczytać nawet po uszkodzeniu jednej czwartej.
+
+Utworzony kod widzi i pobiera każdy, kto ma `assets.read`.
+
+Przed pierwszym pobraniem z daną domeną serwer raz otwiera adres kodu i informuje obok przycisków, gdy
+sklep nie odpowiada tak, jak powinien: własny storefront albo storefront przed aktualizacją nie ma
+trasy `/q`. Pobieranie nie jest blokowane; zeskanuj kod przed wydrukiem. Wynik jest pamiętany przez
+minutę, więc po zmianie w sklepie sprawdź ponownie po minucie.
+
+:::caution Wydrukowany kod zależy od domeny
+Kod działa, dopóki jego domena prowadzi do Twojego sklepu. Po zmianie domeny przekieruj całą starą
+domenę na nową razem ze ścieżkami: `/q/<kod>` pozostaje bez zmian.
+:::
+
+### Co odpowiada skan {#what-a-scan-answers}
+
+| Kod | Odpowiedź |
+| --- | --- |
+| prowadzi do pliku publicznego | `302` na aktualny adres pliku, `Cache-Control: no-store` |
+| prowadzi do pliku prywatnego, usuniętego lub trwale usuniętego albo nigdy nie został wydany | `404` i strona sklepu z informacją, że dokument jest niedostępny; nie podaje ani pliku, ani powodu |
+| nie dał się sprawdzić, bo API nie odpowiada | `503` i strona z prośbą, by spróbować za chwilę |
+
+Kod działa także w sklepie otwartym tylko dla zalogowanych klientów: jego plik jest publiczny. Nie ma
+daty ważności. Zmiana pliku na prywatny zatrzymuje kod, a ponowna zmiana na publiczny lub przywrócenie
+pliku uruchamia go znowu. Panel uprzedza o tym i podaje liczbę otwarć, zanim plik z kodem zostanie
+zmieniony na prywatny lub usunięty. Trwale usunięty plik zabiera swój kod ze sobą. Kod od razu
+przestaje otwierać plik zmieniony na prywatny, ale przeglądarka lub CDN, które już mają ten plik, mogą go
+nadal pokazywać, jak każdy plik publiczny.
+
+### Otwarcia {#openings}
+
+Panel pliku pokazuje, ile razy go otwarto: razem i w ostatnich 30 dniach, dzień po dniu:
+
+- **Kod QR**: skany, które doprowadziły do pliku.
+- **Link bezpośredni**: otwarcia linku do udostępnienia lub stałego linku, które dotarły do platformy.
+
+To otwarcia, nie osoby: dwa skany tej samej osoby to dwa otwarcia, a podgląd utworzony przez
+komunikator też jest otwarciem. Zapisywana jest tylko liczba dla pliku, dnia i rodzaju. Adres IP,
+przeglądarka, ciasteczka i godzina nie są zapisywane. Dni liczone są w strefie
+`analytics.reporting_time_zone`, a bez modułu analityki w UTC; panel podaje nazwę strefy.
+
+Nie są liczone: plik pokazany na stronie sklepu lub w panelu (jego adres ma `?v=`), po raz drugi plik,
+do którego prowadzi skan, żądanie `HEAD`, dalsza część pliku pobierana przez odtwarzacz i plik prywatny
+otwarty podpisanym linkiem.
+
+Linku bezpośredniego nie zawsze da się policzyć i panel to mówi, zamiast pokazywać zero:
+
+| Gdzie jest plik | Link bezpośredni |
+| --- | --- |
+| na tym serwerze | liczony |
+| na tym serwerze, gdy `assets.local.public_url_base` wskazuje inny adres | liczony, gdy żądanie tu dotrze; CDN pod tym adresem może odpowiadać sam |
+| w S3 lub GCS, ze stałym linkiem | liczony tylko stały link |
+| w S3 lub GCS, bez stałego linku | nie jest liczony: link prowadzi prosto do magazynu |
+
+Otwarcia są sumowane w pamięci i zapisywane co kilka sekund oraz przy zatrzymaniu serwera, więc
+liczenie nie spowalnia odpowiedzi. Serwer, który ulegnie awarii, traci te kilka sekund.
+
+### Dla programistów: własny storefront {#for-developers-a-storefront-of-your-own}
+
+Obsłuż `GET /q/<kod>` w domenie sklepu, poza prefiksem języka, i zapytaj API
+`GET /api/v1/storefront/asset-codes/<kod>`:
+
+- `200` z `{ "data": { "url": "…" } }`: odpowiedz `302` na ten adres z `Cache-Control: no-store`.
+- `404` z kodem `ASSET_NOT_FOUND`: pokaż, że dokument jest niedostępny, ze statusem `404`.
+- cokolwiek innego: kod może być dobry, więc poproś, by spróbować ponownie (`503`).
+
+Każda odpowiedź z adresem liczy jedno otwarcie. Gdy Twój sklep został zapytany metodą `HEAD`, dodaj
+`?count=0`. Do każdej odpowiedzi dodaj nagłówek `x-endora-asset-code`: z kodem, gdy prowadzi on do
+pliku, a w pozostałych przypadkach z wartością `none`. Po nim sprawdzenie przed pobraniem poznaje sklep, który
+obsługuje kody. Serwer pośredniczący przed sklepem musi przekazywać `/q/` do storefrontu.
+
 ## Poprzednia wersja i przywracanie {#previous-version-and-restore}
 
 Podmiana zachowuje zastąpiony plik jako **poprzednią wersję**; przechowywana jest jedna, a kolejna
@@ -488,7 +576,7 @@ poniższych:
 - `products.download_asset_id` (produkty do pobrania)
 - `categories.main_image_asset_id` (główny obraz kategorii)
 - dokument Page Buildera — strona, blok lub szablon CMS, treść kategorii lub produktu, wpis bloga,
-  opis kategorii bloga — zawierający identyfikator pod kluczem kończącym się na `assetId`
+  opis kategorii bloga, wprowadzenie lub stopka strony filtrów — zawierający identyfikator pod kluczem kończącym się na `assetId`
   (`assetId`, `iconAssetId`, `mainImageAssetId`, …). Identyfikator pod innym kluczem nigdy nie jest
   wyświetlany, więc nie jest odwołaniem: nie blokuje usunięcia i nie odsłania ukrytego pliku
 
@@ -512,6 +600,21 @@ zapytaniem. Deskryptor, który nadal zwraca zwykłe `AssetReference`, kompiluje 
 poprawną odpowiedź — rejestr pyta go ponownie o każdy plik osobno wszędzie tam, gdzie musi przypisać
 partię — ale kosztuje to jedno zapytanie na plik. Biblioteka usuwa `assetId`, zanim odwołanie trafi
 do odpowiedzi.
+
+**Język czytającego.** `label` to zdanie po angielsku. Obok niego odwołanie może nieść `message`:
+klucz (`key`) z własnego pakietu tłumaczeń modułu i parametry (`params`) dla jego symboli
+zastępczych. Biblioteka zapisuje wtedy zdanie w języku administratora: w odmowie usunięcia i na
+liście użyć pliku. Parametr może być rekordem z wartością dla każdego języka (nazwa produktu) i jest
+czytany w tym samym języku. Bez `message`, albo gdy żaden pakiet nie ma klucza, pokazywany jest
+`label` bez zmian.
+
+```ts
+{
+  kind: 'cms_body_embed', entityId: row.id, assetId: row.asset_id,
+  label: `CMS page "${row.name}"`,
+  message: { key: 'assetReferences.page', params: { name: row.name } },
+}
+```
 
 **`readerRestriction`.** Opcjonalna właściwość danych, tylko do odczytu. Gdy jej nie ma, odwołania
 deskryptora nigdy nie ukrywają pliku (katalog, CMS, blog, menu). Gdy jest, odwołania zależą od
@@ -556,6 +659,30 @@ identyfikatory, które zapis **dodaje**. `unlinkableAssetIds(assets, proposed, c
 przechowuje (`current`), nie pyta. `contentAssetIds(tree)` zbiera identyfikatory z drzewa Page
 Buildera. `assetIdSettingValidator` buduje walidator zapisu dla ustawienia, którego wartością jest
 jeden identyfikator zasobu.
+
+## Gdy do katalogu lokalnego nie da się pisać {#local-directory-not-writable}
+
+Przy adapterze lokalnym API i worker sprawdzają przy starcie, czy da się zapisać plik w katalogu
+bazowym (`assets.local.base_dir`, domyślnie `var/assets`). Brakujący katalog jest tworzony. Gdy
+zapis się nie uda, proces zapisuje w logu jedną linię błędu i mimo to startuje:
+
+```text
+Assets cannot be stored: /app/backend/var/assets is not writable by this process (uid 1000, gid 1000): EACCES: permission denied, …
+```
+
+Linia podaje też sposób naprawy. Dopóki nie zostanie zastosowany, każde przesłanie pliku kończy się
+błędem. Zwykle przyczyną jest wolumen `backend-assets` utworzony przez obraz starszy niż 0.115.0,
+który należy do `root`, podczas gdy backend działa teraz jako `node`. Przekaż go jednorazowo,
+w działającym kontenerze backendu:
+
+```bash
+docker compose -p <project> ps backend        # nazwa kontenera
+docker exec -u root <backend container> chown -R node:node /app/backend/var
+```
+
+Opisuje to nota aktualizacji 0.115.0 w części „Wolumen zasobów”.
+Można też wskazać w `assets.local.base_dir` katalog, do którego proces może pisać. Ten sam test
+na żądanie wykonuje `GET /api/v1/admin/assets/storage/self-check`.
 
 ## Wymienne adaptery przechowywania
 
