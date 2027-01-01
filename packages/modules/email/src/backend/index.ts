@@ -126,8 +126,11 @@ export function registerModule(ctx: ModuleContext): void {
     // Issue #3915 — what other modules' erasure passes may ask, marked in `erasurePorts.grants`.
     emailDeliveryErasurePort: ctx
       .asFunction(
-        ({ emailDeliveryAnonymizationPort }: EmailCradle): EmailDeliveryErasurePort =>
-          new EmailDeliveryErasure(lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'), emailDeliveryAnonymizationPort),
+        (): EmailDeliveryErasurePort =>
+          new EmailDeliveryErasure(
+            lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
+          ),
       )
       .singleton(),
 
