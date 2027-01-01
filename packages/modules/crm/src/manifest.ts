@@ -267,15 +267,6 @@ export const manifest = defineModuleManifest({
         'of the gate and answers `not-present` in its return type; nothing in this module fails ' +
         'closed on it, and no table of that owner is referenced from this module\'s schema.',
     },
-    {
-      moduleId: 'admin_notifications',
-      name: 'adminNotificationErasurePort',
-      kind: 'degrades-without',
-      whenAbsent: 'event names stay in reminders already sent after an anonymisation, until the next daily run',
-      reason:
-        'The anonymisation event asks for presence first and leaves the reminders to the daily erasure pass, which ' +
-        'holds the port through `erasurePorts` (issue #3915), whatever the state of its owner.',
-    },
     // CRM offers three of its events to outbound webhooks by pushing their
     // names into `webhooks`' registry from a contribution-only boot hook. A
     // push, and nothing read back: with `webhooks` off or absent nothing is
