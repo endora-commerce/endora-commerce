@@ -40,7 +40,7 @@ export interface RefundMarkInput {
   };
   readonly lines: readonly { readonly id: string; readonly quantity: number }[];
   /** The order's payment attempts; empty with `payments` off. */
-  readonly payments: readonly Pick<PaymentRecord, 'id' | 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand' | 'receivedAfter'>[];
+  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand' | 'receivedAfter'>[];
   /** What the order's settled returns refunded and took back; empty with `returns` off. */
   readonly refunds: readonly OrderReturnRefund[];
   readonly returned: readonly OrderReturnedQuantity[];

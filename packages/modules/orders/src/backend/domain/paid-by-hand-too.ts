@@ -17,7 +17,7 @@ export function paymentBesideTheMark<P extends HandPayment>(payments: readonly P
  * arrived on an order marked as paid by hand. An operator may then say that the other payment is still
  * here. A refund that a return case made is none of it: the goods came back.
  */
-export function refundedBesideTheMark(payments: readonly HandPayment[], refunds: readonly GatewayRefund[]): boolean {
+export function refundedBesideTheMark(payments: readonly Omit<HandPayment, 'id'>[], refunds: readonly GatewayRefund[]): boolean {
   const refunded = payments.filter((payment) => payment.status === 'refunded');
   if (refunded.length === 0 || !refunded.every(byHand)) return false;
   const throughReturns = moneySum(
