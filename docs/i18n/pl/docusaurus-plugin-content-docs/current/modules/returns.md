@@ -1278,13 +1278,17 @@ niedokończone*). Oba przypadki opisuje strona modułu
 Dwa ustawienia grupy **Zwroty** mówią, jak towar wraca do sklepu. Oba można ustawić dla całego sklepu
 i, na kanale sprzedaży, dla samego tego kanału.
 
-- **Adres do zwrotów** (`returns.return_address`) — adres, na który klienci odsyłają towar: nazwa,
-  opcjonalnie firma, ulica, kod pocztowy, miasto, dwuliterowy kod kraju (`PL`, `DE`) i opcjonalnie
-  telefon. To wartość JSON, na przykład
-  `{"name": "Dział zwrotów", "street": "Magazynowa 1", "postalCode": "00-001", "city": "Warszawa", "countryCode": "PL"}`.
-  Wartość z brakującym lub błędnym polem jest odrzucana przy zapisie, a komunikat podaje to pole.
-  Puste: adres nie jest nigdzie podawany. Adres jest odczytywany za każdym razem, gdy jest
-  pokazywany, więc zmiana dociera do każdej otwartej sprawy.
+- **Adres do zwrotów** (`returns.return_address`) — adres, na który klienci odsyłają towar. Na
+  ekranie ustawień ma własny formularz: **Nazwa odbiorcy**, **Firma**, **Ulica i numer**, **Kod
+  pocztowy**, **Miejscowość**, **Kraj** (wybierany z listy) i **Telefon**. Firma i telefon są
+  opcjonalne; pola oznaczone * są potrzebne. Adres zapisany z brakującym lub błędnym polem jest
+  odrzucany, pole mówi, co jest nie tak, a kursor przechodzi do pierwszego takiego pola.
+  **Wyczyść adres** opróżnia formularz; zapisany pusty adres nie jest nigdzie podawany. Wybierz
+  kanał sprzedaży w polu *Edycja dla*, by nadać temu kanałowi osobny adres. Adres jest
+  odczytywany za każdym razem, gdy jest pokazywany, więc zmiana dociera do każdej otwartej sprawy.
+  Zapisana wartość, której formularz nie może pokazać w całości, na przykład zapisana przez API z
+  polem, którego adres nie ma, jest pokazywana jako tekst JSON, by nic nie zostało nadpisane
+  niepostrzeżenie.
 - **Kto pokrywa koszt odesłania towaru** (`returns.return_shipping_cost_bearer`) — *Nie podawaj*
   (domyślnie), *Klient* albo *Sklep*. Przy odstąpieniu konsumenta od umowy decyduje to ustawienie.
   Przy zwykłym zwrocie koszt zwrotu złożonego w okresie bezpłatnego zwrotu pokrywa sklep, a poza nim

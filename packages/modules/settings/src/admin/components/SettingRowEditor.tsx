@@ -26,6 +26,11 @@ import {
   ReferenceSettingInput,
   isReferenceSetting,
 } from './ReferenceSettingInput.js';
+import {
+  StructuredSettingInput,
+  useStructuredSettingEditor,
+  type StructuredSettingEditor,
+} from './StructuredSettingInput.js';
 import { useSettingLabels } from './setting-label.js';
 
 /**
@@ -86,17 +91,42 @@ interface Props {
    * and default values remain readable.
    */
   dimmed?: boolean;
+  /**
+   * Issue #3777 — what the last refused save of this row said, by field: each
+   * `details[].path` of a `422 VALIDATION_FAILED` and its `issue`. Handed to a
+   * contributed structured editor, which shows them at its fields.
+   */
+  saveErrors?: Readonly<Record<string, string>>;
   onChange: (patch: Partial<SettingDraft>) => void;
   onCopyCode: () => void;
   onReset: () => void;
 }
 
+const NOT_OFFERED: StructuredSettingEditor = { offered: false };
+
 /**
  * Inline editor for one setting — always in edit mode. The Apply-to scope
  * lives at the page level (a single global channel context); the row only
  * carries the value the user is typing.
+ *
+ * Issue #3777 — only a `json` row asks whether its owner contributes a form to
+ * `settings.setting.editor`; every other row, a secret's first, never reaches
+ * the zone at all.
  */
-export function SettingRowEditor({
+export function SettingRowEditor(props: Props): ReactNode {
+  return props.setting.valueType === 'json' ? (
+    <StructuredSettingRowEditor {...props} />
+  ) : (
+    <SettingRow {...props} structuredEditor={NOT_OFFERED} />
+  );
+}
+
+function StructuredSettingRowEditor(props: Props): ReactNode {
+  const structuredEditor = useStructuredSettingEditor(props.setting, props.draft);
+  return <SettingRow {...props} structuredEditor={structuredEditor} />;
+}
+
+function SettingRow({
   setting,
   draft,
   channelContext,
@@ -105,10 +135,12 @@ export function SettingRowEditor({
   readOnly = false,
   readOnlyReasonId,
   dimmed = false,
+  saveErrors,
   onChange,
   onCopyCode,
   onReset,
-}: Props): ReactNode {
+  structuredEditor,
+}: Props & { structuredEditor: StructuredSettingEditor }): ReactNode {
   const t = useTranslation('settings');
   const labels = useSettingLabels();
   const isMultiline = setting.valueType === 'string' && setting.multiline === true;
@@ -140,6 +172,10 @@ export function SettingRowEditor({
   // manifest names a `referenceSource` is edited through the source module's
   // picker, for all sales channels only.
   const isReference = isReferenceSetting(setting);
+  // Issue #3777 — a `json` setting whose owner contributes a form to
+  // `settings.setting.editor` is edited through it (`structuredEditor`);
+  // otherwise, and whenever the stored value is one the form cannot show, as
+  // JSON text.
   const overrideCount = setting.valuesByChannel.length;
   const source = effectiveSource(setting, channelContext);
   // Secret settings are redacted server-side (value === null); presence is
@@ -168,7 +204,11 @@ export function SettingRowEditor({
     setting.code !== SELLER_COMPANY_DATA_CODE &&
     !isAssetIdSetting(setting) &&
     isImageUrlSetting(setting);
+  // The branch below that renders a contributed structured editor.
+  const rendersStructuredEditor =
+    !hasEnum && !isReference && setting.code !== SELLER_COMPANY_DATA_CODE && structuredEditor.offered;
   const isComposite =
+    rendersStructuredEditor ||
     isReference ||
     setting.code === SELLER_COMPANY_DATA_CODE ||
     isAssetIdSetting(setting) ||
@@ -183,9 +223,11 @@ export function SettingRowEditor({
   // no read-only state of their own, so the fieldset still disables them. An
   // image URL editor locks itself (no upload, no remove, a read-only URL field),
   // so its show-URL toggle stays usable and a long address can be read whole.
+  // A contributed structured editor is handed `readOnly` and locks itself too,
+  // so its text fields stay focusable and readable.
   const isTextLike =
     !hasEnum &&
-    (!isComposite || rendersImageInput) &&
+    (!isComposite || rendersImageInput || rendersStructuredEditor) &&
     setting.valueType !== 'boolean' &&
     setting.valueType !== 'credential_ref';
   const facts = settingFacts({
@@ -351,6 +393,16 @@ export function SettingRowEditor({
                 />
               ) : setting.code === SELLER_COMPANY_DATA_CODE ? (
                 <SellerCompanyDataInput value={draft.text} onChange={setText} />
+              ) : structuredEditor.offered ? (
+                <StructuredSettingInput
+                  setting={setting}
+                  editor={structuredEditor}
+                  channelContext={channelContext}
+                  readOnly={readOnly}
+                  describedById={control['aria-describedby']}
+                  errors={saveErrors}
+                  onChange={setText}
+                />
               ) : isAssetIdSetting(setting) ? (
                 <AssetIdSettingInput value={draft.text} onChange={setText} readOnly={readOnly} />
               ) : isImageUrlSetting(setting) ? (
