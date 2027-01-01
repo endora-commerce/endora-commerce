@@ -78,11 +78,16 @@ offered. It needs all of this:
 Otherwise the retry answers `409 PAYMENT_AMOUNT_LOWERED`, and the shop asks the
 customer to contact you. With nothing left to pay it answers `409 PAYMENT_NOT_DUE`.
 
+The amount is read again while the order is locked, so a return settled at the same moment
+counts. The request can carry `shownAmount`, the amount on the button. When the amount to
+pay is higher than that, or changed in another way that needs a second look, the answer is
+`409 PAYMENT_AMOUNT_CHANGED` and no payment starts.
+
 An open attempt of another amount is closed when the buyer presses the button, as an
 operator closes one, and the audit log names the buyer. The platform cannot withdraw
 the page the gateway already opened, so the customer can still pay there. That payment
 is recorded, and the order says what is owed to the customer. The operator's retry
-never closes an attempt by itself.
+never closes an attempt by itself: it asks the operator to close it first.
 
 ### Coming back to a started payment
 

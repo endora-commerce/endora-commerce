@@ -18,7 +18,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { paymentsErrorCodes } from '../../manifest.js';
 import type { Payment } from '../entities/payment.entity.js';
-import { amountLowered, type PaymentAttemptCloseService } from './payment-attempt-close-service.js';
+import { amountChanged, amountLowered, notDue, openAttemptOfAnotherAmount, type PaymentAttemptCloseService } from './payment-attempt-close-service.js';
 import type { PaymentService } from './payment-service.js';
 
 /**
@@ -82,10 +82,6 @@ const BUYER_STILL_OWES: ReadonlySet<OrderPaymentStatus> = new Set<OrderPaymentSt
   'failed',
 ]);
 
-function notDue(): HttpError {
-  return new HttpError(409, paymentsErrorCodes.PAYMENT_NOT_DUE, 'This order is not awaiting payment.');
-}
-
 function adapterUnavailable(): HttpError {
   return new HttpError(
     409,
@@ -127,6 +123,8 @@ export class PaymentRetryService {
    * @throws 409 `PAYMENT_AMOUNT_LOWERED` when settled returns lowered what is
    *         left to pay and the rest cannot be taken online (issues #3757 and
    *         #3886): see `isRestPayableOnline`.
+   * @throws 409 `PAYMENT_AMOUNT_CHANGED` when that amount changed since it was read, or is more
+   *         than `shownAmount`, what the buyer's button named.
    * @throws 409 `PAYMENT_ADAPTER_UNAVAILABLE` when the method the order was
    *         placed with has no adapter registered any more. A third condition,
    *         and the only one that is about the shop rather than the order.
@@ -136,6 +134,7 @@ export class PaymentRetryService {
   async retryForCustomer(input: {
     orderId: string;
     customerAccountId: string;
+    shownAmount?: number | undefined;
   }): Promise<PaymentRetryResult> {
     const order = await this.deps.orderRead.findById(input.orderId);
     if (!order) {
@@ -187,7 +186,10 @@ export class PaymentRetryService {
     await this.deps.assertOrganizationCanTransact(order.organizationId);
     if (rest?.outdated) await this.#closeOutdated(order.id, rest.outdated.id);
 
-    const { payment, opened } = await this.deps.paymentService.openRetry(order.id, rest?.due);
+    const { payment, opened } = await this.deps.paymentService.openRetry(order.id, {
+      amountDue: this.#amountDueNow(order.id, lowered),
+      atMost: input.shownAmount,
+    });
     if (!opened) {
       // An attempt is already open. Contacting the provider again would be a
       // second object against one attempt — see `PaymentRetryResult`. The buyer
@@ -284,20 +286,29 @@ export class PaymentRetryService {
    */
   async openForOperator(orderId: string): Promise<Payment> {
     const order = await this.deps.orderRead.findById(orderId);
-    const lowered = order && (await this.deps.orderAmountDue.findByOrderId(orderId));
-    const rest = lowered && (await this.#restToPay(order, lowered));
-    if (rest?.outdated) throw amountLowered();
-    return (await this.deps.paymentService.openRetry(orderId, rest?.due)).payment;
+    const lowered = order ? await this.deps.orderAmountDue.findByOrderId(orderId) : null;
+    const rest = order && lowered && (await this.#restToPay(order, lowered));
+    if (rest?.outdated) throw openAttemptOfAnotherAmount(orderId, rest.outdated.id);
+    return (await this.deps.paymentService.openRetry(orderId, { amountDue: this.#amountDueNow(orderId, lowered) })).payment;
+  }
+
+  /**
+   * What is left to pay, asked again under the order's lock. An order that had nothing lowered when it
+   * was checked, and has now, was not checked for what a lowered one needs, and the other way round.
+   */
+  #amountDueNow(orderId: string, checked: OrderAmountDue | null): () => Promise<number | null> {
+    return async () => {
+      const now = await this.deps.orderAmountDue.findByOrderId(orderId);
+      if ((now === null) !== (checked === null)) throw amountChanged();
+      return now?.due ?? null;
+    };
   }
 
   /**
    * Issue #3886 — what a new attempt takes once returns lowered the order, and the open attempt that
-   * still asks for another amount.
-   *
-   * Read before the order is locked. A return settled in between lowers the amount once more: the
-   * attempt then takes what it was opened for, and the order shows the rest as owed to the customer.
+   * still asks for another amount. Read before the order is locked; `openRetry` asks again under it.
    */
-  async #restToPay(order: OrderRecord, { due }: OrderAmountDue): Promise<{ due: number; outdated: Payment | undefined }> {
+  async #restToPay(order: OrderRecord, { due }: OrderAmountDue): Promise<{ outdated: Payment | undefined }> {
     if (due <= 0) throw notDue();
     const attempts = await this.deps.paymentService.listForOrder(order.id);
     const { adapter, kind } = order.paymentMethodSnapshot;
@@ -311,7 +322,6 @@ export class PaymentRetryService {
     });
     if (!payable) throw amountLowered();
     return {
-      due,
       outdated: attempts.find((a) => a.status === 'awaiting_payment' && compareDecimals(a.amount, due) !== 0),
     };
   }

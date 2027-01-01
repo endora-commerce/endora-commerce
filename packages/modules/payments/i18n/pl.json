@@ -3,6 +3,8 @@
   "errors.PAYMENT_NOT_DUE": "To zamówienie nie oczekuje na płatność.",
   "errors.PAYMENT_ORDER_CLOSED": "To zamówienie zostało zamknięte i nie można go już opłacić.",
   "errors.PAYMENT_AMOUNT_LOWERED": "Zwrot obniżył kwotę do zapłaty za to zamówienie, a reszty nie można zapłacić online.",
+  "errors.PAYMENT_AMOUNT_LOWERED.close_first": "Otwarta próba płatności za to zamówienie wciąż dotyczy kwoty sprzed zwrotu. Najpierw zamknij tę próbę, a potem spróbuj ponownie.",
+  "errors.PAYMENT_AMOUNT_CHANGED": "Kwota do zapłaty się zmieniła, więc płatność nie została rozpoczęta. Wczytaj zamówienie ponownie, aby ją zobaczyć.",
   "errors.PAYMENT_ADAPTER_UNAVAILABLE": "Metoda płatności wybrana przy składaniu tego zamówienia nie jest już dostępna.",
   "errors.PAYMENT_ALREADY_PAID": "Ta płatność jest już opłacona.",
   "errors.PAYMENT_ALREADY_PAID.retry": "To zamówienie jest już opłacone, więc nie ma czego ponawiać.",

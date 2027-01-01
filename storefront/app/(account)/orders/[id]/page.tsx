@@ -285,6 +285,7 @@ export default async function OrderConfirmationPage({
           </p>
           <form action={retryPaymentAction} className="mt-2 inline">
             <input type="hidden" name="id" value={order.id} />
+            {amountDue ? <input type="hidden" name="shownAmount" value={amountDue.due} /> : null}
             <button type="submit" className="btn btn--primary btn--sm">
               {amountDue
                 ? format(t('order.payment.retry.payAmount'), { amount: formatMoney(amountDue.due, order.currency, locale) })
@@ -488,7 +489,9 @@ async function retryPaymentAction(formData: FormData): Promise<void> {
 
   let target: string;
   try {
-    const result = await retryOrderPayment(session, id);
+    // What the button said: the platform never starts a payment of more than that.
+    const shown = formData.get('shownAmount');
+    const result = await retryOrderPayment(session, id, typeof shown === 'string' ? Number(shown) : undefined);
     target = paymentRetryDestination(result) ?? paymentRetryRefusedHref(id, result.opened);
   } catch (err) {
     target = `/orders/${id}?error=${ORDER_ERRORS.failureCode(err, 'PAYMENT_RETRY_FAILED')}`;

@@ -1021,7 +1021,7 @@ export const core = defineMessages({
     'order.payment.retry.pay': 'Zapłać za zamówienie',
     'order.payment.retry.payAmount': 'Zapłać {amount}',
     'order.payment.retry.alreadyPaid':
-      'Jeśli już zapłacono, nie płać ponownie: płatność może się tu pojawić dopiero po pewnym czasie.',
+      'Nie płać ponownie, jeśli płatność została już wykonana: może się tu pojawić dopiero po pewnym czasie.',
     'order.payment.retry.continues':
       'Jeśli płatność została już rozpoczęta, przycisk do niej prowadzi. Jeśli jej strona już nie działa, skontaktuj się ze sklepem.',
     'order.payment.retry.hint':

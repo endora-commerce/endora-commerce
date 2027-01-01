@@ -2162,6 +2162,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'payments',
     reason: 'Minted by issue #3757 for a new payment of an order whose amount to pay a return lowered. New with the code.',
   },
+  PAYMENT_AMOUNT_CHANGED: {
+    to: 'payments',
+    reason: 'Minted by issue #3886 for an amount to pay that changed while its payment was being started. New with the code.',
+  },
   PAYMENT_ORDER_CLOSED: {
     to: 'payments',
     reason:

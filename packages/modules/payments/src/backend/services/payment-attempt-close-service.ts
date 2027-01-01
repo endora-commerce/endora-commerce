@@ -100,5 +100,19 @@ export const amountLowered = (): HttpError =>
     paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
     'A return lowered what is left to pay for this order, and the rest cannot be paid online.',
   );
+/** The money term of both retries: nothing is left for the buyer to pay. */
+export const notDue = (): HttpError =>
+  new HttpError(409, paymentsErrorCodes.PAYMENT_NOT_DUE, 'This order is not awaiting payment.');
+/** Issue #3886 — the operator's retry leaves an open attempt of another amount to the operator. */
+export const openAttemptOfAnotherAmount = (orderId: string, paymentId: string): HttpError =>
+  new HttpError(
+    409,
+    paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
+    'An open attempt still asks for the amount before the return. Close it first.',
+    { code: 'close_first', orderId, paymentId },
+  );
+/** Issue #3886 — what is left to pay is not what the payment was being started for. */
+export const amountChanged = (): HttpError =>
+  new HttpError(409, paymentsErrorCodes.PAYMENT_AMOUNT_CHANGED, 'The amount to pay has changed, so no payment was started.');
 const orderNotFound = (): HttpError => new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
 const paymentNotFound = (): HttpError => new HttpError(404, ERROR_CODES.NOT_FOUND, 'The order has no such payment.');

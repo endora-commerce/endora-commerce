@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PaymentAdapter, PaymentAdapterRegistryPort } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { withModuleOff } from '../../helpers/off-state.js';
-import { Order, Payment, PaymentMethod } from '../../helpers/package-entities.js';
+import { Invoice, Order, Payment, PaymentMethod } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from '../returns/helpers.js';
@@ -107,7 +107,19 @@ describe('paying online what a return left to pay (#3886)', () => {
     return { orderId, orderItemId: itemIds[0]!, first };
   }
 
-  const retry = (orderId: string) => buyer('POST', `/api/v1/orders/${orderId}/payments/retry`);
+  const retry = (orderId: string, body?: object) => buyer('POST', `/api/v1/orders/${orderId}/payments/retry`, body);
+  /** Settles one more return once the retry has read the order, just before it locks it. */
+  const returnedBeforeTheLock = ({ orderId, orderItemId }: { orderId: string; orderItemId: string }) => {
+    const port = h.container.resolve<{ lockPaymentRecorded: (...args: unknown[]) => Promise<boolean | null> }>('orderPaymentStatusLockPort');
+    const real = port.lockPaymentRecorded.bind(port);
+    vi.spyOn(port, 'lockPaymentRecorded').mockImplementationOnce(async (...args) => {
+      await lower(orderId, orderItemId, 1);
+      return real(...args);
+    });
+  };
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   const paid = async (orderId: string) => {
     const res = await retry(orderId);
     expect(res.statusCode, res.body).toBe(200);
@@ -189,6 +201,59 @@ describe('paying online what a return left to pay (#3886)', () => {
     expect(await seen(orderId, admin)).toMatchObject({ paymentStatus: 'paid', amountDue: { due: 100, overpaid: { paid: 200, owed: 100 } } });
   });
 
+  it('takes the amount of a return settled while the payment is being started', async () => {
+    const one = await order();
+    returnedBeforeTheLock(one);
+    await paid(one.orderId);
+    expect(asked.map((a) => a.amount)).toEqual([100]);
+  });
+
+  it('does not send the buyer back to an attempt such a return made outdated', async () => {
+    const one = await order();
+    await paid(one.orderId);
+    returnedBeforeTheLock(one);
+    expect(await refusal(await retry(one.orderId))).toBe('PAYMENT_AMOUNT_CHANGED');
+    expect(asked.map((a) => a.amount)).toEqual([200]);
+    expect(await paid(one.orderId)).toMatchObject({ opened: true, attemptNo: 3 });
+    expect(asked.map((a) => a.amount)).toEqual([200, 100]);
+  });
+
+  it('starts nothing when such a return leaves nothing to pay', async () => {
+    const last = await order({ returned: 2 });
+    returnedBeforeTheLock(last);
+    expect(await refusal(await retry(last.orderId))).toBe('PAYMENT_NOT_DUE');
+    expect(asked).toEqual([]);
+  });
+
+  it('never asks for more than the button said', async () => {
+    const { orderId } = await order();
+    expect(await refusal(await retry(orderId, { shownAmount: 199.99 }))).toBe('PAYMENT_AMOUNT_CHANGED');
+    expect(asked).toEqual([]);
+    expect((await retry(orderId, { shownAmount: 200 })).statusCode).toBe(200);
+    expect(await refusal(await retry(orderId, { shownAmount: 100 }))).toBe('PAYMENT_AMOUNT_CHANGED');
+    expect(asked.map((a) => a.amount)).toEqual([200]);
+  });
+
+  it.each(['before', 'after'] as const)('leaves the right sum to pay on a VAT invoice issued %s the return', async (when) => {
+    const { orderId, orderItemId } = await order({ returned: 0 });
+    const issue = async () => {
+      const res = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' });
+      expect(res.statusCode, res.body).toBe(201);
+    };
+    // What its two lines come to.
+    await change(orderId, { subtotal: '350.00', total: '350.00' });
+    if (when === 'before') await issue();
+    await lower(orderId, orderItemId, 1);
+    await report((await paid(orderId)).paymentId, 250);
+    if (when === 'after') await issue();
+    const documents = await inScope(() => h.em().fork().find(Invoice, { orderId }, { orderBy: { issuedAt: 'asc', kind: 'desc' } }));
+    expect(documents.map((d) => [d.kind, Number(d.total), Number(d.paidTotal)])).toEqual([
+      // Paid is what had come in on the day of issue. A correction's total is the amount it takes off.
+      ['invoice', 350, when === 'before' ? 0 : 250],
+      ['correction', 100, 0],
+    ]);
+  });
+
   it.each(['awaiting_payment', 'failed'] as const)('opens one attempt for presses at once, after one that is %s', async (attempt) => {
     const { orderId } = await order({ attempt });
     const all = await Promise.all([1, 2, 3, 4].map(() => retry(orderId)));
@@ -244,7 +309,9 @@ describe('paying online what a return left to pay (#3886)', () => {
     expect(await attempts(failed.orderId)).toMatchObject([{ amount: '300.00' }, { amount: '200.00' }]);
 
     const open = await order({ attempt: 'awaiting_payment' });
-    expect(await refusal(await admin('POST', `/api/v1/admin/orders/${open.orderId}/payments/retry`))).toBe('PAYMENT_AMOUNT_LOWERED');
+    const refused = await admin('POST', `/api/v1/admin/orders/${open.orderId}/payments/retry`);
+    expect(await refusal(refused)).toBe('PAYMENT_AMOUNT_LOWERED');
+    expect(refused.body).toContain('Close that attempt first');
     expect((await attempts(open.orderId)).map((a) => a.status)).toEqual(['awaiting_payment']);
   });
 

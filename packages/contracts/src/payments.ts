@@ -60,6 +60,14 @@ export const paymentRetryNextActionSchema = z.discriminatedUnion('kind', [
 export type PaymentRetryNextAction = z.infer<typeof paymentRetryNextActionSchema>;
 
 /**
+ * The body of `POST /api/v1/orders/:orderId/payments/retry`, all of it optional. `shownAmount` is the
+ * amount on the button the buyer pressed: a payment of more than that is refused with
+ * `PAYMENT_AMOUNT_CHANGED` (issue #3886).
+ */
+export const paymentRetryRequestSchema = z.object({ shownAmount: z.number().finite().nonnegative().optional() });
+export type PaymentRetryRequest = z.infer<typeof paymentRetryRequestSchema>;
+
+/**
  * The reply to `POST /api/v1/orders/:orderId/payments/retry` (issue #264).
  *
  * `opened` is the difference between the two things the buyer's click can

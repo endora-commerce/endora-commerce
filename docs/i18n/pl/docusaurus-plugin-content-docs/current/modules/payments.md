@@ -74,10 +74,15 @@ Potrzebne są wszystkie te warunki:
 W pozostałych przypadkach ponowienie zwraca `409 PAYMENT_AMOUNT_LOWERED`, a sklep prosi klienta o
 kontakt z Tobą. Gdy nie ma już nic do zapłaty, zwraca `409 PAYMENT_NOT_DUE`.
 
+Kwota jest odczytywana ponownie przy zablokowanym zamówieniu, więc zwrot rozliczony w tej samej
+chwili też się liczy. Żądanie może zawierać `shownAmount`, czyli kwotę z przycisku. Gdy do zapłaty
+jest więcej albo kwota zmieniła się w inny sposób, który trzeba sprawdzić, odpowiedzią jest
+`409 PAYMENT_AMOUNT_CHANGED`, a płatność się nie rozpoczyna.
+
 Otwartą próbę na inną kwotę zamyka naciśnięcie przycisku przez kupującego, tak samo jak robi to
 operator, a dziennik audytu wskazuje kupującego. Platforma nie może wycofać strony, którą bramka już
 otworzyła, więc klient może tam jeszcze zapłacić. Taka płatność jest zapisywana, a zamówienie mówi,
-ile należy się klientowi. Ponowienie przez operatora nigdy samo nie zamyka próby.
+ile należy się klientowi. Ponowienie przez operatora nigdy samo nie zamyka próby: prosi, aby najpierw ją zamknąć.
 
 ### Powrót do rozpoczętej płatności
 

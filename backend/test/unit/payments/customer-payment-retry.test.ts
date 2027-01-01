@@ -169,7 +169,8 @@ describe('customer payment retry (#264)', () => {
     });
     expect(await service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER })).toMatchObject({ opened: false });
     expect(closeOutdated).toHaveBeenCalledWith(ORDER_ID, 'outdated');
-    expect(openRetry).toHaveBeenCalledWith(ORDER_ID, 200);
+    const [, terms] = openRetry.mock.calls[0] as unknown as [string, { amountDue: () => Promise<number | null> }];
+    await expect(terms.amountDue()).resolves.toBe(200);
   });
 
   it('opens no attempt when the outdated one cannot be closed (#3886)', async () => {

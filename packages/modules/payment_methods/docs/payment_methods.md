@@ -203,7 +203,9 @@ A return of an unpaid order lowers what is left to pay, so `amount` in
 `onStorefrontOrderCreated` can be less than the order's total. Declare
 `takesAmountDue: true` when the provider then asks the buyer for `amount` and nothing
 else. If you send the order's lines, and they do not add up to `amount`, send one line
-of `amount` instead. Without the declaration the shop offers no online payment of the
+of `amount` instead. Report every payment with the `paymentId` you were given: such an
+order has attempts of different amounts, and a report with an unknown reference and no
+`paymentId` is taken for the latest one. Without the declaration the shop offers no online payment of the
 rest.
 
 Check it before you declare it:
@@ -214,7 +216,8 @@ Check it before you declare it:
 3. Press *Pay* on the order's page in the shop.
 4. Compare the amount on the provider's page, and in the request you sent, with *Left to
    pay* on the order. Both have to be equal.
-5. Pay it. The order is marked as paid, and nothing is owed to the customer.
+5. Pay it, and check that your report carries the `paymentId` of this attempt. The order is
+   marked as paid, and nothing is owed to the customer.
 
 The `paymentAdapterRegistry` is a **process-wide singleton**
 (`registry-singleton.ts`): one table of adapters per process, however many times

@@ -1805,6 +1805,8 @@ export const ERROR_CODES = {
   PAYMENT_ORDER_CLOSED: 'PAYMENT_ORDER_CLOSED',
   /** Issue #3757 — settled returns lowered what is left to pay, and a new attempt would take the full total. */
   PAYMENT_AMOUNT_LOWERED: 'PAYMENT_AMOUNT_LOWERED',
+  /** Issue #3886 — what is left to pay changed while the payment was being started; nothing was. */
+  PAYMENT_AMOUNT_CHANGED: 'PAYMENT_AMOUNT_CHANGED',
   /**
    * The money is still owed and the order is open; the shop cannot start a
    * session because the method it was placed with is gone. Named for the

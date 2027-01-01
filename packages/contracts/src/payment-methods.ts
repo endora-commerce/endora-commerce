@@ -336,8 +336,10 @@ export interface PaymentAdapter {
    * Issue #3886 — declares that `onStorefrontOrderCreated` has the buyer charged exactly `amount`,
    * also when that is less than the order's total because a return lowered what is left to pay. An
    * adapter that sends the order's lines or its total to the provider may declare it only when it
-   * sends one line of `amount` instead wherever they do not add up to it. Absent: the rest of such
-   * an order cannot be paid online.
+   * sends one line of `amount` instead wherever they do not add up to it. It also reports every payment
+   * with the `paymentId` it was given, because such an order has attempts of different amounts, and a
+   * report without it may be taken for the latest one. Absent: the rest of such an order cannot be
+   * paid online.
    */
   readonly takesAmountDue?: true;
 

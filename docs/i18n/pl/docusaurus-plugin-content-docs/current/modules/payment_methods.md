@@ -191,7 +191,9 @@ wyliczeniu, a później wymiennego na konfigurowalny rejestr modułu zamówień 
 Zwrot nieopłaconego zamówienia obniża kwotę do zapłaty, więc `amount` w `onStorefrontOrderCreated`
 może być mniejsze niż suma zamówienia. Zadeklaruj `takesAmountDue: true`, gdy dostawca żąda wtedy od
 kupującego dokładnie `amount`. Jeśli wysyłasz pozycje zamówienia, a ich suma nie równa się `amount`,
-wyślij zamiast nich jedną pozycję na kwotę `amount`. Bez tej deklaracji sklep nie pozwala zapłacić
+wyślij zamiast nich jedną pozycję na kwotę `amount`. Każdą płatność zgłaszaj z otrzymanym
+`paymentId`: takie zamówienie ma próby na różne kwoty, a zgłoszenie z nieznaną referencją i bez
+`paymentId` jest przypisywane do najnowszej. Bez tej deklaracji sklep nie pozwala zapłacić
 reszty online.
 
 Zanim ją dodasz, sprawdź:
@@ -202,7 +204,7 @@ Zanim ją dodasz, sprawdź:
 3. Na stronie zamówienia w sklepie naciśnij *Zapłać*.
 4. Porównaj kwotę na stronie dostawcy i w wysłanym żądaniu z kwotą *Pozostało do zapłaty* na
    zamówieniu. Obie muszą być równe.
-5. Zapłać. Zamówienie jest oznaczone jako opłacone, a klientowi nic się nie należy.
+5. Zapłać i sprawdź, czy zgłoszenie zawiera `paymentId` tej próby. Zamówienie jest oznaczone jako opłacone, a klientowi nic się nie należy.
 
 `paymentAdapterRegistry` to **singleton procesu** (`registry-singleton.ts`): jedna tabela adapterów
 na proces, niezależnie od tego, ile razy platforma jest składana, podłączona do sprawdzania
