@@ -51,7 +51,8 @@ export async function printedLabel(
   key: InvoicesProseKey,
   language: TranslationLanguage,
   params?: ProseParams,
+  options?: TranslateOptions,
 ): Promise<string> {
   const label = stored?.[key];
-  return typeof label === 'string' ? fillPlaceholders(label, params) : invoicesProse(translate, key, language, params);
+  return typeof label === 'string' ? fillPlaceholders(label, params) : invoicesProse(translate, key, language, params, options);
 }
