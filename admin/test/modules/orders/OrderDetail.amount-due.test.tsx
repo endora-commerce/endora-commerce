@@ -268,6 +268,6 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     secondPayment = { paid: 300, due: 0, owed: 200, receivedAfter };
     renderDetail(paymentStatus);
     expect(await screen.findByText(said)).toBeInTheDocument();
-    expect(screen.getByLabelText(/overpayment\.amount/)).toHaveValue(200);
+    expect(screen.getByLabelText(/overpayment\.amount/)).toHaveValue('200');
   });
 });
