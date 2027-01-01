@@ -141,6 +141,28 @@ take, on hand less reserved, in the warehouses that orders on the feed's channel
 the product page does: a product whose pieces are all reserved is `out_of_stock`.
 A template with one item per product says `in_stock` when any variant is.
 
+#### Products ordered below zero {#backorder}
+
+A product with nothing left can still be ordered when **Allow ordering below stock (backorder)** is on for it and *Allow
+ordering below stock (negative stock)* for the feed's channel. Google has the value `backorder` for it, and shows such an
+item only with the date it ships, `availability_date`. The shop does not know that date, so the item is
+`out_of_stock` until you give it one:
+
+1. Create a product attribute for the shipping date, with values such as `2027-02-15`, and fill it in.
+2. **Duplicate** the Google template and add a field with the output name `g:availability_date` that
+   takes this attribute. Use the copy in the feed.
+
+An item is then `backorder`, with its date, while the date is ahead and at most one year away. With no
+date, a date gone by, a later one or one not written as an ISO 8601 date, it is `out_of_stock`. The date is left out
+of every item that is not `backorder`.
+
+- **The product page has to show the same date**, or Google can refuse the item. Make the attribute
+  visible in the shop, for example. Keeping the date true is up to the shop.
+- Any template of your own works the same way when it has a field named `availability_date` or
+  `g:availability_date` and one bound to *Availability*. A template for Meta does not: its feed has no value for such a
+  product, so the item stays `out_of_stock`.
+- The *Stock* criterion of a feed goes by the pieces: such a product is out of stock there.
+
 The images of a variant are the ones chosen for it in the product editor, in the order of the
 gallery, else all images of the product. Its link opens the product page with that variant chosen
 (`?variant=<sku>`).
@@ -787,7 +809,8 @@ fetcher that cannot fetch: no test in this repository may upload a priced catalo
 
 `inventoryAvailabilityPort` answers it, once per batch: `resolveAvailabilityBands` for the products
 and, where the template lists variants, `resolveVariantAvailability` for the variants. `inventory`
-decides whose stock a variant uses.
+decides whose stock a variant uses, and says with `backorder` that an item with nothing left can be
+ordered (issue #3884). `item-field-resolver.ts` writes it only with a shipping date.
 
 ### Pricing
 

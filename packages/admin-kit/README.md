@@ -318,7 +318,8 @@ Issue #1436 (UX audit 2026-11-17, DS-02). Every admin page draws its one `h1` th
 />
 ```
 
-- **`description` is opt-in and one line**, clamped to it (`line-clamp-1`). Give one only when it
+- **`description` is opt-in and one line**, clamped to it (`line-clamp-1`); on a phone it wraps, so
+  that its end is not lost. Give one only when it
   says something the screen does not already show — a code, a scope, a state — never a restatement
   of the title. The content rule (≤ 80 characters) is in `specs/conventions/module-i18n.md`.
 - **`help`** is where a longer explanation goes: a `HelpTip` (ⓘ) beside the title, named
@@ -1445,6 +1446,26 @@ Every admin date is written one way, in the admin UI language — pass `useAppLa
   release. Inside the repository `admin/test/unit/no-browser-locale-dates.test.ts` refuses it, as
   well as `toLocaleDateString` / `toLocaleTimeString` in admin code and any `toLocaleString` call
   not listed there as a number.
+
+## Figures — `formatMoney`, `formatNumber` and `formatPercent`
+
+A figure a person reads is written in the admin UI language too (#3882: one amount was `1234,56 zł`
+on one screen, `1,234.56 PLN` on another). The language decides the decimal sign, the grouping and
+where the currency stands:
+
+- `formatMoney(amount, currency, language, { unitPrice? })` — `PLN 1,234.56` in English,
+  `1234,56 zł` in Polish. A unit price keeps its places, up to four. A negative amount starts with
+  `−` (U+2212), so pass the negative amount instead of writing the sign; the space beside the
+  currency does not break.
+- `formatNumber(value, language, digits?)` — a count or a quantity, at most three places by default.
+- `formatPercent(share, language)` — a rate from a **share**: `0.23` is `23%`, `0.055` is `5.5%`. At
+  most two places, no trailing zeros.
+- **For display only.** What is typed, compared, sorted, exported or sent keeps its own form; the
+  text of a number field is `numberFieldText`.
+- Always pass the language. `formatMoney` without one is **deprecated**: it still follows the
+  currency's home country for consumers outside this repository, and will be removed in a later
+  release. Inside the repository `admin/test/unit/no-browser-locale-numbers.test.ts` refuses it, as
+  well as `toLocaleString()` without a language and any `toFixed` not listed there with a reason.
 
 ### Entering a date — `DateInput`
 

@@ -3136,5 +3136,7 @@
   "assetReferences.page": "Strona CMS „{name}”",
   "assetReferences.pageSharingImage": "Strona CMS „{name}” (obraz do udostępniania)",
   "assetReferences.block": "Blok CMS „{name}”",
-  "assetReferences.template": "Szablon CMS „{name}”"
+  "assetReferences.template": "Szablon CMS „{name}”",
+  "settingRefusals.translationSize": "Limit rozmiaru tłumaczenia musi być liczbą całkowitą od {min} do {max}.",
+  "settingRefusals.contactRecipients": "Lista odbiorców formularza kontaktowego może mieć najwyżej {max} adresów e-mail."
 }

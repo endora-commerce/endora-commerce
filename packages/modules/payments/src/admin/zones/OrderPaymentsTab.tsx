@@ -158,10 +158,6 @@ function invoicePdfHref(invoiceId: string): string {
   return `${apiBaseUrl}/api/v1/admin/invoices/${invoiceId}/pdf`;
 }
 
-function money(amount: number, currency: string): string {
-  return formatMoney(amount, currency);
-}
-
 /**
  * An amount and currency of a settlement difference, as their exact decimal
  * text: currency formatting rounds to two places, and a reported 100.004 shown
@@ -290,7 +286,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
               {toLedger(payments).map((e) => (
                 <TableRow key={e.key}>
                   <TableCell>#{e.attemptNo}</TableCell>
-                  <TableCell className="tabular-nums">{money(e.amount, e.currency)}</TableCell>
+                  <TableCell className="tabular-nums">{formatMoney(e.amount, e.currency, language)}</TableCell>
                   <TableCell>
                     <Badge variant={PAYMENT_STATUS_VARIANT[e.status]}>
                       {t(`orderDetail.paymentStatus.${e.status}`)}
@@ -345,7 +341,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                   <TableCell className="font-medium">{inv.number}</TableCell>
                   <TableCell>{t(`orderDetail.invoices.kind.${inv.kind}`)}</TableCell>
                   <TableCell>{formatDate(documentDayOf(inv), language)}</TableCell>
-                  <TableCell className="tabular-nums">{money(inv.total, inv.currency)}</TableCell>
+                  <TableCell className="tabular-nums">{formatMoney(inv.total, inv.currency, language)}</TableCell>
                   <TableCell>
                     <Badge variant={INVOICE_STATUS_VARIANT[inv.status]}>
                       {t(`orderDetail.invoices.status.${inv.status}`)}

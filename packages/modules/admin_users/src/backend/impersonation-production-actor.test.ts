@@ -7,6 +7,7 @@ import {
   type ImpersonationDeps,
 } from './routes.impersonation.js';
 import type { ImpersonationService } from './services/impersonation-service.js';
+import type { ImpersonationHandoffService } from './services/impersonation-handoff.js';
 
 /**
  * Feature 080, T051 — impersonation identifies the acting admin from the
@@ -71,6 +72,13 @@ describe('POST /api/v1/admin/organizations/:id/impersonate — the acting admin'
     });
     const deps: ImpersonationDeps = {
       impersonationService,
+      // Issue #3912 — the storefront hand-off; its own behaviour is `impersonation-handoff.test.ts`'s.
+      impersonationHandoff: {
+        issue: async () => ({
+          url: 'https://shop.example.test/auth/impersonation/complete?code=' + 'c'.repeat(43),
+          expiresAt: new Date('2026-08-24T10:02:00.000Z'),
+        }),
+      } as unknown as ImpersonationHandoffService,
       requireAdmin: () => async () => {},
       resolveAdminUserId: (request) =>
         (request as unknown as { actor: { adminUserId: string } }).actor.adminUserId,
@@ -97,6 +105,11 @@ describe('POST /api/v1/admin/organizations/:id/impersonate — the acting admin'
     expect(res.statusCode).toBe(200);
     expect(started).not.toBeNull();
     expect(started?.adminUserId).toBe(ADMIN_ID);
+    // Issue #3912 — and answers the link that opens it on the storefront's own host.
+    expect((res.json() as { data: { storefrontHandoff: unknown } }).data.storefrontHandoff).toEqual({
+      url: 'https://shop.example.test/auth/impersonation/complete?code=' + 'c'.repeat(43),
+      expiresAt: '2026-08-24T10:02:00.000Z',
+    });
   });
 
   it('names the role the impersonation acts under (`specs/170-organization-roles/` WP-12, FR-062)', async () => {

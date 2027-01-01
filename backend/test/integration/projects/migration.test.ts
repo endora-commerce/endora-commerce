@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrations } from '@endora-commerce/mod-projects/migrations';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { Migration20261223T095355ProjectsOrganizationRoles } from '@endora-commerce/mod-projects/migrations';
 
 /**
  * `projects`' init migration, read back from the database it produced
@@ -18,8 +20,10 @@ import { TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.j
  */
 
 /**
- * The 25 tables of the data model: seven of configuration, seventeen of
- * Projects, and the list's saved views (issue #1734).
+ * The 27 tables of the data model: seven of configuration, seventeen of
+ * Projects, the list's saved views (issue #1734), and two of
+ * `specs/223-project-value-and-parties/`: the orders waiting to join a Project
+ * (DM-1a) and the Organization roles (data-model §2).
  */
 const TABLES = [
   'project_attachments',
@@ -31,6 +35,8 @@ const TABLES = [
   'project_members',
   'project_message_read_baselines',
   'project_message_reads',
+  'project_order_joins',
+  'project_organization_roles',
   'project_organizations',
   'project_references',
   'project_roles',
@@ -123,7 +129,7 @@ describe('projects init migration', () => {
     return { projectId, stageId };
   }
 
-  it('creates the 25 tables of the data model and no twenty-sixth', async () => {
+  it('creates the 26 tables of the data model and no twenty-seventh', async () => {
     const found = await rows<{ table_name: string }>(
       `select table_name from information_schema.tables
         where table_schema = current_schema()
@@ -131,7 +137,7 @@ describe('projects init migration', () => {
         order by table_name`,
     );
     expect(found.map((row) => row.table_name)).toEqual(TABLES);
-    expect(TABLES).toHaveLength(25);
+    expect(TABLES).toHaveLength(27);
   });
 
   it('has the columns of `projects`, with their types, nullability and defaults', async () => {
@@ -565,6 +571,55 @@ describe('projects init migration', () => {
     });
   });
 
+  describe('orders waiting to join a Project (223 DM-1a)', () => {
+    const insertJoin = (columns: string, values: string) =>
+      rows(`insert into "project_order_joins" ("order_id", ${columns}) values ('${randomUUID()}', ${values})`);
+
+    it('settles a row with an outcome of the set, both or neither', async () => {
+      await expect(insertJoin(`"settled_at", "outcome"`, `now(), 'linked'`)).resolves.toBeDefined();
+      await expect(insertJoin(`"settled_at"`, `now()`)).rejects.toThrow(/project_order_joins_settled_with_outcome/);
+      await expect(insertJoin(`"outcome"`, `'by_hand'`)).rejects.toThrow(/project_order_joins_settled_with_outcome/);
+      await expect(insertJoin(`"settled_at", "outcome"`, `now(), 'joined'`)).rejects.toThrow(/project_order_joins_outcome/);
+    });
+
+    it('indexes only the unsettled rows by their next attempt', async () => {
+      const found = await rows<{ indexdef: string }>(
+        `select indexdef from pg_indexes where schemaname = current_schema() and tablename = 'project_order_joins'`,
+      );
+      expect(found.map((row) => row.indexdef.replace(/\s+/g, ' '))).toContainEqual(
+        expect.stringMatching(/\(next_attempt_at\) WHERE \(settled_at IS NULL\)$/),
+      );
+    });
+
+    it('down drops the table and keeps the links; up creates it again, empty', async () => {
+      const Migration = migrations.find((candidate) => /ProjectsOrderJoins$/.test(candidate.name));
+      expect(Migration).toBeDefined();
+      const replay = async (direction: 'up' | 'down') => {
+        const migration = new Migration!(h.orm.em.getDriver(), h.orm.config);
+        await migration[direction]();
+        for (const query of migration.getQueries()) await h.orm.em.getConnection().execute(query as string);
+        migration.reset();
+      };
+      const { projectId } = await insertProject();
+      await rows(`insert into "project_organizations" ("project_id", "organization_id") values (?, ?)`, [projectId, TEST_ORGANIZATION_ID]);
+      const orderId = randomUUID();
+      await rows(`insert into "project_links" ("project_id", "record_kind", "record_id", "organization_id") values (?, 'order', ?, ?)`, [
+        projectId,
+        orderId,
+        TEST_ORGANIZATION_ID,
+      ]);
+      await insertJoin(`"settled_at", "outcome"`, `now(), 'linked'`);
+
+      await replay('down');
+      expect(await rows(`select 1 from information_schema.tables where table_schema = current_schema() and table_name = 'project_order_joins'`)).toEqual([]);
+      expect(await rows(`select 1 from "project_links" where "record_id" = ?`, [orderId])).toHaveLength(1);
+
+      await replay('up');
+      expect(await rows(`select 1 from "project_order_joins"`)).toEqual([]);
+      expect(await rows(`select 1 from "project_links" where "record_id" = ?`, [orderId])).toHaveLength(1);
+    });
+  });
+
   it('every entity class reads its own table — no column the migration did not create', async () => {
     // A `select` of every mapped column, per class of the module. An entity
     // property with no column behind it loads fine and fails on the first
@@ -581,5 +636,83 @@ describe('projects init migration', () => {
         meta.className,
       ).resolves.toBeDefined();
     }
+  });
+  /**
+   * `specs/223-project-value-and-parties/` data-model §2, FR-027 — the migration
+   * itself, run down and up again inside a transaction the case rolls back
+   * (PostgreSQL DDL is transactional), off the shipped class.
+   */
+  describe('Organization roles (223 DM-2)', () => {
+    async function inTransaction(body: (run: (sql: string, params?: unknown[]) => Promise<unknown[]>) => Promise<void>): Promise<void> {
+      const em = h.em().fork();
+      await em.begin();
+      try {
+        await body((sql, params = []) => em.execute(sql, params) as Promise<unknown[]>);
+      } finally {
+        await em.rollback();
+      }
+    }
+
+    async function migrate(run: (sql: string) => Promise<unknown[]>, direction: 'up' | 'down'): Promise<void> {
+      const migration = new (Migration20261223T095355ProjectsOrganizationRoles as unknown as new (
+        driver: unknown,
+        config: unknown,
+      ) => { up(): Promise<void>; down(): Promise<void>; getQueries(): unknown[] })(h.em().getDriver(), h.em().config);
+      await migration[direction]();
+      for (const query of migration.getQueries()) await run(query as string);
+    }
+
+    it('gives a pair at most one role, refuses deleting a role a pair holds, and seeds none', async () => {
+      const { projectId } = await insertProject();
+      await inTransaction(async (run) => {
+        // Down and up: the list starts empty whatever was in it (FR-027).
+        await migrate(run, 'down');
+        await migrate(run, 'up');
+        expect(await run(`select 1 from "project_organization_roles"`)).toEqual([]);
+        const [role] = (await run(
+          `insert into "project_organization_roles" ("code", "default_name", "position") values ('designer', 'Designer', 10) returning "id"`,
+        )) as Array<{ id: string }>;
+        await run(`insert into "project_organizations" ("project_id", "organization_id", "role_id") values (?, ?, ?)`, [
+          projectId,
+          TEST_ORGANIZATION_ID,
+          role!.id,
+        ]);
+        await expect(run(`delete from "project_organization_roles" where "id" = ?`, [role!.id])).rejects.toThrow(/foreign key/i);
+      });
+    });
+
+    it('down and up again keep every Project’s Organizations and links; only the roles go', async () => {
+      const { projectId } = await insertProject();
+      await inTransaction(async (run) => {
+        const [role] = (await run(
+          `insert into "project_organization_roles" ("code", "default_name", "position") values ('installer_m', 'Installer M', 10) returning "id"`,
+        )) as Array<{ id: string }>;
+        await run(`insert into "project_organizations" ("project_id", "organization_id", "role_id") values (?, ?, ?)`, [
+          projectId,
+          TEST_ORGANIZATION_ID,
+          role!.id,
+        ]);
+        await run(
+          `insert into "project_links" ("project_id", "record_kind", "record_id", "organization_id") values (?, 'order', gen_random_uuid(), ?)`,
+          [projectId, TEST_ORGANIZATION_ID],
+        );
+
+        await migrate(run, 'down');
+        expect(await run(`select "organization_id" from "project_organizations" where "project_id" = ?`, [projectId])).toEqual([
+          { organization_id: TEST_ORGANIZATION_ID },
+        ]);
+        expect(
+          await run(`select 1 from information_schema.tables where table_schema = current_schema() and table_name = 'project_organization_roles'`),
+        ).toEqual([]);
+
+        await migrate(run, 'up');
+        expect(
+          await run(`select "organization_id", "role_id" from "project_organizations" where "project_id" = ?`, [projectId]),
+        ).toEqual([{ organization_id: TEST_ORGANIZATION_ID, role_id: null }]);
+        expect(await run(`select "organization_id" from "project_links" where "project_id" = ?`, [projectId])).toEqual([
+          { organization_id: TEST_ORGANIZATION_ID },
+        ]);
+      });
+    });
   });
 });

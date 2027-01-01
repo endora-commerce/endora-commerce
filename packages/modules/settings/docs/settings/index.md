@@ -206,6 +206,29 @@ source's records sees how many keys are stored and why the list is
 unavailable, never the keys. A reference setting is edited in the
 all-channels view; in a sales-channel view it is read-only.
 
+### A form for a structured setting
+
+A `json` setting is edited on the Settings screen as JSON text unless the module that declared it
+contributes a form to the `settings.setting.editor` admin zone, matched on `settingCode`
+(`match: { settingCode: '<your.setting>' }`). `returns`' form for `returns.return_address` is the
+first. No manifest field is involved: the screen offers the zone for every `json` setting, and a
+secret, which is a type of its own, never reaches it.
+
+The form is handed `settingCode`, `ownerModule`, `channelCode` (the sales channel being viewed, or
+`null` for the whole shop; the form is editable in both), `value` (the draft, parsed: a JSON object,
+or `null` when nothing is stored), `readOnly`, `describedById` and `errors` — what the last refused
+save of the row said, each `details[].path` of a `422 VALIDATION_FAILED` from your write validator
+with its `issue`, kept until the setting saves, its changes are discarded or *Editing for* changes.
+The form reports the next value with `onChange(next)` and never saves: the row's draft and the
+page's one *Save* write it through the usual path, with your write validator and the audit. Word
+the error at each field in your own bundle; the `issue` is the server's text.
+
+**The JSON box stays** where no form can show the stored value whole, so nothing is overwritten
+unseen: with nothing contributed (your module off, or the contribution's permission missing), when
+the stored text is not JSON or not an object, and when the form calls `onUnsupportedValue()` for a
+value it cannot show — a key it does not know, a field of the wrong type. It calls that while
+rendering nothing, and the row shows the JSON box until the stored value changes.
+
 ### Who may read and change a setting through the generic routes
 
 The generic Settings routes — `GET /api/v1/admin/settings`, `GET …/:code`,
@@ -301,6 +324,21 @@ ctx.onBoot(() => {
 });
 ```
 
+A validator's refusal under `VALIDATION_FAILED` is shown in the language of the
+panel when it is marked with a sentence of your bundle: wrap the `HttpError` in
+`localizableError` from `@endora-commerce/platform/http`. Without the mark, or
+when the bundle lacks the sentence, the message you wrote is shown as it is.
+`params` fill the sentence and go to the client, so never put the value of a
+secret setting there. Any other code is answered with the sentence registered
+for that code.
+
+```ts
+throw localizableError(
+  new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Enter at most ${max} characters.`),
+  { moduleId: 'your_module', key: 'settingRefusals.tooLong', params: { max } },
+);
+```
+
 ## For platform admins — editing values
 
 Open `Admin → Operations → Settings`. Settings are grouped by their owning
@@ -324,6 +362,9 @@ palette (⌘K / CTRL+K): *Open platform settings*, *Setting groups* and
 *Clear cache*.
 
 Setting groups are managed on the **Groups** tab.
+The list shows each group under the name the Settings page uses. A new name you
+give to a module's group is shown on both pages, in every language, and stays
+after an update. To bring the module's own names back, clear the name and save.
 The `general` group is system-protected; the platform refuses to delete it.
 Deleting any other group reassigns its settings to `general` and preserves
 their per-channel values.

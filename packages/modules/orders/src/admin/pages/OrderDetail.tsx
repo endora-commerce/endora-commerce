@@ -11,9 +11,9 @@ import {
   RotateCcw,
   Truck,
 } from 'lucide-react';
-import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt, formatPercent } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, FormField, PageHeader, RecordTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Section, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog, useViewportTier } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
@@ -21,6 +21,7 @@ import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
 import { AmountDueBeforePaid, AmountDueRows, Overpayment, UnmatchedPayments } from '../components/AmountDue.js';
 import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
+import { CancelSentStockNote } from '../components/CancelSentStockNote.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
 import { DEFAULT_ORDER_TAB, orderTabOf } from '../lib/order-detail-tabs.js';
@@ -37,6 +38,7 @@ import {
   type OrderCommentSystemNote,
   type OrderPendingEffect,
   type OrderAmountDue,
+  type OrderStockOnCancel,
   type UnmatchedPayment,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
@@ -130,6 +132,8 @@ interface OrderDetail extends OrderAmounts {
    * Present only when something is outstanding.
    */
   pendingEffects?: OrderPendingEffect[];
+  /** Issue #3841 — what to add back by hand if this sent order is cancelled; absent otherwise. */
+  stockOnCancel?: OrderStockOnCancel;
   /** Issue #1030 — what each external system reported; absent from an older server. */
   externalReferences?: AdminOrderExternalReference[];
 }
@@ -282,6 +286,10 @@ export function OrderDetail(): ReactNode {
   const t = useTranslation('core');
   const tOrders = useTranslation('orders');
   const sectionSummaryText = useOrderSectionSummaryText();
+  // On a phone the columns beside the product stand under it as a list, so that
+  // the line's amount is on the screen (issue #3882).
+  const compactLines = useViewportTier() === 'mobile';
+  const lineLabelSpan = compactLines ? 1 : 4;
   // Feature 162 — the system note's sentences are this module's own.
   const { language } = useTranslationContext();
   const { hasPermission } = useAuth();
@@ -794,9 +802,13 @@ export function OrderDetail(): ReactNode {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('orderDetail.columns.product')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.qty')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.unit')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.tax')}</TableHead>
+                        {compactLines ? null : (
+                          <>
+                            <TableHead>{t('orderDetail.columns.qty')}</TableHead>
+                            <TableHead>{t('orderDetail.columns.unit')}</TableHead>
+                            <TableHead>{t('orderDetail.columns.tax')}</TableHead>
+                          </>
+                        )}
                         <TableHead className="text-right">{t('orderDetail.columns.line')}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -805,7 +817,7 @@ export function OrderDetail(): ReactNode {
                       <TableBody key={section.key} aria-label={section.heading ?? undefined}>
                         {section.heading !== null ? (
                           <TableRow className="bg-muted/40 hover:bg-muted/40">
-                            <TableHead colSpan={5} scope="colgroup" className="font-semibold text-foreground">
+                            <TableHead colSpan={lineLabelSpan + 1} scope="colgroup" className="font-semibold text-foreground">
                               {section.heading}
                             </TableHead>
                           </TableRow>
@@ -828,20 +840,40 @@ export function OrderDetail(): ReactNode {
                                   {it.variantCurrent ? tOrders('orderDetail.items.variantNow', it.variantCurrent) : tOrders('orderDetail.items.variantDeleted')}
                                 </div>
                               )}
+                              {compactLines ? (
+                                <dl className="mt-1 space-y-0.5 text-xs">
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.qty')}</dt>
+                                    <dd>{it.quantity}</dd>
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.unit')}</dt>
+                                    <dd className="tabular-nums">{formatMoney(it.unitPrice, order.currency, language, { unitPrice: true })}</dd>
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.tax')}</dt>
+                                    <dd>{formatPercent(it.taxRate, language)}</dd>
+                                  </div>
+                                </dl>
+                              ) : null}
                             </TableCell>
-                            <TableCell>{it.quantity}</TableCell>
-                            <TableCell className="tabular-nums">
-                              {formatMoney(it.unitPrice, order.currency, undefined, { unitPrice: true })}
-                            </TableCell>
-                            <TableCell>{(it.taxRate * 100).toFixed(1)}%</TableCell>
+                            {compactLines ? null : (
+                              <>
+                                <TableCell>{it.quantity}</TableCell>
+                                <TableCell className="tabular-nums">
+                                  {formatMoney(it.unitPrice, order.currency, language, { unitPrice: true })}
+                                </TableCell>
+                                <TableCell>{formatPercent(it.taxRate, language)}</TableCell>
+                              </>
+                            )}
                             <TableCell className="tabular-nums text-right">
-                              {formatMoney(it.lineTotal, order.currency)}
+                              {formatMoney(it.lineTotal, order.currency, language)}
                             </TableCell>
                           </TableRow>
                         ))}
                         {section.heading !== null ? (
                           <TableRow>
-                            <TableCell colSpan={5}>
+                            <TableCell colSpan={lineLabelSpan + 1}>
                               <OrderSectionSummary
                                 text={sectionSummaryText(
                                   orderSectionTotals(
@@ -859,12 +891,12 @@ export function OrderDetail(): ReactNode {
                       </TableBody>
                     ))}
                     <tfoot className="border-t [&_td]:p-2 [&_th]:p-2">
-                      {orderTotalRows(order, t, {
+                      {orderTotalRows(order, t, language, {
                         discountSuffix: order.appliedPromotions?.length ? ` (${order.appliedPromotions.length})` : '',
                       }).map((row) => (
                         <tr key={row.key}>
                           <th
-                            colSpan={4}
+                            colSpan={lineLabelSpan}
                             className={cn('text-right', row.key === 'total' ? 'font-semibold' : 'font-medium text-muted-foreground')}
                           >
                             {row.label}
@@ -876,12 +908,11 @@ export function OrderDetail(): ReactNode {
                               row.key === 'discount' && 'text-ok',
                             )}
                           >
-                            {row.amount < 0 ? '−' : ''}
-                            {formatMoney(Math.abs(row.amount), order.currency)}
+                            {formatMoney(row.amount, order.currency, language)}
                           </td>
                         </tr>
                       ))}
-                      {order.amountDue && OWES.has(order.paymentStatus) ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} /> : null}
+                      {order.amountDue && OWES.has(order.paymentStatus) ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} labelSpan={lineLabelSpan} /> : null}
                     </tfoot>
                   </Table>
                 </Section>
@@ -1046,6 +1077,11 @@ export function OrderDetail(): ReactNode {
                       }))}
                       onConfirm={handleStatus}
                       consequence={(): string => t('orderDetail.statusChange.orderConsequence')}
+                      confirmDetails={(to) =>
+                        to === 'cancelled' && order.stockOnCancel ? (
+                          <CancelSentStockNote stockOnCancel={order.stockOnCancel} items={order.items} />
+                        ) : null
+                      }
                       errorMessage={(err): string =>
                         err instanceof ApiError ? err.envelope.error.message : t('orderDetail.errors.statusChange')
                       }

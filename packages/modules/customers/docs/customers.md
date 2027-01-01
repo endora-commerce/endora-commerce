@@ -85,7 +85,12 @@ switched off by a special case.
   number), stored with the session record rather than in the audit log. Once the
   support session starts, the screen links to the storefront, where you act as
   the customer in the same browser, and offers *End support session*; the
-  storefront's banner ends it too. While that session is open the screen offers
+  storefront's banner ends it too. The link opens the storefront of the sales
+  channel you started on, also when it is served from another host than the API.
+  It signs the storefront in once, within two minutes; opened again while that
+  storefront holds the support session for that customer, it opens the account.
+  A browser without that session, including one still in another customer's
+  support session, needs a new start. While that session is open the screen offers
   no second start. A refused start is shown in the dialog.
   With the `product_visibility_rules` module on, an administrator whose role has
   limited product visibility cannot start one: *Impersonate* stays in the menu,
@@ -236,8 +241,10 @@ written after the deletion, through the module's own route, and not at all if th
 account and changes no subscription.
 
 The customer's consents to e-mails are kept after anonymization as proof, for six years after the end of the
-year they ended or were last used in. The proof holds the customer's e-mail address, encrypted, so it is still
-personal data: see *Consents to e-mails* in the `customer_accounts` module.
+year they ended or were last used in. The proof holds the customer's e-mail address, encrypted, when an
+encryption key is configured, so it is still personal data: see *Consents to e-mails* in the `customer_accounts`
+module. The delete dialog says so for a customer who gave any consent, with the period and whether the address is
+kept, as `customer_accounts` states them.
 
 Reasons that operators wrote about the customer are erased too: the account's
 block reason and, for an individual, the block and rejection reasons on their
@@ -371,7 +378,7 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `GET /api/v1/admin/customers/:id/addresses` | admin | Read-only: `{ organization }` — the customer's Organization book |
 | `POST /api/v1/admin/customers/:id/vat-validate` | admin | Validate a NIP/VAT number |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | admin | Read-only history panels |
-| `GET /api/v1/admin/customers/:id/communication-consents` | admin | Read-only: the customer's consents to e-mails, withdrawn ones included (`customers:read`) |
+| `GET /api/v1/admin/customers/:id/communication-consents` | admin | Read-only: the customer's consents to e-mails, withdrawn ones included, and `proofKeeping`: for how many years their proof is kept after a deletion and whether with the address (`customers:read`) |
 | `GET /api/v1/admin/customers/:id/history` | admin (`customers:read`) | The customer's change history, newest first (`?limit&cursor`), with values (see *The change history*). `404` outside a sales representative's reach, as for a customer that does not exist |
 | `GET /api/v1/admin/customers/online` | admin | Currently-online customers |
 

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { OpportunityLink } from './OpportunityLink.js';
+import { opportunityLinkText } from '../lib/opportunity-address.js';
 import { AlertTriangle, Hourglass } from 'lucide-react';
 import type {
   OpportunityBoardCardField,
@@ -14,7 +15,7 @@ import {
   type KanbanCardRenderState,
 } from '@endora-commerce/admin-kit/components';
 import { Button } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { BoardCardFields } from './BoardCardFields.js';
 import { StallBadge } from './StallBadge.js';
 import { OverdueBadge } from './OverdueBadge.js';
@@ -104,6 +105,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
     onQuoteStageRefused,
     onShowMore,
   } = props;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   /**
    * `specs/209-quote-led-crm/` FR-045 — why a quote's card may not be moved to `status` by hand, or
@@ -120,6 +122,9 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
       ? []
       : targetsOf(item.status.code).filter((target) => quoteSets(item, target) === null);
 
+  /** What the card is called, here and in what the board announces about it. */
+  const nameOf = useCallback((item: OpportunitySummary): string => opportunityLinkText(item, item.title, t), [t]);
+
   const itemsByColumn = useMemo(
     () => Object.fromEntries(columns.map((column) => [column.status.code, column.items])),
     [columns],
@@ -129,43 +134,43 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
     () => ({
       board: t('board.label'),
       column: (column) => t('board.column.label', { status: column.status.name }),
-      dragHandle: (item) => t('board.drag.handle', { title: item.title }),
+      dragHandle: (item) => t('board.drag.handle', { title: nameOf(item) }),
       dragHandleRoleDescription: t('board.drag.role'),
       instructions: t('board.drag.instructions'),
       pickedUp: (item, from) =>
-        t('board.announce.pickedUp', { title: item.title, status: from.status.name }),
+        t('board.announce.pickedUp', { title: nameOf(item), status: from.status.name }),
       over: (item, column, allowed) => {
         const reason = allowed ? null : quoteSets(item, column.status);
         return reason !== null
-          ? t('board.announce.overQuoteClosing', { title: item.title, status: column.status.name, reason })
+          ? t('board.announce.overQuoteClosing', { title: nameOf(item), status: column.status.name, reason })
           : t(allowed ? 'board.announce.overAllowed' : 'board.announce.overRefused', {
-              title: item.title,
+              title: nameOf(item),
               status: column.status.name,
             });
       },
       dropped: (item, _from, to) =>
-        t('board.announce.dropped', { title: item.title, status: to.status.name }),
+        t('board.announce.dropped', { title: nameOf(item), status: to.status.name }),
       refused: (item, from, to) => {
         const reason = quoteSets(item, to.status);
         return reason !== null
-          ? t('board.announce.refusedQuoteClosing', { title: item.title, from: from.status.name, reason })
+          ? t('board.announce.refusedQuoteClosing', { title: nameOf(item), from: from.status.name, reason })
           : t('board.announce.refused', {
-              title: item.title,
+              title: nameOf(item),
               from: from.status.name,
               to: to.status.name,
             });
       },
       refusedReason: (item, column) => quoteSets(item, column.status) ?? undefined,
       cancelled: (item, from) =>
-        t('board.announce.cancelled', { title: item.title, status: from.status.name }),
+        t('board.announce.cancelled', { title: nameOf(item), status: from.status.name }),
       moveFailed: (item, from, _to, error) =>
         t('board.announce.moveFailed', {
-          title: item.title,
+          title: nameOf(item),
           status: from.status.name,
           reason: errorMessage(error, t('board.move.error'), t),
         }),
     }),
-    [t, quoteSets],
+    [t, quoteSets, nameOf],
   );
 
   const renderCard = (item: OpportunitySummary, state: KanbanCardRenderState): ReactNode => {
@@ -201,7 +206,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
         {/* Not on the copy that follows the pointer: it is a picture of the card. */}
         {!state.isOverlay && targets.length > 0 ? (
           <MoveToMenu
-            title={item.title}
+            title={nameOf(item)}
             targets={targets}
             busy={movingIds.has(item.id) || state.isPending}
             onMove={(statusCode): void => {
@@ -258,7 +263,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
               ) : null}
               {column.valueTotals.map((total) => (
                 <p key={total.currency} className="text-xs font-medium tabular-nums">
-                  {moneyLabel(total.total, total.currency)}
+                  {moneyLabel(total.total, total.currency, language)}
                 </p>
               ))}
             </>

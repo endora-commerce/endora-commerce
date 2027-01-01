@@ -360,6 +360,14 @@ export const PublicSalesChannelSchema = z.object({
 });
 export type PublicSalesChannel = z.infer<typeof PublicSalesChannelSchema>;
 
+/**
+ * The stored shape of the `sales_channels.storefront_url` setting, for a module
+ * that reads it through `SettingsReadPort.get` and does not depend on Zod itself
+ * (issue #3912, `admin_users`). Whether the value is a usable address is
+ * `storefrontAddressFor`'s to decide, not this schema's.
+ */
+export const SalesChannelStorefrontUrlSettingSchema = z.string();
+
 /** Response envelope of `GET /api/v1/storefront/sales-channel`. */
 export const PublicSalesChannelResponseSchema = z.object({
   data: PublicSalesChannelSchema,

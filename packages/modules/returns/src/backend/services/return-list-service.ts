@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { FilterQuery } from '@mikro-orm/core';
+import { raw, type FilterQuery } from '@mikro-orm/core';
 import { reimbursementOf, reimbursementWhere, payoutsPending } from './return-reimbursement-service.js';
 import type {
   OrderReturnContextPort,
@@ -65,7 +65,14 @@ export class ReturnListService {
     const orderBy = field === 'rmaNumber'
         ? { rmaNumber: dir, id: dir }
         : field === 'reimbursementDueAt'
-          ? { reimbursementDueAt: `${dir} nulls last` as const, id: dir }
+          ? // Issue #3887 — by the deadline that runs: a late payment's difference has its own.
+            [
+              {
+                [raw((alias: string) => `coalesce(case when ${alias}."difference_owed" is not null then ${alias}."difference_due_at" end, ${alias}."reimbursement_due_at")`)]:
+                  `${dir} nulls last` as const,
+              },
+              { id: dir },
+            ]
           : { submittedAt: dir, id: dir };
 
     const [cases, total] = await em.findAndCount(ReturnCase, where, {

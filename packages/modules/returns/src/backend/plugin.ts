@@ -13,6 +13,7 @@ import type {
   CreditTopupPort,
   OrderReadPort,
   OrderAmountDueReadPort,
+  PaymentReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -28,6 +29,7 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import type { PlatformLogger, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES } from '../manifest.js';
 import { createReturnsTimeZoneResolver } from './services/time-zone-validator.js';
+import { createReturnAddressReader, createReturnCostSettingReader } from './services/return-shipping.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { placedByConsumer } from './domain/consumer-order.js';
@@ -92,6 +94,8 @@ export interface ReturnsModuleOptions {
   orderPaymentLock: OrderPaymentStatusLockPort;
   /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
   orderAmountDue: OrderAmountDueReadPort;
+  /** Issue #3887 — `payments`' reader of an order's attempts, `null` while it is off: the day a late payment was received. */
+  paymentRecords?: () => Pick<PaymentReadPort, 'listByOrderId'> | null;
   /**
    * `orders`' customer-scoped order reader: the order a buyer starts a return
    * from must be one they may read (`specs/170-organization-roles/` FR-054).
@@ -256,18 +260,11 @@ export function returnsModule(
     }
   };
 
-  const resolveDefaultCostBearer = async (salesChannelId: string): Promise<'customer' | 'shop'> => {
-    try {
-      const value = await settingsService.get(
-        RETURNS_SETTING_CODES.DEFAULT_COST_BEARER_OUTSIDE_WINDOW,
-        salesChannelId,
-        z.enum(['customer', 'shop']),
-      );
-      return value;
-    } catch {
-      return 'customer';
-    }
-  };
+  // Issues #3777, #3896 — how the goods travel back: who pays, and where they go.
+  const resolveReturnCostSetting = createReturnCostSettingReader(settingsService);
+  const resolveReturnAddress = createReturnAddressReader(settingsService, (message, context) =>
+    options.log?.warn(context, message),
+  );
 
   // Issues #876, #905 — whether a consumer placed the order, by what was known then.
   const isConsumersOrder = async (order: OrderReturnContext): Promise<boolean> =>
@@ -287,12 +284,13 @@ export function returnsModule(
   // `specs/181-guest-complaints/` research R-1 — the one home that turns a guest
   // credential (session, tracking token) into case rows.
   const guestAccess = options.guest
-    ? new GuestCaseAccess({ emFactory, links: options.guest.links, graphService })
+    ? new GuestCaseAccess({ emFactory, links: options.guest.links, graphService, returnAddress: resolveReturnAddress })
     : null;
 
   const caseService = new ReturnCaseService({
     emFactory,
     orderAmountDue: options.orderAmountDue,
+    ...(options.paymentRecords ? { paymentRecords: options.paymentRecords } : {}),
     graphService,
     transitions,
     orderContext,
@@ -319,12 +317,14 @@ export function returnsModule(
     guestRetentionDays: createGuestRetentionReader(settingsService),
     // Issue #2787 — a legacy outcome on an order not invoiced yet is shown waiting.
     awaitingFirstInvoice: options.awaitingFirstInvoice,
+    returnCostSetting: resolveReturnCostSetting,
+    returnAddress: resolveReturnAddress,
   });
 
   const deliveryMethodService = new ReturnDeliveryMethodService({
     emFactory,
     graphService,
-    resolveDefaultCostBearer,
+    resolveReturnCostSetting,
     commandBus: options.commandBus,
   });
 

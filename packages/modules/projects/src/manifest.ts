@@ -84,7 +84,7 @@ export const customFieldWrites = [
     kind: 'create',
     method: 'POST',
     path: '/api/v1/admin/projects',
-    body: 'CreateProjectBodySchema',
+    body: 'CreateProjectRequestBodySchema',
   },
   {
     entityType: 'project',
@@ -375,6 +375,8 @@ export const manifest = defineModuleManifest({
     { code: 'PROJECT_COMPLETION_NOT_PERMITTED' },
     { code: 'PROJECT_LOSS_REASON_INVALID' },
     { code: 'PROJECT_MEMBER_INVALID' },
+    // `specs/223-project-value-and-parties/` FR-028 — an unknown Organization role, or an archived one not held.
+    { code: 'PROJECT_ORGANIZATION_ROLE_INVALID' },
     { code: 'PROJECT_STAGE_HAS_TASKS' },
     { code: 'PROJECT_STAGE_GATE_OPEN_TASKS' },
     { code: 'PROJECT_STAGE_TASKS_NOT_RETRYABLE' },
@@ -497,6 +499,18 @@ export const manifest = defineModuleManifest({
       keywords: ['project', 'loss', 'lost', 'reasons'],
       keywordsKey: 'actions.openProjectLossReasons.keywords',
       weight: 345,
+    },
+    // `specs/223-project-value-and-parties/` FR-026, FR-049 — the Organization roles tab.
+    {
+      id: 'open-project-organization-roles',
+      labelKey: 'actions.openProjectOrganizationRoles.label',
+      descriptionKey: 'actions.openProjectOrganizationRoles.description',
+      icon: 'Building2',
+      targetRoute: '/projects/settings/organization-roles',
+      requiredPermission: 'projects:configure',
+      keywords: ['project', 'organization', 'roles', 'partner'],
+      keywordsKey: 'actions.openProjectOrganizationRoles.keywords',
+      weight: 348,
     },
     // `specs/192-organization-merge/` US6, FR-082 (Principle XVI) — the merge
     // flow's screen and the merges list, both under `projects:merge`, the code

@@ -219,9 +219,12 @@ describe('a buyer cancels their own order (085 Phase F)', () => {
     expect(refused.statusCode).toBe(409);
     expect(refused.code).toBe(ERROR_CODES.ORDER_NOT_CANCELLABLE);
     expect((await orderNow(orderId)).status).toBe('shipment_sent');
-    // The point of the refusal: the goods are in transit and their stock stays
-    // allocated against the order that dispatched them.
-    expect((await allocationsOf(orderId))[0]!.releasedAt ?? null).toBeNull();
+    // The point of the refusal: the goods are in transit. Since #3841 sending
+    // them took their pieces off the stock, so the allocation is consumed, not
+    // given back: a cancellation could not have returned them either.
+    const [allocation] = await allocationsOf(orderId);
+    expect(allocation!.consumedAt ?? null).not.toBeNull();
+    expect(allocation!.releasedAt?.getTime()).toBe(allocation!.consumedAt?.getTime());
     // And the buyer's own page never offered the control.
     expect((await readAsBuyer(orderId)).body.data['customerCancellable']).toBe(false);
   });

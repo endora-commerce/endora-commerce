@@ -24,6 +24,11 @@ import {
 import { AdminUserService } from './services/admin-user-service.js';
 import { AdminPreferenceService } from './services/admin-preference-service.js';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
+import {
+  ImpersonationHandoffService,
+  type ImpersonationHandoffStore,
+} from './services/impersonation-handoff.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { registerAdminPublicRoutes } from './routes.public.js';
 import { registerImpersonationRoutes } from './routes.impersonation.js';
@@ -44,8 +49,21 @@ import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.
  */
 export interface AdminModuleOptions {
   emFactory: () => EntityManager;
-  /** Where the authentication throttle keeps its counters. */
-  redis: AttemptCounterStore;
+  /**
+   * Where the authentication throttle keeps its counters and — issue #3912 —
+   * where a support session's storefront hand-off waits to be redeemed.
+   */
+  redis: AttemptCounterStore & ImpersonationHandoffStore;
+  /**
+   * Issue #3912 — `STOREFRONT_BASE_URL`: the storefront a support session is
+   * handed to when the start's sales channel names none.
+   */
+  storefrontBaseUrl?: string;
+  /**
+   * Issue #3912 — a sales channel's `sales_channels.storefront_url`, or `null`.
+   * Operator configuration only. Absent: `storefrontBaseUrl` for every channel.
+   */
+  readChannelStorefrontUrl?: (salesChannelId: string) => Promise<string | null>;
   /** The module's own logger — a throttle activation is reported on it. */
   log: PlatformLogger;
   /** `auth`'s session surface — mints, loads and destroys the session rows. */
@@ -113,6 +131,8 @@ export interface AdminModuleHandle {
    */
   authenticationThrottle: AuthenticationThrottle;
   impersonationService: ImpersonationService;
+  /** Issue #3912 — the storefront hand-off of a support session. */
+  impersonationHandoff: ImpersonationHandoffService;
   permissionService: PermissionReadPort;
   auditLogService: AuditPort;
   /**
@@ -171,6 +191,17 @@ export function adminModule(
     options.productVisibilityRestriction,
     options.log,
   );
+  const impersonationHandoff = new ImpersonationHandoffService({
+    store: options.redis,
+    storefrontOriginFor: createStorefrontAddressResolver(
+      options.readChannelStorefrontUrl ?? (async () => null),
+      options.storefrontBaseUrl ?? 'http://localhost:3000',
+    ),
+    sessions: options.authSessionPort,
+    permissions: options.permissionService,
+    restriction: options.productVisibilityRestriction,
+    log: options.log,
+  });
   const adminUserService = new AdminUserService(
     options.emFactory,
     options.adminRolePort,
@@ -185,6 +216,7 @@ export function adminModule(
     adminAuthService,
     authenticationThrottle,
     impersonationService,
+    impersonationHandoff,
     permissionService: options.permissionService,
     auditLogService: options.auditLogService,
     adminUserService,
@@ -200,6 +232,7 @@ export function adminModule(
       });
       await registerImpersonationRoutes(app, {
         impersonationService,
+        impersonationHandoff,
         requireAdmin: options.requireAdmin,
         // The production actor. This route used to read `request.testActor`
         // and 401 whenever it was absent, which is every production request

@@ -18,6 +18,7 @@ import { getMe } from '../../../../lib/api/account';
 import { filedByColleague } from '../../../../lib/returns/returnForm';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CaseItemFacts, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { ReturnShippingNotice } from '../../../../components/returns/ReturnShipping';
 import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
 import { NoAmount } from '../../../../components/returns/NoAmount';
 import { settlementDocuments } from '../../../../lib/returns/settlementDocuments';
@@ -25,6 +26,8 @@ import { caseViewOfDetail } from '../../../../lib/returns/caseView';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDay } from '../../../../lib/i18n/moment';
 import { recordTitle } from '../../../../lib/seo/page-title';
+import { cancelReturnAction } from '../../../../lib/actions/returns';
+import { CancelReturnButton } from '../../../../components/returns/CancelReturnButton';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -174,6 +177,19 @@ export default async function ReturnDetailPage({
 
       {detail.nothingToSendBack ? <p className="b2b-auth__notice">{t('returns.case.nothingToSendBack')}</p> : null}
       {detail.nothingOwed ? <p className="b2b-auth__notice">{t('returns.case.nothingOwed')}</p> : null}
+      {/* Issues #3777, #3896 — where to send the goods back, and who pays, as the case says it. */}
+      <ReturnShippingNotice shipping={detail.returnShipping} t={t} locale={locale} />
+      {/* Issue #905 — exactly while the API takes the cancel; the page derives nothing itself. */}
+      {detail.customerCancellable === true ? (
+        <div className="mb-4">
+          <CancelReturnButton
+            caseId={detail.id}
+            withdrawal={detail.consumerWithdrawal === true}
+            locale={locale}
+            cancelAction={cancelReturnAction}
+          />
+        </div>
+      ) : null}
 
       <section className="b2b-stacked__card">
       <h2>{t('account.common.items')}</h2>

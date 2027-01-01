@@ -266,7 +266,7 @@ export function DifferenceCell({
   return (
     <div className="space-y-0.5 tabular-nums">
       <div>
-        {format.signedUnitAmount(difference.amount)} {currency}
+        {format.signedUnitMoney(difference.amount, currency)}
       </div>
       <div className="text-xs text-muted-foreground">
         {difference.percent !== null ? format.signedPercent(difference.percent) : '—'}
@@ -277,7 +277,7 @@ export function DifferenceCell({
 
 /**
  * Issue #1542 (UX audit 2026-11-17, SALES-16) — Modify's reference and the typed price's
- * difference from it in one cell ("120.00 PLN · −8.00 %" over "at request"), so a line is
+ * difference from it in one cell ("PLN 120.00 · −8%" over "at request"), so a line is
  * seven columns, not eight (Miller's Law). The percentage is the figure an operator scans;
  * the signed amount stands in only where there is no percentage (a zero reference). The
  * difference is named for a screen reader, which reads the cell without its column header.
@@ -313,7 +313,7 @@ export function ReferenceDifferenceCell({
             <span className="sr-only">{t('rfq.detail.reference.column.difference')} </span>
             {difference.percent !== null
               ? format.signedPercent(difference.percent)
-              : `${format.signedUnitAmount(difference.amount)} ${currency}`}
+              : format.signedUnitMoney(difference.amount, currency)}
           </span>
         ) : null}
       </div>

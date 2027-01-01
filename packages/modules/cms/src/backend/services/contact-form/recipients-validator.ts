@@ -4,7 +4,7 @@ import {
   contactFormEmailSchema,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { CMS_SETTING_CODES } from '../../../manifest.js';
 
 /**
@@ -24,11 +24,14 @@ export function createContactFormRecipientsValidator(): SettingWriteValidator {
       ) {
         return;
       }
-      throw new HttpError(
-        400,
-        ERROR_CODES.VALIDATION_FAILED,
-        `Contact form recipients must be a list of at most ${CONTACT_FORM_MAX_RECIPIENTS} e-mail addresses.`,
-        [{ path: 'value', issue: `Expected 0 to ${CONTACT_FORM_MAX_RECIPIENTS} e-mail addresses` }],
+      throw localizableError(
+        new HttpError(
+          400,
+          ERROR_CODES.VALIDATION_FAILED,
+          `Contact form recipients must be a list of at most ${CONTACT_FORM_MAX_RECIPIENTS} e-mail addresses.`,
+          [{ path: 'value', issue: `Expected 0 to ${CONTACT_FORM_MAX_RECIPIENTS} e-mail addresses` }],
+        ),
+        { moduleId: 'cms', key: 'settingRefusals.contactRecipients', params: { max: CONTACT_FORM_MAX_RECIPIENTS } },
       );
     },
   };

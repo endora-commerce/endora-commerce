@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import type { TranslationLanguage } from './platform-language.js';
+import { HTTP_URL_PATTERN } from './http-url-pattern.js';
 
 /**
  * Custom Fields Layer (feature 055) — entity-agnostic runtime custom fields
@@ -291,6 +292,59 @@ export const customFieldCarryToSchema = z
   .max(CUSTOM_FIELD_CARRY_MAX_TARGETS)
   .refine((list) => new Set(list).size === list.length, 'Duplicate carry target');
 
+/**
+ * The longest value a field marked as a web address may hold
+ * (`specs/223-project-value-and-parties/` research R-9).
+ */
+export const WEB_ADDRESS_MAX = 2048;
+
+/**
+ * Control, format, line or paragraph separator and default-ignorable characters,
+ * anywhere in the address (the path and query included). The shared address
+ * pattern refuses whitespace but accepts a bidirectional override, a zero-width
+ * character, a variation selector or a filler that draws as nothing, which can
+ * make one address read as another.
+ */
+const INVISIBLE_OR_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+
+/**
+ * WHATWG `URL`, which every runtime this file runs in provides (Node and the
+ * browser). The package's program declares neither runtime's globals, so only
+ * the part read here is declared, as `storefront-address.ts` does.
+ */
+declare const URL: new (input: string) => {
+  readonly protocol: string;
+  readonly username: string;
+  readonly password: string;
+  readonly hostname: string;
+};
+
+/**
+ * The one rule that decides whether a value is a web address (FR-046): the
+ * value itself when it is a whole `http` or `https` address of at most
+ * {@link WEB_ADDRESS_MAX} characters, with a host, no user name or password, no
+ * whitespace or backslash and no control, format or default-ignorable character; `null` for
+ * anything else, a value that is not a string included.
+ *
+ * A host outside ASCII is accepted; whoever draws the link shows the host the
+ * browser will visit as well. Run on every write of a changed value **and**
+ * again before a value is drawn as a link, so a value stored before the field
+ * was marked can never become one. Nothing else builds a link from a value.
+ */
+export function webAddressHref(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > WEB_ADDRESS_MAX) return null;
+  if (INVISIBLE_OR_CONTROL.test(value) || !HTTP_URL_PATTERN.test(value)) return null;
+  let parsed: InstanceType<typeof URL>;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.hostname === '' || parsed.username !== '' || parsed.password !== '') return null;
+  return value;
+}
+
 /** A full custom-field definition, options embedded. */
 export const customFieldDefinitionSchema = z.object({
   id: uuidSchema,
@@ -312,6 +366,13 @@ export const customFieldDefinitionSchema = z.object({
    * offers the option ({@link customFieldEntityTypeInfoSchema}).
    */
   listFilter: z.boolean(),
+  /**
+   * Whether a value of this text field is a web address, drawn as a link
+   * (`specs/223-project-value-and-parties/` FR-044). `true` only with the
+   * `text` value type. Always present in an answer; `false` when absent, so an
+   * answer of a server that predates it still parses.
+   */
+  webAddress: z.boolean().default(false),
   /** See {@link customFieldCarryToSchema} (feature 162). */
   carryTo: customFieldCarryToSchema,
   /**
@@ -328,7 +389,14 @@ export const customFieldDefinitionSchema = z.object({
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
 });
-export type CustomFieldDefinitionDto = z.infer<typeof customFieldDefinitionSchema>;
+/**
+ * A definition as a consumer holds it. `webAddress` is optional here although the schema always
+ * answers it (feature 223): an addition to a published type must not stop a typed overlay, a
+ * fake or a fixture that builds a definition without it from compiling. Absent reads as `false`.
+ */
+export type CustomFieldDefinitionDto = Omit<z.infer<typeof customFieldDefinitionSchema>, 'webAddress'> & {
+  webAddress?: boolean;
+};
 
 /**
  * `GET /api/v1/admin/custom-fields/definitions` — the definitions, optionally of
@@ -337,7 +405,8 @@ export type CustomFieldDefinitionDto = z.infer<typeof customFieldDefinitionSchem
 export const customFieldDefinitionListResponseSchema = z.object({
   data: z.array(customFieldDefinitionSchema),
 });
-export type CustomFieldDefinitionListResponse = z.infer<typeof customFieldDefinitionListResponseSchema>;
+/** The list answer, its definitions typed as {@link CustomFieldDefinitionDto} holds them. */
+export type CustomFieldDefinitionListResponse = { data: CustomFieldDefinitionDto[] };
 
 /** Create a definition. `entityType` + `key` are immutable after create. */
 export const createCustomFieldDefinitionSchema = customFieldDefinitionSchema
@@ -349,9 +418,11 @@ export const createCustomFieldDefinitionSchema = customFieldDefinitionSchema
   // A definition created without `carryTo` carries nothing (feature 162).
   // Feature 175 — one created without `customerInput` is open on no surface,
   // and one without `adminAccess` is editable in the admin panel.
+  // Feature 223 — one created without `webAddress` is not a web address.
   .extend({
     audience: customFieldAudienceSchema.default('internal'),
     listFilter: z.boolean().optional(),
+    webAddress: z.boolean().optional(),
     carryTo: customFieldCarryToSchema.default([]),
     customerInput: z.array(customFieldInputSurfaceSchema).default([]),
     adminAccess: customFieldAdminAccessSchema.default('edit'),
@@ -371,6 +442,7 @@ export const updateCustomFieldDefinitionSchema = createCustomFieldDefinitionSche
     audience: customFieldAudienceSchema.optional(),
     config: z.record(z.string(), z.unknown()).optional(),
     listFilter: z.boolean().optional(),
+    webAddress: z.boolean().optional(),
     carryTo: customFieldCarryToSchema.optional(),
     customerInput: z.array(customFieldInputSurfaceSchema).optional(),
     adminAccess: customFieldAdminAccessSchema.optional(),
@@ -776,6 +848,8 @@ export const CUSTOM_FIELD_DEFINITION_ERROR_CODES = [
   'customer_input_audience',
   'customer_input_value_type',
   'admin_access_required',
+  // Feature 223 — the web-address mark on a field that is not text.
+  'web_address_unsupported',
 ] as const;
 export type CustomFieldDefinitionErrorCode =
   (typeof CUSTOM_FIELD_DEFINITION_ERROR_CODES)[number];
@@ -820,6 +894,12 @@ export interface CustomFieldDefinitionRecord {
   sortOrder: number;
   config: Record<string, unknown>;
   listFilter: boolean;
+  /**
+   * Feature 223 — whether a value of this text field is a web address. Always
+   * filled by `custom_fields`; optional so a host or a test that builds a
+   * record without it still compiles (FR-050), and absent reads as `false`.
+   */
+  webAddress?: boolean;
   /** Feature 162 — see {@link customFieldCarryToSchema}. */
   carryTo: SupportedEntityType[];
   /** Feature 175 — the input surfaces a buyer may supply the value on. */

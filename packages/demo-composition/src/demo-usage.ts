@@ -393,9 +393,12 @@ export const DEMO_USAGE_SECTIONS: readonly DemoUsageSection[] = [
     // `projects`' own cascades. A Project it shares with another organisation
     // stays: the demo organisation's links on it go, then its place on it —
     // in that order, because a link's foreign key into
-    // `project_organizations` refuses the other.
+    // `project_organizations` refuses the other. A demo order noted for joining
+    // a Project names it by a bare `uuid`, so its note is found through the
+    // orders, which are deleted later.
     name: 'Projects opened for the demo organisation',
     statements: [
+      `delete from project_order_joins where order_id in ${ORDERS}`,
       `delete from projects where id in ${DEMO_PROJECTS}`,
       `delete from project_links where organization_id in ${ORGANIZATIONS}`,
       `delete from project_organizations where organization_id in ${ORGANIZATIONS}`,

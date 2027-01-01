@@ -1512,9 +1512,15 @@ importers:
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
+      bullmq:
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       fastify:
         specifier: ^5.12.10
         version: 5.12.10
+      ioredis:
+        specifier: ^6.2.0
+        version: 6.2.0
       lucide-react:
         specifier: ^1.95.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
@@ -2067,9 +2073,15 @@ importers:
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
+      bullmq:
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       fastify:
         specifier: ^5.12.10
         version: 5.12.10
+      ioredis:
+        specifier: ^6.2.0
+        version: 6.2.0
       lucide-react:
         specifier: ^1.95.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
@@ -2205,6 +2217,9 @@ importers:
       '@endora-commerce/email-components':
         specifier: workspace:*
         version: link:../../email-components
+      '@endora-commerce/mod-organizations':
+        specifier: workspace:*
+        version: link:../organizations
       '@endora-commerce/platform':
         specifier: workspace:*
         version: link:../../platform
@@ -3438,6 +3453,9 @@ importers:
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
+      bullmq:
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       fastify:
         specifier: ^5.12.10
         version: 5.12.10
@@ -3486,6 +3504,9 @@ importers:
       '@endora-commerce/email-components':
         specifier: workspace:*
         version: link:../../email-components
+      '@endora-commerce/mod-customer-accounts':
+        specifier: workspace:*
+        version: link:../customer_accounts
       '@endora-commerce/page-builder-admin':
         specifier: workspace:*
         version: link:../../page-builder-admin
@@ -4827,9 +4848,15 @@ importers:
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
+      bullmq:
+        specifier: ^6.9.2
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       fastify:
         specifier: ^5.12.10
         version: 5.12.10
+      ioredis:
+        specifier: ^6.2.0
+        version: 6.2.0
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

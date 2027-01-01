@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  CreateProjectBodySchema,
+  CreateProjectRequestBodySchema,
   ERROR_CODES,
   ExtensionsQuerySchema,
   isCustomFieldFilterUnavailableFailure,
@@ -9,6 +9,7 @@ import {
   ProjectListQuerySchema,
   SetProjectMembersBodySchema,
   SetProjectOrganizationsBodySchema,
+  refineProjectOrganizationRoles,
   UpdateProjectBodySchema,
   type ProjectDetail,
 } from '@endora-commerce/contracts';
@@ -16,6 +17,15 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import type { ProjectReadService } from '../services/project-read-service.js';
 import type { ProjectService } from '../services/project-service.js';
+
+/**
+ * The two bodies that name Organizations, with the check that every role is
+ * given to one of them (`specs/223-project-value-and-parties/` FR-028): 400
+ * `VALIDATION_FAILED` at `roles.<n>.organizationId` otherwise. The create's is
+ * the published `CreateProjectRequestBodySchema`, which its custom-field write
+ * declares by name (`check:custom-field-writes`).
+ */
+const SET_ORGANIZATIONS_BODY = SetProjectOrganizationsBodySchema.superRefine(refineProjectOrganizationRoles);
 
 export interface ProjectRoutesDeps {
   projectReadService: ProjectReadService;
@@ -68,7 +78,7 @@ export async function registerProjectRoutes(app: FastifyInstance, deps: ProjectR
   };
 
   app.get('/api/v1/admin/projects', { preHandler: requireAdmin('projects:read') }, async (request) =>
-    read.list(ProjectListQuerySchema.parse(request.query ?? {})).catch((error: unknown) => {
+    read.list(ProjectListQuerySchema.parse(request.query ?? {}), await request.responseLanguage()).catch((error: unknown) => {
       // A custom field the list does not offer is the caller's mistake: 400,
       // naming it (User Story 9). Everything else is rethrown untouched.
       if (isCustomFieldFilterUnavailableFailure(error)) {
@@ -96,14 +106,24 @@ export async function registerProjectRoutes(app: FastifyInstance, deps: ProjectR
     return { data: await read.lossReasons(query.active === 'true', await request.responseLanguage()) };
   });
 
+  // `specs/223-project-value-and-parties/` FR-026 — what the Organizations of a Project are offered.
+  app.get(
+    '/api/v1/admin/projects/organization-roles',
+    { preHandler: requireAdmin('projects:read'), config: { request: { query: ProjectDictionaryListQuerySchema } } },
+    async (request) => {
+      const query = ProjectDictionaryListQuerySchema.parse(request.query ?? {});
+      return { data: await read.organizationRoles(query.active === 'true', await request.responseLanguage()) };
+    },
+  );
+
   app.post(
     '/api/v1/admin/projects',
-    { preHandler: requireAdmin('projects:write'), schema: { body: CreateProjectBodySchema } },
+    { preHandler: requireAdmin('projects:write'), schema: { body: CreateProjectRequestBodySchema } },
     async (request, reply) => {
       // `specs/193-admin-form-extensions/` FR-013, D-300.66 — `extensions` is
       // the slot fields' values, handed to `projects.project.create`'s hooks
       // unchanged.
-      const { extensions, ...body } = CreateProjectBodySchema.parse(request.body);
+      const { extensions, ...body } = CreateProjectRequestBodySchema.parse(request.body);
       const created = await projects.create(body, await request.responseLanguage(), extensions === undefined ? {} : { extensions });
       reply.code(201);
       return { data: created };
@@ -147,10 +167,18 @@ export async function registerProjectRoutes(app: FastifyInstance, deps: ProjectR
 
   app.put<{ Params: { id: string } }>(
     '/api/v1/admin/projects/:id/organizations',
-    { preHandler: requireAdmin('projects:write'), schema: { body: SetProjectOrganizationsBodySchema } },
+    { preHandler: requireAdmin('projects:write'), schema: { body: SET_ORGANIZATIONS_BODY } },
     async (request) => {
-      const body = SetProjectOrganizationsBodySchema.parse(request.body);
-      return { data: await projects.setOrganizations(request.params.id, body.organizationIds, await request.responseLanguage(), body.configurationVersion) };
+      const body = SET_ORGANIZATIONS_BODY.parse(request.body);
+      return {
+        data: await projects.setOrganizations(
+          request.params.id,
+          body.organizationIds,
+          await request.responseLanguage(),
+          body.configurationVersion,
+          body.roles,
+        ),
+      };
     },
   );
 

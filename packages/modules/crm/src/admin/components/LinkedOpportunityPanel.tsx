@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom';
 import type { OpportunityDocumentKind, OpportunitySummary } from '@endora-commerce/contracts';
 import { statusBadgeStyle, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EditorSection, Label, Select } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { errorMessage, moneyLabel } from '../lib/labels.js';
 import { AssigneeName } from './AssigneeName.js';
 import { OpportunityLink } from './OpportunityLink.js';
+import { opportunityTitleBesideLink } from '../lib/opportunity-address.js';
 
 /**
  * The Opportunity a document belongs to, shown on that document's own screen
@@ -45,6 +46,7 @@ const PICKER_LIMIT = 100;
 
 export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): ReactNode {
   const { documentKind, documentId, loadOrganizationId } = props;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
@@ -110,7 +112,7 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
           <p>
             {/* `specs/209-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
             <OpportunityLink opportunity={opportunity} label={opportunity.number} />{' '}
-            <span>{opportunity.title}</span>
+            <span>{opportunityTitleBesideLink(opportunity)}</span>
           </p>
           {/* One fact under another: the panel is a section of a 20rem sidebar (#1452). */}
           <dl className="grid gap-y-3">
@@ -130,7 +132,7 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
             </div>
             <div>
               <dt className="text-muted-foreground">{t('orderPanel.field.value')}</dt>
-              <dd className="tabular-nums">{moneyLabel(opportunity.value, opportunity.currency)}</dd>
+              <dd className="tabular-nums">{moneyLabel(opportunity.value, opportunity.currency, language)}</dd>
             </div>
           </dl>
         </div>

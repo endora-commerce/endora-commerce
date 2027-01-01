@@ -200,6 +200,31 @@ ile kluczy jest zapisanych i dlaczego lista jest niedostępna — nigdy same
 klucze. Takie ustawienie edytuje się w widoku wszystkich kanałów; w widoku
 kanału sprzedaży jest tylko do odczytu.
 
+### Formularz ustawienia strukturalnego
+
+Ustawienie `json` edytuje się na ekranie ustawień jako tekst JSON, chyba że moduł, który je
+zadeklarował, dostarcza formularz do strefy panelu `settings.setting.editor`, dopasowanej po
+`settingCode` (`match: { settingCode: '<twoje.ustawienie>' }`). Pierwszym jest formularz modułu
+`returns` dla `returns.return_address`. Nie ma tu żadnego pola manifestu: ekran oferuje strefę dla
+każdego ustawienia `json`, a sekret, który jest osobnym typem, nigdy do niej nie trafia.
+
+Formularz dostaje `settingCode`, `ownerModule`, `channelCode` (oglądany kanał sprzedaży albo `null`
+dla całego sklepu; formularz jest edytowalny w obu widokach), `value` (szkic po sparsowaniu: obiekt
+JSON albo `null`, gdy nic nie zapisano), `readOnly`, `describedById` i `errors` — to, co powiedział
+ostatni odrzucony zapis wiersza: każdą ścieżkę `details[].path` odpowiedzi `422 VALIDATION_FAILED`
+twojego walidatora zapisu wraz z jej `issue`, zachowaną, dopóki ustawienie się nie zapisze, jego
+zmiany nie zostaną odrzucone albo nie zmieni się *Edycja dla*. Formularz zgłasza następną wartość
+przez `onChange(next)` i nigdy nie zapisuje: szkic wiersza i jedyny przycisk *Zapisz* strony
+zapisują ją zwykłą ścieżką, z twoim walidatorem zapisu i audytem. Komunikat błędu przy każdym polu
+sformułuj we własnym pakiecie tłumaczeń; `issue` to tekst serwera.
+
+**Pole JSON zostaje** tam, gdzie żaden formularz nie pokaże zapisanej wartości w całości, by nic nie
+zostało nadpisane niepostrzeżenie: gdy nic nie dostarczono (twój moduł jest wyłączony albo brakuje
+uprawnienia wkładu), gdy zapisany tekst nie jest JSON-em albo nie jest obiektem, i gdy formularz
+wywoła `onUnsupportedValue()` dla wartości, której nie może pokazać — klucza, którego nie zna, pola
+złego typu. Wywołuje je, nie renderując niczego, a wiersz pokazuje pole JSON, dopóki zapisana
+wartość się nie zmieni.
+
 ### Kto może odczytać i zmienić ustawienie przez ogólne trasy
 
 Ogólne trasy ustawień — `GET /api/v1/admin/settings`, `GET …/:code`, `PUT …/:code/value` i
@@ -295,6 +320,19 @@ ctx.onBoot(() => {
 });
 ```
 
+Odmowa walidatora z kodem `VALIDATION_FAILED` jest pokazywana w języku panelu, gdy wskazuje zdanie z
+Twojego pakietu tłumaczeń: opakuj `HttpError` w `localizableError` z `@endora-commerce/platform/http`.
+Bez tego oznaczenia, albo gdy w pakiecie nie ma zdania, komunikat jest pokazywany tak, jak go
+napisano. Wartości z `params` uzupełniają zdanie i trafiają do klienta, więc nigdy nie umieszczaj tam
+wartości ustawienia typu `secret`. Na każdy inny kod odpowiada zdanie zarejestrowane dla tego kodu.
+
+```ts
+throw localizableError(
+  new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Enter at most ${max} characters.`),
+  { moduleId: 'your_module', key: 'settingRefusals.tooLong', params: { max } },
+);
+```
+
 ## Dla administratorów platformy — edycja wartości
 
 Otwórz `Admin → Operations → Settings`. Ustawienia są pogrupowane według sekcji, do której należą.
@@ -313,7 +351,10 @@ Ekran ustawień ma trzy karty pod jedną pozycją *Ustawienia* w sekcji *Platfor
 administratorów z uprawnieniem `settings:write`). Każdą kartę otworzysz też bezpośrednio z palety
 poleceń (⌘K / CTRL+K): *Otwórz ustawienia platformy*, *Grupy ustawień* i *Wyczyść cache*.
 
-Grupami ustawień zarządzasz na karcie **Grupy**. Grupa `general` jest chroniona
+Grupami ustawień zarządzasz na karcie **Grupy**. Lista pokazuje każdą grupę pod nazwą, której
+używa strona Ustawienia. Nowa nazwa nadana grupie modułu jest widoczna na obu stronach, we
+wszystkich językach, i zostaje po aktualizacji. Aby przywrócić nazwy modułu, wyczyść nazwę
+i zapisz. Grupa `general` jest chroniona
 przez system i platforma odmawia jej usunięcia. Usunięcie dowolnej innej grupy przenosi jej
 ustawienia do `general` i zachowuje wartości ustawione dla kanałów.
 

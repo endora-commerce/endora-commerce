@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { newsletterConsentTypeSchema } from './newsletter.js';
+import { inlineRichTextDocSchema, type InlineRichText } from './page-builder-props.js';
 
 /**
  * The communication-consent register (`specs/215-product-reviews/contracts/communication-consents.md`):
@@ -109,11 +111,27 @@ export const myCommunicationConsentSchema = z
   .strict();
 export type MyCommunicationConsent = z.infer<typeof myCommunicationConsentSchema>;
 
+/**
+ * How the proof of an account's consents is kept once the account is deleted and anonymised (issue #3755),
+ * for telling the customer and the operator who deletes the account.
+ */
+export const communicationConsentProofKeepingSchema = z
+  .object({
+    /** Full years after the end of the year in which the consent ended or its last e-mail was sent. */
+    years: z.number().int().positive(),
+    /** Whether the proof keeps the e-mail address, encrypted. `false` while no usable key is configured. */
+    addressKept: z.boolean(),
+  })
+  .strict();
+export type CommunicationConsentProofKeeping = z.infer<typeof communicationConsentProofKeepingSchema>;
+
 export const myCommunicationConsentsSchema = z
   .object({
     consents: z.array(myCommunicationConsentSchema),
     /** Whether any module that asks for such a consent is available. */
     offered: z.boolean(),
+    /** Absent from a backend older than issue #3755: then say nothing about it. */
+    proofKeeping: communicationConsentProofKeepingSchema.optional(),
   })
   .strict();
 export type MyCommunicationConsents = z.infer<typeof myCommunicationConsentsSchema>;
@@ -153,8 +171,13 @@ export type CommunicationConsentRecord = z.infer<typeof communicationConsentReco
 
 /** `GET /api/v1/admin/customers/:id/communication-consents`. */
 export const adminCustomerCommunicationConsentsResponseSchema = z
-  .object({ data: z.array(communicationConsentRecordSchema) })
+  .object({
+    data: z.array(communicationConsentRecordSchema),
+    /** Absent from a backend older than issue #3755: then say nothing about it. */
+    proofKeeping: communicationConsentProofKeepingSchema.optional(),
+  })
   .strict();
+export type AdminCustomerCommunicationConsentsResponse = z.infer<typeof adminCustomerCommunicationConsentsResponseSchema>;
 
 // --- the proof archive (`specs/215-product-reviews/contracts/consent-proofs.md`) ---
 
@@ -170,14 +193,47 @@ export const communicationConsentProofEndingSchema = z.enum([
   'account',
   'sender_changed',
   'anonymized',
+  'unsubscribed',
+  'subscriber_deleted',
 ]);
 /**
  * How an archived consent ended: as {@link CommunicationConsentWithdrawalSource}, or with the
- * anonymisation of its account (`anonymized`) when nobody had withdrawn it.
+ * anonymisation of its account (`anonymized`) when nobody had withdrawn it. A newsletter subscriber's
+ * consent ends when they unsubscribe (`unsubscribed`), when an operator deletes the subscriber
+ * (`subscriber_deleted`), or with the anonymisation of the account the subscriber belonged to.
  *
  * @extensible unknown values: treat the consent as ended and show no label for how.
  */
 export type CommunicationConsentProofEnding = z.infer<typeof communicationConsentProofEndingSchema>;
+
+/** The values of {@link CommunicationConsentProofKind}. */
+export const communicationConsentProofKindSchema = z.enum(['account', 'newsletter']);
+/**
+ * Issue #3755 — what an archived consent was: one held on a customer account (this register's), or one a
+ * newsletter subscriber gave (the `newsletter` module's, archived when the subscriber is erased).
+ *
+ * @extensible unknown values: show the proof without a label for its kind.
+ */
+export type CommunicationConsentProofKind = z.infer<typeof communicationConsentProofKindSchema>;
+export const COMMUNICATION_CONSENT_PROOF_KINDS = communicationConsentProofKindSchema.options;
+
+/** The values of {@link CommunicationConsentProofSource}. */
+export const communicationConsentProofSourceSchema = z.enum([
+  'checkout',
+  'account',
+  'cms-block',
+  'storefront',
+  'registration',
+  'admin',
+  'api',
+]);
+/**
+ * Where an archived consent was given: a {@link CommunicationConsentSource} for an account's consent, a
+ * newsletter consent source for a subscriber's.
+ *
+ * @extensible unknown values: show the proof without a source label.
+ */
+export type CommunicationConsentProofSource = z.infer<typeof communicationConsentProofSourceSchema>;
 
 /** The values of {@link CommunicationConsentProofLookupReason}. */
 export const communicationConsentProofLookupReasonSchema = z.enum([
@@ -213,10 +269,34 @@ export const communicationConsentProofLookupBodySchema = z.discriminatedUnion('b
 ]);
 export type CommunicationConsentProofLookupBody = z.infer<typeof communicationConsentProofLookupBodySchema>;
 
-/** The proof of one consent of an anonymised account. It never holds the address, only whether one is kept. */
+/**
+ * The proof of one consent of an anonymised account or an erased newsletter subscriber. It never holds the
+ * address, only whether one is kept.
+ */
 export const communicationConsentProofSchema = communicationConsentRecordSchema
   .omit({ withdrawnAt: true, withdrawalSource: true })
   .extend({
+    kind: communicationConsentProofKindSchema,
+    /** The purpose of an account's consent; the consent's own code for a newsletter consent. */
+    purposeCode: z.string(),
+    /** A newsletter consent's type; `null` for an account's consent. */
+    consentType: newsletterConsentTypeSchema.nullable(),
+    source: communicationConsentProofSourceSchema,
+    /** `null` when the sales channel was not recorded with a newsletter consent. */
+    salesChannelId: z.uuid().nullable(),
+    /** The wording as it was shown, as rich text; `null` for an account's consent, whose wording is plain. */
+    textRich: inlineRichTextDocSchema.nullable(),
+    /** When a double opt-in was confirmed; `null` without one, and for an account's consent. */
+    confirmedAt: z.iso.datetime().nullable(),
+    /** What was shown under the text. Empty in a consent from before the register kept it, `null` when not recorded. */
+    notice: z.string().nullable(),
+    /** The sender's legal name then. Empty in a consent from before the register kept it, `null` when not recorded. */
+    senderName: z.string().nullable(),
+    /**
+     * The address of the privacy policy linked then. Empty in a consent from before the register kept it, `null`
+     * when not recorded.
+     */
+    privacyPolicyUrl: z.string().nullable(),
     endedAt: z.iso.datetime(),
     ending: communicationConsentProofEndingSchema,
     /** What the consent was given with, such as `order`, and its id; both `null` when with nothing. */
@@ -258,6 +338,70 @@ export type CommunicationConsentProofSearchOptions = z.infer<
 >['data'];
 
 // --- ports ---------------------------------------------------------------------
+
+/**
+ * Issue #3755 — one consent handed to the proof archive (`consentProofArchivePort`, owned by
+ * `customer_accounts`, declared in its `./ports` subpath because it takes the caller's `EntityManager`).
+ */
+export interface CommunicationConsentProofRecord {
+  readonly kind: CommunicationConsentProofKind;
+  /** The consent's own id, which the proof keeps as its id: archiving it a second time writes nothing. */
+  readonly proofId: string;
+  /** The purpose of an account's consent, or a newsletter consent's code. */
+  readonly consentCode: string;
+  /** A newsletter consent's type; `null` for an account's consent. */
+  readonly consentType: string | null;
+  /** The wording as it was shown, as plain text. */
+  readonly text: string;
+  /** The same wording as rich text, where it was rich; `null` otherwise. */
+  readonly textRich: InlineRichText | null;
+  readonly grantedAt: Date;
+  /** When a double opt-in was confirmed; `null` without one. */
+  readonly confirmedAt: Date | null;
+  readonly source: CommunicationConsentProofSource;
+  /** The language the wording was shown in, at most {@link COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH} characters. */
+  readonly language: string;
+  /** The sales channel it was given on; `null` when that was not recorded. */
+  readonly salesChannelId: string | null;
+  /** The sender's legal name, the notice under the text and the privacy policy's address; `null` when not recorded. */
+  readonly senderName: string | null;
+  readonly notice: string | null;
+  readonly privacyPolicyUrl: string | null;
+  readonly endedAt: Date;
+  readonly ending: CommunicationConsentProofEnding;
+  /** When the last e-mail went out under the consent; `null` while none had. */
+  readonly lastEmailAt: Date | null;
+  /** The e-mail address the consent was given for. Kept only encrypted, and never answered by a lookup. */
+  readonly address: string;
+  /**
+   * The order the consent was given with; `null` with none. Never a customer: a proof names no account, so
+   * that it cannot tie an anonymised account to its address again.
+   */
+  readonly reference: { readonly kind: 'order'; readonly id: string } | null;
+}
+
+/** Why some consents handed to the archive were not kept. */
+export type CommunicationConsentProofNotArchivedReason = 'no_encryption_key' | 'encryption_key_unusable';
+
+/** What one call of `consentProofArchivePort.archive` did. */
+export interface CommunicationConsentProofArchiveOutcome {
+  /** Proofs written by this call. */
+  readonly archived: number;
+  /** Proofs that were already in the archive, by their id, and were left as they are. */
+  readonly alreadyArchived: number;
+  /** Newsletter consents not kept, because no usable encryption key is configured. */
+  readonly notArchived: number;
+  /** Set whenever {@link notArchived} is not zero. */
+  readonly reason: CommunicationConsentProofNotArchivedReason | null;
+  /**
+   * Every proof of the call that is in the archive now, written by it or before, with the moment from which
+   * it is deleted, as stored. A notice that says until when a proof is kept takes it from here and never
+   * computes it again.
+   */
+  readonly proofs: readonly { readonly proofId: string; readonly deleteAfter: Date }[];
+  /** The latest of those `deleteAfter`; `null` when none is in the archive. */
+  readonly latestDeleteAfter: Date | null;
+}
 
 /** Where a consent text is shown. */
 export interface CommunicationConsentScope {
@@ -401,4 +545,9 @@ export interface CommunicationConsentPort {
    * consents moved to the proof archive. Never depends on the purpose's module.
    */
   history(customerAccountId: string, language: string): Promise<readonly CommunicationConsentRecord[]>;
+  /**
+   * How an account's consents are kept once it is anonymised (issue #3755): for how long, by the period the
+   * proof archive dates its deletions with, and whether with the address. The same for every account.
+   */
+  proofKeeping(): Promise<CommunicationConsentProofKeeping>;
 }

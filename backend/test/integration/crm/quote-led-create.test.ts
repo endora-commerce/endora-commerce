@@ -211,6 +211,14 @@ describe('crm quote-led mode — one opportunity per quote (US1)', () => {
         payload: { expectedRevisionNumber: (current.json() as { data: { currentRevisionNumber: number } }).data.currentRevisionNumber },
       });
       expect(rejected.statusCode, rejected.body).toBe(200);
+      // The representative who handled it stays the customer's (the Organization's own may not handle quotes).
+      const assigned = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/quote-requests/${quote.id}/assign`,
+        cookies: CRM_ADMIN,
+        payload: { adminUserId: TEST_ADMIN_ID },
+      });
+      expect(assigned.statusCode, assigned.body).toBe(200);
       const again = await whenCrmEventSettled(h, 'rfq.resubmitted.v1', () => true, async () => {
         const res = await h.app.inject({ method: 'POST', url: `/api/v1/quote-requests/${quote.id}/resubmit`, cookies: CRM_CUSTOMER, payload: {} });
         expect(res.statusCode, res.body).toBe(201);
@@ -222,7 +230,11 @@ describe('crm quote-led mode — one opportunity per quote (US1)', () => {
       expect(await opportunity(pair!.opportunity_id!)).toMatchObject({
         organization_id: TEST_ORGANIZATION_ID,
         customer_account_id: TEST_CUSTOMER_ID,
+        assigned_admin_user_id: TEST_ADMIN_ID,
       });
+      expect(await sql(`select "assigned_admin_user_id" as "assignee" from "quote_requests" where "id" = ?`, [again])).toEqual([
+        { assignee: TEST_ADMIN_ID },
+      ]);
     });
 
     it('a quote already in a Project brings its opportunity into it; with Projects off, no link (T025)', async () => {

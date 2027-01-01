@@ -74,6 +74,8 @@ const SIGN_IN_OWN_ERROR_KEYS = {
   // The invitation's account exists, but its sign-in did not finish there: refused, or a second
   // step is required (issue #808, architect ruling on #822).
   SIGN_IN_TO_CONTINUE: 'auth.invitation.signInToContinue',
+  // Issue #3912 — a support-session link that was refused: expired, used, or for another store.
+  IMPERSONATION_LINK_INVALID: 'auth.impersonation.linkInvalid',
 } as const satisfies Record<string, MessageKey>;
 
 /** `/login?error=` — the password step's and the federated callback's codes. */

@@ -79,7 +79,7 @@ beforeEach(() => {
 
 describe('OrderDetail — the payment surcharge', () => {
   it('shows it between the delivery and the total', async () => {
-    const amount = formatMoney(4.5, 'PLN').replace(/\s/g, ' ');
+    const amount = formatMoney(4.5, 'PLN', 'en').replace(/\s/g, ' ');
     expect((await totals({ paymentSurcharge: 4.5 })).at(2)).toBe(`Payment surcharge net${amount}`);
   });
 

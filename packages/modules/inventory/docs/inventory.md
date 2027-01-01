@@ -201,7 +201,12 @@ Five strategies live in `fulfilment-strategy-resolver.ts`:
 | `highest_stock_first` | Pick the warehouse with the largest `available` (lex tie-break) |
 | `defined_order` | Walk the configured warehouse-id list in order; first sufficient wins |
 
-When `backorderEnabled = true` (and `inventory.allow_negative_stock` is on), all five strategies allow the line to go through with the residual flagged as a backorder against the first-choice warehouse.
+`defined_order` needs at least one warehouse in its list. The settings, the organization and the product refuse to
+save it without one (`422 FULFILMENT_WAREHOUSE_ORDER_REQUIRED`). Where it was saved so before, or the list was
+reset to its default, orders take stock as with `default_first`. A list that names only warehouses the order may
+not take stock from is kept as it is: such an order is refused.
+
+When `backorderEnabled = true` (and `inventory.allow_negative_stock` is on), all five strategies allow the line to go through with the residual flagged as a backorder against the first-choice warehouse. With `lowest_stock_first` and `highest_stock_first` that is the warehouse with the most `available` pieces (ties by code), and it takes the whole line.
 
 The order-placement path writes one `stock_allocations` row per order item. Cancelling the order gives that stock back: the release decrements `stock_levels.reserved` per allocation and stamps `released_at`. What starts it, and what happens when it cannot complete, is the next section.
 
@@ -228,21 +233,63 @@ The write itself is this module's: `InventoryReservationApplyPort.releaseForOrde
 
 While `inventory` is switched off nothing is released: the allocation rows and the counters stay exactly as they were, the wait is not counted as a failed attempt, and the release runs within a minute of the module being switched back on.
 
+### When the stock goes down {#stock-goes-down}
+
+An order's pieces are reserved when it is placed. **When the order is sent, they are taken off the stock**: *On hand* and *Reserved* both go down by the order's quantities, so *Can be ordered* does not change at that moment. Each piece is taken off once:
+
+- An order is sent when it enters the status chosen in **Order status in which the goods are sent** (*Settings* → *Orders*, `orders.stock.sent_status`, *Shipment Sent* by default), or *Completed*, which always counts, **from a status that is not sent**. Moving from one sent status to another, *Shipment Sent* to *Completed* for example, takes nothing off. If the chosen status no longer exists, the settings screen warns about it, and only *Completed* takes stock off.
+- An order moved back from sent, to *On Hold* for example, keeps its pieces off the stock. Sending it again takes nothing a second time.
+- *On hand* never goes below 0, and neither does *Reserved*.
+- A product that reaches its low-stock threshold when an order is sent gets one alert for that order, however many lines it has.
+
+**Cancelling a sent order gives nothing back to the stock.** The pieces have left the warehouse, so the cancellation adds nothing to *On hand*. The cancel dialog of a sent order says so, and lists the products and quantities. **When the parcel comes back, add them by hand**, in the product's *Inventory* tab.
+
+**An order in a sent status whose pieces were never taken off** keeps its reservation until something sends it again. That is an order sent before the upgrade, an order created straight in a sent status, and an order sent while the switch below was off. Moving it between sent statuses takes nothing off. Moving it back to a status that is not sent and sending it again takes its pieces off then, once. Cancelling it frees its reservation, as before this was introduced, and adds nothing to *On hand*. Its cancel dialog says in one sentence that the pieces do not come back by themselves, and that you should check the stock after cancelling. The orders sent before the upgrade are settled as [described below](#settling-sent-before-upgrade).
+
+**A return does not restock.** Accepting or settling a return case changes no stock figure. Add the pieces that come back by hand, once you have checked them.
+
+**With an ERP.** An order that your ERP has confirmed (its external reference from that system is `synced`) is left to the ERP, in each warehouse that the ERP's [stock synchronisation](#stock-synchronisation-from-an-erp) covers. Its pieces stay reserved until the ERP's next run, which writes the ERP's own figure and releases them. Cancelling such an order after it was sent here changes nothing here either: its pieces stay reserved until that run, because the ERP's figure already lacks them. The cancel dialog then lists nothing to add back by hand: it says only that the pieces do not come back by themselves, and that you should check the stock after cancelling. Every other order is taken off when it is sent, also in a shop with an ERP. That includes an order the ERP confirms only after it was sent here: the platform has already taken its pieces off, and the ERP's next figure still counts them, because it does not know that the order left. Until that run, *Can be ordered* is **too high** by the order's pieces. The window lasts from the sending to the first run after the ERP has the order.
+
+**The switch.** **Take sent pieces off the stock** (`orders.stock.consume_on_sent`, on by default) turns all of this off. Off, a sent order's pieces stay in *On hand* and *Reserved* until a stock count or a synchronisation, and cancelling it gives the reservation back, as before this was introduced. Turning it off reverses nothing already taken off, and turning it on again takes nothing off an order sent meanwhile until that order is sent again. It has no effect while *Inventory* is off; an order sent meanwhile is taken off when the module is back.
+
+**Orders sent before the upgrade are not taken off by themselves.** Their pieces stay in *On hand* and *Reserved*, and the stock screens count them as *Sent, not yet taken off*. Moving such an order to *Completed* takes nothing off, and cancelling it frees its reservation, as described above. Settle them once, as [described below](#settling-sent-before-upgrade).
+
+### Settling the orders sent before the upgrade {#settling-sent-before-upgrade}
+
+Orders sent before 0.118.0 still hold their pieces as reserved, and *On hand* still counts them. The screen **Stock of orders sent before the upgrade** (`/orders/stock-settlement`) settles them once. It is not in the sidebar: the command palette finds it (*Settle stock of orders sent before the upgrade*), the *Sent, not yet taken off* figure in a product's *Inventory* tab links to it, and so does the notice beside **Take sent pieces off the stock** while such orders wait. It needs the **Manage stock and warehouses** permission (`inventory:write`); order numbers are shown only to roles that may also read orders. A settlement covers the orders of every customer, so an administrator who sees only some customers (a sales representative) is refused, and is not led there from the inventory tab or the notice. It works only while that switch is on and *Inventory* is on. Nothing is settled by itself.
+
+**Prepare a preview.** Preparing writes no stock. For each sent order that still holds pieces, the preview decides one outcome per line, from the stock history since the order was sent:
+
+- **Taken off on hand** — nothing has counted the row since the sending: the pieces come off *On hand* and *Reserved*, as if the order had been sent today.
+- **Reservation freed** — a hand count or a stock run after the sending already left them out of *On hand*: only the reservation is freed, and *Can be ordered* rises.
+- **Left to the next stock run** — your ERP confirmed the order and synchronises that warehouse: its next run settles it.
+- **Listed for you** — the history cannot tell whether *On hand* still holds the pieces, for example because the row was counted by hand after the sending.
+
+The preview shows these totals, the products whose *Can be ordered* rises, and every line with its reason; the lines filter by outcome and by reason. On the *Listed* tab, confirm a line only after counting the shelf, when *On hand* already leaves its pieces out: choose **Free the reservation (on hand matches the shelf)**, for one line or for a selection. If *On hand* still counts them, they can be sold twice. Confirming frees the reservation and never takes anything off *On hand*. A preview with nothing to write says so and offers no apply.
+
+**Apply.** **Apply…** says how many pieces *On hand* loses, how many *Reserved* loses, across how many products, and that it cannot be undone; tick the box to go on. Listed lines you did not confirm, and lines left to the ERP, keep their reservation. It runs in the background in batches, with a progress bar. Each line is checked again first: a line whose order was cancelled or moved back, whose row was counted or synchronised after the preview, or whose ERP confirmed the order meanwhile is left as it is and shown as *Changed since the preview*. A line you confirmed is freed only if nothing counted its row after your confirmation. If a batch fails, it is rolled back whole; **Continue applying** carries on from there. At the end, the screen shows what was written, what changed since the preview, and whether anything was written otherwise than the preview showed. One low-stock e-mail covers the whole settling, and whoever waits for a product a freed reservation made orderable again is told once.
+
+**Goods that came back and were not entered into stock have to be entered by hand after the settling.** The settling cannot see a parcel that came back: enter its pieces in the product's *Inventory* tab.
+
+**With an ERP, synchronise before you prepare the preview.** The preview reads the stock history: a line whose row a synchronisation read after the sending is freed (or listed, for a product whose variants hold their own stock) instead of taken off, because that reading already left the pieces out of *On hand*. A synchronisation that lands after the preview changes the line, and the apply leaves it as *Changed since the preview*. Synchronise, prepare the preview, then apply without a synchronisation in between.
+
+Without the admin screen, `pnpm run cli orders stock-settlement` prepares the same preview, `--apply --settlement=<id>` applies it, and `--abandon` closes it.
+
 ### Counting the shelf while orders go out {#counting-the-shelf}
 
-An order's pieces are reserved when it is placed, and **today they stay reserved, and counted in *On hand*, after the order is sent or completed**. Nothing takes them off the stock when the parcel leaves. Only two things release them: a cancellation, and a [stock synchronisation](#stock-synchronisation-from-an-erp) that names its `sourceSystem` and has the order from that system. In a shop without such a synchronisation, the pieces of every sent order stay in *On hand* and in *Reserved*.
-
-So *On hand* is not what is on the shelf. The stock screens show three figures beside it, per warehouse:
+*On hand* is what is in the warehouse, except for the pieces of orders that are sent and not yet taken off. The stock screens show three figures beside it, per warehouse:
 
 - **Reserved, not sent yet** — pieces of orders that have not left the warehouse. They are on the shelf.
-- **Reserved, sent or completed** — pieces of orders in the status *Shipment Sent* or *Completed*. They are no longer on the shelf, but *On hand* still counts them.
+- **Sent, not yet taken off** — pieces of sent orders that *On hand* still counts: orders sent before the upgrade, orders your ERP has confirmed and its next run has not settled yet, orders sent while the switch was off, and orders whose taking-off is still waiting, for example for *Inventory* to be switched back on. They are no longer on the shelf.
 - **Can be ordered** — *On hand* less everything reserved. A negative figure is a backorder.
 
 The two reserved figures always add up to *Reserved*. They count the orders of every organization, whichever organizations the administrator sees, because stock is shared by all of them.
 
-**What to type after counting the shelf.** Type what is on the shelf **plus** the pieces already sent. Where a warehouse has any, the product editor says so under the quantity: *Type what is on the shelf plus N (already sent, still counted as on hand).* For example, with 8 pieces on the shelf and 2 already sent, type 10: *Can be ordered* then shows what is really free. Typing only the 8 on the shelf would take the 2 sent pieces off twice, once in *On hand* and once in *Reserved*.
+**What to type after counting the shelf.** Type what is on the shelf **plus** the pieces sent and not yet taken off. Where a warehouse has any, the product editor says so under the quantity: *Type what is on the shelf plus N: pieces already sent that on hand still counts, until their order is settled or your ERP's next stock run.* For example, with 8 pieces on the shelf and 2 sent and not yet taken off, type 10: *Can be ordered* then shows what is really free. Typing only the 8 on the shelf would take the 2 sent pieces off twice, once now and once when their order is settled. Where the hint is not shown, type what is on the shelf.
 
-The figures are on `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` and `available` per warehouse, and their `cumulative…` sums) and on `GET /api/v1/admin/inventory/products/:productId/variant-levels` (the same per level, and `sentByWarehouse` per variant). `inventory` asks `orders` for the sent lines of the products shown, through `orderReadPort.listSentLines`, and sums the open reservations of those lines itself; the answers hold the sums only. A reservation made before 0.118.0 recorded no stock row; it is counted on the row of its line's own product, variant and warehouse, as the release counts it. When `orders` cannot answer, both routes answer `503` rather than show 0 sent pieces.
+The figures are on `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` and `available` per warehouse, and their `cumulative…` sums) and on `GET /api/v1/admin/inventory/products/:productId/variant-levels` (the same per level, and `sentByWarehouse` per variant). `inventory` asks `orders` for the sent lines of the products shown, through `orderReadPort.listSentLines`, and sums the open reservations of those lines itself; the answers hold the sums only. An allocation taken off the stock is no longer open, so it is not among them. A reservation made before 0.118.0 recorded no stock row; it is counted on the row of its line's own product, variant and warehouse, as the release counts it. When `orders` cannot answer, both routes answer `503` rather than show 0 sent pieces.
+
+**For integrators.** Taking the pieces off is `InventoryReservationApplyPort.consumeForOrderItems` (`@endora-commerce/mod-inventory/ports`), the `stock.consume` follow-up of the order's first entry into a sent status, retried like a release. It stamps the allocation's `consumed_at` and `released_at` with one instant, so every reader of open reservations stops counting it. It takes the allocations ascending by id and then the stock rows ascending by (product, variant, warehouse), the order every other stock write takes them in. The one handler of an order's stock settles a waiting take-off before a release of the same order, whichever runs first. Which source systems synchronise which warehouse is kept in `stock_sync_sources`, written by each completed run that names its `sourceSystem`.
 
 ## Stock synchronisation from an ERP {#stock-synchronisation-from-an-erp}
 
@@ -329,12 +376,15 @@ the ERP's figure and once in `reserved`. When the run names a `sourceSystem`,
 the completion releases the allocation of every order whose external reference
 from that system is `synced` and was recorded at or before `snapshotAt`. A
 later order stays deducted until the next run: where timing is uncertain the
-platform understates stock, never overstates it. Cancelling an order released
+platform understates stock, never overstates it — except for an order sent here
+before the ERP has it (see [When the stock goes down](#stock-goes-down)). Cancelling an order released
 this way gives nothing back on the platform; the ERP returns it with its next
 stock. Without `sourceSystem` nothing is released. The references are what an
 integration handing orders to the ERP records through
-`orderCommandPort.setExternalReference`; until one does, allocations stay until
-cancellation, and a sent order's pieces stay in *On hand* and *Reserved*: see [Counting the shelf while orders go out](#counting-the-shelf).
+`orderCommandPort.setExternalReference`; until one does, an order's pieces are
+taken off the stock when it is sent, as in a shop without an ERP: see [When the stock goes down](#stock-goes-down).
+An allocation already taken off is neither released nor taken off *Reserved*
+again by a run.
 
 A reservation is released only where the run set the quantity, 0 for what it left
 out included. The reservations of a product that counts per variant and was sent
@@ -413,6 +463,18 @@ Languages screen.
 - `DEFAULT_WAREHOUSE_CODE` = `default`
 
 Both are exported from `packages/modules/inventory/src/backend/entities/warehouse.entity.ts`.
+
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, the back-in-stock requests that the customer made while signed
+in are deleted, whether or not their message went out. A daily pass (queue
+`inventory.customer-erasure`) does the same for accounts anonymised earlier and for accounts that no
+longer exist. The audit history gets one entry per account, with the number of requests only. A
+request of a guest, who gave only an e-mail address, stays.
+
+An account that is only deleted can still be restored, so its rows stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

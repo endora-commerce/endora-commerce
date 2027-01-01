@@ -21,5 +21,6 @@
   "module.name": "Administratorzy",
   "module.description": "Konta administratorów, sesje i logowanie jako klient.",
   "module.nonDeactivatableReason": "Obsługuje logowanie administratorów, sesje i logowanie jako klient; po wyłączeniu żaden operator nie mógłby zalogować się do panelu — także po to, by moduł z powrotem włączyć.",
-  "adminRoles.permission.admin_users:read": "Wyświetlanie użytkowników admina"
+  "adminRoles.permission.admin_users:read": "Wyświetlanie użytkowników admina",
+  "errors.IMPERSONATION_HANDOFF_INVALID": "Ten link do sesji wsparcia wygasł albo został już użyty. Rozpocznij sesję wsparcia ponownie w panelu administracyjnym."
 }

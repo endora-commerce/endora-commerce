@@ -193,6 +193,18 @@ export function customerInputBlockReason(definition: {
   return null;
 }
 
+/**
+ * Whether a field may be marked as a web address
+ * (`specs/223-project-value-and-parties/` FR-044): a text field of a record
+ * type this module manages. The server refuses the mark on any other type.
+ */
+export function offersWebAddress(
+  valueType: CustomFieldValueType,
+  entityTypeInfo: { managedBy?: unknown },
+): boolean {
+  return valueType === 'text' && entityTypeInfo.managedBy === undefined;
+}
+
 /** The admin access levels, in the order the form offers them (feature 175). */
 export const ADMIN_ACCESS_LEVELS: readonly CustomFieldAdminAccess[] = ['edit', 'read', 'hidden'];
 

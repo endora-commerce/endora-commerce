@@ -48,6 +48,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `invoices` | no | degrades-without `invoiceReadPort` — a complaint settled with money before the order’s first VAT invoice may skip its corrective invoice like any other case; nothing else about the settlement changes |
 | `invoices` | no | degrades-without `issuedCorrectionReadPort` — a case whose settlement an older version left unfinished is not recognised by its corrective invoice; nothing else about the settlement changes |
 | `payment_methods` | no | refuses-without `paymentMethodReadPort` — a return cannot be settled as a refund by another payment method than the order’s own; every other resolution, and the rest of the returns flow, is unaffected |
+| `payments` | no | degrades-without `paymentReadPort` — a consumer’s withdrawal settled with nothing paid out is not listed again when a later payment leaves a difference owed; the order still says what is owed |
 | `payments` | no | refuses-without `paymentRefundPort` — a return cannot be settled as a refund — the money-back resolution refuses and the case stays where it was, retryable; every other resolution, and the rest of the returns flow, is unaffected |
 | `payments` | no | degrades-without `paymentRefundRecordReadPort` — the case of an unfinished settlement cannot say whether its refund went out; settling as a refund refuses while payments is off, and every other resolution is unaffected |
 | `payments` | no | degrades-without `paymentRefundRouteReadPort` — the withdrawal form asks every consumer for a bank account number and for the consent to a refund by transfer; both are optional, and the withdrawal goes through without them |
@@ -75,7 +76,6 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Name | Type |
 | --- | --- | --- |
-| `returns.default_cost_bearer_outside_window` | Return cost bearer outside the free-return window | `string` |
 | `returns.enabled` | Returns enabled | `boolean` |
 | `returns.free_return_days` | Free-return window (days) | `number` |
 | `returns.guest_complaints_enabled` | Complaints from guests | `boolean` |
@@ -83,6 +83,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `returns.new_case_recipients` | New-case recipients | `string_list` |
 | `returns.off_platform_complaints_enabled` | Complaints without a platform order | `boolean` |
 | `returns.proof_of_purchase_required` | Proof of purchase required | `boolean` |
+| `returns.return_address` | Return address | `json` |
+| `returns.return_shipping_cost_bearer` | Who pays for sending the goods back | `string` |
 | `returns.rma_number_prefix` | RMA number prefix | `string` |
 | `returns.rma_number_suffix` | RMA number suffix | `string` |
 | `returns.time_zone` | Time zone of the return windows | `string` |

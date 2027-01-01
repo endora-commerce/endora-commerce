@@ -157,7 +157,7 @@ describe('Orders list (#1500)', () => {
     answerOrders([orderRow('o1', 'ORD-1')]);
     render(<OrdersList />);
     const link = await screen.findByRole('link', { name: '#ORD-1' });
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-1' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select ORD-1' }));
     const bulk = screen.getByRole('button', { name: core['orders.bulk.changeStatus']! });
     expect(resultsCard(bulk)).toBe(resultsCard(link));
   });
@@ -166,7 +166,7 @@ describe('Orders list (#1500)', () => {
     answerOrders([orderRow('o1', 'ORD-1')]);
     render(<OrdersList />);
     await screen.findByRole('link', { name: '#ORD-1' });
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-1' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select ORD-1' }));
     // The kit's `default` variant is the filled one (`bg-primary`); `outline` draws a border.
     const filled = [...document.querySelectorAll<HTMLElement>('a, button')].filter((el) =>
       el.className.split(/\s+/).includes('bg-primary'),
@@ -343,7 +343,7 @@ describe('Returns list (#1500)', () => {
     const link = await screen.findByRole('link', { name: '#RMA-1' });
     expect(screen.getByRole('search', { name: returns['list.toolbar.label']! }).closest('[data-slot="card"]')).toBeNull();
     expect(screen.getByText(fill(returns['list.count']!, { count: 1 }))).toHaveAttribute('role', 'status');
-    await userEvent.click(screen.getByRole('checkbox', { name: fill(returns['list.selection.selectRow']!, { number: '#RMA-1' }) }));
+    await userEvent.click(screen.getByRole('checkbox', { name: fill(core['common.rowSelection.selectRow']!, { label: '#RMA-1' }) }));
     expect(resultsCard(screen.getByRole('button', { name: fill(core['returns.bulk.authorize']!, { count: 1 }) }))).toBe(resultsCard(link));
   });
 

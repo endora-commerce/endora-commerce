@@ -97,6 +97,31 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The keys whose **code** values the redaction of an anonymised customer's history keeps on a
+ * request's entries (issue #3914; `AuditRedactionTarget.keepKeys`), beyond the shapes it keeps for
+ * every module. Every key an entry holds a code, a count or a list of names under; an older entry's
+ * text under any other key is erased. `reason` is left out on purpose: it used to hold the text.
+ */
+export const QUOTE_REQUEST_AUDIT_REDACTION_KEEP_KEYS: readonly string[] = [
+  'baseQuoteOnShare',
+  'itemCount',
+  'quoteLineCount',
+  'currentRevisionNumber',
+  'revisionNumber',
+  'decision',
+  'groups',
+  'separatorCount',
+  'lineDescriptionCount',
+  'changedCustomFields',
+  'language',
+  'recipientCount',
+  'failedRecipientCount',
+  'override',
+  'changedFields',
+  'moved',
+];
+
+/**
  * `quote_request.cancel` — an administrator cancelling a request: whether a
  * reason was given, never the reason. The reason is on the request
  * (`cancellationReason`) and on its `canceled` history event.

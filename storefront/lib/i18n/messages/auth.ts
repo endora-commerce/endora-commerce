@@ -25,6 +25,8 @@ export const auth = defineMessages({
     'auth.field.newPasswordMin': 'Password (at least 12 characters)',
     'auth.common.haveAccountPrompt': 'Already have an account?',
     'auth.common.createAccount': 'Create account',
+    // Issue #3897 — on the button while the account is being created.
+    'auth.common.creatingAccount': 'Creating account…',
     // The sign-in page and its server action.
     'auth.login.heading': 'Sign in',
     'auth.login.intro': 'Use your email and password.',
@@ -244,6 +246,8 @@ export const auth = defineMessages({
     'auth.federated.error.providerUnavailable': 'Sign-in with this provider is not available.',
     'auth.federated.error.cancelled': 'Sign-in was cancelled or failed.',
     'auth.federated.error.expired': 'This sign-in attempt has expired.',
+    'auth.impersonation.linkInvalid':
+      'This support session link has expired or was already used. Start the support session again from the Admin UI.',
     'auth.federated.error.emailUnverified': 'Your provider email is not verified.',
     'auth.federated.error.noMatchingAccount': 'No account matches this provider. Please contact an administrator.',
     'auth.federated.error.registrationDisabledInChannel':
@@ -263,6 +267,7 @@ export const auth = defineMessages({
     'auth.field.newPasswordMin': 'Hasło (co najmniej 12 znaków)',
     'auth.common.haveAccountPrompt': 'Masz już konto?',
     'auth.common.createAccount': 'Załóż konto',
+    'auth.common.creatingAccount': 'Zakładanie konta…',
     'auth.login.heading': 'Zaloguj się',
     'auth.login.intro': 'Użyj swojego adresu e-mail i hasła.',
     'auth.login.submit': 'Zaloguj się',
@@ -461,6 +466,8 @@ export const auth = defineMessages({
     'auth.federated.error.providerUnavailable': 'Logowanie przez tego dostawcę jest niedostępne.',
     'auth.federated.error.cancelled': 'Logowanie zostało anulowane albo się nie powiodło.',
     'auth.federated.error.expired': 'Ta próba logowania wygasła.',
+    'auth.impersonation.linkInvalid':
+      'Ten link do sesji wsparcia wygasł albo został już użyty. Rozpocznij sesję wsparcia ponownie w panelu administracyjnym.',
     'auth.federated.error.emailUnverified': 'Adres e-mail u dostawcy nie jest potwierdzony.',
     'auth.federated.error.noMatchingAccount': 'Żadne konto nie odpowiada temu dostawcy. Skontaktuj się z administratorem.',
     'auth.federated.error.registrationDisabledInChannel':

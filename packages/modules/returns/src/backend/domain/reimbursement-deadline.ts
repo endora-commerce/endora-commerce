@@ -20,6 +20,34 @@ export function reimbursementDueAt(receivedAt: Date, timeZone: string): Date {
   return periodEndAfter(receivedAt, REIMBURSEMENT_DAYS, timeZone);
 }
 
+/**
+ * Issue #3887 — the last instant to reimburse a difference that a payment received at `paidAt` left
+ * owed, after the withdrawal was settled with nothing paid out (#3757): the same days as for any
+ * withdrawal, from the day the money came, because nothing was owed before.
+ */
+export function differenceDueAt(paidAt: Date, timeZone: string): Date {
+  return reimbursementDueAt(paidAt, timeZone);
+}
+
+/**
+ * Issue #3887 — the part of what an order owes back (`owed`) that falls to `caseId`: each case that
+ * lowered the amount to pay takes up to what it lowered, in the order given (the earliest settled
+ * first), until nothing is left. In grosze, so no float residue is left over.
+ */
+export function differenceShareOf(
+  owed: number,
+  lowered: ReadonlyArray<{ readonly returnCaseId: string; readonly lowered: number }>,
+  caseId: string,
+): number {
+  let rest = Math.round(owed * 100);
+  for (const entry of lowered) {
+    const share = Math.min(rest, Math.round(entry.lowered * 100));
+    if (entry.returnCaseId === caseId) return Math.max(share, 0) / 100;
+    rest -= share;
+  }
+  return 0;
+}
+
 /** Up to when a due date is `due_soon` at `now`; the list filters by it too. */
 export function dueSoonUntil(now: Date): Date {
   return new Date(now.getTime() + DUE_SOON_DAYS * 24 * 60 * 60 * 1000);
@@ -44,11 +72,18 @@ export interface ReimbursementFacts {
   readonly payoutPending: boolean;
   /** The case is in a terminal status. */
   readonly closed: boolean;
+  /**
+   * Issue #3887 — the deadline of a difference a late payment left owed on a withdrawal settled with
+   * nothing paid out; `null` or absent while none is owed.
+   */
+  readonly differenceDueAt?: Date | null;
 }
 
 /** Where the case stands, or `null` when the deadline does not apply to it. */
 export function reimbursementState(facts: ReimbursementFacts, now: Date): ReimbursementState | null {
   if (facts.consumerWithdrawal !== true || !facts.reimbursementDueAt || facts.reimbursementExcludedAt) return null;
+  // Settled with nothing paid out, and money came later: the difference is owed as a refund not made yet.
+  if (facts.differenceDueAt) return openState(facts, facts.differenceDueAt, now);
   // Settled before closed: a case is closed after its settlement, also while its payout waits.
   if (facts.resolutionType) return facts.payoutPending ? 'payout_pending' : 'reimbursed';
   // Money may have moved: a gateway may have been asked for it and not have confirmed it.
@@ -57,9 +92,14 @@ export function reimbursementState(facts: ReimbursementFacts, now: Date): Reimbu
   if (facts.closed) return null;
   // Nothing to pay back. Money that arrives later brings the deadline back, counted from the same day.
   if (facts.nothingOwed) return null;
+  return openState(facts, facts.reimbursementDueAt, now);
+}
+
+/** A refund still to be made by `dueAt`: it may wait for the goods, then it is judged by the date. */
+function openState(facts: ReimbursementFacts, dueAt: Date, now: Date): ReimbursementState {
   if (!facts.goodsReceivedAt && !facts.returnProofAt && !facts.goodsNotExpected) return 'awaiting_goods';
-  if (facts.reimbursementDueAt.getTime() < now.getTime()) return 'overdue';
-  return facts.reimbursementDueAt.getTime() <= dueSoonUntil(now).getTime() ? 'due_soon' : 'on_track';
+  if (dueAt.getTime() < now.getTime()) return 'overdue';
+  return dueAt.getTime() <= dueSoonUntil(now).getTime() ? 'due_soon' : 'on_track';
 }
 
 /** What the admin bell says about the deadline, in the order it says it. */

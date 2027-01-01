@@ -100,7 +100,9 @@ samo jak dla nieistniejących. Pozycje zwracane dla klucza powiązanego zawieraj
 - `priceUnavailable: true` — znacznik, gdy nie udało się wyznaczyć ceny organizacji;
 - `availability` — `{ band, inStock }`, według sztuk, które zamówienie w powiązanym kanale może
   jeszcze objąć: ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia tej
-  organizacji.
+  organizacji. `inStock` mówi, czy są sztuki. Gdy nie ma żadnej, a produkt i tak można zamówić (włączone są
+  **Pozwól zamawiać poniżej stanu (backorder)** w produkcie i *Zezwalaj na zamówienia poniżej stanu (stan ujemny)* w kanale), `availability` zawiera też `backorder: true`; bez tego pola
+  produkt jest wyprzedany.
 
 ### Synchronizacja przyrostowa z `changedSince`
 

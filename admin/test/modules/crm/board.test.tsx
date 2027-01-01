@@ -218,9 +218,9 @@ describe('OpportunityBoardPage — columns and cards', () => {
     const fresh = lane('New');
     expect(within(fresh).getByRole('heading', { name: 'New' })).toBeInTheDocument();
     expect(within(fresh).getByText(en('board.column.count', { count: 2 }))).toBeInTheDocument();
-    expect(within(fresh).getByText(/13\s?400,00/)).toBeInTheDocument();
+    expect(within(fresh).getByText(/13,400\.00/)).toBeInTheDocument();
     // The lane's total and its one card's value are the same figure, shown twice.
-    expect(within(lane('Qualified')).getAllByText(/300,00/)).toHaveLength(2);
+    expect(within(lane('Qualified')).getAllByText(/300\.00/)).toHaveLength(2);
     // A lane with nothing in it says so instead of standing empty.
     expect(within(lane('Won')).getByText(en('board.column.empty'))).toBeInTheDocument();
     expect(within(lane('Won')).getByText(en('board.column.count', { count: 0 }))).toBeInTheDocument();
@@ -236,7 +236,7 @@ describe('OpportunityBoardPage — columns and cards', () => {
     expect(within(card).getByText(/OPP-000002/)).toBeInTheDocument();
     expect(within(card).getByText(/Acme/)).toBeInTheDocument();
     expect(within(card).getByText('Anna Nowak')).toBeInTheDocument();
-    expect(within(card).getByText(/900,00/)).toBeInTheDocument();
+    expect(within(card).getByText(/900\.00/)).toBeInTheDocument();
     expect(within(card).getByText('Key account')).toBeInTheDocument();
     // An Opportunity nobody is assigned to says so.
     const other = within(lane('New')).getByRole('link', { name: 'Fleet renewal' }).closest('li') as HTMLElement;
@@ -298,10 +298,10 @@ describe('OpportunityBoardPage — the "Move to…" menu', () => {
     expect(within(lane('New')).getByText(en('board.column.count', { count: 1 }))).toBeInTheDocument();
     expect(within(lane('Qualified')).getByText(en('board.column.count', { count: 2 }))).toBeInTheDocument();
     // 13 400,00 less the card that left: the total is now the remaining card's value.
-    expect(within(lane('New')).queryByText(/13\s?400,00/)).toBeNull();
-    expect(within(lane('New')).getAllByText(/900,00/)).toHaveLength(2);
+    expect(within(lane('New')).queryByText(/13,400\.00/)).toBeNull();
+    expect(within(lane('New')).getAllByText(/900\.00/)).toHaveLength(2);
     // A second currency in the lane: its total sits beside the first, and the card shows its own.
-    expect(within(lane('Qualified')).getAllByText(/12\s?500,00/)).toHaveLength(2);
+    expect(within(lane('Qualified')).getAllByText(/12,500\.00/)).toHaveLength(2);
     expect(
       screen.getByText(en('board.move.done', { title: 'Fleet renewal', status: 'Qualified' })),
     ).toBeInTheDocument();
@@ -636,19 +636,22 @@ describe('OpportunityBoardPage — quote-led mode', () => {
 
   it("reads a quote's card by the quote number and opens the quote", async () => {
     await renderQuotesBoard();
-    const link = within(lane('New')).getByRole('link', { name: 'Q-2026-0042' });
+    const link = within(lane('New')).getByRole('link', { name: 'Quote #Q-2026-0042' });
     expect(link).toHaveAttribute('href', expect.stringContaining(`/quote-requests/${QUOTE_ID}`));
+    // No second number for the same quote; a card without a quote keeps its own.
+    expect(within(lane('New')).queryByText(/OPP-000004/)).not.toBeInTheDocument();
+    expect(within(lane('New')).getByText(new RegExp(FLEET.number))).toBeInTheDocument();
   });
 
   it("shows a quote's number as plain text to a reader who may not open quotes (A-4)", async () => {
     await renderQuotesBoard(['crm:read', 'crm:write']);
-    expect(within(lane('New')).queryByRole('link', { name: 'Q-2026-0042' })).not.toBeInTheDocument();
-    expect(within(lane('New')).getByText('Q-2026-0042')).toBeInTheDocument();
+    expect(within(lane('New')).queryByRole('link', { name: 'Quote #Q-2026-0042' })).not.toBeInTheDocument();
+    expect(within(lane('New')).getByText('Quote #Q-2026-0042')).toBeInTheDocument();
   });
 
   it("issue #3238 — opens a quote's card for a reader holding rfqs:read, and offers no quote create without rfqs:handle", async () => {
     await renderQuotesBoard(['crm:read', 'crm:write', 'rfqs:read']);
-    const link = within(lane('New')).getByRole('link', { name: 'Q-2026-0042' });
+    const link = within(lane('New')).getByRole('link', { name: 'Quote #Q-2026-0042' });
     expect(link).toHaveAttribute('href', expect.stringContaining(`/quote-requests/${QUOTE_ID}`));
     expect(screen.queryByRole('link', { name: en('quoteLed.createNotice.action') })).not.toBeInTheDocument();
   });
@@ -739,10 +742,10 @@ describe('OpportunityBoardPage — quote-led mode', () => {
     expect(handed?.canDrop?.(quoted, 'lost', 'new')).toBe(false);
     const reason = en('errors.CRM_QUOTE_LED_MANAGED.closing_stage');
     expect(handed?.labels.over(quoted, { status: STATUS.lost }, false)).toBe(
-      en('board.announce.overQuoteClosing', { title: quoted.title, status: 'Lost', reason }),
+      en('board.announce.overQuoteClosing', { title: 'Quote #Q-2026-0042', status: 'Lost', reason }),
     );
     expect(handed?.labels.refused(quoted, { status: STATUS.new }, { status: STATUS.lost })).toBe(
-      en('board.announce.refusedQuoteClosing', { title: quoted.title, from: 'New', reason }),
+      en('board.announce.refusedQuoteClosing', { title: 'Quote #Q-2026-0042', from: 'New', reason }),
     );
     // A classic card keeps the workflow's own words.
     expect(handed?.labels.over(FLEET, { status: STATUS.won }, false)).toBe(
@@ -764,7 +767,7 @@ describe('OpportunityBoardPage — quote-led mode', () => {
       handed?.onRefuse?.(quoted.id, 'new', 'lost');
     });
     const alert = await screen.findByRole('alert');
-    expect(within(alert).getByText(en('board.move.refused', { title: quoted.title, status: 'Lost' }))).toBeInTheDocument();
+    expect(within(alert).getByText(en('board.move.refused', { title: 'Quote #Q-2026-0042', status: 'Lost' }))).toBeInTheDocument();
     expect(within(alert).getByText(reason)).toBeInTheDocument();
     expect(postSpy).not.toHaveBeenCalled();
     await userEvent.click(within(alert).getByRole('button', { name: core('common.action.close') }));

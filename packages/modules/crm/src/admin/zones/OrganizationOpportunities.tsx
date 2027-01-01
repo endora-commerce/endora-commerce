@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import type { AdminZoneProps, OpportunitySummary } from '@endora-commerce/contracts';
 import { statusBadgeStyle, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { Badge, EditorSection } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { moneyLabel } from '../lib/labels.js';
 import { OpportunityLink } from '../components/OpportunityLink.js';
+import { opportunityTitleBesideLink } from '../lib/opportunity-address.js';
 
 /**
  * CRM's panel on the Organization screen — the contribution to
@@ -32,6 +33,7 @@ type State =
 export type OrganizationOpportunitiesProps = AdminZoneProps<'organization.detail.sales'>;
 
 export function OrganizationOpportunities({ organizationId }: OrganizationOpportunitiesProps): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
@@ -105,14 +107,14 @@ export function OrganizationOpportunities({ organizationId }: OrganizationOpport
                   <td className="py-2 pr-4">
                     {/* `specs/209-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
                     <OpportunityLink opportunity={row} label={row.number} />{' '}
-                    <span>{row.title}</span>
+                    <span>{opportunityTitleBesideLink(row)}</span>
                   </td>
                   <td className="py-2 pr-4">
                     <Badge className="font-medium" style={statusBadgeStyle(row.status.color)}>
                       {row.status.name}
                     </Badge>
                   </td>
-                  <td className="py-2 text-right tabular-nums">{moneyLabel(row.value, row.currency)}</td>
+                  <td className="py-2 text-right tabular-nums">{moneyLabel(row.value, row.currency, language)}</td>
                 </tr>
               ))}
             </tbody>

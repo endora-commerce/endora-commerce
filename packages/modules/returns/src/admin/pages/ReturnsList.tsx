@@ -17,7 +17,10 @@ import {
   RowActionMenu,
   RowActionMenuItem,
   SavedViewsControl,
+  SelectionBar,
+  selectionColumn,
   useListPagination,
+  useRowSelection,
   type AppliedFilter,
   type ListPageLoad,
   type ResponsiveColumn,
@@ -67,12 +70,16 @@ const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => 
 
 /** Issue #3800 — the refund of a settled case; before that the expected amount, named so, or a dash, never a 0. */
 function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('returns');
   // Issue #905 — nothing was paid for the order, so there is nothing to refund yet.
   if (row.nothingOwed) return <span>{t('list.nothingOwed')}</span>;
+  // Issue #3887 — a late payment left a difference owed: that is what is still to be given back.
+  const difference = row.reimbursement?.differenceOwed;
+  if (difference !== undefined) return <span className="tabular-nums">{t('list.differenceOwed', { amount: formatMoney(difference, row.currency, language) })}</span>;
   const lowered = row.refundLowered;
   if (lowered && lowered.givenBack === 0) {
-    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency) })}</span>;
+    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency, language) })}</span>;
   }
   if (row.offPlatform || (row.resolutionType === null && row.expectedRefundAmount === undefined)) {
     return (
@@ -85,8 +92,8 @@ function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
   return (
     <span className="tabular-nums">
       {row.expectedRefundAmount === undefined
-        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency)
-        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency) })}
+        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency, language)
+        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency, language) })}
     </span>
   );
 }
@@ -136,8 +143,6 @@ export function ReturnsList(): ReactNode {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sort, setSort] = useState<string>(asked ? OLDEST_FIRST : reimbursementFilter.length ? DUE_FIRST : DEFAULT_SORT);
-
-  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!asked && askedStates === null) return;
@@ -208,7 +213,6 @@ export function ReturnsList(): ReactNode {
       setTotal(res.total);
       syncTotal(res.total);
       setCounts(res.counts);
-      setSelected(new Set());
     } catch (err) {
       setLoadError(err instanceof ApiError ? err.envelope.error.message : t('returns.error.load'));
     } finally {
@@ -240,32 +244,26 @@ export function ReturnsList(): ReactNode {
     [statuses],
   );
 
-  const toggleOne = (id: string): void =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
+  const rowIds = useMemo(() => rows.map((r) => r.id), [rows]);
+  const selection = useRowSelection({ rowIds, resetKey: queryString });
+  const { selectedIds, clear: clearSelection } = selection;
 
   const bulkAuthorize = useCallback(async (): Promise<void> => {
     setError(null);
     clearBulkStatus();
     try {
-      const res = await returnsClient.bulkTransition([...selected], 'authorized');
+      const res = await returnsClient.bulkTransition([...selectedIds], 'authorized');
       // Some cases left as they were is a partial result, not a success.
       showBulkStatus(
         t('returns.bulk.result', { authorized: res.moved.length, skipped: res.skipped.length }),
         res.skipped.length > 0 ? 'warning' : 'success',
       );
-      setSelected(new Set());
+      clearSelection();
       await refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('returns.error.bulk'));
     }
-  }, [selected, refresh, t, showBulkStatus, clearBulkStatus]);
+  }, [selectedIds, clearSelection, refresh, t, showBulkStatus, clearBulkStatus]);
 
   // Status filter options carry the live per-status counts from the list payload.
   const statusOptions: MultiSelectOption[] = statuses.map((s) => ({
@@ -338,7 +336,6 @@ export function ReturnsList(): ReactNode {
   const applyView = (view: SavedViewState): void => {
     const f = view.filters;
     resetPage();
-    setSelected(new Set());
     setStatusCodes(Array.isArray(f['status']) ? f['status'].filter((c): c is string => typeof c === 'string') : []);
     const kind = f['kind'];
     setKindFilter(typeof kind === 'string' && (KINDS as readonly string[]).includes(kind) ? kind : '');
@@ -364,28 +361,8 @@ export function ReturnsList(): ReactNode {
     setSearch('');
   };
 
-  const selectColumn: ResponsiveColumn<AdminReturnRow> = {
-    id: 'select',
-    header: (
-      <input
-        type="checkbox"
-        aria-label={tr('list.selection.selectAll')}
-        checked={allSelected}
-        onChange={toggleAll}
-      />
-    ),
-    render: (r) => (
-      <input
-        type="checkbox"
-        aria-label={tr('list.selection.selectRow', { number: r.reference })}
-        checked={selected.has(r.id)}
-        onChange={(): void => toggleOne(r.id)}
-      />
-    ),
-  };
-
   const columns: ResponsiveColumn<AdminReturnRow>[] = [
-    selectColumn,
+    selectionColumn({ selection, rowId: (r) => r.id, rowLabel: (r) => r.reference }),
     {
       id: 'rma',
       header: t('returns.col.rma'),
@@ -648,61 +625,54 @@ export function ReturnsList(): ReactNode {
         />
       }
       notice={
-        error || selected.size > 0 ? (
-          <>
-            {error ? (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-            {/* The bulk bar is the results card's header row (issue #1500). */}
-            {selected.size > 0 ? (
-              <div className="flex flex-wrap items-center gap-3 border-b pb-3">
-                <span className="text-sm text-muted-foreground">
-                  {t('returns.bulk.selected', { count: selected.size })}
-                </span>
-                <Button size="sm" onClick={(): void => void bulkAuthorize()}>
-                  <ListChecks aria-hidden="true" />
-                  {t('returns.bulk.authorize', { count: selected.size })}
-                </Button>
-              </div>
-            ) : null}
-          </>
+        error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null
       }
       pagination={pager.footer(total)}
     >
-      <ResponsiveTable
-        data={rows}
-        keyExtractor={(r) => r.id}
-        columns={columns}
-        emptyState={
-          resultsFiltered ? (
-            <EmptyState
-              variant="no-results"
-              title={tr('list.emptyFiltered')}
-              onClearFilters={clearAllFilters}
-              focusAfterClear={searchRef}
-            />
-          ) : (
-            <>
-              <NoReturnableProductsAlert />
-              <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
-            </>
-          )
-        }
-        // The case number is the way in; the menu holds where else a row
-        // leads — and a case filed for a purchase made elsewhere has no order.
-        renderActions={(r) =>
-          r.orderId ? (
-            <RowActionMenu label={tr('list.rowMenu.label', { number: r.reference })}>
-              <RowActionMenuItem asChild>
-                <Link to={`/orders/${r.orderId}`}>{tr('list.rowMenu.order')}</Link>
-              </RowActionMenuItem>
-            </RowActionMenu>
-          ) : null
-        }
-      />
+      <div className="space-y-3">
+        <SelectionBar selection={selection}>
+          <Button size="sm" onClick={(): void => void bulkAuthorize()}>
+            <ListChecks aria-hidden="true" />
+            {t('returns.bulk.authorize', { count: selection.count })}
+          </Button>
+        </SelectionBar>
+        <ResponsiveTable
+          data={rows}
+          keyExtractor={(r) => r.id}
+          isRowSelected={(r) => selection.isSelected(r.id)}
+          columns={columns}
+          emptyState={
+            resultsFiltered ? (
+              <EmptyState
+                variant="no-results"
+                title={tr('list.emptyFiltered')}
+                onClearFilters={clearAllFilters}
+                focusAfterClear={searchRef}
+              />
+            ) : (
+              <>
+                <NoReturnableProductsAlert />
+                <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+              </>
+            )
+          }
+          // The case number is the way in; the menu holds where else a row
+          // leads — and a case filed for a purchase made elsewhere has no order.
+          renderActions={(r) =>
+            r.orderId ? (
+              <RowActionMenu label={tr('list.rowMenu.label', { number: r.reference })}>
+                <RowActionMenuItem asChild>
+                  <Link to={`/orders/${r.orderId}`}>{tr('list.rowMenu.order')}</Link>
+                </RowActionMenuItem>
+              </RowActionMenu>
+            ) : null
+          }
+        />
+      </div>
     </ListPage>
   );
 }

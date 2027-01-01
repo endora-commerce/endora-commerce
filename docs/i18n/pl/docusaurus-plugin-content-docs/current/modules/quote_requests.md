@@ -284,7 +284,8 @@ zapisywane, dopóki nie zapiszesz, a wyjście z ekranu niczego nie zapisuje przy
   wariantem, opakowaniem, ilością, notatką klienta do pozycji, Twoim opisem pozycji, miejscem na
   liście i uzgodnioną ceną. Pozycja, której produktu nie możesz już użyć, jest pomijana, a ekran ją
   wymienia.
-- **Niekopiowane**: ceny proponowane przez klienta, termin ważności (nowa oferta startuje z domyślną
+- **Niekopiowane**: własne uwagi klienta (notatka nagłówka jest kopiowana tylko wtedy, gdy napisał
+  ją handlowiec; notatka zmieniona przez handlowca liczy się jako jego), ceny proponowane przez klienta, termin ważności (nowa oferta startuje z domyślną
   ważnością liczoną od jej własnego udostępnienia), historia zmian i ceny referencyjne. Nowa oferta
   zapisuje własne ceny referencyjne, więc jej pokazany rabat może się różnić od rabatu oferty
   bazowej przy tej samej uzgodnionej cenie. Kanał sprzedaży w innej walucie czyści skopiowane ceny,
@@ -301,7 +302,11 @@ pochodne: ekran tworzenia blokuje oddział, a API odmawia kodem
 przy zmianie stron oferty. Zmiany osoby kontaktowej i płatnika nadal przechodzą.
 
 **Złóż ponownie** po stronie klienta ustawia to samo powiązanie z ofertą, z której wysłano
-zapytanie, i nigdy jej nie zamyka ani o nią nie pyta. Zapytania złożone ponownie, zanim to
+zapytanie, i nigdy jej nie zamyka ani o nią nie pyta. Nowe zapytanie zachowuje handlowca
+z poprzedniej oferty, chyba że organizacja ma własnych opiekunów obsługujących oferty, a ten handlowiec do nich nie
+należy: wtedy, jak przy każdym innym zapytaniu, nikt nie jest przypisany, dopóki nie zrobi tego operator albo moduł.
+Handlowiec, który nie jest już aktywny, nie może już obsługiwać ofert albo nie ma już dostępu do
+organizacji, nie jest zachowywany, a zapytanie pozostaje nieprzypisane. Zapytania złożone ponownie, zanim to
 zachowanie zainstalowano, dostały powiązanie z zapisanego źródła, o ile to źródło nadal istnieje w tej
 samej organizacji.
 
@@ -889,6 +894,43 @@ i tak zostają przeniesione.
 
 `quoteRequestCommandPort.reassign` podejmuje tę samą decyzję dla jednego zapytania — dla innego
 modułu, który przenosi zapytanie w czyimś imieniu.
+
+## Gdy konto klienta zostaje zanonimizowane {#when-a-customer-is-anonymised}
+
+Anonimizacja konta klienta usuwa też własne teksty klienta z zapytań ofertowych. Zapytanie, jego
+pozycje, ceny, statusy i daty zostają.
+
+**Usuwane są:**
+
+- notatka do zapytania i notatki do pozycji, także w każdej rewizji;
+- powód, który klient podał, odrzucając ofertę — w zapytaniu i w jego historii;
+- kopie tych tekstów w zapytaniach utworzonych na podstawie zapytań klienta: przez ponowne wysłanie
+  i w ofertach opartych na innej, także gdy utworzył je współpracownik klienta lub administrator;
+- późniejszy tekst w tym samym miejscu, czyli w notatce do zapytania lub do tej samej pozycji, który
+  zawiera cały tekst klienta jako osobne słowa, bez względu na autora. Tekst napisany innymi słowami
+  zostaje, a tekst klienta krótszy niż 5 znaków znika tylko tam, gdzie jest całą notatką;
+- w zapytaniach, których osobą kontaktową jest klient, adresy e-mail we wpisach historii o wysłaniu
+  PDF. Znika też adres wpisany przez administratora, bo nie da się go odróżnić od adresu klienta.
+
+**Zostają:**
+
+- teksty współpracowników klienta i administratorów, także w tym samym zapytaniu: tekst należy do
+  osoby, której rewizja go wprowadziła. Tekst w starym zapytaniu, którego nie wyjaśnia żadna rewizja,
+  uznaje się za tekst osoby kontaktowej, chyba że zapytanie utworzył administrator;
+- opisy pozycji, separatory i nazwy grup, które piszą administratorzy;
+- informacja, że PDF wysłano, kiedy, kto to zrobił i z jaką wiadomością.
+
+Usunięty tekst wygląda tak, jakby nigdy go nie podano. Zapis z formularza edycji, który administrator
+miał wtedy otwarty, jest odrzucany z kodem `409 VERSION_CONFLICT`, więc tekst nie może wrócić.
+
+**Wysłanych już e-maili i plików PDF nie da się cofnąć.** PDF pobrany lub wysłany później powstaje
+z obecnej treści zapytania, bez usuniętych tekstów.
+
+Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych,
+zanim ta funkcja powstała, oraz wtedy, gdy moduł był wyłączony — raz dla każdego konta; o tym drugim
+przypadku mówi sekcja *Dane osobowe w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik
+audytu zapisuje na koncie `quote_request.erase_customer_texts` z liczbą zmienionych zapytań, rewizji
+i wpisów historii, bez samych tekstów.
 
 ## Edycja szkicu przez klienta
 
@@ -1843,6 +1885,13 @@ każdego zapytania. Instancja, która miała już inną wartość ustawioną dla
 więc jej działanie przy pierwszych uruchomieniach po aktualizacji — kanał z niższą wartością
 wygasi swoje zaległe, nieaktywne zapytania, a kanał ustawiony na `0` przestanie wygaszać.
 
+### Usuwanie tekstów zanonimizowanych klientów {#customer-text-erasure-job}
+
+Raz dziennie, w kolejce `quote_requests.customer-text-erasure`, moduł szuka zanonimizowanych kont
+klientów, których tekstów jeszcze nie usunął — zob.
+[Gdy konto klienta zostaje zanonimizowane](#when-a-customer-is-anonymised). W dniu, w którym ma
+konta do sprawdzenia, zapisuje w dzienniku audytu wpis `tenant.escape_hatch`.
+
 ## Model danych
 
 Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
@@ -1857,6 +1906,9 @@ Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
   tabeli odbiorcy. Zastąpiła `quote_request_notification_events`, którą migracja
   `20261113T081826_quote_requests_notifications_redesign.ts` usunęła razem z wierszami — nic ich
   nigdy nie doręczyło.
+
+Jeszcze jedna tabela, `quote_request_customer_erasures`, zapisuje każde zanonimizowane konto, którego
+teksty usunięto, kiedy to zrobiono i według której wersji reguł.
 
 `quote_requests.shared_with_customer` (not null, domyślnie `true`, więc każda oferta istniejąca przed
 wprowadzeniem udostępniania jest udostępniona), `shared_at`, `shared_by_admin_user_id` i
@@ -2419,7 +2471,9 @@ Utworzenie zapytania przez kupującego **jest** jego wysłaniem: jeden zapis zak
 statusie *Pending*, z pozycjami, rewizją 1, wpisami historii o utworzeniu i wysłaniu oraz
 powiadomieniami o nowym zapytaniu. Nie ma szkicu wysyłanego później. *Wyślij ponownie* to ten sam
 zapis na pozycjach wcześniejszego zapytania: **nowe** zapytanie z wpisem o ponownym wysłaniu, które
-nie zmienia wcześniejszego.
+nie zmienia wcześniejszego. W miarę możliwości zachowuje handlowca wcześniejszego zapytania (patrz
+*Złóż ponownie*, czyli to samo *Wyślij ponownie*, wyżej), więc hook może zastać ustawione `assignedAdminUserId`; jego `assign` je
+zastępuje.
 
 Zarejestruj hook poleceń wobec referencji z `QUOTE_REQUEST_HOOKABLE_ACTIONS`
 (`@endora-commerce/contracts`) i wymień `quote_requests` w `dependencies` swojego manifestu. Hook
@@ -2666,7 +2720,10 @@ uprawnienia wymaganego przez panel — strefa nie renderuje niczego, a ekran jes
 bez niej.
 
 Strefa panelu administracyjnego `quote_request.detail.sidebar` jest osadzona raz, w karcie panelu
-bocznego obok zakładek, i przekazuje wkładowi ten sam `{ quoteRequestId }`. Każdy wkład jest
+bocznego obok zakładek, i przekazuje wkładowi ten sam `{ quoteRequestId }`,
+a także `baseQuoteRequestId` dla oferty opartej na innej, którą czytający może otworzyć, oraz
+`quoteRequestVersion`: wersję zapytania widoczną na ekranie, która rośnie przy każdym jego zapisie,
+więc wkład wie, kiedy ponownie odczytać to, co z zapytania wynika. Każdy wkład jest
 sekcją tej jednej karty. Panel boczny jest rysowany tylko wtedy, gdy coś go wypełnia, więc gdy
 nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez strefy. Moduły CRM, Projekty
 i Zadania wnoszą tu szansę, z którą zapytanie ofertowe jest powiązane, jego projekt i zadania;

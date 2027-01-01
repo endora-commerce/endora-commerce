@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ExternalLink, FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
-import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, formatNumber, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState, DecimalInput, focusInvalidDecimal } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -22,6 +22,7 @@ import { useSettlementPreview } from '../components/useSettlementPreview.js';
 import { SettlementSum } from '../components/SettlementSum.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
+import { RecordInboundShipmentDialog } from '../components/RecordInboundShipmentDialog.js';
 import { ConsumerWithdrawalMark } from '../components/ConsumerWithdrawalMark.js';
 import { WithdrawalAcknowledgementCard } from '../components/WithdrawalAcknowledgementCard.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
@@ -89,11 +90,13 @@ export function refundMethodChoices(input: {
   orderMethodUnnamedLabel: string;
   /** Issue #3395 — the order was bought on a credit limit, which pays nothing out: its method is not offered. */
   withoutOrderMethod?: boolean;
+  /** Issue #905 — a consumer withdrawal from an order not paid by a credit limit: no credit limit is offered. */
+  withoutCreditLimit?: boolean;
 }): RefundMethodChoice[] {
   // Issue #905 — the names are kept by locale (`pl-PL`) and the admin's language is `pl`: one language.
   const nameOf = (m: RefundPaymentMethodOption): string => pickMethodName(m.name, input.language) || m.code;
   const others = input.methods
-    .filter((m) => m.id !== input.orderMethodId)
+    .filter((m) => m.id !== input.orderMethodId && !(input.withoutCreditLimit && m.kind === 'credit_limit'))
     .map((m) => ({ id: m.id, label: nameOf(m) }))
     .sort((a, b) => a.label.localeCompare(b.label, input.language));
   const choices: RefundMethodChoice[] = [];
@@ -130,16 +133,18 @@ export function authorizedText(
 }
 
 /**
- * Whether the page offers the settlement form: for goods received, and for an
- * off-platform case from its authorization until it is closed, whether or not
- * goods were received (180 D-5).
+ * Whether the page offers the settlement form: for goods received, for a
+ * consumer's withdrawal no goods are expected for once it is authorized
+ * (issue #3824), and for an off-platform case from its authorization until it
+ * is closed, whether or not goods were received (180 D-5).
  */
 function isSettledHere(
-  rc: Pick<ReturnCaseDetail, 'statusCode' | 'offPlatform' | 'authorizedAt' | 'resolutionType'>,
+  rc: Pick<ReturnCaseDetail, 'statusCode' | 'offPlatform' | 'authorizedAt' | 'resolutionType' | 'settlesWithoutGoods'>,
   terminal: boolean,
 ): boolean {
   return (
     rc.statusCode === 'received' ||
+    rc.settlesWithoutGoods === true ||
     (rc.offPlatform === true && rc.authorizedAt != null && rc.resolutionType == null && !terminal)
   );
 }
@@ -195,6 +200,9 @@ export function ReturnDetail(): ReactNode {
   const correctiveInvoiceStatus = useInlineStatus();
   // Issue #311 — the rejection reason is asked for in a dialog, not `window.prompt()`.
   const [rejecting, setRejecting] = useState(false);
+  // Issue #905 — *Record inbound shipment* asks for the tracking number first.
+  const [recordingShipment, setRecordingShipment] = useState(false);
+  const recordShipmentRef = useRef<HTMLButtonElement>(null);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -547,6 +555,8 @@ export function ReturnDetail(): ReactNode {
           orderMethodLabel: (name) => tr('settlement.orderMethod', { name }),
           orderMethodUnnamedLabel: tr('settlement.orderMethodUnnamed'),
           withoutOrderMethod: prefill?.creditDebt !== undefined,
+          withoutCreditLimit:
+            rc.consumerWithdrawal === true && paymentMethods?.find((method) => method.id === orderMethodId)?.kind !== 'credit_limit',
         });
   // Issue #2819 — why, or, when it may, where the correction is issued instead.
   const correctionBasis = prefill?.correctiveInvoiceBasis;
@@ -681,6 +691,7 @@ export function ReturnDetail(): ReactNode {
           submittedAt={rc.submittedAt}
           marked={rc.withdrawalMark !== undefined}
           reimbursement={rc.reimbursement}
+          currency={rc.currency}
           timeZone={rc.timeZone}
           canWrite={canWrite}
           onChanged={refresh}
@@ -803,8 +814,8 @@ export function ReturnDetail(): ReactNode {
                 <dt className="text-muted-foreground">{tr('detail.creditDebt.label')}</dt>
                 <dd>
                   {tr(`detail.creditDebt.done.${rc.creditDebt.restOutstanding ? (rc.creditDebt.lowered > 0 ? 'creditOutstanding' : 'creditWithoutLimit') : rc.resolutionType}`, {
-                    lowered: formatMoney(rc.creditDebt.lowered, rc.currency),
-                    rest: formatMoney(rc.creditDebt.rest, rc.currency),
+                    lowered: formatMoney(rc.creditDebt.lowered, rc.currency, language),
+                    rest: formatMoney(rc.creditDebt.rest, rc.currency, language),
                   })}
                 </dd>
               </>
@@ -813,7 +824,7 @@ export function ReturnDetail(): ReactNode {
               <>
                 <dt className="text-muted-foreground">{tr('detail.paymentMissing.label')}</dt>
                 <dd>
-                  <span className="tabular-nums">{formatMoney(rc.amountDueLowered, rc.currency)}</span>
+                  <span className="tabular-nums">{formatMoney(rc.amountDueLowered, rc.currency, language)}</span>
                   <p className="text-xs text-muted-foreground">{tr('detail.paymentMissing.done')}</p>
                 </dd>
               </>
@@ -862,7 +873,7 @@ export function ReturnDetail(): ReactNode {
                       // Issue #2787 (PR 3) — what the settlement withheld on the line, and why.
                       <p className="text-xs text-muted-foreground">
                         {tr(`detail.deduction.${it.deduction.kind}`, {
-                          amount: formatMoney(it.deduction.amount, rc.currency),
+                          amount: formatMoney(it.deduction.amount, rc.currency, language),
                           reason: it.deduction.reason ?? '—',
                         })}
                       </p>
@@ -870,8 +881,8 @@ export function ReturnDetail(): ReactNode {
                     <LineAttachments rc={rc} itemId={it.id} productName={it.productName} />
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{it.quantity}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatMoney(it.approvedRefundAmount, rc.currency)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency, language)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(it.approvedRefundAmount, rc.currency, language)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -1042,7 +1053,7 @@ export function ReturnDetail(): ReactNode {
                   setPaymentChoice(choice);
                   setPaymentChoiceMissing(false);
                 }}
-                lowered={preview.figures ? formatMoney(preview.figures.amountDueLowered, rc.currency) : null}
+                lowered={preview.figures ? formatMoney(preview.figures.amountDueLowered, rc.currency, language) : null}
                 orderHref={orderId ? `/orders/${orderId}` : null}
                 missing={paymentChoiceMissing}
                 statedReceivedBy={prefill.paymentStatedReceivedBy ?? null}
@@ -1092,7 +1103,7 @@ export function ReturnDetail(): ReactNode {
               <Alert variant="warning">
                 <AlertDescription>
                   {tr('detail.settlement.chargesNotReturned', {
-                    amount: formatMoney(prefill.chargesNotReturned.delivery + prefill.chargesNotReturned.surcharge, rc.currency),
+                    amount: formatMoney(prefill.chargesNotReturned.delivery + prefill.chargesNotReturned.surcharge, rc.currency, language),
                   })}
                 </AlertDescription>
               </Alert>
@@ -1141,7 +1152,7 @@ export function ReturnDetail(): ReactNode {
                                 <Link to={`/returns/${c.returnCaseId}`} target="_blank" rel="noopener" className="underline underline-offset-2">
                                   {tr('detail.settlement.earlierComplaint', {
                                     reference: c.reference,
-                                    amount: formatMoney(c.amount, rc.currency),
+                                    amount: formatMoney(c.amount, rc.currency, language),
                                   })}
                                   <ExternalLink aria-hidden="true" className="ml-1 inline size-3 align-[-1px]" />
                                   <span className="sr-only"> {tr('detail.settlement.opensInNewTab')}</span>
@@ -1153,13 +1164,13 @@ export function ReturnDetail(): ReactNode {
                                 ? tr('detail.settlement.earlierComplaintTaken')
                                 : tr('detail.settlement.earlierComplaintLower')}
                               {it.maxRefundAmount !== undefined &&
-                                ` ${tr('detail.settlement.maxRefund', { amount: formatMoney(it.maxRefundAmount, rc.currency) })}`}
+                                ` ${tr('detail.settlement.maxRefund', { amount: formatMoney(it.maxRefundAmount, rc.currency, language) })}`}
                             </p>
                           </div>
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
+                    <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency, language)}</TableCell>
                     <TableCell>
                       <DecimalInput
                         places={2}
@@ -1182,7 +1193,7 @@ export function ReturnDetail(): ReactNode {
                           productName={it.productName}
                           withheldAmount={formatMoney(
                             Math.max(0, it.defaultRefundAmount - (approved[it.returnCaseItemId] ?? it.defaultRefundAmount)),
-                            prefill.currency,
+                            prefill.currency, language,
                           )}
                           allowed={it.allowedDeductionKinds ?? []}
                           value={declaredOf(it)}
@@ -1213,7 +1224,7 @@ export function ReturnDetail(): ReactNode {
                   return (
                     <TableRow key={key}>
                       <TableCell>{label}</TableCell>
-                      <TableCell className="tabular-nums">{formatMoney(charge.cap, rc.currency)}</TableCell>
+                      <TableCell className="tabular-nums">{formatMoney(charge.cap, rc.currency, language)}</TableCell>
                       <TableCell>
                         <DecimalInput
                           places={2}
@@ -1639,15 +1650,26 @@ export function ReturnDetail(): ReactNode {
           )}
           {canWrite && (
           <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void run(() => returnsClient.createShipment(id, 'inbound'), tr('shipments.recorded'), shipmentsStatus)}
-            >
+            <Button ref={recordShipmentRef} variant="outline" size="sm" onClick={() => setRecordingShipment(true)}>
               {tr('shipments.recordInbound')}
             </Button>
             <InlineStatus {...shipmentsStatus.props} />
           </div>
+          )}
+          {recordingShipment && (
+            <RecordInboundShipmentDialog
+              returnFocusRef={recordShipmentRef}
+              deadlineWaitsForGoods={rc.reimbursement?.state === 'awaiting_goods'}
+              onClose={() => setRecordingShipment(false)}
+              onRecord={async (externalReference) => {
+                await returnsClient.createShipment(id, 'inbound', externalReference);
+                setRecordingShipment(false);
+                setError(null);
+                shipmentsStatus.clear();
+                await refresh();
+                shipmentsStatus.show(tr('shipments.recorded'));
+              }}
+            />
           )}
         </CardContent>
       </Card>
@@ -2117,7 +2139,7 @@ function AttachmentsCard({ rc }: { rc: ReturnCaseDetail }): ReactNode {
                       <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
                       <AttachmentLink rc={rc} attachment={a} />
                       <span className="text-xs text-muted-foreground">
-                        {tr('attachments.size', { size: (a.sizeBytes / 1024).toFixed(0) })} · {formatDateTime(a.createdAt, language)}
+                        {tr('attachments.size', { size: formatNumber(a.sizeBytes / 1024, language, 0) })} · {formatDateTime(a.createdAt, language)}
                       </span>
                     </li>
                   ))}

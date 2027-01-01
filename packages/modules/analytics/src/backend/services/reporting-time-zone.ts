@@ -5,7 +5,7 @@ import {
   type ReportingTimeZonePort,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 
@@ -23,10 +23,13 @@ export function createReportingTimeZoneValidator(): SettingWriteValidator {
     codes: [ANALYTICS_REPORTING_TIME_ZONE_SETTING],
     validate: async (input) => {
       if (!isIanaTimeZone(input.proposedValue)) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          'The time zone must be an IANA time zone name, such as Europe/Warsaw, or UTC.',
+        throw localizableError(
+          new HttpError(
+            422,
+            ERROR_CODES.VALIDATION_FAILED,
+            'The time zone must be an IANA time zone name, such as Europe/Warsaw, or UTC.',
+          ),
+          { moduleId: 'analytics', key: 'settingRefusals.timeZone' },
         );
       }
     },

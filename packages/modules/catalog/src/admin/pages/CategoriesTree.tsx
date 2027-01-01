@@ -1186,6 +1186,7 @@ function EditForm({
         <CustomFieldValuesPanel
           entityType="category"
           values={draft.customFieldValues === undefined ? values : { ...values, ...draft.customFieldValues }}
+          storedValues={values}
           onChange={(bag): void => onDraft({ customFieldValues: bag })}
           readOnly={!canWrite}
           fieldErrors={customFields.errors}

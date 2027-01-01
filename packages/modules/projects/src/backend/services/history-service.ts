@@ -29,7 +29,11 @@ export function auditedTexts(state: unknown): string[] {
  * F4). A Project the reader sees today has every Organization in their reach,
  * but its history remembers the ones it had: `organizationIds` keeps those in
  * reach, an `organizationId` out of reach is blanked — and with it the
- * `recordId` of a link that named it, which is that Organization's record.
+ * `recordId` of a link that named it, which is that Organization's record,
+ * and the role it held there with the role's stored names (`roleId`,
+ * `organizationRole`; `specs/223-project-value-and-parties/` FR-034). A
+ * create's `organizationRoles` keeps the Organizations in reach only. Run it
+ * after the stored values are joined, so the names are dropped with the id.
  */
 export function withinReach(state: unknown, reach: OrgReach): unknown {
   if (reach.all || state === null || typeof state !== 'object' || Array.isArray(state)) return state;
@@ -43,6 +47,12 @@ export function withinReach(state: unknown, reach: OrgReach): unknown {
   if (typeof record.organizationId === 'string' && !reaches(reach, record.organizationId)) {
     out.organizationId = null;
     if (Object.hasOwn(record, 'recordId')) out.recordId = null;
+    if (Object.hasOwn(record, 'roleId')) out.roleId = null;
+    if (Object.hasOwn(record, 'organizationRole')) out.organizationRole = null;
+  }
+  const roles = asRecord(record.organizationRoles);
+  if (roles) {
+    out.organizationRoles = Object.fromEntries(Object.entries(roles).filter(([organizationId]) => reaches(reach, organizationId)));
   }
   return out;
 }

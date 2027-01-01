@@ -53,9 +53,9 @@ const { AnalyticsPage } = await import('../../../../packages/modules/crm/src/adm
 const labels = await import('../../../../packages/modules/crm/src/admin/lib/labels');
 
 /** An amount as the screen writes it, no-break spaces folded as `toHaveTextContent` folds them. */
-const money = (amount: string, currency: string): string => labels.moneyLabel(amount, currency).replace(/\s+/g, ' ');
+const money = (amount: string, currency: string): string => labels.moneyLabel(amount, currency, 'en').replace(/\s+/g, ' ');
 const weighted = (amount: string, currency: string): string =>
-  en('analytics.stall.weighted', { amount: labels.moneyLabel(amount, currency) }).replace(/\s+/g, ' ');
+  en('analytics.stall.weighted', { amount: labels.moneyLabel(amount, currency, 'en') }).replace(/\s+/g, ' ');
 
 const BASE = '/api/v1/admin/crm/analytics';
 const NOTHING: OpportunityStallBucket = { count: 0, values: [] };

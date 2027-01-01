@@ -467,6 +467,15 @@ export const SettingNoticeSchema = z.object({
   message: z.string().min(1),
   /** What the translated sentence interpolates, a sales channel's name say. */
   params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+  /**
+   * Issue #3898 — an admin screen the notice leads to, as a path inside the admin (`/orders/…`);
+   * the Settings screen renders the sentence as a link to it. Never another origin.
+   */
+  href: z
+    .string()
+    .max(200)
+    .regex(/^\/(?![/\\])/, 'an admin path')
+    .optional(),
 });
 export type SettingNotice = z.infer<typeof SettingNoticeSchema>;
 
@@ -587,6 +596,12 @@ export const SettingGroupDtoSchema = z.object({
   id: z.uuid(),
   code: z.string(),
   name: z.string(),
+  /**
+   * The name the owning module declares, sent only while an operator's own `name` stands in its
+   * place (issue #3869). Then `name` is shown as it is, in every language. Renaming the group to
+   * this name gives the module's names back.
+   */
+  declaredName: z.string().optional(),
   isSystemProtected: z.boolean(),
   ownerModule: z.string(),
   salesChannelCodes: z.array(z.string()),
@@ -653,7 +668,8 @@ export const GroupCreateRequestSchema = z.object({
 });
 
 export const GroupUpdateRequestSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
+  /** Empty gives a module's group its own names back (issue #3869); an operator's group refuses it. */
+  name: z.string().trim().max(200).optional(),
   salesChannelCodes: z.array(z.string()).optional(),
 });
 

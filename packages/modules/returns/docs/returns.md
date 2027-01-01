@@ -553,8 +553,9 @@ from it only the files that no row of `return_case_attachments` still names.
 - **Eligibility & free-return window** — a case is allowed once the order
   reaches its fulfilment-completing status; the free-return window
   (`returns.free_return_days`, default **14**, the statutory withdrawal period
-  of Directive 2011/83 art. 9) is counted from that moment and governs who
-  bears the return shipping cost. The moment is the order's completion as
+  of Directive 2011/83 art. 9) is counted from that moment; a return filed
+  inside it is the shop's to send back (see *Where the goods go back, and who
+  pays* below). The moment is the order's completion as
   `orders` records it (`orders.completed_at`), which a later edit of the order
   does not move; in earlier releases it was the order's last edit. See *Counting the
   windows* below.
@@ -1186,7 +1187,9 @@ changed.
   how much arrived: it counts as if the difference had already been given back, so return it yourself if the
   customer paid the full total.
 - **A consumer's withdrawal** settled this way ends its deadline to reimburse and leaves *Refunds due
-  to consumers*, as nothing is owed to the consumer.
+  to consumers*, as nothing is owed to the consumer. When a payment opened before takes the full total
+  afterwards, a deadline runs for the difference owed (issue #3887; see *A payment after nothing was paid out* in
+  [The deadline to refund a consumer](#refund-deadline)).
 - **Before you switch `returns` off.** While it is off, nothing knows what a return lowered: an unpaid order
   shows its full total as the amount to pay, *Pay again* takes the full total, and an invoice states it. Finish
   the unpaid orders with a lowered amount first: collect the rest, or mark them as paid.
@@ -1277,7 +1280,10 @@ that they were sent back, arrive (art. 13(3)).
   is recorded, the deadline is back with the same date; the list and the bell follow within an hour.
 - **The goods arrived** when the case first enters `received` while goods are expected, or an inbound shipment is marked
   received. In a workflow without `received`, mark the shipment. **The proof of sending** is
-  the first inbound shipment recorded with a tracking reference.
+  the first inbound shipment recorded with a tracking reference. **Record inbound shipment** on the
+  case asks for the tracking number in a dialog before anything is recorded. It may be left empty;
+  while it is, the dialog says that the deadline goes on waiting for the goods. One confirmation
+  records one shipment.
 - **No goods are expected** when nothing had left the shop. Such a case does not wait: it is on the
   list and rings the bell as if the goods had arrived, and the case says why. The customer is told,
   on the page of the case and in the e-mail about its approval, that they have nothing to send back.
@@ -1291,6 +1297,11 @@ that they were sent back, arrive (art. 13(3)).
     the order's status.
   - When a part of the order was sent, goods are expected. If the customer withdraws only from lines
     that never left, say that no goods are coming back.
+  - Such a case is settled from *Authorized*, without *Received*, whatever the workflow allows between
+    them; a plain status change still follows the workflow. The detail answers
+    `settlesWithoutGoods: true` while it can be. *Goods are coming back* closes that way until the goods
+    are received, except for a settlement already started and not finished, which is still finished
+    from *Authorized*. Goods received after the settlement are recorded, and the case keeps its status.
 - **Received before the case was filed**, for example by e-mail: *Set an earlier date received*
   asks for the date and how the withdrawal was received, and counts the deadline again. The date
   is never later than the filing (`422`, `details.code: 'received_after_submission'`).
@@ -1307,6 +1318,30 @@ that they were sent back, arrive (art. 13(3)).
   settlement is not finished. While the refund may be withheld it only asks, once, two days before
   the date, whether goods are coming back, unless somebody has said so on the case. It names no
   customer. A date set anew is told anew.
+- **A payment after nothing was paid out.** A consumer's withdrawal from an
+  unpaid order settled with *Nothing is paid out, and the amount to pay goes down* has no refund to make.
+  When a payment opened before still takes the full total, the order owes the consumer the difference,
+  and the case is back under *Refunds due to consumers* for that difference only (issue #3887):
+  - The deadline is 14 days, as for any withdrawal, counted from the day the payment was received,
+    because nothing was owed before. While goods are expected and neither they nor the proof of sending
+    arrived, the refund may wait for them, as above.
+  - The column *Refund due* shows that date, and the amount column what is still owed, for example
+    *60,00 zł owed after a late payment*. The case page says when the payment was received. It does not
+    offer *Set an earlier date received*, because that day does not move this deadline.
+  - The bell rings for it as for any refund: once when it is due soon, once when it is late.
+  - When you record on the order that you returned a part of the difference, the case stays listed for
+    the rest. Once all of it is recorded, the case leaves the list and the bell within an hour. If a
+    record is withdrawn after that, the case is listed again within an hour, with the same deadline.
+  - The case is judged when `payments` reports the payment, and every hour while a difference is owed.
+    The hourly job also judges every such withdrawal for 60 days after its settlement, and for 60 days
+    after its difference was due, so a payment whose report was lost, for example while `returns` was
+    off, is found within an hour. A payment that arrives later is judged when it is reported. While
+    `payments` is off, no such deadline is counted. An order that an operator marked as paid has none either, because
+    nobody recorded how much arrived.
+  - A company's order has no such deadline, and neither has a case that was settled with a payout.
+  - A customer who deleted their account: a case settled this way had no transfer to make, so its
+    refund account number was cleared with the rest of the personal data, and the payment does not
+    bring it back. Ask the customer where to send the difference.
 - **Returns filed before the upgrade** that are still open get their deadline from the hourly
   `returns-housekeeping` job, which first works out whether the return was a consumer's
   withdrawal, as filing one does. What it finds is not announced: a case that is late already
@@ -1368,6 +1403,76 @@ settlement retried after its refund went through — the corrective invoice
 failed, say — settles without refunding a second time (see *A settlement started
 and not finished*). The *Payments* module
 page describes both.
+
+## Where the goods go back, and who pays {#return-shipping}
+
+Two settings of the **Returns** group say how the goods travel back. Both can be set for the whole
+shop and, on a sales channel, for that channel alone.
+
+- **Return address** (`returns.return_address`) — where customers send the goods back. It is a
+  form of its own on the Settings screen: **Recipient name**, **Company**, **Street and number**,
+  **Postal code**, **City**, **Country** (picked from the list) and **Telephone**. Company and
+  telephone are optional; the fields marked * are needed. Saved with a field missing or wrong,
+  the address is refused, the field says what is wrong, and the cursor moves to the first such
+  field. **Clear address** empties the form; saved empty, no address is shown anywhere. Pick a
+  sales channel under *Editing for* to give that channel an address of its own. The address is
+  read each time it is shown, so a change reaches every open case. A stored value the form cannot
+  show whole, such as one written through the API with a field the address does not have, is
+  shown as JSON text instead, so that nothing is overwritten unseen.
+- **Who pays for sending the goods back** (`returns.return_shipping_cost_bearer`) — *Not stated*
+  (the default), *The customer* or *The shop*. For a consumer's withdrawal this setting decides.
+  For an ordinary return, a return filed inside the free-return window is the shop's to pay, and
+  outside it the setting decides. While the setting is *Not stated*, nothing is said on any case. A complaint never says who pays. What a case says is fixed
+  when it is filed: changing the setting later changes no case, and a case filed before this
+  release says nothing.
+
+**Where they are shown.** The confirmation of a withdrawal (`return_withdrawal_acknowledgement`),
+the e-mail about an authorised return or complaint (`return_authorized`, and
+`return_guest_authorized` for a guest), the customer's page of the case and a guest's tracking
+page. The withdrawal form's review and receipt say who pays, not the address. The e-mail
+templates carry three new variables:
+
+| Variable | Value |
+| --- | --- |
+| `returnAddress` | The address on one line, the country named in the e-mail's language; empty when none is shown |
+| `costByShop` | `yes` when the shop pays, otherwise empty |
+| `costByCustomer` | `yes` when the customer pays, otherwise empty |
+
+**When they are shown.** Only while the customer still has goods to send:
+
+- **From when.** A consumer's withdrawal shows both at once. An ordinary return or a complaint
+  shows the address on its page from *Authorized* on, when the shop has agreed to take the goods
+  back; the cost of an ordinary return shows from filing.
+- **Until when.** Both disappear once the goods are received, or once a parcel with a tracking
+  reference proves they are on their way. A parcel recorded without a tracking reference proves
+  nothing and keeps them. The case records its goods as a whole, not line by line, so the first
+  receipt or proof ends both for the whole case.
+- **Goods that never left the shop.** A withdrawal from an order nothing was sent of shows
+  neither, and its form does not say who pays. The case still records what it stated, so the
+  sentence appears once the operator marks the goods as coming back after all.
+- **The address alone** is not shown while it is not set, or while its stored value is no valid
+  address (that is logged), and not when a return delivery method was chosen on the case,
+  because a courier or a locker fetches the goods. The sentence about the cost does not depend
+  on the delivery method.
+- **Never** on a closed or settled case, and never in the operator's view of a case.
+
+**The case's recorded bearer** (`returnCostBearer`, beside the cost of a chosen delivery method)
+follows the same rule as what the customer is told, so the two never disagree. It is written when
+the case is filed, and when a return delivery method is chosen; there, a case that stated who pays
+keeps it.
+
+### Upgrading to 0.118.0 {#return-shipping-upgrade}
+
+- The setting **Return cost bearer outside the free-return window**
+  (`returns.default_cost_bearer_outside_window`) is removed. A shop that had it set to *The
+  shop* now has **Who pays for sending the goods back** set to *The shop*, at the same scope, and
+  tells its customers that the shop pays. A value of *The customer* is not carried over: set the
+  new setting to *The customer* to tell them so.
+- Set **Return address** to have the address shown.
+- A template you edited does not get the new blocks. Add them by hand in **Messaging →
+  Transactional emails**, for example
+  `{{if returnAddress}}Send the goods back to: {{var returnAddress}}.{{/if}}` and
+  `{{if costByShop}}The shop pays for sending the goods back.{{/if}}{{if costByCustomer}}You pay for sending the goods back.{{/if}}`.
 
 ## Counting the windows
 
@@ -1469,6 +1574,10 @@ settles it accordingly.
   `refundMethodDiffers`.
 - **The method has to exist.** On any case, an id that names no payment method is
   refused with `422 RETURN_REFUND_METHOD_UNKNOWN`.
+- **A credit limit only for an order paid by one.** A credit-limit payment method is refused as
+  the refund method of a consumer withdrawal with `422 RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE`
+  unless the order was paid by a credit limit, whatever consent is on record. The settlement form
+  does not offer it then. Company returns and complaints are unaffected.
 - **Recording the consumer's consent.** The consent normally reaches the shop by
   e-mail or telephone. An operator with `returns:write` records it in the
   **Consumer withdrawal** panel of the case: what the consumer agreed to
@@ -1598,7 +1707,13 @@ A consumer can withdraw from the contract on their own, without an operator
   platform, not one the shop edited. **If you change its text,
   keep everything it states**: the law asks for the content of the withdrawal and
   the date and time it was received.
-- **Cancelling.** The customer may cancel the case as any other. They get an
+- **Cancelling.** The customer may cancel the case as any other, with **Cancel the
+  withdrawal** on the page of the case, behind a confirmation that says the withdrawal then
+  no longer counts and a new one is possible only within the withdrawal period. The page
+  offers it exactly while `POST /api/v1/returns/:id/cancel` takes it: the customer's case
+  read (`GET /api/v1/returns/:id`) carries `customerCancellable`, true for the filer while
+  no settlement is under way and the workflow has a step to *Cancelled* — never in a support
+  session on a withdrawal statement. They get an
   e-mail that the contract stands, and may withdraw again while the period runs;
   that takes a new `submissionId`. The statement stays as evidence. **The shop
   should not cancel a withdrawal on its own**: the consumer's statement is

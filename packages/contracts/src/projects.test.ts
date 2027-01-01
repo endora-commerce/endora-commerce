@@ -161,6 +161,30 @@ describe('§2.1 PUT /projects/:id/organizations and /members', () => {
   });
 });
 
+describe('223 §2 Organization roles in POST /projects and PUT /projects/:id/organizations', () => {
+  const refinedSet = projects.SetProjectOrganizationsBodySchema.superRefine(projects.refineProjectOrganizationRoles);
+  const refinedCreate = projects.CreateProjectBodySchema.superRefine(projects.refineProjectOrganizationRoles);
+
+  it.each([
+    ['no roles: an old client', { organizationIds: [UUID_A] }, true],
+    ['a role and a cleared one', { organizationIds: [UUID_A, UUID_B], roles: [{ organizationId: UUID_A, roleId: UUID_C }, { organizationId: UUID_B, roleId: null }] }, true],
+    ['an Organization named twice', { organizationIds: [UUID_A], roles: [{ organizationId: UUID_A, roleId: UUID_C }, { organizationId: UUID_A, roleId: null }] }, false],
+    ['an Organization not in organizationIds', { organizationIds: [UUID_A], roles: [{ organizationId: UUID_B, roleId: UUID_C }] }, false],
+    ['a role that is not an id', { organizationIds: [UUID_A], roles: [{ organizationId: UUID_A, roleId: 'designer' }] }, false],
+  ])('%s', (_case, body, valid) => {
+    expect(refinedSet.safeParse(body).success).toBe(valid);
+    expect(refinedCreate.safeParse({ title: 'With roles', ...body }).success).toBe(valid);
+    // The body the create route validates with, by the name its custom-field write declares.
+    expect(projects.CreateProjectRequestBodySchema.safeParse({ title: 'With roles', ...body }).success).toBe(valid);
+  });
+
+  it('names the offending entry of roles', () => {
+    const parsed = refinedSet.safeParse({ organizationIds: [UUID_A], roles: [{ organizationId: UUID_B, roleId: null }] });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error!.issues.map((issue) => issue.path.join('.'))).toEqual(['roles.0.organizationId']);
+  });
+});
+
 describe('§2.2 Stages', () => {
   it('create: accepts a name and colour with the documented attributes', () => {
     accepts(projects.CreateProjectStageBodySchema, { name: 'Design', color: '#3366ff' });
@@ -409,13 +433,15 @@ describe('§2.5 configuration', () => {
     rejects(projects.UpdateProjectLossReasonBodySchema, { code: 'budget' });
   });
 
-  it('Roles and loss reasons: a name in any translation language, not only English and Polish (issue #2583)', () => {
+  it('Roles, loss reasons and Organization roles: a name in any translation language, not only English and Polish (issue #2583)', () => {
     const name = { en: 'Installer', pl: 'Monter', de: 'Monteur', 'de-AT': 'Monteur', fr: 'Installateur' };
     for (const schema of [
       projects.CreateProjectRoleBodySchema,
       projects.UpdateProjectRoleBodySchema,
       projects.CreateProjectLossReasonBodySchema,
       projects.UpdateProjectLossReasonBodySchema,
+      projects.CreateProjectOrganizationRoleBodySchema,
+      projects.UpdateProjectOrganizationRoleBodySchema,
     ]) {
       expect(schema.parse({ name, defaultName: 'Installer' }).name).toEqual(name);
       rejects(schema, { name: { x: 'Too short a code' }, defaultName: 'Installer' });

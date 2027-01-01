@@ -1,5 +1,5 @@
 import { ERROR_CODES, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { isHttpsUrl, SHOP_SOCIAL_PROFILES } from './shop-info-resolver.js';
 
 /**
@@ -18,13 +18,16 @@ export function createSocialProfilesValidator(): SettingWriteValidator {
         .map((entry, index) => ({ entry, index }))
         .filter(({ entry }) => typeof entry !== 'string' || !isHttpsUrl(entry));
       if (Array.isArray(proposedValue) && invalid.length === 0) return;
-      throw new HttpError(
-        422,
-        ERROR_CODES.VALIDATION_FAILED,
-        'Every social profile must be a full https:// address.',
-        invalid.length > 0
-          ? invalid.map(({ index }) => ({ path: `value.${index}`, issue: 'Expected an https:// URL' }))
-          : [{ path: 'value', issue: 'Expected a list of https:// URLs' }],
+      throw localizableError(
+        new HttpError(
+          422,
+          ERROR_CODES.VALIDATION_FAILED,
+          'Every social profile must be a full https:// address.',
+          invalid.length > 0
+            ? invalid.map(({ index }) => ({ path: `value.${index}`, issue: 'Expected an https:// URL' }))
+            : [{ path: 'value', issue: 'Expected a list of https:// URLs' }],
+        ),
+        { moduleId: 'settings', key: 'settingRefusals.socialProfiles' },
       );
     },
   };

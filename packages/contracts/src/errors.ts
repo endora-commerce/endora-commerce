@@ -631,6 +631,19 @@ export const ERROR_CODES = {
   ORDER_INTAKE_LINES_REFUSED: 'ORDER_INTAKE_LINES_REFUSED',
   /** 409 — another intake for the same API key holds its lock; retry with the same Idempotency-Key. */
   ORDER_INTAKE_BUSY: 'ORDER_INTAKE_BUSY',
+  /**
+   * 409 — the stock settlement of orders sent before the 0.118.0 upgrade (issue #3898) is refused
+   * while the `orders.consume_on_sent` switch is off: with it off, sending takes nothing either.
+   */
+  STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF: 'STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF',
+  /** 409 — another stock settlement is still open; `details.settlementId` and `details.status` name it. */
+  STOCK_SETTLEMENT_OPEN: 'STOCK_SETTLEMENT_OPEN',
+  /** 409 — the stock settlement is not previewed (or applying), so it cannot be confirmed or applied; `details.status`. */
+  STOCK_SETTLEMENT_NOT_PREVIEWED: 'STOCK_SETTLEMENT_NOT_PREVIEWED',
+  /** 503 — this deployment runs no queue, so a stock settlement cannot be started from the screen; the CLI can. */
+  STOCK_SETTLEMENT_QUEUE_UNAVAILABLE: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE',
+  /** 403 — the stock settlement covers every customer's orders, so it is refused to an administrator who sees only some. */
+  STOCK_SETTLEMENT_SCOPE_REFUSED: 'STOCK_SETTLEMENT_SCOPE_REFUSED',
   /** 422 — the basket handed to placement belongs to another sales channel (feature 154). */
   ORDER_SALES_CHANNEL_MISMATCH: 'ORDER_SALES_CHANNEL_MISMATCH',
   /**
@@ -786,6 +799,9 @@ export const ERROR_CODES = {
   // id that names no payment method.
   RETURN_REFUND_METHOD_CONSENT_REQUIRED: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED',
   RETURN_REFUND_METHOD_UNKNOWN: 'RETURN_REFUND_METHOD_UNKNOWN',
+  // Issue #905 — a consumer withdrawal refunded to a credit limit while the order
+  // was not paid by one.
+  RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE: 'RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE',
   // Returns — business-state refusals raised as `VALIDATION_FAILED` until issue
   // #625 (#86): the buyer's request, the closed case, settlement and the
   // admin's return-status configuration. The status code travels as
@@ -1169,6 +1185,8 @@ export const ERROR_CODES = {
   WAREHOUSE_CANNOT_DELETE_DEFAULT: 'WAREHOUSE_CANNOT_DELETE_DEFAULT',
   WAREHOUSE_IS_DEFAULT_FOR_CHANNELS: 'WAREHOUSE_IS_DEFAULT_FOR_CHANNELS',
   WAREHOUSE_HAS_STOCK: 'WAREHOUSE_HAS_STOCK',
+  /** 422 — the strategy `defined_order` is saved without a warehouse in its list, in the settings, on an organization or on a product. */
+  FULFILMENT_WAREHOUSE_ORDER_REQUIRED: 'FULFILMENT_WAREHOUSE_ORDER_REQUIRED',
   CHANNEL_NO_WAREHOUSES: 'CHANNEL_NO_WAREHOUSES',
   CHANNEL_WAREHOUSE_NOT_FOUND: 'CHANNEL_WAREHOUSE_NOT_FOUND',
   STOCK_LEVEL_NOT_FOUND: 'STOCK_LEVEL_NOT_FOUND',
@@ -1550,6 +1568,13 @@ export const ERROR_CODES = {
    * withdrawn with the account's pending sign-ins.
    */
   MFA_FEDERATED_HANDOFF_INVALID: 'MFA_FEDERATED_HANDOFF_INVALID',
+  /**
+   * Issue #3912 — the one answer of `POST /api/v1/auth/impersonation/exchange`
+   * for a support-session hand-off code it will not redeem: unknown, expired,
+   * already used, presented on another sales channel's storefront, issued by an
+   * administrator who no longer may impersonate, or for a session already ended.
+   */
+  IMPERSONATION_HANDOFF_INVALID: 'IMPERSONATION_HANDOFF_INVALID',
   /**
    * A customer asked to link a sign-in provider the account already has an
    * identity of (`POST /api/v1/account/mfa/social-links/:provider/link`): one
@@ -1968,6 +1993,8 @@ export const ERROR_CODES = {
   PROJECT_LOSS_REASON_INVALID: 'PROJECT_LOSS_REASON_INVALID',
   /** A Member or listed person is not an active administrator, or a Role is unknown. */
   PROJECT_MEMBER_INVALID: 'PROJECT_MEMBER_INVALID',
+  /** The Organization role is unknown, or archived and not already held by that Organization on that Project. */
+  PROJECT_ORGANIZATION_ROLE_INVALID: 'PROJECT_ORGANIZATION_ROLE_INVALID',
   /** A Stage that holds Tasks cannot be deleted. */
   PROJECT_STAGE_HAS_TASKS: 'PROJECT_STAGE_HAS_TASKS',
   /** The Stage's completion gate is closed; `details.openTaskCount` counts the open Tasks, `details.openTasks` names them to a reader of Tasks. */

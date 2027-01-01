@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   availabilityNotificationRequestSchema,
   inventoryDisplayModeSchema,
+  mayOrderBelowZero,
   requestScopeLanguage,
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
@@ -23,6 +24,7 @@ import { resolveThresholds } from './services/threshold-resolver.js';
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { INVENTORY_SETTING_CODES } from '../manifest.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { readAllowNegativeStock } from './services/allow-negative-stock.js';
 import { orderableStock, productStockMode } from './services/stock-scope.js';
 
 export interface InventoryRoutesDeps {
@@ -250,8 +252,8 @@ export async function registerInventoryRoutes(
       // Effective backorder = per-product flag AND the global negative-stock
       // gate; this is what order placement enforces, so the storefront must
       // not advertise backorder when the global gate is off.
-      const allowNegativeStock = await readAllowNegativeStock(channelId, settingsService);
-      const effectiveBackorderEnabled = product.backorderEnabled && allowNegativeStock;
+      const allowNegativeStock = settingsService ? await readAllowNegativeStock(settingsService, channelId) : false;
+      const effectiveBackorderEnabled = mayOrderBelowZero(product, allowNegativeStock);
 
       const shownFor = (pieces: number) => {
         const isOutOfStock = product.manageStock && pieces <= 0;
@@ -325,31 +327,6 @@ async function readDisplayMode(
     }
   }
   return 'band';
-}
-
-/**
- * Global backorder gate (`inventory.allow_negative_stock`) for a channel.
- * Mirrors `readDisplayMode`: per-channel value → global value → manifest
- * default (false). Failures degrade to false so the storefront never
- * promises a backorder the order placement would reject.
- */
-async function readAllowNegativeStock(
-  channelId: string,
-  settingsService?: SettingsReadPort,
-): Promise<boolean> {
-  if (settingsService && channelId) {
-    try {
-      const { z } = await import('zod');
-      return await settingsService.get(
-        INVENTORY_SETTING_CODES.ALLOW_NEGATIVE_STOCK,
-        channelId,
-        z.boolean(),
-      );
-    } catch {
-      // fall through
-    }
-  }
-  return false;
 }
 
 async function loadGlobalThresholds(em: EntityManager): Promise<{

@@ -92,7 +92,8 @@ export class ReturnShipmentService {
   }
 
   /**
-   * Mark an inbound shipment received and advance the case to `received`.
+   * Mark an inbound shipment received and advance the case to `received`, unless it is
+   * settled already.
    *
    * The case read comes first, and that ordering is the point rather than a
    * tidiness: the shipment row is flushed before the transition is attempted,
@@ -102,7 +103,7 @@ export class ReturnShipmentService {
    * filter.
    */
   async receive(caseId: string, shipmentId: string, adminUserId: string): Promise<ReturnShipmentDto> {
-    await this.#loadCase(this.deps.emFactory(), caseId);
+    const rc = await this.#loadCase(this.deps.emFactory(), caseId);
     if (!isUuidShape(shipmentId) || !isUuidShape(caseId)) throw shipmentNotFound();
     const shipment = await this.deps.commandBus.run<ReturnShipment>({
       action: 'return_shipment.receive',
@@ -119,7 +120,8 @@ export class ReturnShipmentService {
         return { result: row, before: { status: 'pending' }, after: { status: 'received' } };
       },
     });
-    if (shipment.direction === 'inbound') {
+    // Issue #3824 — goods that arrive after the settlement are recorded, and the settled case keeps its status.
+    if (shipment.direction === 'inbound' && rc.resolutionType == null) {
       await this.deps.transitions.apply(caseId, RETURN_STATUS_RECEIVED, {
         kind: 'admin',
         adminUserId,

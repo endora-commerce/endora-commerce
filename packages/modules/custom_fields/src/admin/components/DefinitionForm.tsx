@@ -13,7 +13,13 @@ import type {
   CustomFieldValueType,
   SupportedEntityType,
 } from '@endora-commerce/contracts';
-import { ADMIN_ACCESS_LEVELS, adminAccessAllowed, hasOptions, type OptionIssues } from '../lib/definition-draft.js';
+import {
+  ADMIN_ACCESS_LEVELS,
+  adminAccessAllowed,
+  hasOptions,
+  offersWebAddress,
+  type OptionIssues,
+} from '../lib/definition-draft.js';
 import { DefinitionBehaviourFields, type DefinitionBehaviourValue } from './DefinitionBehaviourFields.js';
 import { DefinitionOptionsEditor, type CarryDriftGuard } from './DefinitionOptionsEditor.js';
 import { offerFor, withText } from './localized-label.js';
@@ -39,6 +45,8 @@ export interface DefinitionFormValue {
   required: boolean;
   audience: CustomFieldAudience;
   listFilter: boolean;
+  /** Feature 223 — values are web addresses, drawn as links; offered for a text field only. */
+  webAddress: boolean;
   carryTo: SupportedEntityType[];
   /** Feature 175 — the buyer input surfaces the field is open on. */
   customerInput: CustomFieldInputSurface[];
@@ -106,9 +114,9 @@ export type DefinitionFormProps = CommonProps &
  * 2. **Labels** — the default label and one per enabled translation language.
  * 3. **Options** (choice types) — a local draft list on create, sent with the
  *    field; saved one action at a time on edit, under *Applies immediately*.
- * 4. **Rules** — required (with its notice on edit), who can see the value and
- *    the admin access (feature 175; `read`/`hidden` and required exclude each
- *    other, SD-2).
+ * 4. **Rules** — web address (feature 223, text fields only), required (with
+ *    its notice on edit), who can see the value and the admin access (feature
+ *    175; `read`/`hidden` and required exclude each other, SD-2).
  * 5. **Behaviour** — list filter, carry targets and buyer input.
  *
  * The form holds no state of its own beyond ids: the editor owns the value,
@@ -139,6 +147,11 @@ export function DefinitionForm(props: DefinitionFormProps): ReactNode {
   const showRequiredNotice = props.mode === 'edit' && value.required && !props.storedRequired;
   const requiredNoticeId = `${id}-required-notice`;
   const audienceHelpId = `${id}-audience-help`;
+  const webAddressHelpId = `${id}-web-address-help`;
+  const showWebAddress = offersWebAddress(
+    props.mode === 'edit' ? props.definition.valueType : value.valueType,
+    entityTypeInfo,
+  );
   // Only record types this module manages can take a new field here.
   const creatableTypes = entityTypes.filter((info) => !info.managedBy);
 
@@ -292,6 +305,24 @@ export function DefinitionForm(props: DefinitionFormProps): ReactNode {
 
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold">{t('customFields.editor.section.rules')}</legend>
+        {showWebAddress ? (
+          <div>
+            <label htmlFor={`${id}-web-address`} className="flex min-h-11 items-center gap-2 text-sm">
+              <Checkbox
+                id={`${id}-web-address`}
+                data-field="webAddress"
+                checked={value.webAddress}
+                disabled={busy}
+                aria-describedby={webAddressHelpId}
+                onChange={(event): void => onChange({ webAddress: event.target.checked })}
+              />
+              {t('customFields.webAddress.label')}
+            </label>
+            <p id={webAddressHelpId} className="break-words text-sm text-muted-foreground">
+              {t('customFields.webAddress.help')}
+            </p>
+          </div>
+        ) : null}
         <div>
           <label htmlFor={`${id}-required`} className="flex min-h-11 items-center gap-2 text-sm">
             <Checkbox

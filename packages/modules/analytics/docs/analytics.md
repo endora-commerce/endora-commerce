@@ -102,6 +102,19 @@ module's presence first and counts in `UTC` while Analytics is switched off.
   thousands of events; for sustained million-event volumes, materialise a
   daily rollup table here and have the indexer fold inserts into it.
 
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, its events stay, so the counts in reports do not change, but
+they lose the account, the session and `properties`. This runs in batches of 1000 events. A daily
+pass (queue `analytics.customer-erasure`) does the same for accounts anonymised earlier and for
+accounts that no longer exist. The audit history gets one entry per batch, with the number of events
+only. Events sent before the customer signed in name no account and are not changed, and neither is
+what was already forwarded to Google Analytics.
+
+An account that is only deleted can still be restored, so its events keep them until it is anonymised. While
+this module is off nothing is cleared: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 Events recorded for the duplicate are re-pointed to the organization that stays, so reports show

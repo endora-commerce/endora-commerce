@@ -1,0 +1,7 @@
+---
+"@endora-commerce/admin-kit": minor
+---
+
+`WebAddressLink` (new, from `@endora-commerce/admin-kit/components`) is the one place a custom-field value becomes a link (`specs/223-project-value-and-parties/`). `<WebAddressLink value={stored} fallback={text} />` draws an anchor only when `webAddressHref(value)` accepts the value, with `target="_blank"`, `rel="noopener noreferrer nofollow"` and an accessible name saying it opens in a new tab; whenever the host the browser will visit differs from the host as typed — outside ASCII or percent-encoded — its `xn--` form follows the link and describes it (`aria-describedby`). The link wraps inside one focus ring and is 44 px tall on a small screen. Anything else, a stored `javascript:` value included, renders `fallback` (nothing when omitted).
+
+`CustomFieldValuesPanel` uses it for definitions with `webAddress: true`: a read value that is an address is a link; in edit mode the input stays (URL keyboard, no capitalisation or spell check) and the stored address is linked beside it. A host that feeds its unsaved edits back through `values` passes the stored bag as the new optional `storedValues`, so the link never follows the text being typed; it defaults to `values`. A changed value that is not an address is refused at the field, in the reader's language, once the input is left, and that sentence takes the place of a host's refusal of the same field. Definitions without the mark render as before. The three new texts are in the `core` bundle of `@endora-commerce/mod-i18n`.

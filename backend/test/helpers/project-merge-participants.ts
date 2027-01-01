@@ -159,3 +159,24 @@ export async function expectComposedProjectParticipant(
     await mergeSql(h, `drop trigger if exists "${trigger}" on "${c.failOn.table}"`);
   }
 }
+
+/**
+ * `specs/223-project-value-and-parties/` FR-034 — the changes of an Organization's
+ * role a Project's history holds, in Organization order: the entry's ids and the
+ * name the Project's store kept for the role given.
+ */
+export async function organizationRoleHistory(
+  h: BackendServerHandle,
+  projectId: string,
+): Promise<Array<{ organizationId: string; before: string | null; after: string | null; name: string | null }>> {
+  return mergeSql(
+    h,
+    `select a."state_after"->>'organizationId' as "organizationId", a."state_before"->>'roleId' as "before",
+            a."state_after"->>'roleId' as "after", v."after"->'organizationRole'->>'defaultName' as "name"
+       from "audit_log_entries" a
+       left join "project_value_changes" v on v."id"::text = a."state_after"->>'valueChangeId' and v."project_id"::text = a."object_id"
+      where a."object_type" = 'project' and a."object_id" = ? and a."action" = 'projects.project.organization_role_set'
+      order by 1, a."acted_at"`,
+    [projectId],
+  );
+}

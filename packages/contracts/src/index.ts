@@ -35,6 +35,8 @@ export * from './bank-account-number.js';
 export * from './customers.js';
 export * from './carts.js';
 export * from './orders.js';
+// Issue #3898, part 3 — the admin API of a stock settlement of sent orders.
+export * from './order-stock-settlements.js';
 // Saved list views shared by the order, product and quote-request lists (specs/147-saved-views/).
 export * from './saved-list-views.js';
 export * from './returns.js';

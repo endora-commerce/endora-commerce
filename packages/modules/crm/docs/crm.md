@@ -1786,7 +1786,8 @@ An operator who may open the quote and holds `crm:read` sees the opportunity's t
 other tab a module adds to the opportunity's screen. They behave as on the opportunity's screen:
 `crm:write` adds and changes, mentions and reminders work the same. The quote's sidebar shows the
 opportunity's stage, owner, value, tags and custom fields; tags and custom fields are edited
-there. An operator without `crm:read` sees the quote page as without the CRM.
+there. They follow the quote without a reload: a few seconds after it is shared, changed, approved
+or cancelled on that page, the panel shows the new stage, owner and value. An operator without `crm:read` sees the quote page as without the CRM.
 
 **The opportunity's attachments are private.** An operator may attach any file there, the
 customer's original inquiry included. No note, message, attachment or attachment name reaches the
@@ -1798,7 +1799,9 @@ customer: not the storefront, not a customer e-mail, not the quote PDF, not a we
   the command palette offers *Quotes board* instead of the list, the board and *New opportunity*,
   and the opportunities list opens the board. A link to a quote's opportunity — a mention, the
   organization's and the order's panels, the palette — opens its quote. An operator who may not
-  open quotes sees the quote's number without a link.
+  open quotes sees the quote's number without a link. The board, both panels, the calendar and the
+  analytics name the quote *Quote #2* and show no opportunity number; an opportunity without a
+  quote keeps its own.
 - The server refuses, with `409` and the code `CRM_QUOTE_LED_MANAGED` (`details.code` names the
   act): creating an opportunity (`create`), linking a document to one (`link`), and, on a quote's
   opportunity, changing the owner (`owner`), entering a value by hand (`value`), changing a field
@@ -3015,6 +3018,53 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds sales oppor
 | Description | no |
 
 A result shows the number and title, the organization and the status, and opens the opportunity. Opportunities appear for a role holding `crm:read`, within the admin's organization scope. While CRM is switched off they are not searched and are not offered on the configuration screen; their configuration is kept.
+
+## When a customer account is anonymised {#when-a-customer-is-anonymised}
+
+The anonymisation of a customer account also removes texts from opportunities. The opportunities, their
+statuses, values, dates and links stay.
+
+**On the opportunities of a personal organization**, once every account in it is anonymised, the texts
+administrators wrote about the person go:
+
+- notes and internal messages, with the records they refer to;
+- the opportunity's description;
+- the names and descriptions of events; the event stays under a neutral name, and the reminders in the bell
+  name only the opportunity;
+- the reasons typed at a status change, by an administrator or by the customer who declined an offer;
+- in a title that starts with the number of a linked order or quote request and a dash, everything after
+  the number, because an automatically created opportunity takes the organization's name there. What an
+  administrator changed in that part goes too.
+
+**On the opportunities of a company** one text goes: the reason the anonymised customer gave when declining
+an offer. Everything else stays.
+
+**Kept, so check them yourself when a person asks for their data to be removed:**
+
+- files attached to an opportunity;
+- titles typed by hand;
+- tags and [custom fields](#custom-fields);
+- webhook deliveries already made, which carry the title and a reason an administrator typed. They are kept
+  for 365 days by default; the `webhooks.delivery_retention_days` setting shortens that;
+- a reason copied to a status change of a linked order, because it belongs to the order's history;
+- event reminders already sent by e-mail.
+
+Texts administrators write on these opportunities after the anonymisation stay too. Do not put the person's
+data there.
+
+An organization whose only account is deleted but not anonymised keeps its texts, because the account can
+still be restored.
+
+A removed text reads as if none had been given, in the change history as well. An edit form of the
+opportunity or of an event that an administrator had open is refused with `409`, so the text cannot be saved
+back.
+
+It happens when the account is anonymised. A daily pass does the same for accounts anonymised before this
+existed, and for the ones anonymised while this module, Quote Requests or Admin notifications was
+switched off; see *Personal
+data in a switched-off module* in the module lifecycle documentation. The audit log records
+`crm.opportunity.erase_personal_texts` on the organization and `crm.opportunity.erase_decline_reasons` on the
+account, with counts and none of the texts.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

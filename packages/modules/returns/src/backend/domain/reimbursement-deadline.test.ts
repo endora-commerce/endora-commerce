@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reimbursementAlert, reimbursementDueAt, reimbursementState, type ReimbursementFacts } from './reimbursement-deadline.js';
+import { differenceDueAt, differenceShareOf, reimbursementAlert, reimbursementDueAt, reimbursementState, type ReimbursementFacts } from './reimbursement-deadline.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-11-18T12:00:00Z');
@@ -87,5 +87,55 @@ describe('the deadline to reimburse a withdrawal (#905)', () => {
       expect(reimbursementAlert('awaiting_goods', { pastDue, goodsAskable: true })).toBe('goods_unknown');
       expect(reimbursementAlert('on_track', { pastDue: false, goodsAskable: true })).toBeNull();
     }
+  });
+});
+
+describe('the deadline for a difference a late payment left owed (#3887)', () => {
+  // Settled with nothing paid out (#3757): `reimbursed`, until a payment of the full total arrives.
+  const lowered = { resolutionType: 'refund', closed: true, reimbursementDueAt: inDays(-30) };
+
+  it('runs again from the day the payment was received, judged as an unsettled withdrawal', () => {
+    expect(stateOf(lowered)).toBe('reimbursed');
+    expect(stateOf({ ...lowered, differenceDueAt: inDays(10) })).toBe('on_track');
+    expect(stateOf({ ...lowered, differenceDueAt: inDays(2) })).toBe('due_soon');
+    expect(stateOf({ ...lowered, differenceDueAt: inDays(-1) })).toBe('overdue');
+    expect(stateOf({ ...lowered, differenceDueAt: null })).toBe('reimbursed');
+  });
+
+  it('waits for the goods on top, as any withdrawal does', () => {
+    expect(stateOf({ ...lowered, goodsReceivedAt: null, differenceDueAt: inDays(-1) })).toBe('awaiting_goods');
+    expect(stateOf({ ...lowered, goodsReceivedAt: null, goodsNotExpected: true, differenceDueAt: inDays(-1) })).toBe('overdue');
+  });
+
+  it('leaves a case outside the deadline outside it', () => {
+    expect(stateOf({ ...lowered, consumerWithdrawal: false, differenceDueAt: inDays(1) })).toBeNull();
+    expect(stateOf({ ...lowered, reimbursementExcludedAt: NOW, differenceDueAt: inDays(1) })).toBeNull();
+  });
+
+  it('counts the 14 days as every withdrawal does', () => {
+    const paidAt = new Date('2026-11-04T10:00:00Z');
+    expect(differenceDueAt(paidAt, 'Europe/Warsaw').toISOString()).toBe(reimbursementDueAt(paidAt, 'Europe/Warsaw').toISOString());
+  });
+});
+
+describe('the share of a difference that falls to a case (#3887)', () => {
+  const cases = [
+    { returnCaseId: 'a', lowered: 100 },
+    { returnCaseId: 'b', lowered: 50 },
+  ];
+
+  it('gives each case what it lowered, the earliest first, and the rest of what is owed to the next', () => {
+    expect(differenceShareOf(150, cases, 'a')).toBe(100);
+    expect(differenceShareOf(150, cases, 'b')).toBe(50);
+    expect(differenceShareOf(120, cases, 'a')).toBe(100);
+    expect(differenceShareOf(120, cases, 'b')).toBe(20);
+    expect(differenceShareOf(60, cases, 'a')).toBe(60);
+    expect(differenceShareOf(60, cases, 'b')).toBe(0);
+  });
+
+  it('gives nothing to a case that lowered nothing, and rounds to the grosz', () => {
+    expect(differenceShareOf(150, cases, 'c')).toBe(0);
+    expect(differenceShareOf(100.1, [{ returnCaseId: 'a', lowered: 33.33 }, { returnCaseId: 'b', lowered: 66.67 }], 'b')).toBe(66.67);
+    expect(differenceShareOf(0.3, [{ returnCaseId: 'a', lowered: 0.1 }, { returnCaseId: 'b', lowered: 0.2 }], 'b')).toBe(0.2);
   });
 });

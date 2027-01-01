@@ -6,6 +6,7 @@ import {
   type CustomFieldCarrySkip,
   type CustomFieldCarrySkipLabel,
   type SupportedEntityType,
+  webAddressHref,
 } from '@endora-commerce/contracts';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { CachedDefinition } from './custom-field-definitions-cache.js';
@@ -43,7 +44,8 @@ function labelOf(definition: CachedDefinition['definition']): CustomFieldCarrySk
  * same-key target, another value type or an internal value into a
  * customer-visible field is skipped with that reason; otherwise the value is
  * coerced by the **target** definition — the option question is asked per
- * value — and carried, or skipped `value_invalid`. Unrelated target fields,
+ * value — and carried, or skipped `value_invalid` (also when the target is
+ * marked as a web address and the value is not one, feature 223). Unrelated target fields,
  * required ones included, are never consulted.
  *
  * Either type's owner module absent → an empty plan: nothing carried, nothing
@@ -109,7 +111,9 @@ export class CustomFieldCarryService implements CustomFieldCarryPort {
         continue;
       }
       const result = coerce(target!.definition.valueType, sourceValues[key], target!.options);
-      if ('code' in result) {
+      // Feature 223 — a target marked as a web address takes only an address;
+      // anything else is skipped like any value the target cannot take.
+      if ('code' in result || (target!.definition.webAddress === true && webAddressHref(result.value) === null)) {
         skipped.push({ key, reason: 'value_invalid', label: labelOf(definition) });
         continue;
       }

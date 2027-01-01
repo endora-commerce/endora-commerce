@@ -22,7 +22,7 @@ import {
   type DayRange,
 } from '../lib/calendar/date-math.js';
 import { useNarrowScreen } from '../lib/use-narrow-screen.js';
-import { opportunityHref, opportunityLinkText } from '../lib/opportunity-address.js';
+import { opportunityHref, opportunityLinkText, opportunityTitleBesideLink } from '../lib/opportunity-address.js';
 
 /** *Mine* first: it is the narrower one, and the only one a Sales Rep has. */
 const SCOPE_ORDER: readonly CalendarScope[] = ['mine', 'all'];
@@ -137,13 +137,15 @@ export function CalendarPage(): ReactNode {
         // Under *All* an entry is somebody's: say whose. Under *Mine* it is the reader's.
         context: [
           // A quote's Opportunity reads as its quote number (T069).
-          opportunityLinkText(event.opportunity, event.opportunity.number),
-          event.opportunity.title,
+          opportunityLinkText(event.opportunity, event.opportunity.number, t),
+          opportunityTitleBesideLink(event.opportunity),
           ...(appliedScope === 'all' && event.opportunity.assignee ? [event.opportunity.assignee.name] : []),
-        ].join(' · '),
+        ]
+          .filter((part) => part !== '')
+          .join(' · '),
         hasReminder: event.hasReminder,
       })),
-    [loaded, appliedScope, hasPermission],
+    [loaded, appliedScope, hasPermission, t],
   );
 
   const scopes = SCOPE_ORDER.filter((scope) => meta?.scopes.includes(scope));

@@ -42,6 +42,7 @@ export class Order {
     | 'createdAt'
     | 'updatedAt'
     | 'completedAt'
+    | 'sentAt'
     | 'language'
     | 'placedByPersonalAccount'
     | 'placedWithTaxId'
@@ -288,6 +289,17 @@ export class Order {
     onCreate: (order: Order) => (order.status === ORDER_STATUS_COMPLETED ? new Date() : null),
   })
   completedAt?: Date | null;
+
+  /**
+   * Issue #3841 — the order's first entry into a sent status (`orders.stock.sent_status`, and
+   * `completed`) from a status that is not sent: the entry that owes taking its pieces off the
+   * stock. Stamped once by `order.status_transition` and never rewritten, so an order sent and then
+   * moved back still counts as sent. `null` = never entered a sent status here: an order sent
+   * before the column existed keeps `null` while it moves between sent statuses, which is how the
+   * settling of #3898 finds it.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  sentAt?: Date | null;
 
   /**
    * Whether this order still owes a GA4 `purchase` conversion (issue #277).

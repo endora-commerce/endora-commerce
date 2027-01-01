@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { AnalyticsSummaryResponse } from '@endora-commerce/contracts';
-import { ApiError, apiClient, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, formatDateTime, formatNumber } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -135,7 +135,7 @@ export default function AnalyticsPage(): ReactNode {
                 {summary.totalsByType.map((row) => (
                   <TableRow key={row.type}>
                     <TableCell className="font-mono text-xs">{row.type}</TableCell>
-                    <TableCell className="text-right">{row.count.toLocaleString()}</TableCell>
+                    <TableCell className="text-right">{formatNumber(row.count, language)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -171,7 +171,7 @@ export default function AnalyticsPage(): ReactNode {
                     <TableCell>{day}</TableCell>
                     {allTypes.map((type) => (
                       <TableCell key={type} className="text-right">
-                        {(counts[type] ?? 0).toLocaleString()}
+                        {formatNumber(counts[type] ?? 0, language)}
                       </TableCell>
                     ))}
                   </TableRow>

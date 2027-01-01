@@ -25,8 +25,10 @@ in [Returns](./returns.md#consumer-withdrawal).
   view returns get a notification three days before the date and another when it has passed. They get none while the
   shop may still wait for the goods. **Refunds due to consumers** in the command palette (⌘K or Ctrl+K) opens the
   list of what is due.
-- **It lets the customer change their mind.** A customer who cancels the withdrawal gets an e-mail that the contract
-  stands, and may withdraw again while the period runs.
+- **It lets the customer change their mind.** The page of the case offers **Cancel the withdrawal** while the case can
+  still be cancelled. It asks first, and says that the withdrawal then no longer counts and that a new one is possible
+  only within the withdrawal period. A customer who cancels the withdrawal gets an e-mail that the contract stands, and
+  may withdraw again while the period runs.
 
 ## The order button {#order-button}
 
@@ -155,8 +157,11 @@ been. After five failed tries, administrators who may view returns get a notific
 
 - Refund the customer within 14 days of receiving the withdrawal. You may wait until the goods arrive, or the proof
   that they were sent back.
-- Mark the goods as received, or record the tracking number of the parcel sent back. Until then the case waits for
-  the goods, and nobody is notified.
+- Mark the goods as received, or record the tracking number of the parcel sent back: **Record inbound shipment** under
+  the case's shipments asks for it. You can leave it empty, and the dialog then reminds you that the case goes on
+  waiting for the goods. Until then the case waits for the goods, and nobody is notified.
+- The refund goes back the way the order was paid. A credit limit is offered as the refund method only when the order
+  was paid by one; otherwise the settlement refuses it, also when the customer agreed to another method.
 - When you send a refund yourself, for example by bank transfer, choose **Mark as paid out** on the case afterwards.
   Until then the refund counts as not made.
 - When a withdrawal reached you by e-mail before it was filed, choose **Set an earlier date received** on the case.
@@ -167,16 +172,17 @@ been. After five failed tries, administrators who may view returns get a notific
 
 ### Settle a withdrawal whose goods never left {#never-sent}
 
-1. Authorize the case and set its status to *Received*. Here this is only the way to the settlement: no date of receipt
-   is recorded, and the customer is not told that goods arrived.
-2. Settle the refund.
+1. Authorize the case.
+2. Settle the refund. The settlement is offered as soon as the case is authorized: there is nothing to receive, so the
+   case never shows *Received*.
 3. Cancel the order. That releases the units held for it, and gives no money back a second time.
 
 A return never changes stock. Units that never left are released when the order is cancelled; goods that came back are
 added to the stock by you, or by your ERP system.
 
 If goods do arrive after all, choose **Goods are coming back** on the case first. Then add the parcel under the case's
-shipments and mark it as received.
+shipments and mark it as received. Before the settlement, the case then waits for the goods and is settled once they
+are received. After the settlement, the goods are recorded and the case stays settled.
 
 ### Inform the customers {#inform-customers}
 
@@ -184,8 +190,12 @@ shipments and mark it as received.
   because the platform does not know the day of delivery, and are no promise to the customer.
 - Keep giving customers the statutory instruction on withdrawal and the model withdrawal form, also in the order
   confirmation. The function in the shop does not replace them.
-- Tell the customers where to send the goods back. The platform does not know the address: add it to the e-mail
-  *Withdrawal from the contract received* in **Messaging → Transactional emails**.
+- Tell the customers where to send the goods back and who pays for it. Set **Return address** and **Who pays for
+  sending the goods back** in **Settings → Returns**, for the whole shop or for a sales channel. The confirmation of
+  the withdrawal, the e-mail about an authorised return and the page of the case then say both, and the withdrawal
+  form says who pays. For a consumer's withdrawal this setting decides, also inside the free-return window. A case
+  keeps what it said when it was filed. While nothing is set, nothing is said: say it in your own terms. See [Where
+  the goods go back, and who pays](./returns.md#return-shipping), with what to do after an upgrade to 0.118.0.
 
 ## The instruction and the model form in the order confirmation {#order-confirmation}
 

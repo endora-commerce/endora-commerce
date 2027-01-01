@@ -13,11 +13,12 @@ import {
   TableHeader,
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmAnalyticsApi, type AnalyticsAnswer, type AnalyticsFilters, type TopOpportunitiesBasis } from '../../analytics-api.js';
 import { AssigneeName } from '../../components/AssigneeName.js';
 import { moneyLabel } from '../../lib/labels.js';
 import { OpportunityLink } from '../../components/OpportunityLink.js';
+import { opportunityTitleBesideLink } from '../../lib/opportunity-address.js';
 import { useReportedTimeZone } from '../../lib/reporting-time-zone.js';
 
 /** How many Opportunities are listed per currency. */
@@ -36,6 +37,7 @@ function byCurrency(rows: readonly OpportunitySummary[]): Array<[string, Opportu
  * no chart: what matters here is which Opportunities, and each is a link.
  */
 export function TopOpportunitiesCard({ filters }: { filters: AnalyticsFilters | null }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const basisId = useId();
   const [basis, setBasis] = useState<TopOpportunitiesBasis>('created');
@@ -93,7 +95,7 @@ export function TopOpportunitiesCard({ filters }: { filters: AnalyticsFilters | 
                       <TableRow key={row.id}>
                         <TableCell>
                           <OpportunityLink opportunity={row} label={row.number} />
-                          <span className="block text-muted-foreground">{row.title}</span>
+                          <span className="block text-muted-foreground">{opportunityTitleBesideLink(row)}</span>
                         </TableCell>
                         <TableCell>{row.organization.name}</TableCell>
                         <TableCell>
@@ -105,7 +107,7 @@ export function TopOpportunitiesCard({ filters }: { filters: AnalyticsFilters | 
                           <AssigneeName assignee={row.assignee} />
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">
-                          {moneyLabel(row.value, row.currency)}
+                          {moneyLabel(row.value, row.currency, language)}
                         </TableCell>
                       </TableRow>
                     ))}

@@ -517,3 +517,36 @@ describe('consentFormErrors — the dialog’s rules, the server’s date rules 
     expect(consentFormErrors({ ...base, givenAt: '2026-10-31T10:00:00Z' }).givenAt).toBe('givenAtBeforeFiled');
   });
 });
+
+describe('ReturnDetail — a credit limit as the refund method of a consumer withdrawal (#905)', () => {
+  const LIMIT = '00000000-0000-4000-8000-0000000000cc';
+  const methodsOf = (orderKind: string) => [
+    { id: ORDER_METHOD, code: 'own', name: { en: 'Own' }, kind: orderKind },
+    { id: OTHER_METHOD, code: 'transfer', name: { en: 'Bank transfer' }, kind: 'bank_transfer' },
+    { id: LIMIT, code: 'limit', name: { en: 'Credit limit' }, kind: 'credit_limit' },
+  ];
+
+  it('does not offer it when the order was paid another way', async () => {
+    paymentMethods = methodsOf('bank_transfer');
+    renderDetail();
+    await settlementLoaded();
+    expect(await screen.findByRole('option', { name: 'Bank transfer' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Credit limit' })).toBeNull();
+  });
+
+  it('offers it when the order was paid by a credit limit', async () => {
+    paymentMethods = methodsOf('credit_limit');
+    renderDetail();
+    await settlementLoaded();
+    expect(await screen.findByRole('option', { name: 'Credit limit' })).toBeInTheDocument();
+  });
+
+  it('offers it on a case that is no consumer withdrawal', async () => {
+    paymentMethods = methodsOf('bank_transfer');
+    currentCase = { ...CASE, consumerWithdrawal: false };
+    currentPrefill = { ...PREFILL, consentRequiredFor: [], refundMethodsWithoutConsent: undefined };
+    renderDetail();
+    await settlementLoaded();
+    expect(await screen.findByRole('option', { name: 'Credit limit' })).toBeInTheDocument();
+  });
+});

@@ -89,13 +89,14 @@ function bootExec(statements?: string[]): SchemaExtensionExec {
 }
 
 describe('the configuration resolved the fixture and the core declarations', () => {
-  it('records all four declared side tables, with their origins', () => {
+  it('records every declared side tables, with their origins', () => {
     expect(
       activeEntityExtensionContext()
         .extensions.map((extension) => `${extension.origin}:${extension.moduleId}:${extension.declaration.table}`)
         .sort(),
     ).toEqual([
       'core:quote_requests:quote_request_account_policies',
+      'core:quote_requests:quote_request_customer_erasures',
       'core:quote_requests:quote_request_org_policies',
       `package:acme_links:${ORDER_NOTES}`,
       `package:acme_links:${ORG_REFS}`,
@@ -212,6 +213,7 @@ describe('migrate up commits a correct declaration (US1, T017)', () => {
     expect(report.warnings).toEqual([]);
     expect(report.rows.map((row) => `${row.table}:${row.status}`)).toEqual([
       'quote_request_account_policies:verified',
+      'quote_request_customer_erasures:verified',
       `${ORDER_NOTES}:verified`,
       `${ORG_REFS}:verified`,
       'quote_request_org_policies:verified',

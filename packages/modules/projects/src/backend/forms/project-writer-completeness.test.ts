@@ -106,6 +106,7 @@ const LEDGERED: Readonly<Record<string, { readonly writes: readonly string[]; re
 const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'projects.project.custom_fields_update': 'Writes the custom-field bag, which is no key of the set (D0); no route hands it `extensions`, so it is no writer (D-300.64).',
   'projects.project.member_set': 'The Members and their Roles, a list of records with a route of its own.',
+  'projects.project.organization_role_set': 'An Organization’s role on the Project (223 FR-028), a column of the pair and no field of the set.',
   'projects.project.delete': 'Removes the Project; writes no value.',
   'projects.project.stage_move': 'Moves the current Stage, which is the workflow’s and no field of the set.',
   'projects.project.close': 'Sets the outcome, the workflow’s and no field of the set.',
@@ -145,6 +146,11 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'projects.loss_reason.delete': 'A loss reason, a dictionary entry.',
   'projects.loss_reason.archive': 'A loss reason, a dictionary entry.',
   'projects.loss_reason.restore': 'A loss reason, a dictionary entry.',
+  'projects.organization_role.create': 'An Organization role, a dictionary entry.',
+  'projects.organization_role.update': 'An Organization role, a dictionary entry.',
+  'projects.organization_role.delete': 'An Organization role, a dictionary entry.',
+  'projects.organization_role.archive': 'An Organization role, a dictionary entry.',
+  'projects.organization_role.restore': 'An Organization role, a dictionary entry.',
   'projects.stage_alert.claim': 'A Stage deadline alert’s delivery state.',
   'projects.stage_alert.record': 'A Stage deadline alert’s delivery state.',
   'projects.stage_alert.release': 'A Stage deadline alert’s delivery state.',
@@ -455,8 +461,8 @@ describe('the project field set’s writers are complete (D-300.49)', () => {
     ]);
   });
 
-  it('resolves the dictionaries’ template-literal actions through each definition’s prefix, both branches', () => {
-    for (const prefix of ['projects.role', 'projects.loss_reason']) {
+  it('resolves the dictionaries’ template-literal actions through each definition’s prefix, every branch', () => {
+    for (const prefix of ['projects.role', 'projects.loss_reason', 'projects.organization_role']) {
       for (const suffix of ['create', 'update', 'delete', 'archive', 'restore']) {
         expect(found.actions.has(`${prefix}.${suffix}`), `${prefix}.${suffix}`).toBe(true);
       }

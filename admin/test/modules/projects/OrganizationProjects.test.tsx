@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
-import { ORGANIZATION_ID, PROJECT_ID, en, renderProjects, summary } from './projects-fixtures';
+import { ORGANIZATION_ID, ORGANIZATION_ROLE_RETIRED, PROJECT_ID, en, renderProjects, summary } from './projects-fixtures';
 
 /**
  * Projects' panel on the Organization screen (`specs/163-projects-and-tasks/`,
@@ -62,8 +62,13 @@ beforeEach(() => {
     if (path === LIST_URL) {
       return Promise.resolve({
         items: [
-          summary(),
           summary({
+            organizations: [
+              { id: ORGANIZATION_ID, name: 'Acme', role: { id: ORGANIZATION_ROLE_RETIRED, name: 'Surveyor', archived: true } },
+            ],
+          }),
+          summary({
+            organizations: [{ id: ORGANIZATION_ID, name: 'Acme', role: null }],
             id: SECOND_ID,
             number: 'PRJ-000002',
             title: 'Showroom refit',
@@ -89,7 +94,7 @@ describe('projects contributes the organization detail zone', () => {
     expect(typeof zone?.component).toBe('function');
   });
 
-  it('lists the organization’s Projects with state and current Stage, each linking to its screen', async () => {
+  it('lists the organization’s Projects with state, current Stage and its role in each, each linking to its screen', async () => {
     renderZone();
     const heading = await screen.findByRole('heading', { name: en('organizationPanel.title') });
     const panel = heading.closest('section') as HTMLElement;
@@ -101,6 +106,11 @@ describe('projects contributes the organization detail zone', () => {
     expect(within(panel).getByRole('link', { name: 'PRJ-000002' })).toHaveAttribute('href', `/projects/${SECOND_ID}`);
     expect(within(panel).getByText(en('state.completed'))).toBeTruthy();
     expect(within(panel).getByText(en('organizationPanel.noStage'))).toBeTruthy();
+    // `specs/223-project-value-and-parties/` FR-030 — the role this organization holds, by project.
+    const roleOf = (number: string): string | null | undefined =>
+      within(panel).getByRole('link', { name: number }).closest('tr')?.textContent;
+    expect(roleOf('PRJ-000001')).toContain(en('organizationPanel.role', { role: en('organizations.roleArchived', { role: 'Surveyor' }) }));
+    expect(roleOf('PRJ-000002')).toContain(en('organizationPanel.noRole'));
     expect(getSpy.mock.calls.map(([path]) => path)).toEqual([LIST_URL]);
   });
 

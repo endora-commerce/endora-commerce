@@ -149,6 +149,27 @@ jeszcze objąć, czyli ilość na stanie pomniejszona o rezerwacje, w magazynach
 kanale feedu, tak jak na stronie produktu: produkt, którego wszystkie sztuki są zarezerwowane, ma `out_of_stock`. Szablon z jedną
 pozycją na produkt podaje `in_stock`, gdy dostępny jest którykolwiek wariant.
 
+#### Produkty zamawiane poniżej zera {#backorder}
+
+Produkt, którego nie ma na stanie, nadal można zamówić, gdy ma włączone **Pozwól zamawiać poniżej stanu (backorder)**, a kanał feedu
+ustawienie *Zezwalaj na zamówienia poniżej stanu (stan ujemny)*. Google ma dla niego wartość `backorder` i pokazuje taką pozycję tylko z datą
+wysyłki, `availability_date`. Sklep nie zna tej daty, więc pozycja ma `out_of_stock`, dopóki jej nie podasz:
+
+1. Utwórz atrybut produktu na datę wysyłki, z wartościami takimi jak `2027-02-15`, i uzupełnij go.
+2. **Skopiuj** szablon Google i dodaj pole o nazwie `g:availability_date`, które bierze ten atrybut. Użyj
+   kopii w feedzie.
+
+Pozycja ma wtedy `backorder` i swoją datę, dopóki data jest w przyszłości i nie dalej niż rok naprzód. Gdy
+daty nie ma, minęła, jest późniejsza albo nie jest zapisana jako data ISO 8601, pozycja ma `out_of_stock`.
+Pozycje, które nie mają `backorder`, nie dostają daty.
+
+- **Strona produktu musi pokazywać tę samą datę**, inaczej Google może odrzucić pozycję. Pokaż na przykład
+  ten atrybut w sklepie. O to, żeby data była prawdziwa, dba sklep.
+- Tak samo działa każdy własny szablon, który ma pole o nazwie `availability_date` albo
+  `g:availability_date` i pole powiązane z *Dostępnością*. Nie dotyczy to szablonu dla Mety: jej feed nie ma wartości dla
+  takiego produktu, więc pozycja zostaje `out_of_stock`.
+- Kryterium *Stan magazynowy* w feedzie liczy sztuki: taki produkt jest w nim niedostępny.
+
 Zdjęcia wariantu to te, które wybrano dla niego w edytorze produktu, w kolejności z galerii, a gdy
 żadnego nie wybrano, wszystkie zdjęcia produktu. Link otwiera stronę produktu z wybranym tym wariantem
 (`?variant=<sku>`).
@@ -832,7 +853,8 @@ repozytorium nie może nigdzie wysłać katalogu z cenami.
 
 Odpowiada na nią `inventoryAvailabilityPort`, raz na partię: `resolveAvailabilityBands` dla produktów
 i `resolveVariantAvailability` dla wariantów, gdy szablon ma pozycje wariantów. O tym, z którego stanu
-korzysta wariant, decyduje `inventory`.
+korzysta wariant, decyduje `inventory`. Pole `backorder` mówi, że pozycję bez sztuk na stanie można
+zamówić (zgłoszenie #3884). `item-field-resolver.ts` zapisuje je tylko z datą wysyłki.
 
 ### Wycena
 

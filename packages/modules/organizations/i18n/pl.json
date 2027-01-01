@@ -625,6 +625,7 @@
   "merge.flow.startError": "Nie udało się rozpocząć scalania. Spróbuj ponownie.",
   "merge.flow.fieldRefused.title": "Części wartości nie można scalić",
   "merge.flow.fieldRefused.body": "Reguły tego wdrożenia odrzucają wartości, które scalenie zapisałoby w organizacji, która zostaje. Są oznaczone poniżej; zmień je i rozpocznij scalanie ponownie.",
+  "merge.flow.customFieldRefused.body": "Definicje pól dodatkowych odrzucają wartości wybrane z duplikatu. Są oznaczone poniżej; zachowaj wartość organizacji pozostającej albo popraw pole i ponownie rozpocznij scalanie.",
   "merge.flow.fieldRefused.forbidden": "Nie masz uprawnień do zmiany tego pola.",
   "merge.flow.fieldRefused.keepSurvivor": "Zachowaj wartość organizacji, która zostaje",
   "merge.flow.union.label": "E-maile potwierdzeń zamówień (połączone)",
@@ -702,6 +703,7 @@
   "merge.attention.title": "To scalanie wymaga uwagi",
   "merge.attention.body": "Krok nie powiódł się mimo ponownych prób. Ukończone kroki pozostają.",
   "merge.attention.error": "Krok nie powiódł się: {error}",
+  "merge.error.CUSTOM_FIELD_VALUE_INVALID": "Wartość pola niestandardowego, którą to scalenie zachowuje, nie spełnia już reguł pola: pole lub wartość zmieniły się po rozpoczęciu scalenia. Zmień ustawienia pola tak, aby wartość je spełniała, a potem wznów scalenie; samą wartość poprawisz po jego zakończeniu.",
   "merge.attention.resumeHint": "Wznowienie wykona pozostałe kroki; ukończone nie zostaną powtórzone.",
   "merge.attention.askHint": "Poproś administratora z uprawnieniem do scalania organizacji o wznowienie.",
   "merge.cancel.title": "Anulować to scalanie?",
@@ -866,5 +868,6 @@
   "forms.section.fulfilment": "Strategia realizacji",
   "forms.section.identity": "Tożsamość",
   "forms.section.notifications": "Kontakt i powiadomienia",
-  "forms.section.parent": "Nadrzędna"
+  "forms.section.parent": "Nadrzędna",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw."
 }

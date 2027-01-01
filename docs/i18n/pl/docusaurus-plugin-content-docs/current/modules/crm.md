@@ -1856,7 +1856,8 @@ Operator, który może otworzyć ofertę i ma `crm:read`, widzi na niej zakładk
 zakładkę, którą moduł dodaje do ekranu szansy. Działają jak na ekranie szansy: `crm:write` dodaje
 i zmienia, wzmianki i przypomnienia działają tak samo. Panel boczny oferty pokazuje etap,
 właściciela, wartość, tagi i pola niestandardowe szansy; tagi i pola niestandardowe edytuje się
-tam. Operator bez `crm:read` widzi stronę oferty tak, jak bez CRM.
+tam. Panel podąża za ofertą bez przeładowania strony: kilka sekund po jej udostępnieniu, zmianie,
+zatwierdzeniu albo anulowaniu na tej stronie pokazuje nowy etap, właściciela i wartość. Operator bez `crm:read` widzi stronę oferty tak, jak bez CRM.
 
 **Załączniki szansy są prywatne.** Operator może dołączyć tam dowolny plik, także oryginalne
 zapytanie klienta. Żadna notatka, wiadomość, załącznik ani nazwa załącznika nie trafia do klienta:
@@ -1868,7 +1869,8 @@ ani do sklepu, ani do e-maila do klienta, ani do PDF oferty, ani do webhooka.
   ofert**, paleta poleceń zamiast listy, tablicy i *Nowej szansy* proponuje *Tablicę ofert*, a
   lista szans otwiera tablicę. Odnośnik do szansy oferty — wzmianka, panele organizacji i
   zamówienia, paleta — otwiera jej ofertę. Operator, który nie może otwierać ofert, widzi numer
-  oferty bez odnośnika.
+  oferty bez odnośnika. Tablica, oba panele, kalendarz i analityka nazywają ofertę
+  *Oferta #2* i nie pokazują numeru szansy; szansa bez oferty zachowuje własny numer.
 - Serwer odmawia, z `409` i kodem `CRM_QUOTE_LED_MANAGED` (`details.code` nazywa czynność):
   utworzenia szansy (`create`), powiązania z nią dokumentu (`link`), a w przypadku szansy oferty
   także zmiany właściciela (`owner`), wpisania wartości ręcznie (`value`), zmiany pola, którym
@@ -3125,6 +3127,52 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Opis | nie |
 
 Wynik pokazuje numer i tytuł, organizację oraz status, a jego wybranie otwiera szansę sprzedażową. Szanse sprzedażowe pojawiają się dla roli z uprawnieniem `crm:read`, w zakresie organizacji administratora. Gdy CRM jest wyłączony, nie są przeszukiwane ani widoczne na ekranie konfiguracji; ich konfiguracja zostaje zachowana.
+
+## Gdy konto klienta zostaje zanonimizowane {#when-a-customer-is-anonymised}
+
+Anonimizacja konta klienta usuwa też teksty z szans sprzedażowych. Szanse, ich statusy, wartości, daty
+i powiązania zostają.
+
+**W szansach organizacji osobistej**, gdy wszystkie jej konta są zanonimizowane, znikają teksty, które
+administratorzy napisali o tej osobie:
+
+- notatki i wiadomości wewnętrzne wraz z rekordami, do których się odwołują;
+- opis szansy;
+- nazwy i opisy wydarzeń; wydarzenie zostaje pod neutralną nazwą, a przypomnienia w powiadomieniach panelu
+  wymieniają tylko szansę;
+- powody wpisane przy zmianie statusu przez administratora albo przez klienta, który odrzucił ofertę;
+- w tytule, który zaczyna się od numeru powiązanego zamówienia lub zapytania ofertowego i myślnika,
+  wszystko po numerze, bo automatycznie utworzona szansa ma tam nazwę organizacji. Znika też to, co
+  administrator zmienił w tej części.
+
+**W szansach firmy** znika jeden tekst: powód, który zanonimizowany klient podał, odrzucając ofertę.
+Reszta zostaje.
+
+**Zostają, więc sprawdź je samodzielnie, gdy ktoś prosi o usunięcie swoich danych:**
+
+- pliki załączone do szansy;
+- tytuły wpisane ręcznie;
+- tagi i [pola niestandardowe](#pola-niestandardowe);
+- wykonane już dostarczenia webhooków, które zawierają tytuł i powód wpisany przez administratora. Są
+  przechowywane domyślnie przez 365 dni; skraca to ustawienie `webhooks.delivery_retention_days`;
+- powód skopiowany do zmiany statusu powiązanego zamówienia, bo należy do historii zamówienia;
+- przypomnienia o wydarzeniach wysłane już e-mailem.
+
+Teksty, które administratorzy dopiszą w tych szansach po anonimizacji, też zostają. Nie wpisuj tam danych
+tej osoby.
+
+Organizacja, której jedyne konto jest usunięte, ale niezanonimizowane, zachowuje teksty, bo konto można
+jeszcze przywrócić.
+
+Usunięty tekst wygląda tak, jakby go nie podano, także w historii zmian. Formularz edycji
+szansy albo wydarzenia, który administrator miał otwarty, zostaje odrzucony z kodem `409`, więc tekstu nie da
+się zapisać z powrotem.
+
+Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych, zanim ta
+funkcja powstała, oraz wtedy, gdy ten moduł, Zapytania ofertowe albo Powiadomienia panelu były wyłączone; zob. *Dane osobowe
+w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik audytu zapisuje
+`crm.opportunity.erase_personal_texts` na organizacji i `crm.opportunity.erase_decline_reasons` na koncie,
+z samymi liczbami, bez tekstów.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

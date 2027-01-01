@@ -24,10 +24,13 @@ import type {
   OrderReadPort,
   OrderReturnContext,
   OrderAmountDueReadPort,
+  PaymentReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   ReturnableResponse,
+  ReturnAddressSnapshot,
   ReturnCaseDetail,
+  ReturnShippingCostSetting,
   ReturnCaseSummary,
   RefundDetailsAsked,
   SubmitWithdrawalRequest,
@@ -59,16 +62,20 @@ import {
   type ReturnStatusGraph,
 } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
+import { returnShippingCost } from '../domain/return-cost.js';
+import { returnShippingOf } from './return-shipping.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { settlesWithoutReceipt } from '../domain/settlement-source.js';
 import { nothingIsOwed, ordersOwingNothing } from './money-owed.js';
 import { ReturnRefundReadService } from './return-refund-read-service.js';
 import { goodsNeverSent, orderHoldsReturnedGoods, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
+import { lateDifferenceOf, type LateDifference } from './late-difference.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
 import { isWithinStatutoryPeriod, longerShopPeriodEnd, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { approvedAmount } from '../domain/refund-math.js';
@@ -150,6 +157,8 @@ export interface ReturnCaseServiceDeps {
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
   /** Issue #3757 — whether the customer paid more than returns left to pay. Absent: the case does not say. */
   orderAmountDue?: OrderAmountDueReadPort;
+  /** Issue #3887 — `payments`' reader of an order's attempts, `null` while it is off. Absent: no late payment is judged. */
+  paymentRecords?: () => Pick<PaymentReadPort, 'listByOrderId'> | null;
   /** Injected for deterministic tests; defaults to `new Date()`. */
   now?: () => Date;
   /** `admin_users`' reader: who authorized the case (180 FR-A41). Absent: no name is resolved. */
@@ -187,6 +196,10 @@ export interface ReturnCaseServiceDeps {
    * is shown waiting for it. Absent: shown as recorded.
    */
   awaitingFirstInvoice?: (orderId: string) => Promise<boolean>;
+  /** Issue #3896 — `returns.return_shipping_cost_bearer` of a channel. Absent: nothing is stated. */
+  returnCostSetting?: (salesChannelId: string) => Promise<ReturnShippingCostSetting>;
+  /** Issue #3777 — `returns.return_address` of a channel, `null` while none is set. Absent: none. */
+  returnAddress?: (salesChannelId: string) => Promise<ReturnAddressSnapshot | null>;
 }
 
 /** The live guest session a guest filing comes from (`specs/181-guest-complaints/` research R-4). */
@@ -408,14 +421,20 @@ export class ReturnCaseService {
     });
   }
 
+  /** `returns.return_shipping_cost_bearer` of the channel; nothing stated without a reader. */
+  private async returnCostSetting(salesChannelId: string): Promise<ReturnShippingCostSetting> {
+    return this.deps.returnCostSetting ? this.deps.returnCostSetting(salesChannelId) : 'unstated';
+  }
+
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    const [facts, history, refundDetails, account, nothingPaid] = await Promise.all([
+    const [facts, history, refundDetails, account, nothingPaid, nothingSent] = await Promise.all([
       this.withdrawalFacts(order, ctx),
       loadOrderCases(this.deps.emFactory(), order.id),
       this.deps.refundDetails(order.id),
       this.deps.customers.findById(customer.customerAccountId),
       // Issue #905 — the settlement's own rule: the form then does not say that money comes back.
       nothingIsOwed(this.deps.emFactory(), order.id, ctx),
+      goodsNeverSent(this.deps.goods, order.id, ctx),
     ]);
     const units = withdrawalUnits(ctx, history);
     const lines = returnableLines(ctx, takenFromWithdrawal(ctx, units)).map((line) => {
@@ -427,6 +446,17 @@ export class ReturnCaseService {
       };
     });
     const reason = withdrawalRefusal(facts, this.now()) ?? (wholeOrderLines(lines).length === 0 ? 'nothing_to_withdraw' : null);
+    // Issue #3896 — what the case it files will state: on a consumer's withdrawal the setting decides.
+    // Of goods that never left the shop nothing is sent back, so the form says nothing of the cost;
+    // the case still records it, for goods that turn out to come back after all.
+    const returnCostBearer = nothingSent
+      ? null
+      : returnShippingCost({
+          kind: 'return',
+          consumerWithdrawal: true,
+          freeReturnEligible: false,
+          setting: await this.returnCostSetting(ctx.salesChannelId),
+        }).stated;
     return {
       available: reason === null,
       ...(reason === null ? {} : { reason }),
@@ -442,6 +472,7 @@ export class ReturnCaseService {
       },
       refundDetails,
       ...(nothingPaid ? { nothingPaid: true } : {}),
+      ...(returnCostBearer ? { returnCostBearer } : {}),
       lines,
     };
   }
@@ -776,6 +807,14 @@ export class ReturnCaseService {
           input.kind === 'return'
             ? await this.isWithinFreeWindow(ctx.salesChannelId, withdrawalPeriodAnchor(ctx))
             : false;
+        // Issue #3896 — what the customer is told about sending the goods back, fixed now, and the
+        // bearer the case records by the same rule.
+        const cost = returnShippingCost({
+          kind: input.kind,
+          consumerWithdrawal,
+          freeReturnEligible,
+          setting: await this.returnCostSetting(ctx.salesChannelId),
+        });
 
         // 180 FR-B30, FR-B31, D-1 — the clauses of the case's channel for its kind;
         // a consumer's withdrawal is never gated by one, and the withdrawal function shows none.
@@ -815,6 +854,8 @@ export class ReturnCaseService {
           statusCode: graph.initialCode(),
           currency: ctx.currency,
           freeReturnEligible,
+          returnCostBearer: cost.recorded,
+          statedCostBearer: cost.stated,
           submittedAt: now,
           defaultDeliveryRefund: charges.delivery.default,
           approvedDeliveryRefund: charges.delivery.default,
@@ -1343,18 +1384,36 @@ export class ReturnCaseService {
   }
 
   /** One case, within the same scope as {@link listForCustomer}; out of it is `404`. */
-  async getForCustomer(id: string, customer: ReturnCustomerContext, language?: string): Promise<ReturnCaseDetail> {
+  async getForCustomer(
+    id: string,
+    customer: ReturnCustomerContext,
+    language?: string,
+    supportSession = false,
+  ): Promise<ReturnCaseDetail> {
     // A malformed id names no case; PostgreSQL would answer it with a 500 (issue #753).
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const em = this.deps.emFactory();
     const rc = await em.findOne(ReturnCase, await this.deps.scope.where(customer, { id }));
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
-    return this.mapDetail(em, rc.id, {
+    const detail = await this.mapDetail(em, rc.id, {
       customerView: true,
       // Issue #905 — a colleague who sees the Organization's cases sees no private address.
       hideStatementEmail: rc.customerAccountId !== customer.customerAccountId,
       ...(language ? { language } : {}),
     });
+    return { ...detail, customerCancellable: await this.customerCancellable(rc, customer.customerAccountId, supportSession) };
+  }
+
+  /**
+   * Issue #905 — whether {@link cancelByCustomer} takes the case from this reader now, by its own
+   * rule: the case read as it reads it (the filer's), no withdrawal statement in a support session,
+   * and a move to `cancelled` the transition would make.
+   */
+  private async customerCancellable(rc: ReturnCase, customerAccountId: string, supportSession: boolean): Promise<boolean> {
+    const em = this.deps.emFactory();
+    if ((await em.count(ReturnCase, { id: rc.id, customerAccountId })) === 0) return false;
+    if (supportSession && (await em.count(ReturnWithdrawalStatement, { returnCaseId: rc.id })) > 0) return false;
+    return this.deps.transitions.permits(rc, RETURN_STATUS_CANCELLED);
   }
 
   /**
@@ -1376,8 +1435,9 @@ export class ReturnCaseService {
     if (supportSession && (await em.count(ReturnWithdrawalStatement, { returnCaseId: id })) > 0) {
       throw withdrawalCustomerOnly();
     }
-    await this.deps.transitions.apply(id, RETURN_STATUS_CANCELLED, { kind: 'customer', customerAccountId });
-    return this.mapDetail(this.deps.emFactory(), id, { customerView: true, ...(language ? { language } : {}) });
+    const cancelled = await this.deps.transitions.apply(id, RETURN_STATUS_CANCELLED, { kind: 'customer', customerAccountId });
+    const detail = await this.mapDetail(this.deps.emFactory(), id, { customerView: true, ...(language ? { language } : {}) });
+    return { ...detail, customerCancellable: await this.customerCancellable(cancelled, customerAccountId, supportSession) };
   }
 
   /** Detail for the admin surface (includes internal comments). */
@@ -1484,6 +1544,13 @@ export class ReturnCaseService {
     return (await this.deps.awaitingFirstInvoice(rc.orderId)) ? 'awaiting_invoice' : outcome;
   }
 
+  /** Issue #3887 — a difference a late payment left owed on a withdrawal settled with nothing paid out; `null`: none. */
+  private async lateDifference(em: EntityManager, rc: ReturnCase): Promise<LateDifference | null> {
+    const { orderAmountDue, paymentRecords } = this.deps;
+    if (!orderAmountDue || !paymentRecords || rc.consumerWithdrawal !== true || !rc.resolutionType) return null;
+    return lateDifferenceOf(em, rc, { orderAmountDue, payments: paymentRecords, resolveTimeZone: this.deps.resolveTimeZone });
+  }
+
   /** Issue #3757 — the customer paid more than the order's returns left to pay, so the difference is theirs. */
   private async owedAfterPayment(rc: ReturnCase): Promise<Pick<ReturnCaseDetail, 'owedAfterPayment'>> {
     const amountDue = rc.orderId == null ? null : await this.deps.orderAmountDue?.findByOrderId(rc.orderId);
@@ -1526,6 +1593,8 @@ export class ReturnCaseService {
             closed: graph.isTerminal(rc.statusCode),
             now: this.now(),
             nothingOwed,
+            // Issue #3887 — as it is now, as `owedAfterPayment` is: the list and the bell follow within the hour.
+            difference: await this.lateDifference(em, rc),
           },
           this.deps.adminUsers,
         );
@@ -1661,7 +1730,11 @@ export class ReturnCaseService {
       ...(opts.customerView && rc.consumerWithdrawal === true && !rc.resolutionType && !graph.isTerminal(rc.statusCode) && nothingComesBack(rc)
         ? { nothingToSendBack: true as const }
         : {}),
+      // Issue #3824 — settled from `authorized`: nothing is to be received.
+      ...(!opts.customerView && settlesWithoutReceipt(rc, graph) ? { settlesWithoutGoods: true as const } : {}),
       ...(orderToCancel ? { orderToCancel: true as const } : {}),
+      // Issues #3777, #3896 — where to send the goods back, read now, and who pays, as stated at filing.
+      ...(await this.returnShipping(rc, opts.customerView && !rc.resolutionType && !graph.isTerminal(rc.statusCode))),
       ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.
@@ -1703,6 +1776,14 @@ export class ReturnCaseService {
       contactVerifiedAt: rc.contactVerifiedAt ? rc.contactVerifiedAt.toISOString() : null,
       ...(await this.guestDates(rc, opts.customerView)),
     };
+  }
+
+  /** The buyer's `returnShipping` of an open case; `{}` when there is nothing to say, and to the operator. */
+  private async returnShipping(rc: ReturnCase, shown: boolean): Promise<Pick<ReturnCaseDetail, 'returnShipping'>> {
+    if (!shown) return {};
+    const address = this.deps.returnAddress ? await this.deps.returnAddress(rc.salesChannelId) : null;
+    const shipping = returnShippingOf(rc, address, { closed: false });
+    return shipping ? { returnShipping: shipping } : {};
   }
 
   private async guestDates(

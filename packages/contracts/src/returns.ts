@@ -359,6 +359,25 @@ export const returnAddressSnapshotSchema = z.object({
 });
 export type ReturnAddressSnapshot = z.infer<typeof returnAddressSnapshotSchema>;
 
+/**
+ * Issue #3896 — the values of `returns.return_shipping_cost_bearer`: who pays for sending the goods
+ * back, as the shop tells its customers. `unstated` tells them nothing.
+ */
+export const RETURN_SHIPPING_COST_SETTINGS = ['unstated', 'customer', 'shop'] as const;
+export const returnShippingCostSettingSchema = z.enum(RETURN_SHIPPING_COST_SETTINGS);
+export type ReturnShippingCostSetting = z.infer<typeof returnShippingCostSettingSchema>;
+
+/**
+ * Issues #3777 and #3896 — how the goods travel back, as the customer's case page says it: the
+ * shop's return address, read when the page is (`returns.return_address`), and who pays for sending
+ * them, as stated when the case was filed. Each key is left out when there is nothing to say.
+ */
+export const returnShippingSchema = z.object({
+  address: returnAddressSnapshotSchema.optional(),
+  costBearer: returnCostBearerSchema.optional(),
+});
+export type ReturnShipping = z.infer<typeof returnShippingSchema>;
+
 /** 180 FR-B16 — the contact data as submitted. */
 export const returnContactSchema = z.object({
   name: z.string(),
@@ -560,12 +579,21 @@ export const returnReimbursementSchema = z.object({
   dueAt: isoDateTimeSchema,
   /** The due date passed before the case was reimbursed. */
   pastDue: z.boolean(),
+  /**
+   * Issue #3887 — on a withdrawal settled with nothing paid out (#3757): a payment received later took
+   * more than was left to pay, and this much of the difference is still owed to the consumer. `dueAt`
+   * is then counted from the day that payment was received, and the case is listed until the return
+   * of the difference is recorded on the order (#3765). Absent: no difference is owed.
+   */
+  differenceOwed: z.number().finite().positive().optional(),
 });
 export type ReturnReimbursement = z.infer<typeof returnReimbursementSchema>;
 
 /** The deadline as the case shows it. `state` is `null` when the case ended without a refund or is outside the deadline. */
 export const returnReimbursementDetailSchema = returnReimbursementSchema.extend({
   state: reimbursementStateSchema.nullable(),
+  /** Issue #3887 — with `differenceOwed`: when the payment that left it owed was received, the day `dueAt` counts from. */
+  differencePaidAt: isoDateTimeSchema.optional(),
   /**
    * When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it.
    * `null` on a case an operator marked whose day was lost: an erasure before issue #3778 took it.
@@ -756,6 +784,16 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   /** Issue #905 — an open consumer's withdrawal from goods that never left the shop: nothing is to be sent back. */
   nothingToSendBack: z.literal(true).optional(),
   /**
+   * Issues #3777 and #3896 — where to send the goods back and who pays for it. The buyer's view only,
+   * and only while the case is open and not settled; absent when there is nothing to say.
+   */
+  returnShipping: returnShippingSchema.optional(),
+  /**
+   * Issue #3824 — an authorized consumer's withdrawal no goods are expected for: the settlement takes
+   * it to `resolved` without `received`. The operator's view only.
+   */
+  settlesWithoutGoods: z.literal(true).optional(),
+  /**
    * The settled case left its order open with nothing on it to deliver: every unit is given back,
    * no goods are known to have been sent, and only cancelling the order releases what it reserves.
    * The operator's view only.
@@ -832,6 +870,14 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * number now, which it does only while a refund is owed or can still be owed. Absent in the buyer's view.
    */
   refundAccountWritable: z.boolean().optional(),
+  /**
+   * Issue #905 — the buyer's view: whether `POST /api/v1/returns/:id/cancel` takes the case from the
+   * reader now. The route's own rule read back — the filer only, not in a support session on a
+   * withdrawal statement, no settlement under way, and an edge to `cancelled` in the status graph —
+   * so the storefront offers *Cancel* on this value alone. Absent in the operator's view; absent
+   * reads as `false`.
+   */
+  customerCancellable: z.boolean().optional(),
   /**
    * Issue #905 — on a consumer withdrawal in the operator's view: the tax ID the billing data of the
    * order held when it was placed, `null` when there was none or nothing recorded it. A personal
@@ -970,6 +1016,11 @@ export const withdrawalAvailabilitySchema = z.object({
    * still be given, for a transfer may be on its way. Absent otherwise.
    */
   nothingPaid: z.boolean().optional(),
+  /**
+   * Issue #3896 — who pays for sending the goods back, as `returns.return_shipping_cost_bearer` of the
+   * order's channel says it now. Absent while the shop states nothing.
+   */
+  returnCostBearer: returnCostBearerSchema.optional(),
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
   lines: z.array(
     returnableLineSchema.extend({
@@ -1336,6 +1387,11 @@ export const guestCaseViewSchema = z.object({
   purchase: z.object({ proofNumber: z.string().nullable(), date: calendarDateSchema }),
   contact: z.object({ name: z.string(), email: z.string(), phone: z.string().nullable() }),
   returnAddress: returnAddressSnapshotSchema,
+  /**
+   * Issue #3777 — where to send the goods back: the shop's return address, while the complaint is
+   * open and not settled. A complaint never says who pays for sending them (`costBearer` is never set).
+   */
+  returnShipping: returnShippingSchema.optional(),
   rmaNumber: z.string().nullable(),
   comments: z.array(
     z.object({ id: uuidSchema, authorKind: z.enum(['shop', 'you']), body: z.string(), createdAt: isoDateTimeSchema }),

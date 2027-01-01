@@ -519,7 +519,22 @@ switched off that record cannot be asked, and the withdrawal is allowed.
 Cancelling an order gives back what the order was holding: its **stock
 allocations**, and — for an order placed against a credit limit — its **credit
 reservation**. Marking such an order paid gives back the credit reservation.
-These releases are the transition's *follow-ups*.
+When an order enters a sent status from a status that is not sent, its pieces
+are **taken off the stock** (`stock.consume`). These are the transition's
+*follow-ups*.
+
+**A sent order gives no stock back.** Cancelling an order whose pieces were
+taken off — also one moved back from sent first — gives nothing back, and the
+cancel dialog lists what to add back by hand when the parcel returns. An order
+in a sent status whose pieces were never taken off — sent before the upgrade,
+created straight in a sent status, or sent while the switch was off — is
+released on cancel, as before, and its dialog says in one sentence to check
+the stock afterwards. Which status counts as sent, the ERP case and the switch
+that turns this off are described by the Inventory module's page, under
+*When the stock goes down*. The two settings,
+**Order status in which the goods are sent** and **Take sent pieces off the
+stock**, are this module's. The admin order response of such an order carries
+`stockOnCancel`, the order lines and pieces concerned.
 
 A follow-up is recorded **in the same transaction as the status**, as a row in
 `order_transition_effects`, and is run immediately afterwards, in the same
@@ -560,7 +575,8 @@ attempt, and the release runs within one sweep (a minute) of the module being
 switched back on.
 
 - With `inventory` off, a cancelled order keeps its allocations until the
-  module returns.
+  module returns, and a sent order's pieces are taken off then. A cancellation
+  waiting behind a take-off of the same order never gives the pieces back.
 - With `credit_limits` off, an order placed on credit can still be cancelled or
   marked paid; its reservation is released when the module returns. Placing a
   new order against a credit limit is still refused while the module is off.
@@ -571,7 +587,10 @@ The admin order page shows a notice while an order has follow-ups outstanding:
 which release, whether it is waiting for a module, and how many attempts have
 failed. The admin order response carries the same information as
 `pendingEffects` — present only when something is outstanding, and never on the
-buyer-facing order responses.
+buyer-facing order responses. While the Inventory module is off, a sent order's
+taking-off of its pieces waits for the module without being shown: it is no
+work outstanding until the module is back, and the cancel dialog then names no
+stock either.
 
 ### Repairing orders stranded by an earlier version
 

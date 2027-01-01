@@ -24,7 +24,9 @@ przyczyny. Ta strona mówi, co platforma robi sama, a co należy do sklepu. Opis
   mogą przeglądać zwroty, dostają powiadomienie trzy dni przed tą datą i drugie, gdy minie. Nie dostają go, dopóki
   sklep może czekać na towar. **Zwroty pieniędzy dla konsumentów** w palecie poleceń (⌘K lub Ctrl+K) otwierają listę
   tego, co trzeba zwrócić.
-- **Pozwala klientowi zmienić zdanie.** Klient, który anuluje odstąpienie, dostaje e-mail, że umowa obowiązuje, i może
+- **Pozwala klientowi zmienić zdanie.** Strona sprawy oferuje **Anuluj odstąpienie**, dopóki sprawę można jeszcze
+  anulować. Najpierw pyta o potwierdzenie i mówi, że odstąpienie przestaje się wtedy liczyć, a ponownie odstąpić można
+  tylko w terminie na odstąpienie. Klient, który anuluje odstąpienie, dostaje e-mail, że umowa obowiązuje, i może
   odstąpić ponownie, dopóki trwa termin.
 
 ## Przycisk zamówienia {#order-button}
@@ -155,8 +157,12 @@ raz.
 
 - Zwróć klientowi pieniądze w ciągu 14 dni od otrzymania odstąpienia. Możesz wstrzymać się, dopóki nie dostaniesz
   towaru albo dowodu jego odesłania.
-- Oznacz towar jako otrzymany albo zapisz numer śledzenia odesłanej paczki. Do tego czasu sprawa czeka na towar i nikt
-  nie dostaje powiadomienia.
+- Oznacz towar jako otrzymany albo zapisz numer śledzenia odesłanej paczki: pyta o niego **Zarejestruj przesyłkę
+  przychodzącą** w przesyłkach sprawy. Możesz zostawić to pole puste, a okno przypomni wtedy, że sprawa nadal czeka na
+  towar. Do tego czasu sprawa czeka na towar i nikt nie dostaje powiadomienia.
+- Pieniądze wracają tą drogą, którą opłacono zamówienie. Limit kredytowy jest oferowany jako metoda zwrotu tylko wtedy,
+  gdy zamówienie zostało nim opłacone; w przeciwnym razie rozliczenie go odrzuca, także gdy klient zgodził się na inną
+  metodę.
 - Gdy zwracasz pieniądze samodzielnie, na przykład przelewem, wybierz potem w sprawie **Oznacz jako wypłacone**. Do
   tego czasu zwrot uchodzi za niewykonany.
 - Gdy odstąpienie dotarło e-mailem, zanim je zgłoszono, wybierz w sprawie **Ustaw wcześniejszą datę otrzymania**.
@@ -167,16 +173,17 @@ raz.
 
 ### Rozlicza odstąpienie, gdy towar nie opuścił sklepu {#never-sent}
 
-1. Autoryzuj sprawę i ustaw jej status *Odebrane*. Tutaj to tylko droga do rozliczenia: data odbioru nie jest
-   zapisywana, a klient nie dostaje informacji, że towar dotarł.
-2. Rozlicz zwrot pieniędzy.
+1. Autoryzuj sprawę.
+2. Rozlicz zwrot pieniędzy. Rozliczenie jest dostępne od razu po autoryzacji: nie ma czego odebrać, więc sprawa nigdy
+   nie ma statusu *Odebrane*.
 3. Anuluj zamówienie. To zwalnia sztuki dla niego zarezerwowane i nie oddaje pieniędzy drugi raz.
 
 Zwrot nigdy nie zmienia stanu magazynu. Sztuki, które nie opuściły sklepu, zwalnia anulowanie zamówienia, a towar, który
 wrócił, dodajesz do stanu samodzielnie albo robi to system ERP.
 
 Jeśli towar jednak dotrze, najpierw wybierz w sprawie **Towar wróci**. Potem dodaj paczkę w przesyłkach sprawy i oznacz ją
-jako odebraną.
+jako odebraną. Przed rozliczeniem sprawa czeka wtedy na towar i rozliczasz ją po jego odebraniu. Po rozliczeniu towar
+zostaje zapisany, a sprawa pozostaje rozliczona.
 
 ### Informuje klientów {#inform-customers}
 
@@ -184,8 +191,12 @@ jako odebraną.
   platforma nie zna dnia dostawy, i nie jest obietnicą dla klienta.
 - Nadal przekazuj klientom ustawowe pouczenie o prawie odstąpienia i wzór formularza odstąpienia, także w
   potwierdzeniu zamówienia. Funkcja w sklepie ich nie zastępuje.
-- Podaj klientom adres, na który mają odesłać towar. Platforma go nie zna: dodaj go do e-maila *Przyjęcie odstąpienia od umowy* w
-  **Wiadomości → Maile transakcyjne**.
+- Podaj klientom adres, na który mają odesłać towar, i to, kto pokrywa koszt odesłania. Ustaw **Adres do zwrotów** i **Kto
+  pokrywa koszt odesłania towaru** w **Ustawienia → Zwroty**, dla całego sklepu albo dla kanału sprzedaży. Potwierdzenie
+  odstąpienia, e-mail o akceptacji zwrotu i strona sprawy podają wtedy jedno i drugie, a formularz odstąpienia podaje, kto
+  pokrywa koszt. Przy odstąpieniu konsumenta decyduje to ustawienie, także w okresie bezpłatnego zwrotu. Sprawa zachowuje to,
+  co podała w chwili złożenia. Dopóki nic nie jest ustawione, nic nie jest podawane: przekaż to klientom po swojemu. Zob.
+  [Dokąd wraca towar i kto pokrywa koszt](./returns.md#return-shipping), wraz z tym, co zrobić po aktualizacji do 0.118.0.
 
 ## Pouczenie i wzór formularza w potwierdzeniu zamówienia {#order-confirmation}
 

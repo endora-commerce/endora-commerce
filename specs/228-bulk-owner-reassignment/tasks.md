@@ -67,15 +67,15 @@ test`.
 column*; keep it out of any column list a layout can edit (its FR-008). `feat/208-h-quote-screens` edits other kit
 files.
 
-- [ ] T001 [US1] Failing `KIT/components/row-selection/row-selection.test.tsx`: tick one, tick all of the page, untick;
+- [x] T001 [US1] Failing `KIT/components/row-selection/row-selection.test.tsx`: tick one, tick all of the page, untick;
   a row that leaves the page, a changed filter, sort or page clears the selection; more than `max` cannot be ticked and
   the bar says why; the row checkbox is named after its row; "all" is mixed when some are ticked.
-- [ ] T002 [US1] `KIT/components/row-selection/use-row-selection.ts`: `useRowSelection({ rowIds, resetKey, max })`.
-- [ ] T003 [US1] `KIT/components/row-selection/selection-column.tsx`: a `ResponsiveColumn` with `headerHidden`, also on
+- [x] T002 [US1] `KIT/components/row-selection/use-row-selection.ts`: `useRowSelection({ rowIds, resetKey, max })`.
+- [x] T003 [US1] `KIT/components/row-selection/selection-column.tsx`: a `ResponsiveColumn` with `headerHidden`, also on
   the phone cards; clicking it does not open the row.
-- [ ] T004 [US1] `KIT/components/row-selection/SelectionBar.tsx`: count, actions as children, clear; announced politely.
-- [ ] T005 [US1] Export from `KIT/components/index.ts`; texts in the core admin bundle, `en` and `pl`.
-- [ ] T006 Close (admin-kit changeset). Name the follow-up in the pull request: orders, products, returns, reviews and
+- [x] T004 [US1] `KIT/components/row-selection/SelectionBar.tsx`: count, actions as children, clear; announced politely.
+- [x] T005 [US1] Export from `KIT/components/index.ts`; texts in the core admin bundle, `en` and `pl`.
+- [x] T006 Close (admin-kit changeset). Name the follow-up in the pull request: orders, products, returns, reviews and
   redirects keep their own selection (R-18).
 
 **Verification**: selection behaviour, UI layer, `row-selection.test.tsx`. FR-001, FR-035.

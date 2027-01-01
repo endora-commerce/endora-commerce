@@ -9,7 +9,7 @@
  *   settingLabels.<setting code>.name
  *   settingLabels.<setting code>.description   (never from another language, #1522)
  *   settingLabels.<setting code>.options.<option value>
- *   settingGroups.<group code>.name
+ *   settingGroups.<group code>.name          (not for a group an operator renamed, #3869)
  *
  * The code is embedded whole, dots included, so `seo.default_robots` is read
  * from `settingLabels.seo.default_robots.name`. The declared string is the last
@@ -87,6 +87,8 @@ export interface LabelledSettingGroup {
   readonly code: string;
   readonly ownerModule: string;
   readonly name: string;
+  /** The module's declared name, present while `name` is one an operator gave (issue #3869). */
+  readonly declaredName?: string | undefined;
 }
 
 /** The owner's copy for `key`: the requested language, then English, or `null`. */
@@ -224,7 +226,14 @@ export function resolveSettingGroupName(
   group: LabelledSettingGroup,
   source: SettingLabelSource,
 ): string {
-  return fromOwnerBundle(group.ownerModule, settingGroupNameKey(group.code), source) ?? group.name;
+  return group.declaredName === undefined ? resolveModuleGroupName(group, source) : group.name;
+}
+
+/** What the group is called without an operator's rename. */
+export function resolveModuleGroupName(group: LabelledSettingGroup, source: SettingLabelSource): string {
+  return (
+    fromOwnerBundle(group.ownerModule, settingGroupNameKey(group.code), source) ?? group.declaredName ?? group.name
+  );
 }
 
 export interface SettingLabels {
@@ -247,6 +256,7 @@ export interface SettingLabels {
     setting: LabelledSetting & { readonly confirmation?: { code: string } | undefined },
   ): string | null;
   groupName(group: LabelledSettingGroup): string;
+  moduleGroupName(group: LabelledSettingGroup): string;
 }
 
 /** The resolvers bound to the current administrator's language and bundles. */
@@ -262,6 +272,7 @@ export function useSettingLabels(): SettingLabels {
       settingConfirmation: (setting) => resolveSettingConfirmation(setting, source),
       settingConfirmed: (setting) => resolveSettingConfirmed(setting, source),
       groupName: (group) => resolveSettingGroupName(group, source),
+      moduleGroupName: (group) => resolveModuleGroupName(group, source),
     };
   }, [language, bundle, fallbackBundle]);
 }

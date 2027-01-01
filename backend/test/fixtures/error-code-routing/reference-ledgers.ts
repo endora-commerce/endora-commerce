@@ -664,6 +664,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'asked on another sales channel or withdrawn. The noun is the federated sign-in, which ' +
       'this module owns; the one raise site is `mfa`\'s `POST /api/v1/auth/customer/oauth/exchange`.',
   },
+  IMPERSONATION_HANDOFF_INVALID: {
+    to: 'admin_users',
+    reason:
+      'Minted by issue #3912 for the refusal of a support-session hand-off the storefront tries ' +
+      'to redeem: unknown, expired, already used, asked on another sales channel, issued by an ' +
+      'administrator who may no longer impersonate, or for a session already ended. The noun is ' +
+      'the impersonation, which this module owns; the one raise site is `admin_users`\' ' +
+      '`POST /api/v1/auth/impersonation/exchange`.',
+  },
   MFA_SOCIAL_PROVIDER_ALREADY_LINKED: {
     to: 'mfa',
     reason:
@@ -1146,6 +1155,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'confirm every Organization the survivor gains from the duplicate (422). The noun is the Project merge; the one ' +
       'raise site is `ProjectMergeService.start` of `projects`.',
   },
+  PROJECT_ORGANIZATION_ROLE_INVALID: {
+    to: 'projects',
+    reason:
+      'Minted by `specs/223-project-value-and-parties/` FR-028 (contracts/admin-api.md §2) for an Organization role ' +
+      'that is unknown, or archived and not already held by that Organization on that Project (422). The noun is the ' +
+      'Project; the raise site is `ProjectService` of `projects`.',
+  },
   TASK_VIEW_NAME_TAKEN: {
     to: 'tasks',
     reason:
@@ -1527,6 +1543,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted for a settlement that names a payment method that does not exist (#905). The request ' +
       'is well formed, so it is not `VALIDATION_FAILED`, and `NOT_FOUND` would name the case. The ' +
       'one raise site is `refund-method-consent.ts` of `returns`.',
+  },
+  RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE: {
+    to: 'returns',
+    reason:
+      'Minted for a consumer withdrawal refunded to a credit-limit payment method while the order ' +
+      'was not paid by one (#905). It is refused whatever consent is on record, so ' +
+      '`RETURN_REFUND_METHOD_CONSENT_REQUIRED` would tell the operator to record a consent that ' +
+      'changes nothing. The one raise site is `refund-method-consent.ts` of `returns`.',
   },
   RETURN_ORDER_NOT_ELIGIBLE: {
     to: 'returns',
@@ -2607,6 +2631,36 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #627 (#86) for an external API intake refused while another intake of the ' +
       'same key holds its lock. It was `409 VALIDATION_FAILED` with `details.code` `intake_busy`, ' +
       'which is gone: one code, one reason.',
+  },
+  STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: refused while the `orders.consume_on_sent` switch is off. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_OPEN: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: another settlement is still open. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_NOT_PREVIEWED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: the settlement is not previewed, so it cannot be confirmed or applied. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_QUEUE_UNAVAILABLE: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: no queue runs in this deployment, so nothing would run a start. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_SCOPE_REFUSED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: it covers every customer, so an administrator who sees only some is refused. New surface, no earlier code.',
   },
   SHIPMENT_ALREADY_GENERATED: {
     to: 'shipments',

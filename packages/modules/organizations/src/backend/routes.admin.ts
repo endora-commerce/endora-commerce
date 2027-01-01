@@ -22,7 +22,6 @@ import {
   customFieldFilterUnavailable,
   customFieldFiltersQueryParamSchema,
   isCustomFieldFilterUnavailableFailure,
-  isCustomFieldValidationFailure,
   type AddressServicePort,
   type CustomFieldFilters,
   type CustomFieldListFilterCondition,
@@ -69,6 +68,7 @@ import { makeChangeTaxIdCommand } from './commands/change-tax-id.command.js';
 import type { OrganizationRoleCache } from './services/organization-role-cache.js';
 import { TaxIdScopeService } from './services/tax-id-scope-service.js';
 import { runOrganizationWrite, taxIdExistsRefusal } from './services/organization-write.js';
+import { mergeOrganizationCustomFields } from './services/organization-custom-fields.js';
 import { hideUnreachedParent, reachablePath, taxIdSharedAcrossTreesRefusal } from './services/organization-tree-service.js';
 import { makeAdminPatchOrganizationCommand } from './commands/admin-patch-organization.command.js';
 import { Organization, type OrganizationStatus } from './entities/organization.entity.js';
@@ -381,19 +381,7 @@ export async function registerOrganizationsAdminRoutes(
     values: Record<string, unknown> | undefined,
   ): Promise<Record<string, unknown>> => {
     if (!customFieldValues) return {};
-    try {
-      return await customFieldValues.validateAndMerge('customer', {}, values ?? {});
-    } catch (err) {
-      if (isCustomFieldValidationFailure(err)) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID,
-          'One or more custom fields are invalid.',
-          err.errors.map((e) => ({ path: e.field, issue: e.message })),
-        );
-      }
-      throw err;
-    }
+    return mergeOrganizationCustomFields(customFieldValues, 'customer', {}, values ?? {});
   };
 
   const assertVersion = (current: Date, expectedIso?: string): void => {
@@ -680,27 +668,8 @@ export async function registerOrganizationsAdminRoutes(
       const valueService = customFieldValues;
       const mergeCustomFieldValues =
         patchValues !== undefined && valueService
-          ? async (current: Record<string, unknown>): Promise<Record<string, unknown>> => {
-              try {
-                return await valueService.validateAndMerge('organization', current, patchValues);
-              } catch (err) {
-                // Narrowed structurally rather than by `instanceof`: the
-                // constructor is a file in `custom_fields`' directory, and the
-                // guard is what `@endora-commerce/contracts` publishes in its
-                // place. `customFieldValueService` is a gated port, so this
-                // re-throws anything that is not the validation failure — a
-                // `ModuleDisabledError` included.
-                if (isCustomFieldValidationFailure(err)) {
-                  throw new HttpError(
-                    422,
-                    ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID,
-                    'One or more custom fields are invalid.',
-                    err.errors.map((e) => ({ path: e.field, issue: e.message })),
-                  );
-                }
-                throw err;
-              }
-            }
+          ? (current: Record<string, unknown>): Promise<Record<string, unknown>> =>
+              mergeOrganizationCustomFields(valueService, 'organization', current, patchValues)
           : undefined;
       const org = await deps.commandBus.run(
         makeAdminPatchOrganizationCommand({

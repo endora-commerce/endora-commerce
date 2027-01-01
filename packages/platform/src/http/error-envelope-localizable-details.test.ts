@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError, registerErrorEnvelope } from './error-envelope.js';
-import { localizableDetail, localizableMessageRef } from './localizable-detail.js';
+import { localizableDetail, localizableError, localizableMessageRef } from './localizable-detail.js';
 
 /**
  * `specs/193-admin-form-extensions/` T027 (FR-042, research R-17): a
@@ -100,5 +100,44 @@ describe('localizable details (193 T027)', () => {
     expect(Object.keys(entry)).toEqual(['path', 'message']);
     expect(localizableMessageRef(entry)).toEqual({ moduleId: '_lifecycle', key: 'k' });
     expect(localizableMessageRef({ path: 'name', message: 'x' })).toBeUndefined();
+  });
+});
+
+/** Issue #3869 — a whole refusal names its own sentence, `VALIDATION_FAILED` included. */
+describe('localizable refusals (#3869)', () => {
+  const refusal = (key: string) =>
+    localizableError(new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The code has at most 3 characters.', { setting: 'acme.code' }), {
+      moduleId: 'acme',
+      key,
+      params: { limit: 3 },
+    });
+  const answer = async (thrown: Error) => {
+    const app = Fastify();
+    registerErrorEnvelope(app, { translateErrorMessage, resolvePreferredLanguage: async () => 'pl' });
+    app.get('/setting', async () => {
+      throw thrown;
+    });
+    await app.ready();
+    const res = await app.inject({ method: 'GET', url: '/setting' });
+    await app.close();
+    return res;
+  };
+
+  it('answers the sentence of the module that refused, and leaves the rest of the envelope and the error alone', async () => {
+    const thrown = refusal('rules.code');
+    const res = await answer(thrown);
+    expect(res.statusCode).toBe(422);
+    expect(res.headers['content-language']).toBe('pl');
+    const { requestId, ...error } = (res.json() as { error: Record<string, unknown> }).error;
+    expect(requestId).toEqual(expect.any(String));
+    expect(error).toEqual({ code: 'VALIDATION_FAILED', message: 'Kod ACME ma najwyżej 3 znaków.', details: { setting: 'acme.code' } });
+    expect(thrown.message).toBe('The code has at most 3 characters.');
+  });
+
+  it('keeps the English for a sentence the bundle lacks, and for a refusal nobody marked', async () => {
+    const plain = new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'sku_in_use');
+    for (const [thrown, message] of [[refusal('rules.gone'), 'The code has at most 3 characters.'], [plain, 'sku_in_use']] as const) {
+      expect((await answer(thrown)).json()).toMatchObject({ error: { message } });
+    }
   });
 });

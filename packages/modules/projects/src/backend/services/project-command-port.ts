@@ -8,6 +8,7 @@ import {
   MoveProjectBodySchema,
   SetProjectMembersBodySchema,
   SetProjectOrganizationsBodySchema,
+  refineProjectOrganizationRoles,
   UpdateProjectBodySchema,
   type AggregateCommandOptions,
   type CreateProjectBody,
@@ -101,7 +102,7 @@ function parseOrRefuse<T>(schema: ZodType<T>, value: unknown): T {
 }
 
 /** The create input the port takes: the admin body without its `extensions` member. */
-const PORT_CREATE_SCHEMA = CreateProjectBodySchema.omit({ extensions: true });
+const PORT_CREATE_SCHEMA = CreateProjectBodySchema.omit({ extensions: true }).superRefine(refineProjectOrganizationRoles);
 
 export class ProjectCommandService implements ProjectCommandPort {
   constructor(private readonly deps: ProjectCommandServiceDeps) {}

@@ -386,7 +386,7 @@ describe('CalendarPage — a quote’s Event', () => {
       opportunity: {
         id: opportunityId(2),
         number: 'OPP-000002',
-        title: 'Depot lighting',
+        title: 'Q-2026-0042 — Depot lighting',
         assignee: null,
         quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' },
       },
@@ -396,7 +396,7 @@ describe('CalendarPage — a quote’s Event', () => {
   it('reads the quote number and opens the Event on the quote page', async () => {
     answer = () => Promise.resolve(calendarResponse(QUOTED));
     await renderPage();
-    const link = screen.getByRole('link', { name: /Site visit.*Q-2026-0042 · Depot lighting/ });
+    const link = screen.getByRole('link', { name: /Site visit.*Quote #Q-2026-0042 · Depot lighting/ });
     expect(link.getAttribute('href')).toBe(`/quote-requests/${QUOTE_ID}?tab=crm.events&event=${QUOTED[0]!.id}`);
   });
 
@@ -404,6 +404,6 @@ describe('CalendarPage — a quote’s Event', () => {
     answer = () => Promise.resolve(calendarResponse(QUOTED));
     await renderPage('', ['crm:read']);
     expect(screen.queryByRole('link', { name: /Site visit/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: /Site visit.*Q-2026-0042 · Depot lighting/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Site visit.*Quote #Q-2026-0042 · Depot lighting/ })).toBeInTheDocument();
   });
 });

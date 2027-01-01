@@ -44,9 +44,12 @@ export function permissionLabel(t: Translate, code: string): string {
 }
 
 /**
- * A refusal's sentence, in the reader's language. The platform's codes live in
- * the `core` bundle, the host's in `organizations`, and a participant's in its
- * own module's bundle (`details.module`); a code no bundle knows shows as is.
+ * A refusal's sentence, in the reader's language. A code the merge words for
+ * itself is `merge.error.<CODE>` in `organizations` and comes first (a
+ * finalize stopped on `CUSTOM_FIELD_VALUE_INVALID`, whose general sentence is
+ * `custom_fields`'); otherwise the platform's codes live in the `core` bundle,
+ * the host's in `organizations`, and a participant's in its own module's
+ * bundle (`details.module`); a code no bundle knows shows as is.
  */
 export function refusalMessage(t: Translate, refusal: { code: string; details?: Record<string, unknown> | undefined }): string {
   const details = refusal.details ?? {};
@@ -56,6 +59,10 @@ export function refusalMessage(t: Translate, refusal: { code: string; details?: 
     modules: modules.map((id) => moduleName(t, id)).join(', '),
     module: module === null ? '' : moduleName(t, module),
   };
+  // A code the merge words for itself, with what to do about it here — one
+  // whose general sentence (another module's) says nothing of a merge.
+  const own = resolved(t, 'organizations', `merge.error.${refusal.code}`, params);
+  if (own !== null) return own;
   const key = `errors.${refusal.code}`;
   const token = typeof details['code'] === 'string' ? details['code'] : null;
   const scopes = ['core', ...(module === null ? [] : [module]), 'organizations'];
@@ -360,6 +367,27 @@ export function mergeFieldRefusals(
   }
   if (Object.keys(fields).length === 0 && union === null) return null;
   return { fields, union };
+}
+
+/**
+ * The custom-field values the start refused (`CUSTOM_FIELD_VALUE_INVALID`, one
+ * `{ path, issue }` per field — `specs/223-project-value-and-parties/` FR-046,
+ * such as the merged-away record's stored value of a field since marked as a
+ * web address): field key → the refusal, which names the field. Only keys the
+ * review step shows a row for; `null` when none is, so the screen says the
+ * envelope's message where the start failed.
+ */
+export function mergeCustomFieldRefusals(
+  error: { readonly code: string; readonly details?: unknown },
+  offered: ReadonlySet<string>,
+): Readonly<Record<string, string>> | null {
+  if (error.code !== 'CUSTOM_FIELD_VALUE_INVALID' || !Array.isArray(error.details)) return null;
+  const fields: Record<string, string> = {};
+  for (const raw of error.details as readonly { path?: unknown; issue?: unknown }[]) {
+    if (typeof raw.path !== 'string' || !offered.has(raw.path)) continue;
+    fields[raw.path] ??= typeof raw.issue === 'string' ? raw.issue : '';
+  }
+  return Object.keys(fields).length > 0 ? fields : null;
 }
 
 /**

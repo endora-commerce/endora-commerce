@@ -79,6 +79,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `inventory:write` | Manage stock and warehouses | — |
 | `orders:read` | View orders | `customers:read` |
 | `orders:write` | Edit orders / change status | `customers:read`, `catalog:read` |
 
@@ -89,6 +90,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `new-order` | `/orders/new` | `orders:write` |
 | `open-orders` | `/orders` | `orders:read` |
 | `order-statuses` | `/orders/statuses` | `orders:read` |
+| `stock-settlement` | `/orders/stock-settlement` | `inventory:write` |
 
 ## Ustawienia
 
@@ -99,6 +101,8 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `orders.confirmation_recipients` | Order confirmation recipients | `string_list` |
 | `orders.min_order_value` | Minimum order value | `number` |
 | `orders.reorder_enabled` | Reordering enabled | `boolean` |
+| `orders.stock.consume_on_sent` | Take sent pieces off the stock | `boolean` |
+| `orders.stock.sent_status` | Order status in which the goods are sent | `string` |
 
 ## Tłumaczenia
 
@@ -111,4 +115,5 @@ polecenia mają postać `pnpm --filter backend run cli -- orders <command>`.
 
 | Polecenie | Działanie |
 | --- | --- |
+| `pnpm run cli orders stock-settlement` | Przygotowuje i wypisuje podgląd rozliczenia stanu magazynowego zamówień wysłanych, zanim ich sztuki zostały zdjęte ze stanu; opcja --apply z --settlement go wykonuje; opcja --abandon zamyka podgląd. |
 | `pnpm run cli orders transition-effects-repair` | Wypisuje anulowane lub opłacone zamówienia, które nadal trzymają stan magazynowy lub limit kredytowy; z opcją --apply zwalnia je. |

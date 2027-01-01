@@ -292,8 +292,9 @@ and leaving the screen records nothing on the base quote.
   values, the line groups and separators, and every line with its product, variant, packaging,
   quantity, the customer's line note, your line description, position and agreed price. A line
   whose product you may no longer use is left out, and the screen names it.
-- **Not copied**: the customer's proposed prices, the validity date (the new quote starts with the
-  default validity, counted from its own share), the revision history and the reference prices. The
+- **Not copied**: the customer's own remarks (the header note is copied only when an operator wrote
+  it; a note an operator changed counts as theirs), the customer's proposed prices, the validity
+  date (the new quote starts with the default validity, counted from its own share), the revision history and the reference prices. The
   new quote captures reference prices of its own, so its shown discount can differ from the base
   quote's for the same agreed price. A sales channel in another currency clears the copied prices,
   and the screen says so.
@@ -309,7 +310,11 @@ derived quotes: the create screen locks the branch, and the API refuses with
 `409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED` on a change of parties. Contact and payer changes still pass.
 
 The customer's **Submit again** sets the same link to the quote it was submitted from, and never
-closes or asks about it. Requests submitted again before this behaviour was installed got the link
+closes or asks about it. The new request keeps the earlier quote's representative, unless the
+Organization has representatives of its own who handle quotes and that person is not one of them:
+then, as for any other request, nobody is assigned until an operator or a module's routing does it. A representative who is no
+longer active, may no longer handle quotes or no longer reaches the Organization is not kept, and
+the request is unassigned. Requests submitted again before this behaviour was installed got the link
 from their recorded source, where that source still exists in the same Organization.
 
 ### Sharing: close the base quote or keep it open {#based-on-another-share}
@@ -923,6 +928,43 @@ the count and the recipient's name. The person who acted is told nothing, and no
 
 `quoteRequestCommandPort.reassign` runs the same decision for one quote, for another module that
 moves a quote on a person's behalf.
+
+## When a customer account is anonymised {#when-a-customer-is-anonymised}
+
+The anonymisation of a customer account also removes the customer's own texts from quote requests.
+The request, its lines, prices, statuses and dates stay.
+
+**Removed:**
+
+- the note on a request and the notes on its lines, in every revision as well;
+- the reason the customer gave when declining an offer, on the request and in its history;
+- copies of those texts on requests made from the customer's: *Submit again* and quotes based on
+  another one, also when a colleague or an administrator made them;
+- a later text in the same place, the note on the request or the same line, that contains the whole
+  of the customer's as words of its own, whoever wrote it. A text rewritten in other words stays, and
+  a customer's text shorter than 5 characters goes only where it is the whole note;
+- on requests whose contact is the customer, the e-mail addresses in the *PDF sent* entries of the
+  history. An address an administrator typed goes too, because it cannot be told from the customer's.
+
+**Kept:**
+
+- what colleagues and administrators wrote, also on the same request: a text belongs to the person
+  whose revision brought it in. A text on an old request that no revision explains counts as the
+  contact's, unless an administrator created the request;
+- line descriptions, separators and group names, which administrators write;
+- that a PDF was sent, when, by whom and with what message.
+
+A removed text reads as if none had been given. An edit form an administrator had open on such a
+request is refused with `409 VERSION_CONFLICT`, so the text cannot be saved back.
+
+**E-mails and PDF files already sent cannot be taken back.** A PDF downloaded or sent later is made
+from the request as it is now, without the removed texts.
+
+It happens when the account is anonymised. A daily pass does the same for accounts anonymised before
+this existed or while the module was switched off, once for each account; for the second case see
+*Personal data in a switched-off module* in the module lifecycle documentation. The audit log
+records `quote_request.erase_customer_texts` on the account, with the number of requests, revisions
+and history entries changed and none of the texts.
 
 ## Customer draft edits
 
@@ -1941,6 +1983,13 @@ some channel therefore sees that value take effect on the first ticks after
 upgrading — a channel with a lower value expires its backlog of quiet requests,
 and a channel set to `0` stops expiring.
 
+### Removing anonymised customers' texts {#customer-text-erasure-job}
+
+Once a day, on the queue `quote_requests.customer-text-erasure`, the module looks for anonymised
+customer accounts whose texts it has not removed yet — see
+[When a customer account is anonymised](#when-a-customer-is-anonymised). It writes a
+`tenant.escape_hatch` audit row on a day it has accounts to check.
+
 ## Data model
 
 Three tables on top of the foundation `quote_requests` and
@@ -1957,6 +2006,9 @@ Three tables on top of the foundation `quote_requests` and
   the recipient's table. It replaced `quote_request_notification_events`, which
   the migration `20261113T081826_quote_requests_notifications_redesign.ts`
   dropped with its rows — nothing had ever delivered them.
+
+One more table, `quote_request_customer_erasures`, records each anonymised account whose texts were
+removed, when, and by which version of the rules.
 
 `quote_requests.shared_with_customer` (not null, default `true`, so every
 quote that existed before sharing did is shared), `shared_at`,
@@ -2529,7 +2581,9 @@ buyer's create **is** the submission: one write raises the request as *Pending*,
 with its lines, revision 1, the *Created* and *Submitted* history entries and
 the notifications of a new quote request. There is no draft submitted later.
 *Submit again* is the same write over an earlier request's lines: a **new**
-request, with a *Re-submitted* entry, that leaves the earlier one as it was.
+request, with a *Re-submitted* entry, that leaves the earlier one as it was. It
+keeps the earlier request's representative where it can (see *Submit again*
+above), so a hook may find `assignedAdminUserId` set; its `assign` replaces it.
 
 Register a command hook against the ref in `QUOTE_REQUEST_HOOKABLE_ACTIONS`
 (`@endora-commerce/contracts`) and list `quote_requests` in your manifest
@@ -2792,7 +2846,11 @@ panel's permission — the zone renders nothing and the screen is exactly the on
 without it.
 
 The admin zone `quote_request.detail.sidebar` is mounted once, in a sidebar
-card beside the tabs, and hands a contribution the same `{ quoteRequestId }`.
+card beside the tabs, and hands a contribution the same `{ quoteRequestId }`,
+with `baseQuoteRequestId` for a quote based on another one the reader may read,
+and `quoteRequestVersion`: the request's version on screen, which grows when
+the request is written, so a contribution knows to read again what follows from
+it.
 Each contribution is a section of that one card. The sidebar is drawn only
 while something fills it, so with nothing contributed the screen has one
 column, exactly as without the zone. The CRM, Projects and Tasks modules

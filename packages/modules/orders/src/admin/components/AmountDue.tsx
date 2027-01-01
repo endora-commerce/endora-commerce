@@ -9,15 +9,16 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
  * Issue #3757 — returns of an order with no recorded payment paid nothing out;
  * they lowered what the customer has to pay. The order's total stays.
  */
-export function AmountDueRows({ amountDue, currency }: { amountDue: OrderAmountDue; currency: string }): ReactNode {
+export function AmountDueRows({ amountDue, currency, labelSpan }: { amountDue: OrderAmountDue; currency: string; labelSpan: number }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('orders');
   const rows = [
-    { key: 'lowered', amount: `−${formatMoney(amountDue.lowered, currency)}`, className: 'font-medium text-muted-foreground' },
-    { key: 'due', amount: formatMoney(amountDue.due, currency), className: 'font-semibold' },
+    { key: 'lowered', amount: formatMoney(-amountDue.lowered, currency, language), className: 'font-medium text-muted-foreground' },
+    { key: 'due', amount: formatMoney(amountDue.due, currency, language), className: 'font-semibold' },
   ];
   return rows.map((row) => (
     <tr key={row.key}>
-      <th colSpan={4} className={`text-right ${row.className}`}>
+      <th colSpan={labelSpan} className={`text-right ${row.className}`}>
         {t(`amountDue.${row.key}`)}
       </th>
       <td className={`text-right tabular-nums ${row.key === 'due' ? 'font-semibold' : ''}`}>{row.amount}</td>
@@ -50,11 +51,12 @@ export function UnmatchedPayments({ payments }: { payments: readonly UnmatchedPa
 
 /** Said before the order is marked as paid: how much is to have arrived. */
 export function AmountDueBeforePaid({ amountDue, total, currency }: { amountDue: OrderAmountDue; total: number; currency: string }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('orders');
   const amounts = {
-    lowered: formatMoney(amountDue.lowered, currency),
-    due: formatMoney(amountDue.due, currency),
-    total: formatMoney(total, currency),
+    lowered: formatMoney(amountDue.lowered, currency, language),
+    due: formatMoney(amountDue.due, currency, language),
+    total: formatMoney(total, currency, language),
   };
   return (
     <Alert variant="warning">
@@ -113,7 +115,7 @@ export function Overpayment({
         <>
           <Alert variant="warning">
             <AlertDescription>
-              {t('amountDue.overpaid', { paid: formatMoney(overpaid.paid, currency), owed: formatMoney(overpaid.owed, currency) })}
+              {t('amountDue.overpaid', { paid: formatMoney(overpaid.paid, currency, language), owed: formatMoney(overpaid.owed, currency, language) })}
             </AlertDescription>
           </Alert>
           {canWrite ? (
@@ -124,7 +126,7 @@ export function Overpayment({
       {overpaymentReturns.length > 0 ? (
         <ul className="space-y-1">
           {overpaymentReturns.map((row) => {
-            const said = t('overpayment.returned', { amount: formatMoney(row.amount, currency), date: formatDate(row.returnedOn, language) });
+            const said = t('overpayment.returned', { amount: formatMoney(row.amount, currency, language), date: formatDate(row.returnedOn, language) });
             return (
               <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>{said}</span>

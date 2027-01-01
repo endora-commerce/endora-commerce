@@ -49,4 +49,11 @@ export interface ProjectValueState {
   name?: string | null;
   taskTitles?: string[];
   fileName?: string | null;
+  /**
+   * `specs/223-project-value-and-parties/` FR-034 — an Organization role's names as
+   * they were at the write (`organization_role_set`), `null` for none; and, for a
+   * create, the same per Organization id. History keeps them through a rename.
+   */
+  organizationRole?: { name: Record<string, string>; defaultName: string } | null;
+  organizationRoles?: Record<string, { name: Record<string, string>; defaultName: string }>;
 }

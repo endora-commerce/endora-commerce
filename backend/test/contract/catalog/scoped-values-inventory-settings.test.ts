@@ -65,6 +65,29 @@ describe('180 WP-4 — the Inventory tab settings in the scoped save', () => {
     );
   });
 
+  it('refuses defined_order without a warehouse in the list, in both saves (#3920)', async () => {
+    const id = await fx.product({});
+    const list = ['00000000-0000-4000-8000-0000001800a1'];
+    const save = async (product: Record<string, unknown>) => {
+      const response = await h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/admin/catalog/products/${id}`,
+        cookies: { b2b_session: 'stub-admin-session' },
+        payload: product,
+      });
+      return [response.statusCode, (response.json() as { error?: { code: string } }).error?.code];
+    };
+    const REFUSED = [422, 'FULFILMENT_WAREHOUSE_ORDER_REQUIRED'];
+    expect(await save({ fulfilmentStrategy: 'defined_order' })).toEqual(REFUSED);
+    const scoped = await fx.put(id, {}, { product: { fulfilmentStrategy: 'defined_order', fulfilmentStrategyWarehouseOrder: [] } });
+    expect([scoped.statusCode, scoped.json().error?.code]).toEqual(REFUSED);
+    expect(await save({ fulfilmentStrategy: 'defined_order', fulfilmentStrategyWarehouseOrder: list })).toEqual([200, undefined]);
+    expect(await save({ fulfilmentStrategyWarehouseOrder: null })).toEqual(REFUSED);
+    // One stored so before does not hold up the rest.
+    await fx.sql(`update products set fulfilment_strategy_warehouse_order = null where id = ?`, [id]);
+    expect(await save({ backorderEnabled: true })).toEqual([200, undefined]);
+  });
+
   it('clears the threshold and the strategy with null', async () => {
     const id = await fx.product({});
     await fx.save(id, {}, { product: { lowStockThreshold: 3, fulfilmentStrategy: 'any' } });

@@ -14,6 +14,7 @@ import { dueSoonUntil, nothingComesBack, reimbursementDueAt, reimbursementState 
 import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { adminNameOf } from './authorizer-names.js';
+import { storedDifferenceOf, type LateDifference } from './late-difference.js';
 
 export interface ReturnReimbursementServiceDeps {
   commandBus: Pick<CommandBus, 'run'>;
@@ -136,25 +137,50 @@ function notFound(): HttpError {
 export const isPayoutPending = (refund: Pick<Refund, 'payoutDue' | 'paidOutAt'> | null): boolean =>
   refund?.payoutDue === true && refund.paidOutAt == null;
 
-/** The deadline as a row of the list shows it, or `null` when there is nothing left to do about it. */
-export function reimbursementOf(rc: ReturnCase, at: { payoutPending: boolean; closed: boolean; now: Date; nothingOwed?: boolean }): ReturnReimbursement | null {
-  const state = reimbursementState({ ...caseFacts(rc), ...at }, at.now);
-  if (state === null || state === 'reimbursed') return null;
-  return { state, dueAt: rc.reimbursementDueAt!.toISOString(), pastDue: rc.reimbursementDueAt!.getTime() < at.now.getTime() };
+/** What the deadline is judged at; `difference` absent: the case's stored judgement of a late payment (issue #3887). */
+interface DeadlineAt {
+  payoutPending: boolean;
+  closed: boolean;
+  now: Date;
+  nothingOwed?: boolean;
+  /** Issue #3887 — a difference a late payment left owed, judged now; `null`: none. */
+  difference?: Pick<LateDifference, 'owed' | 'dueAt'> | null;
 }
+
+/** The deadline as a row of the list shows it, or `null` when there is nothing left to do about it. */
+export function reimbursementOf(rc: ReturnCase, at: DeadlineAt): ReturnReimbursement | null {
+  const { difference: judged, ...facts } = at;
+  const difference = judged === undefined ? storedDifferenceOf(rc) : judged;
+  const state = reimbursementState({ ...caseFacts(rc), ...facts, differenceDueAt: difference?.dueAt ?? null }, at.now);
+  if (state === null || state === 'reimbursed') return null;
+  const dueAt = difference?.dueAt ?? rc.reimbursementDueAt!;
+  return {
+    state,
+    dueAt: dueAt.toISOString(),
+    pastDue: dueAt.getTime() < at.now.getTime(),
+    ...(difference ? { differenceOwed: difference.owed } : {}),
+  };
+}
+
+/** The deadline that runs for the case: a late payment's difference, else the withdrawal's own (issue #3887). */
+export const runningDueAt = (rc: ReturnCase): Date | null => storedDifferenceOf(rc)?.dueAt ?? rc.reimbursementDueAt ?? null;
 
 /** The deadline as the case shows it to the operator; `null` on a case that has none. */
 export async function reimbursementDetailOf(
   rc: ReturnCase,
-  at: { payoutPending: boolean; closed: boolean; now: Date; nothingOwed?: boolean },
+  at: Omit<DeadlineAt, 'difference'> & { difference?: LateDifference | null },
   adminUsers: Pick<AdminUserReadPort, 'findByIds'> | undefined,
 ): Promise<ReturnReimbursementDetail | null> {
   if (rc.consumerWithdrawal !== true || !rc.reimbursementDueAt) return null;
   const open = reimbursementOf(rc, at);
+  const { difference: _, ...facts } = at;
+  const owed = open?.differenceOwed !== undefined ? at.difference : null;
   return {
-    state: open?.state ?? reimbursementState({ ...caseFacts(rc), ...at }, at.now),
-    dueAt: rc.reimbursementDueAt.toISOString(),
+    state: open?.state ?? reimbursementState({ ...caseFacts(rc), ...facts }, at.now),
+    dueAt: open?.dueAt ?? rc.reimbursementDueAt.toISOString(),
     pastDue: open?.pastDue ?? false,
+    ...(open?.differenceOwed !== undefined ? { differenceOwed: open.differenceOwed } : {}),
+    ...(owed ? { differencePaidAt: owed.paidAt.toISOString() } : {}),
     ...(at.nothingOwed && !rc.resolutionType && !rc.settlementDecidedAt && !at.closed ? { nothingOwed: true as const } : {}),
     // Lost on a marked case whose customer's data was erased before issue #3778.
     receivedAt: rc.withdrawalReceivedAt?.toISOString() ?? (rc.withdrawalMarkedAt ? null : rc.submittedAt.toISOString()),
@@ -210,13 +236,22 @@ export async function reimbursementWhere(
   at: { terminalCodes: string[]; now: Date },
 ): Promise<FilterQuery<ReturnCase>> {
   const unsettled = { resolutionType: null, settlementDecidedAt: null, nothingOwed: false, statusCode: { $nin: at.terminalCodes } };
+  // Issue #3887 — settled with nothing paid out, and a late payment left a difference owed: judged by its own date.
+  const owed = { resolutionType: { $ne: null }, differenceOwed: { $ne: null }, differenceDueAt: { $ne: null } };
   const goodsIn = { $or: [{ goodsReceivedAt: { $ne: null } }, { returnProofAt: { $ne: null } }, { goodsNotExpected: true }] };
+  const noGoods = { goodsReceivedAt: null, returnProofAt: null, goodsNotExpected: false };
   const soon = dueSoonUntil(at.now);
+  const dated = (due: Record<string, Date>): FilterQuery<ReturnCase> => ({
+    $or: [
+      { $and: [unsettled, goodsIn, { reimbursementDueAt: due }] },
+      { $and: [owed, goodsIn, { differenceDueAt: due }] },
+    ],
+  });
   const conditions: Record<ReimbursementFilter, () => FilterQuery<ReturnCase> | Promise<FilterQuery<ReturnCase>>> = {
-    awaiting_goods: () => ({ ...unsettled, goodsReceivedAt: null, returnProofAt: null, goodsNotExpected: false }),
-    on_track: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $gt: soon } }] }),
-    due_soon: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $gte: at.now, $lte: soon } }] }),
-    overdue: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $lt: at.now } }] }),
+    awaiting_goods: () => ({ $or: [{ ...unsettled, ...noGoods }, { ...owed, ...noGoods }] }),
+    on_track: () => dated({ $gt: soon }),
+    due_soon: () => dated({ $gte: at.now, $lte: soon }),
+    overdue: () => dated({ $lt: at.now }),
     payout_pending: async () => ({ resolutionType: { $ne: null }, id: { $in: [...(await payoutsPending(em))] } }),
     settlement_unfinished: () => ({ resolutionType: null, settlementDecidedAt: { $ne: null } }),
   };

@@ -70,6 +70,8 @@ otworzyć z palety poleceń (⌘K / CTRL+K, **Nowe pole niestandardowe**):
      **Usuń**.
    Opcje zapisują się razem z polem, więc nic nie zostaje zapisane przed naciśnięciem **Dodaj pole**.
 4. **Reguły**
+   - **Adres internetowy** — dostępne dla pola typu *Tekst*. Jego wartości są pokazywane jako linki.
+     Zobacz [Pola z adresem internetowym](#web-address-fields).
    - **Wymagane** — rekordu nie da się zapisać bez wartości.
    - **Kto widzi wartość** — *Wewnętrzne* (tylko administratorzy, domyślnie) albo *Klient* (wartość
      trafia też do klienta w sklepie oraz do integracji korzystających z zewnętrznego API).
@@ -125,6 +127,7 @@ i typ są pokazane jako stały tekst; resztę można zmienić:
   - **Dodaj opcję** — z zapisaną wartością, której nie używa inna opcja, i etykietami.
   **Zapisana wartość** opcji nigdy się nie zmienia — to ją przechowują rekordy — więc zmiana
   etykiety opcji nie psuje żadnego rekordu ani filtra.
+- **Adres internetowy**, dla pola typu *Tekst*. Zobacz [Pola z adresem internetowym](#web-address-fields).
 - **Wymagane** — po włączeniu formularz wyjaśnia skutki: istniejące rekordy zachowują swoje wartości,
   a rekord bez wartości tego pola będzie jej wymagał przy następnej edycji jego pól
   niestandardowych. Nic nie jest uzupełniane automatycznie.
@@ -148,6 +151,36 @@ odczytu, z linkiem do ekranu, na którym się nim zarządza.
 **Czego nie da się zmienić.** Klucz, typ rekordu i typ są stałe po utworzeniu pola; żeby je zmienić,
 utwórz nowe pole. Opcji w użyciu nie można usunąć. Żadna edycja nie zmienia wartości, którą rekord
 już ma.
+
+## Pola z adresem internetowym {#web-address-fields}
+
+Niektóre rekordy mają swoją stronę w innym systemie — ten sam klient w CRM, projekt w repozytorium
+dokumentów. Oznacz pole typu *Tekst* jako **Adres internetowy**, wklej do niego adres tej strony, a
+otworzysz ją jednym kliknięciem.
+
+- **Gdzie jest linkiem.** W panelu pól niestandardowych każdego rekordu, który go pokazuje —
+  projektów, zamówień, zapytań ofertowych, klientów, organizacji, szans sprzedażowych i zadań — oraz
+  na liście pól projektu dla osoby, która może projekt tylko przeglądać. Link otwiera się w nowej
+  karcie i nie daje drugiej stronie dostępu do strony panelu. Gdy pole można edytować, pole do
+  zmiany wartości zostaje, a zapisany adres jest pokazany obok jako link. W innych miejscach —
+  notatkach, historii, kartach, dokumentach, na liście pól szansy sprzedażowej dla osoby, która może
+  szansę tylko przeglądać, w sklepie i API — wartość jest pokazywana jako zwykły tekst.
+- **Co można zapisać.** Pełny adres zaczynający się od `http://` lub `https://`, najwyżej 2 048
+  znaków: bez nazwy użytkownika i hasła, bez spacji i ukośników wstecznych oraz bez niewidocznych
+  znaków, na przykład takiego, który odwraca kierunek tekstu. Wszystko inne jest odrzucane przy
+  zapisie, przy polu, na każdym typie rekordu — także wartość wpisana przez kupującego w sklepie,
+  który dostaje tę samą regułę.
+  Pusta wartość jest dozwolona, chyba że pole jest wymagane.
+- **Adres z literami spoza alfabetu łacińskiego** w domenie (`bücher.example`) jest przyjmowany.
+  Taka domena może wyglądać jak inna, dlatego za linkiem pokazana jest domena w postaci, w jakiej
+  odwiedzi ją przeglądarka (`xn--bcher-kva.example`), tak samo jak dla domeny zapisanej kodami `%`.
+- **Oznaczenie pola, które jest już w użyciu,** zachowuje wszystkie zapisane wartości. Wartość, która
+  nie jest adresem, jest pokazywana jako zwykły tekst i nie blokuje zapisu pozostałych pól rekordu;
+  jest odrzucana dopiero wtedy, gdy ktoś ją zmieni. Wartość przenoszona z zapytania ofertowego,
+  zamówienia lub szansy sprzedażowej, która nie jest adresem, nie jest przenoszona — jak każda
+  wartość, której pole docelowe nie może przyjąć.
+- **Zdjęcie oznaczenia** zachowuje wartości; znów są pokazywane jako zwykły tekst. Zmiana typu pola
+  na inny niż *Tekst* zdejmuje oznaczenie.
 
 ## Dostęp w panelu
 
@@ -469,8 +502,8 @@ przywrócenie i cofnięcie jest audytowaną zmianą z wartościami przed i po.
 | --- | --- | --- |
 | `GET /api/v1/admin/custom-fields/entity-types` | `custom_fields:read` | Obecnie dostępne typy encji, każdy z `listFilter`: czy jego pola mogą być filtrami list, `carryTargets`: typy, do których jego pola mogą przenosić wartości, bez typu, którego moduł jest wyłączony, oraz `customerInputSurfaces`: powierzchnie danych od kupującego, na których można otworzyć jego pola (`organization.register` i `organization.account` dla `organization`, `organization.register` dla `customer`, w pozostałych przypadkach `[]`). |
 | `GET /api/v1/admin/custom-fields/definitions?entityType=…` | `custom_fields:read` | Pola danego typu, każde z `listFilter` i `carryTo` — typami, do których przenosi wartość (bez typu, którego moduł jest wyłączony). |
-| `POST /api/v1/admin/custom-fields/definitions` | `custom_fields:write` | Tworzy pole; `listFilter` jest opcjonalne, a dla typu, który go nie obsługuje, odrzucane z `422`; `carryTo` jest opcjonalne (domyślnie `[]`); `customerInput` (powierzchnie, na których pole jest otwarte, domyślnie `[]`) i `adminAccess` (`edit`, `read` lub `hidden`, domyślnie `edit`) są opcjonalne. |
-| `PATCH /api/v1/admin/custom-fields/definitions/:id` | `custom_fields:write` | Zmienia `labelDefault`, `label`, `required`, `audience`, `listFilter`, `carryTo` (całą nową listę), `customerInput` (całą nową listę) lub `adminAccess`; nieobecne pola zostają bez zmian. Oceniany jest tylko **nowo dodany** element `carryTo`, więc ponowne wysłanie przenoszenia, które w międzyczasie stało się niezgodne, jest przyjmowane, a element wskazujący wyłączony moduł zostaje zachowany niezależnie od wysłanej listy. |
+| `POST /api/v1/admin/custom-fields/definitions` | `custom_fields:write` | Tworzy pole; `listFilter` jest opcjonalne, a dla typu, który go nie obsługuje, odrzucane z `422`; `carryTo` jest opcjonalne (domyślnie `[]`); `customerInput` (powierzchnie, na których pole jest otwarte, domyślnie `[]`) i `adminAccess` (`edit`, `read` lub `hidden`, domyślnie `edit`) są opcjonalne; `webAddress` jest opcjonalne (domyślnie `false`) i odrzucane dla pola innego niż `text`. |
+| `PATCH /api/v1/admin/custom-fields/definitions/:id` | `custom_fields:write` | Zmienia `labelDefault`, `label`, `required`, `audience`, `listFilter`, `webAddress`, `carryTo` (całą nową listę), `customerInput` (całą nową listę) lub `adminAccess`; nieobecne pola zostają bez zmian, a zmiana `valueType` na inny niż `text` ustawia `webAddress` na `false`. Oceniany jest tylko **nowo dodany** element `carryTo`, więc ponowne wysłanie przenoszenia, które w międzyczasie stało się niezgodne, jest przyjmowane, a element wskazujący wyłączony moduł zostaje zachowany niezależnie od wysłanej listy. |
 | `POST`, `PATCH`, `DELETE …/definitions/:id/options[/:optionId]` | `custom_fields:write` | Dodaje, zmienia (etykiety, `isDefault`, `sortOrder` — nigdy `value`) lub usuwa opcję. `409` dla opcji w użyciu. |
 | `GET /api/v1/admin/custom-fields/forms`, `GET …/forms/:formId` | `custom_fields:read` | Zadeklarowane formularze oraz warstwy, blokady i wiersze operatora jednego formularza (*Układ formularzy*); `404` dla formularza, którego nie deklaruje żaden moduł. |
 | `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | Ustawia układ operatora dla wybranych pól formularza; każdy wpis to cały stan operatora pola z odczytaną `version` (`0`, gdy brak wiersza); odpowiada wierszami formularza i `operationId` do cofnięcia. `422` `FORM_LAYOUT_OVERRIDE_INVALID` z `details[].path` i `code`, `409` `FORM_LAYOUT_VERSION_CONFLICT`. |
@@ -478,7 +511,12 @@ przywrócenie i cofnięcie jest audytowaną zmianą z wartościami przed i po.
 | `POST …/forms/operations/:operationId/undo` | `custom_fields:forms` | Cofa ustawienie albo przywrócenie, pole po polu; odpowiada `undoStatus` i pominiętymi `conflicts`. `409` `FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. |
 | `GET /api/v1/custom-fields/input-surfaces/:surface` | brak — anonimowo, także w sklepie zamkniętym dla anonimowych odwiedzających | Pola otwarte na powierzchni danych od kupującego, dla każdego typu encji w ich kolejności: `key`, `valueType`, `required`, `label` i `label` opcji w języku żądania (z etykietą domyślną, gdy brak tłumaczenia), `options` i `sortOrder`. Nigdy zapisana wartość, widoczność, dostęp w panelu ani pole wewnętrzne. Nieznana powierzchnia daje `200` z `entities: {}`. |
 
-Każda definicja zwraca `customerInput` i `adminAccess`. `adminAccess` odczytują wyłącznie panele
+Każda definicja zwraca `customerInput`, `adminAccess` i `webAddress`. Zapis rekordu, który zmienia
+wartość pola z `webAddress` na cokolwiek innego niż pełny adres `http` lub `https`, jest odrzucany
+odpowiedzią modułu rekordu `422` `CUSTOM_FIELD_VALUE_INVALID`, której wpis wskazuje pole z kodem
+`wrong_type`; zapisana wartość pominięta w zapisie albo wysłana bez zmian jest przyjmowana.
+Odpowiedzi zawierają zapisany tekst bez zmian: `webAddress` nie zmienia żadnej wartości, którą
+dostaje klient API lub kupujący. `adminAccess` odczytują wyłącznie panele
 administracyjne: żaden endpoint nie przyjmuje, nie zwraca, nie filtruje, nie eksportuje ani nie
 audytuje wartości inaczej z jego powodu.
 
@@ -487,6 +525,7 @@ audytuje wartości inaczej z jego powodu.
 | Status | Kod | Kiedy | `details` |
 | --- | --- | --- | --- |
 | `404` | `CUSTOM_FIELD_NOT_FOUND` | pole nie istnieje | — |
+| `400` | `VALIDATION_FAILED` | `webAddress: true` dla pola innego niż `text`, także gdy to samo żądanie zmienia typ | jeden wpis z `path` `webAddress` |
 | `409` | `CUSTOM_FIELD_KEY_CONFLICT` | utworzenie pola z kluczem, którego typ rekordu już używa | — |
 | `409` | `CUSTOM_FIELD_HOST_MANAGED` | utworzenie, zmiana lub usunięcie pola typu rekordu, którym zarządza inny moduł (produkty, w **Katalog → Atrybuty**), albo typu, którego moduł jest wyłączony | — |
 | `409` | `CUSTOM_FIELD_OPTION_IN_USE` | usunięcie opcji, którą ma jeszcze któryś rekord | `value`, `label` — zapisana wartość i domyślna etykieta opcji |

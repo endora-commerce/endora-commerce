@@ -400,6 +400,7 @@ export function EventsTab(props: OpportunityTabProps): ReactNode {
             setAnnouncement(t(`events.saved.${mode}`, { name: saved.name }));
             void reread();
           }}
+          onStale={(): void => void reread()}
           onClose={(): void => setDialog(null)}
         />
       ) : null}

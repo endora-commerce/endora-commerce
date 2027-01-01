@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { statusBadgeStyle, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EditorSection } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { moneyLabel } from '../lib/labels.js';
 import { useQuoteOpportunity } from '../zones/use-quote-opportunity.js';
 import { AssigneeName } from './AssigneeName.js';
@@ -22,17 +22,20 @@ import { QuoteLedNotice, useQuoteLedNoticeReason } from './QuoteLedNotice.js';
  */
 export function QuoteLedOpportunityPanel(props: {
   quoteRequestId: string;
+  /** The quote's version on screen: a new one reads the stage, owner and value again. */
+  quoteRequestVersion?: number | undefined;
   /**
    * The panel as it is outside the mode, for a quote the mode does not manage: a pre-mode 1:1
    * link (research R-14 A-8 — classic, beside the tabs), or a server that answers the mode off.
    */
   classic: ReactNode;
 }): ReactNode {
-  const { quoteRequestId, classic } = props;
+  const { quoteRequestId, quoteRequestVersion, classic } = props;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
-  const { state, reload, accept } = useQuoteOpportunity(quoteRequestId);
+  const { state, reload, accept } = useQuoteOpportunity(quoteRequestId, quoteRequestVersion);
   const noticeReason = useQuoteLedNoticeReason();
 
   const unmanaged =
@@ -80,7 +83,7 @@ export function QuoteLedOpportunityPanel(props: {
             </div>
             <div>
               <dt className="text-muted-foreground">{t('orderPanel.field.value')}</dt>
-              <dd className="tabular-nums">{moneyLabel(state.opportunity.value, state.opportunity.currency)}</dd>
+              <dd className="tabular-nums">{moneyLabel(state.opportunity.value, state.opportunity.currency, language)}</dd>
             </div>
             {state.opportunity.payerOrganization ? (
               <div>

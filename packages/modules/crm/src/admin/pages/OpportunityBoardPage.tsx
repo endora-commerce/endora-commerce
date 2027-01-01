@@ -43,7 +43,7 @@ import {
   type BoardFilters,
 } from '../lib/board-fields.js';
 import { errorMessage, isRefusedOutcome, workflowStatusLabel } from '../lib/labels.js';
-import { withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
+import { opportunityLinkText, withBoardFilters, withoutOpportunityFilters } from '../lib/opportunity-address.js';
 import { QuoteLedNotice, useQuoteLedNoticeReason } from '../components/QuoteLedNotice.js';
 import { useAddressSearch, useOpportunityAddress } from '../lib/use-opportunity-address.js';
 
@@ -354,7 +354,7 @@ export function OpportunityBoardPage(): ReactNode {
             ? [
                 {
                   opportunityId: item.id,
-                  number: item.number,
+                  number: opportunityLinkText(item, item.number, t),
                   status: moved.status.name,
                   outcomes: refused,
                 },
@@ -363,14 +363,14 @@ export function OpportunityBoardPage(): ReactNode {
             : others;
         });
         if (announce) {
-          setNotice(t('board.move.done', { title: item.title, status: moved.status.name }));
+          setNotice(t('board.move.done', { title: opportunityLinkText(item, item.title, t), status: moved.status.name }));
         }
       } catch (failure) {
         setColumns((previous) =>
           previous ? relocate(previous, item.id, fromCode, Math.max(0, index ?? 0)) : previous,
         );
         setMoveRefusal({
-          title: item.title,
+          title: opportunityLinkText(item, item.title, t),
           status: target?.name ?? toCode,
           reason: errorMessage(failure, t('board.move.error'), t),
         });
@@ -698,7 +698,7 @@ export function OpportunityBoardPage(): ReactNode {
             onMove={(item, toCode, via): Promise<void> => move(item, toCode, via === 'menu')}
             onQuoteStageRefused={(item, to, reason): void => {
               setNotice('');
-              setMoveRefusal({ title: item.title, status: to.name, reason });
+              setMoveRefusal({ title: opportunityLinkText(item, item.title, t), status: to.name, reason });
             }}
             onShowMore={(statusCode): void => void showMore(statusCode)}
           />

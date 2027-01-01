@@ -234,7 +234,10 @@ export type ProductAvailabilityBand = z.infer<typeof productAvailabilityBandSche
 
 export const productAvailabilitySchema = z.object({
   band: productAvailabilityBandSchema,
+  /** Whether pieces are there. */
   inStock: z.boolean(),
+  /** Issue #3884 — nothing is left, and the product can be ordered all the same. Only with `inStock: false`. */
+  backorder: z.literal(true).optional(),
 });
 export type ProductAvailability = z.infer<typeof productAvailabilitySchema>;
 

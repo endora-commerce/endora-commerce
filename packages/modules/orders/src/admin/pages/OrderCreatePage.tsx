@@ -15,8 +15,7 @@ import {
   useAdminName,
   useAuth,
   useUnsavedChangesPrompt,
-  formatMoney as formatMoneyShared,
-  type FormatMoneyOptions,
+  formatMoney,
 } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -360,10 +359,6 @@ function customerLabel(c: AdminCustomerListItem): string {
   return name.length > 0 ? name : c.email;
 }
 
-function formatMoney(amount: number, currency: string, locale?: string, options?: FormatMoneyOptions): string {
-  return formatMoneyShared(amount, currency, locale, options);
-}
-
 /**
  * Debounced, server-side customer picker. Mirrors the catalog ProductPicker
  * pattern: searches `GET /api/v1/admin/customers?q=…` with a 250 ms debounce,
@@ -530,7 +525,7 @@ function AddressPicker(props: {
   const headingId = `${idPrefix}-heading`;
   return (
     <div className="space-y-2" role="group" aria-labelledby={headingId}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Names the group, and the saved-address picker while that is what the side shows. */}
         <Label
           id={headingId}
@@ -542,7 +537,7 @@ function AddressPicker(props: {
             saying which source is chosen (as the kit's ViewModeToggle). Pressing
             the source already chosen changes nothing, so a typed address or a
             picked one is never wiped by a second press. */}
-        <div className="flex gap-1" role="group" aria-label={t('orderCreate.address.mode.label')}>
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t('orderCreate.address.mode.label')}>
           <Button
             type="button"
             size="sm"
@@ -1206,7 +1201,7 @@ export function OrderCreatePage(): ReactNode {
   const summaryRow = (label: string, value: number, currency: string, strong = false): ReactNode => (
     <div className={`flex justify-between text-sm ${strong ? 'font-semibold' : ''}`}>
       <span className={strong ? '' : 'text-muted-foreground'}>{label}</span>
-      <span>{formatMoney(value, currency)}</span>
+      <span>{formatMoney(value, currency, language)}</span>
     </div>
   );
 
@@ -1547,10 +1542,10 @@ export function OrderCreatePage(): ReactNode {
                       ) : (
                         <>
                           <TableCell className="text-right text-muted-foreground">
-                            {line ? formatMoney(Number(line.unitPrice), line.currency, undefined, { unitPrice: true }) : null}
+                            {line ? formatMoney(Number(line.unitPrice), line.currency, language, { unitPrice: true }) : null}
                           </TableCell>
                           <TableCell className="text-right font-medium">
-                            {line ? formatMoney(line.lineTotal, line.currency) : null}
+                            {line ? formatMoney(line.lineTotal, line.currency, language) : null}
                           </TableCell>
                         </>
                       )}
@@ -1618,7 +1613,7 @@ export function OrderCreatePage(): ReactNode {
                 <AlertDescription>{t('orderCreate.notice.unavailableLines')}</AlertDescription>
               </Alert>
             ) : null}
-            {orderTotalRows(preview.summary, t).map((row) => (
+            {orderTotalRows(preview.summary, t, language).map((row) => (
               <Fragment key={row.key}>
                 {row.key === 'total' ? <Separator /> : null}
                 {summaryRow(row.label, row.amount, preview.summary.currency, row.key === 'total')}

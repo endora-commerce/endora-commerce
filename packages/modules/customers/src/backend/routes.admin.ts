@@ -48,7 +48,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { createCustomFieldsReadCheck, readCustomerHistory, type CustomerHistoryDeps } from './services/customer-history.js';
 import type { CustomerModerationService } from './services/customer-moderation-service.js';
@@ -201,7 +201,7 @@ export interface CustomersAdminDeps {
     readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
   };
   /** `customer_accounts`' register of consents to e-mails (issue #2986). */
-  communicationConsents: Pick<CommunicationConsentPort, 'history'>;
+  communicationConsents: Pick<CommunicationConsentPort, 'history' | 'proofKeeping'>;
   vatValidator: VatValidator;
   /**
    * `admin_users`' published impersonation seam. The "view as this customer"
@@ -506,6 +506,9 @@ export async function registerCustomersAdminRoutes(
           ? { userAgent: request.headers['user-agent'] }
           : {}),
         requestId: request.id,
+        // Issue #3912 — the storefront hand-off is issued for, and redeemable
+        // only on, the storefront of the channel this request resolved.
+        salesChannelId: currentSalesChannel()?.id ?? null,
       });
 
       setSessionCookie(reply, result.impersonationCookieValue, result.impersonationExpiresAt);
@@ -543,6 +546,12 @@ export async function registerCustomersAdminRoutes(
             firstName: result.impersonatedCustomerAccount.firstName,
             lastName: result.impersonatedCustomerAccount.lastName,
             organizationRole,
+          },
+          // Issue #3912 — the cookies above are the API host's; this link opens
+          // the support session on the storefront's own host.
+          storefrontHandoff: {
+            url: result.storefrontHandoff.url,
+            expiresAt: result.storefrontHandoff.expiresAt.toISOString(),
           },
         },
       };
@@ -702,7 +711,9 @@ export async function registerCustomersAdminRoutes(
     async (request, reply) => {
       await resolveModerationActor(request);
       const data = await deps.communicationConsents.history(request.params.id, await request.responseLanguage());
-      return reply.header('Cache-Control', 'private, no-store').send({ data });
+      // Issue #3755 — and how their proof is kept once the account is deleted, which the delete dialog names.
+      const proofKeeping = await deps.communicationConsents.proofKeeping();
+      return reply.header('Cache-Control', 'private, no-store').send({ data, proofKeeping });
     },
   );
 

@@ -15,7 +15,12 @@ import { Organization } from '../entities/organization.entity.js';
 import { runOrganizationWrite, taxIdExistsRefusal } from '../services/organization-write.js';
 import type { OrganizationRoleCache } from '../services/organization-role-cache.js';
 import type { OrganizationTreeService } from '../services/organization-tree-service.js';
-import { customFieldDifferences, fieldDifferences, organizationMergeRefusals } from './organization-merge-rules.js';
+import {
+  customFieldDifferences,
+  fieldDifferences,
+  organizationMergeRefusals,
+  refusedCustomFieldFills,
+} from './organization-merge-rules.js';
 import type { OrganizationMergeNotifier } from './organization-merge-notifier.js';
 import { structureCounts } from './organization-merge-structure.js';
 
@@ -62,7 +67,11 @@ export class OrganizationMergeHost implements MergeHostImplementation<'organizat
     return {
       refusals,
       fields: fieldDifferences(survivor, loser),
-      customFields: customFieldDifferences(survivor, loser),
+      customFields: customFieldDifferences(
+        survivor,
+        loser,
+        await refusedCustomFieldFills(this.deps.customFieldValues?.(), survivor, loser),
+      ),
       counts: await structureCounts(em, input.survivorId, input.loserId),
       warnings: [],
     };

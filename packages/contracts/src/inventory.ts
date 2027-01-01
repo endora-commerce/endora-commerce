@@ -1086,6 +1086,17 @@ export function resolveEffectiveFulfilmentStrategy(
   return channelDefault;
 }
 
+/**
+ * Whether a layer chooses `defined_order` and lists no warehouse (issue #3920). It is refused where it is
+ * saved; one that is stored all the same takes stock as `default_first` does.
+ */
+export function definedOrderWithoutWarehouses(
+  strategy: string | null | undefined,
+  warehouseOrder: readonly string[] | null | undefined,
+): boolean {
+  return strategy === 'defined_order' && (warehouseOrder ?? []).length === 0;
+}
+
 export interface CandidateWarehouse {
   warehouseId: string;
   warehouseCode: string;
@@ -1108,7 +1119,7 @@ export interface ResolveAllocationsInput {
   quantity: number;
   candidateWarehouses: CandidateWarehouse[];
   strategy: FulfilmentStrategy;
-  /** When `defined_order`, the configured warehouse-id list to walk. */
+  /** When `defined_order`, the configured warehouse-id list to walk; an empty one walks as `default_first`. */
   warehouseOrder?: string[];
   /**
    * When the product allows backorder, lines that cannot be fully fulfilled
@@ -1116,6 +1127,18 @@ export interface ResolveAllocationsInput {
    * against the first-choice warehouse.
    */
   backorderEnabled: boolean;
+}
+
+/**
+ * Whether a product may be ordered with nothing left (issue #3884): its own `backorderEnabled` and the
+ * channel's `inventory.allow_negative_stock`, both. The one rule of the shop's stock answer, the basket
+ * check, the placement, the feeds and the external catalogue API.
+ */
+export function mayOrderBelowZero(
+  product: { backorderEnabled?: boolean | undefined } | null | undefined,
+  allowNegativeStock: boolean,
+): boolean {
+  return allowNegativeStock && product?.backorderEnabled === true;
 }
 
 export type AllocationOutcome =
@@ -1135,7 +1158,8 @@ export type AllocationOutcome =
  * if that warehouse cannot fully satisfy the requested quantity.
  */
 export function resolveAllocations(input: ResolveAllocationsInput): AllocationOutcome {
-  const { quantity, strategy, candidateWarehouses, backorderEnabled } = input;
+  const { quantity, candidateWarehouses, backorderEnabled } = input;
+  const strategy = definedOrderWithoutWarehouses(input.strategy, input.warehouseOrder) ? 'default_first' : input.strategy;
   if (candidateWarehouses.length === 0) {
     // No warehouses at all: even a backorder has nothing to be flagged against.
     return { ok: false, reason: 'insufficient_stock' };
@@ -1158,17 +1182,12 @@ export function resolveAllocations(input: ResolveAllocationsInput): AllocationOu
         .sort(
           (a, b) => a.available - b.available || a.warehouseCode.localeCompare(b.warehouseCode),
         );
-      return pickFirstWhole(quantity, candidates, backorderEnabled);
+      // Nobody has enough: a backorder goes where the most pieces are (issue #3917).
+      return pickFirstWhole(quantity, candidates.length > 0 ? candidates : sortByMostStock(candidateWarehouses), backorderEnabled);
     }
 
-    case 'highest_stock_first': {
-      const candidates = candidateWarehouses
-        .filter((w) => w.available >= quantity)
-        .sort(
-          (a, b) => b.available - a.available || a.warehouseCode.localeCompare(b.warehouseCode),
-        );
-      return pickFirstWhole(quantity, candidates, backorderEnabled);
-    }
+    case 'highest_stock_first':
+      return pickFirstWhole(quantity, sortByMostStock(candidateWarehouses), backorderEnabled);
 
     case 'defined_order': {
       const order = input.warehouseOrder ?? [];
@@ -1183,6 +1202,10 @@ export function resolveAllocations(input: ResolveAllocationsInput): AllocationOu
 
 function sortByCode(list: CandidateWarehouse[]): CandidateWarehouse[] {
   return [...list].sort((a, b) => a.warehouseCode.localeCompare(b.warehouseCode));
+}
+
+function sortByMostStock(list: CandidateWarehouse[]): CandidateWarehouse[] {
+  return [...list].sort((a, b) => b.available - a.available || a.warehouseCode.localeCompare(b.warehouseCode));
 }
 
 function pickFirstWhole(
@@ -1285,6 +1308,9 @@ export interface InventoryFulfilmentPlanningPort {
  * stock is not managed for it. That is what makes the result usable as a map —
  * a caller can tell "no stock" from "not asked about".
  *
+ * `backorder` is there only with `inStock: false`: nothing is left, and an order on the channel takes the
+ * product all the same ({@link mayOrderBelowZero}, issue #3884). Left out, the product is sold out.
+ *
  * The shape was declared inline in a composition root's local type and in this
  * module's own cradle, twice, and the `providePort` call carried no type
  * argument at all — so a consumer resolving it had nothing to name and
@@ -1306,7 +1332,7 @@ export interface InventoryAvailabilityPort {
     salesChannelId: string,
     /** The organization the answer is for, whose own warehouses narrow the channel's (issue #3840). */
     organizationId?: string | null,
-  ): Promise<Map<string, { band: StockDisplayBand; inStock: boolean }>>;
+  ): Promise<Map<string, { band: StockDisplayBand; inStock: boolean; backorder?: true }>>;
   /**
    * The same `inStock`, for a variant (issue #3571): the product's stock while its variants share
    * it, the variant's own once the product counts stock per variant. By variant id, with an entry
@@ -1315,5 +1341,5 @@ export interface InventoryAvailabilityPort {
   resolveVariantAvailability(
     variants: ReadonlyArray<{ productId: string; variantId: string }>,
     salesChannelId: string,
-  ): Promise<Map<string, { inStock: boolean }>>;
+  ): Promise<Map<string, { inStock: boolean; backorder?: true }>>;
 }

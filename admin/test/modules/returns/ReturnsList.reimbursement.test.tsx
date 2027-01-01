@@ -134,6 +134,14 @@ describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', 
     expect(screen.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
   });
 
+  it('gives the submission time on the cards in the shop’s time zone, as the case page does (#3869)', async () => {
+    withViewportWidth(390);
+    await renderList();
+    expect(screen.queryByRole('table')).toBeNull();
+    // One time on each of the two cards.
+    expect(screen.getAllByText(/Nov 1, 2026, 11:00.AM \(Europe\/Warsaw\)$/)).toHaveLength(2);
+  });
+
   it('leaves it off the cards of a page without a withdrawal', async () => {
     api.get.mockImplementation(async (path: string) => {
       if (path.startsWith('/api/v1/admin/returns/statuses')) return { data: { statuses: [], transitions: [] } };
@@ -197,5 +205,29 @@ describe('ReturnsList — no product is marked as returnable (#905)', () => {
     [noneReturnable, rows] = [none, shown];
     await renderList();
     expect(warning()).toBeNull();
+  });
+});
+
+describe('ReturnsList — a difference a late payment left owed (#3887)', () => {
+  it('names the difference as the amount of the row, not what the settlement lowered', async () => {
+    const late = {
+      ...OVERDUE,
+      id: 'cccccccc-0000-4000-8000-000000000003',
+      reference: '#CCCCCCCC',
+      kind: 'return',
+      orderId: '00000000-0000-4000-8000-000000000009',
+      offPlatform: false,
+      guest: false,
+      resolutionType: 'refund',
+      totalRefundAmount: 100,
+      refundLowered: { amount: 100, what: 'amount_due', givenBack: 0 },
+      reimbursement: { state: 'overdue', dueAt: '2026-11-15T22:59:59.999Z', pastDue: true, differenceOwed: 60 },
+    };
+    rows = [ROW, late];
+    await renderList();
+    const row = within(screen.getAllByRole('link', { name: '#CCCCCCCC' })[0]!.closest('tr')!);
+    expect(row.getByText(/^PLN.60\.00 owed after a late payment$/)).toBeInTheDocument();
+    expect(row.queryByText(/Nothing paid out/)).toBeNull();
+    expect(row.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
   });
 });

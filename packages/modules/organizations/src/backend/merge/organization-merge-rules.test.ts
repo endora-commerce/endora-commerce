@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { webAddressHref, type CustomFieldValuePort } from '@endora-commerce/contracts';
 import {
   customFieldDifferences,
   fieldDifferences,
   mergedSurvivorFields,
   organizationMergeRefusals,
+  refusedCustomFieldFills,
   resolvedCustomFieldValues,
   type MergeableOrganization,
 } from './organization-merge-rules.js';
@@ -169,6 +171,37 @@ describe('custom-field values (FR-031)', () => {
     const l = org(L, { customFieldValues: { tags: ['b', 'c'] } });
     expect(resolvedCustomFieldValues(s, l, {})).toEqual({ tags: ['a'] });
     expect(resolvedCustomFieldValues(s, l, { tags: 'loser' })).toEqual({ tags: ['b', 'c'] });
+  });
+});
+
+describe('a default fill the value service refuses (feature 223, FR-046)', () => {
+  // `site` is marked as a web address; the service refuses a changed value that is not one, with
+  // the shape `validateAndMerge` throws. `note` is plain text.
+  const values: Pick<CustomFieldValuePort, 'validateAndMerge'> = {
+    validateAndMerge: async (_type, current, patch) => {
+      const site = patch?.['site'];
+      if (site !== undefined && site !== current['site'] && webAddressHref(site) === null) {
+        throw Object.assign(new Error('refused'), {
+          name: 'CustomFieldValidationError',
+          errors: [{ field: 'site', code: 'wrong_type', message: 'Not a web address.' }],
+        });
+      }
+      return { ...current, ...patch };
+    },
+  };
+  const survivor = org(S, { customFieldValues: { site: '', note: '' } });
+  const loser = org(L, { customFieldValues: { site: 'see the old CRM', note: 'kept' } });
+
+  it('keeps the survivor’s value by default, still lists the difference, and fills the rest', async () => {
+    const refused = await refusedCustomFieldFills(values, survivor, loser);
+    expect(customFieldDifferences(survivor, loser, refused).map((d) => `${d.key}:${d.default}`)).toEqual([
+      'note:loser',
+      'site:survivor',
+    ]);
+    const resolved = resolvedCustomFieldValues(survivor, loser, {}, refused);
+    expect(resolved).toEqual({ site: '', note: 'kept' });
+    // What start and finalize then write is accepted.
+    await expect(values.validateAndMerge('organization', survivor.customFieldValues, resolved)).resolves.toBeDefined();
   });
 });
 

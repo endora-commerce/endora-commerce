@@ -20,10 +20,13 @@ import {
   RowActionMenu,
   RowActionMenuItem,
   SavedViewsControl,
+  SelectionBar,
   sanitizeCustomFieldFilters,
+  selectionColumn,
   toCustomFieldFiltersParam,
   useCustomFieldListFilterFields,
   useListPagination,
+  useRowSelection,
   withCustomFieldFilter,
   writeCustomFieldFilterParams,
 } from '@endora-commerce/admin-kit/components';
@@ -230,7 +233,6 @@ export function OrdersList(): ReactNode {
   /** Prefix of the folded filters' ids, so each label names its control. */
   const filterId = useId();
   const [visibleColumnIds, setVisibleColumnIds] = useState<ColumnId[]>(DEFAULT_VISIBLE);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   /** The orders the status dialog is open for: the selection, or the one row its menu was opened on. */
   const [statusDialogIds, setStatusDialogIds] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -312,6 +314,10 @@ export function OrdersList(): ReactNode {
     debouncedText,
   ]);
 
+  const rowIds = useMemo(() => rows.map((r) => r.id), [rows]);
+  const selection = useRowSelection({ rowIds, resetKey: queryString });
+  const { selectedIds, clear: clearSelection } = selection;
+
   const refresh = useCallback(async (): Promise<void> => {
     const current = ++requestSequence.current;
     setLoading(true);
@@ -325,7 +331,7 @@ export function OrdersList(): ReactNode {
       syncTotal(res.pagination.total);
       setCounts(res.counts ?? {});
       setPaymentStatusCounts(res.paymentStatusCounts ?? {});
-      setSelected(new Set());
+      clearSelection();
     } catch (err) {
       if (current !== requestSequence.current) return;
       const refused = customFieldFilterRefusal(err);
@@ -343,7 +349,7 @@ export function OrdersList(): ReactNode {
         setAnswered(current);
       }
     }
-  }, [queryString, syncTotal, t]);
+  }, [queryString, syncTotal, clearSelection, t]);
 
   // Once the offered fields are known, options removed since a link was made
   // are dropped from it; an unknown key stays, for the server to refuse.
@@ -408,16 +414,6 @@ export function OrdersList(): ReactNode {
     [statuses],
   );
 
-  const toggleOne = (id: string): void =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)));
-
   /** A new status change starts: the previous change's result no longer applies. */
   const openStatusDialog = (orderIds: string[]): void => {
     clearBulkStatus();
@@ -447,7 +443,6 @@ export function OrdersList(): ReactNode {
     // batch as the filters, so the list is never requested with the old page;
     // the reset effect below runs only after the first request has gone out.
     resetPage();
-    setSelected(new Set());
     setStatusCodes(asStringArray(f['status']));
     setPaymentStatuses(asStringArray(f['paymentStatus']));
     setSalesChannelIds(asStringArray(f['salesChannelId']));
@@ -712,34 +707,15 @@ export function OrdersList(): ReactNode {
       header: t('orders.column.total'),
       render: (o) => (
         <span className="tabular-nums">
-          {formatMoney(o.total, o.currency)}
+          {formatMoney(o.total, o.currency, language)}
         </span>
       ),
     },
   };
 
   const visibleSet = new Set(visibleColumnIds);
-  const selectColumn: ResponsiveColumn<AdminOrderRow> = {
-    id: 'select',
-    header: (
-      <input
-        type="checkbox"
-        aria-label={tOrders('list.selection.selectAll')}
-        checked={allSelected}
-        onChange={toggleAll}
-      />
-    ),
-    render: (o) => (
-      <input
-        type="checkbox"
-        aria-label={tOrders('list.selection.selectRow', { number: o.businessId })}
-        checked={selected.has(o.id)}
-        onChange={(): void => toggleOne(o.id)}
-      />
-    ),
-  };
   const tableColumns: ResponsiveColumn<AdminOrderRow>[] = [
-    selectColumn,
+    selectionColumn({ selection, rowId: (o) => o.id, rowLabel: (o) => o.businessId }),
     ...COLUMN_IDS.filter((id) => visibleSet.has(id)).map((id) => columnDefs[id]),
   ];
 
@@ -973,7 +949,7 @@ export function OrdersList(): ReactNode {
           />
         }
         notice={
-          error || droppedCustomFields.length > 0 || selected.size > 0 ? (
+          error || droppedCustomFields.length > 0 ? (
             <>
               {droppedCustomFields.length > 0 ? (
                 <Alert variant="warning">
@@ -990,25 +966,6 @@ export function OrdersList(): ReactNode {
                 <Alert variant="destructive">
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
-              ) : null}
-              {/* The bulk bar is the results card's header row, not a card
-                  between the toolbar and the table (issue #1500). */}
-              {selected.size > 0 ? (
-                <div className="flex flex-wrap items-center gap-3 border-b pb-3">
-                  <span className="text-sm text-muted-foreground">
-                    {t('orders.bulk.selected', { count: selected.size })}
-                  </span>
-                  {/* Outline, as *Print invoices*: *New order* stays the page's one
-                      filled primary while rows are selected (Von Restorff). */}
-                  <Button size="sm" variant="outline" onClick={(): void => openStatusDialog([...selected])}>
-                    <ListChecks aria-hidden="true" />
-                    {t('orders.bulk.changeStatus')}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={(): void => void printInvoices([...selected])}>
-                    <Printer aria-hidden="true" />
-                    {t('orders.bulk.printInvoices')}
-                  </Button>
-                </div>
               ) : null}
             </>
           ) : null
@@ -1037,45 +994,60 @@ export function OrdersList(): ReactNode {
               </AlertDescription>
             </Alert>
           ) : (
-            <ResponsiveTable
-              data={rows}
-              keyExtractor={(o) => o.id}
-              columns={tableColumns}
-              emptyState={
-                resultsFiltered ? (
-                  <EmptyState
-                    variant="no-results"
-                    title={tOrders('list.emptyFiltered')}
-                    onClearFilters={clearAllFilters}
-                    focusAfterClear={searchRef}
-                  />
-                ) : (
-                  <EmptyState
-                    icon={<ShoppingBag size={20} />}
-                    title={tOrders('list.emptyTitle')}
-                    description={tOrders('list.empty')}
-                    action={create}
-                  />
-                )
-              }
-              // The order number is the way in; the menu holds what a row can
-              // do besides being opened.
-              renderActions={(o) => (
-                <RowActionMenu label={tOrders('list.rowMenu.label', { number: o.businessId })}>
-                  <RowActionMenuItem onSelect={(): void => openStatusDialog([o.id])}>
-                    <ListChecks aria-hidden="true" />
-                    {tOrders('list.rowMenu.changeStatus')}
-                  </RowActionMenuItem>
-                  <RowActionMenuItem onSelect={(): void => void printInvoices([o.id])}>
-                    <Printer aria-hidden="true" />
-                    {tOrders('list.rowMenu.printInvoice')}
-                  </RowActionMenuItem>
-                  <RowActionMenuItem asChild>
-                    <Link to={`/organizations/${o.organizationId}`}>{tOrders('list.rowMenu.organization')}</Link>
-                  </RowActionMenuItem>
-                </RowActionMenu>
-              )}
-            />
+            <div className="space-y-3">
+              {/* The buttons are outlined: *New order* stays the page's one filled
+                  primary while rows are selected (Von Restorff). */}
+              <SelectionBar selection={selection}>
+                <Button size="sm" variant="outline" onClick={(): void => openStatusDialog([...selectedIds])}>
+                  <ListChecks aria-hidden="true" />
+                  {t('orders.bulk.changeStatus')}
+                </Button>
+                <Button size="sm" variant="outline" onClick={(): void => void printInvoices([...selectedIds])}>
+                  <Printer aria-hidden="true" />
+                  {t('orders.bulk.printInvoices')}
+                </Button>
+              </SelectionBar>
+              <ResponsiveTable
+                data={rows}
+                keyExtractor={(o) => o.id}
+                isRowSelected={(o) => selection.isSelected(o.id)}
+                columns={tableColumns}
+                emptyState={
+                  resultsFiltered ? (
+                    <EmptyState
+                      variant="no-results"
+                      title={tOrders('list.emptyFiltered')}
+                      onClearFilters={clearAllFilters}
+                      focusAfterClear={searchRef}
+                    />
+                  ) : (
+                    <EmptyState
+                      icon={<ShoppingBag size={20} />}
+                      title={tOrders('list.emptyTitle')}
+                      description={tOrders('list.empty')}
+                      action={create}
+                    />
+                  )
+                }
+                // The order number is the way in; the menu holds what a row can
+                // do besides being opened.
+                renderActions={(o) => (
+                  <RowActionMenu label={tOrders('list.rowMenu.label', { number: o.businessId })}>
+                    <RowActionMenuItem onSelect={(): void => openStatusDialog([o.id])}>
+                      <ListChecks aria-hidden="true" />
+                      {tOrders('list.rowMenu.changeStatus')}
+                    </RowActionMenuItem>
+                    <RowActionMenuItem onSelect={(): void => void printInvoices([o.id])}>
+                      <Printer aria-hidden="true" />
+                      {tOrders('list.rowMenu.printInvoice')}
+                    </RowActionMenuItem>
+                    <RowActionMenuItem asChild>
+                      <Link to={`/organizations/${o.organizationId}`}>{tOrders('list.rowMenu.organization')}</Link>
+                    </RowActionMenuItem>
+                  </RowActionMenu>
+                )}
+              />
+            </div>
           )}
         </div>
       </ListPage>

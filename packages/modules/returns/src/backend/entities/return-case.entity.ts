@@ -30,6 +30,7 @@ export class ReturnCase {
     | 'returnDeliveryMethodId'
     | 'appliedReturnCost'
     | 'returnCostBearer'
+    | 'statedCostBearer'
     | 'freeReturnEligible'
     | 'resolutionType'
     | 'refundPaymentMethodId'
@@ -77,6 +78,8 @@ export class ReturnCase {
     | 'reimbursementNotifiedState'
     | 'goodsReceivedAt'
     | 'nothingOwed'
+    | 'differenceOwed'
+    | 'differenceDueAt'
     | 'returnProofAt'
     | 'reimbursementExcludedAt'
     | 'reimbursementExcludedReason'
@@ -156,9 +159,21 @@ export class ReturnCase {
   @Property({ type: 'decimal', precision: 14, scale: 2 })
   appliedReturnCost: string = '0.00';
 
-  /** Who bears the return shipping cost: `shop` or `customer`. */
+  /**
+   * Who bears the return shipping cost: `shop` or `customer`. Written when the case is filed and
+   * when a return delivery method is chosen, by `domain/return-cost.ts`, so it never contradicts
+   * {@link statedCostBearer}.
+   */
   @Property({ type: 'string', length: 16 })
   returnCostBearer: 'shop' | 'customer' = 'customer';
+
+  /**
+   * Issue #3896 — who pays for sending the goods back, as the customer was told when the case was
+   * filed; `null` = nothing was said, and on every case filed before. Fixed at filing: changing
+   * `returns.return_shipping_cost_bearer` later changes no case.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  statedCostBearer?: 'shop' | 'customer' | null;
 
   @Property({ type: 'boolean' })
   freeReturnEligible: boolean = false;
@@ -308,6 +323,18 @@ export class ReturnCase {
    */
   @Property({ type: 'boolean', default: false })
   nothingOwed: boolean = false;
+
+  /**
+   * Issue #3887 — on a withdrawal settled with nothing paid out (#3757): how much of the difference a
+   * payment received later left owed to the consumer, and by when it is to be given back
+   * (`services/late-difference.ts`). Judged every hour; `differenceOwed` is null once nothing is owed,
+   * and `differenceDueAt` stays as the last deadline that ran.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  differenceOwed?: string | null;
+
+  @Property({ type: 'datetime', nullable: true })
+  differenceDueAt?: Date | null;
 
   /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
   @Property({ type: 'string', length: 16, nullable: true })

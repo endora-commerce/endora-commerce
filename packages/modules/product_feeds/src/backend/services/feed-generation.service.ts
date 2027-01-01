@@ -137,13 +137,13 @@ export type TaxRateResolver = (input: {
 export type AvailabilityResolver = (
   productIds: string[],
   salesChannelId: string,
-) => Promise<Map<string, { inStock: boolean }>>;
+) => Promise<Map<string, { inStock: boolean; backorder?: true }>>;
 
 /** Issue #3571 — the same for variants, by variant id. */
 export type VariantAvailabilityResolver = (
   variants: ReadonlyArray<{ productId: string; variantId: string }>,
   salesChannelId: string,
-) => Promise<Map<string, { inStock: boolean }>>;
+) => Promise<Map<string, { inStock: boolean; backorder?: true }>>;
 
 /**
  * Maps asset ids to **stable, publicly reachable** URLs (FR-043). An asset that
@@ -631,6 +631,7 @@ export class FeedGenerationService {
       },
       salesChannelId: channel.id,
       priceListId: feed.priceListId ?? null,
+      providerCode: template.providerCode,
     };
 
     // Only pay for the taxonomy read when the template actually binds one.
@@ -905,6 +906,7 @@ export class FeedGenerationService {
         customFields: product.attributeValues,
         salePrice: null,
         inStock: stock ? stock.inStock : null,
+        backorder: stock?.backorder ?? false,
         stockQuantity: null,
         ...imagesOf(productGallery),
         categoryPath: path,
@@ -927,6 +929,7 @@ export class FeedGenerationService {
             price: this.priceOf(netById.get(variant.id) ?? null, taxRate, prepared),
             // The variant's own once each has its own stock, else what they share.
             inStock: variantAvailability.get(variant.id)?.inStock ?? null,
+            backorder: variantAvailability.get(variant.id)?.backorder ?? false,
           });
         }
         continue;

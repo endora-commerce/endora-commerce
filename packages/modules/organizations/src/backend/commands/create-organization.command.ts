@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  isCustomFieldValidationFailure,
   normalizeTaxId,
   sameTaxId,
   type AdminOrganizationCreateBody,
@@ -19,6 +18,7 @@ import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
 import { assertTaxIdAcceptable, taxIdExistsRefusal } from '../services/organization-write.js';
 import { ORGANIZATION_CREATED_FIELDS, presentFields } from '../services/organization-audit-state.js';
+import { mergeOrganizationCustomFields } from '../services/organization-custom-fields.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 
 /**
@@ -210,18 +210,5 @@ async function validatedValues(
   input: CreateOrganizationInput,
 ): Promise<Record<string, unknown>> {
   if (!deps.customFieldValues) return {};
-  try {
-    return await deps.customFieldValues.validateAndMerge('organization', {}, input.customFieldValues ?? {});
-  } catch (err) {
-    // Structural, as on the admin edit path; anything else is re-thrown.
-    if (isCustomFieldValidationFailure(err)) {
-      throw new HttpError(
-        422,
-        ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID,
-        'One or more custom fields are invalid.',
-        err.errors.map((e) => ({ path: e.field, issue: e.message })),
-      );
-    }
-    throw err;
-  }
+  return mergeOrganizationCustomFields(deps.customFieldValues, 'organization', {}, input.customFieldValues ?? {});
 }

@@ -25,7 +25,10 @@ import type {
   OrderReadPort,
   OrganizationRestrictionPort,
   PromptActionToolRegistryPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
+import { createDefinedOrderValidator } from './services/defined-order-validator.js';
+import { readAllowNegativeStock } from './services/allow-negative-stock.js';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { AdminI18nTranslatePort } from '@endora-commerce/contracts';
@@ -37,7 +40,7 @@ import { AvailabilityNotificationOrganizationMergeParticipant, type Availability
  * (FR-034).
  */
 import type { InventoryReservationApplyPort } from '../ports/index.js';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AuditPort, ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   lazyPort,
   deferRequireAdmin,
@@ -47,6 +50,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { inventoryModule, type InventoryModuleOptions } from './plugin.js';
 import type { AdjustedPayload } from './services/availability-worker.js';
 import type { SettingsValueChangedPayload } from './services/threshold-settings-mirror.js';
@@ -74,6 +78,7 @@ import { WarehouseChannelAssignment } from './entities/warehouse-channel-assignm
 import { Warehouse } from './entities/warehouse.entity.js';
 import { StockSync } from './entities/stock-sync.entity.js';
 import { StockSyncItem } from './entities/stock-sync-item.entity.js';
+import { StockSyncSource } from './entities/stock-sync-source.entity.js';
 import { RETIRED_VARIANTS_REASON, retireAllDeletedVariants, retireDeletedVariants } from './services/retired-variants.js';
 
 /**
@@ -113,6 +118,8 @@ export interface InventoryCradle {
    * CSV import write of the admin screens.
    */
   readonly commandBus: CommandBus;
+  /** The kernel's audit log, read by the settlement of sent orders (issue #3898). */
+  readonly auditLogService: AuditPort;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: InventoryModuleOptions['requireCustomer'];
   readonly customerContextResolver: InventoryModuleOptions['resolveCustomerContext'];
@@ -180,6 +187,8 @@ export interface InventoryCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ inventoryCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // Spec 202 (T052) — `product_visibility_rules` is `degrades-without`: presence is decided here,
   // in front of the port; absent, the stock lists and the set-stock tool read with the system scope.
   const productVisibilityPort = lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort');
@@ -376,10 +385,19 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<InventoryReservationApplyPort>(
     'inventoryReservationApplyPort',
+    // Issue #3841 — the bus a consumption announces its on-hand changes on, after its caller's
+    // commit; issue #377 — who waits for a product a release lets an order take again.
     ctx
       .asFunction(
-        ({ stockImportNotifier }: InventoryCradle) =>
-          new InventoryReservationApplyService((productIds) => stockImportNotifier.announceProducts(productIds)),
+        ({ eventBus, stockImportNotifier, auditLogService }: InventoryCradle) =>
+          new InventoryReservationApplyService({
+            eventBus,
+            announceProducts: (productIds) => stockImportNotifier.announceProducts(productIds),
+            // Issue #3898 — the count writes a settlement of sent orders weighs, read through the kernel's port.
+            audit: auditLogService,
+            // Issue #3898 — a finished settlement's one digest.
+            lowStockDigest: (runId, changes) => ctx.cradle<InventoryCradle>().inventory.handle.lowStockAlertService.sendDigest(runId, changes),
+          }),
       )
       .singleton(),
   );
@@ -438,6 +456,7 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(({ emFactory, commandBus }: InventoryCradle) => {
         const stockRead = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
         const warehousesOf = async (channelId: string, organizationId: string | null = null): Promise<string[]> =>
           (await stockRead.listOrderWarehouses(channelId, organizationId)).map(({ warehouseId }) => warehouseId);
         const stockLevels = new StockLevelService(
@@ -448,13 +467,21 @@ export function registerModule(ctx: ModuleContext): void {
         );
         return {
           async resolveAvailabilityBands(productIds: string[], salesChannelId: string, organizationId?: string | null) {
-            return stockLevels.resolveAvailabilityBands(productIds, await warehousesOf(salesChannelId, organizationId));
+            return stockLevels.resolveAvailabilityBands(
+              productIds,
+              await warehousesOf(salesChannelId, organizationId),
+              await readAllowNegativeStock(settings, salesChannelId),
+            );
           },
           async resolveVariantAvailability(
             variants: ReadonlyArray<{ productId: string; variantId: string }>,
             salesChannelId: string,
           ) {
-            return stockLevels.resolveVariantAvailability(variants, await warehousesOf(salesChannelId));
+            return stockLevels.resolveVariantAvailability(
+              variants,
+              await warehousesOf(salesChannelId),
+              await readAllowNegativeStock(settings, salesChannelId),
+            );
           },
         };
       })
@@ -637,6 +664,13 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('availability_back_in_stock', AVAILABILITY_BACK_IN_STOCK_DEFAULT, 'inventory');
   });
 
+  /** Issue #3920 — `defined_order` is not saved without its list of warehouses. */
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createDefinedOrderValidator(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
+    );
+  });
+
   /**
    * The assistant tools this module contributes (D-44).
    *
@@ -738,6 +772,7 @@ export const entities = [
   PerVariantProduct,
   StockSync,
   StockSyncItem,
+  StockSyncSource,
 ];
 
 /**

@@ -72,6 +72,8 @@ const NOT_A_LIST: Record<string, string> = {
   'packages/modules/invoices/src/admin/pages/InvoiceDetail.tsx': "one invoice's detail; the table is its lines",
   'packages/modules/newsletter/src/admin/pages/CampaignStats.tsx': "one campaign's statistics",
   'packages/modules/orders/src/admin/pages/OrderDetail.tsx': "one order's detail; the table is its lines",
+  'packages/modules/orders/src/admin/pages/StockSettlementPage.tsx':
+    "one stock settlement's preview, apply and result (#3898); its tables are the settlement's products and lines",
   'packages/modules/orders/src/admin/pages/OrderStatusConfigPage.tsx':
     'a workflow editor: the statuses, edited in their rows, above the transition graph',
   'packages/modules/price_lists/src/admin/pages/DisplayModeOverridesPage.tsx':

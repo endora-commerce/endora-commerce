@@ -55,6 +55,8 @@ import { Migration20261226T081306OrdersOrderLanguage } from './20261226T081306_o
 import { Migration20261226T101502OrdersOrderItemProductNames } from './20261226T101502_orders_order_item_product_names.js';
 import { Migration20261227T200000OrdersBuyerAtPlacement } from './20261227T200000_orders_buyer_at_placement.js';
 import { Migration20261229T120000OrdersOverpaymentReturns } from './20261229T120000_orders_overpayment_returns.js';
+import { Migration20261229T214530OrdersStockConsumeEffect } from './20261229T214530_orders_stock_consume_effect.js';
+import { Migration20261231T113117OrdersStockSettlements } from './20261231T113117_orders_stock_settlements.js';
 
 export const migrations = [
   Migration20260611T140355OrdersBusinessId,
@@ -90,6 +92,8 @@ export const migrations = [
   Migration20261226T101502OrdersOrderItemProductNames,
   Migration20261227T200000OrdersBuyerAtPlacement,
   Migration20261229T120000OrdersOverpaymentReturns,
+  Migration20261229T214530OrdersStockConsumeEffect,
+  Migration20261231T113117OrdersStockSettlements,
 ];
 
 export {
@@ -126,4 +130,6 @@ export {
   Migration20261226T101502OrdersOrderItemProductNames,
   Migration20261227T200000OrdersBuyerAtPlacement,
   Migration20261229T120000OrdersOverpaymentReturns,
+  Migration20261229T214530OrdersStockConsumeEffect,
+  Migration20261231T113117OrdersStockSettlements,
 };

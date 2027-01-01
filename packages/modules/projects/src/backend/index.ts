@@ -54,11 +54,13 @@ import { ProjectAttachment } from './entities/project-attachment.entity.js';
 import { ProjectComment } from './entities/project-comment.entity.js';
 import { ProjectLink } from './entities/project-link.entity.js';
 import { ProjectLossReason } from './entities/project-loss-reason.entity.js';
+import { ProjectOrganizationRole } from './entities/project-organization-role.entity.js';
 import { ProjectMember } from './entities/project-member.entity.js';
 import { ProjectMemberRole } from './entities/project-member-role.entity.js';
 import { ProjectMessageRead } from './entities/project-message-read.entity.js';
 import { ProjectMessageReadBaseline } from './entities/project-message-read-baseline.entity.js';
 import { ProjectOrganization } from './entities/project-organization.entity.js';
+import { ProjectOrderJoin } from './entities/project-order-join.entity.js';
 import { ProjectReference } from './entities/project-reference.entity.js';
 import { ProjectRole } from './entities/project-role.entity.js';
 import { ProjectStage } from './entities/project-stage.entity.js';
@@ -98,6 +100,7 @@ import { createLinkedRecordStatusNames } from './services/linked-record-status.j
 import { createLinkedRecordOwners, type LinkedRecordOwners } from './services/linked-records.js';
 import { ProjectLookupService } from './services/lookup-service.js';
 import { createLossReasonService } from './services/loss-reason-service.js';
+import { createOrganizationRoleService } from './services/organization-role-service.js';
 import { ProjectMentionService } from './services/mention-service.js';
 import { MoveService } from './services/move-service.js';
 import { createOwnerReadChecks, type OwnerReadChecks } from './services/owner-read-permissions.js';
@@ -106,6 +109,7 @@ import { registerProjectAssetReferences } from './services/project-asset-referen
 import { registerProjectAuditReferences } from './services/project-audit-references.js';
 import { ProjectCommandService } from './services/project-command-port.js';
 import { createProjectNotifier, type ProjectNotifier } from './services/project-notifier.js';
+import { OrderProjectLinkService } from './services/order-project-link-service.js';
 import { ProjectReadPortService } from './services/project-read-port.js';
 import { namesProjectOrBaseOrigin, QuoteRequestOriginLinkService } from './services/quote-request-origin-link-service.js';
 import { reportingTimeZoneOf } from './services/reporting-time-zone.js';
@@ -124,6 +128,7 @@ import { StageTaskService } from './services/stage-task-service.js';
 import { createProjectTaskContext } from './services/task-context-descriptor.js';
 import { TemplateService } from './services/template-service.js';
 import { stageAlertTick, startStageAlerts } from './workers/stage-alert-worker.js';
+import { runOrderJoinJob, startOrderJoins } from './workers/order-join-worker.js';
 import { PROJECTS_MERGE_PARTICIPATION_KEY, ProjectsOrganizationMergeParticipant } from './merge/organization-merge-participant.js';
 import { PROJECT_RECORDS_PARTICIPATION_KEY, ProjectMergeHost, ProjectRecordsMergeParticipant } from './merge/project-merge-host.js';
 import { createProjectMergeNotifier } from './merge/project-merge-notifier.js';
@@ -162,12 +167,16 @@ interface ProjectsCradle {
   readonly projectsTranslate: ProjectsTranslate;
   readonly projectsRoleService: DictionaryService;
   readonly projectsLossReasonService: DictionaryService;
+  readonly projectsOrganizationRoleService: DictionaryService;
   readonly projectsLookupService: ProjectLookupService;
   readonly projectsOwnerReadChecks: OwnerReadChecks;
   readonly projectsLinkedRecordOwners: LinkedRecordOwners;
   readonly projectsLinkService: LinkService;
   readonly projectsRecordProjectService: RecordProjectService;
   readonly projectsQuoteRequestOriginLinkService: QuoteRequestOriginLinkService;
+  readonly projectsOrderProjectLinkService: OrderProjectLinkService;
+  /** One tick of the order join, as its consumer runs it; `now` moves the clock in a test. */
+  readonly projectsOrderJoinJob: (now?: Date) => Promise<void>;
   readonly auditLogService: AuditPort;
   readonly projectsReferenceService: ProjectReferenceService;
   readonly projectsNotifier: ProjectNotifier;
@@ -368,6 +377,11 @@ export function registerModule(ctx: ModuleContext): void {
     projectsLossReasonService: ctx
       .asFunction(({ emFactory, commandBus }: ProjectsCradle) => createLossReasonService({ emFactory, commandBus }))
       .singleton(),
+    // `specs/223-project-value-and-parties/` FR-026 — Organization roles: a label on
+    // a Project's Organization, no permission (FR-031).
+    projectsOrganizationRoleService: ctx
+      .asFunction(({ emFactory, commandBus }: ProjectsCradle) => createOrganizationRoleService({ emFactory, commandBus }))
+      .singleton(),
   });
   // --- end of Project Roles and loss reasons ------------------------------------------------
 
@@ -488,6 +502,56 @@ export function registerModule(ctx: ModuleContext): void {
     );
   });
   // --- end of Created from a Project ---------------------------------------------------
+
+  // --- An order placed from a linked quote joins its Project (specs/223-project-value-and-parties/ FR-018, research R-3) ---
+  // The subscriber notes the order with one insert — only when its Organization
+  // is on a Project with a linked quote — and never throws, waits on Redis or
+  // opens a scope: placing an order cannot fail or slow down for this. A
+  // scheduled pass every 20 seconds makes the link in the system scope, from
+  // the quote the order itself names. `ctx.subscribe` runs nothing while this
+  // module is off, so an order placed then is never noted; the consumer stops
+  // with the module through `ctx.worker`, and its tick asks presence first.
+  ctx.di.register({
+    projectsOrderProjectLinkService: ctx
+      .asFunction(
+        ({ emFactory, projectsLinkService }: ProjectsCradle) =>
+          new OrderProjectLinkService({
+            emFactory,
+            orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            links: projectsLinkService,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+    projectsOrderJoinJob: ctx
+      .asFunction(({ projectsOrderProjectLinkService }: ProjectsCradle) => (now?: Date) =>
+        runOrderJoinJob({
+          joins: projectsOrderProjectLinkService,
+          isPresent: () => effectiveState.isPresent('projects'),
+          log: ctx.log,
+          ...(now ? { now: () => now } : {}),
+        }),
+      )
+      .singleton(),
+  });
+  ctx.subscribe('order.created.v1', (payload) =>
+    ctx.cradle<ProjectsCradle>().projectsOrderProjectLinkService.noteOrder(payload),
+  );
+  // The clock, attached where `app.log` exists; built only where the host runs
+  // queue consumers and offers a connection — the shared test server drives the job itself.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<ProjectsCradle & StageAlertsCradle>();
+    await startOrderJoins({
+      joins: cradle.projectsOrderProjectLinkService,
+      isPresent: () => effectiveState.isPresent('projects'),
+      log: ctx.log,
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
+  });
+  // --- end of An order joins its Project ---------------------------------------------------
 
   // --- Platform integration (User Story 11) ----------------------------------------
   /**
@@ -956,6 +1020,7 @@ export function registerModule(ctx: ModuleContext): void {
     await registerDictionaryRoutes(app, {
       roleService: cradle.projectsRoleService,
       lossReasonService: cradle.projectsLossReasonService,
+      organizationRoleService: cradle.projectsOrganizationRoleService,
       requireAdmin: cradle.requireAdmin,
     });
     await registerAnalyticsRoutes(app, {
@@ -1085,16 +1150,18 @@ export function registerModule(ctx: ModuleContext): void {
  * the package is installed; a missing array is answered with zero entities
  * registered and no error anywhere.
  *
- * Twenty-five classes, the whole schema of the module
- * (`specs/163-projects-and-tasks/data-model.md` §2): the configuration is
- * `@GlobalEntity`, everything a Project owns is `@RuleScoped` and read only
- * through `ProjectAccess`. The twenty-fifth, `ProjectListSavedView`, holds the
- * list's saved views (issue #1734): an administrator's own row, `@GlobalEntity`.
+ * The whole schema of the module (`specs/163-projects-and-tasks/data-model.md`
+ * §2): the configuration is `@GlobalEntity`, everything a Project owns is
+ * `@RuleScoped` and read only through `ProjectAccess`. `ProjectListSavedView`
+ * holds the list's saved views (issue #1734): an administrator's own row,
+ * `@GlobalEntity`. `ProjectOrganizationRole` is the list of Organization roles
+ * (`specs/223-project-value-and-parties/` data-model §2), configuration.
  */
 export const entities = [
   // Configuration (`@GlobalEntity`).
   ProjectRole,
   ProjectLossReason,
+  ProjectOrganizationRole,
   ProjectTemplate,
   ProjectTemplateRole,
   ProjectTemplateStage,
@@ -1120,6 +1187,8 @@ export const entities = [
   ProjectAttachment,
   ProjectStageAlertDelivery,
   ProjectValueChange,
+  // Orders waiting to join a Project (`specs/223-project-value-and-parties/` DM-1a).
+  ProjectOrderJoin,
 ];
 
 /**

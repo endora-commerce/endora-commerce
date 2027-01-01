@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { ProjectDetail, RecordHistoryEntry } from '@endora-commerce/contracts';
+import { pickOperatorText, type ProjectDetail, type RecordHistoryEntry } from '@endora-commerce/contracts';
 import {
   RecordHistory,
   recordHistoryChanges,
@@ -28,6 +28,8 @@ const LABELLED_FIELDS: ReadonlySet<string> = new Set([
   'stageName',
   'outcome',
   'recordKind',
+  // `specs/223-project-value-and-parties/` research R-3 — a link the platform made, and from what.
+  'joinedFrom',
   'kind',
   'length',
   'fileName',
@@ -60,10 +62,15 @@ const LABELLED_FIELDS: ReadonlySet<string> = new Set([
   'startedOn',
   'deadlineOn',
   'deadlineManual',
+  // `specs/223-project-value-and-parties/` FR-034 — an Organization's role, by the names it had then.
+  'organizationRole',
+  'organizationRoles',
 ]);
 
 /** Bookkeeping, and the recorded Stage name a Stage's id stands in for. */
-const SILENT_FIELDS: ReadonlySet<string> = new Set(['version', 'descriptionLength', 'stageName']);
+// `ids`: the records a merge moved (`merge_reassign`, `merge.structure`) — bare
+// ids, which the `/Ids?$/` rule below does not catch, and nothing a reader could use.
+const SILENT_FIELDS: ReadonlySet<string> = new Set(['version', 'descriptionLength', 'stageName', 'ids']);
 
 /**
  * The identifiers this screen names (issue #460). Any other key ending `Id` or
@@ -79,7 +86,30 @@ const NAMED_ID_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /** The nested changes, each drawn as lines of its own. */
-const NESTED_FIELDS: ReadonlySet<string> = new Set(['members', 'moves', 'tasks']);
+const NESTED_FIELDS: ReadonlySet<string> = new Set(['members', 'moves', 'tasks', 'organizationRoles']);
+
+/**
+ * The names an Organization's role had when it was given or taken
+ * (`specs/223-project-value-and-parties/` FR-034): stored with the entry, so a
+ * rename later does not rewrite it; `null` is no role.
+ */
+const ORGANIZATION_ROLE = 'organizationRole';
+
+/** A role's stored names: one per admin language, and the name it falls back to. */
+interface StoredRoleNames {
+  name: Record<string, string>;
+  defaultName: string;
+}
+
+function storedRoleNames(raw: unknown): StoredRoleNames | null {
+  const state = asState(raw);
+  if (!state || typeof state.defaultName !== 'string') return null;
+  const names = asState(state.name) ?? {};
+  return {
+    defaultName: state.defaultName,
+    name: Object.fromEntries(Object.entries(names).filter((pair): pair is [string, string] => typeof pair[1] === 'string')),
+  };
+}
 
 /**
  * A custom field's row: `customFieldValues` is one audited object, shown as a
@@ -129,9 +159,8 @@ function withCustomFieldsSpread(state: unknown): unknown {
 
 /**
  * An audited state with `valueAmount` / `valueCurrency` as one `value` field —
- * the amount in its currency's conventions, as the Project screen shows it
- * (`valueLabel`), or `null` for no value. A change of either is a change of
- * the value, one row (T145).
+ * `1234.5 PLN`, compared as it is and written by `joinedValueLabel` — or `null`
+ * for no value. A change of either is a change of the value, one row (T145).
  */
 function withValueJoined(state: unknown): unknown {
   if (state === null || typeof state !== 'object' || Array.isArray(state)) return state;
@@ -140,9 +169,15 @@ function withValueJoined(state: unknown): unknown {
   const { valueAmount, valueCurrency, ...rest } = record;
   const value =
     typeof valueAmount === 'string' && typeof valueCurrency === 'string'
-      ? valueLabel({ amount: valueAmount, currency: valueCurrency })
+      ? `${Number(valueAmount)} ${valueCurrency}`
       : null;
   return { ...rest, value };
+}
+
+/** The value `withValueJoined` joined, in the admin UI language, as the Project screen shows it. */
+function joinedValueLabel(raw: unknown, language: string): string {
+  const [amount = '', currency = ''] = String(raw).split(' ');
+  return currency === '' ? String(raw) : valueLabel({ amount, currency }, language);
 }
 
 /** `stageName` → `stage name`. */
@@ -186,7 +221,9 @@ export function projectHistoryChanges(entry: { before: unknown; after: unknown }
     .filter((change) => !(aboutOneStage && change.field === 'stageId'))
     .filter(
       (change) =>
-        NESTED_FIELDS.has(change.field) || (plain(change.after) && (!('before' in change) || plain(change.before))),
+        NESTED_FIELDS.has(change.field) ||
+        change.field === ORGANIZATION_ROLE ||
+        (plain(change.after) && (!('before' in change) || plain(change.before))),
     );
 }
 
@@ -370,6 +407,15 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
     const organization = project.organizations.find((candidate) => candidate.id === id);
     return organization?.name ?? t('history.value.formerOrganization');
   };
+  /**
+   * An Organization role by the names stored with the entry, in the reader's language
+   * through `pickOperatorText` (issue #2583); none is said so.
+   */
+  const roleNameOf = (raw: unknown): string => {
+    const names = storedRoleNames(raw);
+    if (!names) return t('organizations.noRole');
+    return pickOperatorText(names.name, language, names.defaultName) || names.defaultName;
+  };
   /** Role names in the reader's alphabetical order; a Role nobody can name any more is left out. */
   const rolesLabel = (ids: readonly unknown[]): string => {
     const names = ids
@@ -393,6 +439,7 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
 
   const renderValue = (field: string, raw: unknown): ReactNode => {
     if (field.startsWith(CUSTOM_FIELD_PREFIX)) return customFieldValueLabel(definitionOf(field), raw, language, words);
+    if (field === ORGANIZATION_ROLE) return roleNameOf(raw);
     if (raw === null || raw === undefined || raw === '') return NO_VALUE;
     if (typeof raw === 'boolean') return t(raw ? 'history.value.yes' : 'history.value.no');
     switch (field) {
@@ -426,6 +473,10 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
         return t(`visibility.option.${String(raw)}`);
       case 'recordKind':
         return t(`links.group.${String(raw)}`);
+      case 'joinedFrom':
+        return raw === 'quote_request' ? t('history.value.joinedFrom.quote_request') : humaniseKey(String(raw));
+      case 'value':
+        return joinedValueLabel(raw, language);
       case 'startOn':
       case 'startedOn':
       case 'deadlineOn':
@@ -503,7 +554,14 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
     return [...added, ...changed, ...removed];
   };
 
+  /** A create's roles, one line per Organization in the reader's reach — the server left out the rest. */
+  const organizationRoleLines = (change: RecordHistoryChange): string[] =>
+    Object.entries(asState(change.after) ?? {}).map(([organizationId, names]) =>
+      t('history.organizationRoles.given', { organization: organizationName(organizationId), role: roleNameOf(names) }),
+    );
+
   const renderChange = (change: RecordHistoryChange): ReactNode | undefined => {
+    if (change.field === 'organizationRoles') return lines(organizationRoleLines(change));
     if (change.field === 'members') return lines(memberLines(change));
     if (change.field === 'moves') return lines(moveLines(change));
     if (change.field === 'tasks') return lines(taskLines(change));
@@ -511,6 +569,17 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
   };
 
   const renderLead = (entry: RecordHistoryEntry): ReactNode => {
+    // A change of one Organization's role names that Organization once — or, out of the reader's reach, nobody.
+    const roleChange = asState(entry.after);
+    if (roleChange && ORGANIZATION_ROLE in roleChange) {
+      return (
+        <p className="text-sm">
+          {typeof roleChange.organizationId === 'string'
+            ? t('history.lead.organization', { organization: organizationName(roleChange.organizationId) })
+            : t('history.lead.organizationOutOfReach')}
+        </p>
+      );
+    }
     const stage = stageOfEntry(entry);
     return stage === null ? null : <p className="text-sm">{t('history.lead.stage', { stage: stageName(stage) })}</p>;
   };

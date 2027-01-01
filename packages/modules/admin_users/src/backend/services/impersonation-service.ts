@@ -211,9 +211,40 @@ export class ImpersonationService {
     userAgent?: string;
     requestId?: string;
   }): Promise<ImpersonationEndResult> {
+    await this.endSession(input);
+
+    // The shadow cookie is the unchanged original admin session — verify it
+    // still resolves before handing it back. If somehow the admin session
+    // expired during impersonation, return 401 so the client must re-login.
+    const shadow = await this.sessionPort.loadSession(input.adminShadowCookieValue);
+    if (!shadow || shadow.kind !== 'admin') {
+      throw new HttpError(
+        401,
+        ERROR_CODES.UNAUTHORIZED,
+        'Original admin session is no longer valid; please log in again.',
+      );
+    }
+
+    return {
+      adminSessionCookieValue: input.adminShadowCookieValue,
+      adminSessionExpiresAt: shadow.session.expiresAt,
+    };
+  }
+
+  /**
+   * End the support session the cookie names and write `impersonation.end`,
+   * without handing any administrator session back. `end` is this plus the
+   * hand-back; issue #3912 — the storefront ends a session with its own cookie
+   * alone, since the administrator's session lives on the API host.
+   */
+  async endSession(input: {
+    impersonationSessionCookieValue: string;
+    ip?: string;
+    userAgent?: string;
+    requestId?: string;
+  }): Promise<void> {
     // Resolve current impersonation session to get the admin id for the audit
-    // entry; then destroy it, then audit, then return the shadow as the new
-    // session cookie.
+    // entry; then destroy it, then audit.
     const resolved = await this.sessionPort.loadSession(
       input.impersonationSessionCookieValue,
     );
@@ -244,22 +275,5 @@ export class ImpersonationService {
       ...(input.userAgent !== undefined ? { userAgent: input.userAgent } : {}),
       ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
     });
-
-    // The shadow cookie is the unchanged original admin session — verify it
-    // still resolves before handing it back. If somehow the admin session
-    // expired during impersonation, return 401 so the client must re-login.
-    const shadow = await this.sessionPort.loadSession(input.adminShadowCookieValue);
-    if (!shadow || shadow.kind !== 'admin') {
-      throw new HttpError(
-        401,
-        ERROR_CODES.UNAUTHORIZED,
-        'Original admin session is no longer valid; please log in again.',
-      );
-    }
-
-    return {
-      adminSessionCookieValue: input.adminShadowCookieValue,
-      adminSessionExpiresAt: shadow.session.expiresAt,
-    };
   }
 }

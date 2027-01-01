@@ -183,10 +183,11 @@ describe('the manifest declares the field set and both forms (FR-080)', () => {
   });
 
   it('keeps the create and update bodies as the custom-field writes the routes take', () => {
-    // `check:custom-field-writes` reads each route's body schema by name.
+    // `check:custom-field-writes` reads each route's body schema by name: the create
+    // route validates with the published body refined by the roles check (FR-028).
     const project = customFieldWrites.filter((write) => write.entityType === 'project');
     expect(project.map((write) => [write.kind, write.body])).toEqual([
-      ['create', 'CreateProjectBodySchema'],
+      ['create', 'CreateProjectRequestBodySchema'],
       ['update', 'UpdateProjectBodySchema'],
     ]);
   });

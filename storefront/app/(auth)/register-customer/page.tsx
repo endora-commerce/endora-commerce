@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { CartSubmitButton } from '../../../components/CartSubmitButton';
 import { registerStandaloneCustomer } from '../../../lib/api/auth';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { clearAnonCartCookie, setCartMergeFlash, setSessionCookie } from '../../../lib/session';
@@ -124,7 +125,7 @@ export default async function RegisterCustomerPage({
           <NewsletterConsent channelCode={channelCode} ctx={ctx} />
         </div>
         <div className="b2b-auth__actions">
-          <button type="submit">{t('auth.common.createAccount')}</button>
+          <CartSubmitButton label={t('auth.common.createAccount')} pendingLabel={t('auth.common.creatingAccount')} />
         </div>
       </form>
       {signInHint}

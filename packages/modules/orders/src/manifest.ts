@@ -27,6 +27,10 @@ export const ORDERS_SETTING_CODES = {
   REORDER_ENABLED: 'orders.reorder_enabled',
   /** Feature 038 — extra emails CC'd on every order confirmation in scope. */
   CONFIRMATION_RECIPIENTS: 'orders.confirmation_recipients',
+  /** Issue #3841 — the order status in which the goods have left the warehouse; `completed` always counts. */
+  STOCK_SENT_STATUS: 'orders.stock.sent_status',
+  /** Issue #3841 — whether a sent order's sold pieces are taken off the stock. */
+  STOCK_CONSUME_ON_SENT: 'orders.stock.consume_on_sent',
 } as const;
 
 const settings = defineModuleSettingsManifest({
@@ -77,6 +81,28 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'orders',
       valueType: 'string_list',
       defaultValue: [],
+    },
+    // Issue #3841 — the sold pieces of an order leave the stock when the order is sent.
+    // Platform-wide: whether goods left the warehouse is no channel's to decide.
+    {
+      code: ORDERS_SETTING_CODES.STOCK_SENT_STATUS,
+      name: 'Order status in which the goods are sent',
+      description:
+        "Reaching this status takes an order's pieces off the stock. Completed always counts, also when this status is gone.",
+      groupCode: 'orders',
+      valueType: 'string',
+      // Chosen from the configured statuses, as the review request's trigger is (issue #3133).
+      referenceSource: 'orders.status',
+      defaultValue: 'shipment_sent',
+    },
+    {
+      code: ORDERS_SETTING_CODES.STOCK_CONSUME_ON_SENT,
+      name: 'Take sent pieces off the stock',
+      description:
+        "A sent order's pieces leave on hand and reserved; a cancellation gives nothing back. No effect while Inventory is off.",
+      groupCode: 'orders',
+      valueType: 'boolean',
+      defaultValue: true,
     },
   ],
 });
@@ -807,6 +833,12 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_STATUS_IN_USE' },
     { code: 'ORDER_INTAKE_LINES_REFUSED' },
     { code: 'ORDER_INTAKE_BUSY' },
+    // Issue #3898 — the screen that settles the stock of orders sent before the 0.118.0 upgrade.
+    { code: 'STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF' },
+    { code: 'STOCK_SETTLEMENT_OPEN' },
+    { code: 'STOCK_SETTLEMENT_NOT_PREVIEWED' },
+    { code: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE' },
+    { code: 'STOCK_SETTLEMENT_SCOPE_REFUSED' },
   ],
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base. This module had
@@ -855,6 +887,12 @@ export const manifest = defineModuleManifest({
       label: 'Edit orders / change status',
       requires: ['customers:read', 'catalog:read'],
     },
+    // Issue #3898 — `inventory:write` is a **shared** gate (issue #213's shape): it guards the
+    // screen that settles the stock of orders sent before the 0.118.0 upgrade, which writes
+    // stock. Declaring it here makes this module a second owner, so the code stays grantable
+    // wherever the screen's routes enforce it (D-173). The routes refuse while `inventory` is
+    // off, so a role holding it then opens a screen that says why and writes nothing.
+    { code: 'inventory:write', label: 'Manage stock and warehouses' },
   ],
   // Feature 047 — transactional emails owned by this module. Default subject +
   // content are registered at runtime via the EmailDefaultsRegistry.
@@ -981,6 +1019,20 @@ export const manifest = defineModuleManifest({
       keywords: ['order status', 'lifecycle'],
       keywordsKey: 'actions.orderStatusConfig.keywords',
       weight: 225,
+    },
+    // Issue #3898 (Principle XVI) — the stock settlement screen has no sidebar row, so the
+    // palette is how it is found besides its two links. `inventory:write`, the code its routes
+    // enforce.
+    {
+      id: 'stock-settlement',
+      labelKey: 'actions.stockSettlement.label',
+      descriptionKey: 'actions.stockSettlement.description',
+      icon: 'Boxes',
+      targetRoute: '/orders/stock-settlement',
+      requiredPermission: 'inventory:write',
+      keywords: ['stock', 'settle', 'sent', 'reserved', 'upgrade'],
+      keywordsKey: 'actions.stockSettlement.keywords',
+      weight: 226,
     },
   ],
   /**
@@ -1125,5 +1177,11 @@ export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
       'List cancelled or paid orders still holding stock or credit; with --apply, release it.',
     run: async (context) =>
       (await import('./backend/cli/transition-effects-repair.js')).transitionEffectsRepair(context),
+  },
+  {
+    name: 'stock-settlement',
+    summary:
+      'Prepare and print the preview of settling the stock of orders sent before their pieces were taken off; --apply with --settlement applies it; --abandon closes it.',
+    run: async (context) => (await import('./backend/cli/stock-settlement.js')).stockSettlement(context),
   },
 ];

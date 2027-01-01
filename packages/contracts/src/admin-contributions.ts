@@ -928,6 +928,35 @@ export const AdminZoneNameSchema = z.enum([
    */
   'settings.setting.input',
   /**
+   * The form that edits one **structured setting** on the Settings screen
+   * (issue #3777): a `json` setting, which is otherwise edited as JSON text.
+   *
+   * Offered by `settings`' row editor for **every** `json` setting (a secret
+   * is a type of its own and never one), in the place where the JSON box would
+   * be. Props: {@link SettingsSettingEditorZoneProps}. The module that declared
+   * the setting contributes the form and narrows itself with
+   * `match: { settingCode: '…' }`; `settings` names no contributor and gains no
+   * edge. The first contributor is `returns`' form for `returns.return_address`.
+   *
+   * **The contributor reports, the host saves** — the contract of
+   * `settings.setting.input`. The form calls `onChange` with the next value and
+   * never writes through an API of its own, so the row's draft, the page's one
+   * Save and the settings write path (its type checks, the owning module's
+   * write validator, the audit) are unchanged. A refused save's
+   * `details[].path` come back as `errors`, keyed by path.
+   *
+   * Unlike `settings.setting.input` it is editable in a sales-channel view: a
+   * structured setting may differ per channel, and `channelCode` says which
+   * value is shown.
+   *
+   * **The JSON box stays** where no form can show the stored value without
+   * losing part of it: with nothing contributed, when the stored text is not a
+   * JSON object (or nothing), and when the form calls `onUnsupportedValue`
+   * because the object is not one it edits. A stored value is never replaced
+   * unseen.
+   */
+  'settings.setting.editor',
+  /**
    * The panels other modules add about a Task, last in its sidebar.
    *
    * Mounted **once** per Task, as the last section of the screen's sidebar
@@ -1607,9 +1636,14 @@ export interface QuoteRequestDetailZoneProps {
  * R-10): beside the request's id, the id of the quote it is based on — passed
  * only when the reader may read that quote, absent otherwise. The other two
  * quote zones keep {@link QuoteRequestDetailZoneProps}.
+ *
+ * `quoteRequestVersion` is the request's version on screen: it grows when the
+ * screen writes the request or re-reads it changed, so a panel that shows what
+ * follows from the request knows to read again.
  */
 export interface QuoteRequestDetailSidebarZoneProps extends QuoteRequestDetailZoneProps {
   readonly baseQuoteRequestId?: string;
+  readonly quoteRequestVersion?: number;
 }
 
 /**
@@ -1784,6 +1818,43 @@ export interface SettingsSettingInputZoneProps {
   readonly describedById: string | undefined;
 }
 
+/**
+ * The form that edits one structured (`json`) setting on the Settings screen.
+ *
+ * `settingCode` and `ownerModule` are props **because they are matched on**.
+ * `value` is the parsed draft — what is in the row now, saved or not — and is
+ * always a JSON object, or `null` when nothing is stored: the host shows the
+ * JSON box for any other value and never mounts the form with it.
+ */
+export interface SettingsSettingEditorZoneProps {
+  /** The row's setting code, e.g. `returns.return_address`. Matchable. */
+  readonly settingCode: string;
+  /** The module that declared the setting. Matchable. */
+  readonly ownerModule: string;
+  /** The sales channel whose value is shown and edited, or `null` for the whole shop's. */
+  readonly channelCode: string | null;
+  /** The draft, parsed: a JSON object, or `null` when nothing is stored. */
+  readonly value: Readonly<Record<string, unknown>> | null;
+  /** Reports the next value; the host keeps it as the row's draft and saves it. */
+  readonly onChange: (next: Readonly<Record<string, unknown>>) => void;
+  /** No `settings:write`, or a switched-off owner: show, do not edit. */
+  readonly readOnly: boolean;
+  /** The id of the row's description, for `aria-describedby`, or `undefined`. */
+  readonly describedById: string | undefined;
+  /**
+   * What the last refused save of this row said, by field: each `details[].path` of a `422
+   * VALIDATION_FAILED` (`name`, `address.city`) and its `issue`. Empty when the last save went
+   * through or none was refused. The issue is the server's text; a form words its own message.
+   */
+  readonly errors: Readonly<Record<string, string>>;
+  /**
+   * The form cannot show `value` without losing part of it (a key it does not know, a value of
+   * the wrong type). The host then shows the JSON box for this stored value instead of the form,
+   * so nothing is overwritten unseen. Call it while rendering nothing for that value.
+   */
+  readonly onUnsupportedValue: () => void;
+}
+
 /** A zone mounted beside one field of the product editor. */
 export interface ProductEditorFieldZoneProps {
   readonly productId: string;
@@ -1880,6 +1951,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'filter_landing_page.content.editor': FilterLandingPageContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
   'settings.setting.input': SettingsSettingInputZoneProps;
+  'settings.setting.editor': SettingsSettingEditorZoneProps;
   'task.detail.after': TaskDetailZoneProps;
   'task.detail.tabs': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;

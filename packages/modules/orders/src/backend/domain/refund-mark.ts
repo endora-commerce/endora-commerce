@@ -33,6 +33,8 @@ export interface RefundMarkInput {
     readonly status: string;
     readonly paymentStatus: string;
     readonly paymentKind: string | null;
+    /** The order's first entry into a sent status (issue #3841); absent or `null` = none recorded. */
+    readonly sentAt?: Date | null;
   };
   readonly lines: readonly { readonly id: string; readonly quantity: number }[];
   /** The order's payment attempts; empty with `payments` off. */
@@ -40,6 +42,8 @@ export interface RefundMarkInput {
   /** What the order's settled returns refunded and took back; empty with `returns` off. */
   readonly refunds: readonly OrderReturnRefund[];
   readonly returned: readonly OrderReturnedQuantity[];
+  /** Issue #3841 — `orders.stock.sent_status` and `completed`; the seeded pair when absent. */
+  readonly sentStatuses?: ReadonlySet<string>;
   /** What an operator gave back of a payment above the lowered amount (`OrderAmountDue.overpaymentReturned`, issue #3765). */
   readonly overpaymentReturned?: number | undefined;
 }
@@ -68,7 +72,8 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
 
   const back = new Map<string, number>();
   for (const row of input.returned) back.set(row.orderItemId, (back.get(row.orderItemId) ?? 0) + row.quantity);
-  const sent = SENT.has(input.order.status) || input.returned.length > 0;
+  const sent =
+    (input.sentStatuses ?? SENT).has(input.order.status) || input.order.sentAt != null || input.returned.length > 0;
 
   return {
     currency: input.order.currency,

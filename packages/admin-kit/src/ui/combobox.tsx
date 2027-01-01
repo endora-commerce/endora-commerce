@@ -108,6 +108,14 @@ export interface ComboboxProps<T = string> {
    * the matching option's `label`, then to the empty string.
    */
   selectedLabel?: string;
+  /**
+   * Whether focusing the field opens its list. Default `true`. `false` for a
+   * field whose focus is given back to it — after a choice, after a chip it
+   * labels is removed — where a list opened by that focus would stand over the
+   * form and take the first Escape. A click, typing and the arrow keys still
+   * open it.
+   */
+  openOnFocus?: boolean;
 }
 
 export function defaultComboboxFilter<T>(option: ComboboxOption<T>, normalizedQuery: string): boolean {
@@ -144,6 +152,7 @@ function ComboboxInner<T>(
     onSearchChange,
     manualFilter = false,
     selectedLabel,
+    openOnFocus = true,
   }: ComboboxProps<T>,
   ref: React.Ref<HTMLInputElement>,
 ): ReactNode {
@@ -363,7 +372,7 @@ function ComboboxInner<T>(
             if (!open) setOpen(true);
             onSearchChange?.(next);
           }}
-          onFocus={openMenu}
+          onFocus={openOnFocus ? openMenu : undefined}
           onClick={openMenu}
           onBlur={(e): void => {
             // Focus moving on — Tab, or a click that lands on another field —

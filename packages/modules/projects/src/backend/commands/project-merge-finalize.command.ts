@@ -14,7 +14,12 @@ import type { RecordMergeService } from '@endora-commerce/platform/kernel';
 import { ProjectReference } from '../entities/project-reference.entity.js';
 import { ProjectValueChange, type ProjectValueState } from '../entities/project-value-change.entity.js';
 import { Project } from '../entities/project.entity.js';
-import { changedKeys, effectiveFieldChoices, resolvedCustomFieldValues } from '../merge/project-merge-rules.js';
+import {
+  changedKeys,
+  effectiveFieldChoices,
+  refusedCustomFieldFills,
+  resolvedCustomFieldValues,
+} from '../merge/project-merge-rules.js';
 import { mergeProjectCustomFields } from '../services/project-custom-fields.js';
 import { referenceTokensOf, storedReferencesOf } from '../services/reference-service.js';
 
@@ -126,7 +131,8 @@ export function makeProjectMergeFinalizeCommand(
       }
 
       // Custom fields (FR-031): the resolved bag, validated as an edit of the changed keys would be.
-      const resolved = resolvedCustomFieldValues(survivor, loser, merge.customFieldChoices);
+      const refused = await refusedCustomFieldFills(deps.customFieldValues?.(), survivor, loser);
+      const resolved = resolvedCustomFieldValues(survivor, loser, merge.customFieldChoices, refused);
       const changedCustom = changedKeys(customBefore, resolved);
       if (changedCustom.length > 0) {
         const patch = Object.fromEntries(changedCustom.map((key) => [key, resolved[key]]));

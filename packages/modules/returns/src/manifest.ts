@@ -27,8 +27,16 @@ export const RETURNS_SETTING_CODES = {
   RMA_NUMBER_PREFIX: 'returns.rma_number_prefix',
   /** Text appended to the generated RMA number. */
   RMA_NUMBER_SUFFIX: 'returns.rma_number_suffix',
-  /** Who bears the return cost once the free-return window has passed. */
-  DEFAULT_COST_BEARER_OUTSIDE_WINDOW: 'returns.default_cost_bearer_outside_window',
+  /**
+   * Issue #3777 — where customers send the goods back to: a `returnAddressSnapshotSchema` value, or
+   * `{}` (the default) or `null` for none. Validated when it is saved (`services/return-shipping.ts`).
+   */
+  RETURN_ADDRESS: 'returns.return_address',
+  /**
+   * Issue #3896 — who pays for sending the goods back, as the shop tells its customers:
+   * `unstated`, `customer` or `shop`. It replaced `returns.default_cost_bearer_outside_window`.
+   */
+  RETURN_SHIPPING_COST_BEARER: 'returns.return_shipping_cost_bearer',
   /** The IANA zone the free-return window and the withdrawal period count calendar days in (issue #905). */
   TIME_ZONE: 'returns.time_zone',
   /**
@@ -89,14 +97,27 @@ const settings = defineModuleSettingsManifest({
       defaultValue: '',
     },
     {
-      code: RETURNS_SETTING_CODES.DEFAULT_COST_BEARER_OUTSIDE_WINDOW,
-      name: 'Return cost bearer outside the free-return window',
+      // Issue #3777. Read when it is shown, so a change reaches every open case. Empty is `{}`, not
+      // `null`: a `null` default does not survive the reconciler's round trip (it reads back as
+      // `undefined` and is refused as a changed default on the next boot).
+      code: RETURNS_SETTING_CODES.RETURN_ADDRESS,
+      name: 'Return address',
       description:
-        'Who bears the return shipping cost when a return is opened after the free-return window has passed.',
+        'Where customers send the goods back to: name, company, street, postal code, city, two-letter country code and telephone. Shown in the confirmation of a withdrawal, the e-mail about an authorised return or complaint and the page of the case. Empty: no address is shown.',
+      groupCode: 'returns',
+      valueType: 'json',
+      defaultValue: {},
+    },
+    {
+      // Issue #3896 — `domain/return-cost.ts`. A case keeps what it stated when it was filed.
+      code: RETURNS_SETTING_CODES.RETURN_SHIPPING_COST_BEARER,
+      name: 'Who pays for sending the goods back',
+      description:
+        "For a consumer's withdrawal this setting decides who pays for sending the goods back; for ordinary returns the free-return window still applies.",
       groupCode: 'returns',
       valueType: 'string',
-      defaultValue: 'customer',
-      enumOptions: ['customer', 'shop'],
+      defaultValue: 'unstated',
+      enumOptions: ['unstated', 'customer', 'shop'],
     },
     {
       // Issue #905 (design D3.4); issue #2991 — an override. Empty, the
@@ -337,6 +358,18 @@ export const manifest = defineModuleManifest({
         'referenced.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a consumer’s withdrawal settled with nothing paid out is not listed again when a later payment ' +
+        'leaves a difference owed; the order still says what is owed',
+      reason:
+        'Issue #3887 — the deadline for such a difference runs from the day the payment was received, which ' +
+        "this owner knows. Asked only while `effectiveState.isPresent('payments')`, by the case page and the " +
+        'hourly `returns-housekeeping` pass. A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
       moduleId: 'invoices',
       name: 'issuedCorrectionReadPort',
       kind: 'degrades-without',
@@ -474,6 +507,9 @@ export const manifest = defineModuleManifest({
         variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
         variable('goodsExpected', 'The goods are to be sent back ("yes" or empty)', 'yes'),
         variable('goodsNotExpected', 'The customer has nothing to send back ("yes" or empty)', ''),
+        variable('returnAddress', 'Where to send the goods back, on one line; empty when no address is set, no goods come back or a return delivery method fetches them', 'Returns desk, Magazynowa 1, 00-001 Warszawa, Poland'),
+        variable('costByShop', 'The shop pays for sending the goods back ("yes" or empty)', ''),
+        variable('costByCustomer', 'The customer pays for sending the goods back ("yes" or empty)', 'yes'),
       ],
     },
     {
@@ -536,6 +572,9 @@ export const manifest = defineModuleManifest({
         variable('caseReference', 'Case reference', '#3F9A21C0'),
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
         variable('shopContact', 'The shop’s e-mail address and telephone for customers (Settings → Shop); empty when not set', 'help@example.com, +48 22 000 00 00'),
+        variable('returnAddress', 'Where to send the goods back, on one line; empty when no address is set, no goods come back or a return delivery method fetches them', 'Returns desk, Magazynowa 1, 00-001 Warszawa, Poland'),
+        variable('costByShop', 'The shop pays for sending the goods back ("yes" or empty)', ''),
+        variable('costByCustomer', 'The customer pays for sending the goods back ("yes" or empty)', 'yes'),
       ],
     },
     {
@@ -662,6 +701,7 @@ export const manifest = defineModuleManifest({
         variable('caseReference', 'Case reference', 'RMA-1042'),
         variable('rmaNumber', 'RMA number', 'RMA-1042'),
         variable('trackingUrl', 'Private link to follow the case', 'https://shop.example.com/returns/track/…'),
+        variable('returnAddress', 'Where to send the goods back, on one line; empty when no address is set', 'Returns desk, Magazynowa 1, 00-001 Warszawa, Poland'),
       ],
     },
     {
@@ -809,9 +849,10 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
-    // Issue #905 — the payment method of a refund; `refund-method-consent.ts` raises both.
+    // Issue #905 — the payment method of a refund; `refund-method-consent.ts` raises all three.
     { code: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED' },
     { code: 'RETURN_REFUND_METHOD_UNKNOWN' },
+    { code: 'RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
     // A token picks the sentence where one code has several raise sites: a
     // charge's refund (`delivery`, `surcharge`; a line's has none) and the two

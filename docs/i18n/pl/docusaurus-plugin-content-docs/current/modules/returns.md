@@ -511,7 +511,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
 - **Uprawnienie do zwrotu i okres bezpłatnego zwrotu** — sprawę można otworzyć, gdy zamówienie
   osiągnie status kończący realizację; okres bezpłatnego zwrotu (`returns.free_return_days`,
   domyślnie **14**, ustawowy termin na odstąpienie od umowy z art. 9 dyrektywy 2011/83) liczy się
-  od tej chwili i decyduje, kto ponosi koszt przesyłki zwrotnej. Tą chwilą jest realizacja
+  od tej chwili; koszt odesłania zwrotu złożonego w tym okresie pokrywa sklep (zob. *Dokąd wraca
+  towar i kto pokrywa koszt* poniżej). Tą chwilą jest realizacja
   zamówienia zapisana przez moduł `orders` (`orders.completed_at`), której późniejsza edycja
   zamówienia nie przesuwa; we wcześniejszych wydaniach była nią ostatnia edycja zamówienia. Zob. *Liczenie
   terminów* poniżej.
@@ -1056,7 +1057,9 @@ zmieniają się.
   kwoty, bo nikt nie zapisał, ile wpłynęło: system liczy je tak, jakby różnicę już oddano, więc jeśli klient
   zapłacił pełną sumę, oddaj mu ją samodzielnie.
 - **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
-  *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+  *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy. Gdy płatność otwarta wcześniej
+  pobierze potem pełną sumę, dla należnej różnicy biegnie termin (issue #3887; zob. *Wpłata po rozliczeniu
+  bez wypłaty* w części [Termin zwrotu pieniędzy konsumentowi](#refund-deadline)).
 - **Zanim wyłączysz moduł `returns`.** Gdy jest wyłączony, nic nie wie, o ile zwrot obniżył kwotę:
   nieopłacone zamówienie pokazuje jako kwotę do zapłaty pełną sumę, *Zapłać ponownie* pobiera pełną sumę, a
   faktura ją podaje. Najpierw zakończ nieopłacone zamówienia z obniżoną kwotą: odbierz resztę albo oznacz je
@@ -1150,7 +1153,9 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   Gdy wpłata zostanie zapisana, termin wraca z tą samą datą; lista i dzwonek nadążają w ciągu godziny.
 - **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received`, a towar ma wrócić, albo gdy przesyłkę zwrotną
   oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
-  pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
+  pierwsza przesyłka zwrotna zapisana z numerem śledzenia. **Zarejestruj przesyłkę przychodzącą** w sprawie
+  pyta o numer śledzenia w oknie, zanim cokolwiek zostanie zapisane. Pole może zostać puste; dopóki jest
+  puste, okno mówi, że termin nadal czeka na towar. Jedno potwierdzenie zapisuje jedną przesyłkę.
 - **Towar nie ma wrócić**, gdy nic nie opuściło sklepu. Taka sprawa nie czeka: jest na liście i
   uruchamia dzwonek tak, jakby towar dotarł, a sama sprawa mówi dlaczego. Klient dowiaduje się na
   stronie sprawy i z e-maila o jej zaakceptowaniu, że nie musi nic odsyłać.
@@ -1163,6 +1168,12 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
     cofa, a także poprawia sklep, gdy paczka wyszła bez zmiany statusu zamówienia.
   - Gdy wysłano część zamówienia, towar ma wrócić. Jeśli klient odstępuje tylko od pozycji, które nie
     opuściły sklepu, zaznacz, że towar nie wróci.
+  - Taką sprawę rozlicza się ze statusu *Autoryzowane*, bez *Odebrane*, niezależnie od tego, co między
+    nimi dopuszcza przepływ pracy; zwykła zmiana statusu nadal idzie według przepływu. Szczegóły sprawy
+    zwracają `settlesWithoutGoods: true`, dopóki jest to możliwe. *Towar wróci* zamyka tę drogę, dopóki
+    towar nie zostanie odebrany, z wyjątkiem rozliczenia już rozpoczętego i niedokończonego, które nadal
+    kończy się ze statusu *Autoryzowane*. Towar odebrany po rozliczeniu zostaje zapisany, a sprawa zachowuje swój
+    status.
 - **Odstąpienie otrzymane przed zgłoszeniem sprawy**, np. e-mailem: *Ustaw wcześniejszą datę
   otrzymania* pyta o datę i o to, jak je otrzymano, i liczy termin od nowa. Data nigdy nie jest
   późniejsza niż zgłoszenie (`422`, `details.code: 'received_after_submission'`).
@@ -1179,6 +1190,30 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   rozliczenia nie dokończono. Dopóki sklep może wstrzymać się ze zwrotem, dzwonek tylko raz pyta, dwa dni
   przed terminem, czy towar wróci, chyba że ktoś już zaznaczył to w sprawie. Nie podaje klienta.
   O terminie ustawionym od nowa powiadamia od nowa.
+- **Wpłata po rozliczeniu bez wypłaty.** Odstąpienie konsumenta od nieopłaconego zamówienia rozliczone
+  jako *Nic nie jest wypłacane, a kwota do zapłaty maleje* nie wymaga zwrotu pieniędzy. Gdy płatność
+  otwarta wcześniej mimo to pobierze pełną sumę, zamówienie jest winne konsumentowi różnicę, a sprawa
+  wraca na listę *Zwroty należne konsumentom*, tylko z tą różnicą (issue #3887):
+  - Termin to 14 dni, jak przy każdym odstąpieniu, liczone od dnia otrzymania wpłaty, bo wcześniej nic
+    nie było należne. Dopóki towar ma wrócić, a nie dotarł ani on, ani dowód jego odesłania, zwrot może
+    na niego czekać, jak wyżej.
+  - Kolumna *Termin zwrotu* pokazuje tę datę, a kolumna kwoty to, co jeszcze trzeba oddać, np.
+    *60,00 zł do oddania po późnej wpłacie*. Strona sprawy podaje, kiedy wpłata dotarła. Nie oferuje
+    *Ustaw wcześniejszą datę otrzymania*, bo ten dzień nie przesuwa tego terminu.
+  - Dzwonek mówi o nim jak o każdym zwrocie: raz, gdy termin się zbliża, i raz, gdy minął.
+  - Gdy zapiszesz na zamówieniu, że oddano część różnicy, sprawa zostaje na liście z resztą. Gdy zapiszesz
+    całość, sprawa znika z listy i z dzwonka w ciągu godziny. Jeśli potem wycofasz zapis, sprawa w ciągu
+    godziny wróci na listę, z tym samym terminem.
+  - Sprawa jest oceniana, gdy `payments` zgłosi wpłatę, i co godzinę, dopóki różnica jest należna.
+    Cogodzinne zadanie ocenia też każde takie odstąpienie przez 60 dni od rozliczenia i przez 60 dni od
+    terminu różnicy, więc wpłata, której zgłoszenie przepadło, np. gdy moduł `returns` był wyłączony,
+    zostaje znaleziona w ciągu godziny. Wpłata, która dotrze później, jest oceniana, gdy zostanie
+    zgłoszona. Gdy moduł `payments` jest wyłączony, taki termin nie jest liczony. Nie ma go też zamówienie oznaczone jako opłacone przez
+    operatora, bo nikt nie zapisał, ile wpłynęło.
+  - Zamówienie firmy nie ma takiego terminu, podobnie jak sprawa rozliczona z wypłatą.
+  - Klient, który usunął konto: sprawa rozliczona w ten sposób nie wymagała przelewu, więc numer konta do
+    zwrotu usunięto razem z resztą danych osobowych, a wpłata go nie przywraca. Zapytaj klienta, dokąd
+    wysłać różnicę.
 - **Zwroty zgłoszone przed aktualizacją** i wciąż otwarte dostają termin w cogodzinnym zadaniu
   `returns-housekeeping`, które najpierw ustala, czy zwrot był odstąpieniem konsumenta, tak jak przy
   zgłaszaniu. O tym, co znajdzie, nie powiadamia: sprawa już spóźniona jest widoczna na liście, a dzwonek
@@ -1238,6 +1273,76 @@ się faktura korygująca — kończy się bez drugiego zwrotu (zob. *Rozliczenie
 niedokończone*). Oba przypadki opisuje strona modułu
 *Płatności*.
 
+## Dokąd wraca towar i kto pokrywa koszt {#return-shipping}
+
+Dwa ustawienia grupy **Zwroty** mówią, jak towar wraca do sklepu. Oba można ustawić dla całego sklepu
+i, na kanale sprzedaży, dla samego tego kanału.
+
+- **Adres do zwrotów** (`returns.return_address`) — adres, na który klienci odsyłają towar. Na
+  ekranie ustawień ma własny formularz: **Nazwa odbiorcy**, **Firma**, **Ulica i numer**, **Kod
+  pocztowy**, **Miejscowość**, **Kraj** (wybierany z listy) i **Telefon**. Firma i telefon są
+  opcjonalne; pola oznaczone * są potrzebne. Adres zapisany z brakującym lub błędnym polem jest
+  odrzucany, pole mówi, co jest nie tak, a kursor przechodzi do pierwszego takiego pola.
+  **Wyczyść adres** opróżnia formularz; zapisany pusty adres nie jest nigdzie podawany. Wybierz
+  kanał sprzedaży w polu *Edycja dla*, by nadać temu kanałowi osobny adres. Adres jest
+  odczytywany za każdym razem, gdy jest pokazywany, więc zmiana dociera do każdej otwartej sprawy.
+  Zapisana wartość, której formularz nie może pokazać w całości, na przykład zapisana przez API z
+  polem, którego adres nie ma, jest pokazywana jako tekst JSON, by nic nie zostało nadpisane
+  niepostrzeżenie.
+- **Kto pokrywa koszt odesłania towaru** (`returns.return_shipping_cost_bearer`) — *Nie podawaj*
+  (domyślnie), *Klient* albo *Sklep*. Przy odstąpieniu konsumenta od umowy decyduje to ustawienie.
+  Przy zwykłym zwrocie koszt zwrotu złożonego w okresie bezpłatnego zwrotu pokrywa sklep, a poza nim
+  decyduje ustawienie. Dopóki ustawienie ma wartość *Nie podawaj*, żadna sprawa nic o tym nie mówi. Reklamacja nigdy nie podaje, kto pokrywa koszt. To, co podaje sprawa, jest
+  ustalane w chwili jej złożenia: późniejsza zmiana ustawienia nie zmienia żadnej sprawy, a sprawa
+  złożona przed tym wydaniem nie podaje nic.
+
+**Gdzie są pokazywane.** Potwierdzenie odstąpienia (`return_withdrawal_acknowledgement`), e-mail o
+akceptacji zwrotu lub reklamacji (`return_authorized`, a dla gościa `return_guest_authorized`),
+strona sprawy klienta i strona śledzenia reklamacji gościa. Podsumowanie i potwierdzenie
+formularza odstąpienia podają, kto pokrywa koszt, bez adresu. Szablony e-maili mają trzy nowe
+zmienne:
+
+| Zmienna | Wartość |
+| --- | --- |
+| `returnAddress` | Adres w jednym wierszu, z nazwą kraju w języku e-maila; pusta, gdy adres nie jest podawany |
+| `costByShop` | `yes`, gdy koszt pokrywa sklep, w przeciwnym razie pusta |
+| `costByCustomer` | `yes`, gdy koszt pokrywa klient, w przeciwnym razie pusta |
+
+**Kiedy są pokazywane.** Tylko dopóki klient ma jeszcze towar do odesłania:
+
+- **Od kiedy.** Odstąpienie konsumenta od umowy pokazuje oba od razu. Zwykły zwrot i reklamacja
+  pokazują adres na stronie sprawy od statusu *Authorized*, gdy sklep zgodził się przyjąć
+  towar; koszt zwykłego zwrotu jest pokazywany od złożenia sprawy.
+- **Do kiedy.** Oba znikają, gdy towar zostanie przyjęty albo gdy przesyłka z numerem do śledzenia
+  potwierdzi, że jest w drodze. Przesyłka zapisana bez numeru do śledzenia niczego nie potwierdza
+  i oba zostają. Sprawa zapisuje towar jako całość, nie pozycja po pozycji, więc pierwsze przyjęcie
+  lub potwierdzenie kończy oba dla całej sprawy.
+- **Towar, który nie opuścił sklepu.** Odstąpienie od zamówienia, z którego nic nie wysłano, nie
+  pokazuje żadnego z nich, a jego formularz nie podaje, kto pokrywa koszt. Sprawa nadal zapisuje
+  to, co podała, więc zdanie pojawi się, gdy operator zaznaczy, że towar jednak wraca.
+- **Sam adres** nie jest podawany, dopóki nie jest ustawiony albo zapisana wartość nie jest
+  poprawnym adresem (to trafia do logu), ani gdy w sprawie wybrano metodę dostawy zwrotu, bo towar
+  odbiera kurier lub automat paczkowy. Zdanie o koszcie nie zależy od metody dostawy.
+- **Nigdy** w sprawie zamkniętej lub rozliczonej i nigdy w widoku sprawy dla operatora.
+
+**Zapisany w sprawie ponoszący koszt** (`returnCostBearer`, obok kosztu wybranej metody dostawy)
+wynika z tej samej reguły co to, co słyszy klient, więc jedno nigdy nie przeczy drugiemu. Jest
+zapisywany przy złożeniu sprawy i przy wyborze metody dostawy zwrotu; wtedy sprawa, która podała,
+kto pokrywa koszt, zachowuje to.
+
+### Aktualizacja do 0.118.0 {#return-shipping-upgrade}
+
+- Ustawienie **Kto ponosi koszt zwrotu po oknie bezpłatnego zwrotu**
+  (`returns.default_cost_bearer_outside_window`) zostało usunięte. Sklep, który miał w nim *Sklep*,
+  ma teraz w **Kto pokrywa koszt odesłania towaru** wartość *Sklep*, w tym samym zakresie, i podaje
+  klientom, że koszt pokrywa sklep. Wartość *Klient* nie jest przenoszona: ustaw nowe ustawienie na
+  *Klient*, aby im to podać.
+- Ustaw **Adres do zwrotów**, aby adres był podawany.
+- Szablon, który został przez Ciebie zmieniony, nie dostaje nowych bloków. Dodaj je ręcznie w
+  **Wiadomości → Maile transakcyjne**, na przykład
+  `{{if returnAddress}}Odeślij towar na adres: {{var returnAddress}}.{{/if}}` oraz
+  `{{if costByShop}}Koszt odesłania towaru pokrywa sklep.{{/if}}{{if costByCustomer}}Koszt odesłania towaru pokrywasz Ty.{{/if}}`.
+
 ## Liczenie terminów
 
 Oba terminy, które ocenia ten moduł — okres bezpłatnego zwrotu kanału i ustawowy termin konsumenta
@@ -1278,7 +1383,7 @@ ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do t
 nigdy wcześniej. Termin ustawowy i okres karencji wylicza `domain/withdrawal-period.ts`,
 z których korzysta opisana niżej funkcja odstąpienia od umowy.
 
-## Odstąpienie konsumenta od umowy
+## Odstąpienie konsumenta od umowy {#consumer-withdrawal}
 
 Konsument, który kupuje na odległość, może odstąpić od umowy w ustawowym terminie bez podawania
 przyczyny i otrzymuje wtedy zwrot tym samym sposobem płatności, chyba że wyraźnie zgodzi się na inny
@@ -1323,6 +1428,10 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   `refundMethodDiffers`.
 - **Metoda musi istnieć.** W każdej sprawie identyfikator, który nie wskazuje metody płatności, jest
   odrzucany z `422 RETURN_REFUND_METHOD_UNKNOWN`.
+- **Limit kredytowy tylko dla zamówienia nim opłaconego.** Metoda płatności typu limit kredytowy jest
+  odrzucana jako metoda zwrotu przy odstąpieniu konsumenta z `422 RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE`,
+  chyba że zamówienie opłacono limitem kredytowym, niezależnie od zapisanej zgody. Formularz rozliczenia
+  wtedy jej nie oferuje. Zwroty firm i reklamacje się nie zmieniają.
 - **Zapisanie zgody konsumenta.** Zgoda zwykle dociera do sklepu e-mailem albo telefonicznie.
   Operator z uprawnieniem `returns:write` zapisuje ją w panelu **Odstąpienie konsumenta od umowy**
   sprawy: na co konsument się zgodził (środki na koncie, wymiana albo naprawa), kiedy (nie w
@@ -1435,7 +1544,12 @@ dodany dyrektywą (UE) 2023/2673).
   potwierdzenie w języku oświadczenia, do skopiowania lub wydrukowania, aby sklep wysłał je sam. To
   treść dostarczana z platformą, a nie zmieniona przez sklep. **Zmieniając treść, zachowaj
   wszystko, co ona podaje**: prawo wymaga treści odstąpienia oraz daty i godziny jego otrzymania.
-- **Anulowanie.** Klient może anulować sprawę jak każdą inną. Dostaje e-mail, że umowa obowiązuje, i
+- **Anulowanie.** Klient może anulować sprawę jak każdą inną, przyciskiem **Anuluj odstąpienie** na
+  stronie sprawy, po potwierdzeniu, które mówi, że odstąpienie przestaje się wtedy liczyć, a ponownie
+  odstąpić można tylko w terminie na odstąpienie. Strona oferuje go dokładnie wtedy, gdy przyjmie go
+  `POST /api/v1/returns/:id/cancel`: odczyt sprawy klienta (`GET /api/v1/returns/:id`) zawiera
+  `customerCancellable`, prawdziwe dla zgłaszającego, dopóki nie trwa rozliczenie, a workflow ma krok do
+  *Anulowane* — nigdy w sesji wsparcia przy oświadczeniu o odstąpieniu. Dostaje e-mail, że umowa obowiązuje, i
   może odstąpić ponownie, dopóki trwa termin; potrzebny jest nowy `submissionId`. Oświadczenie zostaje
   jako dowód. **Sklep nie powinien sam anulować odstąpienia**: oświadczenie konsumenta jest skuteczne
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,

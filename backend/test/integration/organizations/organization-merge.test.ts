@@ -98,6 +98,7 @@ describe('Organization merge — the organizations host', () => {
     survivorId: string,
     loserId: string,
     fieldChoices: Record<string, 'survivor' | 'loser'> = {},
+    customFieldChoices: Record<string, 'survivor' | 'loser'> = {},
   ): Promise<RecordMergeRecord> {
     const record = await runWithTenantContext(admin, () =>
       cradle().commandBus.run(
@@ -108,7 +109,7 @@ describe('Organization merge — the organizations host', () => {
             survivorId,
             loserId,
             fieldChoices,
-            customFieldChoices: {},
+            customFieldChoices,
             source: null,
             participantCounts: {},
           },
@@ -210,6 +211,82 @@ describe('Organization merge — the organizations host', () => {
       const res = await startRoute(one.id, { loserId: one.id, acknowledgeIrreversible: true });
       expect(res.statusCode, res.body).toBe(422);
       expect(res.json().error.code).toBe(ERROR_CODES.RECORD_MERGE_SAME_RECORD);
+    });
+
+    describe('a field marked as a web address (`specs/223-project-value-and-parties/` FR-046)', () => {
+      const KEY = `merge_link_${randomUUID().slice(0, 8)}`;
+      let definitionId: string;
+
+      beforeAll(async () => {
+        const res = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/custom-fields/definitions',
+          cookies,
+          payload: {
+            entityType: 'organization',
+            key: KEY,
+            label: {},
+            labelDefault: KEY,
+            valueType: 'text',
+            required: false,
+            sortOrder: 0,
+            config: {},
+            options: [],
+            webAddress: true,
+          },
+        });
+        expect(res.statusCode, res.body).toBe(201);
+        definitionId = res.json().data.id;
+      });
+
+      afterAll(async () => {
+        await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/custom-fields/definitions/${definitionId}`, cookies });
+      });
+
+      it('refuses a start choosing the merged record’s stored value that is not an address, naming the field', async () => {
+        const survivor = await company();
+        // Stored before the field was marked: the insert goes round the value service.
+        const loser = await company({ custom: { [KEY]: 'not an address' } });
+        const res = await startRoute(survivor.id, {
+          loserId: loser.id,
+          acknowledgeIrreversible: true,
+          customFieldChoices: { [KEY]: 'loser' },
+        });
+        expect(res.statusCode, res.body).toBe(422);
+        expect(res.json().error.code).toBe(ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID);
+        expect(res.json().error.details).toEqual([{ path: KEY, issue: expect.any(String) }]);
+        expect(await sql<unknown[]>('select 1 from "record_merges" where "loser_id" = ?', [loser.id])).toEqual([]);
+      });
+
+      it('starts with the default choice, which keeps the survivor’s value', async () => {
+        const survivor = await company();
+        const loser = await company({ custom: { [KEY]: 'not an address' } });
+        const res = await startRoute(survivor.id, { loserId: loser.id, acknowledgeIrreversible: true });
+        expect(res.statusCode, res.body).toBe(202);
+      });
+
+      it('stops the finalize with the refusal’s code when the chosen value stopped being an address after the start', async () => {
+        const survivor = await company();
+        const loser = await company({ custom: { [KEY]: 'https://crm.example.com/accounts/42' } });
+        const merge = await begin(survivor.id, loser.id, {}, { [KEY]: 'loser' });
+        // Changed round the freeze, as a definition marked after the start would leave it.
+        await sql(`update "organizations" set "custom_field_values" = ?::jsonb where "id" = ?`, [
+          JSON.stringify({ [KEY]: 'not an address' }),
+          loser.id,
+        ]);
+        expect(await h.recordMergeRuntime.run(merge.id)).toBe('stopped');
+        const record = await cradle().recordMergeService.get(merge.id);
+        expect(record).toMatchObject({ state: 'needs_attention', lastErrorCode: ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID });
+        const [row] = await sql<Array<{ custom_field_values: Record<string, unknown>; deleted_at: Date | null }>>(
+          'select "custom_field_values", "deleted_at" from "organizations" where "id" = ?',
+          [loser.id],
+        );
+        expect(row!.deleted_at).toBeNull();
+        expect(
+          (await sql<Array<{ custom_field_values: Record<string, unknown> }>>('select "custom_field_values" from "organizations" where "id" = ?', [survivor.id]))[0]!
+            .custom_field_values,
+        ).toEqual({});
+      });
     });
   });
 
