@@ -127,9 +127,39 @@ describe('the reserved pieces of sent orders (issue #3841)', () => {
     expect(warsaw).toHaveAccessibleDescription(why.textContent!);
   });
 
+  // Issue #3898 — the sent figure leads to the screen that settles orders sent before the upgrade,
+  // for whoever may settle them (`inventory:write`), and only where pieces are sent.
+  it('links a sent figure to the stock settlement screen, for a role that may settle', async () => {
+    renderEditor(ProductEditor, { url: AT_INVENTORY, permissions: ['catalog:read', 'catalog:write', 'inventory:write'] });
+    await screen.findByText(en['inventoryTab.stockMgmt.title']!);
+    const table = screen.getByRole('table');
+    const link = within(row(table, 'Warsaw')).getByRole('link', { name: fill('inventoryTab.sentSettleLink', { count: 2 }) });
+    expect(link.getAttribute('href')).toBe('/orders/stock-settlement');
+    expect(link).toHaveTextContent('2');
+    expect(within(row(table, 'Berlin')).queryByRole('link')).toBeNull();
+  });
+
+  it('shows the sent figure without a link to an administrator who sees only some customers: the screen would refuse them', async () => {
+    renderEditor(ProductEditor, {
+      url: AT_INVENTORY,
+      permissions: ['catalog:read', 'catalog:write', 'inventory:write'],
+      roleCode: 'sales_representative',
+    });
+    await screen.findByText(en['inventoryTab.stockMgmt.title']!);
+    const table = screen.getByRole('table');
+    expect(within(row(table, 'Warsaw')).queryByRole('link')).toBeNull();
+    expect(within(row(table, 'Warsaw')).getAllByRole('cell')[4]).toHaveTextContent('2');
+  });
+
+  it('shows the sent figure without a link to a role that may not settle', async () => {
+    const table = await stockTable();
+    expect(within(row(table, 'Warsaw')).queryByRole('link')).toBeNull();
+    expect(within(row(table, 'Warsaw')).getAllByRole('cell')[4]).toHaveTextContent('2');
+  });
+
   it('has the hint and the columns in Polish, with the count in place', () => {
     const pl = catalogPl as Record<string, string>;
-    for (const key of ['column.reservedNotSent', 'column.reservedSent', 'column.available', 'hint.shelfPlusSent', 'summary.lineReserved']) {
+    for (const key of ['column.reservedNotSent', 'column.reservedSent', 'column.available', 'hint.shelfPlusSent', 'summary.lineReserved', 'sentSettleLink']) {
       expect(pl[`inventoryTab.${key}`], key).toBeTruthy();
     }
     expect(fill('inventoryTab.hint.shelfPlusSent', { count: 4 }, pl)).toBe(
