@@ -15,14 +15,20 @@ const STABLE_FIELD_TYPES = {
   select: (props: Parameters<typeof renderResponsiveSelectField>[0]) => renderResponsiveSelectField(props),
 } as NonNullable<NonNullable<Plugin['overrides']>['fieldTypes']>;
 
+/**
+ * Puck up to 0.23 gives the fields as `children`, one per field; from 0.24 `children` is one element
+ * that holds them all, and `fields` has them by name (issue #2327). The panel sorts either.
+ */
 const STABLE_FIELDS_OVERRIDE = ({
   children,
+  fields,
   isLoading,
 }: {
   children: ReactNode;
+  fields?: Partial<Record<string, ReactNode>>;
   isLoading: boolean;
   itemSelector?: unknown;
-}): ReactElement => <FieldsTabPanel isLoading={isLoading}>{children}</FieldsTabPanel>;
+}): ReactElement => <FieldsTabPanel isLoading={isLoading} {...(fields ? { fields } : {})}>{children}</FieldsTabPanel>;
 
 const STABLE_OUTLINE_OVERRIDE = ({ children }: { children: ReactNode }): ReactElement => (
   <PageBuilderOutline>{children}</PageBuilderOutline>
