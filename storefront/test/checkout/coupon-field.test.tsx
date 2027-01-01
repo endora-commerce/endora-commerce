@@ -10,10 +10,14 @@ import { COUPON_FORM_ID, CouponField, CouponScope } from '../../components/check
  */
 const action = async () => ({ outcome: 'idle' as const, code: '', message: null });
 
-function render(applied: Parameters<typeof CouponField>[0]['applied'], locale = 'en-US'): string {
+function render(
+  applied: Parameters<typeof CouponField>[0]['applied'],
+  locale = 'en-US',
+  promotion: Parameters<typeof CouponField>[0]['promotion'] = null,
+): string {
   return renderToString(
     <CouponScope action={action}>
-      <CouponField applied={applied} locale={locale} />
+      <CouponField applied={applied} promotion={promotion} locale={locale} />
     </CouponScope>,
   );
 }
@@ -39,6 +43,15 @@ describe('CouponField', () => {
     const html = render({ code: 'CHECKOUT10', amount: 1234.5, currency: 'PLN' }, 'pl-PL');
     expect(html).toContain('−1234,50\u00a0zł');
     expect(html).not.toContain('PLN');
+  });
+
+  it('gives the promotions without a code a line with nothing to remove (#4015)', () => {
+    const promotion = { amount: 8.79, currency: 'PLN' };
+    const html = render(null, 'en-US', promotion);
+    expect(html).toContain('Promotion — −PLN\u00a08.79');
+    expect(html).not.toContain('applied — ');
+    expect(html).not.toContain('Remove');
+    expect(render(null, 'pl-PL', promotion)).toContain('Promocja — −8,79\u00a0zł');
   });
 
   it('ties the input and both buttons to the coupon form, rendered after the field', () => {

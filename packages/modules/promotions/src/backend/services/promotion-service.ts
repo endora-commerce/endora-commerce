@@ -515,6 +515,9 @@ export class PromotionService {
     let workingDelivery = snapshot.deliveryTotal;
     let discountTotal = 0;
     const applied: PromotionApplication['appliedPromotions'] = [];
+    // Only a promotion that asks for the code applied by it; the others apply to any cart.
+    const codeOf = (promotion: Promotion): string | null =>
+      promotion.code || couponMatch?.promotionId === promotion.id ? (snapshot.promotionCode ?? null) : null;
     // Issue #926 — which line each discount comes off, so its VAT falls at that line's rate.
     const lineDiscounts = new LineDiscounts(hydratedSnapshot.lines);
 
@@ -551,6 +554,7 @@ export class PromotionService {
           kind: null,
           actionType: promotion.actionType,
           couponId: couponMatch?.promotionId === promotion.id ? couponMatch.couponId : null,
+          code: codeOf(promotion),
           amount,
         });
         if (promotion.stopFurther) break;
@@ -594,6 +598,7 @@ export class PromotionService {
         kind: promotion.kind ?? null,
         actionType: null,
         couponId: couponMatch?.promotionId === promotion.id ? couponMatch.couponId : null,
+        code: codeOf(promotion),
         amount,
       });
       if (promotion.stopFurther) break;

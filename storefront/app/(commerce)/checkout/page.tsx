@@ -58,6 +58,7 @@ import {
   CouponScope,
   type CouponActionState,
 } from '../../../components/checkout/CouponField';
+import { cartDiscounts } from '../../../lib/cart-discounts';
 import { revalidatePath } from 'next/cache';
 import { getServerContext } from '../../../lib/server-context';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
@@ -189,6 +190,7 @@ export default async function CheckoutPage({ searchParams }: {
   // absence explained in one place rather than two.
   if (cartResult === CART_UNAVAILABLE) return await localeRedirect('/cart');
   const cart = cartResult.cart;
+  const discounts = cartDiscounts(cart);
   const canTransact = me?.organization?.canTransact ?? true;
   // Keep granted credit as a candidate until preview can price the selected method.
   // The stored subtotal can be stale or in a different currency.
@@ -464,7 +466,7 @@ export default async function CheckoutPage({ searchParams }: {
           />
           </CheckoutPayerScope>
 
-          <CouponField applied={cart.discount ?? null} locale={locale} />
+          <CouponField applied={discounts.coupon} promotion={discounts.promotion} locale={locale} />
           <div className="b2b-auth__field">
             <label htmlFor="note">{tr('commerce.checkout.note')}</label>
             <textarea
@@ -500,7 +502,7 @@ export default async function CheckoutPage({ searchParams }: {
                 ...(belowMinimum !== undefined ? { belowMinimum } : {}),
               })),
               subtotal: cart.subtotal,
-              ...(cart.discount !== undefined ? { discount: cart.discount } : {}),
+              ...(discounts.total ? { discount: discounts.total } : {}),
               ...(cart.grandTotal !== undefined ? { grandTotal: cart.grandTotal } : {}),
               ...(cart.vat?.discountNet !== undefined ? { discountNet: cart.vat.discountNet } : {}),
             }}

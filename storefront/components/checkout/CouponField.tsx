@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from 'react';
 import { Spinner } from './PlaceOrderButton';
+import type { AppliedCoupon } from '../../lib/cart-discounts';
+import { format } from '../../lib/i18n/format';
 import { formatMoney } from '../../lib/i18n/money';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 
@@ -77,7 +79,10 @@ export function CouponScope({
 }
 
 export interface CouponFieldProps {
-  applied: { code: string | null; amount: number; currency: string } | null;
+  /** The coupon the buyer entered, with its own discount. */
+  applied: AppliedCoupon | null;
+  /** Issue #4015 — what the promotions without a code take off: nothing here removes them. */
+  promotion?: { amount: number; currency: string } | null;
   /** The page's locale, for the copy and the discount. */
   locale: string;
 }
@@ -85,7 +90,7 @@ export interface CouponFieldProps {
 const STATUS_ID = 'couponCode-status';
 const ERROR_ID = 'couponCode-error';
 
-export function CouponField({ applied, locale }: CouponFieldProps): ReactNode {
+export function CouponField({ applied, promotion = null, locale }: CouponFieldProps): ReactNode {
   const t = useTranslator(locale);
   const { state, pending } = useContext(CouponContext);
   const [pressed, setPressed] = useState<'apply' | 'remove' | null>(null);
@@ -168,6 +173,13 @@ export function CouponField({ applied, locale }: CouponFieldProps): ReactNode {
           </button>
         ) : null}
       </div>
+      {promotion ? (
+        <p className="m-0 mt-2 text-[13px] text-fg">
+          {format(t('checkout.coupon.promotion'), {
+            amount: `−${formatMoney(promotion.amount, promotion.currency, locale)}`,
+          })}
+        </p>
+      ) : null}
       {error ? (
         <p id={ERROR_ID} role="alert" className="b2b-auth__error mt-2">
           {error}

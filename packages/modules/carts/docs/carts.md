@@ -776,6 +776,13 @@ coupon off (`409 ORDER_COUPON_REMOVED`, or `409 ORDER_CART_APPROVAL_REQUIRED` fo
 an approved cart), so a buyer never pays more than the cart showed without being
 told.
 
+Each entry of the cart's `appliedPromotions[]` carries the `code` it applied by, `null`
+for a promotion that applies without one, and never the promotion's name, which is
+internal. The cart page and the checkout show the coupon with its own discount and
+*Remove*, and the promotions without a code together on one line, *Promotion*;
+`discount.amount` is all of them together, and a single discount row names the code only
+when no other promotion takes part.
+
 ## Extension points
 
 - **Re-pricing-on-read** — `GET /api/v1/cart` prices every line through

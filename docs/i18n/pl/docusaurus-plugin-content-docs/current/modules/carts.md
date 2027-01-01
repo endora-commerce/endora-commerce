@@ -724,6 +724,12 @@ kupon już nie obowiązuje, i usuwa ten kupon (`409 ORDER_COUPON_REMOVED`, a dla
 zaakceptowanego `409 ORDER_CART_APPROVAL_REQUIRED`), więc kupujący nigdy nie płaci więcej, niż
 pokazywał koszyk, bez informacji o tym.
 
+Każdy wpis `appliedPromotions[]` koszyka zawiera kod, dzięki któremu promocja zadziałała (`code`), albo `null`
+dla promocji działającej bez kodu, i nigdy nie zawiera nazwy promocji, która jest wewnętrzna. Strona koszyka
+i kasa pokazują kupon z jego własnym rabatem i przyciskiem *Usuń*, a promocje bez kodu razem w jednym wierszu
+*Promocja*; `discount.amount` to wszystkie razem, a pojedynczy wiersz rabatu podaje kod tylko wtedy, gdy nie
+działa żadna inna promocja.
+
 ## Punkty rozszerzenia
 
 - **Ponowne wyznaczanie cen przy odczycie** — `GET /api/v1/cart` wycenia każdą pozycję przez

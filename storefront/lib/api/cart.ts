@@ -104,7 +104,14 @@ export interface CartSummary {
   /** Feature 027 — applied discount (code null for automatic promotions). */
   discount?: { code: string | null; amount: number; currency: string } | null;
   /** Feature 045 — per-promotion breakdown of the cart discount. */
-  appliedPromotions?: Array<{ promotionId: string; couponId: string | null; amount: number; currency: string }>;
+  appliedPromotions?: Array<{
+    promotionId: string;
+    couponId: string | null;
+    /** Issue #4015 — the coupon code it applied by, `null` for an automatic promotion; absent on an older backend. */
+    code?: string | null;
+    amount: number;
+    currency: string;
+  }>;
   /** Feature 027 — grand total after the optional discount. */
   grandTotal?: { amount: number; currency: string };
   /** `specs/182-related-payers/` FR-110 — the payer this cart is bought for; absent on an older backend. */

@@ -1371,6 +1371,7 @@ function serializeCart(
       ? application.appliedPromotions.map((ap) => ({
           promotionId: ap.promotionId,
           couponId: ap.couponId ?? null,
+          ...(ap.code !== undefined ? { code: ap.code } : {}),
           amount: ap.amount,
           currency,
         }))

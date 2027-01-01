@@ -342,6 +342,8 @@ const cartDroppedLineSchema = z.object({
 export const cartAppliedPromotionSchema = z.object({
   promotionId: uuidSchema,
   couponId: uuidSchema.nullable().default(null),
+  /** Issue #4015 — the coupon code it applied by, `null` for an automatic promotion. */
+  code: z.string().nullable().optional(),
   amount: z.number().nonnegative(),
   currency: z.string().length(3),
 });
