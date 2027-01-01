@@ -2315,6 +2315,19 @@ export type OrganizationSalesChannelOptionsResponse = z.infer<
 >;
 
 /**
+ * Container name: `personalOrganizationCheckPort`. Owner: `organizations`.
+ *
+ * Issue #3915 — whether an Organization is one person's, on the caller's transaction and with its
+ * row held (`for share`): a conversion to a company waits for the caller, or is seen by it. For an
+ * erasure that depends on the answer. Reads only; `false` for an unknown id.
+ *
+ * `EM` is the caller's `EntityManager`; it throws outside a transaction.
+ */
+export interface PersonalOrganizationCheckPort<EM = unknown> {
+  isPersonalWithin(em: EM, organizationId: string): Promise<boolean>;
+}
+
+/**
  * Container name: `personalOrganizationReadPort`. Owner: `organizations`.
  *
  * Whether the shop has a private customer at all (issue #905): the personal Organization of a

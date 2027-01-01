@@ -54,9 +54,11 @@ export interface ErasurePass {
   /**
    * The next page of the customer accounts this module still holds data of:
    * distinct ids greater than `after`, ascending, at most `limit`. Which of them
-   * are anonymised is the platform's question, not the pass's.
+   * are anonymised is the platform's question, not the pass's. `port` is
+   * {@link ErasurePassRun.port}, until the page is answered: for a module whose
+   * tables do not name the account.
    */
-  accounts(page: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]>;
+  accounts(page: { readonly after: string | null; readonly limit: number; readonly port: ErasurePassRun['port'] }): Promise<readonly string[]>;
   /**
    * Erase what the module holds of one account, which the platform has found
    * anonymised or without a record. A failure is logged and the run goes on to
@@ -300,8 +302,15 @@ export class ErasurePassRegistry {
       await enterSystemScope(
         pass.scopeReason,
         async () => {
-          const pageAfter = (after: string | null): Promise<readonly string[]> =>
-            judged(() => pass.accounts({ after, limit: ERASURE_PASS_PAGE }));
+          const pageAfter = async (after: string | null): Promise<readonly string[]> => {
+            const open = { value: true };
+            const port = <T extends object>(name: string) => this.#portFor<T>(entry, name, open);
+            try {
+              return await judged(() => pass.accounts({ after, limit: ERASURE_PASS_PAGE, port }));
+            } finally {
+              open.value = false;
+            }
+          };
           for (let page = await pageAfter(null); page.length > 0; ) {
             const verdict = await this.#erasable(page);
             unanswered += verdict.unanswered;
@@ -410,7 +419,7 @@ export class ErasurePassRegistry {
       get(_target, property) {
         if (typeof property === 'symbol' || property === 'then') return undefined;
         return (...args: unknown[]): unknown => {
-          if (!open.value) throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}' after the account was done.`);
+          if (!open.value) throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}' after what it was handed out for was done.`);
           const provider = resolve() as Record<string, (...a: unknown[]) => unknown> | undefined;
           if (provider === undefined) throw new Error(`[erasure-pass] the owner of '${name}' is no longer installed.`);
           // The owner's own code: its tables count now, and the pass's do not.

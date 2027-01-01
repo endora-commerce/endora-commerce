@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind, RecordAdminNotificationInput } from '@endora-commerce/contracts';
+import type { AdminNotificationErasurePort, AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind, RecordAdminNotificationInput } from '@endora-commerce/contracts';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { OpportunityLinkTargetOf, OpportunityQuoteTarget } from './opportunity-link-target.js';
 
@@ -200,28 +200,23 @@ const DOCUMENT_PAGES: Readonly<Record<OpportunityDocumentKind, { readonly module
   quote_request: { module: 'quote_requests', path: (id) => `/quote-requests/${id}` },
 };
 
-/** Takes an Event's name out of the reminders the bell keeps, on the caller's transaction (issue #3914). */
-export interface CrmReminderNames {
-  /** With the bell off its entries cannot be reached: a later pass does them. */
-  isPresent(): boolean;
-  eraseWithin(em: EntityManager, opportunity: { readonly id: string; readonly number: string }): Promise<number>;
-}
-
-export function createCrmReminderNames(
-  adminNotifications: AdminNotificationRecordPort<EntityManager>,
-  isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
-): CrmReminderNames {
-  return {
-    isPresent: () => isPresent('admin_notifications'),
-    eraseWithin: (em, opportunity) =>
-      adminNotifications.rewordBySubjectWithin(em, {
-        subjectType: 'crm_opportunity',
-        subjectId: opportunity.id,
-        kind: 'crm.opportunity.event_reminder',
-        sourceModuleId: 'crm',
-        ...crmNotificationText.eventReminderErased(opportunity.number),
-      }),
-  };
+/**
+ * Takes an Event's name out of the reminders the bell keeps, on the caller's transaction (issue
+ * #3914). The bell checks for itself that the account is anonymised.
+ */
+export function eraseReminderNameWithin(
+  bell: AdminNotificationErasurePort<EntityManager>,
+  em: EntityManager,
+  customerAccountId: string,
+  opportunity: { readonly id: string; readonly number: string },
+): Promise<number> {
+  return bell.rewordForAccountWithin(em, customerAccountId, {
+    subjectType: 'crm_opportunity',
+    subjectId: opportunity.id,
+    kind: 'crm.opportunity.event_reminder',
+    sourceModuleId: 'crm',
+    ...crmNotificationText.eventReminderErased(opportunity.number),
+  });
 }
 
 export interface CrmNotifier {

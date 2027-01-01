@@ -1848,7 +1848,7 @@
   "commandOutbox.failure.permanent-failure": "The handler refused the delivery for good.",
   "commandOutbox.failure.handler-failed": "The handler stopped with an unexpected error.",
   "platform.modules.action.confirmDisable": "Switch \"{name}\" off? Its screens, API and background work stop. No data or configuration is deleted, and switching it back on restores everything.",
-  "platform.modules.action.confirmDisableKeepsPersonalData": "Data of customers who delete their account stays in this module until it is switched on again. To remove it, switch the module on and let its next erasure pass run.",
+  "platform.modules.action.confirmDisableKeepsPersonalData": "While the module is off, the data of anonymised customers is still erased from it, once a day. Data kept for a set period waits until the module is on again.",
   "platform.modules.action.disable": "Switch off",
   "platform.modules.activation.alwaysOn": "Always on",
   "platform.modules.activation.alwaysOnReason": "The health probes are this module's only surface and they are never gated, so there is no switch to offer.",

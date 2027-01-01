@@ -192,9 +192,22 @@ The enabled set is cached per process and refreshed via Redis pub/sub on the `b2
 
 ## Personal data in a switched-off module {#personal-data-while-off}
 
-**A switched-off module postpones its erasure duty until it is switched on again.** Its erasure work stops with everything else it runs: it does not hear that a customer account was anonymised, and its erasure passes wait. So the personal data of a customer who deleted their account meanwhile stays in that module. Nothing shows it while the module is off. The module's **next erasure pass after it is switched on again** removes it, because that pass looks for every anonymised account, not only the ones it was told about.
+**The personal data of an anonymised customer is erased from a switched-off module too.** The module itself does nothing while it is off, and does not hear that a customer account was anonymised. So once a day the platform runs the erasure of every module that is switched off, or disabled by the deployment: the same erasure the module runs itself while it is on. It removes the data of the accounts that are anonymised. A live customer's data stays, and so does that of a deleted account that can still be restored. Where a module's erasure also covers data another module keeps about the same customer, that is erased too, whichever of the two is off.
 
-To honour an erasure request quickly for such a module, switch it on and let its next erasure pass run. When you switch off a module that keeps personal data, the confirmation on **Platform → Modules** says so.
+The run needs a worker process, as every scheduled job does. The log names the accounts that failed; the next run tries them again.
+
+**What still waits until the module is switched on again:**
+
+- data a module keeps for a set period, such as old notifications or expired newsletter sign-ups;
+- records that belong to no account, such as a guest's return;
+- files uploaded and never attached to anything.
+
+**Not covered:**
+
+- a module that is **uninstalled** keeps its tables, and nothing erases personal data from them;
+- while **Customers** is switched off no account is anonymised at all, so there is nothing new to erase. The accounts that came due are anonymised after you switch it on again.
+
+When you switch off a module that keeps personal data, the confirmation on **Platform → Modules** says what goes on and what waits.
 
 A module declares this in its manifest, beside its activation control:
 
@@ -202,7 +215,7 @@ A module declares this in its manifest, beside its activation control:
 activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
 ```
 
-Declare it when the module stores customers' personal data and erases it on anonymisation or on a retention period. The field is optional and means nothing on a `nonDeactivatable` module, which is never off; `defineModuleManifest` refuses it there. The module's own guide names this section instead of restating the rule.
+Declare it when the module stores customers' personal data and erases it on anonymisation, and register that erasure with `ctx.erasurePass`; a pass without the declaration stops the boot. Ports of other modules the erasure needs are listed in `erasurePorts`, in both manifests. The field is optional and means nothing on a `nonDeactivatable` module, which is never off; `defineModuleManifest` refuses it there. The module's own guide names this section instead of restating the rule.
 
 ## Adding a new module — walkthrough
 

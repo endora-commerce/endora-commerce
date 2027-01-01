@@ -233,7 +233,30 @@ describe('the ports a pass names', () => {
     presence({ deactivated: ['widgets', 'bell'] });
     await passes.runWhileOff();
     expect(answer).toBe('gone x');
-    expect(() => port!.forget('x')).toThrow(/after the account was done/);
+    expect(() => port!.forget('x')).toThrow(/after what it was handed out for was done/);
+  });
+
+  it('hands one to `accounts` too, for that page alone', async () => {
+    const ports: BellPort[] = [];
+    const pages: string[] = [];
+    const { passes } = compose({
+      bell,
+      widgets: (ctx) =>
+        void ctx.erasurePass(
+          pass({
+            ports: ['bellPort'],
+            accounts: async ({ port }) => {
+              ports.push(port<BellPort>('bellPort')!);
+              pages.push(await ports.at(-1)!.forget('x'));
+              return [];
+            },
+          }),
+        ),
+    });
+    presence({ deactivated: ['widgets', 'bell'] });
+    await passes.runWhileOff();
+    expect(pages).toEqual(['gone x']);
+    expect(() => ports[0]!.forget('x')).toThrow(/after what it was handed out for was done/);
   });
 
   it('answers nothing for an owner that is not installed or not composed', async () => {

@@ -67,10 +67,9 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
   const sweepInScope = vi.fn();
   const hasDeliverable = vi.fn(async () => false);
   const deliverInScope = vi.fn();
-  const hasWork = vi.fn(async () => false);
+  const runOnce = vi.fn(async () => 'idle' as const);
   const cradle = {
     ...host,
-    quoteRequestCustomerTextErasure: { hasWork, reconcile: vi.fn() },
     quoteRequests: {
       register: async () => undefined,
       handle: () => ({
@@ -86,6 +85,7 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
     di: { providePort: noop, register: noop },
     subscribe: noop,
     erasureGrant: () => ({}),
+    erasurePass: () => ({ runOnce }),
     onBoot: noop,
     // `specs/192-organization-merge/` — the module registers its merge participants.
     merge: { host: noop, participate: noop },
@@ -102,7 +102,7 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
   registerModule(ctx);
   const app = { log: {}, addHook: noop };
   for (const mount of routes) await mount(app);
-  return { attached, hasExpirable, sweepInScope, hasDeliverable, hasWork };
+  return { attached, hasExpirable, sweepInScope, hasDeliverable, runOnce };
 }
 
 describe('quote_requests — the expiry sweep is scheduled by the module’s own composition', () => {
@@ -148,7 +148,7 @@ describe('quote_requests — the expiry sweep is scheduled by the module’s own
   });
 
   it('the removal of anonymised customers’ texts (issue #3914): its consumer reaches ctx.worker, and its daily schedule is installed', async () => {
-    const { attached, hasWork } = await composeAndMountRoutes({ processRunsWorkers: true, moduleQueueRedis: {} });
+    const { attached, runOnce } = await composeAndMountRoutes({ processRunsWorkers: true, moduleQueueRedis: {} });
 
     const consumer = bull.workers.find((worker) => worker.name === CUSTOMER_TEXT_ERASURE_QUEUE);
     expect(attached).toContain(consumer);
@@ -159,7 +159,7 @@ describe('quote_requests — the expiry sweep is scheduled by the module’s own
       { name: 'sweep', data: {} },
     );
     await consumer?.processor();
-    expect(hasWork).toHaveBeenCalledTimes(1);
+    expect(runOnce).toHaveBeenCalledTimes(1);
   });
 
   it('in a process that consumes none: no consumer and no scheduler', async () => {

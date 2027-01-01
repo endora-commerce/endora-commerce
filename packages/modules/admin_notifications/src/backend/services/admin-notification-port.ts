@@ -1,7 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  AdminNotificationErasurePort,
   AdminNotificationRecord,
   AdminNotificationRecordPort,
+  CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
 import type { AdminNotification } from '../entities/admin-notification.entity.js';
 import type { AdminNotificationService } from './admin-notification-service.js';
@@ -39,6 +41,22 @@ export function createAdminNotificationRecordPort(
       return getService().markReadBySubjectWithin(em, input);
     },
     rewordBySubjectWithin(em, input) {
+      return getService().rewordBySubjectWithin(em, input);
+    },
+  };
+}
+
+/** Issue #3915 — what the erasure passes of other modules may ask of the bell. */
+export function createAdminNotificationErasurePort(
+  getService: () => Pick<AdminNotificationService, 'rewordBySubjectWithin'>,
+  accounts: Pick<CustomerAccountReadPort, 'findById'>,
+): AdminNotificationErasurePort<EntityManager> {
+  return {
+    async rewordForAccountWithin(em, customerAccountId, input) {
+      const account = await accounts.findById(customerAccountId);
+      if (account !== null && account.anonymizedAt === null) {
+        throw new Error(`[admin_notifications] the account ${customerAccountId} is not anonymised; its entries stay.`);
+      }
       return getService().rewordBySubjectWithin(em, input);
     },
   };

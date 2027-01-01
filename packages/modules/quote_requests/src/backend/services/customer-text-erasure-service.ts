@@ -1,26 +1,23 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
-import { rethrowIfModuleDisabled, type AuditRedactionPort } from '@endora-commerce/platform/kernel';
+import type { AuditRedactionPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { CUSTOMER_TEXT_ERASURE_RULES_VERSION, makeEraseCustomerTextsCommand } from '../commands/erase-customer-texts.command.js';
 import { QUOTE_REQUEST_AUDIT_REDACTION_KEEP_KEYS } from './quote-request-audit-state.js';
 
 /** Requests an account's erasure takes per transaction, before their families are added. */
 export const CUSTOMER_TEXT_ERASURE_BATCH = 50;
-/** Accounts the daily pass asks `customer_accounts` about at once. */
-export const CUSTOMER_TEXT_RECONCILE_PAGE = 500;
+const FIRST_ID = '00000000-0000-0000-0000-000000000000';
 
 export const CUSTOMER_TEXT_ERASURE_REASON = 'quote_requests: erase the texts of an anonymised customer account';
 
 export interface CustomerTextErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
   readonly auditRedaction: Pick<AuditRedactionPort, 'redact'>;
   /** The grant `ctx.erasureGrant` gave this module for the Command. */
   readonly erasure: ErasureGrant;
-  readonly log: { warn(fields: Record<string, unknown>, message: string): void };
 }
 
 /** Every account with something on a quote request: the contact, whoever recorded a revision, whoever acted. */
@@ -38,9 +35,9 @@ const NOT_DONE = `not exists (
  * `returns`:
  *
  * - `customer_account.anonymized.v1` ({@link eraseForAccount});
- * - the daily pass ({@link reconcile}), which finds the accounts anonymised before this existed,
- *   while the module was off, or under older rules, and those a failed run left. An account done
- *   is recorded and not visited again.
+ * - the daily pass (`ctx.erasurePass`, issue #3915), which the platform runs while the module is
+ *   off. It finds the accounts anonymised before this existed or under older rules, and those a
+ *   failed run left. An account done is recorded and not visited again.
  */
 export class CustomerTextErasureService {
   constructor(private readonly deps: CustomerTextErasureServiceDeps) {}
@@ -59,42 +56,23 @@ export class CustomerTextErasureService {
     return row?.any === true;
   }
 
-  /**
-   * One pass, inside the scope the tick entered. Answers how many accounts it finished. An account
-   * that fails is logged and left for the next pass; the ones after it are done.
-   */
-  async reconcile(): Promise<number> {
-    let finished = 0;
-    let after = '00000000-0000-0000-0000-000000000000';
-    for (;;) {
-      const page = (
-        await this.#query<{ id: string }>(
-          `select a."id" from (${ACCOUNTS}) a where a."id" > ? and ${NOT_DONE} order by a."id" limit ${CUSTOMER_TEXT_RECONCILE_PAGE}`,
-          [after, CUSTOMER_TEXT_ERASURE_RULES_VERSION],
-        )
-      ).map((row) => row.id);
-      if (page.length === 0) return finished;
-      after = page[page.length - 1]!;
-      const accounts = await this.deps.customerAccounts.findByIds(page);
-      for (const account of accounts) {
-        if (account.anonymizedAt == null) continue;
-        try {
-          await this.#erase(account.id);
-          finished += 1;
-        } catch (error) {
-          rethrowIfModuleDisabled(error);
-          this.deps.log.warn(
-            { customerAccountId: account.id, error: error instanceof Error ? error.message : String(error) },
-            'quote_requests: removing the texts of an anonymised customer failed; the next pass retries',
-          );
-        }
-      }
-      if (page.length < CUSTOMER_TEXT_RECONCILE_PAGE) return finished;
-    }
+  /** The next page of the accounts not done under the current rules; which are anonymised is the platform's to say. */
+  async accounts({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
+    const rows = await this.#query<{ id: string }>(
+      `select a."id" from (${ACCOUNTS}) a where a."id" > ? and ${NOT_DONE} order by a."id" limit ${limit}`,
+      [after ?? FIRST_ID, CUSTOMER_TEXT_ERASURE_RULES_VERSION],
+    );
+    return rows.map((row) => row.id);
   }
 
-  async #erase(customerAccountId: string): Promise<void> {
-    let after = '00000000-0000-0000-0000-000000000000';
+  /** The pass's erasure of one account, inside its scope. */
+  async erase(customerAccountId: string, accounts: Pick<CustomerAccountReadPort, 'findById'>): Promise<void> {
+    // The record of an account done refers to the account, so one that has none is looked at again.
+    await this.#erase(customerAccountId, (await accounts.findById(customerAccountId)) !== null);
+  }
+
+  async #erase(customerAccountId: string, hasRecord = true): Promise<void> {
+    let after = FIRST_ID;
     for (;;) {
       const page = await this.#quotesOf(customerAccountId, after);
       const complete = page.length < CUSTOMER_TEXT_ERASURE_BATCH;
@@ -111,7 +89,7 @@ export class CustomerTextErasureService {
         });
       }
       await this.deps.commandBus.run(
-        makeEraseCustomerTextsCommand({ customerAccountId, quoteRequestIds, complete, now: new Date(), erasure: this.deps.erasure }),
+        makeEraseCustomerTextsCommand({ customerAccountId, quoteRequestIds, complete: complete && hasRecord, now: new Date(), erasure: this.deps.erasure }),
       );
       if (complete) return;
       after = page[page.length - 1]!;

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type CustomerAccountAnonymizedEventV1, type CustomerAccountReadPort } from '@endora-commerce/contracts';
-import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
@@ -24,11 +24,6 @@ import {
   whenCrmEventSettled,
 } from '../../helpers/seed-crm.js';
 
-interface Erasure {
-  hasWork(): Promise<boolean>;
-  reconcile(): Promise<void>;
-}
-
 const PERSONAL = 'crm.opportunity.erase_personal_texts';
 const DECLINES = 'crm.opportunity.erase_decline_reasons';
 /** Every text the administrators wrote; none may be left anywhere of an erased Opportunity. */
@@ -40,8 +35,8 @@ describe('crm — texts after an anonymisation', () => {
 
   const sql = async <T>(query: string, params: unknown[] = []): Promise<T[]> =>
     (await h.em().getConnection().execute(query, params)) as T[];
-  const erasure = (): Erasure => h.container.resolve<Erasure>('crmOpportunityTextErasure');
-  const reconcile = (): Promise<void> => enterSystemScope('test: crm text erasure', () => erasure().reconcile());
+  /** The module's passes, as the platform runs them while it is off: its own daily job runs the same ones. */
+  const reconcile = (): Promise<void> => withModuleOff('crm', 'deactivated', () => runErasuresWhileOff(h));
 
   async function ok(method: 'POST' | 'PATCH' | 'DELETE', path: string, payload?: Record<string, unknown>): Promise<Record<string, unknown>> {
     const response = await h.app.inject({ method, url: `${CRM_API}${path}`, cookies: CRM_ADMIN, ...(payload ? { payload } : {}) });
@@ -228,7 +223,6 @@ describe('crm — texts after an anonymisation', () => {
         : run(command, ...rest),
     );
     try {
-      expect(await erasure().hasWork()).toBe(true);
       await reconcile();
     } finally {
       spy.mockRestore();
@@ -337,7 +331,7 @@ describe('crm — texts after an anonymisation', () => {
 
     const plain = await createCrmOpportunity(h, { organizationId: who.organizationId, title: 'No event', description: 'a private description' });
 
-    // With the bell off its rows are not CRM's to reach: that part of the opportunity with an event stays due.
+    // With the bell off the event does not reach its rows: that part of the opportunity with an event stays due.
     await withModuleOff('admin_notifications', 'deactivated', async () => {
       await announce(who);
       const marks = await sql<{ id: string; bell: boolean; done: number | null }>(
@@ -345,27 +339,14 @@ describe('crm — texts after an anonymisation', () => {
         [who.organizationId],
       );
       expect(new Map(marks.map((row) => [row.id, [row.bell, row.done]]))).toEqual(new Map([[id, [true, 1]], [plain.id, [false, 1]]]));
-
-      // A second pass has nothing to do for either.
-      const redact = vi.spyOn(h.container.resolve<{ redact: (...args: unknown[]) => Promise<unknown> }>('auditRedactionService'), 'redact');
-      const run = vi.spyOn(h.container.resolve<{ run: (command: { objectId: string }) => Promise<unknown> }>('commandBus'), 'run');
-      try {
-        await reconcile();
-        expect(JSON.stringify(redact.mock.calls)).not.toMatch(new RegExp(`${id}|${plain.id}`));
-        expect(run.mock.calls.filter(([command]) => command.objectId === who.organizationId)).toEqual([]);
-      } finally {
-        redact.mockRestore();
-        run.mockRestore();
-      }
     });
     expect((await opportunity(id)).description).toBeNull();
     const { version } = await opportunity(id);
     expect((await entries('crm.opportunity.event_reminder'))[0]!.title).toContain('a private event');
 
-    // Deleted meanwhile: the entry in the bell is still there.
+    // Deleted meanwhile: the entry in the bell is still there. The pass reaches the bell while it is off.
     await sql(`delete from "crm_opportunity_events" where "opportunity_id" = ?`, [id]);
-    expect(await erasure().hasWork()).toBe(true);
-    await reconcile();
+    await withModuleOff('admin_notifications', 'deactivated', reconcile);
     expect((await opportunity(id)).version).toBe(version);
     const reworded = await entries('crm.opportunity.event_reminder');
     expect(reworded).toHaveLength(2);
@@ -407,13 +388,23 @@ describe('crm — texts after an anonymisation', () => {
     expect(await audit(PERSONAL, who.organizationId)).toEqual([]);
   });
 
-  it('an account anonymised while the module is off is done by the next pass', async () => {
+  it('while the module is off: the daily job erases the anonymised customer’s texts, and nothing of a live one', async () => {
     const who = await person('anonymized');
-    const id = await written(who.organizationId);
-    await withModuleOff('crm', 'deactivated', () => announce(who));
-    expect((await opportunity(id)).description).toBe('a private description');
-    await reconcile();
-    expect((await opportunity(id)).description).toBeNull();
+    const live = await person('live');
+    const [id, kept] = [await written(who.organizationId), await written(live.organizationId)];
+    const before = await stored(kept);
+    const otherEntries = async (): Promise<string> =>
+      (await sql<{ n: string }>(`select count(*) as "n" from "audit_log_entries" where "action" not in (?, 'audit.redacted', 'tenant.escape_hatch')`, [PERSONAL]))[0]!.n;
+    await withModuleOff('crm', 'deactivated', async () => {
+      await announce(who);
+      expect((await opportunity(id)).description).toBe('a private description');
+      const entries = await otherEntries();
+      await runErasuresWhileOff(h);
+      expect(await otherEntries()).toBe(entries);
+    });
+    const left = await stored(id);
+    for (const text of TEXTS) expect(left, text).not.toContain(text);
+    expect(await stored(kept)).toBe(before);
   });
 
   it('removes a customer’s own decline from a company’s opportunity, and nothing else there', async () => {
@@ -461,7 +452,8 @@ describe('crm — texts after an anonymisation', () => {
       // Who declined is on the quote: with Quote Requests off nothing is asked, and a later pass does it.
       await withModuleOff('quote_requests', 'deactivated', () => announce(who));
       expect(await reasons(opportunityId)).toEqual(['my own words on a decline']);
-      await reconcile();
+      // The pass reaches that module while it is off, too.
+      await withModuleOff('quote_requests', 'deactivated', reconcile);
     } finally {
       await sql(`update "customer_accounts" set "anonymized_at" = null where "id" = ?`, [TEST_CUSTOMER_ID]);
     }

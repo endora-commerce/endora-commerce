@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type CustomerAccountAnonymizedEventV1 } from '@endora-commerce/contracts';
-import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import {
   CustomerAccount,
@@ -17,8 +17,6 @@ import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 
 interface Erasure {
   eraseForAccount(customerAccountId: string): Promise<void>;
-  hasWork(): Promise<boolean>;
-  reconcile(): Promise<number>;
 }
 
 const ACTION = 'quote_request.erase_customer_texts';
@@ -160,7 +158,8 @@ describe('quote_requests — the texts of an anonymised customer', () => {
     });
   }
 
-  const reconcile = (): Promise<number> => enterSystemScope('test: the daily pass', () => erasure().reconcile());
+  /** The module's pass, as the platform runs it while it is off: its own daily job runs the same one. */
+  const reconcile = (): Promise<void> => withModuleOff('quote_requests', 'deactivated', () => runErasuresWhileOff(h));
 
   const audit = (customerAccountId: string) =>
     sql<{ state_after: Record<string, unknown> }>(
@@ -275,7 +274,6 @@ describe('quote_requests — the texts of an anonymised customer', () => {
     const old = await quote({ contact: earlier, headerNote: 'before any revision was kept' });
     const kept = await quote({ contact: live, headerNote: 'live', revisions: [{ by: live, header: 'live', lines: [] }] });
 
-    expect(await erasure().hasWork()).toBe(true);
     await reconcile();
     expect((await read(old)).header_note).toBeNull();
     expect((await read(kept)).header_note).toBe('live');
@@ -327,15 +325,20 @@ describe('quote_requests — the texts of an anonymised customer', () => {
     expect(await read(id)).toMatchObject({ header_note: null, lines: ['reworded'], revisions: [[null, null], [null, 'reworded']] });
   });
 
-  it('an account anonymised while the module is off is done by the next pass', async () => {
+  it('while the module is off: the daily job erases the anonymised customer’s texts, and nothing of a live one', async () => {
     const me = await account();
+    const live = await account(false);
+    const kept = await quote({ contact: live, headerNote: 'live', revisions: [{ by: live, header: 'live', lines: [] }] });
+    const untouched = JSON.stringify(await sql(`select * from "quote_requests" where "id" = ?`, [kept]));
     const id = await quote({ contact: me, headerNote: 'mine', revisions: [{ by: me, header: 'mine', lines: [] }] });
     await withModuleOff('quote_requests', 'deactivated', async () => {
       await announce(me);
+      expect((await read(id)).header_note).toBe('mine');
+      await runErasuresWhileOff(h);
     });
-    expect((await read(id)).header_note).toBe('mine');
-    await reconcile();
     expect((await read(id)).header_note).toBeNull();
+    expect(JSON.stringify(await sql(`select * from "quote_requests" where "id" = ?`, [kept]))).toBe(untouched);
+    expect(await audit(live)).toEqual([]);
   });
 
   it('erases the older audit entries’ texts and keeps their codes', async () => {

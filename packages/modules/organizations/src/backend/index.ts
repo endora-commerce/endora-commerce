@@ -40,6 +40,7 @@ import type {
   EmailMailerPort,
   NewsletterAccountSubscriptionPort,
   OrganizationDetailsPort,
+  PersonalOrganizationCheckPort,
   PersonalOrganizationReadPort,
   OrganizationCommandPort,
   OrganizationInheritancePort,
@@ -1250,6 +1251,19 @@ export function registerModule(ctx: ModuleContext): void {
             () => cradle().organizationMergeService,
             () => cradle().organizationTreeService,
           ),
+      )
+      .singleton(),
+  );
+
+  // Issue #3915 — the one question an erasure pass may ask about the Organization under its row lock.
+  ctx.di.providePort<PersonalOrganizationCheckPort<EntityManager>>(
+    'personalOrganizationCheckPort',
+    ctx
+      .asFunction(
+        (): PersonalOrganizationCheckPort<EntityManager> => ({
+          isPersonalWithin: async (em, organizationId) =>
+            (await lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi').organizationWithin(em, organizationId, 'for_share'))?.isPersonal === true,
+        }),
       )
       .singleton(),
   );

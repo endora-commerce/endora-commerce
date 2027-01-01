@@ -1,10 +1,15 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AdminNotificationRecordPort, PermissionReadPort } from '@endora-commerce/contracts';
+import type {
+  AdminNotificationErasurePort,
+  AdminNotificationRecordPort,
+  CustomerAccountReadPort,
+  PermissionReadPort,
+} from '@endora-commerce/contracts';
 import { effectiveState, lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerAdminNotificationsRoutes } from './routes.admin.js';
 import { AdminNotificationService } from './services/admin-notification-service.js';
-import { createAdminNotificationRecordPort } from './services/admin-notification-port.js';
+import { createAdminNotificationErasurePort, createAdminNotificationRecordPort } from './services/admin-notification-port.js';
 import { AdminNotificationRead } from './entities/admin-notification-read.entity.js';
 import { AdminNotification } from './entities/admin-notification.entity.js';
 
@@ -64,6 +69,18 @@ export function registerModule(ctx: ModuleContext): void {
       .all()
       .filter((p) => p.platformAvailable && p.operatorActivated)
       .map((p) => p.moduleId);
+
+  // Issue #3915 — marked in `erasurePorts.grants`. It holds a service of its own: a pass calls it
+  // while this module is off, and `adminNotificationService` is a gated port.
+  ctx.di.providePort<AdminNotificationErasurePort<EntityManager>>(
+    'adminNotificationErasurePort',
+    ctx
+      .asFunction(({ emFactory }: AdminNotificationsCradle) => {
+        const service = new AdminNotificationService(emFactory, { maxUnreadPerAudience: MAX_UNREAD_PER_AUDIENCE, presentModuleIds });
+        return createAdminNotificationErasurePort(() => service, lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'));
+      })
+      .singleton(),
+  );
 
   ctx.di.providePort(
     'adminNotificationService',

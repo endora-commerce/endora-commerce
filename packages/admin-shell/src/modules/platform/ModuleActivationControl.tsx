@@ -35,8 +35,8 @@ interface Props {
   /**
    * The module's manifest declares `activation.keepsPersonalDataWhileOff`
    * (`specs/conventions/module-activation.md`): the switch-off question says,
-   * as a second sentence, that the erasure of a deleted account's data waits
-   * until the module is on again. A statement, not a gate — the operator still
+   * as a second sentence, that anonymised customers' data is still erased and
+   * that retention waits until the module is on again. A statement, not a gate — the operator still
    * answers the same question.
    */
   keepsPersonalDataWhileOff?: boolean | undefined;

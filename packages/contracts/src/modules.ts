@@ -383,10 +383,11 @@ export const ModuleActivationSchema = z.union([
     /** Applies when the operator has never chosen. Asserted, never assumed. */
     default: z.boolean(),
     /**
-     * The module keeps customers' personal data while it is switched off: its
-     * erasure work (an anonymisation subscriber, a retention sweep) is gated by
-     * presence like everything else it runs, so an erasure that falls due while
-     * it is off waits for its next erasure pass after it is switched on again
+     * The module keeps customers' personal data while it is switched off. Its
+     * own erasure work is gated by presence like everything else it runs, so it
+     * registers the erasure of anonymised accounts with `ctx.erasurePass`, which
+     * the platform runs once a day while the module is off; what it keeps for a
+     * set period waits until it is on again
      * (`specs/conventions/module-activation.md`). Declared so the switch-off
      * confirmation on `/platform/modules` can say so for this module and no
      * other, without a list of ids in the screen. Absent means it does not.

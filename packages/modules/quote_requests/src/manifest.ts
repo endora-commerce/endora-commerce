@@ -536,7 +536,8 @@ export const manifest = defineModuleManifest({
   settings,
   // Feature 073 (Constitution XVII) — the operator's activation control.
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily pass below are gated with the module (issue #3914).
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its erasure pass once a day (`ctx.erasurePass`, issue #3915).
   activation: { settingCode: 'quote_requests.enabled', default: true, keepsPersonalDataWhileOff: true },
   /**
    * `specs/189-command-middleware/` D-296.13 — the removal of an anonymised customer's own texts
@@ -544,6 +545,9 @@ export const manifest = defineModuleManifest({
    * behind it.
    */
   erasureActions: ['quote_request.erase_customer_texts'],
+  // Issue #3915 — the erasure pass asks whether the account still has a record; the Sales CRM's
+  // asks who declined a quote.
+  erasurePorts: { uses: ['customerAccountReadPort'], grants: ['quoteRequestReadPort'] },
   /**
    * The error codes this module owns — feature 090 Phase 3
    * (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`

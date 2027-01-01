@@ -3169,8 +3169,9 @@ szansy albo wydarzenia, który administrator miał otwarty, zostaje odrzucony z 
 się zapisać z powrotem.
 
 Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych, zanim ta
-funkcja powstała, oraz wtedy, gdy ten moduł, Zapytania ofertowe albo Powiadomienia panelu były wyłączone; zob. *Dane osobowe
-w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik audytu zapisuje
+funkcja powstała, oraz dla tego, czego nie dało się usunąć, bo Zapytania ofertowe albo Powiadomienia
+panelu były wyłączone. Dzieje się tak również przy wyłączonym module CRM: wtedy raz dziennie robi to
+platforma; zob. *Dane osobowe w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik audytu zapisuje
 `crm.opportunity.erase_personal_texts` na organizacji i `crm.opportunity.erase_decline_reasons` na koncie,
 z samymi liczbami, bez tekstów.
 

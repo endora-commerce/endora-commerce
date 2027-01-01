@@ -274,15 +274,15 @@ it in `erasurePorts: { grants: ['somePort'] }`, a port it publishes itself. Eith
 composition refuses (`ErasurePassCompositionError`). A port that is only read, or that archives, needs
 the marks too. `erase` takes it from its run, `port(name)`, never from the container: it is then open
 also while its owner is off, for that account's erasure and no longer, and `undefined` when the owner
-is not installed (leave that part for a later run). During the call the owner's tables count instead of
+is not installed (leave that part for a later run). A module whose tables do not name the account
+takes one in `accounts` too, from the page's `port`, open until that page is answered. During the call the owner's tables count instead of
 the pass's. What the owner owes for a port it grants: the method is **free of side effects outside the
 owner's data** (no e-mail, no job, no event to others), and one that erases **checks for itself that
 the account is anonymised**.
 
 The manifest declares `activation: { settingCode, default, keepsPersonalDataWhileOff: true }` exactly
 when the module registers a pass. The composition refuses a pass without the declaration;
-`backend/test/unit/kernel/erasure-passes.test.ts` holds the other direction, and lists the modules that
-still wait to be moved.
+`backend/test/unit/kernel/erasure-passes.test.ts` holds the other direction.
 
 The switch-off confirmation on `/platform/modules` reads the declaration from
 `GET /api/v1/admin/modules`; it holds no list of ids. `defineModuleManifest` refuses the field on a
