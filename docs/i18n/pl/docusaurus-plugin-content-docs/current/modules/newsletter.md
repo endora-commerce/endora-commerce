@@ -176,8 +176,11 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   nie jest proponowany. Moduł ma od razu
   `newsletter_default_header` i `newsletter_default_footer`.
 - **Link do wypisania** — e-mail, którego treść nie zawiera linku do wypisania, dostaje na końcu wiersz
-  z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
-  angielsku. Widać go w podglądzie. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go
+  z takim linkiem, w języku kampanii lub automatyzacji. Jego słowa i słowa domyślnej stopki to teksty
+  `core`: `emailComponents.newsletterFooter.reason` i `emailComponents.defaultFooter.unsubscribe`.
+  Zmienisz je na ekranie Tłumaczenia, w razie potrzeby dla jednego kanału sprzedaży. Język
+  nieprzetłumaczony lub niewłączony uzupełnia angielski. Widać je w podglądzie, w brzmieniu ustawionym
+  dla wszystkich kanałów. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go
   kanał subskrybenta.
 - **Przycisk wypisania w programie pocztowym** — każdy e-mail kampanii i automatyzacji ma nagłówki
   `List-Unsubscribe` i `List-Unsubscribe-Post`, więc program pocztowy może pokazać własny przycisk, który

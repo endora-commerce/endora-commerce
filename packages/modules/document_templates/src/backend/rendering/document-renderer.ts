@@ -24,6 +24,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { CollectionCatalogue, DocumentTypeRegistry } from '../registry/document-type-registry.js';
+import { builtInContentFor } from '../services/built-in-content.js';
 import type { BlockDeclarations } from '../services/block-declarations.js';
 import type { LayoutCandidate, TemplateResolver } from '../services/template-resolver.js';
 import { CORE_BLOCK_RENDERERS } from './core-blocks.js';
@@ -217,7 +218,7 @@ export class DocumentRenderer implements DocumentRenderPort {
                 salesChannelId: null,
                 language: input.language,
                 selection: 'default_only',
-                builtIn: registration.defaultContent(),
+                builtIn: await builtInContentFor(registration, [input.language], input.salesChannelId),
               })
             ).candidates.filter((candidate) => candidate.source === 'built_in')),
       ];
@@ -227,7 +228,7 @@ export class DocumentRenderer implements DocumentRenderPort {
         salesChannelId: input.salesChannelId,
         language: input.language,
         selection: registration.selection,
-        builtIn: registration.defaultContent(),
+        builtIn: await builtInContentFor(registration, [input.language], input.salesChannelId),
         ...(input.templateId !== undefined ? { templateId: input.templateId } : {}),
       });
       candidates = resolved.candidates;

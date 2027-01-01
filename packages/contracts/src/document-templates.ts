@@ -758,6 +758,17 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
 
   /** The built-in layout, per language. A fresh object per call. */
   defaultContent(): DocumentTemplateContent;
+  /**
+   * The built-in layout in one language, its wording read from the type's bundle at the document's
+   * sales channel (issue #2520). It holds a tree for `language`, with the structure of
+   * {@link defaultContent}'s; a fresh object per call. Asked only for a language that is switched on
+   * as a translation language; {@link defaultContent} prints for any other, when this is absent,
+   * and when it fails.
+   */
+  builtInContentIn?(
+    language: string,
+    options: { readonly salesChannelId: string | null },
+  ): Promise<DocumentTemplateContent>;
   /** Code layout used when no candidate tree renders anything. */
   renderBuiltIn?(data: TData, prepared: TPrepared, context: DocumentRenderContext): unknown[];
 

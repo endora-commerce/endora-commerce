@@ -5,7 +5,7 @@ import { imageDataUri, pickOrientation } from '../services/comparison-pdf-shared
 import { comparisonHeaderBlock } from './blocks/header.js';
 import { comparisonShareLinkBlock } from './blocks/share-link.js';
 import { comparisonTableBlock } from './blocks/table.js';
-import { comparisonBuiltInLayout } from './built-in-layout.js';
+import { comparisonBuiltInLayout, comparisonBuiltInLayoutIn, layoutTextsIn } from './built-in-layout.js';
 import { sampleComparisonDataIn, type SampleTranslate } from './sample-comparison.js';
 import type { ComparisonPrepared } from './types.js';
 
@@ -29,7 +29,7 @@ export const COMPARISON_DOCUMENT_TYPE = 'comparisons.comparison';
 export function createComparisonDocumentType(
   options: {
     readonly fetcher?: () => AssetByteFetcher;
-    /** This module's bundle: the sample's wording (issue #2605) and the price words (issue #3195). */
+    /** This module's bundle: the sample's wording (issue #2605), the price words (issue #3195) and the built-in layout's labels (issue #2520). */
     readonly translate?: SampleTranslate;
   } = {},
 ): DocumentTypeRegistration<ComparisonDocumentData, ComparisonPrepared> {
@@ -59,6 +59,9 @@ export function createComparisonDocumentType(
       shareUrl: data.shareUrl,
     }),
     defaultContent: comparisonBuiltInLayout,
+    async builtInContentIn(language, { salesChannelId }) {
+      return comparisonBuiltInLayoutIn(language, await layoutTextsIn(options.translate, language, { channel: salesChannelId }));
+    },
     suggestOrientation: (data) => pickOrientation(data.view.products.length),
     async prepareRender(data, { placedBlocks, language }) {
       const images = new Map<string, string>();

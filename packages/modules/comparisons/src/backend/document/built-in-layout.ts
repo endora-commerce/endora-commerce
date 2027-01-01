@@ -1,13 +1,17 @@
-import type { DocumentTemplateContent } from '@endora-commerce/contracts';
+import type { DocumentTemplateContent, TranslateOptions } from '@endora-commerce/contracts';
+import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import type { SampleTranslate } from './sample-comparison.js';
 
 /**
  * The comparison PDF's built-in layout — today's fixed layout (title, the
  * display-mode caption, a table of image, name and price per product) as a
  * Page Builder tree, in every language the platform ships (owner Q5, FR-064).
  *
- * The printed texts of both languages live here, in **one** per-language map,
- * which is the only place Polish prose sits in this module's code
- * (Constitution VIII: user-facing strings ship in both languages).
+ * The printed texts are this module's bundle's (`documentLayout.*`), so any
+ * enabled language and a wording set on the Translations screen reach the PDF
+ * (issue #2520, {@link layoutTextsIn}). The one map below is their last answer,
+ * for when the bundle cannot give one, and the only place Polish prose sits in
+ * this module's code; `built-in-layout.test.ts` holds it equal to the bundle.
  */
 
 interface LayoutTexts {
@@ -105,4 +109,39 @@ export function comparisonBuiltInLayout(): DocumentTemplateContent {
       'pl-PL': treeFor(BUILT_IN_TEXTS['pl-PL']),
     },
   } as DocumentTemplateContent;
+}
+
+/** The map's texts of a language: Polish for a Polish tag, else English. */
+function builtInLayoutTexts(language: string): LayoutTexts {
+  return BUILT_IN_TEXTS[language.split('-')[0]?.toLowerCase() === 'pl' ? 'pl-PL' : 'en-US'];
+}
+
+/** The layout's texts in `language` from this module's bundle; the map's for a key it cannot give. */
+export async function layoutTextsIn(
+  translate: SampleTranslate | undefined,
+  language: string,
+  options?: TranslateOptions,
+): Promise<LayoutTexts> {
+  const builtIn = builtInLayoutTexts(language);
+  const bundleLanguage = messageLanguageOf(language);
+  // A language that is not switched on keeps the map's wording.
+  if (!translate || bundleLanguage !== language.split('-')[0]?.toLowerCase()) return builtIn;
+  const texts: Record<string, string> = { ...builtIn };
+  for (const field of Object.keys(builtIn)) {
+    const key = `documentLayout.${field}`;
+    try {
+      // The table block puts the number in for `{{hiddenCount}}`, so the placeholder is handed through.
+      const text = await translate(key, bundleLanguage, { count: '{{hiddenCount}}' }, options);
+      if (text.trim() && text !== key && text !== `comparisons.${key}`) texts[field] = text;
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      // The map is the answer to an unreadable bundle.
+    }
+  }
+  return texts as unknown as LayoutTexts;
+}
+
+/** The built-in layout in one language, worded by `texts`. */
+export function comparisonBuiltInLayoutIn(language: string, texts: LayoutTexts): DocumentTemplateContent {
+  return { schemaVersion: 1, languages: { [language]: treeFor(texts) } } as DocumentTemplateContent;
 }

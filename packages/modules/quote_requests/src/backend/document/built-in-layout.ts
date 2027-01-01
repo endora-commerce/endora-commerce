@@ -1,5 +1,5 @@
 import type { DocumentTemplateContent } from '@endora-commerce/contracts';
-import { QUOTE_DOCUMENT_TEXTS, type QuoteDocumentLanguage, type QuoteDocumentTexts } from '../../document/texts.js';
+import { QUOTE_DOCUMENT_TEXTS, type QuoteDocumentTexts } from '../../document/texts.js';
 import { QUOTE_LINES_COLLECTION } from './quote-lines.js';
 
 /**
@@ -37,8 +37,7 @@ const underName = (field: string, texts: QuoteDocumentTexts) => ({
 
 const ifDiscounted = { op: 'any_has_value', field: 'discountPercent' };
 
-function treeFor(language: QuoteDocumentLanguage) {
-  const texts = QUOTE_DOCUMENT_TEXTS[language];
+function treeFor(texts: QuoteDocumentTexts) {
   return {
     root: { props: { footerText: '{{quoteNumber}} · {{date}}', showPageNumbers: true } },
     content: [
@@ -128,6 +127,14 @@ function treeFor(language: QuoteDocumentLanguage) {
 export function quoteRequestBuiltInLayout(): DocumentTemplateContent {
   return {
     schemaVersion: 1,
-    languages: { 'en-US': treeFor('en-US'), 'pl-PL': treeFor('pl-PL') },
+    languages: { 'en-US': treeFor(QUOTE_DOCUMENT_TEXTS['en-US']), 'pl-PL': treeFor(QUOTE_DOCUMENT_TEXTS['pl-PL']) },
   } as DocumentTemplateContent;
+}
+
+/**
+ * The same layout in one language, worded by `texts` — this module's bundle in that language
+ * (issue #2520), so any enabled language and a wording set on the Translations screen print.
+ */
+export function quoteRequestBuiltInLayoutIn(language: string, texts: QuoteDocumentTexts): DocumentTemplateContent {
+  return { schemaVersion: 1, languages: { [language]: treeFor(texts) } } as DocumentTemplateContent;
 }

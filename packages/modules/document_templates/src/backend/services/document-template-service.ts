@@ -36,6 +36,7 @@ import {
   setDefaultCommand,
 } from '../commands/document-template-commands.js';
 import { DocumentTemplate } from '../entities/document-template.entity.js';
+import { builtInContentFor } from './built-in-content.js';
 import type { DocumentTypeRegistry } from '../registry/document-type-registry.js';
 import type { DocumentRenderer } from '../rendering/document-renderer.js';
 import { numberItems, withSampleValues } from '../rendering/items-table.js';
@@ -82,6 +83,11 @@ function channelName(name: Record<string, string> | undefined, responseLanguage:
   return pickLocalized(name, responseLanguage) || null;
 }
 
+/** The languages the built-in layout is delivered in. */
+function builtInLanguagesOf(registration: { defaultContent(): { languages: object } }): string[] {
+  return Object.keys(registration.defaultContent().languages);
+}
+
 export class DocumentTemplateService {
   constructor(private readonly deps: DocumentTemplateServiceDeps) {}
 
@@ -125,7 +131,8 @@ export class DocumentTemplateService {
   async getType(code: string, language?: string): Promise<DocumentTypeDetail> {
     const registration = this.requireType(code);
     const [summary] = (await this.listTypes()).filter((type) => type.code === code);
-    const builtInContent = registration.defaultContent();
+    // As it prints today, so the preview of the built-in layout is the document (issue #2520).
+    const builtInContent = await builtInContentFor(registration, builtInLanguagesOf(registration), null);
     const sampleLanguage =
       language ?? registration.languages?.[0] ?? Object.keys(builtInContent.languages)[0] ?? 'en-US';
     const { styles: _styles, ...pageDefaults } = registration.pageDefaults ?? {};
@@ -255,7 +262,7 @@ export class DocumentTemplateService {
     let content: DocumentTemplate['content'];
     let sourceTemplateId: string | null = null;
     if (body.source.kind === 'built_in') {
-      const builtIn = registration.defaultContent();
+      const builtIn = await builtInContentFor(registration, builtInLanguagesOf(registration), body.salesChannelId);
       content = { schemaVersion: 1, languages: { ...builtIn.languages } };
     } else {
       if (!isUuidShape(body.source.templateId)) {

@@ -40,6 +40,12 @@ template's name opens its editor; **Duplicate…**, **Set as default** and
 
 Each document type has a **built-in layout**: the layout the platform ships. It
 is used whenever no template applies, and it is where every new template starts.
+The built-in layout of a quote request and of a product comparison takes its
+words from that module's texts on the Translations screen, in any language
+switched on for translation and with the wording set for the document's sales
+channel; English fills what is not translated. A template started from it holds
+the words as they were on that day, and a template's words never change by
+themselves.
 
 A document type can hold any number of **templates**. Each template applies to
 **all sales channels** or to **one sales channel** — its scope, chosen when it
@@ -285,7 +291,10 @@ a link* (a section
 list the table cannot use is logged once and the table prints flat, never
 failing the document); a type with
 per-document selection asks the port's `listChoices` for the templates a
-person may pick for one document.
+person may pick for one document. A type whose built-in layout holds words of
+its own may also give `builtInContentIn(language, { salesChannelId })`: the same
+layout in one language, read from its bundle. It is asked only for a language
+that is switched on; for any other, and when it fails, `defaultContent` prints.
 
 A block's fields are named in the administrator's language from the bundle of the
 module that owns the block. With the block's `labelKey` `blocks.note.label`, the

@@ -31,6 +31,8 @@ interface TranslationLanguages {
 const OVERRIDES = [
   { namespace: 'document_templates', key: 'itemsTable.otherItems', text: 'Sonstige Positionen (Testwortlaut)' },
   { namespace: 'quote_requests', key: 'documentBlocks.header.title', text: 'Angebot (Testwortlaut)' },
+  { namespace: 'quote_requests', key: 'documentTexts.fields.lineDescription', text: 'Beschreibung (Testwortlaut)' },
+  { namespace: 'comparisons', key: 'documentLayout.title', text: 'Produktvergleich (Testwortlaut)' },
 ] as const;
 
 /** Every string a pdfmake definition holds, at any depth. */
@@ -43,6 +45,25 @@ function textsOf(node: unknown): string[] {
 
 describe('Translations-screen wording reaches a de-DE quote PDF (issue #2582)', () => {
   let h: BackendServerHandle;
+
+  async function saveOverrides(): Promise<void> {
+    for (const entry of OVERRIDES) {
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: OVERRIDE,
+        cookies: ADMIN,
+        payload: {
+          surface: 'platform',
+          namespace: entry.namespace,
+          key: entry.key,
+          language: 'de',
+          salesChannelId: null,
+          forms: { other: entry.text },
+        },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+  }
 
   async function clearOverrides(): Promise<void> {
     for (const entry of OVERRIDES) {
@@ -67,6 +88,7 @@ describe('Translations-screen wording reaches a de-DE quote PDF (issue #2582)', 
       );
     await (h.container.resolve('translationLanguages') as TranslationLanguages).refresh();
     await clearOverrides();
+    await saveOverrides();
   });
 
   afterAll(async () => {
@@ -77,23 +99,6 @@ describe('Translations-screen wording reaches a de-DE quote PDF (issue #2582)', 
   });
 
   it('prints the overridden German heading and title', async () => {
-    for (const entry of OVERRIDES) {
-      const res = await h.app.inject({
-        method: 'PUT',
-        url: OVERRIDE,
-        cookies: ADMIN,
-        payload: {
-          surface: 'platform',
-          namespace: entry.namespace,
-          key: entry.key,
-          language: 'de',
-          salesChannelId: null,
-          forms: { other: entry.text },
-        },
-      });
-      expect(res.statusCode, res.body).toBe(200);
-    }
-
     const sample = (
       (await h.app.inject({ method: 'GET', url: `${TEMPLATES}/types/${TYPE}`, cookies: ADMIN })).json() as {
         data: { sample: unknown };
@@ -126,5 +131,28 @@ describe('Translations-screen wording reaches a de-DE quote PDF (issue #2582)', 
     expect(texts).toContain('Angebot (Testwortlaut)');
     expect(texts.some((text) => text.startsWith('Sonstige Positionen (Testwortlaut) · '))).toBe(true);
     expect(texts).not.toContain('Quote');
+  });
+
+  /** Issue #2520 — the built-in layout's own labels, which were fixed in English and Polish. */
+  it.each([
+    [QUOTE_REQUEST_DOCUMENT_TYPE, 'Beschreibung (Testwortlaut)'],
+    ['comparisons.comparison', 'Produktvergleich (Testwortlaut)'],
+  ])('prints the built-in layout of %s in German, and its Polish as delivered', async (documentType, label) => {
+    const detail = (await h.app.inject({ method: 'GET', url: `${TEMPLATES}/types/${documentType}`, cookies: ADMIN })).json() as {
+      data: { sample: unknown };
+    };
+    const renderer = h.container.resolve('documentRenderer') as Renderer;
+    const printed = async (language: string) => {
+      const built = await renderer.buildDefinition({
+        documentType,
+        salesChannelId: null,
+        language,
+        data: detail.data.sample,
+        preview: true,
+      });
+      return JSON.stringify(textsOf(built.definition));
+    };
+    expect(await printed('de-DE')).toContain(label);
+    expect(await printed('pl-PL')).not.toContain('Testwortlaut');
   });
 });

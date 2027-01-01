@@ -122,5 +122,17 @@
   "documentSample.productName": "Przykładowy produkt {number}",
   "documentSample.attribute.colour": "Kolor",
   "documentSample.attribute.weight": "Waga",
-  "documentSample.attribute.warranty": "Gwarancja"
+  "documentSample.attribute.warranty": "Gwarancja",
+  "documentLayout.title": "Porównanie produktów",
+  "documentLayout.dateLabel": "Data:",
+  "documentLayout.modeLabelAll": "Wszystkie atrybuty",
+  "documentLayout.modeLabelCommon": "Tylko wspólne atrybuty",
+  "documentLayout.modeLabelDifferences": "Tylko różnice",
+  "documentLayout.pricedForOrganizationText": "Ceny dla Twojej organizacji.",
+  "documentLayout.pricedForChannelText": "Ceny katalogowe.",
+  "documentLayout.attributeColumnLabel": "Atrybut",
+  "documentLayout.availableText": "Dostępny",
+  "documentLayout.unavailableText": "Niedostępny",
+  "documentLayout.hiddenNoteText": "Liczba produktów z tego porównania niedostępnych dla Ciebie: {count}.",
+  "documentLayout.shareLabel": "Zobacz to porównanie online:"
 }

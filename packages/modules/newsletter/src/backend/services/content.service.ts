@@ -11,8 +11,10 @@ import {
   newsletterLayoutTexts,
   renderWithUnsubscribeLink,
 } from '@endora-commerce/email-components/defaults/newsletter-footer';
+import type { EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import { memoisedCatalogLinks } from './catalog-links-memo.js';
+import type { NewsletterFooterTexts } from './footer-texts.js';
 
 /**
  * Newsletter content rendering (feature 048, research R2/R4). Reuses the shared
@@ -43,6 +45,8 @@ export interface RenderInput {
   language?: string;
   /** The channel whose shop the product and category links open; `null` or absent, the default channel's. */
   salesChannelId?: string | null;
+  /** The default footer's texts from the bundle; one that is absent is the built-in one. */
+  layoutTexts?: EmailLayoutTexts;
   context: RenderContext;
 }
 
@@ -61,6 +65,8 @@ export interface NewsletterBlockRendering {
   readonly onBlockFailure?: EmailBlockFailureReporter;
   /** The product and category links of a message, for its channel and language (issue #3269). */
   readonly catalogLinks?: EmailCatalogLinkResolver;
+  /** The default footer's texts in a message's language, at its channel (issue #2520, `footer-texts.ts`). */
+  readonly footerTexts?: NewsletterFooterTexts;
 }
 
 export interface RenderedNewsletterEmail {
@@ -136,7 +142,7 @@ export function renderNewsletterEmail(
   const contributed = emailBlockRendering(rendering.blockRenderers?.(), rendering.onBlockFailure);
   const accent = input.accentColor !== undefined ? { accentColor: input.accentColor } : {};
   const language = input.language !== undefined ? { language: input.language } : {};
-  const layoutTexts = newsletterLayoutTexts(input.language);
+  const layoutTexts = newsletterLayoutTexts(input.language, input.layoutTexts);
   const options = { embeds, ...accent, ...language, ...contributed, layoutTexts };
   const html = (content: PuckDataTree): string =>
     renderDirectives(renderEmailHtml(content, options), directiveCtx, { escape: true });
@@ -175,6 +181,7 @@ export class NewsletterContentService {
       { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
       links,
     );
-    return renderNewsletterEmail({ ...input, ...parts }, this.rendering);
+    const layoutTexts = await this.rendering.footerTexts?.(input.language, input.salesChannelId ?? null);
+    return renderNewsletterEmail({ ...input, ...parts, ...(layoutTexts ? { layoutTexts } : {}) }, this.rendering);
   }
 }

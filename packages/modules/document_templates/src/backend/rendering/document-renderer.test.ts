@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   DocumentBlockRenderer,
   DocumentFieldDefinition,
@@ -622,5 +622,52 @@ describe('DocumentRenderer.listChoices (153 contract §5)', () => {
       code: 'DOCUMENT_TYPE_NOT_AVAILABLE',
       statusCode: 404,
     });
+  });
+});
+
+/** Issue #2520 — a type may word its built-in layout from its bundle; a stored template never goes through it. */
+describe('DocumentRenderer — the built-in layout in the document’s language', () => {
+  const worded = (over: Partial<DocumentTypeRegistration<Data, { stamp: string }>> = {}) => {
+    const builtInContentIn = vi.fn(async (language: string, { salesChannelId }: { salesChannelId: string | null }) => ({
+      schemaVersion: 1 as const,
+      languages: { [language]: tree([node('acme.Body', { text: `${language} at ${salesChannelId}` })]) },
+    }));
+    return { builtInContentIn, registration: { builtInContentIn, ...over } as never };
+  };
+  let unregister: () => void;
+  beforeEach(() => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+  });
+  afterEach(() => unregister());
+
+  it('prints it in an enabled language, at the document’s sales channel', async () => {
+    const { registration } = worded();
+    const { renderer } = setup({ registration });
+    const built = await renderer.buildDefinition(input({ language: 'de-DE' }));
+    expect(texts(built.definition)).toEqual([`de-DE at ${A}|Real|-|calm`]);
+  });
+
+  it('prints the delivered layout for a language that is not switched on, or that the type does not offer', async () => {
+    const off = worded();
+    const first = await setup({ registration: off.registration }).renderer.buildDefinition(input({ language: 'fr-FR' }));
+    expect(texts(first.definition)).toEqual(['built-in tree|Real|-|calm']);
+    const limited = worded({ languages: ['en-US'] });
+    const second = await setup({ registration: limited.registration }).renderer.buildDefinition(input({ language: 'de-DE' }));
+    expect(texts(second.definition)).toEqual(['built-in tree|Real|-|calm']);
+    expect(off.builtInContentIn).not.toHaveBeenCalled();
+    expect(limited.builtInContentIn).not.toHaveBeenCalled();
+  });
+
+  it('prints the delivered layout when the wording cannot be read, and refuses for a switched-off owner', async () => {
+    const failing = (error: Error) => setup({ registration: { builtInContentIn: async () => Promise.reject(error) } as never });
+    const built = await failing(new Error('down')).renderer.buildDefinition(input());
+    expect(texts(built.definition)).toEqual(['built-in tree|Real|-|calm']);
+    await expect(failing(new ModuleDisabledError('acme', 'x')).renderer.buildDefinition(input())).rejects.toBeInstanceOf(ModuleDisabledError);
+  });
+
+  it('leaves the labels of a stored template as they were typed', async () => {
+    const { registration } = worded();
+    const { renderer } = setup({ registration, rows: [row('t1', tree([node('acme.Body', { text: 'typed' })]))] });
+    expect(texts((await renderer.buildDefinition(input())).definition)).toEqual(['typed|Real|-|calm']);
   });
 });

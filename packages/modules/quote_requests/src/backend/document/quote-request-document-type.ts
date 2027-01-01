@@ -10,7 +10,7 @@ import { quoteHeaderBlock } from './blocks/header.js';
 import { quoteNotesBlock } from './blocks/notes.js';
 import { quotePartiesBlock } from './blocks/parties.js';
 import { formatQuoteDate, quoteTextsOf, type QuoteDocumentPrepared } from './blocks/types.js';
-import { quoteRequestBuiltInLayout } from './built-in-layout.js';
+import { quoteRequestBuiltInLayout, quoteRequestBuiltInLayoutIn } from './built-in-layout.js';
 import { createQuoteLinesCollection, quoteSummary } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
 import { quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
@@ -96,6 +96,9 @@ export function createQuoteRequestDocumentType(
       };
     },
     defaultContent: quoteRequestBuiltInLayout,
+    async builtInContentIn(language, { salesChannelId }) {
+      return quoteRequestBuiltInLayoutIn(language, await quoteDocumentTextsIn(deps.translate, language, { channel: salesChannelId }));
+    },
     pageDefaults: {
       pageSize: 'A4',
       orientation: 'portrait',
