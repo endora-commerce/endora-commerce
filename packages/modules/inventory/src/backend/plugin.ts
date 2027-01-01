@@ -110,11 +110,9 @@ export interface InventoryModuleOptions {
    * Optional; when omitted the fallback is English.
    */
   translate?: InventoryTranslate;
-  /** Channel id used to read inventory.* settings for low-stock alerts. */
-  settingsChannelId?: string;
   /** Lazy lookup for the system-default channel id; used by the
-   *  threshold-settings mirror. Falls back to {@link channelResolver}
-   *  when omitted. */
+   *  threshold-settings mirror and for the low-stock alert's recipient.
+   *  Falls back to {@link channelResolver} when omitted. */
   resolveSystemDefaultChannelId?: () => Promise<string | null>;
   dictionaryValidator?: DictionaryValidator;
   /**
@@ -179,12 +177,20 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     options.templateEmail,
     options.orderWarehouses,
   );
+  // D-48 — the last branch used to be `sysDefault?.id ?? null`, which
+  // mirrored the threshold settings platform-wide on a branch the platform
+  // guarantees against. `null` here now means only what it always should
+  // have: this composition wired no channel resolver at all.
+  const resolveChannelId =
+    options.resolveSystemDefaultChannelId ??
+    (async (): Promise<string | null> =>
+      options.channelResolver ? (await options.channelResolver.getSystemDefault()).id : null);
   const lowStockAlertService = new LowStockAlertService(
     options.emFactory,
     mailer,
     options.catalogProducts,
     options.settingsService,
-    options.settingsChannelId,
+    resolveChannelId,
     options.templateEmail,
     {
       // Owner ruling Q6 (issue #2581) — the alert's one language: the system-default
@@ -201,17 +207,6 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
 
   let thresholdSettingsMirror: ThresholdSettingsMirror | undefined;
   if (options.settingsService) {
-    // D-48 — the last branch used to be `sysDefault?.id ?? null`, which
-    // mirrored the threshold settings platform-wide on a branch the platform
-    // guarantees against. `null` here now means only what it always should
-    // have: this composition wired no channel resolver at all.
-    const resolveChannelId =
-      options.resolveSystemDefaultChannelId ??
-      (async (): Promise<string | null> => {
-        if (options.settingsChannelId) return options.settingsChannelId;
-        if (!options.channelResolver) return null;
-        return (await options.channelResolver.getSystemDefault()).id;
-      });
     thresholdSettingsMirror = new ThresholdSettingsMirror(
       options.emFactory,
       options.settingsService,
