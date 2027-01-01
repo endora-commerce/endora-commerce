@@ -220,8 +220,8 @@ export function InvoiceDetail(): ReactNode {
                     />
                   ) : null}
                   <Row label={t('invoiceDetail.field.issuedAt')} value={formatDate(documentDayOf(invoice), language)} />
-                  <Row label={t('invoiceDetail.field.saleDate')} value={invoice.saleDate ?? '—'} />
-                  <Row label={t('invoiceDetail.field.paymentDueDate')} value={invoice.paymentDueDate ?? '—'} />
+                  <Row label={t('invoiceDetail.field.saleDate')} value={formatDate(invoice.saleDate, language)} />
+                  <Row label={t('invoiceDetail.field.paymentDueDate')} value={formatDate(invoice.paymentDueDate, language)} />
                   <Row label={t('invoiceDetail.field.paymentMethod')} value={invoice.paymentMethod ?? '—'} />
                   {/*
                     The invoice's KSeF number is this module's own statutory data,
