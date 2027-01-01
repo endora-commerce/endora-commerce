@@ -368,7 +368,7 @@ wtedy, gdy moduł **Klienci**, w którym konta się usuwa i przywraca, jest wył
 jest usuwane, opisuje dokumentacja modułu *Klienci*.
 
 Liczbę dni określa ustawienie `customers.deletion_retention_days` (domyślnie 365) w grupie *Usunięte konta
-klientów*. Musi to być liczba całkowita, co najmniej 1; inna wartość jest odrzucana przy zapisie. Liczy się wartość dla wszystkich kanałów, a gdy jej nie ma, wartość kanału domyślnego. Gdy
+klientów*. Musi to być liczba całkowita, co najmniej 1; inna wartość jest odrzucana przy zapisie. Liczy się wartość domyślnego kanału sprzedaży, a gdy nie ma on własnej, wartość dla wszystkich kanałów. Gdy
 ustawienia nie da się odczytać, nic nie jest anonimizowane, a następny przebieg próbuje ponownie.
 
 Harmonogram działa w kolejce `customer_accounts.anonymization-sweep`. Przy pierwszym uruchomieniu worker usuwa

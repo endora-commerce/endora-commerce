@@ -378,7 +378,7 @@ goes on while **Customers**, which offers the deletion and the restore, is off. 
 order, is described in the guide of *Customers*.
 
 The setting `customers.deletion_retention_days` (default 365) says how many days, in the group *Deleted
-customer accounts*. It has to be a whole number of at least 1; anything else is refused when it is saved. The value for all channels, or else the one of the default channel, counts. When the
+customer accounts*. It has to be a whole number of at least 1; anything else is refused when it is saved. The value of the default sales channel counts, or, when it has none of its own, the one for all channels. When the
 setting cannot be read, nothing is anonymized and the next run tries again.
 
 The schedule runs on the queue `customer_accounts.anonymization-sweep`. At its first start a worker removes the
