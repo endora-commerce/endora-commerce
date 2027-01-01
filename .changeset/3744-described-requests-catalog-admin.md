@@ -12,5 +12,15 @@ refused with `400 VALIDATION_FAILED`: a repeated text filter, a page size that i
 safe integer on the product list, an offset past it on the bulk operations, a `targetSetId` that is no id, and an
 attribute option whose `value`, `labelDefault`, `isDefault` or `sortOrder` cannot be stored.
 
-`GET /api/v1/admin/catalog/bulk-operations` names the `limit` it used, from 1 to 100, and no longer the one it was asked
-for. An attribute option that is written with a `sortOrder` of `"7"` or `1.5` comes back with the number that is stored.
+These answers say something else than before:
+
+- `GET /api/v1/admin/catalog/bulk-operations` names the `limit` (1 to 100) and the `offset` it used, not the ones it was
+  asked for.
+- `GET /api/v1/admin/catalog/products` names `page: 0` for a `page` that is no number, and no longer `null`.
+- An attribute option comes back as it is stored: a `sortOrder` of `"7"` as `7` and of `1.5` as `2`, an `isDefault` of `0`
+  as `false`.
+- An unknown `kind` of product link is refused with `details[0].path` `kind`, which was empty.
+
+`isDefault` of an attribute option is read alike when the option is added and when it is changed: `true`, `1`, `"true"`
+and `"1"` make it the default, `false`, `0`, `"false"` and `"0"` do not. Until now a new option with `"false"` or `"0"`
+became the default, and a change with any of the texts or with `1` failed.

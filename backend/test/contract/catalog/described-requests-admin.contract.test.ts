@@ -49,7 +49,7 @@ describe('the catalogue routes of the admin API answer what they answered withou
     category = await one('categories');
     set = await one('attribute_sets');
     const created = await answer('/attributes', 'POST', {
-      key: `described_${Date.now()}`, label: { 'en-US': 'Described' }, labelDefault: 'Described', type: 'select',
+      key: `described_${Date.now()}`, label: { 'en-US': 'Described' }, labelDefault: 'Described', type: 'multiselect',
       isSearchable: false, isFilterable: false, isVariantAxis: false, options: [{ value: 'a', labelDefault: 'A' }],
     });
     attribute = String(created.data['id']);
@@ -182,6 +182,40 @@ describe('the catalogue routes of the admin API answer what they answered withou
     });
   });
 
+  it('a default is read alike when an option is added and when it is changed', async () => {
+    const path = `/attributes/${attribute}/options`;
+    const add = (isDefault: unknown) => answer(path, 'POST', { value: `v${values++}`, labelDefault: 'L', isDefault });
+    const option = `${path}/${String((await add(false)).data['id'])}`;
+    for (const [sent, stored] of [
+      [true, true], [1, true], ['true', true], ['1', true], [false, false], [0, false], ['false', false], ['0', false],
+    ] as const) {
+      const [added, before] = [await add(sent), await answer(option, 'PATCH', { isDefault: !stored })];
+      expect([added.data['isDefault'], before.data['isDefault']], `added ${JSON.stringify(sent)}`).toEqual([stored, !stored]);
+      expect((await answer(option, 'PATCH', { isDefault: sent })).data['isDefault'], `changed ${JSON.stringify(sent)}`).toBe(stored);
+      const rows = (await h.em().getConnection().execute('select is_default from custom_field_options where id in (?, ?)', [
+        added.data['id'], option.split('/').at(-1),
+      ])) as { is_default: boolean }[];
+      expect(rows, JSON.stringify(sent)).toEqual([{ is_default: stored }, { is_default: stored }]);
+    }
+    // These were taken on a new option, and made a change fail.
+    for (const [sent, stored] of [[null, false], ['', false], ['x', true], [[], true]] as const) {
+      expect((await add(sent)).data['isDefault'], JSON.stringify(sent)).toBe(stored);
+      expect((await refusal(option, 'PATCH', { isDefault: sent })).details, JSON.stringify(sent)).toMatchObject([{ path: 'isDefault' }]);
+    }
+  });
+
+  it('a body that is JSON and no object names no field', async () => {
+    const path = `/attributes/${attribute}/options`;
+    const { data } = await answer(path, 'POST', { value: `v${values++}`, labelDefault: 'L' });
+    const send = (url: string, method: 'POST' | 'PATCH', payload: string) =>
+      h.app.inject({ url: `${CATALOG}${url}`, method, cookies: ADMIN, headers: { 'content-type': 'application/json' }, payload });
+    for (const body of ['"x"', '5', 'true', '[1]']) {
+      const changed = await send(`${path}/${String(data['id'])}`, 'PATCH', body);
+      expect([changed.statusCode, changed.json()], body).toMatchObject([200, { data: { labelDefault: 'L' } }]);
+      expect((await send(`/products/${PRODUCT}/attribute-set-preview`, 'POST', body)).statusCode, body).toBe(200);
+    }
+  });
+
   it('an option that cannot be stored is refused, after an unknown attribute or option', async () => {
     const path = `/attributes/${attribute}/options`;
     const option = `${path}/${String((await answer(path, 'POST', { value: `v${values++}`, labelDefault: 'L' })).data['id'])}`;
@@ -199,7 +233,7 @@ describe('the catalogue routes of the admin API answer what they answered withou
         expect((await refusal(option, 'PATCH', { [field]: value })).details, `${field} ${String(value)}`).toMatchObject(details);
       }
     }
-    for (const body of [undefined, { label: null }, { isDefault: null }, { isDefault: 'true' }, { isDefault: 1 }, { sortOrder: null }]) {
+    for (const body of [undefined, { label: null }, { sortOrder: null }]) {
       expect((await refusal(option, 'PATCH', body)).code, JSON.stringify(body)).toBe('VALIDATION_FAILED');
     }
     expect((await call('/attributes/nope/options', 'POST', {})).statusCode).toBe(404);

@@ -1190,9 +1190,9 @@ export async function registerCatalogAdminRoutes(
     { preHandler: requireAdmin('catalog:write'), config: { request: { body: lenientCreateAttributeOptionRequestSchema } } },
     async (request, reply): Promise<{ data: AttributeOption }> => {
       // The attribute first: an unknown one is a 404, whatever the body holds. So with the option below.
-      await adminService.getAttributeByIdOrKey(request.params.attributeId);
+      const attribute = await adminService.getAttributeByIdOrKey(request.params.attributeId);
       const body = lenientCreateAttributeOptionRequestSchema.parse(request.body);
-      const row = await adminService.addAttributeOption(request.params.attributeId, body);
+      const row = await adminService.addAttributeOption(request.params.attributeId, body, undefined, attribute);
       reply.status(201);
       return { data: serializeOption(row) };
     },
@@ -1202,9 +1202,9 @@ export async function registerCatalogAdminRoutes(
     '/api/v1/admin/catalog/attributes/:attributeId/options/:optionId',
     { preHandler: requireAdmin('catalog:write'), config: { request: { body: lenientPatchAttributeOptionRequestSchema } } },
     async (request): Promise<{ data: AttributeOption }> => {
-      await adminService.getAttributeByOptionId(request.params.optionId);
+      const attribute = await adminService.getAttributeByOptionId(request.params.optionId);
       const body = lenientPatchAttributeOptionRequestSchema.parse(request.body);
-      const row = await adminService.patchAttributeOption(request.params.optionId, body);
+      const row = await adminService.patchAttributeOption(request.params.optionId, body, undefined, attribute);
       return { data: serializeOption(row) };
     },
   );

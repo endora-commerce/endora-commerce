@@ -209,6 +209,15 @@ export const patchAttributeOptionRequestSchema = z
   .strict();
 export type PatchAttributeOptionRequest = z.infer<typeof patchAttributeOptionRequestSchema>;
 
+/** A JSON body that is no object names no field. */
+const bodyFields = (body: unknown): unknown => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {});
+
+/** A yes or no, also as 1 and 0 and as the text of any of them; another value stays as it is. */
+const yesOrNo = (value: unknown): unknown => {
+  if (value === 1 || value === '1' || value === 'true') return true;
+  return value === 0 || value === '0' || value === 'false' ? false : value;
+};
+
 /*
  * What the two routes that write one option read. They took the body as it came until they had a schema,
  * so they go on taking what the two schemas above refuse; issue #3987 decides when they become those.
@@ -234,17 +243,17 @@ export const lenientCreateAttributeOptionRequestSchema = z.object({
   value: z.string().describe('1 to 200 lower-case letters, digits, `_` and `-`. It cannot be changed later.'),
   label: optionLabelsAsSent.optional(),
   labelDefault: optionDefaultLabel,
-  isDefault: lenient((value) => (value === undefined ? undefined : Boolean(value)), z.boolean()),
+  isDefault: lenient((value) => (value === undefined ? undefined : Boolean(yesOrNo(value))), z.boolean()),
   sortOrder: z.preprocess((value) => value ?? undefined, optionSortOrder.optional()).optional(),
 });
 
 /** Body of `PATCH /api/v1/admin/catalog/attributes/:attributeId/options/:optionId`. */
 export const lenientPatchAttributeOptionRequestSchema = z.preprocess(
-  (body) => (Array.isArray(body) ? {} : body),
+  (body) => (body === null || body === undefined ? body : bodyFields(body)),
   z.object({
     label: optionLabelsAsSent.refine((label) => label !== null, 'The labels are an object.').optional(),
     labelDefault: optionDefaultLabel.optional(),
-    isDefault: lenient((value) => (value === 0 ? false : value), z.boolean()),
+    isDefault: lenient(yesOrNo, z.boolean()),
     sortOrder: optionSortOrder.optional(),
   }),
 );
@@ -274,7 +283,7 @@ export type AttributeScopeChangeQuery = z.infer<typeof attributeScopeChangeQuery
 
 /** Body of `POST /api/v1/admin/catalog/products/:id/attribute-set-preview`: without a set, the product leaves its own. */
 export const attributeSetPreviewRequestSchema = z.preprocess(
-  (body) => (Array.isArray(body) ? {} : body),
+  bodyFields,
   z.object({
     targetSetId: lenient(
       (value) => canonicalId(Array.isArray(value) && value.length === 1 ? value[0] : value || null),

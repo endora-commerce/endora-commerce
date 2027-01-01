@@ -2753,8 +2753,10 @@ export class CatalogAdminService {
       sortOrder?: number | undefined;
     },
     caller?: CallerOptions,
+    /** The attribute, where the caller has read it. */
+    found?: CatalogAttributeView,
   ): Promise<AttributeOptionResult> {
-    const attr = await this.getAttributeByIdOrKey(attributeIdOrKey);
+    const attr = found ?? (await this.getAttributeByIdOrKey(attributeIdOrKey));
     const result = await this.#runCommand(
       createAttributeOptionCommand(
         this.#attributeCommandDeps(),
@@ -2777,8 +2779,10 @@ export class CatalogAdminService {
       sortOrder?: number | undefined;
     },
     caller?: CallerOptions,
+    /** The attribute of the option, where the caller has read it. */
+    found?: CatalogAttributeView,
   ): Promise<AttributeOptionResult> {
-    const attr = await this.getAttributeByOptionId(optionId);
+    const attr = found ?? (await this.getAttributeByOptionId(optionId));
     const result = await this.#runCommand(
       updateAttributeOptionCommand(
         this.#attributeCommandDeps(),
