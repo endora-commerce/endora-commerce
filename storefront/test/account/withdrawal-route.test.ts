@@ -5,7 +5,13 @@ import { StorefrontApiError } from '../../lib/api/client';
 const submitWithdrawal = vi.fn();
 let session: string | null;
 let present: boolean;
-vi.mock('../../lib/api/returns', () => ({ submitWithdrawal: (...args: unknown[]) => submitWithdrawal(...args) }));
+const listMyReturns = vi.fn();
+const getMyReturn = vi.fn();
+vi.mock('../../lib/api/returns', () => ({
+  submitWithdrawal: (...args: unknown[]) => submitWithdrawal(...args),
+  listMyReturns: (...args: unknown[]) => listMyReturns(...args),
+  getMyReturn: (...args: unknown[]) => getMyReturn(...args),
+}));
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
@@ -47,6 +53,8 @@ const refusal = (status: number, code: string) => submitWithdrawal.mockRejectedV
 beforeEach(() => {
   session = 'sess-1';
   present = true;
+  listMyReturns.mockReset().mockResolvedValue([]);
+  getMyReturn.mockReset();
   submitWithdrawal.mockReset().mockResolvedValue({ returnCase: { id: 'case-1' } });
 });
 
@@ -124,6 +132,49 @@ describe('POST /orders/:id/withdraw/submit', () => {
       expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
     },
   );
+
+  describe('confirmed again in a second tab, with nothing left to withdraw (#3802)', () => {
+    const refused = (reason: string) =>
+      submitWithdrawal.mockRejectedValue(
+        new StorefrontApiError(422, 'RETURN_WITHDRAWAL_UNAVAILABLE', 'unavailable', undefined, { reason }),
+      );
+    const filed = (id: string, over: object = {}) => ({ id, orderId: ORDER, kind: 'return', statusCode: 'new', ...over });
+    const statementOf = (scopes: Record<string, string | null>) =>
+      getMyReturn.mockImplementation(async (_session: string, id: string) => ({
+        id,
+        withdrawalStatement: scopes[id] ? { orderId: ORDER, scope: scopes[id] } : null,
+      }));
+
+    it('shows the receipt of the whole-order statement already made', async () => {
+      refused('nothing_to_withdraw');
+      listMyReturns.mockResolvedValue([
+        filed('other-order', { orderId: 'o-2' }),
+        filed('complaint', { kind: 'complaint' }),
+        filed('taken-back', { statusCode: 'cancelled' }),
+        filed('part'),
+        filed('whole'),
+      ]);
+      statementOf({ 'other-order': 'whole_order', complaint: 'whole_order', 'taken-back': 'whole_order', part: 'lines', whole: 'whole_order' });
+      const res = await post(CONFIRM);
+      expect([res.status, res.headers.get('location')]).toEqual([303, `${FORM}/received?case=whole`]);
+      expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    });
+
+    it('goes to the form where no statement took the whole order, or the cases cannot be read', async () => {
+      refused('nothing_to_withdraw');
+      listMyReturns.mockResolvedValue([filed('part'), filed('ordinary')]);
+      statementOf({ part: 'lines', ordinary: null });
+      expect((await post(CONFIRM)).headers.get('location')).toBe(FORM);
+      listMyReturns.mockRejectedValue(new Error('down'));
+      expect((await post(CONFIRM)).headers.get('location')).toBe(FORM);
+    });
+
+    it('goes to the form for another reason, and looks for no statement', async () => {
+      refused('period_ended');
+      expect((await post(CONFIRM)).headers.get('location')).toBe(FORM);
+      expect(listMyReturns).not.toHaveBeenCalled();
+    });
+  });
 
   it('leads through signing in and back to the form, with or without an expired session', async () => {
     session = null;

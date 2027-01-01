@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NumberingSeries } from '@endora-commerce/contracts';
 import {
   findNumberPatternCollisions,
@@ -44,7 +44,10 @@ function series(code: string, pattern: string): NumberingSeries {
   };
 }
 
-const currentYear = new Date().getFullYear();
+const currentYear = 2026;
+// The sweep starts at the year it still is somewhere, so its first year is not always this clock's.
+beforeEach(() => void vi.setSystemTime(new Date(`${currentYear}-06-15T12:00:00Z`)));
+afterAll(() => void vi.useRealTimers());
 
 describe('findNumberPatternCollisions', () => {
   it('reports two channels sharing a pattern without {channel}, with a renderable example', () => {
@@ -55,6 +58,15 @@ describe('findNumberPatternCollisions', () => {
     expect(found).toHaveLength(1);
     expect(found[0]!.example).toMatch(/^FV \d+\/\d{4}$/);
     expect(found[0]!.example).toContain(String(currentYear));
+  });
+
+  it('shows the old year until it has ended in every time zone (#3424)', () => {
+    const example = (at: string) => {
+      vi.setSystemTime(new Date(at));
+      return findNumberPatternCollisions([series('a', 'FV {seq}/{YYYY}'), series('b', 'FV {seq}/{YYYY}')])[0]!.example;
+    };
+    expect(example('2027-01-01T11:59:00Z')).toMatch(/2026$/);
+    expect(example('2027-01-01T12:00:00Z')).toMatch(/2027$/);
   });
 
   it('reports {seq} against {seq:2} — the padding case literal comparison misses', () => {

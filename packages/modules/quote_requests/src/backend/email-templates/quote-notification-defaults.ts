@@ -44,6 +44,9 @@ const CUSTOMER_GREETING: Record<Language, string> = {
   'pl-PL': 'Dzień dobry {{var customer.name}},',
 };
 
+/** Issue #3822 — for a text that opens with who acted, mostly the reader: the name is said once. */
+const PLAIN_GREETING: Record<Language, string> = { 'en-US': 'Hello,', 'pl-PL': 'Dzień dobry,' };
+
 const CUSTOMER_FOOTER: Record<Language, string[]> = {
   'en-US': ['Organization: {{var organization.name}}', '{{if channel.name}}Store: {{var channel.name}}{{/if}}'],
   'pl-PL': ['Firma: {{var organization.name}}', '{{if channel.name}}Sklep: {{var channel.name}}{{/if}}'],
@@ -61,7 +64,11 @@ function customerEmail(code: string, copy: Record<Language, Copy>): EmailDefault
       simpleEmailBodyTree({
         idPrefix: code.replace(/_/g, '-'),
         heading: copy[language].heading,
-        text: [CUSTOMER_GREETING[language], ...copy[language].lines, ...CUSTOMER_FOOTER[language]].join('\n'),
+        text: [
+          (copy[language].lines[0]?.includes('actor.name') ? PLAIN_GREETING : CUSTOMER_GREETING)[language],
+          ...copy[language].lines,
+          ...CUSTOMER_FOOTER[language],
+        ].join('\n'),
         ctaLabel: copy[language].cta ?? CUSTOMER_CTA[language],
         ctaHref: '{{var quote.url}}',
       }),
