@@ -142,6 +142,20 @@ describe('low stock: one rule for the list, the filters, the report and the e-ma
     expect(await get<object>('/api/v1/admin/inventory?recent=true')).toEqual(figures);
   });
 
+  it('reads the stock once for those who open the home page together', async () => {
+    const service = (h.container.resolve('inventory') as { handle: { lowStockAlertService: { listLowStock(): Promise<unknown> } } }).handle.lowStockAlertService;
+    const read = vi.spyOn(service, 'listLowStock');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000); // What an earlier case asked is no longer kept.
+    try {
+      const url = '/api/v1/admin/inventory/low-stock?recent=true&limit=5';
+      const answers = await Promise.all(Array.from({ length: 8 }, () => h.app.inject({ method: 'GET', url, ...admin })));
+      expect(answers.map((one) => one.statusCode)).toEqual(Array(8).fill(200));
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('finds them with the filter of the catalogue`s products', async () => {
     const { data } = await get<{ data: Array<{ id: string }> }>(`/api/v1/admin/catalog/products?q=LOW-${run}&pageSize=100&stock=low`);
     expect(named(data.map((row) => row.id))).toEqual(expected('low'));
