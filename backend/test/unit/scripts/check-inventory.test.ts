@@ -193,6 +193,7 @@ import {
   type VacuousReasonKind as OffStateVacuousReasonKind,
 } from '../../../scripts/check-off-state-coverage.js';
 import {
+  bareBracesIn,
   checkModuleDocs,
   derivedFactSitesOf,
   mapRowsIn,
@@ -200,6 +201,7 @@ import {
   navigationEntriesIn,
   pageLinksOf,
   proseKey,
+  type BareBraceSite,
   type DerivedFactSite,
   type ForeignLinkLedger,
   type ModuleDocsFindingKind,
@@ -3878,6 +3880,7 @@ function moduleDocsFindings(
     rows?: readonly { moduleId: string; slug?: string | undefined }[];
     links?: readonly PageLink[];
     proseSites?: readonly DerivedFactSite[];
+    bareBraces?: readonly BareBraceSite[];
     ledgers?: {
       undocumented?: Readonly<Record<string, string>>;
       orphans?: Readonly<Record<string, string>>;
@@ -3916,6 +3919,7 @@ function moduleDocsFindings(
       ),
       links: options.links ?? moduleDocsLinks(attribution),
       proseSites: options.proseSites ?? [],
+      bareBraces: options.bareBraces ?? [],
       ledgers: {
         undocumented: {},
         orphans: {},
@@ -3950,6 +3954,11 @@ function moduleDocsProseSites(source: string): DerivedFactSite[] {
     source,
     moduleTreePrefixes(MODULE_DOCS_PROSE_LAYOUT, '/repo'),
   );
+}
+
+/** The braces of one page of prose, from its source text. */
+function moduleDocsBareBraces(source: string): BareBraceSite[] {
+  return bareBracesIn({ docId: 'modules/catalog', path: '/repo/docs/catalog.md' }, source);
 }
 
 /** The sentence that states where a module's code lives, and one that does not. */
@@ -5038,6 +5047,17 @@ const CHECKS: readonly CheckEntry[] = [
           'derived-fact-in-prose',
         );
       }),
+      // Issue #3812 — the sentence that stopped the docs build, and beside it the
+      // same placeholder in a code span, which must stay clean.
+      'bare-brace-in-prose': top(() =>
+        moduleDocsFindings({ bareBraces: moduleDocsBareBraces('Press **Copy from {language}**.') }, 'bare-brace-in-prose'),
+      ),
+      'bare-brace-discriminates-prose-from-code': top(() =>
+        moduleDocsBareBraces('Press `Copy from {language}`.').length === 0 &&
+        moduleDocsBareBraces('Press Copy from {language}.').length === 1
+          ? 1
+          : 0,
+      ),
       'derived-fact-discriminates-a-derived-address-from-a-path': top(() =>
         moduleDocsDerivedFactDiscrimination(),
       ),
@@ -13324,7 +13344,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // only the second leaves the category. Two shapes rather than one because
       // a predicate keyed on the literal `../` prefix passes the first and fails
       // the second, in both directions at once.
-      'backend/scripts/check-module-docs.ts': 17,
+      //
+      // **17 -> 19**: `bare-brace-in-prose` (issue #3812), and the code span it must leave alone.
+      'backend/scripts/check-module-docs.ts': 19,
       // Six shapes it must see — including a NUL past git's own 8000-byte
       // window, which is what an implementation copying git's heuristic would
       // stop seeing — and two exclusions proven as discriminations. Plus issue

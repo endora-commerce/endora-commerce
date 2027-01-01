@@ -10,6 +10,7 @@ import {
   type OpportunityHistoryEntry,
   type OpportunityWorkflowStatus,
 } from '@endora-commerce/contracts';
+import { AUDIT_ERASED_MARKER } from '@endora-commerce/contracts';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
 import {
   clipReferenceText,
@@ -276,7 +277,8 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
   };
 
   const value = (field: string, raw: unknown, entry: OpportunityHistoryEntry): ReactNode => {
-    if (raw === null || raw === undefined || raw === '') return NO_VALUE;
+    // An older entry of an anonymised customer's Opportunity (issue #3914) reads as "none given".
+    if (raw === null || raw === undefined || raw === '' || raw === AUDIT_ERASED_MARKER) return NO_VALUE;
     switch (field) {
       case 'skippedStatus':
       case 'statusCode':
@@ -284,7 +286,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
       case 'valueMode':
         return raw === 'computed' ? t('value.mode.computed') : t('value.mode.manual');
       case 'manualValue':
-        return moneyLabel(String(raw), opportunity.currency);
+        return moneyLabel(String(raw), opportunity.currency, language);
       case 'expectedCloseDate':
         return calendarDateLabel(String(raw), language);
       case 'documentKind':
@@ -369,7 +371,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
 
   /** Any value in words: a list as a list, a structure as `name: value` pairs — never JSON. */
   const plain = (raw: unknown): string => {
-    if (raw === null || raw === undefined || raw === '') return NO_VALUE;
+    if (raw === null || raw === undefined || raw === '' || raw === AUDIT_ERASED_MARKER) return NO_VALUE;
     if (typeof raw === 'boolean') return raw ? t('links.following.on') : t('links.following.off');
     if (Array.isArray(raw)) return raw.length === 0 ? NO_VALUE : raw.map(plain).join(', ');
     if (typeof raw === 'object') {

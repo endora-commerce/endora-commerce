@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
-import type { OrderAmountDue, OrderSecondPayment, UnmatchedPayment } from '@endora-commerce/contracts';
+import { moneySum, type OrderAmountDue, type OrderSecondPayment, type UnmatchedPayment } from '@endora-commerce/contracts';
 import type { useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { ApiError, apiClient, formatDate, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, DateInput, DecimalInput, InlineStatus, Label, focusInvalidDecimal, useInlineStatus } from '@endora-commerce/admin-kit/ui';
@@ -10,10 +10,11 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
  * they lowered what the customer has to pay. The order's total stays.
  */
 export function AmountDueRows({ amountDue, currency, labelSpan }: { amountDue: OrderAmountDue; currency: string; labelSpan: number }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('orders');
   const rows = [
-    { key: 'lowered', amount: `−${formatMoney(amountDue.lowered, currency)}`, className: 'font-medium text-muted-foreground' },
-    { key: 'due', amount: formatMoney(amountDue.due, currency), className: 'font-semibold' },
+    { key: 'lowered', amount: formatMoney(-amountDue.lowered, currency, language), className: 'font-medium text-muted-foreground' },
+    { key: 'due', amount: formatMoney(amountDue.due, currency, language), className: 'font-semibold' },
   ];
   return rows.map((row) => (
     <tr key={row.key}>
@@ -50,11 +51,12 @@ export function UnmatchedPayments({ payments }: { payments: readonly UnmatchedPa
 
 /** Said before the order is marked as paid: how much is to have arrived. */
 export function AmountDueBeforePaid({ amountDue, total, currency }: { amountDue: OrderAmountDue; total: number; currency: string }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('orders');
   const amounts = {
-    lowered: formatMoney(amountDue.lowered, currency),
-    due: formatMoney(amountDue.due, currency),
-    total: formatMoney(total, currency),
+    lowered: formatMoney(amountDue.lowered, currency, language),
+    due: formatMoney(amountDue.due, currency, language),
+    total: formatMoney(total, currency, language),
   };
   return (
     <Alert variant="warning">
@@ -91,7 +93,7 @@ export function Overpayment({
   const overpaid = amountDue?.overpaid;
   const overpaymentReturns = amountDue?.overpaymentReturns ?? secondPayment?.returns ?? [];
   // Both at once are given back, and recorded, as one sum.
-  const owed = Number(((overpaid?.owed ?? 0) + (secondPayment?.owed ?? 0)).toFixed(2));
+  const owed = Number(moneySum([overpaid?.owed ?? 0, secondPayment?.owed ?? 0]));
   const box = useRef<HTMLDivElement>(null);
   if (owed === 0 && overpaymentReturns.length === 0) return null;
   const path = `/api/v1/admin/orders/${orderId}/overpayment-returns`;
@@ -118,17 +120,17 @@ export function Overpayment({
       {overpaid ? (
         <Alert variant="warning">
           <AlertDescription>
-            {t('amountDue.overpaid', { paid: formatMoney(overpaid.paid, currency), owed: formatMoney(overpaid.owed, currency) })}
+            {t('amountDue.overpaid', { paid: formatMoney(overpaid.paid, currency, language), owed: formatMoney(overpaid.owed, currency, language) })}
           </AlertDescription>
         </Alert>
       ) : null}
       {secondPayment?.owed ? (
         <Alert variant="warning">
           <AlertDescription>
-            {t(secondPayment.afterRefund ? 'secondPayment.afterRefund' : 'secondPayment.owed', {
-              paid: formatMoney(secondPayment.paid, currency),
-              due: formatMoney(secondPayment.due, currency),
-              owed: formatMoney(secondPayment.owed, currency),
+            {t(secondPayment.receivedAfter ? `secondPayment.after_${secondPayment.receivedAfter}` : 'secondPayment.owed', {
+              paid: formatMoney(secondPayment.paid, currency, language),
+              due: formatMoney(secondPayment.due, currency, language),
+              owed: formatMoney(secondPayment.owed, currency, language),
             })}
           </AlertDescription>
         </Alert>
@@ -139,7 +141,7 @@ export function Overpayment({
       {overpaymentReturns.length > 0 ? (
         <ul className="space-y-1">
           {overpaymentReturns.map((row) => {
-            const said = t('overpayment.returned', { amount: formatMoney(row.amount, currency), date: formatDate(row.returnedOn, language) });
+            const said = t('overpayment.returned', { amount: formatMoney(row.amount, currency, language), date: formatDate(row.returnedOn, language) });
             return (
               <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>{said}</span>

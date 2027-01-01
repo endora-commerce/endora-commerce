@@ -100,6 +100,9 @@ payment. The entry says which it is: another payment of the order holds money, t
 was cancelled or refunded before, or an operator had marked it as paid by hand. One
 payment reported twice makes no entry.
 
+A decline that the gateway reports for a payment already given back, in part or whole, is
+kept with the attempt and acknowledged. It changes nothing else.
+
 While more came in from the order's payments than it comes to, the **Payment & invoices** and
 **Overview** tabs say how much was received, how much was to pay and how much is owed
 to the customer. That goes away in either of two ways:
@@ -112,8 +115,8 @@ to the customer. That goes away in either of two ways:
   order's status (`orders:write`). An invoice counts a recorded return as money given back.
 
 A sum that a settled return took off the order is shown apart, so each is said once; the
-record covers that sum first. For a payment that arrives after the order was refunded, the
-tabs say how much came in since and is owed. An order an operator had marked as paid by
+record covers that sum first. For a payment that arrives after the order was refunded or
+cancelled, the tabs say how much came in since and is owed. An order an operator had marked as paid by
 hand has one payment on it, so only the bell tells of the second one. With the
 `admin_notifications` module off, only the two tabs say it.
 

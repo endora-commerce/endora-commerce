@@ -1030,6 +1030,16 @@
     .b2b-return-lines select { @apply w-full max-w-full; }
     .b2b-return-lines select, .b2b-return-lines input[type='number'] { @apply min-h-touch; }
   }
+  /* The customer's list of returns on a phone: one block a case, each value under its column's
+     name, two beside each other, the product and the refund on a line of their own. */
+  @media (max-width: 640px) {
+    .b2b-return-list, .b2b-return-list tbody { @apply block; }
+    .b2b-return-list thead { @apply sr-only; }
+    .b2b-return-list tr { @apply grid grid-cols-2 gap-x-[16px] gap-y-[10px] border-b border-line py-[12px]; }
+    .b2b-return-list td { @apply border-0 p-0; overflow-wrap: anywhere; }
+    .b2b-return-list td[data-wide] { @apply col-span-2; }
+    .b2b-return-list td[data-label]::before { content: attr(data-label); @apply mb-1 block font-sans text-[12px] text-muted; }
+  }
   /* Issue #1178 — a link in an account table. The base reset gives every <a>
      the inherited colour and no underline, so a link there read as the cell's
      text. This is the one class such a link carries: underlined (never colour

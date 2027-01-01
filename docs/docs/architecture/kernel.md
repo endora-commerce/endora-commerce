@@ -885,6 +885,10 @@ still resolve a port or `em`:
   must not count on a follow-up event that it emits during shutdown.
 - A dispatch that has already started runs its remaining handlers, and the
   drain waits for it.
+- A handler that leaves work running after it returns hands it to
+  `eventBus.waitFor(work, { eventName, subscriber })`, and the drain waits for it
+  as it does for a handler. Without that call the container is disposed while the
+  work still runs.
 - The wait is bounded at 10 seconds (`EVENT_BUS_DRAIN_TIMEOUT_MS`). If the bound
   is hit, the handlers still running are logged by event name and subscriber
   (the module id for a `ctx.subscribe` subscription), and an unfinished dispatch

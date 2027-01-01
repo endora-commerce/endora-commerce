@@ -95,6 +95,9 @@ o każdej takiej płatności. Wpis mówi, o który przypadek chodzi: pieniądze 
 zamówienia, zamówienie wcześniej anulowano albo zwrócono, albo operator oznaczył je ręcznie jako
 opłacone. Jedna płatność zgłoszona dwa razy nie daje żadnego wpisu.
 
+Odmowa, którą bramka zgłosi dla płatności już zwróconej, w części albo w całości, jest zapisywana
+przy próbie i potwierdzana bramce. Nic innego nie zmienia.
+
 Dopóki z płatności zamówienia wpłynęło więcej, niż ono kosztuje, karty **Płatności i faktury** i **Przegląd**
 mówią, ile wpłynęło, ile było do zapłaty i ile należy się klientowi. Znika to na dwa sposoby:
 
@@ -106,7 +109,7 @@ mówią, ile wpłynęło, ile było do zapłaty i ile należy się klientowi. Zn
   (`orders:write`). Faktura liczy zapisany zwrot jako oddane pieniądze.
 
 Kwota, którą odjął od zamówienia rozliczony zwrot towaru, jest podana osobno, więc każda pada raz;
-zapis pokrywa ją w pierwszej kolejności. Gdy płatność wpłynie po zwrocie pieniędzy za zamówienie, karty
+zapis pokrywa ją w pierwszej kolejności. Gdy płatność wpłynie po zwrocie pieniędzy za zamówienie albo po jego anulowaniu, karty
 mówią, ile od tego czasu wpłynęło i ile należy się klientowi. Zamówienie, które operator oznaczył
 ręcznie jako opłacone, ma jedną płatność, więc o drugiej mówi tylko powiadomienie. Gdy moduł `admin_notifications` jest
 wyłączony, mówią o tym tylko te dwie karty.

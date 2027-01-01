@@ -511,7 +511,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
 - **Uprawnienie do zwrotu i okres bezpłatnego zwrotu** — sprawę można otworzyć, gdy zamówienie
   osiągnie status kończący realizację; okres bezpłatnego zwrotu (`returns.free_return_days`,
   domyślnie **14**, ustawowy termin na odstąpienie od umowy z art. 9 dyrektywy 2011/83) liczy się
-  od tej chwili i decyduje, kto ponosi koszt przesyłki zwrotnej. Tą chwilą jest realizacja
+  od tej chwili; koszt odesłania zwrotu złożonego w tym okresie pokrywa sklep (zob. *Dokąd wraca
+  towar i kto pokrywa koszt* poniżej). Tą chwilą jest realizacja
   zamówienia zapisana przez moduł `orders` (`orders.completed_at`), której późniejsza edycja
   zamówienia nie przesuwa; we wcześniejszych wydaniach była nią ostatnia edycja zamówienia. Zob. *Liczenie
   terminów* poniżej.
@@ -1272,6 +1273,76 @@ się faktura korygująca — kończy się bez drugiego zwrotu (zob. *Rozliczenie
 niedokończone*). Oba przypadki opisuje strona modułu
 *Płatności*.
 
+## Dokąd wraca towar i kto pokrywa koszt {#return-shipping}
+
+Dwa ustawienia grupy **Zwroty** mówią, jak towar wraca do sklepu. Oba można ustawić dla całego sklepu
+i, na kanale sprzedaży, dla samego tego kanału.
+
+- **Adres do zwrotów** (`returns.return_address`) — adres, na który klienci odsyłają towar. Na
+  ekranie ustawień ma własny formularz: **Nazwa odbiorcy**, **Firma**, **Ulica i numer**, **Kod
+  pocztowy**, **Miejscowość**, **Kraj** (wybierany z listy) i **Telefon**. Firma i telefon są
+  opcjonalne; pola oznaczone * są potrzebne. Adres zapisany z brakującym lub błędnym polem jest
+  odrzucany, pole mówi, co jest nie tak, a kursor przechodzi do pierwszego takiego pola.
+  **Wyczyść adres** opróżnia formularz; zapisany pusty adres nie jest nigdzie podawany. Wybierz
+  kanał sprzedaży w polu *Edycja dla*, by nadać temu kanałowi osobny adres. Adres jest
+  odczytywany za każdym razem, gdy jest pokazywany, więc zmiana dociera do każdej otwartej sprawy.
+  Zapisana wartość, której formularz nie może pokazać w całości, na przykład zapisana przez API z
+  polem, którego adres nie ma, jest pokazywana jako tekst JSON, by nic nie zostało nadpisane
+  niepostrzeżenie.
+- **Kto pokrywa koszt odesłania towaru** (`returns.return_shipping_cost_bearer`) — *Nie podawaj*
+  (domyślnie), *Klient* albo *Sklep*. Przy odstąpieniu konsumenta od umowy decyduje to ustawienie.
+  Przy zwykłym zwrocie koszt zwrotu złożonego w okresie bezpłatnego zwrotu pokrywa sklep, a poza nim
+  decyduje ustawienie. Dopóki ustawienie ma wartość *Nie podawaj*, żadna sprawa nic o tym nie mówi. Reklamacja nigdy nie podaje, kto pokrywa koszt. To, co podaje sprawa, jest
+  ustalane w chwili jej złożenia: późniejsza zmiana ustawienia nie zmienia żadnej sprawy, a sprawa
+  złożona przed tym wydaniem nie podaje nic.
+
+**Gdzie są pokazywane.** Potwierdzenie odstąpienia (`return_withdrawal_acknowledgement`), e-mail o
+akceptacji zwrotu lub reklamacji (`return_authorized`, a dla gościa `return_guest_authorized`),
+strona sprawy klienta i strona śledzenia reklamacji gościa. Podsumowanie i potwierdzenie
+formularza odstąpienia podają, kto pokrywa koszt, bez adresu. Szablony e-maili mają trzy nowe
+zmienne:
+
+| Zmienna | Wartość |
+| --- | --- |
+| `returnAddress` | Adres w jednym wierszu, z nazwą kraju w języku e-maila; pusta, gdy adres nie jest podawany |
+| `costByShop` | `yes`, gdy koszt pokrywa sklep, w przeciwnym razie pusta |
+| `costByCustomer` | `yes`, gdy koszt pokrywa klient, w przeciwnym razie pusta |
+
+**Kiedy są pokazywane.** Tylko dopóki klient ma jeszcze towar do odesłania:
+
+- **Od kiedy.** Odstąpienie konsumenta od umowy pokazuje oba od razu. Zwykły zwrot i reklamacja
+  pokazują adres na stronie sprawy od statusu *Authorized*, gdy sklep zgodził się przyjąć
+  towar; koszt zwykłego zwrotu jest pokazywany od złożenia sprawy.
+- **Do kiedy.** Oba znikają, gdy towar zostanie przyjęty albo gdy przesyłka z numerem do śledzenia
+  potwierdzi, że jest w drodze. Przesyłka zapisana bez numeru do śledzenia niczego nie potwierdza
+  i oba zostają. Sprawa zapisuje towar jako całość, nie pozycja po pozycji, więc pierwsze przyjęcie
+  lub potwierdzenie kończy oba dla całej sprawy.
+- **Towar, który nie opuścił sklepu.** Odstąpienie od zamówienia, z którego nic nie wysłano, nie
+  pokazuje żadnego z nich, a jego formularz nie podaje, kto pokrywa koszt. Sprawa nadal zapisuje
+  to, co podała, więc zdanie pojawi się, gdy operator zaznaczy, że towar jednak wraca.
+- **Sam adres** nie jest podawany, dopóki nie jest ustawiony albo zapisana wartość nie jest
+  poprawnym adresem (to trafia do logu), ani gdy w sprawie wybrano metodę dostawy zwrotu, bo towar
+  odbiera kurier lub automat paczkowy. Zdanie o koszcie nie zależy od metody dostawy.
+- **Nigdy** w sprawie zamkniętej lub rozliczonej i nigdy w widoku sprawy dla operatora.
+
+**Zapisany w sprawie ponoszący koszt** (`returnCostBearer`, obok kosztu wybranej metody dostawy)
+wynika z tej samej reguły co to, co słyszy klient, więc jedno nigdy nie przeczy drugiemu. Jest
+zapisywany przy złożeniu sprawy i przy wyborze metody dostawy zwrotu; wtedy sprawa, która podała,
+kto pokrywa koszt, zachowuje to.
+
+### Aktualizacja do 0.118.0 {#return-shipping-upgrade}
+
+- Ustawienie **Kto ponosi koszt zwrotu po oknie bezpłatnego zwrotu**
+  (`returns.default_cost_bearer_outside_window`) zostało usunięte. Sklep, który miał w nim *Sklep*,
+  ma teraz w **Kto pokrywa koszt odesłania towaru** wartość *Sklep*, w tym samym zakresie, i podaje
+  klientom, że koszt pokrywa sklep. Wartość *Klient* nie jest przenoszona: ustaw nowe ustawienie na
+  *Klient*, aby im to podać.
+- Ustaw **Adres do zwrotów**, aby adres był podawany.
+- Szablon, który został przez Ciebie zmieniony, nie dostaje nowych bloków. Dodaj je ręcznie w
+  **Wiadomości → Maile transakcyjne**, na przykład
+  `{{if returnAddress}}Odeślij towar na adres: {{var returnAddress}}.{{/if}}` oraz
+  `{{if costByShop}}Koszt odesłania towaru pokrywa sklep.{{/if}}{{if costByCustomer}}Koszt odesłania towaru pokrywasz Ty.{{/if}}`.
+
 ## Liczenie terminów
 
 Oba terminy, które ocenia ten moduł — okres bezpłatnego zwrotu kanału i ustawowy termin konsumenta
@@ -1312,7 +1383,7 @@ ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do t
 nigdy wcześniej. Termin ustawowy i okres karencji wylicza `domain/withdrawal-period.ts`,
 z których korzysta opisana niżej funkcja odstąpienia od umowy.
 
-## Odstąpienie konsumenta od umowy
+## Odstąpienie konsumenta od umowy {#consumer-withdrawal}
 
 Konsument, który kupuje na odległość, może odstąpić od umowy w ustawowym terminie bez podawania
 przyczyny i otrzymuje wtedy zwrot tym samym sposobem płatności, chyba że wyraźnie zgodzi się na inny

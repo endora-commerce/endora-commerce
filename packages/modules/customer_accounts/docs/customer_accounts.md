@@ -442,7 +442,7 @@ sent under the consent the time it was sent. The row is otherwise never changed,
 new one. The audit log records each grant and withdrawal with codes and ids only, never the text.
 
 When the account is anonymised, its consents move to the proof archive: see
-[The proof after the account is anonymised](#consent-proofs).
+[Proofs of e-mail consents](#consent-proofs).
 
 **One consent per sales channel.** A consent given in one shop allows no e-mail from another. The link in an
 e-mail withdraws the consent of the channel the e-mail came from, and the customer's list names the shop of
@@ -509,20 +509,27 @@ from one of them stops the link for everyone.
 
 | Verb + Path | Purpose |
 | --- | --- |
-| `GET /api/v1/me/communication-consents` | The signed-in customer's consents that are not withdrawn, each with its `id` and the name of its shop, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off |
+| `GET /api/v1/me/communication-consents` | The signed-in customer's consents that are not withdrawn, each with its `id` and the name of its shop, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off. `proofKeeping` is `{ years, addressKept }`: for how many years a proof would be kept and whether with the address, as in [Proofs of e-mail consents](#consent-proofs) |
 | `DELETE /api/v1/me/communication-consents/:consentId` | Withdraw one, `204`; the same when it has ended already. `404` for an unknown id and for another customer's |
 | `POST /api/v1/communication-consents/withdraw` | Withdraw by the link's `token`, no sign-in, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` for a link that no longer works |
 | `POST /api/v1/communication-consents/withdraw/check` | What the route above would answer; writes nothing |
 
-### The proof after the account is anonymised {#consent-proofs}
+### Proofs of e-mail consents {#consent-proofs}
 
 The shop may have to show that a customer had agreed to its e-mails after their account is gone. When an
 account is anonymised, each of its consents is kept as a proof: everything that was stored with the consent,
 and the customer's e-mail address. A consent nobody had withdrawn ends at that moment. No e-mail is ever sent
 from a proof, and no link withdraws it.
 
-- **The address is encrypted** with `SETTINGS_SECRET_ENCRYPTION_KEY`. Without that key the proof is kept
-  without the address, and is found by its order only. A key that is set but cannot be used holds the
+The same archive holds the consents of newsletter subscribers, which the `newsletter` module hands over when
+it deletes a subscriber. Such a proof keeps the consent's code and type, the wording as it was shown, when it
+was given and where, the confirmation of a double opt-in if there was one, the language, and the encrypted
+address. The newsletter did not record a sender, a notice or a privacy policy link with its consents, so the
+screen shows those as *not recorded*.
+
+- **The address is encrypted** with `SETTINGS_SECRET_ENCRYPTION_KEY`. Without that key the proof of an
+  account's consent is kept without the address, and is found by its order only; a newsletter consent is then
+  not kept at all, and the subscriber is deleted anyway. A key that is set but cannot be used holds the
   anonymisation of an account with consents back until it is corrected. When you change the key, run
   `settings reencrypt-secrets`, as *Encryption keys and re-encryption* in the operations guide describes: it covers these addresses too. An address
   whose key is lost cannot be read again.
@@ -532,18 +539,38 @@ from a proof, and no link withdraws it.
   or not `customers` is on.
 - **A proof is still personal data.** Until its proofs are deleted, an anonymised customer who had agreed to
   e-mails can be identified from them. Say so in your record of processing activities and your privacy policy.
-- **Accounts anonymised before proofs were kept have none.** Their consents were deleted.
+- **Accounts anonymised and newsletter subscribers deleted before proofs were kept have none.** Their consents
+  were deleted.
+
+**Where the customer and the operator read this.** Nothing is sent when an account is deleted, so both are told
+beforehand, in the words of the two points above: how long the proof is kept, counted from the end of the year,
+and whether it keeps the address, which it does only under a usable key.
+
+- The customer reads it under the introduction of **E-mail consents** in their account, while they have at
+  least one consent.
+- The operator reads it in the confirmation of **Delete** on the customer's page, when the customer has given
+  at least one consent, withdrawn ones included.
+- Both take the period and whether the address is kept from the backend's answer, the field `proofKeeping` of
+  `GET /api/v1/me/communication-consents` above and of the customer's consents in `customers`, and say nothing
+  about the proof where it is absent.
+
+**Upgrading a storefront of your own.** Shops keep their own copy of the storefront, so the paragraph reaches
+yours only when you copy it: the paragraph after the introduction and the function `proofKeepingNotice` in
+`app/(account)/account/communication-consents/page.tsx`, and the keys `communicationConsents.list.proofKept.*`
+in `lib/i18n/messages/communication-consents.ts`, in English and Polish. The period is a plural group, so
+keep its four forms.
 
 **To find a proof**, open **Proofs of e-mail consents** from the command palette (⌘K or Ctrl+K). It is not in
-the sidebar. Search by the customer's e-mail address or by the number of the order the consent was given with,
-and choose a reason. There is no list and no export, and the address is never shown. The screen warns when some
+the sidebar. Search by the e-mail address, which finds both kinds of proof, or by the number of the order the
+consent was given with, which finds the proofs of accounts only, and choose a reason. Each proof says which
+kind it is. There is no list and no export, and the address is never shown. The screen warns when some
 addresses cannot be read with the configured keys, because the result may then be incomplete.
 
 - The permission is `communication_consent_proofs:read`. No role is given it on installation, so give it
   deliberately; a role with full access (`*`) has it. An administrator who sees only some customers, such as a
   sales representative, is refused even with it.
 - Every search is recorded in the audit log as `communication_consent_proof.lookup`: who searched, when, the
-  reason and which proofs were found. What was typed is not recorded. The deletion of a proof is
+  reason, which proofs were found and how many of each kind. What was typed is not recorded. The deletion of a proof is
   `communication_consent_proof.expired`.
 
 | Verb + Path | Purpose |

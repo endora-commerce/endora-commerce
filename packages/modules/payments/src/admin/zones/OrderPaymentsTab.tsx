@@ -142,7 +142,7 @@ function toLedger(payments: PaymentRow[]): LedgerEntry[] {
 interface PaymentsReply {
   data: PaymentRow[];
   order?: OrderPaymentState;
-  secondPayment?: { paid: number; due: number; owed: number; afterRefund?: true };
+  secondPayment?: { paid: number; due: number; owed: number; receivedAfter?: 'refund' | 'cancellation' };
 }
 
 interface InvoiceRow {
@@ -175,10 +175,6 @@ const INVOICE_STATUS_VARIANT: Record<InvoiceRow['status'], BadgeProps['variant']
 /** The admin PDF of one document — rendered from its invoice template. */
 function invoicePdfHref(invoiceId: string): string {
   return `${apiBaseUrl}/api/v1/admin/invoices/${invoiceId}/pdf`;
-}
-
-function money(amount: number, currency: string): string {
-  return formatMoney(amount, currency);
 }
 
 /**
@@ -323,10 +319,10 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
         {second && payments[0] ? (
           <Alert variant="warning" className="mb-4">
             <AlertDescription>
-              {tp(second.afterRefund ? 'orderPayments.paidAfterRefund' : 'orderPayments.paidMoreThanOnce', {
-                paid: money(second.paid, payments[0].currency),
-                due: money(second.due, payments[0].currency),
-                owed: money(second.owed, payments[0].currency),
+              {tp(second.receivedAfter ? `orderPayments.paidAfter_${second.receivedAfter}` : 'orderPayments.paidMoreThanOnce', {
+                paid: formatMoney(second.paid, payments[0].currency, language),
+                due: formatMoney(second.due, payments[0].currency, language),
+                owed: formatMoney(second.owed, payments[0].currency, language),
               })}
             </AlertDescription>
           </Alert>
@@ -354,7 +350,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
               {toLedger(payments).map((e) => (
                 <TableRow key={e.key}>
                   <TableCell>#{e.attemptNo}</TableCell>
-                  <TableCell className="tabular-nums">{money(e.amount, e.currency)}</TableCell>
+                  <TableCell className="tabular-nums">{formatMoney(e.amount, e.currency, language)}</TableCell>
                   <TableCell>
                     <Badge variant={PAYMENT_STATUS_VARIANT[e.status]}>
                       {t(`orderDetail.paymentStatus.${e.status}`)}
@@ -427,7 +423,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                   <TableCell className="font-medium">{inv.number}</TableCell>
                   <TableCell>{t(`orderDetail.invoices.kind.${inv.kind}`)}</TableCell>
                   <TableCell>{formatDate(documentDayOf(inv), language)}</TableCell>
-                  <TableCell className="tabular-nums">{money(inv.total, inv.currency)}</TableCell>
+                  <TableCell className="tabular-nums">{formatMoney(inv.total, inv.currency, language)}</TableCell>
                   <TableCell>
                     <Badge variant={INVOICE_STATUS_VARIANT[inv.status]}>
                       {t(`orderDetail.invoices.status.${inv.status}`)}

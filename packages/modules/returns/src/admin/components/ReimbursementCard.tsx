@@ -142,7 +142,7 @@ export function ReimbursementCard(props: {
                 <p>
                   {tr('reimbursement.difference', {
                     at: differencePaidAt ? formatDateTime(differencePaidAt, language, timeZone) : '—',
-                    amount: formatMoney(differenceOwed, currency),
+                    amount: formatMoney(differenceOwed, currency, language),
                   })}
                 </p>
               )}

@@ -139,6 +139,10 @@ export async function registerNewsletterAdminRoutes(
   app.get(`${base}/subscribers/:id`, read, async (req, reply) =>
     reply.send({ data: await deps.subscriberAdmin.getDetail(idOf(req)) }),
   );
+  // Issue #3755 — asked by the delete dialog before the operator confirms; on the delete's own code.
+  app.get(`${base}/subscribers/:id/deletion-proof`, write, async (req, reply) =>
+    reply.send({ data: await deps.subscriberAdmin.deletionProof(idOf(req)) }),
+  );
   app.post(`${base}/subscribers`, write, async (req, reply) => {
     // Feature 196 (FR-023) — the operator attests a consent obtained
     // elsewhere: the given codes are recorded, in the platform default

@@ -84,6 +84,24 @@ export const CRM_AUDIT_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The codes, numbers and dates of a `crm.opportunity.*` entry that survive the redaction after an
+ * anonymisation (issue #844): {@link CRM_AUDIT_KEYS}, what an entry written before #470 says of
+ * money, and the names of what changed. A title, a description, a reason and an Event's name are
+ * erased.
+ */
+export const CRM_AUDIT_REDACTION_KEEP_KEYS: readonly string[] = [
+  ...CRM_AUDIT_KEYS,
+  'manualValue',
+  'value',
+  'currency',
+  'causeTrigger',
+  'triggerOutcome',
+  'triggerCode',
+  'triggerTargetStatus',
+  'triggerRefusal',
+];
+
+/**
  * The audit snapshot of an Opportunity: names and structure only. What it
  * leaves out is {@link opportunityValues}.
  */

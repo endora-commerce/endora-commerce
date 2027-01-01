@@ -147,6 +147,17 @@ surfaces them in the skip report instead.
   id; the storefront can deep-link the buyer into the draft to add a
   requester note before submission.
 
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, the customer's shopping lists are deleted, the default one too,
+with their names, items and notes. A daily pass (queue `shopping_lists.customer-erasure`) does the
+same for accounts anonymised earlier and for accounts that no longer exist. The audit history gets
+one entry per account, with the number of lists only.
+
+An account that is only deleted can still be restored, so its lists stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 Shopping lists move to the organization that stays. A moved default list stops being the default

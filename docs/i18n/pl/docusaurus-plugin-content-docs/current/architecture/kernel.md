@@ -819,6 +819,9 @@ kontenerem, aby handler, który wciąż działa, mógł jeszcze rozwiązać port
   dostarczane. Dotyczy to także zdarzenia, które emituje działający handler: handler nie może
   liczyć na zdarzenie następcze wyemitowane w trakcie zamykania.
 - Dystrybucja, która już się rozpoczęła, wywołuje pozostałe handlery, a drenowanie na nią czeka.
+- Handler, który po zakończeniu zostawia trwającą pracę, przekazuje ją do
+  `eventBus.waitFor(work, { eventName, subscriber })`, a drenowanie czeka na nią tak jak na handler.
+  Bez tego wywołania kontener zostaje zwolniony, gdy praca jeszcze trwa.
 - Oczekiwanie jest ograniczone do 10 sekund (`EVENT_BUS_DRAIN_TIMEOUT_MS`). Po przekroczeniu limitu
   handlery, które wciąż działają, są logowane z nazwą zdarzenia i subskrybentem (dla subskrypcji
   przez `ctx.subscribe` jest to id modułu), a niedokończona dystrybucja pomija handlery, do których

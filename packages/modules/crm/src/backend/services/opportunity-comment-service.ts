@@ -102,7 +102,8 @@ function commentNotFound(): HttpError {
  * recorded against the Opportunity — **without the text**: the audit trail is
  * not tenant-scoped, so it says that something was written, by whom and how
  * long it was, and a deleted note's wording survives in its own kept row
- * (research N-R6). The references a text carries are an index of ids, written
+ * (research N-R6). Every write holds the Opportunity's row, so an erasure of the
+ * texts (issue #3914) misses none that commits meanwhile. The references a text carries are an index of ids, written
  * by the same Command and never part of its audited state.
  */
 export class OpportunityCommentService {
@@ -342,7 +343,7 @@ export class OpportunityCommentService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
-        const opportunity = await loadOpportunity(em, opportunityId);
+        const opportunity = await loadOpportunity(em, opportunityId, { lockMode: LockMode.PESSIMISTIC_WRITE });
         // Who is in the conversation is read before this message joins it.
         const recipients =
           input.kind === 'message'
@@ -512,7 +513,7 @@ export class OpportunityCommentService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
-        const { note } = await this.#loadOwnNote(em, opportunityId, commentId, 'deleted');
+        const { note } = await this.#loadOwnNote(em, opportunityId, commentId, 'deleted', true);
         note.deletedAt = new Date();
         // A deleted note mentions nothing any more.
         await this.#saveReferences(
@@ -576,9 +577,9 @@ export class OpportunityCommentService {
     verb: 'edited' | 'deleted',
     lock = false,
   ): Promise<{ note: CrmOpportunityComment; opportunity: CrmOpportunity }> {
-    const opportunity = await loadOpportunity(em, opportunityId);
+    const opportunity = await loadOpportunity(em, opportunityId, lock ? { lockMode: LockMode.PESSIMISTIC_WRITE } : {});
     if (!isUuid(commentId)) throw commentNotFound();
-    // Inside the Command the note row is locked, so the re-check of its stored values against the
+    // Inside the Command the Opportunity's row is held first, then the note's, so the re-check of its stored values against the
     // ones validated before the run cannot race a concurrent edit (as the Opportunity edit locks).
     const comment = await em.findOne(
       CrmOpportunityComment,

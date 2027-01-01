@@ -104,6 +104,13 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
         { url: '/api/v1/admin/quote-requests/list-views', cookies: admin },
         // `specs/157-custom-fields-list-filters/` — the list's offered custom-field filters.
         { url: '/api/v1/admin/quote-requests/custom-field-filters', cookies: admin },
+        // `specs/228-bulk-owner-reassignment/` T024 — the selection action, over an id nobody has.
+        {
+          method: 'POST',
+          url: '/api/v1/admin/quote-requests/bulk/assign',
+          cookies: admin,
+          payload: { toAdminUserId: TEST_ADMIN_ID, records: [{ id: randomUUID(), expectedAdminUserId: null }] },
+        },
         { url: '/api/v1/quote-requests', cookies: customer },
         '/api/v1/storefront/settings/quote-requests',
       ],

@@ -24,7 +24,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { Payment } from '../entities/payment.entity.js';
 import { paymentsErrorCodes } from '../../manifest.js';
-import { RECEIVED_AFTER_REFUND_KEY } from './payment-read-port.js';
+import { RECEIVED_AFTER_KEY } from './payment-read-port.js';
 import type { SecondPaymentBell, UnexpectedPayment } from './second-payment-bell.js';
 /**
  * The one cross-module type this handler names, and the seam feature 075 kept
@@ -213,6 +213,15 @@ export interface SettlementLogger {
  */
 type TransitionTrigger = 'status_on_success' | 'status_on_failure' | 'full_refund';
 
+/** On `providerDetails`: a decline reported after the payment was given back, in part or whole (issue #3807). */
+const DECLINED_AFTER_REFUND_KEY = 'declinedAfterRefund';
+
+/** Issue #3807 — what had ended the order before the payment arrived, so that its money is to go back. */
+function receivedAfter(order: OrderPaymentStatusApplied): 'refund' | 'cancellation' | null {
+  if (order.outcome === 'refused' && order.paymentStatus === 'refunded') return 'refund';
+  return order.status === ORDER_STATUS_CANCELLED ? 'cancellation' : null;
+}
+
 /**
  * ReceivePaymentHandler (feature 034, FR-022/FR-023/FR-025).
  *
@@ -330,6 +339,25 @@ export class ReceivePaymentHandler {
       // Idempotency / terminal-state guards (FR-025). A payment given back since was paid as well.
       if (payment.status === 'paid' || payment.status === 'partially_refunded' || payment.status === 'refunded') {
         if (input.outcome === 'failure') {
+          // Money went back since, so the payment was taken: a late decline is kept beside it and
+          // acknowledged, or the gateway reports it again for days (issue #3807).
+          if (payment.status !== 'paid') {
+            payment.providerDetails = {
+              ...(payment.providerDetails ?? {}),
+              [DECLINED_AFTER_REFUND_KEY]: { failureReason: input.failureReason ?? null, ...(input.providerDetails ? { details: input.providerDetails } : {}) },
+            };
+            await tx.flush();
+            return {
+              payment,
+              orderStatus: null as string | null,
+              idempotent: true,
+              emit: false,
+              transition: null as { to: string; setting: TransitionTrigger } | null,
+              refused: null as { from: string; to: string } | null,
+              owesEffects: false,
+              mismatch: null as ReceivePaymentSettlementMismatch | null,
+            };
+          }
           // The retry's code for the same state, from the other caller (issue #630).
           throw new HttpError(
             409,
@@ -443,7 +471,8 @@ export class ReceivePaymentHandler {
           paymentStatus: 'paid',
         });
         const why = applied ? await this.#unexpected(tx, payment, applied) : null;
-        if (why === 'refunded') payment.providerDetails = { ...(payment.providerDetails ?? {}), [RECEIVED_AFTER_REFUND_KEY]: true };
+        const after = applied ? receivedAfter(applied) : null;
+        if (after) payment.providerDetails = { ...(payment.providerDetails ?? {}), [RECEIVED_AFTER_KEY]: after };
         if (why) this.secondPaymentBell?.ring(tx, payment, why, orderNumber);
         if (method?.statusOnSuccess) {
           transition = { to: method.statusOnSuccess, setting: 'status_on_success' };
@@ -877,8 +906,8 @@ export class ReceivePaymentHandler {
   /** Issue #3807 — why the payment just recorded needs a person; `null` for the one the order waited for. */
   async #unexpected(tx: EntityManager, payment: Payment, order: OrderPaymentStatusApplied): Promise<UnexpectedPayment | null> {
     if (await this.#anotherHoldsMoney(tx, payment)) return 'second';
-    if (order.status === ORDER_STATUS_CANCELLED) return 'cancelled';
-    if (order.outcome === 'refused' && order.paymentStatus === 'refunded') return 'refunded';
+    const after = receivedAfter(order);
+    if (after) return after;
     return order.outcome === 'applied' ? null : 'marked_paid';
   }
 

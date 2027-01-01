@@ -66,7 +66,7 @@ describe('RfqDetail — parties and currency on the page', () => {
     expect(screen.getByText('quote_requests.parties.currencyValue')).toBeInTheDocument();
     expect(screen.getByText('quote_requests.parties.contact')).toBeInTheDocument();
     // The totals are money in the document currency, not the line currency (FR-020).
-    expect(document.body).toHaveTextContent(/EUR/);
+    expect(document.body).toHaveTextContent(/€220\.00/);
   });
 
   it('an older reply without parties renders without the card', async () => {

@@ -83,7 +83,7 @@ describe('rfqNumberFormat — a unit price (§10.18)', () => {
     expect(f.unitAmount(0.0125)).toBe('0,0125');
     expect(f.unitAmount(1.505)).toBe('1,505');
     expect(f.unitAmount(1.5)).toBe('1,50');
-    expect(f.unitMoney(0.0125, 'PLN')).toBe('0,0125 PLN');
+    expect(f.unitMoney(0.0125, 'PLN')).toBe('0,0125\u00a0zł');
     // An amount keeps two.
     expect(f.amount(0.0125)).toBe('0,01');
   });

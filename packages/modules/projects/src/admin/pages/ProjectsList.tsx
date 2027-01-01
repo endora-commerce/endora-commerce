@@ -401,7 +401,7 @@ export function ProjectsList(): ReactNode {
       id: 'value',
       header: t('list.col.value'),
       className: 'text-right tabular-nums',
-      render: (row) => valueLabel(row.value),
+      render: (row) => valueLabel(row.value, language),
     },
     {
       id: 'managers',

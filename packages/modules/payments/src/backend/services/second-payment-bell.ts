@@ -9,9 +9,9 @@ export type UnexpectedPayment =
   /** Another payment of the order holds money. */
   | 'second'
   /** The order was cancelled before. */
-  | 'cancelled'
+  | 'cancellation'
   /** The order was refunded before. */
-  | 'refunded'
+  | 'refund'
   /** An operator had marked the order as paid; the mark holds no sum. */
   | 'marked_paid';
 
@@ -32,12 +32,12 @@ const TEXT: Record<UnexpectedPayment, { key: string; title: (order: string) => s
     title: (order) => `Order ${order}: another payment received`,
     body: (amount) => `${amount} arrived although the order was already paid. One payment is to be given back to the customer.`,
   },
-  cancelled: {
+  cancellation: {
     key: 'notifications.paidAfterCancellation',
     title: (order) => `Order ${order}: paid after the cancellation`,
     body: (amount) => `${amount} arrived although the order is cancelled. It is to be given back to the customer.`,
   },
-  refunded: {
+  refund: {
     key: 'notifications.paidAfterRefund',
     title: (order) => `Order ${order}: paid after the refund`,
     body: (amount) => `${amount} arrived although the order was already refunded. It is to be given back to the customer.`,

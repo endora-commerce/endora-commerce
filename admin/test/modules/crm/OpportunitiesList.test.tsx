@@ -111,7 +111,7 @@ describe('OpportunitiesList', () => {
     );
     expect(within(row).getByText('Acme')).toBeInTheDocument();
     expect(within(row).getByText('New')).toBeInTheDocument();
-    expect(within(row).getByText(/12\s?500,00/)).toBeInTheDocument();
+    expect(within(row).getByText(/12,500\.00/)).toBeInTheDocument();
     expect(screen.getByText('Warehouse racking')).toBeInTheDocument();
   });
 

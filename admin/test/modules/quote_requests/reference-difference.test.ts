@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { referenceDifference } from '../../../../packages/modules/quote_requests/src/admin/reference-difference';
 import {
-  adminNumberLocale,
   rfqNumberFormat,
 } from '../../../../packages/modules/quote_requests/src/admin/number-format';
 
@@ -68,9 +67,12 @@ describe('signed formatting', () => {
     expect(f.signedAmount(-20)).toBe('−20.00');
     expect(f.signedAmount(12)).toBe('+12.00');
     expect(f.signedAmount(0)).toBe('0.00');
-    expect(f.signedPercent(-16.67)).toBe('−16.67 %');
-    expect(f.signedPercent(10)).toBe('+10.00 %');
-    expect(f.signedPercent(0)).toBe('0.00 %');
+    expect(f.signedPercent(-16.67)).toBe('−16.67%');
+    expect(f.signedPercent(10)).toBe('+10%');
+    expect(f.signedPercent(0)).toBe('0%');
+    // Rounded to nothing, a difference has no sign either way.
+    expect([0.001, -0.001].map(f.signedPercent)).toEqual(['0%', '0%']);
+    expect(f.signedPercent(0.01)).toBe('+0.01%');
   });
 
   it('issue #430: a unit difference shows its significant places, up to four, never a 0.00 for a real one', () => {
@@ -85,16 +87,15 @@ describe('signed formatting', () => {
 /** Review fix round 1 (part B, N3) — one formatting, in the admin's language. */
 describe('rfqNumberFormat', () => {
   it('formats in the admin language’s conventions', () => {
-    expect(adminNumberLocale('en')).toBe('en-GB');
-    expect(adminNumberLocale('pl')).toBe('pl-PL');
-    const en = rfqNumberFormat(adminNumberLocale('en'));
-    expect(en.money(1234.5, 'PLN')).toBe('1,234.50 PLN');
-    const pl = rfqNumberFormat(adminNumberLocale('pl'));
+    const en = rfqNumberFormat('en');
+    expect(en.money(1234.5, 'PLN')).toBe('PLN\u00a01,234.50');
+    const pl = rfqNumberFormat('pl');
     expect(pl.amount(120)).toBe('120,00');
     expect(pl.signedAmount(-20)).toBe('−20,00');
-    expect(pl.signedPercent(-16.67)).toBe('−16,67 %');
-    expect(pl.money(1234.5, 'PLN')).toBe(
-      `${new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2 }).format(1234.5)} PLN`,
-    );
+    expect(pl.signedPercent(-16.67)).toBe('−16,67%');
+    expect(pl.money(1234.5, 'PLN')).toBe('1234,50\u00a0zł');
+    expect(pl.signedUnitMoney(-0.0125, 'PLN')).toBe('−0,0125\u00a0zł');
+    expect(en.signedUnitMoney(12, 'PLN')).toBe('+PLN\u00a012.00');
+    expect(en.signedUnitMoney(0, 'EUR')).toBe('€0.00');
   });
 });

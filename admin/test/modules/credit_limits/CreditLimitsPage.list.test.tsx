@@ -153,6 +153,21 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('CreditLimitsPage (issue #1664)', () => {
+  it('names both amounts of a limit on a phone card', async () => {
+    setMobileViewport(true);
+    try {
+      answer([limit(1)]);
+      render();
+      const card = (await screen.findByText('Org 1')).closest('[class*="b2b-responsive-card"]')!.parentElement!;
+      expect(card).toHaveTextContent(new RegExp(`${core['creditLimits.column.granted']!}: .*1,000`));
+      expect(card).toHaveTextContent(new RegExp(`${core['creditLimits.column.available']!}: .*900`));
+      // Each amount once: none stands without its name.
+      expect(card.textContent!.match(/900/g)).toHaveLength(1);
+    } finally {
+      setMobileViewport(false);
+    }
+  });
+
   it('asks the endpoint for one page and draws the kit pager over its total', async () => {
     answer([limit(1), limit(2)], 45);
     render();

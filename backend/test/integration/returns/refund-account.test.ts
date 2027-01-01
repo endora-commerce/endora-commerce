@@ -134,6 +134,14 @@ describe('905 — the account of a consumer’s refund', () => {
   };
   const entries = (id: string) => h.em().fork().find(AuditLogEntry, { objectId: id }, { orderBy: { id: 'asc' } });
   const stored = (id: string) => h.em().fork().findOneOrFail(ReturnCase, { id }, { filters: false });
+  /**
+   * What an entry says, without the ids and times generated for it: a random request id or uuid
+   * may hold any run of digits ("…f23000e…"), so a search for a number's digits reads the rest.
+   */
+  const recordedText = (rows: AuditLogEntry[]): string =>
+    JSON.stringify(
+      rows.map(({ id: _id, objectId: _objectId, actorAdminUserId: _actor, requestId: _requestId, actedAt: _actedAt, ...rest }) => rest),
+    );
   const consentNow = (note = 'E-mail of today, ticket 123') => ({ givenAt: new Date().toISOString(), note });
 
   it.each([
@@ -218,7 +226,7 @@ describe('905 — the account of a consumer’s refund', () => {
     const reads = (await entries(id)).filter((e) => e.action === 'return_case.refund_account.read');
     expect(reads).toHaveLength(1);
     expect(reads[0]!.actorAdminUserId).toBeTruthy();
-    expect(JSON.stringify(reads)).not.toContain('2874');
+    expect(recordedText(reads)).not.toContain('2874');
     expect((await account(randomUUID(), 'GET')).statusCode).toBe(404);
     expect((await account('not-an-id', 'GET')).statusCode).toBe(404);
   });
@@ -245,7 +253,7 @@ describe('905 — the account of a consumer’s refund', () => {
 
     const own = (await entries(id)).filter((e) => e.action.startsWith('return_case.refund_account.'));
     expect(own.map((e) => e.action.split('.').pop()).sort()).toEqual(['clear', 'record', 'record', 'record', 'record']);
-    expect(JSON.stringify(own)).not.toMatch(/2874|3000|ticket/);
+    expect(recordedText(own)).not.toMatch(/2874|3000|ticket/);
   });
 
   it.each([

@@ -86,6 +86,8 @@ const ORDERS_BUNDLE = {
     'amountDue.beforePaid': 'lowered {lowered}, due {due} of {total}',
     'amountDue.overpaid': 'paid {paid}, owed {owed}',
     'secondPayment.owed': 'twice {paid} for {due}, owed {owed}',
+    'secondPayment.after_refund': 'after the refund {paid}, owed {owed}',
+    'secondPayment.after_cancellation': 'after the cancellation {paid}, owed {owed}',
     'unmatchedPayments.intro': 'reported:',
     'unmatchedPayments.row': 'money {amount}',
   },
@@ -257,5 +259,15 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     renderDetail('awaiting_payment');
     await changeButton();
     expect(screen.queryByText('amountDue.due')).toBeNull();
+  });
+
+  it.each([
+    ['refund', 'refunded', 'after the refund PLN 300.00, owed PLN 200.00'],
+    ['cancellation', 'paid', 'after the cancellation PLN 300.00, owed PLN 200.00'],
+  ])('says what arrived after the %s, and takes its return by hand (#3807)', async (receivedAfter, paymentStatus, said) => {
+    secondPayment = { paid: 300, due: 0, owed: 200, receivedAfter };
+    renderDetail(paymentStatus);
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(screen.getByLabelText(/overpayment\.amount/)).toHaveValue(200);
   });
 });

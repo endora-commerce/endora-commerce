@@ -103,8 +103,8 @@ describe('crm events — review regressions', () => {
   const whileDelivering = async (opportunityId: string, during: () => Promise<void>, run: () => Promise<void>) => {
     const notifier = h.container.resolve('crmNotifier') as CrmNotifier;
     const real = notifier.notify;
-    notifier.notify = async (notification) => {
-      const outcome = await real.call(notifier, notification);
+    notifier.notify = async (notification, em) => {
+      const outcome = await real.call(notifier, notification, em);
       if (notification.opportunityId === opportunityId) await during();
       return outcome;
     };

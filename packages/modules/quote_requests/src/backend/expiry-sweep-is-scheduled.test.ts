@@ -10,6 +10,7 @@ import {
   RFQ_NOTIFICATION_DELIVERY_EVERY_MS,
   RFQ_NOTIFICATION_DELIVERY_SCHEDULER_ID,
 } from './workers/rfq-notification-delivery-worker.js';
+import { CUSTOMER_TEXT_ERASURE_EVERY_MS, CUSTOMER_TEXT_ERASURE_QUEUE } from './workers/customer-text-erasure-worker.js';
 import { RFQ_NOTIFICATION_DELIVERY_QUEUE } from './services/notifications/kick.js';
 
 /**
@@ -66,8 +67,10 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
   const sweepInScope = vi.fn();
   const hasDeliverable = vi.fn(async () => false);
   const deliverInScope = vi.fn();
+  const hasWork = vi.fn(async () => false);
   const cradle = {
     ...host,
+    quoteRequestCustomerTextErasure: { hasWork, reconcile: vi.fn() },
     quoteRequests: {
       register: async () => undefined,
       handle: () => ({
@@ -82,6 +85,7 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
     asValue: registration,
     di: { providePort: noop, register: noop },
     subscribe: noop,
+    erasureGrant: () => ({}),
     onBoot: noop,
     // `specs/192-organization-merge/` — the module registers its merge participants.
     merge: { host: noop, participate: noop },
@@ -98,16 +102,24 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
   registerModule(ctx);
   const app = { log: {}, addHook: noop };
   for (const mount of routes) await mount(app);
-  return { attached, hasExpirable, sweepInScope, hasDeliverable };
+  return { attached, hasExpirable, sweepInScope, hasDeliverable, hasWork };
 }
 
 describe('quote_requests — the expiry sweep is scheduled by the module’s own composition', () => {
   it('in a process that consumes queues: a consumer of the sweep queue reaches ctx.worker, and the scheduler is installed', async () => {
     const { attached, hasExpirable } = await composeAndMountRoutes({ processRunsWorkers: true, moduleQueueRedis: {} });
 
-    expect(bull.workers.map((worker) => worker.name)).toEqual([RFQ_EXPIRY_SWEEP_QUEUE, RFQ_NOTIFICATION_DELIVERY_QUEUE]);
+    expect(bull.workers.map((worker) => worker.name)).toEqual([
+      RFQ_EXPIRY_SWEEP_QUEUE,
+      CUSTOMER_TEXT_ERASURE_QUEUE,
+      RFQ_NOTIFICATION_DELIVERY_QUEUE,
+    ]);
     expect(attached).toEqual(bull.workers);
-    expect(bull.queues.map((queue) => queue.name)).toEqual([RFQ_EXPIRY_SWEEP_QUEUE, RFQ_NOTIFICATION_DELIVERY_QUEUE]);
+    expect(bull.queues.map((queue) => queue.name)).toEqual([
+      RFQ_EXPIRY_SWEEP_QUEUE,
+      CUSTOMER_TEXT_ERASURE_QUEUE,
+      RFQ_NOTIFICATION_DELIVERY_QUEUE,
+    ]);
     expect(bull.queues[0]?.upsertJobScheduler).toHaveBeenCalledWith(
       RFQ_EXPIRY_SWEEP_SCHEDULER_ID,
       { every: RFQ_EXPIRY_SWEEP_EVERY_MS },
@@ -133,6 +145,21 @@ describe('quote_requests — the expiry sweep is scheduled by the module’s own
     );
     await consumer?.processor();
     expect(hasDeliverable).toHaveBeenCalledTimes(1);
+  });
+
+  it('the removal of anonymised customers’ texts (issue #3914): its consumer reaches ctx.worker, and its daily schedule is installed', async () => {
+    const { attached, hasWork } = await composeAndMountRoutes({ processRunsWorkers: true, moduleQueueRedis: {} });
+
+    const consumer = bull.workers.find((worker) => worker.name === CUSTOMER_TEXT_ERASURE_QUEUE);
+    expect(attached).toContain(consumer);
+    const queue = bull.queues.find((candidate) => candidate.name === CUSTOMER_TEXT_ERASURE_QUEUE);
+    expect(queue?.upsertJobScheduler).toHaveBeenCalledWith(
+      CUSTOMER_TEXT_ERASURE_QUEUE,
+      { every: CUSTOMER_TEXT_ERASURE_EVERY_MS },
+      { name: 'sweep', data: {} },
+    );
+    await consumer?.processor();
+    expect(hasWork).toHaveBeenCalledTimes(1);
   });
 
   it('in a process that consumes none: no consumer and no scheduler', async () => {

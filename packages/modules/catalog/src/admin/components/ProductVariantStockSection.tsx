@@ -6,7 +6,7 @@ import {
   type SplitProductStockResponse,
   type Warehouse,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, formatNumber } from '@endora-commerce/admin-kit/lib';
 import { ImmediateBadge, ModalDialog } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -24,7 +24,7 @@ import {
   TableRow,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { withoutStockDrafts, withStockDraft, type StockDrafts } from './editor/editor-context.js';
 import { RowApplyButton } from './RowApplyButton.js';
 
@@ -53,10 +53,11 @@ const inventoryIsOff = (error: unknown): boolean =>
  * typed; the input names it with `aria-describedby`.
  */
 function SentHint({ id, count }: { id: string; count: number }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('catalog');
   return (
     <p id={id} className="ml-auto mt-1 max-w-56 text-xs text-muted-foreground">
-      {t('inventoryTab.hint.shelfPlusSent', { count: count.toLocaleString() })}
+      {t('inventoryTab.hint.shelfPlusSent', { count: formatNumber(count, language) })}
     </p>
   );
 }
@@ -98,6 +99,7 @@ export function ProductVariantStockSection({
   /** The product's totals, or the way it counts its stock, changed. */
   onChanged: () => void;
 }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('catalog');
   const status = useInlineStatus();
   const switchRef = useRef<HTMLButtonElement>(null);
@@ -249,11 +251,11 @@ export function ProductVariantStockSection({
                         <div className="font-mono text-xs text-muted-foreground">{variant.sku}</div>
                       )}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{current.toLocaleString()}</TableCell>
-                    <TableCell className="text-right tabular-nums">{(level?.reservedNotSent ?? 0).toLocaleString()}</TableCell>
-                    <TableCell className="text-right tabular-nums">{sent.toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatNumber(current, language)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatNumber(level?.reservedNotSent ?? 0, language)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatNumber(sent, language)}</TableCell>
                     <TableCell className={`text-right tabular-nums${available < 0 ? ' text-destructive' : ''}`}>
-                      {available.toLocaleString()}
+                      {formatNumber(available, language)}
                     </TableCell>
                     <TableCell className="text-right">
                       <Input
@@ -347,6 +349,7 @@ function SplitStockDialog({
   onSplit: (zeroed: ZeroedWarehouses) => void;
   onOutdated: (message: string) => void;
 }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('catalog');
   const formId = `split-stock-${productId}`;
   const [busy, setBusy] = useState(false);
@@ -451,12 +454,11 @@ function SplitStockDialog({
               <TableCell>{t('inventoryTab.variants.switchTotals')}</TableCell>
               {warehouses.map((w) => (
                 <TableCell key={w.id} className="text-right tabular-nums">
-                  {levels
+                  {formatNumber(levels
                     .filter((level) => level.warehouseId === w.id)
-                    .reduce((sum, level) => sum + level.onHand, 0)
-                    .toLocaleString()}
+                    .reduce((sum, level) => sum + level.onHand, 0), language)}
                   {' / '}
-                  {(productOnHand.get(w.id) ?? 0).toLocaleString()}
+                  {formatNumber(productOnHand.get(w.id) ?? 0, language)}
                 </TableCell>
               ))}
             </TableRow>

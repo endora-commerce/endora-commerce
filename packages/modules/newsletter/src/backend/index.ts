@@ -14,6 +14,7 @@ import {
   type CustomerAccountEmailVerifiedEventV1,
   type CustomerAccountReadPort,
   type EmailDefaultsRegistryPort,
+  type EmailDeliveryMessageErasurePort,
   type LanguageReadPort,
   type TemplateEmailPort,
 } from '@endora-commerce/contracts';
@@ -30,6 +31,7 @@ import {
   createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { ConsentProofArchivePort } from '@endora-commerce/mod-customer-accounts/ports';
 import { newsletterModule, type NewsletterModuleOptions } from './plugin.js';
 import { NewsletterAutomationRun } from './entities/newsletter-automation-run.entity.js';
 import { NewsletterAutomation } from './entities/newsletter-automation.entity.js';
@@ -40,7 +42,10 @@ import { NewsletterCustomField } from './entities/newsletter-custom-field.entity
 import {
   NEWSLETTER_CONFIRMATION_EMAIL_CODE,
   NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
+  NEWSLETTER_ERASURE_NOTICE_EMAIL_CODE,
+  NEWSLETTER_ERASURE_NOTICE_EMAIL_DEFAULT,
 } from './email-templates/transactional-defaults.js';
+import { NewsletterErasureNotice } from './entities/newsletter-erasure-notice.entity.js';
 import { NewsletterEmailBlockSalesChannel } from './entities/newsletter-email-block-sales-channel.entity.js';
 import { NewsletterEmailBlock } from './entities/newsletter-email-block.entity.js';
 import { NewsletterEngagementEvent } from './entities/newsletter-engagement-event.entity.js';
@@ -54,6 +59,9 @@ import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscr
 import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
 import { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
+import { NewsletterErasureNotices } from './services/erasure-notice.service.js';
+import { createErasureNoticeQueue, queueErasureNotice } from './services/queues/newsletter-queues.js';
+import { createSubscriberErasureArchive, type SubscriberErasureArchive } from './services/subscriber-consent-proofs.js';
 import { NewsletterConfirmationSendCleanupService } from './services/confirmation-send-cleanup.service.js';
 import { NewsletterAccountSubscriptions } from './services/account-subscription.port.js';
 import { NewsletterOptInService } from './services/opt-in.service.js';
@@ -130,6 +138,13 @@ export interface NewsletterCradle {
    * account: from the anonymisation event, and from the daily reconciliation.
    */
   readonly newsletterErasureService: NewsletterErasureService;
+  /**
+   * Issue #3755 — the step both erasures take before they delete: the subscribers' consents go to
+   * `customer_accounts`' archive of e-mail consents, and each address due one has its notice queued.
+   */
+  readonly newsletterSubscriberErasureArchive: SubscriberErasureArchive;
+  /** Issue #3755 — sends the notices the erasures queued, and takes the address out once each is done. */
+  readonly newsletterErasureNotices: NewsletterErasureNotices;
   readonly newsletterConfirmationSendCleanupService: NewsletterConfirmationSendCleanupService;
   readonly newsletterAccountLinkService: NewsletterAccountLinkService;
   /**
@@ -202,6 +217,11 @@ export function registerModule(ctx: ModuleContext): void {
       NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
       'newsletter',
     );
+    lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort').register(
+      NEWSLETTER_ERASURE_NOTICE_EMAIL_CODE,
+      NEWSLETTER_ERASURE_NOTICE_EMAIL_DEFAULT,
+      'newsletter',
+    );
   });
 
   // `specs/192-organization-merge/` T052 — this module's part of an
@@ -253,15 +273,39 @@ export function registerModule(ctx: ModuleContext): void {
 
     newsletterErasureService: ctx
       .asFunction(
-        ({ emFactory, commandBus, newsletterAccountLinkService }: NewsletterCradle) =>
+        ({ emFactory, commandBus, newsletterAccountLinkService, newsletterSubscriberErasureArchive, newsletterErasureNotices }: NewsletterCradle) =>
           new NewsletterErasureService({
             links: newsletterAccountLinkService,
             emFactory,
             commandBus,
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             erasure,
+            proofs: newsletterSubscriberErasureArchive,
+            notices: newsletterErasureNotices,
+            log: ctx.log,
           }),
       )
+      .singleton(),
+
+    // Issue #3755 — `consentProofArchivePort` per call, on the Command's own `em` (D-169): the manifest's
+    // `refuses-without` edge. Its owner is non-deactivatable, so the call is never refused.
+    newsletterSubscriberErasureArchive: ctx
+      .asFunction(() => createSubscriberErasureArchive(lazyPort<ConsentProofArchivePort>(ctx, 'consentProofArchivePort')))
+      .singleton(),
+
+    // Issue #3755 — the notices of the erased addresses: queued where the composition has Redis, sent at once
+    // where it has none. Both ports' owners (`transactional_emails`, `email`) are non-deactivatable.
+    newsletterErasureNotices: ctx
+      .asFunction(({ emFactory, moduleQueueRedis }: NewsletterCradle) => {
+        const queue = moduleQueueRedis === undefined ? undefined : createErasureNoticeQueue(moduleQueueRedis);
+        return new NewsletterErasureNotices({
+          emFactory,
+          templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+          deliveries: lazyPort<EmailDeliveryMessageErasurePort>(ctx, 'emailDeliveryMessageErasurePort'),
+          ...(queue ? { enqueue: (noticeId: string) => queueErasureNotice(queue, noticeId) } : {}),
+          log: ctx.log,
+        });
+      })
       .singleton(),
 
     newsletterConfirmationSendCleanupService: ctx
@@ -352,6 +396,11 @@ export function registerModule(ctx: ModuleContext): void {
           resolveChannelUrlFacts: (id) => cradle().salesChannelResolutionPort.getById(id),
           resolveCustomerAccountId: (req) => cradle().customerAccountIdResolver(req),
           accountLinks: cradle().newsletterAccountLinkService,
+          erasure: {
+            proofs: cradle().newsletterSubscriberErasureArchive,
+            notices: cradle().newsletterErasureNotices,
+            proofKept: () => lazyPort<ConsentProofArchivePort>(ctx, 'consentProofArchivePort').canArchiveNewsletterProofs(),
+          },
           emitEvent: (name, payload) =>
             eventBus.emit(name, {
               eventId: randomUUID(),
@@ -456,6 +505,7 @@ export function registerModule(ctx: ModuleContext): void {
         isPresent: () => effectiveState.isPresent('newsletter'),
         erasure: cradle.newsletterErasureService,
         cleanup: cradle.newsletterConfirmationSendCleanupService,
+        notices: cradle.newsletterErasureNotices,
         links: cradle.newsletterAccountLinkService,
         log: ctx.log,
       },
@@ -488,6 +538,7 @@ export const entities = [
   NewsletterEmailBlockSalesChannel,
   NewsletterEmailBlock,
   NewsletterEngagementEvent,
+  NewsletterErasureNotice,
   NewsletterSendRecord,
   NewsletterSubscriberConsent,
   NewsletterSubscriberTag,

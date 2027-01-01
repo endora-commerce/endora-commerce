@@ -91,7 +91,7 @@ export async function registerPaymentsRoutes(
       // Only a payment at a gateway has a page to be stuck on: a bank transfer simply waits.
       const methods = await deps.paymentMethodRead.findByIds([...new Set(payments.map((p) => p.paymentMethodId))]);
       const atGateway = new Set(methods.filter((method) => method.kind === 'gateway').map((method) => method.id));
-      const secondPayment = payments.length > 1 || order.paymentStatus === 'refunded' ? await deps.orderAmountDue.findSecondPayment(request.params.id) : null;
+      const secondPayment = payments.length > 0 ? await deps.orderAmountDue.findSecondPayment(request.params.id) : null;
       return {
         data: payments.map((p) => ({
           ...serializePayment(p),
@@ -99,7 +99,7 @@ export async function registerPaymentsRoutes(
         })),
         order: { paymentStatus: order.paymentStatus, changedAt: order.changedAt?.toISOString() ?? null },
         // Issue #3807 — what was received and what is still owed to the customer.
-        ...(secondPayment?.owed ? { secondPayment: { paid: secondPayment.paid, due: secondPayment.due, owed: secondPayment.owed, ...(secondPayment.afterRefund ? { afterRefund: true } : {}) } } : {}),
+        ...(secondPayment?.owed ? { secondPayment: { paid: secondPayment.paid, due: secondPayment.due, owed: secondPayment.owed, ...(secondPayment.receivedAfter ? { receivedAfter: secondPayment.receivedAfter } : {}) } } : {}),
       };
     },
   );
