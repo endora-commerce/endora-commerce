@@ -60,6 +60,7 @@ function settlement(overrides: Partial<StockSettlement> = {}): StockSettlement {
     startedAt: null,
     finishedAt: null,
     digestSentAt: null,
+    timeZone: 'Europe/Warsaw',
     lastError: null,
     totals: {
       orders: 3,
@@ -367,6 +368,36 @@ describe('the stock settlement screen (issue #3898)', () => {
     // The page no longer says that orders still hold their pieces.
     expect(screen.getByText(fill('stockSettlement.descriptionFinished'))).toBeInTheDocument();
     expect(screen.queryByText(fill('stockSettlement.description'))).toBeNull();
+  });
+
+  it('writes every date in the shop’s time zone, named after the time, not in the browser’s (issue #3964)', async () => {
+    // UTC+14: 10:00 on 31 December is already midnight on 1 January there, whatever zone runs the test.
+    current = settlement({
+      status: 'finished',
+      finishedAt: '2026-12-31T11:00:00.000Z',
+      digestSentAt: '2026-12-31T11:30:00.000Z',
+      timeZone: 'Pacific/Kiritimati',
+      progress: { items: 4, pending: 0, done: 4, changedSincePreview: 0, skipped: 0 },
+      applied: {
+        done: { consume: count(1, 2), free: count(1, 4) },
+        changedSincePreview: count(0, 0),
+        skipped: count(0, 0),
+        products: [],
+        deltaByOutcome: { consume: { allocations: 0, units: 0 }, free: { allocations: 0, units: 0 } },
+        differsFromPreview: false,
+      },
+    });
+    renderPage();
+    const finished = await screen.findByText(new RegExp(fill('stockSettlement.result.finishedAt', { date: 'X' }).split('X')[0]!));
+    expect(finished.textContent).toMatch(/Jan 1, 2027.*1:00\sAM \(Pacific\/Kiritimati\)/);
+    const digest = screen.getByText(new RegExp(fill('stockSettlement.result.digestSent', { date: 'X' }).split('X')[0]!));
+    expect(digest.textContent).toMatch(/Jan 1, 2027.*1:30\sAM \(Pacific\/Kiritimati\)/);
+
+    cleanup();
+    current = settlement({ timeZone: 'Pacific/Kiritimati' });
+    renderPage();
+    const asOf = await screen.findByText(new RegExp(fill('stockSettlement.asOf', { date: 'X' }).split('X')[0]!));
+    expect(asOf.textContent).toMatch(/Jan 1, 2027.*12:00\sAM \(Pacific\/Kiritimati\)/);
   });
 
   it('reads the lines again once the apply ends, and says which the settlement left as they were', async () => {

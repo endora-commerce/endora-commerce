@@ -171,6 +171,34 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(again.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_OPEN);
   });
 
+  it('serves the shop’s time zone, the default channel’s, on every settlement it answers (issue #3964)', async () => {
+    const [channel] = await f.sql<{ code: string }>(`select "code" from "sales_channels" where "system_default" = true`);
+    const zoneOn = (value: string) =>
+      h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/settings/sales_channels.time_zone/value',
+        cookies: SUPER,
+        payload: { scope: 'subset', salesChannelCodes: [channel!.code], value },
+      });
+    await twoOrders();
+    const id = await prepare();
+    const read = async () => StockSettlementResponseSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER })).json()).data;
+    try {
+      const stored = await zoneOn('America/New_York');
+      expect(stored.statusCode, stored.body).toBe(200);
+      expect((await read()).timeZone).toBe('America/New_York');
+      const current = StockSettlementCurrentResponseSchema.parse((await h.app.inject({ method: 'GET', url: BASE, cookies: SUPER })).json());
+      expect(current.data?.timeZone).toBe('America/New_York');
+      expect((await zoneOn('Asia/Tokyo')).statusCode).toBe(200);
+      expect((await read()).timeZone).toBe('Asia/Tokyo');
+    } finally {
+      await f.sql(
+        `delete from "setting_values" where "setting_id" = (select "id" from "settings" where "code" = 'sales_channels.time_zone')`,
+      );
+      await h.settings.cache.invalidate('sales_channels.time_zone');
+    }
+  });
+
   it('filters the items by outcome and by reason, and pages them', async () => {
     const { listedOrder } = await twoOrders();
     const id = await prepare();
