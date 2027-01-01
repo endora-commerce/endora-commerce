@@ -2227,8 +2227,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by issue #3976 for the order-status list the payment and delivery method forms ' +
       'read, and for a method save that changes a status, while `orders` cannot answer which ' +
-      'statuses the shop has. Declared by `payment_methods`, which registers the list; ' +
-      '`delivery_methods` raises it for its own save.',
+      'statuses the shop has. Declared by `payment_methods`, which registers its list; ' +
+      '`delivery_methods` raises it for its own list and its own save.',
   },
 
   // The shared PIM connector layer, minted together with the UnoPim connector by

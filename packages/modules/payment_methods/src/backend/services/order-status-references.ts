@@ -1,35 +1,60 @@
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 
 /**
  * The order statuses a payment method names, checked on save (issue #3976).
  *
  * Against the shop's own statuses, as `orders` answers them
- * (`OrderReadPort.listStatusDefinitions`) — never the seeded enum this module
- * used to carry a copy of, which accepted no status the shop added and every
- * seeded status the shop deleted.
+ * (`OrderReadPort.listStatusDefinitions`, read past `orders`' per-process cache)
+ * — never the seeded enum this module used to carry a copy of, which accepted
+ * no status the shop added and every seeded status the shop deleted.
+ *
+ * **Only what the save changes is checked** (review of #3976): a value the
+ * caller **sent that differs** from the stored one, and on a new method every
+ * value it will be created with, **the defaults included**. A stored status the
+ * shop has since deleted does not block an unrelated change — a rename, a
+ * deactivation — and keeps its warning in the list and the form instead;
+ * refusing it would leave a method nobody can save until someone picks a
+ * status they did not come to change.
  *
  * - A status the shop does not have is a `422 VALIDATION_FAILED` naming the
- *   field, so the form can say which picker to change.
- * - While `orders` cannot answer (`known` is `null`), a save that keeps every
- *   stored status passes — an operator may still rename or deactivate a method —
- *   and a save that changes one is refused `503 ORDER_STATUSES_UNAVAILABLE`:
- *   nothing can say whether the new status exists.
+ *   field, so the form can say which picker to change; a default the caller
+ *   did not send is named as the default.
+ * - A **terminal** status as the pending one (`mustNotBeTerminal`) is refused on
+ *   the same terms: an order placed straight into a terminal status skips what
+ *   the transitions into it do. A stored one gets a warning only.
+ * - While `orders` cannot answer (`known` is `null`), a save that changes no
+ *   status passes — an operator may still rename or deactivate a method — and a
+ *   save that sends a changed one is refused `503 ORDER_STATUSES_UNAVAILABLE`:
+ *   nothing can say whether the new status exists. A new method's defaults are
+ *   not the caller's change and pass, as they did before the check.
+ *
+ * Each refusal's sentence is marked `localizableError`, so the envelope answers
+ * it in the reader's language from this module's `orderStatusRefusals.*`.
  *
  * `references` are the statuses the save would store: `value` is what the row
  * will hold, `stored` what it holds now (`null` for a new row), `sent` whether
- * the caller named it (a new row's default is not a change the caller asked for).
+ * the caller named it.
  */
 export interface OrderStatusReference {
   readonly field: string;
   readonly value: string;
   readonly stored: string | null;
   readonly sent: boolean;
+  /** The pending status: a terminal one is refused when newly set. */
+  readonly mustNotBeTerminal?: boolean;
 }
+
+/** The shop's statuses by code, as far as a save needs them. */
+export type KnownOrderStatuses = ReadonlyMap<string, { readonly isTerminal: boolean }>;
+
+const MODULE_ID = 'payment_methods';
+
+type Problem = { reference: OrderStatusReference; kind: 'unknown' | 'unknownDefault' | 'terminalPending' };
 
 export function assertOrderStatusReferences(
   references: readonly OrderStatusReference[],
-  known: ReadonlySet<string> | null,
+  known: KnownOrderStatuses | null,
 ): void {
   if (known === null) {
     const changed = references.find((r) => r.sent && r.value !== r.stored);
@@ -44,14 +69,51 @@ export function assertOrderStatusReferences(
     }
     return;
   }
-  const unknown = references.filter((r) => !known.has(r.value));
-  if (unknown.length === 0) return;
-  throw new HttpError(
-    422,
-    ERROR_CODES.VALIDATION_FAILED,
-    unknown.length === 1
-      ? `The order status "${unknown[0]!.value}" does not exist. Choose another status.`
-      : 'Some of the order statuses do not exist. Choose other statuses.',
-    unknown.map((r) => ({ path: r.field, issue: `Unknown order status "${r.value}".` })),
-  );
+  const problems: Problem[] = [];
+  for (const reference of references) {
+    const changes = reference.stored === null || (reference.sent && reference.value !== reference.stored);
+    if (!changes) continue;
+    const status = known.get(reference.value);
+    if (status === undefined) {
+      problems.push({ reference, kind: reference.sent ? 'unknown' : 'unknownDefault' });
+    } else if (reference.mustNotBeTerminal && status.isTerminal) {
+      problems.push({ reference, kind: 'terminalPending' });
+    }
+  }
+  if (problems.length === 0) return;
+  const details = problems.map(({ reference, kind }) => ({ path: reference.field, issue: issueOf(kind, reference) }));
+  if (problems.length > 1) {
+    throw localizableError(
+      new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Some of the order statuses cannot be saved. Choose other statuses.', details),
+      { moduleId: MODULE_ID, key: 'orderStatusRefusals.several' },
+    );
+  }
+  const [{ reference, kind }] = problems as [Problem];
+  throw localizableError(new HttpError(422, ERROR_CODES.VALIDATION_FAILED, sentenceOf(kind, reference), details), {
+    moduleId: MODULE_ID,
+    key: `orderStatusRefusals.${kind}`,
+    params: { code: reference.value },
+  });
+}
+
+function sentenceOf(kind: Problem['kind'], reference: OrderStatusReference): string {
+  switch (kind) {
+    case 'unknown':
+      return `The order status "${reference.value}" does not exist. Choose another status.`;
+    case 'unknownDefault':
+      return `The order status "${reference.value}" a new method gets by default does not exist. Choose a status for it.`;
+    case 'terminalPending':
+      return `The order status "${reference.value}" is a final status, so an order cannot be placed in it. Choose another status for a pending payment.`;
+  }
+}
+
+function issueOf(kind: Problem['kind'], reference: OrderStatusReference): string {
+  switch (kind) {
+    case 'unknown':
+      return `Unknown order status "${reference.value}".`;
+    case 'unknownDefault':
+      return `Unknown default order status "${reference.value}".`;
+    case 'terminalPending':
+      return `Terminal order status "${reference.value}" cannot be the pending one.`;
+  }
 }

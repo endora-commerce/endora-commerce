@@ -183,8 +183,9 @@ export function registerModule(ctx: ModuleContext): void {
       registry,
       /**
        * Issue #3976 — the order statuses a method may name, asked of `orders`
-       * per call; `null` while it is not effectively present, which a save
-       * answers with a degrade (a save keeping every stored status passes).
+       * per call; `null` while it is not effectively present, which the
+       * form's status list answers with `503 ORDER_STATUSES_UNAVAILABLE` and a
+       * save with a degrade (a save changing no status passes).
        * The payment twin says why the edge is `degrades-without`.
        */
       orderStatuses: async (): Promise<OrderStatusDefinitionRecord[] | null> =>

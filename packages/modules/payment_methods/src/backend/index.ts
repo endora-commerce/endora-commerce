@@ -66,8 +66,8 @@ export interface PaymentMethodsCradle {
   readonly emFactory: () => EntityManager;
   readonly requireAdmin: RequireAdminFactory;
   /**
-   * The any-of form of the same `auth` guard, for the one admin route two
-   * editors read (`GET /admin/order-statuses`); `routes.ts` says why.
+   * The any-of form of the same `auth` guard, for the one admin route gated on
+   * two editors' read codes (`GET /admin/order-statuses`); `routes.ts` says why.
    */
   readonly requireAdminAny: RequireAdminAnyFactory;
   readonly commandBus: CommandBus;
@@ -258,7 +258,7 @@ export function registerModule(ctx: ModuleContext): void {
      * Issue #3976 — the order statuses a method may name, asked of `orders` per
      * call. `null` while `orders` is not effectively present, which the routes
      * answer with `503 ORDER_STATUSES_UNAVAILABLE` for the list and a degrade
-     * for a save (a save keeping every stored status passes). `orders` declares
+     * for a save (a save changing no status passes). `orders` declares
      * itself non-deactivatable, so that state is a composition that never
      * installed it — the manifest's `degrades-without` says what happens then.
      */

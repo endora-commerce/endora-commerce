@@ -10,7 +10,7 @@ import {
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { PaymentMethod } from '../entities/payment-method.entity.js';
-import { assertOrderStatusReferences } from '../services/order-status-references.js';
+import { assertOrderStatusReferences, type KnownOrderStatuses } from '../services/order-status-references.js';
 
 /**
  * Payment-method configuration as Commands — issue #125, Principle XIII.
@@ -64,12 +64,12 @@ export interface UpsertPaymentMethodInput {
   /** Check the configured currency dictionary, including inactive stored codes. */
   readonly currencyExists: (code: string) => Promise<boolean>;
   /**
-   * Issue #3976 — the codes of the shop's configured order statuses, read from
+   * Issue #3976 — the shop's configured order statuses by code, read from
    * `orders` by the caller before the Command, or `null` while `orders` cannot
    * answer. The three `statusOn…` the row will hold are checked against it here,
    * against the row this transaction sees (`order-status-references.ts`).
    */
-  readonly orderStatuses: ReadonlySet<string> | null;
+  readonly orderStatuses: KnownOrderStatuses | null;
 }
 
 export interface UpsertPaymentMethodResult {
@@ -127,6 +127,9 @@ export function makeUpsertPaymentMethodCommand(
           value: sent ?? stored ?? fallback,
           stored: stored ?? null,
           sent: sent !== undefined,
+          // An order placed straight into a terminal status skips what the
+          // transitions into it do (review of #3976).
+          mustNotBeTerminal: field === 'statusOnPending',
         })),
         input.orderStatuses,
       );

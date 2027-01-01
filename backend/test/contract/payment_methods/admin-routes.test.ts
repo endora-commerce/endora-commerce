@@ -244,7 +244,7 @@ describe('Admin payment-methods (adapter-aware)', () => {
     expect(data.every((o) => !('label' in o))).toBe(true);
   });
 
-  it('offers and accepts a status the shop added, and refuses it once deleted (#3976)', async () => {
+  it('offers and accepts a status the shop added, and refuses it once deleted — where it is a change (#3976)', async () => {
     const status = `shop_${Date.now()}`;
     const created = await h.app.inject({
       method: 'POST',
@@ -269,9 +269,18 @@ describe('Admin payment-methods (adapter-aware)', () => {
 
     const removed = await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/orders/statuses/${status}`, ...admin });
     expect(removed.statusCode, removed.body).toBeLessThan(300);
-    const refused = await h.app.inject({
+    // Review of #3976: the stored status blocks no unrelated change — sent back
+    // unchanged, it is not refused — while a method newly naming it is.
+    const kept = await h.app.inject({
       method: 'PUT',
       url: `/api/v1/admin/payment-methods/${code}`,
+      ...admin,
+      payload: { name: { default: 'Renamed' }, kind: 'bank_transfer', statusOnPending: status },
+    });
+    expect(kept.statusCode, kept.body).toBe(200);
+    const refused = await h.app.inject({
+      method: 'PUT',
+      url: `/api/v1/admin/payment-methods/${code}_other`,
       ...admin,
       payload: { name: { default: 'X' }, kind: 'bank_transfer', statusOnPending: status },
     });

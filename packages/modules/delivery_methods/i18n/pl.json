@@ -34,9 +34,12 @@
   "settingLabels.delivery_methods.enabled.name": "Metody dostawy włączone",
   "methods.orderStatus.help": "Stan magazynowy, kredyt kupiecki i termin na odstąpienie od umowy zależą od statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia.",
   "methods.orderStatus.deleted": "Usunięty status ({code})",
-  "methods.orderStatus.deletedWarning": "Status zamówienia „{code}” został usunięty. Wybierz inny status — z tym metody nie można zapisać.",
+  "methods.orderStatus.deletedWarning": "Status zamówienia „{code}” został usunięty, więc metoda nie może przenieść do niego zamówienia. Wybierz inny status.",
   "methods.orderStatus.unavailable": "Nie można teraz odczytać statusów zamówień. Statusy pozostają bez zmian; aby zmienić któryś, spróbuj ponownie później.",
   "methods.orderStatus.deletedInList": "Używa usuniętego statusu zamówienia",
+  "orderStatusRefusals.unknown": "Status zamówienia „{code}” nie istnieje. Wybierz inny status.",
+  "orderStatusRefusals.unknownDefault": "Status zamówienia „{code}”, który nowa metoda otrzymuje domyślnie, nie istnieje. Wybierz dla niej status.",
+  "orderStatusRefusals.several": "Części statusów zamówienia nie można zapisać. Wybierz inne statusy.",
   "module.name": "Metody dostawy",
   "module.description": "Definicje metod wysyłki i dostawy oraz ich dostępność w kanałach sprzedaży."
 }

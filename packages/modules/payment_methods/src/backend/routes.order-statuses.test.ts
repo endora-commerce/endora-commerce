@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { OrderStatusDefinitionRecord } from '@endora-commerce/contracts';
-import { localizableMessageRef } from '@endora-commerce/platform/http';
 import { registerPaymentMethodsAdminRoutes, type PaymentMethodsAdminDeps } from './routes.js';
 
 /**
@@ -91,6 +90,15 @@ async function rig(statuses: OrderStatusDefinitionRecord[] | null, existing: typ
     put: (body) => put({ params: { code: 'transfer' }, body, log: { error: () => undefined } }),
     written: () => written,
   };
+}
+
+/**
+ * The sentence mark `localizableError` puts on a refusal — a global symbol the
+ * platform's error envelope reads; `@endora-commerce/platform/http` publishes
+ * the setter, not the reader.
+ */
+function localizableMessageRef(error: unknown): unknown {
+  return (error as Record<symbol, unknown>)[Symbol.for('endora-commerce.platform.localizable-detail')];
 }
 
 async function refusal(promise: Promise<unknown>): Promise<Record<string, unknown>> {

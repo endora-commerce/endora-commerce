@@ -212,6 +212,11 @@ export async function registerPaymentMethodsAdminRoutes(
    * a seeded status it deleted not. It was `orderStatusSchema`'s codes with an
    * English label made from each. 503 while `orders` cannot answer, so a form
    * disables its pickers rather than offering a list it made up.
+   *
+   * Review of #3976: the delivery-method form no longer reads this route — it
+   * reads `delivery_methods`' own `GET /api/v1/admin/delivery-methods/order-statuses`,
+   * because switching this module off took the delivery form's statuses with
+   * it. This route keeps its any-of gate for the API clients that read it.
    */
   app.get(
     '/api/v1/admin/order-statuses',
@@ -308,7 +313,7 @@ export async function registerPaymentMethodsAdminRoutes(
       // The order statuses the method may name (FR-009, issue #3976), read
       // before the Command and checked inside it against the row it sees.
       const statuses = await deps.orderStatuses();
-      const orderStatuses = statuses === null ? null : new Set(statuses.map((s) => s.code));
+      const orderStatuses = statuses === null ? null : new Map(statuses.map((s) => [s.code, { isTerminal: s.isTerminal }]));
 
       // Which methods a shop offers, and which order status each payment result
       // moves an order to, is operator configuration. The read below only tells

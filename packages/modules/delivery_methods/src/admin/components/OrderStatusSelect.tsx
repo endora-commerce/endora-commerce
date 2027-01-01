@@ -16,8 +16,9 @@ export function isDeletedOrderStatus(code: string, statuses: readonly OrderStatu
  * statuses, named the way the shop names them in the admin's language.
  *
  * - A stored code the shop has since deleted stays selected, shown as
- *   "Deleted status (`code`)", with a warning under the field: saving it is
- *   refused, and silently picking another would change what the method does.
+ *   "Deleted status (`code`)", with a warning under the field. It does not
+ *   block saving the rest of the method (review of #3976); silently picking
+ *   another would change what the method does.
  * - `statuses` `null` — the list could not be read — disables the picker and
  *   shows the stored code as it is; the save keeps it.
  */

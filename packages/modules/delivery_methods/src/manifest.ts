@@ -92,11 +92,12 @@ export const manifest = defineModuleManifest({
       name: 'orderReadPort',
       kind: 'degrades-without',
       whenAbsent:
-        'the order statuses of a delivery method cannot be changed; a method is saved with the statuses it has',
+        'the order statuses of a delivery method are not listed and cannot be changed; a method is saved with the statuses it has',
       reason:
         'Issue #3976 — the order statuses a method may name are the shop`s own, read through ' +
-        '`listStatusDefinitions` for the check on save. `backend.ts` asks `effectiveState.isPresent("orders")` ' +
-        'per call and a save that changes a status is refused `503 ORDER_STATUSES_UNAVAILABLE`. Not ' +
+        '`listStatusDefinitions` for the status pickers (this module`s own `GET /api/v1/admin/delivery-methods/order-statuses`) ' +
+        'and for the check on save. `backend.ts` asks `effectiveState.isPresent("orders")` per call and the routes ' +
+        'answer `503 ORDER_STATUSES_UNAVAILABLE` for the list and for a save that changes a status. Not ' +
         '`dependencies`: configuring a delivery method needs no order, and `orders` is non-deactivatable, so ' +
         'the absent state is a composition that never installed it.',
     },

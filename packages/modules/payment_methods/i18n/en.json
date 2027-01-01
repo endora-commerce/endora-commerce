@@ -11,9 +11,15 @@
   "errors.ORDER_STATUSES_UNAVAILABLE.change_status": "The order statuses cannot be read right now, so an order status of this method cannot be changed. Save it with its order statuses as they are, or try again later.",
   "methods.orderStatus.help": "Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them.",
   "methods.orderStatus.deleted": "Deleted status ({code})",
-  "methods.orderStatus.deletedWarning": "The order status \"{code}\" has been deleted. Choose another status — the method cannot be saved with this one.",
+  "methods.orderStatus.deletedWarning": "The order status \"{code}\" has been deleted, so the method cannot move an order there. Choose another status.",
   "methods.orderStatus.unavailable": "The order statuses cannot be read right now. The statuses are kept as they are; to change one, try again later.",
   "methods.orderStatus.deletedInList": "Uses a deleted order status",
+  "orderStatusRefusals.unknown": "The order status \"{code}\" does not exist. Choose another status.",
+  "orderStatusRefusals.unknownDefault": "The order status \"{code}\" a new method gets by default does not exist. Choose a status for it.",
+  "orderStatusRefusals.several": "Some of the order statuses cannot be saved. Choose other statuses.",
+  "orderStatusRefusals.terminalPending": "The order status \"{code}\" is a final status, so an order cannot be placed in it. Choose another status for a pending payment.",
+  "methods.orderStatus.terminalPending": "\"{name}\" is a final status: an order placed with this method would start in it and skip what the way there does. Choose another status.",
+  "methods.orderStatus.terminalPendingInList": "Pending payment ends the order",
   "module.name": "Payment methods",
   "module.description": "Payment method definitions and per-channel availability."
 }

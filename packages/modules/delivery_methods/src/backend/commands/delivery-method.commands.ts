@@ -3,7 +3,7 @@ import { ERROR_CODES, roundHalfUp, type DeliveryMethodUpsert, isUuidShape } from
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { DeliveryMethod } from '../entities/delivery-method.entity.js';
-import { assertOrderStatusReferences } from '../services/order-status-references.js';
+import { assertOrderStatusReferences, type KnownOrderStatuses } from '../services/order-status-references.js';
 
 /**
  * Delivery-method configuration as Commands — issue #125, Principle XIII.
@@ -40,12 +40,12 @@ export interface UpsertDeliveryMethodInput {
   readonly code: string;
   readonly body: DeliveryMethodUpsert;
   /**
-   * Issue #3976 — the codes of the shop's configured order statuses, read from
+   * Issue #3976 — the shop's configured order statuses by code, read from
    * `orders` by the caller before the Command, or `null` while `orders` cannot
    * answer. The two `statusOn…` the row will hold are checked against it here,
    * against the row this transaction sees (`order-status-references.ts`).
    */
-  readonly orderStatuses: ReadonlySet<string> | null;
+  readonly orderStatuses: KnownOrderStatuses | null;
   /**
    * The id of the row carrying this code when the caller looked, or `null` for a
    * creation — see the payment twin: it fixes the action name and the audited

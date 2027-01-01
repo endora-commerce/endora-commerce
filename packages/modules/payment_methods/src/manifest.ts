@@ -162,7 +162,10 @@ export const manifest = defineModuleManifest({
     { code: 'PAYMENT_METHOD_IN_USE' },
     { code: 'PAYMENT_METHOD_USAGE_UNKNOWN' },
     // Issue #3976 — raised here for the status list and a payment-method save, and by
-    // `delivery_methods` for a delivery-method save; one code, declared once (P4).
+    // `delivery_methods` for its own status list and a delivery-method save; one code,
+    // declared once (P4) — two declarations would be a collision that routes to neither.
+    // The sentence routes here with this module switched off too: translation routing
+    // reads every registered manifest and ignores activation (`error-translation.ts`).
     { code: 'ORDER_STATUSES_UNAVAILABLE', tokens: ['change_status'] },
   ],
   i18n: { bundlesDir: 'i18n' },

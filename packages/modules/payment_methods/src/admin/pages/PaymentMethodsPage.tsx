@@ -453,7 +453,9 @@ function AvailabilityNote({ method }: { method: AdminPaymentMethod }): ReactNode
 /**
  * Issue #3976 — the method names an order status the shop has since deleted.
  * A payment then cannot move its order there; the form says which field, and
- * the upgrade note's query lists every such method.
+ * the upgrade note's query lists every such method. And (review of #3976) a
+ * method whose pending status is terminal: an order placed with it starts in
+ * a final status, skipping what the transitions into it do.
  */
 function DeletedStatusNote({
   method,
@@ -466,7 +468,13 @@ function DeletedStatusNote({
   const stale = [method.statusOnPending, method.statusOnSuccess, method.statusOnFailure].some((code) =>
     isDeletedOrderStatus(code, orderStatuses),
   );
-  return stale ? <Badge variant="warning">{tm('methods.orderStatus.deletedInList')}</Badge> : null;
+  const terminalPending = (orderStatuses ?? []).some((s) => s.code === method.statusOnPending && s.isTerminal);
+  return (
+    <>
+      {stale ? <Badge variant="warning">{tm('methods.orderStatus.deletedInList')}</Badge> : null}
+      {terminalPending ? <Badge variant="warning">{tm('methods.orderStatus.terminalPendingInList')}</Badge> : null}
+    </>
+  );
 }
 
 interface UpsertFormValue {
@@ -580,6 +588,7 @@ function UpsertDialog({
     label: string,
     value: string,
     setValue: (v: string) => void,
+    refuseTerminal = false,
   ): ReactNode => (
     <OrderStatusSelect
       id={id}
@@ -588,6 +597,7 @@ function UpsertDialog({
       onChange={setValue}
       statuses={orderStatuses}
       emptyLabel="—"
+      refuseTerminal={refuseTerminal}
     />
   );
 
@@ -752,7 +762,7 @@ function UpsertDialog({
             </Alert>
           ) : null}
           <div className="grid gap-4 md:grid-cols-2">
-            {statusSelect('pmsop', t('legacyMethods.fields.statusOnPending'), statusOnPending, setStatusOnPending)}
+            {statusSelect('pmsop', t('legacyMethods.fields.statusOnPending'), statusOnPending, setStatusOnPending, true)}
             {statusSelect('pmsos', t('legacyMethods.fields.statusOnSuccess'), statusOnSuccess, setStatusOnSuccess)}
             {statusSelect('pmsof', t('legacyMethods.fields.statusOnFailure'), statusOnFailure, setStatusOnFailure)}
           </div>
