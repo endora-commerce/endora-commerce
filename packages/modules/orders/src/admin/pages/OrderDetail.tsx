@@ -25,16 +25,19 @@ import { CancelSentStockNote } from '../components/CancelSentStockNote.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
 import { DEFAULT_ORDER_TAB, orderTabOf } from '../lib/order-detail-tabs.js';
-import { orderStatusName } from '../lib/status-name.js';
+import { orderStatusName } from '@endora-commerce/contracts';
 import { paymentStatusConsequenceKey, paymentStatusLabelKey, paymentStatusTargets } from '../lib/paymentStatus.js';
 import {
   arrangeLineGroups,
   customFieldCarrySkipReasonSchema,
   lineAmountHalfUp,
-  orderCommentSystemNoteSchema,
+  orderCommentAutomaticStatusNoteSchema,
+  orderCommentCarrySkipNoteSchema,
   type AdminOrderExternalReference,
   type IssueInvoiceEmailOutcome,
   type LineGroup,
+  type OrderCommentAutomaticStatusNote,
+  type OrderCommentCarrySkipNote,
   type OrderCommentSystemNote,
   type OrderPendingEffect,
   type OrderAmountDue,
@@ -194,7 +197,10 @@ const SHOWN_KEY_LIMIT = 64;
 const OWES: ReadonlySet<string> = new Set(['awaiting_payment', 'failed']);
 const SKIP_REASONS: ReadonlySet<string> = new Set(customFieldCarrySkipReasonSchema.options);
 // The note's own schema names the sources, so this host page names no contributor module.
-const NOTE_SOURCES: ReadonlySet<string> = new Set(orderCommentSystemNoteSchema.shape.source.shape.entityType.options);
+const NOTE_SOURCES: ReadonlySet<string> = new Set(orderCommentCarrySkipNoteSchema.shape.source.shape.entityType.options);
+// Issue #3976 — the sources and refusals the automatic-status note has a sentence for.
+const AUTOMATIC_NOTE_SOURCES: ReadonlySet<string> = new Set(orderCommentAutomaticStatusNoteSchema.shape.source.options);
+const AUTOMATIC_NOTE_REFUSALS: ReadonlySet<string> = new Set(orderCommentAutomaticStatusNoteSchema.shape.refusal.options);
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -221,7 +227,7 @@ function methodName(method: { code: string; name: string | Record<string, string
  * stored — the key; cut at {@link SHOWN_KEY_LIMIT}. Needs no definition read,
  * so whoever may read the Order reads the name.
  */
-function skippedFieldName(skip: OrderCommentSystemNote['skipped'][number], language: string): string {
+function skippedFieldName(skip: OrderCommentCarrySkipNote['skipped'][number], language: string): string {
   const name = skip.label ? resolveCustomFieldLabel(skip.label.labels, skip.label.labelDefault, language) : '';
   const shown = name === '' ? skip.key : name;
   return shown.length > SHOWN_KEY_LIMIT ? `${shown.slice(0, SHOWN_KEY_LIMIT)}…` : shown;
@@ -240,12 +246,18 @@ function SystemNoteBody({
   body,
   language,
   t,
+  statusLabel,
 }: {
   note: OrderCommentSystemNote;
   body: string;
   language: string;
   t: Translate;
+  /** An order status by the name the shop gives it in `language`, else its code. */
+  statusLabel: (code: string) => string;
 }): ReactNode {
+  if (note.kind === 'automatic_status_not_applied') {
+    return <AutomaticStatusNoteBody note={note} body={body} language={language} t={t} statusLabel={statusLabel} />;
+  }
   const readable =
     note.kind === 'custom_field_carry_skipped' &&
     NOTE_SOURCES.has(note.source.entityType) &&
@@ -269,6 +281,45 @@ function SystemNoteBody({
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * Issue #3976 — a payment or a shipment asked for the status its method names
+ * and the order could not be moved there. One sentence in the reader's
+ * language: the statuses by the shop's names for them (a status that no longer
+ * exists by its code), the method by the name the order recorded in that
+ * language. A source or refusal this screen has no sentence for — or a note
+ * with no method — falls back to the stored English `body`.
+ */
+function AutomaticStatusNoteBody({
+  note,
+  body,
+  language,
+  t,
+  statusLabel,
+}: {
+  note: OrderCommentAutomaticStatusNote;
+  body: string;
+  language: string;
+  t: Translate;
+  statusLabel: (code: string) => string;
+}): ReactNode {
+  if (!note.method || !AUTOMATIC_NOTE_SOURCES.has(note.source) || !AUTOMATIC_NOTE_REFUSALS.has(note.refusal)) {
+    return <p className="whitespace-pre-wrap break-words">{body}</p>;
+  }
+  const method = methodName(
+    { code: note.method.code, name: note.method.names && Object.keys(note.method.names).length > 0 ? note.method.names : note.method.name },
+    language,
+  );
+  return (
+    <p className="break-words">
+      {t(`orderDetail.comments.systemNote.automaticStatusNotApplied.${note.source}.${note.refusal}`, {
+        to: statusLabel(note.to),
+        from: statusLabel(note.from),
+        method,
+      })}
+    </p>
   );
 }
 
@@ -1174,6 +1225,7 @@ export function OrderDetail(): ReactNode {
                         </div>
                         {c.systemNote ? (
                           <SystemNoteBody
+                            statusLabel={(code): string => statusName(graph, code, language)}
                             note={c.systemNote}
                             body={c.body}
                             language={language}

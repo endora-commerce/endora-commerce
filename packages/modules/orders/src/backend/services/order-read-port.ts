@@ -292,8 +292,16 @@ export class OrderReadService implements OrderReadPort {
    */
   async findStatusDefinition(code: string): Promise<OrderStatusDefinitionRecord | null> {
     const status = await this.emFactory().findOne(OrderStatus, { code });
-    if (!status) return null;
-    return { code: status.code, name: { ...status.name }, defaultName: status.defaultName };
+    return status ? toStatusDefinitionRecord(status) : null;
+  }
+
+  /**
+   * Issue #3976 — the configured statuses in lifecycle order, read off the
+   * graph the transitions themselves are judged against, so a method is offered
+   * exactly the statuses an order can be in.
+   */
+  async listStatusDefinitions(): Promise<OrderStatusDefinitionRecord[]> {
+    return (await this.graph().loadGraph()).statuses.map(toStatusDefinitionRecord);
   }
 
   async listItems(orderId: string): Promise<OrderItemRecord[]> {
@@ -375,4 +383,13 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     discountNet: item.discountNet,
     createdAt: item.createdAt,
   };
+}
+
+function toStatusDefinitionRecord(status: {
+  code: string;
+  name: Record<string, string>;
+  defaultName: string;
+  isTerminal: boolean;
+}): OrderStatusDefinitionRecord {
+  return { code: status.code, name: { ...status.name }, defaultName: status.defaultName, isTerminal: status.isTerminal };
 }

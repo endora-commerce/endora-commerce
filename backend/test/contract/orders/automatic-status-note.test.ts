@@ -97,9 +97,10 @@ describe('orders — the note an automatic status move that could not be made le
 
     const notes = await notesOf(order.id);
     expect(notes).toHaveLength(1);
+    // No author: the ORM reads an empty column back as `undefined` (`forceUndefined`).
+    expect(notes[0]!.authorAdminUserId ?? null).toBeNull();
+    expect(notes[0]!.authorCustomerAccountId ?? null).toBeNull();
     expect(notes[0]).toMatchObject({
-      authorAdminUserId: null,
-      authorCustomerAccountId: null,
       isCustomerVisible: false,
       notifyCustomer: false,
       systemNote: {

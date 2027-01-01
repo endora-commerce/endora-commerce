@@ -2222,6 +2222,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'payments that may reference the method cannot be counted. It was `VALIDATION_FAILED`. ' +
       'The code names the method, not the absent module.',
   },
+  ORDER_STATUSES_UNAVAILABLE: {
+    to: 'payment_methods',
+    reason:
+      'Minted by issue #3976 for the order-status list the payment and delivery method forms ' +
+      'read, and for a method save that changes a status, while `orders` cannot answer which ' +
+      'statuses the shop has. Declared by `payment_methods`, which registers the list; ' +
+      '`delivery_methods` raises it for its own save.',
+  },
 
   // The shared PIM connector layer, minted together with the UnoPim connector by
   // !1282 (feature 089). Neither module existed when the prefix chain was

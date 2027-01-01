@@ -10,6 +10,7 @@ import {
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { PaymentMethod } from '../entities/payment-method.entity.js';
+import { assertOrderStatusReferences } from '../services/order-status-references.js';
 
 /**
  * Payment-method configuration as Commands — issue #125, Principle XIII.
@@ -62,6 +63,13 @@ export interface UpsertPaymentMethodInput {
   readonly existingId: string | null;
   /** Check the configured currency dictionary, including inactive stored codes. */
   readonly currencyExists: (code: string) => Promise<boolean>;
+  /**
+   * Issue #3976 — the codes of the shop's configured order statuses, read from
+   * `orders` by the caller before the Command, or `null` while `orders` cannot
+   * answer. The three `statusOn…` the row will hold are checked against it here,
+   * against the row this transaction sees (`order-status-references.ts`).
+   */
+  readonly orderStatuses: ReadonlySet<string> | null;
 }
 
 export interface UpsertPaymentMethodResult {
@@ -69,6 +77,11 @@ export interface UpsertPaymentMethodResult {
   /** True when the transaction created the row — the caller binds a new method to a channel. */
   readonly created: boolean;
 }
+
+/** The statuses a new method is created with when the caller names none. */
+const DEFAULT_STATUS_ON_PENDING = 'new';
+const DEFAULT_STATUS_ON_SUCCESS = 'paid';
+const DEFAULT_STATUS_ON_FAILURE = 'on_hold';
 
 export function makeUpsertPaymentMethodCommand(
   input: UpsertPaymentMethodInput,
@@ -102,6 +115,21 @@ export function makeUpsertPaymentMethodCommand(
       if (effectiveCurrency !== null && !(await input.currencyExists(effectiveCurrency))) {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Unknown payment currency "${effectiveCurrency}".`);
       }
+      assertOrderStatusReferences(
+        (
+          [
+            ['statusOnPending', body.statusOnPending, row?.statusOnPending, DEFAULT_STATUS_ON_PENDING],
+            ['statusOnSuccess', body.statusOnSuccess, row?.statusOnSuccess, DEFAULT_STATUS_ON_SUCCESS],
+            ['statusOnFailure', body.statusOnFailure, row?.statusOnFailure, DEFAULT_STATUS_ON_FAILURE],
+          ] as const
+        ).map(([field, sent, stored, fallback]) => ({
+          field,
+          value: sent ?? stored ?? fallback,
+          stored: stored ?? null,
+          sent: sent !== undefined,
+        })),
+        input.orderStatuses,
+      );
 
       if (row) {
         row.name = body.name;
@@ -123,14 +151,14 @@ export function makeUpsertPaymentMethodCommand(
           status: body.status ?? 'active',
           additionalPrice: roundHalfUp(body.additionalPrice ?? 0),
           currency: body.currency ?? null,
-          statusOnPending: body.statusOnPending ?? 'new',
-          statusOnSuccess: body.statusOnSuccess ?? 'paid',
+          statusOnPending: body.statusOnPending ?? DEFAULT_STATUS_ON_PENDING,
+          statusOnSuccess: body.statusOnSuccess ?? DEFAULT_STATUS_ON_SUCCESS,
           // Feature 085 (FR-003) — a declined payment holds the order, it does
           // not end it. `on_hold` is a system status: it is reachable from every
           // non-terminal status and reaches every status, and an operator can
           // neither delete it nor remove those edges. Still a default, not a
           // constraint (FR-004).
-          statusOnFailure: body.statusOnFailure ?? 'on_hold',
+          statusOnFailure: body.statusOnFailure ?? DEFAULT_STATUS_ON_FAILURE,
         });
         em.persist(row);
       }

@@ -84,9 +84,7 @@ export interface EmailDeliveryRecordInput {
  * ordinary `ctx.di.register` rather than a `providePort` — `email` declares
  * `activation.nonDeactivatable` (074, C3), so a gate over this registration
  * could never close, and the never-throws promise above would be the first
- * thing it broke. Publication and gating are separate questions;
- * `paymentOrderStatusRegistry` is the other name published over a plain
- * registration for the same kind of reason.
+ * thing it broke. Publication and gating are separate questions.
  */
 export interface EmailDeliveryRecorder {
   record(input: EmailDeliveryRecordInput): Promise<string | null>;

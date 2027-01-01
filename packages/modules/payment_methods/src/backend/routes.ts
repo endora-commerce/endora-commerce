@@ -2,6 +2,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  adminOrderStatusListResponseSchema,
+  type AdminOrderStatusListResponse,
+  type OrderStatusDefinitionRecord,
   type SalesChannelOption,
   paymentMethodStatusPatchSchema,
   paymentMethodUpsertSchema,
@@ -31,10 +34,6 @@ import {
 } from './services/channel-availability.js';
 import type { PaymentAdapterRegistry } from './services/payment-adapter-registry.js';
 import type { PaymentMethodEligibilityService } from './services/payment-method-eligibility.js';
-import {
-  OrderStatusRegistryError,
-  type OrderStatusRegistry,
-} from './services/order-status-registry.port.js';
 import type {
   RequireAdminAnyFactory,
   RequireAdminFactory,
@@ -89,8 +88,13 @@ export interface PaymentMethodsAdminDeps {
   resolveAuditActor?: (request: FastifyRequest) => { actorAdminUserId: string | null };
   /** Feature 034 — validates `adapter` against the registered adapters. */
   registry?: PaymentAdapterRegistry;
-  /** Feature 034 — validates `statusOn*` references + powers /admin/order-statuses. */
-  orderStatusRegistry?: OrderStatusRegistry;
+  /**
+   * Issue #3976 — the shop's configured order statuses, in lifecycle order, as
+   * `orders` answers them; `null` while it cannot. Powers
+   * `/admin/order-statuses` and checks the `statusOn…` a save names. Required:
+   * a method saved unchecked is how a status nobody has came to be stored.
+   */
+  orderStatuses: () => Promise<OrderStatusDefinitionRecord[] | null>;
   /**
    * Feature 075 — the delete-guard's read of `payments`, or `null` when that
    * module is not effectively present. Required, unlike the optional deps
@@ -202,12 +206,31 @@ export async function registerPaymentMethodsAdminRoutes(
    * when they do the code stops being grantable while `payment_methods:read`
    * goes on opening the list for the only screen still asking for it.
    */
+  /*
+   * Issue #3976 — the answer is the shop's own statuses, as `orders` configures
+   * them, with every name the operator gave: the status a shop added included,
+   * a seeded status it deleted not. It was `orderStatusSchema`'s codes with an
+   * English label made from each. 503 while `orders` cannot answer, so a form
+   * disables its pickers rather than offering a list it made up.
+   */
   app.get(
     '/api/v1/admin/order-statuses',
-    { preHandler: deps.requireAdminAny(['payment_methods:read', 'delivery_methods:read']) },
-    async () => {
-      const list = deps.orderStatusRegistry?.list() ?? [];
-      return { data: list };
+    {
+      preHandler: deps.requireAdminAny(['payment_methods:read', 'delivery_methods:read']),
+      schema: { response: { 200: adminOrderStatusListResponseSchema } },
+    },
+    async (): Promise<AdminOrderStatusListResponse> => {
+      const statuses = await deps.orderStatuses();
+      if (statuses === null) {
+        throw new HttpError(
+          503,
+          ERROR_CODES.ORDER_STATUSES_UNAVAILABLE,
+          'The order statuses cannot be read right now. Try again later.',
+        );
+      }
+      return {
+        data: statuses.map(({ code, name, defaultName, isTerminal }) => ({ code, name, defaultName, isTerminal })),
+      };
     },
   );
 
@@ -282,12 +305,10 @@ export async function registerPaymentMethodsAdminRoutes(
           `Unknown payment adapter "${adapter}". Register an adapter module first.`,
         );
       }
-      // Validate any explicitly-provided Order-status references (FR-009).
-      if (deps.orderStatusRegistry) {
-        for (const ref of [body.statusOnPending, body.statusOnSuccess, body.statusOnFailure]) {
-          if (ref !== undefined) assertValidStatus(deps.orderStatusRegistry, ref);
-        }
-      }
+      // The order statuses the method may name (FR-009, issue #3976), read
+      // before the Command and checked inside it against the row it sees.
+      const statuses = await deps.orderStatuses();
+      const orderStatuses = statuses === null ? null : new Set(statuses.map((s) => s.code));
 
       // Which methods a shop offers, and which order status each payment result
       // moves an order to, is operator configuration. The read below only tells
@@ -308,6 +329,7 @@ export async function registerPaymentMethodsAdminRoutes(
           adapter,
           existingId: existing?.id ?? null,
           currencyExists: deps.currencyExists,
+          orderStatuses,
         }),
       );
 
@@ -388,17 +410,6 @@ export async function registerPaymentMethodsAdminRoutes(
       return reply.status(204).send();
     },
   );
-}
-
-function assertValidStatus(registry: OrderStatusRegistry, ref: string): void {
-  try {
-    registry.assertValid(ref);
-  } catch (err) {
-    if (err instanceof OrderStatusRegistryError) {
-      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Unknown order status "${ref}".`);
-    }
-    throw err;
-  }
 }
 
 /**

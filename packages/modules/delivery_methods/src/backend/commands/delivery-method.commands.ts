@@ -3,6 +3,7 @@ import { ERROR_CODES, roundHalfUp, type DeliveryMethodUpsert, isUuidShape } from
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { DeliveryMethod } from '../entities/delivery-method.entity.js';
+import { assertOrderStatusReferences } from '../services/order-status-references.js';
 
 /**
  * Delivery-method configuration as Commands — issue #125, Principle XIII.
@@ -39,6 +40,13 @@ export interface UpsertDeliveryMethodInput {
   readonly code: string;
   readonly body: DeliveryMethodUpsert;
   /**
+   * Issue #3976 — the codes of the shop's configured order statuses, read from
+   * `orders` by the caller before the Command, or `null` while `orders` cannot
+   * answer. The two `statusOn…` the row will hold are checked against it here,
+   * against the row this transaction sees (`order-status-references.ts`).
+   */
+  readonly orderStatuses: ReadonlySet<string> | null;
+  /**
    * The id of the row carrying this code when the caller looked, or `null` for a
    * creation — see the payment twin: it fixes the action name and the audited
    * object id, so the transaction refuses a row that appeared in between.
@@ -51,6 +59,10 @@ export interface UpsertDeliveryMethodResult {
   /** True when the transaction created the row — the caller binds a new method to a channel. */
   readonly created: boolean;
 }
+
+/** The statuses a new method is created with when the caller names none. */
+const DEFAULT_STATUS_ON_SUCCESS = 'shipment_sent';
+const DEFAULT_STATUS_ON_FAILURE = 'processing';
 
 export function makeUpsertDeliveryMethodCommand(
   input: UpsertDeliveryMethodInput,
@@ -72,6 +84,20 @@ export function makeUpsertDeliveryMethodCommand(
         );
       }
       const before = row === null ? null : deliveryMethodAuditState(row);
+      assertOrderStatusReferences(
+        (
+          [
+            ['statusOnSuccess', body.statusOnSuccess, row?.statusOnSuccess, DEFAULT_STATUS_ON_SUCCESS],
+            ['statusOnFailure', body.statusOnFailure, row?.statusOnFailure, DEFAULT_STATUS_ON_FAILURE],
+          ] as const
+        ).map(([field, sent, stored, fallback]) => ({
+          field,
+          value: sent ?? stored ?? fallback,
+          stored: stored ?? null,
+          sent: sent !== undefined,
+        })),
+        input.orderStatuses,
+      );
 
       // The adapter is set at registration time and rarely changed; preserve an
       // existing row's adapter unless the body explicitly overrides it. A new
@@ -127,8 +153,8 @@ export function makeUpsertDeliveryMethodCommand(
           currency: body.currency,
           adapter,
           status: body.status ?? 'active',
-          statusOnSuccess: body.statusOnSuccess ?? 'shipment_sent',
-          statusOnFailure: body.statusOnFailure ?? 'processing',
+          statusOnSuccess: body.statusOnSuccess ?? DEFAULT_STATUS_ON_SUCCESS,
+          statusOnFailure: body.statusOnFailure ?? DEFAULT_STATUS_ON_FAILURE,
         });
         em.persist(row);
       }

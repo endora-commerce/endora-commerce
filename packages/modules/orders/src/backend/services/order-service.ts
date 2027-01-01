@@ -202,7 +202,6 @@ import type {
   DeliveryMethodRecord,
   EmailMailerPort,
   OrderStatusActor,
-  OrderStatusRegistry,
   OrganizationDetailsPort,
   OrganizationRecord,
   OrganizationRestrictionPort,
@@ -703,10 +702,12 @@ export class OrderService {
   private readonly accessService: OrderAccessService | null;
 
   /**
-   * The two method modules' registries and the order-status references, held
-   * as **accessors** rather than as values (D-228).
+   * The two method modules' registries, held as **accessors** rather than as
+   * values (D-228). (A third, `payment_methods`' order-status registry, went with
+   * issue #3976: the status a method names is judged against this module's own
+   * graph, {@link statusGraph}.)
    *
-   * All three are plain container registrations another module owns, and this
+   * Both are plain container registrations another module owns, and this
    * module declares each `degrades-without`. Holding the resolved value meant
    * two things at once: the container was asked while `orders`' plugin was
    * being registered, so an owner the composition never installed threw before
@@ -714,7 +715,7 @@ export class OrderService {
    * switching `payment_methods` or `delivery_methods` off left placement
    * dispatching through a table the module had already captured.
    *
-   * The three getters below keep every read site unchanged — each is still
+   * The two getters below keep every read site unchanged — each is still
    * `this.paymentAdapters?.get(...)` — while moving the question to the read.
    * `null` and `undefined` mean the same thing here and both take the
    * no-adapter path the declaration's `whenAbsent` sentence describes.
@@ -722,19 +723,14 @@ export class OrderService {
   private readonly paymentAdaptersAccessor:
     | (() => PaymentAdapterRegistryPort | null)
     | undefined;
-  private readonly statusGraph: (() => Promise<Pick<OrderStatusGraph, 'canTransition'>>) | undefined;
+  private readonly statusGraph: (() => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>) | undefined;
   private readonly creditAvailability: CreditAvailabilityReadPort | undefined;
-  private readonly orderStatusRegistryAccessor: (() => OrderStatusRegistry | null) | undefined;
   private readonly shippingAdaptersAccessor:
     | (() => ShippingAdapterRegistryPort | null)
     | undefined;
 
   private get paymentAdapters(): PaymentAdapterRegistryPort | undefined {
     return this.paymentAdaptersAccessor?.() ?? undefined;
-  }
-
-  private get orderStatusRegistry(): OrderStatusRegistry | undefined {
-    return this.orderStatusRegistryAccessor?.() ?? undefined;
   }
 
   private get shippingAdapters(): ShippingAdapterRegistryPort | undefined {
@@ -825,12 +821,11 @@ export class OrderService {
     accessService?: OrderAccessService,
     paymentDeps?: {
       /**
-       * Accessors, not values (D-228) — see the three fields above. An owner
+       * Accessors, not values (D-228) — see the two fields above. An owner
        * that is not effectively present answers `null`, which is the same
        * no-adapter path an omitted accessor takes.
        */
       paymentAdapters?: () => PaymentAdapterRegistryPort | null;
-      orderStatusRegistry?: () => OrderStatusRegistry | null;
       shippingAdapters?: () => ShippingAdapterRegistryPort | null;
       mailer?: EmailMailerPort;
       confirmationRenderers?: () => OrderConfirmationRenderers;
@@ -870,8 +865,12 @@ export class OrderService {
        * itself refuses to run without it.
        */
       commandBus?: Pick<CommandBus, 'run'>;
-      /** The lifecycle, for the status of an order placed with nothing to pay (issue #3575). */
-      statusGraph?: () => Promise<Pick<OrderStatusGraph, 'canTransition'>>;
+      /**
+       * The lifecycle: the status of an order placed with nothing to pay (issue
+       * #3575), and whether the pending status a payment method names exists
+       * (issue #3976).
+       */
+      statusGraph?: () => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>;
       /** Whether an organization has credit at all, for the same order. */
       creditAvailability?: CreditAvailabilityReadPort;
       log?: PlatformLogger;
@@ -919,7 +918,6 @@ export class OrderService {
     this.neighbours = paymentDeps.neighbours;
     this.accessService = accessService ?? null;
     this.paymentAdaptersAccessor = paymentDeps?.paymentAdapters;
-    this.orderStatusRegistryAccessor = paymentDeps?.orderStatusRegistry;
     this.shippingAdaptersAccessor = paymentDeps?.shippingAdapters;
     this.mailer = paymentDeps?.mailer;
     this.confirmationRenderers = paymentDeps?.confirmationRenderers;
@@ -1304,11 +1302,17 @@ export class OrderService {
   /**
    * Feature 034 — resolve a payment method's `statusOnPending` into a valid
    * order status. Returns `undefined` (keep the entity default `new`) when the
-   * reference is empty or, with a registry wired, not a known order status.
+   * reference is empty or not a status this module's configured graph holds.
+   *
+   * Issue #3976: asked of the graph, not of `payment_methods`' enum-backed
+   * registry, which knew no status the shop added — an order placed with a
+   * method pending in one fell back to `new` — and kept every seeded status the
+   * shop deleted. Without a graph wired (a hand-built placement rig) the
+   * reference is taken as it is, as it was without a registry.
    */
-  private resolvePendingStatus(ref: string | undefined): Order['status'] | undefined {
+  private async resolvePendingStatus(ref: string | undefined): Promise<Order['status'] | undefined> {
     if (!ref) return undefined;
-    if (this.orderStatusRegistry && !this.orderStatusRegistry.has(ref)) return undefined;
+    if (this.statusGraph && !(await this.statusGraph()).has(ref)) return undefined;
     return ref as Order['status'];
   }
 
@@ -3151,7 +3155,7 @@ export class OrderService {
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
         const nothingToPay = compareDecimals(money.total, 0) === 0;
-        const pendingStatus = this.resolvePendingStatus(paymentMethod.statusOnPending) ?? ORDER_STATUS_INITIAL;
+        const pendingStatus = (await this.resolvePendingStatus(paymentMethod.statusOnPending)) ?? ORDER_STATUS_INITIAL;
         const placedStatus = nothingToPay
           ? await this.settledStatus(pendingStatus, paymentMethod.statusOnSuccess)
           : pendingStatus;
@@ -3279,7 +3283,7 @@ export class OrderService {
             additionalPrice: Number(money.paymentSurcharge),
           },
           // Feature 034 — the method's statusOnPending drives the initial order
-          // status (validated against the OrderStatusRegistry when wired; falls
+          // status (validated against the configured graph, issue #3976; falls
           // back to the entity default 'new' otherwise).
           status: placedStatus,
           ...(nothingToPay ? { paymentStatus: 'paid' as const } : {}),

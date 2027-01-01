@@ -37,6 +37,7 @@ import {
   type OrderStatusOption,
 } from '../api/payment-methods-client.js';
 import { resolveAdminPaymentMethodRenderer } from '../renderers/registry.js';
+import { isDeletedOrderStatus, OrderStatusSelect } from '../components/OrderStatusSelect.js';
 
 const KINDS = ['bank_transfer', 'pickup', 'credit_limit', 'gateway'] as const;
 
@@ -72,7 +73,9 @@ export function PaymentMethodsPage(): ReactNode {
   const highlight = searchParams.get('highlight');
   const highlightedRow = useRef<HTMLTableRowElement | null>(null);
   const [rows, setRows] = useState<AdminPaymentMethod[]>([]);
-  const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>([]);
+  // `null`: the list could not be read (issue #3976) — the pickers are disabled
+  // and the stored codes shown as they are; the list of methods still loads.
+  const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[] | null>([]);
   const [adapters, setAdapters] = useState<string[]>([]);
   const [currencies, setCurrencies] = useState<CurrencyOptions>({ kind: 'loading' });
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
@@ -122,7 +125,7 @@ export function PaymentMethodsPage(): ReactNode {
       try {
         const [methods, statuses, adapterKeys] = await Promise.all([
           paymentMethodsClient.list(),
-          paymentMethodsClient.orderStatuses(),
+          paymentMethodsClient.orderStatuses().catch(() => null),
           paymentMethodsClient.adapters().catch(() => [] as string[]),
         ]);
         setRows(methods);
@@ -363,6 +366,7 @@ export function PaymentMethodsPage(): ReactNode {
                         </Badge>
                       )}
                       <AvailabilityNote method={r} />
+                      <DeletedStatusNote method={r} orderStatuses={orderStatuses} />
                     </div>
                   </TableCell>
                   {canWrite ? (
@@ -446,6 +450,25 @@ function AvailabilityNote({ method }: { method: AdminPaymentMethod }): ReactNode
   );
 }
 
+/**
+ * Issue #3976 — the method names an order status the shop has since deleted.
+ * A payment then cannot move its order there; the form says which field, and
+ * the upgrade note's query lists every such method.
+ */
+function DeletedStatusNote({
+  method,
+  orderStatuses,
+}: {
+  method: AdminPaymentMethod;
+  orderStatuses: OrderStatusOption[] | null;
+}): ReactNode {
+  const tm = useTranslation('payment_methods');
+  const stale = [method.statusOnPending, method.statusOnSuccess, method.statusOnFailure].some((code) =>
+    isDeletedOrderStatus(code, orderStatuses),
+  );
+  return stale ? <Badge variant="warning">{tm('methods.orderStatus.deletedInList')}</Badge> : null;
+}
+
 interface UpsertFormValue {
   code: string;
   /** Every language the form holds — the stored ones it does not draw included (#2600). */
@@ -481,15 +504,17 @@ function UpsertDialog({
   adapters: string[];
   onSubmit: (input: UpsertFormValue) => Promise<void>;
   onClose: () => void;
-  orderStatuses: OrderStatusOption[];
+  orderStatuses: OrderStatusOption[] | null;
   salesChannels: MethodSalesChannelOptions;
   currencies: CurrencyOptions;
   onRetryCurrencies: () => Promise<void>;
 }): ReactNode {
   const t = useTranslation('core');
+  const tm = useTranslation('payment_methods');
   const formId = useId();
   const errorId = `${formId}-error`;
   const currencyNoteId = `${formId}-currency-note`;
+  const statusHelpId = `${formId}-status-help`;
   const isEdit = initial !== null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -556,17 +581,14 @@ function UpsertDialog({
     value: string,
     setValue: (v: string) => void,
   ): ReactNode => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Select id={id} value={value} onChange={(e): void => setValue(e.target.value)}>
-        <option value="">—</option>
-        {orderStatuses.map((s) => (
-          <option key={s.code} value={s.code}>
-            {s.label}
-          </option>
-        ))}
-      </Select>
-    </div>
+    <OrderStatusSelect
+      id={id}
+      label={label}
+      value={value}
+      onChange={setValue}
+      statuses={orderStatuses}
+      emptyLabel="—"
+    />
   );
 
   return (
@@ -719,8 +741,16 @@ function UpsertDialog({
           />
         </div>
         {/* The three order-status mappings are one decision, so they are one group (Chunking). */}
-        <fieldset className="space-y-3">
+        <fieldset className="space-y-3" aria-describedby={statusHelpId}>
           <legend className="text-sm font-medium">{t('legacyMethods.payment.statusGroup')}</legend>
+          <p id={statusHelpId} className="text-sm text-muted-foreground">
+            {tm('methods.orderStatus.help')}
+          </p>
+          {orderStatuses === null ? (
+            <Alert>
+              <AlertDescription>{tm('methods.orderStatus.unavailable')}</AlertDescription>
+            </Alert>
+          ) : null}
           <div className="grid gap-4 md:grid-cols-2">
             {statusSelect('pmsop', t('legacyMethods.fields.statusOnPending'), statusOnPending, setStatusOnPending)}
             {statusSelect('pmsos', t('legacyMethods.fields.statusOnSuccess'), statusOnSuccess, setStatusOnSuccess)}

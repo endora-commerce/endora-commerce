@@ -25,8 +25,8 @@ import {
  * invalidation via the Redis lifecycle channel is a follow-up; a single backend
  * process is correct today.)
  *
- * `OrderStatusRegistry` (features 034/035) can delegate `has()`/`list()` here so
- * payment/shipment `statusOn*` references validate against the configurable set.
+ * Payment and delivery methods' `statusOn*` references are validated against
+ * the same graph, through `OrderReadPort.listStatusDefinitions` (issue #3976).
  */
 export class OrderStatusGraphService {
   private cached: OrderStatusGraph | null = null;
@@ -84,7 +84,7 @@ export class OrderStatusGraphService {
     return graph;
   }
 
-  /** True when `code` is a configured status — for the OrderStatusRegistry port. */
+  /** True when `code` is a configured status. */
   async hasStatus(code: string): Promise<boolean> {
     return (await this.loadGraph()).has(code);
   }

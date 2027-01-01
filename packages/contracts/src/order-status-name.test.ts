@@ -34,6 +34,11 @@ describe('orderStatusName', () => {
   it('skips an empty entry rather than rendering a blank badge', () => {
     expect(orderStatusName({ code: 'new', name: { pl: '', en: 'New' } }, 'pl')).toBe('New');
   });
+
+  it('skips a blank entry too, as the copy `projects` kept did (#3976)', () => {
+    expect(orderStatusName({ code: 'new', name: { pl: '   ', en: 'New' } }, 'pl')).toBe('New');
+    expect(orderStatusName({ code: 'blank', name: { de: '   ' }, defaultName: '' }, 'de')).toBe('blank');
+  });
 });
 
 describe('orderStatusName — published by the barrel (#3976)', () => {

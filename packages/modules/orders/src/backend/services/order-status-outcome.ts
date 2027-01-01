@@ -10,6 +10,8 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import type { CallerOptions } from '@endora-commerce/platform/commands';
 import { Order } from '../entities/order.entity.js';
+import type { OrderStatusGraph } from '../domain/order-status-graph.js';
+import { isAutomaticStatusSource, recordAutomaticStatusNote } from './automatic-status-note.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
 import type { OrderTransitionService } from './order-transition-service.js';
 
@@ -28,13 +30,23 @@ import type { OrderTransitionService } from './order-transition-service.js';
  * transition, so the two are indistinguishable once thrown — deciding
  * `unknown_status` and `not_permitted` against the graph up front leaves the
  * `catch` with exactly one meaning left: a before-guard's veto. Every refusal
- * is decided before anything is written, so a refusal writes and audits
+ * is decided before anything is written, so a refusal moves and audits
  * nothing, and `already_there` records nothing either.
+ *
+ * **One refusal leaves a note** (issue #3976): an `unknown_status` or
+ * `not_permitted` asked by a payment or a shipment (`caller.source`) writes the
+ * internal system note of `automatic-status-note.ts`, on a transaction of its
+ * own opened for the refusal, unless the order is already further on. The
+ * caller's money is committed before it asks, so a note that cannot be written
+ * is logged and the refusal answered regardless — an exception here would send
+ * the provider's webhook round again to write a comment.
  */
 export interface OrderStatusOutcomeDeps {
   readonly emFactory: () => EntityManager;
   readonly transitions: () => Pick<OrderTransitionService, 'apply'>;
   readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
+  /** Where a note that could not be written is reported; absent, nowhere. */
+  readonly log?: { warn(details: object, message: string): void };
 }
 
 export async function applyStatusAsOutcome(
@@ -65,9 +77,11 @@ export async function applyStatusAsOutcome(
 
   const graph = await deps.graph().loadGraph();
   if (!graph.has(to)) {
+    await noteRefusal(deps, graph, input, 'unknown_status', from);
     return { applied: false, reason: 'unknown_status', from, detail: `"${to}" is not a configured order status.` };
   }
   if (!graph.canTransition(from, to)) {
+    await noteRefusal(deps, graph, input, 'not_permitted', from);
     return {
       applied: false,
       reason: 'not_permitted',
@@ -96,6 +110,38 @@ export async function applyStatusAsOutcome(
   }
 
   return { applied: true, from, to };
+}
+
+/**
+ * The note of a refused automatic move (issue #3976). Only a payment's or a
+ * shipment's refusal is noted; everyone else reads the outcome themselves.
+ */
+async function noteRefusal(
+  deps: OrderStatusOutcomeDeps,
+  graph: OrderStatusGraph,
+  input: { orderId: string; to: string; caller?: CallerOptions },
+  refusal: 'unknown_status' | 'not_permitted',
+  from: string,
+): Promise<void> {
+  const source = input.caller?.source;
+  if (!isAutomaticStatusSource(source)) return;
+  if (graph.hasMovedPast(from, input.to)) return;
+  try {
+    await deps
+      .emFactory()
+      .transactional((tx) =>
+        recordAutomaticStatusNote(tx, graph, { orderId: input.orderId, source, refusal, to: input.to, from }),
+      );
+  } catch (error) {
+    // The narrow tolerance is the note's alone: the order is untouched and the
+    // caller's settlement is already committed, so the refusal is answered as
+    // it would have been without the note. A module switched off is not this.
+    rethrowIfModuleDisabled(error);
+    deps.log?.warn(
+      { orderId: input.orderId, source, to: input.to, from, refusal, error },
+      'orders: the note that an automatic status change could not be made was not written; the refusal stands',
+    );
+  }
 }
 
 /** The `source` codes {@link OrderStatusActor} can carry on the status events. */

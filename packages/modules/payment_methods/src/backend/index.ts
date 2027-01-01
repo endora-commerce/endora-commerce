@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
-import { ERROR_CODES, type CurrencyReadPort, type PaymentMethodReadPort, type PaymentReadPort, type RelatedPayerPolicyPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CurrencyReadPort, type OrderReadPort, type OrderStatusDefinitionRecord, type PaymentMethodReadPort, type PaymentReadPort, type RelatedPayerPolicyPort } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -17,7 +17,6 @@ import {
   registerPaymentMethodsAdminRoutes,
   registerPaymentMethodsPublicRoutes,
 } from './routes.js';
-import { EnumOrderStatusRegistry } from './services/order-status-registry.port.js';
 import { PaymentMethodEligibilityService } from './services/payment-method-eligibility.js';
 import { PaymentMethodReadService } from './services/payment-method-read-port.js';
 import { paymentAdapterRegistry } from './services/registry-singleton.js';
@@ -95,7 +94,6 @@ export interface PaymentMethodsCradle {
   };
   readonly paymentAdapterRegistry: typeof paymentAdapterRegistry;
   readonly paymentMethodEligibility: PaymentMethodEligibilityService;
-  readonly paymentOrderStatusRegistry: EnumOrderStatusRegistry;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -149,16 +147,14 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
-    paymentOrderStatusRegistry: ctx.asFunction(() => new EnumOrderStatusRegistry()).singleton(),
-
   });
 
   /**
    * Feature 075, Phase P — the row-level read model.
    *
-   * A **port**, unlike the two registrations above. The distinction is the one
-   * the deactivation-consequence ledger draws: the two registries are
-   * contribution seams whose absent-owner policy lives inside them and whose
+   * A **port**, unlike the registrations above. The distinction is the one
+   * the deactivation-consequence ledger draws: the adapter registry is a
+   * contribution seam whose absent-owner policy lives inside it and whose
    * edges classify as `contributes`, so a gate over the registration would
    * withdraw the table rather than one contributor's entry. A read of this
    * module's own table is nothing of the kind — with `payment_methods` off, a
@@ -191,7 +187,6 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdminAny,
       paymentAdapterRegistry: registry,
       paymentMethodEligibility,
-      paymentOrderStatusRegistry,
     } = ctx.cradle<PaymentMethodsCradle>();
     // `lazyPort`, by its literal name, as `catalog` reads the same port
     // (`module-composition.md` §3). The routes hold the proxy, not the port.
@@ -259,6 +254,19 @@ export function registerModule(ctx: ModuleContext): void {
      * reverse would close a cycle — and acknowledging it would keep the bind
      * and make `payments.enabled` unusable.
      */
+    /**
+     * Issue #3976 — the order statuses a method may name, asked of `orders` per
+     * call. `null` while `orders` is not effectively present, which the routes
+     * answer with `503 ORDER_STATUSES_UNAVAILABLE` for the list and a degrade
+     * for a save (a save keeping every stored status passes). `orders` declares
+     * itself non-deactivatable, so that state is a composition that never
+     * installed it — the manifest's `degrades-without` says what happens then.
+     */
+    const orderStatuses = async (): Promise<OrderStatusDefinitionRecord[] | null> =>
+      effectiveState.isPresent('orders')
+        ? lazyPort<OrderReadPort>(ctx, 'orderReadPort').listStatusDefinitions()
+        : null;
+
     const paymentRead = (): PaymentReadPort | null =>
       effectiveState.isPresent('payments')
         ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort')
@@ -274,7 +282,7 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdminAny,
       commandBus: ctx.cradle<PaymentMethodsCradle>().commandBus,
       registry,
-      orderStatusRegistry: paymentOrderStatusRegistry,
+      orderStatuses,
       paymentRead,
       salesChannelMembership: membership,
       resolveAuditActor: (request) =>

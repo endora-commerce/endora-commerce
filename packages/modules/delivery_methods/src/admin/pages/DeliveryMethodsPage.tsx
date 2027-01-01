@@ -23,6 +23,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { useAdminZone, AdminZone } from '@endora-commerce/admin-kit/zones';
+import { orderStatusName } from '@endora-commerce/contracts';
 
 import {
   deliveryMethodsClient,
@@ -31,6 +32,7 @@ import {
   type OrderStatusOption,
 } from '../api/delivery-methods-client.js';
 import { resolveAdminDeliveryMethodRenderer } from '../renderers/registry.js';
+import { isDeletedOrderStatus, OrderStatusSelect } from '../components/OrderStatusSelect.js';
 
 const rowId = (row: AdminDeliveryMethod): string => row.id;
 
@@ -126,7 +128,9 @@ export function DeliveryMethodsPage(): ReactNode {
     requiredPermission: 'delivery_methods:write',
   });
   const [rows, setRows] = useState<AdminDeliveryMethod[]>([]);
-  const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>([]);
+  // `null`: the list could not be read (issue #3976) — the pickers are disabled
+  // and the stored codes shown as they are; the list of methods still loads.
+  const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[] | null>([]);
   const [adapters, setAdapters] = useState<DeliveryMethodAdapterOption[]>([]);
   const [adaptersState, setAdaptersState] = useState<AdaptersState>('loading');
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
@@ -155,7 +159,7 @@ export function DeliveryMethodsPage(): ReactNode {
           // gated `requireAdminAny(['payment_methods:read', 'delivery_methods:read'])`
           // since this module took its own codes, so the read code that opened this
           // screen also opens the status list.
-          deliveryMethodsClient.orderStatuses().catch(() => [] as OrderStatusOption[]),
+          deliveryMethodsClient.orderStatuses().catch(() => null),
           // `null` rather than `[]` on a failure: the form says "could not load"
           // and offers a retry, where an empty list would say "none installed".
           deliveryMethodsClient.adapters().catch(() => null),
@@ -231,9 +235,9 @@ export function DeliveryMethodsPage(): ReactNode {
     [t, confirm, clearStatus, removalFocus],
   );
 
-  /** An order status as the operator reads it: its label where the list has one, else its code. */
+  /** An order status by the shop's name for it in the admin's language, else its code (issue #3976). */
   const statusLabel = (code: string): string =>
-    orderStatuses.find((s) => s.code === code)?.label ?? code;
+    orderStatusName(orderStatuses?.find((s) => s.code === code), language, code);
 
   if (!canRead) {
     return (
@@ -320,6 +324,12 @@ export function DeliveryMethodsPage(): ReactNode {
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {statusLabel(r.statusOnSuccess)} / {statusLabel(r.statusOnFailure)}
+                    {isDeletedOrderStatus(r.statusOnSuccess, orderStatuses) ||
+                    isDeletedOrderStatus(r.statusOnFailure, orderStatuses) ? (
+                      <div className="mt-1">
+                        <Badge variant="warning">{tm('methods.orderStatus.deletedInList')}</Badge>
+                      </div>
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     <MethodSalesChannelsCell
@@ -476,7 +486,7 @@ function UpsertDialog({
   editing: AdminDeliveryMethod | null;
   onSubmit: (input: UpsertFormValue) => Promise<void>;
   onClose: () => void;
-  orderStatuses: OrderStatusOption[];
+  orderStatuses: OrderStatusOption[] | null;
   adapters: DeliveryMethodAdapterOption[];
   adaptersState: AdaptersState;
   onRetryAdapters: () => void;
@@ -484,6 +494,7 @@ function UpsertDialog({
 }): ReactNode {
   const t = useTranslation('core');
   const tm = useTranslation('delivery_methods');
+  const { language } = useTranslationContext();
   const adapterLabel = useAdapterLabel();
   const formId = useId();
   const errorId = `${formId}-error`;
@@ -515,9 +526,10 @@ function UpsertDialog({
     editing?.salesChannelIds ?? [],
   );
 
-  /** An order status as the operator reads it: its label where the list has one, else its code. */
+  /** An order status by the shop's name for it in the admin's language, else its code (issue #3976). */
   const statusLabel = (statusCode: string): string =>
-    orderStatuses.find((s) => s.code === statusCode)?.label ?? statusCode;
+    orderStatusName(orderStatuses?.find((s) => s.code === statusCode), language, statusCode);
+  const statusHelpId = 'dstatus-help';
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
@@ -552,17 +564,14 @@ function UpsertDialog({
     setValue: (v: string) => void,
     fallback: string,
   ): ReactNode => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Select id={id} value={value} onChange={(e): void => setValue(e.target.value)}>
-        <option value="">{tm('methods.fields.statusDefault', { status: statusLabel(fallback) })}</option>
-        {orderStatuses.map((s) => (
-          <option key={s.code} value={s.code}>
-            {s.label}
-          </option>
-        ))}
-      </Select>
-    </div>
+    <OrderStatusSelect
+      id={id}
+      label={label}
+      value={value}
+      onChange={setValue}
+      statuses={orderStatuses}
+      emptyLabel={tm('methods.fields.statusDefault', { status: statusLabel(fallback) })}
+    />
   );
 
   return (
@@ -704,8 +713,16 @@ function UpsertDialog({
           />
         </div>
         {/* The two order-status mappings are one decision, so they are one group (Chunking). */}
-        <fieldset className="space-y-3">
+        <fieldset className="space-y-3" aria-describedby={statusHelpId}>
           <legend className="text-sm font-medium">{tm('methods.statusGroup')}</legend>
+          <p id={statusHelpId} className="text-sm text-muted-foreground">
+            {tm('methods.orderStatus.help')}
+          </p>
+          {orderStatuses === null ? (
+            <Alert>
+              <AlertDescription>{tm('methods.orderStatus.unavailable')}</AlertDescription>
+            </Alert>
+          ) : null}
           <div className="grid gap-4 md:grid-cols-2">
             {statusSelect(
               'dsuccess',

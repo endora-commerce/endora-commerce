@@ -88,6 +88,19 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'orders',
+      name: 'orderReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the order statuses of a delivery method cannot be changed; a method is saved with the statuses it has',
+      reason:
+        'Issue #3976 — the order statuses a method may name are the shop`s own, read through ' +
+        '`listStatusDefinitions` for the check on save. `backend.ts` asks `effectiveState.isPresent("orders")` ' +
+        'per call and a save that changes a status is refused `503 ORDER_STATUSES_UNAVAILABLE`. Not ' +
+        '`dependencies`: configuring a delivery method needs no order, and `orders` is non-deactivatable, so ' +
+        'the absent state is a composition that never installed it.',
+    },
+    {
       moduleId: 'shipments',
       name: 'shipmentUsagePort',
       kind: 'degrades-without',

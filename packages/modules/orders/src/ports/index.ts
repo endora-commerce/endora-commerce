@@ -23,8 +23,8 @@
  * module to move.
  *
  * Every ordinary read and write of an order is published in
- * `@endora-commerce/contracts` — `OrderReadPort`, `OrderCommandPort`,
- * `OrderStatusRegistry` — and belongs there. What lands here is only what
+ * `@endora-commerce/contracts` — `OrderReadPort`, `OrderCommandPort` — and
+ * belongs there. What lands here is only what
  * cannot: the qualifying test D-171 states is not *"is this a real published
  * port"* but *"does this signature stop the interface living in
  * `packages/contracts`"*, and an `EntityManager` parameter does, because

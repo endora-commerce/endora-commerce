@@ -32,6 +32,11 @@
   "methods.columns.statuses": "Order status on success / failure",
   "methods.statusGroup": "Order status changes",
   "settingLabels.delivery_methods.enabled.name": "Delivery methods enabled",
+  "methods.orderStatus.help": "Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them.",
+  "methods.orderStatus.deleted": "Deleted status ({code})",
+  "methods.orderStatus.deletedWarning": "The order status \"{code}\" has been deleted. Choose another status — the method cannot be saved with this one.",
+  "methods.orderStatus.unavailable": "The order statuses cannot be read right now. The statuses are kept as they are; to change one, try again later.",
+  "methods.orderStatus.deletedInList": "Uses a deleted order status",
   "module.name": "Delivery methods",
   "module.description": "Shipping/delivery method definitions and per-channel availability."
 }

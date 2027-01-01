@@ -6,7 +6,6 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { InMemoryMailer } from '../../../../../packages/modules/email/src/backend/services/mailer.js';
 import { OrderService, type OrderEventBus } from '../../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { caseDefaultRefunds } from '../../../../../packages/modules/returns/dist/backend/domain/refund-math.js';
 import { refundOrderOf } from '../../../../../packages/modules/returns/dist/backend/services/default-refund-service.js';
@@ -505,7 +504,6 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
           return rate;
         },
         paymentAdapters: () => registry,
-        orderStatusRegistry: () => new EnumOrderStatusRegistry(),
         mailer,
         // An order-level discount, as the promotions engine answers one.
         ...(v.discount
