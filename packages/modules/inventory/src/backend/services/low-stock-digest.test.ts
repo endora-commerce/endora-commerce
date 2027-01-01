@@ -12,7 +12,7 @@ import type { PuckDataTree } from '@endora-commerce/email-components/schema/enve
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { LOW_STOCK_DIGEST_DEFAULT, STOCK_SYNC_VARIANTS_DEFAULT } from '../email-templates/transactional-defaults.js';
+import { LOW_STOCK_ALERT_DEFAULT, LOW_STOCK_DIGEST_DEFAULT, STOCK_SYNC_VARIANTS_DEFAULT } from '../email-templates/transactional-defaults.js';
 import { LOW_STOCK_DIGEST_PRODUCTS_MAX, LowStockAlertService } from './low-stock-alert-service.js';
 
 /**
@@ -28,13 +28,15 @@ interface Stored {
   onHand: number;
   lowStockThreshold: number | null;
   manageStock?: boolean;
+  /** With thresholds per warehouse (issue #4013): what each has now, and its threshold. */
+  warehouses?: Record<string, { onHand: number; threshold: number | null }>;
 }
 
 const bundle = (language: 'en' | 'pl'): Record<string, string> =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
 
 function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl'; perVariant?: string[]; settingsFail?: boolean } = {}) {
-  const products = stored.map((p) => ({ manageStock: true, ...p }));
+  const products = stored.map((p) => ({ manageStock: true, lowStockThresholdMode: p.warehouses ? 'per_warehouse' : 'cumulative', ...p }));
   const mails: EmailMailerSendInput[] = [];
   const templates: TemplateEmailSendInput[] = [];
   const reads: string[][] = [];
@@ -43,7 +45,19 @@ function harness(stored: Stored[], options: { template?: boolean; language?: 'en
       // The products that count stock per variant (issue #3558).
       if (!sql.includes('on_hand')) return (options.perVariant ?? []).map((id) => ({ product_id: id }));
       const asked = JSON.parse(ids) as string[];
-      return products.filter((p) => asked.includes(p.id)).map((p) => ({ product_id: p.id, on_hand: String(p.onHand) }));
+      return products
+        .filter((p) => asked.includes(p.id))
+        .flatMap((p) =>
+          Object.entries(p.warehouses ?? { w: { onHand: p.onHand, threshold: null } }).map(([id, { onHand, threshold }]) => ({
+            product_id: p.id,
+            warehouse_id: id,
+            code: id,
+            name: `Warehouse ${id.toUpperCase()}`,
+            on_hand: String(onHand),
+            explicit_threshold: threshold,
+            default_threshold: null,
+          })),
+        );
     },
   };
   const catalog = {
@@ -186,9 +200,6 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
 
   it('leaves the event of a synchronised level to the digest, and still alerts on a manual change', async () => {
     const h = harness([product(1, 3)]);
-    vi.spyOn(h.service as unknown as { emFactory: () => unknown }, 'emFactory').mockReturnValue({
-      execute: async (sql: string) => (sql.includes('on_hand') ? [{ on_hand: '3' }] : []),
-    });
     const payload = { ...change(1, 10, 3), warehouseId: 'w', variantId: null };
 
     await h.service.handleAdjusted({ ...payload, syncId: 'run-7' });
@@ -232,6 +243,111 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
 
     const { moreCount: _none, ...digest } = variables['digest'] as Record<string, unknown>;
     expect(renderDirectives(renderEmailText(content), { digest })).not.toContain('…');
+  });
+});
+
+describe('thresholds per warehouse (issue #4013)', () => {
+  /** West fell to its threshold and East to 0; North was low before, South has plenty. */
+  const split: Stored = {
+    ...product(1, 105, 999),
+    warehouses: {
+      west: { onHand: 4, threshold: 5 },
+      east: { onHand: 0, threshold: 2 },
+      north: { onHand: 1, threshold: 3 },
+      south: { onHand: 100, threshold: 10 },
+    },
+  };
+  const ofRun = {
+    ...change(1, 121, 105),
+    warehouses: [
+      { warehouseId: 'west', before: 10, after: 4 },
+      { warehouseId: 'east', before: 9, after: 0 },
+      { warehouseId: 'north', before: 2, after: 1 },
+    ],
+  };
+  const shipped = (content: Record<string, unknown>, language: string, variables: unknown): { html: string; text: string } => {
+    const tree = (content['languages'] as Record<string, PuckDataTree>)[language]!;
+    return {
+      html: renderDirectives(renderEmailHtml(tree), variables as Record<string, unknown>, { escape: true }),
+      text: renderDirectives(renderEmailText(tree), variables as Record<string, unknown>),
+    };
+  };
+
+  it('names the warehouses a run took to their threshold, with the quantity and threshold of each', async () => {
+    const h = harness([split, product(2, 2)]);
+    await h.service.sendDigest('run', [ofRun, change(2, 9, 2)]);
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]!.text).toContain(
+      '\n\nProduct 1 (SKU SKU-001), per warehouse:\n  Warehouse WEST: 4, threshold 5\n  Warehouse EAST: 0, threshold 2\nProduct 2 (SKU SKU-002): 2, threshold 5\n',
+    );
+  });
+
+  it('sees a warehouse that fell while the total rose, and says nothing of one that only rose', async () => {
+    const moved = { ...product(1, 24), warehouses: { west: { onHand: 4, threshold: 5 }, east: { onHand: 20, threshold: 30 } } };
+    const h = harness([moved]);
+    await h.service.sendDigest('run', [
+      { ...change(1, 16, 24), warehouses: [{ warehouseId: 'west', before: 10, after: 4 }, { warehouseId: 'east', before: 6, after: 20 }] },
+    ]);
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]!.text).toContain('WEST: 4');
+    expect(h.mails[0]!.text).not.toContain('EAST');
+  });
+
+  it('leaves out a product of a message put in the queue before the warehouses were in it', async () => {
+    const h = harness([split]);
+    await h.service.sendDigest('run', [change(1, 121, 105)]);
+    expect(h.mails).toEqual([]);
+  });
+
+  it('sends one e-mail for a change, in both languages and in the plain text', async () => {
+    const adjusted = { productId: 'p1', warehouseId: 'west', variantId: null, before: 10, after: 4 };
+    const plain = harness([split], { language: 'pl' });
+    await plain.service.handleAdjusted(adjusted);
+    expect(plain.mails).toHaveLength(1);
+    expect(plain.mails[0]!.text).toBe(
+      'Stan produktu „Product 1” (SKU SKU-001) spadł do progu niskiego stanu w tych magazynach:\n\n  Warehouse WEST: 4, próg 5\n\nRazem we wszystkich magazynach: 105\n',
+    );
+
+    const h = harness([split], { template: true });
+    await h.service.handleAdjusted(adjusted);
+    expect(h.templates).toHaveLength(1);
+    const { variables } = h.templates[0]!;
+    expect(variables).toMatchObject({ cumulativeOnHand: 105, threshold: '5 (Warehouse WEST)', warehouseList: 'Warehouse WEST: 4 / 5' });
+    const en = shipped(LOW_STOCK_ALERT_DEFAULT.defaultContent, 'en-US', variables);
+    expect(en.text).toContain('in these warehouses:\n\n  Warehouse WEST: 4, threshold 5\n\nIn all warehouses together: 105');
+    expect(en.text).not.toContain('Cumulative on-hand');
+    expect(en.html).toMatch(/Warehouse WEST: 4, threshold 5<br/);
+    expect(shipped(LOW_STOCK_ALERT_DEFAULT.defaultContent, 'pl-PL', variables).text).toContain('Warehouse WEST: 4, próg 5');
+  });
+
+  it('keeps the e-mail of a product with one threshold as it was', async () => {
+    const h = harness([product(1, 4)], { template: true });
+    await h.service.handleAdjusted({ productId: 'p1', warehouseId: 'w', variantId: null, before: 10, after: 4 });
+    const { text } = shipped(LOW_STOCK_ALERT_DEFAULT.defaultContent, 'en-US', h.templates[0]!.variables);
+    expect(text).toContain('has crossed the low-stock threshold.\n\n  Current cumulative on-hand: 4\n  Threshold: 5');
+    expect(text).not.toContain('warehouses');
+  });
+
+  it('compares with what every warehouse had when the change says so', async () => {
+    const h = harness([split]);
+    const before = { cumulativeBefore: 130, warehousesBefore: [{ warehouseId: 'west', onHand: 4 }, { warehouseId: 'north', onHand: 26 }, { warehouseId: 'south', onHand: 100 }] };
+    await h.service.handleProductStockModeChanged({ productId: 'p1', ...before });
+    await h.service.handleAdjusted({ productId: 'p1', warehouseId: 'west', variantId: null, before: 0, after: 4, ...before });
+    expect(h.mails).toHaveLength(2);
+    for (const { text } of h.mails) expect(text).toMatch(/warehouses:\n\n {2}Warehouse NORTH: 1, threshold 3\n\n/);
+  });
+
+  it('renders the digest with a line per warehouse', async () => {
+    const h = harness([split, product(2, 2)], { template: true });
+    await h.service.sendDigest('run', [ofRun, change(2, 9, 2)]);
+    const { variables } = h.templates[0]!;
+    expect((variables as { digest: { productList: string } }).digest.productList).toBe(
+      'Product 1 (SKU-001): Warehouse WEST 4 / 5, Warehouse EAST 0 / 2\nProduct 2 (SKU-002): 2 / 5',
+    );
+    const { html } = shipped(LOW_STOCK_DIGEST_DEFAULT.defaultContent, 'pl-PL', variables);
+    expect(html).toContain(
+      'Product 1 (SKU SKU-001)<br />– Warehouse WEST: 4, próg 5<br />– Warehouse EAST: 0, próg 2<br />Product 2 (SKU SKU-002): 2, próg 5<br />',
+    );
   });
 });
 

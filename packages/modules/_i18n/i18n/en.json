@@ -1205,7 +1205,7 @@
   "inventory.loading": "Loading…",
   "inventory.lowStock.description": "Products at or below their low-stock threshold.",
   "inventory.lowStock.empty": "No products are currently low on stock",
-  "inventory.lowStock.emptyHint": "Products appear here once their stock falls to the threshold set on them.",
+  "inventory.lowStock.emptyHint": "Products appear here once their stock falls to their low-stock threshold.",
   "inventory.lowStock.error.load": "Failed to load.",
   "inventory.lowStock.title": "Low stock",
   "inventory.lowStock.count": "Products at or below threshold: {count}",

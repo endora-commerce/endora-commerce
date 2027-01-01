@@ -366,6 +366,11 @@ export const manifest = defineModuleManifest({
         { key: 'product.sku', label: 'Product SKU', sampleValue: 'WID-001' },
         { key: 'cumulativeOnHand', label: 'Cumulative on-hand', sampleValue: '3' },
         { key: 'threshold', label: 'Threshold', sampleValue: '5' },
+        {
+          key: 'warehouseList',
+          label: 'With a threshold per warehouse: the warehouses that reached it, one per line: name: on-hand / threshold (empty otherwise)',
+          sampleValue: 'Main warehouse: 3 / 5\nEast warehouse: 0 / 2',
+        },
       ],
     },
     {
@@ -376,7 +381,7 @@ export const manifest = defineModuleManifest({
         { key: 'digest.productCount', label: 'Number of products', sampleValue: '2' },
         {
           key: 'digest.productList',
-          label: 'The products, one per line: name (SKU): on-hand / threshold',
+          label: 'The products, one per line: name (SKU): on-hand / threshold, per warehouse where the thresholds are',
           sampleValue: 'Widget (WID-001): 0 / 5\nGadget (GAD-002): 3 / 10',
         },
         { key: 'digest.moreCount', label: 'Products left out of the list (empty when none)', sampleValue: '12' },

@@ -902,6 +902,41 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect((await upload(csv)).body).not.toContain('stock_counted_per_variant');
     });
 
+    it('names in its one low-stock message the warehouses it took to their threshold (issue #4013)', async () => {
+      vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', `stock-${randomUUID()}@example.test`);
+      const digests = () =>
+        sql<{ kind: string }>(`select kind from email_deliveries where recipient = ?`, [process.env['INVENTORY_LOW_STOCK_RECIPIENT']]);
+      try {
+        const { warehouse: west, shirt } = await shelf(20);
+        const east = await createWarehouse();
+        await setStock(shirt, east.id, null, 20);
+        await sql(`update warehouses set default_low_stock_threshold = 5 where id = ?`, [west.id]);
+        await sql(`update products set manage_stock = true, low_stock_threshold_mode = 'per_warehouse' where id = ?`, [shirt.id]);
+        const both = (inWest: number, inEast: number) =>
+          upload(`product_sku,variant_id,warehouse_code,on_hand\n${shirt.sku},,${west.code},${inWest}\n${shirt.sku},,${east.code},${inEast}\n`);
+        // The total rises from 40 to 64, and West falls to its default threshold.
+        const file = await both(4, 60);
+        expect(file.statusCode, file.body).toBeLessThan(300);
+        await vi.waitFor(async () => expect(await digests()).toEqual([{ kind: 'low_stock_digest' }]));
+        // Still low: nothing more.
+        expect((await both(3, 50)).statusCode).toBeLessThan(300);
+        // The file of one warehouse, for another product beside it that crosses: one message, by then the second.
+        const { shirt: other } = await shelf(1);
+        await setStock(other, west.id, null, 9);
+        await sql(`update products set manage_stock = true where id = ?`, [other.id]);
+        const response = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/inventory/import',
+          cookies: ADMIN,
+          payload: { csv: `sku,onHand\n${shirt.sku},2\n${other.sku},4\n`, warehouseId: west.id },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        await vi.waitFor(async () => expect(await digests()).toHaveLength(2));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     /** The export's header and the rows of `shirts`: the file an operator keeps for these products. */
     async function exported(...shirts: Shirt[]): Promise<string[]> {
       const file = await h.app.inject({ method: 'GET', url: '/api/v1/admin/export/stock.csv', cookies: ADMIN });
@@ -2086,6 +2121,42 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(event).toMatchObject({ cumulativeBefore: 9 });
       await alerts.handleProductStockModeChanged(event as never);
       expect(fired).toHaveBeenCalledTimes(1);
+    });
+
+    it('compares each warehouse with what it had, when the thresholds are per warehouse (issue #4013)', async () => {
+      const { warehouse: west, shirt, alerts, fired } = await watched(20);
+      const east = await createWarehouse();
+      await useWarehouses([west.id, east.id]);
+      await setStock(shirt, east.id, null, 30);
+      await sql(`update products set low_stock_threshold_mode = 'per_warehouse', low_stock_threshold = 999 where id = ?`, [shirt.id]);
+      for (const { id } of [west, east]) {
+        await sql(
+          `insert into product_warehouse_low_stock_thresholds (product_id, warehouse_id, threshold, created_at, updated_at) values (?, ?, 4, now(), now())`,
+          [shirt.id, id],
+        );
+      }
+      const named = (): string[][] =>
+        (fired.mock.calls as unknown as Array<[{ warehouses: Array<{ warehouseId: string }> }]>).map(([row]) => row.warehouses.map((one) => one.warehouseId));
+
+      // The first quantity of a variant: East loses its 30 too.
+      const [switched] = await events('inventory.adjusted.v1', () => setStock(shirt, west.id, shirt.red, 15));
+      expect(switched).toMatchObject({ warehousesBefore: expect.arrayContaining([{ warehouseId: west.id, onHand: 20 }, { warehouseId: east.id, onHand: 30 }]) });
+      await alerts.handleAdjusted(switched as never);
+      // East has the product's own row only, which counts nowhere now.
+      expect(named()).toEqual([[east.id]]);
+
+      const [shared] = await events('inventory.product_stock_shared.v1', () => share(shirt, [{ warehouseId: west.id, onHand: 3 }, { warehouseId: east.id, onHand: 9 }]));
+      await alerts.handleProductStockModeChanged(shared as never);
+      expect(named().slice(1)).toEqual([[west.id]]);
+
+      const [given] = await events('inventory.product_stock_split.v1', () =>
+        split(shirt, [
+          { variantId: shirt.red, warehouseId: west.id, onHand: 2 },
+          { variantId: shirt.blue, warehouseId: east.id, onHand: 1 },
+        ]),
+      );
+      await alerts.handleProductStockModeChanged(given as never);
+      expect(named().slice(2)).toEqual([[east.id]]);
     });
   });
 

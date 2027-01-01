@@ -62,14 +62,14 @@ permission repairs each found in a module page.
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/admin/inventory` | `inventory:read` | Landing KPIs: products tracked, total on-hand, out-of-stock count, low-stock count, per-warehouse totals |
+| `GET /api/v1/admin/inventory` | `inventory:read` | Landing KPIs: products tracked, total on-hand, out-of-stock count, low-stock count, per-warehouse totals. With `?recent=true` the answer may be up to a minute old: the home page asks so, because the read goes through the whole stock |
 | `GET /api/v1/admin/inventory/levels` | `inventory:read` | Per-product roster with cumulative on-hand, per-warehouse breakdown, display band |
 | `PUT /api/v1/admin/inventory/levels` | `inventory:write` | Set absolute on-hand for `(productId, warehouseId, variantId?)`; emits `inventory.adjusted.v1` |
 | `GET /api/v1/admin/inventory/products/:productId/variant-levels` | `inventory:read` | The variants of a product with the stock of each in every warehouse, and how the product counts its stock |
 | `POST /api/v1/admin/inventory/products/:productId/split-stock` | `inventory:write` | Give each variant of a product its own stock, with the quantities of all of them in `levels` |
 | `POST /api/v1/admin/inventory/products/:productId/share-stock` | `inventory:write` | Return a product to stock shared by its variants, with the quantities given in `levels` |
 | `PUT /api/v1/admin/inventory/warehouse-low-stock-thresholds` | `inventory:write` | Per-(product, warehouse) low-stock thresholds |
-| `GET /api/v1/admin/inventory/low-stock` | `inventory:read` | Products whose cumulative on-hand is at-or-below `lowStockThreshold` |
+| `GET /api/v1/admin/inventory/low-stock` | `inventory:read` | Products at their [low-stock threshold](#when-a-product-is-low-on-stock) or below it, 0 included. A product with thresholds per warehouse has `lowStockThreshold` `null` and names the warehouses concerned in `warehouses`. `?limit=` (1–100) answers the first ones only, and `?recent=true` an answer up to a minute old |
 | `GET /api/v1/admin/inventory/thresholds` | `inventory:read` | Read global / per-category / per-product display-band thresholds |
 | `PATCH /api/v1/admin/inventory/thresholds` | `inventory:write` | Update them |
 | `GET /api/v1/admin/warehouses[/:id]` | `inventory:read` | Warehouse list and detail |
@@ -164,7 +164,7 @@ A product's variants either **share** the product's stock or **each have their o
 
 The quantity stored on the product counted nowhere in the meantime and may be long out of date, so it is never put back on sale by itself: a warehouse left out gets 0, and the answer names those warehouses in `zeroedWarehouses`. The variants' quantities are set to 0. Open reservations stay where they are and are taken off the shared quantity. The audit entry `stock_level.share_product_stock` keeps every quantity as it was before. A variant's quantity written at the same moment is either set to 0 with the others or makes the product count per variant again; it is never left where it does not count.
 
-**Alerts.** Both changes compare the total of the product before and after with its low-stock threshold.
+**Alerts.** Both changes compare what the product had before and after, in total or per warehouse, with its [low-stock threshold](#when-a-product-is-low-on-stock).
 
 **In the product editor.** The *Inventory* tab of a product with variants has a section **Stock by variant**: one row per variant with its stock, its reservations split into [not sent yet and sent](#counting-the-shelf), what can be ordered, and a field for a new quantity, for the warehouse chosen above it. While the stock is shared, the section offers **Give each variant its own stock** instead. Its dialog takes the quantities of all variants in every warehouse, beside what the product has there now, and writes them in one go, so no variant is sold out in between. It says that the product's own quantity stops counting, how many reserved pieces move to their variants, and what an ERP has to send from then on. An empty field is 0, and every variant needs one quantity at least. A quantity typed and not applied is asked about before the product is left. Once each variant has its own stock, *Stock by warehouse* shows the totals of the variants and takes no quantity, and **Return to shared stock** asks how many pieces the product has in each warehouse, starting from what its variants have together.
 
@@ -174,7 +174,7 @@ Five new fields live on `products` and ride through `PATCH /api/v1/admin/catalog
 
 - `manageStock` (default `true`) — when `false`, the storefront treats the product as always available and the cart/order paths skip reservation entirely.
 - `backorderEnabled` (default `false`) — when `true` and `inventory.allow_negative_stock` is on for the channel, zero-stock checkout is accepted; the resulting `stock_allocations` row is flagged `is_backorder = true`.
-- `lowStockThreshold` — optional integer; when null the product is exempt from low-stock alerts.
+- `lowStockThreshold` — optional integer, the threshold of the product's total stock; when null the highest default of its warehouses counts. Used while `lowStockThresholdMode` is `cumulative`; with `per_warehouse` each warehouse has a threshold of its own. See [When a product is low on stock](#when-a-product-is-low-on-stock).
 - `fulfilmentStrategy` — per-product override of the global strategy.
 - `fulfilmentStrategyWarehouseOrder` — when the strategy is `defined_order`, the ordered list of warehouse UUIDs to walk.
 
@@ -435,14 +435,25 @@ A subscription records the sales channel and the language it was made in: the ch
 
 **Known limitation.** The fan-out runs when a quantity rises or a reservation is released. If a product is restored or switched back on while it already has stock, or a warehouse with stock is switched on or assigned to the channel, the queued subscribers are not notified until the next time that happens.
 
+## When a product is low on stock
+
+One rule (`services/low-stock-rule.ts`) decides for the mark and the *Low stock* filter of the Inventory list, its count on the landing page, the *Low stock* filter of the catalogue's products, the **Low stock** screen and the e-mails. Only products whose stock is managed are asked. Which threshold counts depends on the product's **Low-stock threshold** mode:
+
+- **One threshold for the total** (`cumulative`): the product's own threshold, or, when it has none, the highest default threshold of the warehouses it has stock rows in. The stock of all warehouses together is compared with it.
+- **A threshold per warehouse** (`per_warehouse`): the product's threshold for the warehouse, or, when it has none there, the warehouse's default. Each warehouse is compared on its own, and one is enough. The product's shared threshold may stay stored from before the switch; nothing reads it.
+
+Without any of these thresholds a product is never low. The Inventory list and both filters show a product as low while there is something left of it: at 0 it is out of stock. The **Low stock** screen and the e-mails include 0.
+
 ## Low-stock alerts
 
-`LowStockAlertService.attach(eventBus)` listens for the same event. When cumulative on-hand crosses from above the product's `lowStockThreshold` to at-or-below it, one email goes to the recipient configured by `inventory.low_stock_alert_recipient_email`. The detector is platform-wide, not per-channel.
+`LowStockAlertService` listens for the same event. When a change takes a product from above its threshold to the threshold or below it, one e-mail goes to the recipient configured by `inventory.low_stock_alert_recipient_email`. The detector is platform-wide, not per-channel. A fall straight to 0 counts; a product that is low already is not announced again until it has been above its threshold.
+
+For a product with a threshold per warehouse the e-mail names the warehouses the change took to theirs, each with its quantity and its threshold: one e-mail for the product and the change, however many warehouses there are. In the template these are `warehouseList`, one line per warehouse, and `warehouses`, for a `{{for}}` block with `name`, `code`, `onHand` and `threshold`; both are empty for a product with one threshold.
 
 A stock synchronisation and a stock file (*Import / Export* and the file of one warehouse) send one
 e-mail for the whole run instead: the **Low stock after a stock update** transactional e-mail
 (`low_stock_digest`), to the same recipient. It lists the products the run took to their threshold or below it, lowest stock first, with their on-hand and
-threshold: at most 50, then how many more there are. A run that took no product there sends
+threshold, per warehouse where the thresholds are: at most 50, then how many more there are. A run that took no product there sends
 nothing. A connector that calls the import port in batches gets one e-mail per batch, because each call
 is a run of its own. It is a separate transactional e-mail, so an operator edits it and switches it on and off
 apart from the single alert (`low_stock_alert`), which every other stock change still sends.

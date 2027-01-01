@@ -5,8 +5,9 @@ import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { AvailabilityNotification } from '../entities/availability-notification.entity.js';
 import type { AvailabilityWorker } from './availability-worker.js';
-import type { LowStockAlertService } from './low-stock-alert-service.js';
-import { countedRows, perVariantProducts, type PerVariantSwitch } from './stock-scope.js';
+import type { LowStockAlertService, LowStockChange, LowStockWarehouseChange } from './low-stock-alert-service.js';
+import { loweredBy, readWarehouseStock, type LowStockProduct, type WarehouseStock } from './low-stock-rule.js';
+import { onHandByWarehouse, perVariantProducts, sumOnHand, type PerVariantSwitch } from './stock-scope.js';
 
 /**
  * What a stock file has to tell somebody — issue #3589.
@@ -20,6 +21,7 @@ import { countedRows, perVariantProducts, type PerVariantSwitch } from './stock-
 /** One stored quantity of a file: what its `stock_levels` row held before and holds now. */
 export interface ImportedQuantity {
   productId: string;
+  warehouseId: string;
   variantId: string | null;
   before: number;
   after: number;
@@ -31,6 +33,8 @@ export interface ImportedProduct {
   perVariant: boolean;
   before: number;
   after: number;
+  /** The warehouses whose quantity changed, with what counted there. */
+  warehouses: LowStockWarehouseChange[];
   /** A quantity that counts grew, or the product counts per variant since: more of it may be ordered now. */
   raised: boolean;
 }
@@ -43,7 +47,7 @@ export interface RestockedStock {
 export interface StockImportNotices {
   /** The file. Its low-stock message carries the id. */
   importId: string;
-  lowered: Array<{ productId: string; before: number; after: number; ofVariants?: true }>;
+  lowered: LowStockChange[];
   restocked: RestockedStock[];
 }
 
@@ -61,45 +65,60 @@ export async function importedProducts(
   const productIds = [...new Set([...changed.map((quantity) => quantity.productId), ...countedBefore.keys()])];
   if (productIds.length === 0) return [];
   const perVariant = await perVariantProducts(em, productIds);
-  const sums = (await em.execute(
-    `select product_id, sum(on_hand) as on_hand from stock_levels sl
-      where ${countedRows('sl')} and product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)
-      group by product_id`,
-    [JSON.stringify(productIds)],
-  )) as Array<{ product_id: string; on_hand: string }>;
+  const now = await onHandByWarehouse(em, productIds);
+  // The own rows of a product that was switched hold what counted until then, but for what the file
+  // itself wrote there.
+  const until = await onHandByWarehouse(em, [...countedBefore.keys()], 'shared');
 
-  const total = new Map<string, number>();
-  for (const row of sums) total.set(row.product_id, Number(row.on_hand));
-  const delta = new Map<string, number>();
+  const delta = new Map<string, Map<string, number>>();
   const raised = new Set(countedBefore.keys());
-  for (const { productId, variantId, before, after } of changed) {
+  for (const { productId, warehouseId, variantId, before, after } of changed) {
     // A quantity that counts nowhere changes no total: the product's own once it counts per variant.
-    if (perVariant.has(productId) !== (variantId !== null)) continue;
-    delta.set(productId, (delta.get(productId) ?? 0) + after - before);
-    if (after > before) raised.add(productId);
+    const counts = perVariant.has(productId) === (variantId !== null);
+    if (counts && after > before) raised.add(productId);
+    if (countedBefore.has(productId) ? variantId !== null : !counts) continue;
+    const ofProduct = delta.get(productId) ?? new Map<string, number>();
+    ofProduct.set(warehouseId, (ofProduct.get(warehouseId) ?? 0) + after - before);
+    delta.set(productId, ofProduct);
   }
   return productIds.map((productId) => {
-    const after = total.get(productId) ?? 0;
+    const after = new Map((now.get(productId) ?? []).map((one) => [one.warehouseId, one.onHand]));
+    const switched = countedBefore.has(productId);
+    const before = new Map(switched ? (until.get(productId) ?? []).map((one) => [one.warehouseId, one.onHand]) : after);
+    for (const [warehouseId, change] of delta.get(productId) ?? []) before.set(warehouseId, (before.get(warehouseId) ?? 0) - change);
+    const total = sumOnHand(now.get(productId));
+    const moved = [...(delta.get(productId)?.values() ?? [])].reduce((sum, change) => sum + change, 0);
     return {
       productId,
       perVariant: perVariant.has(productId),
-      before: countedBefore.get(productId) ?? after - (delta.get(productId) ?? 0),
-      after,
+      before: countedBefore.get(productId) ?? total - moved,
+      after: total,
+      warehouses: [...new Set([...before.keys(), ...after.keys()])]
+        .map((warehouseId) => ({ warehouseId, before: before.get(warehouseId) ?? 0, after: after.get(warehouseId) ?? 0 }))
+        .filter((one) => one.before !== one.after),
       raised: raised.has(productId),
     };
   });
 }
 
-type Thresholds = Pick<CatalogProductRecord, 'id' | 'manageStock' | 'lowStockThreshold'>;
+type Thresholds = LowStockProduct & Pick<CatalogProductRecord, 'id'>;
 
-/** The products of a file that reached their low-stock threshold, and the stock that is back. */
-export function noticesOf(products: readonly ImportedProduct[], catalog: readonly Thresholds[]): Omit<StockImportNotices, 'importId'> {
-  const thresholds = new Map(catalog.map((product) => [product.id, product.manageStock ? product.lowStockThreshold : null]));
+/**
+ * The products of a file that reached their low-stock threshold, and the stock that is back. `stock`
+ * is what each has now, with the thresholds of its warehouses.
+ */
+export function noticesOf(
+  products: readonly ImportedProduct[],
+  catalog: readonly Thresholds[],
+  stock: ReadonlyMap<string, readonly WarehouseStock[]>,
+): Omit<StockImportNotices, 'importId'> {
+  const byId = new Map(catalog.map((product) => [product.id, product]));
   const notices: Omit<StockImportNotices, 'importId'> = { lowered: [], restocked: [] };
-  for (const { productId, perVariant, before, after, raised } of products) {
-    const threshold = thresholds.get(productId) ?? null;
-    if (threshold !== null && before > threshold && after <= threshold) {
-      notices.lowered.push({ productId, before, after, ...(perVariant ? { ofVariants: true as const } : {}) });
+  for (const { productId, perVariant, before, after, warehouses, raised } of products) {
+    const product = byId.get(productId);
+    const byWarehouse = new Map(warehouses.map((one) => [one.warehouseId, one.before]));
+    if (product && loweredBy(product, { onHand: before, byWarehouse }, stock.get(productId) ?? [])) {
+      notices.lowered.push({ productId, before, after, warehouses, ...(perVariant ? { ofVariants: true as const } : {}) });
     }
     if (raised) notices.restocked.push({ productId });
   }
@@ -143,7 +162,7 @@ export class StockImportNotifier {
   /** Products of which a synchronisation or a released reservation may let an order take more. */
   async announceProducts(productIds: readonly string[]): Promise<void> {
     if (productIds.length === 0) return;
-    const told = [...new Set(productIds)].map((productId) => ({ productId, perVariant: false, before: 0, after: 0, raised: true }));
+    const told = [...new Set(productIds)].map((productId) => ({ productId, perVariant: false, before: 0, after: 0, warehouses: [], raised: true }));
     await this.announce(told, []);
   }
 
@@ -151,7 +170,9 @@ export class StockImportNotifier {
   async #untold(products: readonly ImportedProduct[], catalog: readonly Thresholds[], importId: string): Promise<StockImportNotices | null> {
     let notices: StockImportNotices;
     try {
-      const { lowered, restocked } = noticesOf(products, catalog);
+      const fell = products.filter((product) => product.warehouses.some((one) => one.after < one.before)).map((product) => product.productId);
+      const stock = await readWarehouseStock(this.deps.emFactory(), { productIds: fell });
+      const { lowered, restocked } = noticesOf(products, catalog, stock);
       notices = { importId, lowered, restocked: await this.#awaited(restocked) };
     } catch (err) {
       this.#failed(importId, err);

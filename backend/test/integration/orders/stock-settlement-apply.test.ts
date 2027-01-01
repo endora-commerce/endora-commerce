@@ -321,6 +321,15 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect(again.out.at(-1)).toBe('[orders stock-settlement] low-stock digest: sent.');
     expect(await digests()).toHaveLength(1);
 
+    // Issue #4013 — a threshold per warehouse: what was taken off is told per warehouse.
+    vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', `stock-${randomUUID()}@example.test`);
+    const perWarehouse = await stocked(7);
+    await f.sql(`update "products" set "manage_stock" = true, "low_stock_threshold_mode" = 'per_warehouse' where "id" = ?`, [perWarehouse.productId]);
+    await f.sql(`update "warehouses" set "default_low_stock_threshold" = 5 where "id" = ?`, [perWarehouse.warehouseId]);
+    await sentOrder(perWarehouse.productId, 3);
+    await cli('--apply', `--settlement=${await prepare()}`);
+    expect(await digests()).toMatchObject([{ kind: 'low_stock_digest' }]);
+
     // A free takes nothing off on hand: nothing to announce.
     vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', `stock-${randomUUID()}@example.test`);
     const r = await stocked(10, 5);

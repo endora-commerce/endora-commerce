@@ -12,6 +12,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { makeAdjustStockLevelCommand, makeShareProductStockCommand, makeSplitProductStockCommand } from '../commands/stock-level.commands.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
+import { lowStockOf, lowStockSql, readWarehouseStock, warehouseThreshold } from './low-stock-rule.js';
 import { NO_PRODUCT_PREDICATE, clauseSql, productClause } from './admin-product-visibility.js';
 
 export interface InventoryAdjustedEvent {
@@ -163,27 +164,15 @@ export class StockLevelService {
       ) as Promise<Array<{ id: string; code: string; on_hand: string | null }>>,
     ]);
 
-    const productsByOnHand = (await em.execute(
-      `select sl.product_id, sum(sl.on_hand) filter (where ${countedRows('sl')}) as on_hand
-         from stock_levels sl${only.sql} group by sl.product_id`,
-      [...only.params],
-    )) as Array<{ product_id: string; on_hand: string | null }>;
-
-    const products = await this.catalogProducts.findByIds(
-      productsByOnHand.map((r) => r.product_id),
-    );
-    const productById = new Map(products.map((p) => [p.id, p]));
+    const stock = await readWarehouseStock(em, { visible });
+    const products = await this.catalogProducts.findByIds([...stock.keys()]);
     let outOfStock = 0;
     let lowStock = 0;
-    for (const row of productsByOnHand) {
-      const p = productById.get(row.product_id);
-      if (!p) continue;
-      if (!p.manageStock) continue;
-      const onHand = Number(row.on_hand ?? 0);
+    for (const product of products) {
+      if (!product.manageStock) continue;
+      const { onHand, isLow } = lowStockOf(product, stock.get(product.id) ?? []);
       if (onHand <= 0) outOfStock += 1;
-      else if (p.lowStockThreshold !== null && onHand <= p.lowStockThreshold) {
-        lowStock += 1;
-      }
+      else if (isLow) lowStock += 1;
     }
 
     return {
@@ -206,8 +195,8 @@ export class StockLevelService {
     pageSize?: number;
     /** Case-insensitive substring search across product SKU, name, and id. */
     q?: string;
-    /** When true, return only products whose cumulative on-hand is at or
-     *  below the low-stock threshold (and >0 — out-of-stock is its own filter). */
+    /** When true, return only the products the list marks as low (`low-stock-rule.ts`);
+     *  out-of-stock is its own filter. */
     lowOnly?: boolean;
     /** When true, return only products whose cumulative on-hand is 0
      *  (and `manageStock = true` — backorderable / unmanaged products
@@ -253,15 +242,23 @@ export class StockLevelService {
       where.push('(LOWER("p"."sku") LIKE ? or LOWER("p"."name"::text) LIKE ? or LOWER("p"."id"::text) LIKE ?)');
       params.push(needle, needle, needle);
     }
+    if (filter.lowOnly && !filter.outOnly) {
+      where.push(
+        lowStockSql({
+          productId: '"p"."id"',
+          manageStock: '"p"."manage_stock"',
+          threshold: '"p"."low_stock_threshold"',
+          mode: '"p"."low_stock_threshold_mode"',
+        }),
+      );
+    }
     const having = filter.outOnly
       ? `having "p"."manage_stock" IS NOT FALSE AND COALESCE(SUM("sl"."on_hand") FILTER (WHERE ${countedRows('"sl"')}), 0) <= 0`
-      : filter.lowOnly
-        ? `having "p"."manage_stock" IS NOT FALSE AND "p"."low_stock_threshold" IS NOT NULL AND COALESCE(SUM("sl"."on_hand") FILTER (WHERE ${countedRows('"sl"')}), 0) > 0 AND COALESCE(SUM("sl"."on_hand") FILTER (WHERE ${countedRows('"sl"')}), 0) <= "p"."low_stock_threshold"`
-        : '';
+      : '';
     const grouped = `select "p"."id" from "products" as "p"
         inner join "stock_levels" as "sl" on "sl"."product_id" = "p"."id"
         ${where.length > 0 ? `where ${where.join(' and ')}` : ''}
-        group by "p"."id", "p"."sku", "p"."manage_stock", "p"."low_stock_threshold"
+        group by "p"."id", "p"."sku", "p"."manage_stock"
         ${having}`;
 
     // Total count of matching products. We wrap the grouped query in a
@@ -400,62 +397,26 @@ export class StockLevelService {
       //   2. `warehouses.default_low_stock_threshold`
       //   3. null (no threshold for that warehouse)
       // Surfaced regardless of mode so the admin UI can show / edit it.
-      const perWarehouseWithThreshold = productCumulative.map((r) => {
-        const explicit = explicitPerWarehouseThreshold.get(
-          `${productId}:${r.warehouse_id}`,
-        );
+      const stock = productCumulative.map((r) => {
         const wh = warehouseById.get(r.warehouse_id);
-        const resolved =
-          explicit !== undefined ? explicit : wh?.defaultLowStockThreshold ?? null;
-        const onHand = Number(r.on_hand ?? 0);
         return {
           warehouseId: r.warehouse_id,
-          warehouseCode: wh?.code ?? '',
-          onHand,
-          ...splitReserved(onHand, Number(r.reserved ?? 0), sent.get(`${productId}:${r.warehouse_id}`) ?? 0),
-          lowStockThreshold: resolved,
+          code: wh?.code ?? '',
+          name: wh?.name ?? '',
+          onHand: Number(r.on_hand ?? 0),
+          explicitThreshold: explicitPerWarehouseThreshold.get(`${productId}:${r.warehouse_id}`) ?? null,
+          defaultThreshold: wh?.defaultLowStockThreshold ?? null,
         };
       });
+      const perWarehouseWithThreshold = stock.map((one, at) => ({
+        warehouseId: one.warehouseId,
+        warehouseCode: one.code,
+        onHand: one.onHand,
+        ...splitReserved(one.onHand, Number(productCumulative[at]!.reserved ?? 0), sent.get(`${productId}:${one.warehouseId}`) ?? 0),
+        lowStockThreshold: warehouseThreshold(one),
+      }));
 
-      // Top-level `lowStockThreshold` + `isLowStock` semantics depend on mode:
-      //  - cumulative: one threshold against summed on-hand. Falls back to the
-      //    MAX(warehouse.defaultLowStockThreshold) across the product's
-      //    warehouses (most-permissive wins) when the product has none.
-      //  - per_warehouse: each warehouse evaluated independently; product is
-      //    "low" if ANY warehouse has on_hand > 0 and on_hand <= its threshold.
-      let topLevelThreshold: number | null;
-      let isLowStock = false;
-      if (mode === 'per_warehouse') {
-        topLevelThreshold = product.lowStockThreshold ?? null;
-        for (const pw of perWarehouseWithThreshold) {
-          if (
-            pw.lowStockThreshold !== null &&
-            pw.onHand > 0 &&
-            pw.onHand <= pw.lowStockThreshold
-          ) {
-            isLowStock = true;
-            break;
-          }
-        }
-      } else {
-        let effective = product.lowStockThreshold ?? null;
-        if (effective == null) {
-          let warehouseFallback: number | null = null;
-          for (const pw of perWarehouseWithThreshold) {
-            const wh = warehouseById.get(pw.warehouseId);
-            const wt = wh?.defaultLowStockThreshold ?? null;
-            if (wt != null && (warehouseFallback == null || wt > warehouseFallback)) {
-              warehouseFallback = wt;
-            }
-          }
-          effective = warehouseFallback;
-        }
-        topLevelThreshold = effective;
-        isLowStock =
-          effective !== null &&
-          cumulativeOnHand > 0 &&
-          cumulativeOnHand <= effective;
-      }
+      const { isLow, threshold } = lowStockOf(product, stock);
 
       items.push({
         productId,
@@ -463,14 +424,15 @@ export class StockLevelService {
         productName,
         manageStock: product.manageStock,
         backorderEnabled: product.backorderEnabled,
-        lowStockThreshold: topLevelThreshold,
+        // With thresholds per warehouse the product's own is shown and judges nothing.
+        lowStockThreshold: mode === 'per_warehouse' ? product.lowStockThreshold : threshold,
         lowStockThresholdMode: mode,
         perWarehouse: perWarehouseWithThreshold,
         cumulativeOnHand,
         ...cumulativeFigures(perWarehouseWithThreshold),
         stockMode: perVariant.has(productId) ? 'per_variant' : 'shared',
         displayBand,
-        isLowStock: product.manageStock && isLowStock,
+        isLowStock: isLow,
         isOutOfStock: product.manageStock && cumulativeOnHand <= 0,
       });
     }

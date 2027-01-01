@@ -525,7 +525,7 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
       off();
     }
     expect(seen).toEqual([
-      expect.objectContaining({ productId: SEED_PRODUCT_101_ID, cumulativeBefore: before.onHand, before: before.onHand, after: before.onHand - 3 }),
+      expect.objectContaining({ productId: SEED_PRODUCT_101_ID, cumulativeBefore: before.onHand, warehousesBefore: [{ warehouseId: expect.any(String), onHand: before.onHand }], before: before.onHand, after: before.onHand - 3 }),
     ]);
   });
 

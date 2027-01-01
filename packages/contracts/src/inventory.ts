@@ -316,6 +316,19 @@ export type SetProductWarehouseLowStockThresholdsRequest = z.infer<
   typeof setProductWarehouseLowStockThresholdsRequestSchema
 >;
 
+/**
+ * Issue #4013 — `GET /api/v1/admin/inventory`. With `recent=true` the figures may be up to a minute
+ * old: enough for the home page, which asks each time the panel is opened.
+ */
+export const inventoryFiguresQuerySchema = z.object({
+  recent: z.enum(['true', 'false']).optional(),
+});
+
+/** `GET /api/v1/admin/inventory/low-stock`; `limit` answers the first products of the report. */
+export const lowStockReportQuerySchema = inventoryFiguresQuerySchema.extend({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
 export const setStockLevelRequestSchema = z.object({
   productId: uuidSchema,
   warehouseId: uuidSchema,
@@ -881,15 +894,18 @@ export interface InventoryStockReadPort {
    * warehouses and variants, and never names the caller's table itself:
    *
    * - `out` — stock is managed and the cumulative on-hand is 0 or less;
-   * - `low` — stock is managed, a threshold is set, and the cumulative on-hand
-   *   is above 0 and at or below it.
+   * - `low` — what the Inventory list marks as low: stock is managed and the cumulative on-hand is
+   *   above 0 and at or below the product's threshold, or the highest default of its warehouses when
+   *   it has none; for a product with a threshold per warehouse, one warehouse or more is above 0 and
+   *   at or below its own (issue #4013). `lowStockThresholdMode` names the column that tells the two
+   *   kinds apart; without it every product is judged by its total.
    *
    * A product with no stock row matches neither. Executes nothing; `?` in `sql`
    * binds `params` in order.
    */
   stockStatePredicate(
     state: 'low' | 'out',
-    columns: { productId: string; manageStock: string; lowStockThreshold: string },
+    columns: { productId: string; manageStock: string; lowStockThreshold: string; lowStockThresholdMode?: string },
   ): { sql: string; params: string[] };
 }
 

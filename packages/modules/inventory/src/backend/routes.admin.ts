@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   assignWarehouseToChannelRequestSchema,
   createWarehouseRequestSchema,
+  inventoryFiguresQuerySchema,
+  lowStockReportQuerySchema,
   patchInventoryThresholdsRequestSchema,
   patchWarehouseChannelAssignmentRequestSchema,
   setProductWarehouseLowStockThresholdsRequestSchema,
@@ -17,6 +19,7 @@ import {
 import { StockLevel } from './entities/stock-level.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from './entities/warehouse.entity.js';
 import {
+  clauseSql,
   productClause,
   requestProductPredicate,
   type InventoryProductVisibility,
@@ -25,7 +28,8 @@ import type { WarehouseService } from './services/warehouse-service.js';
 import type { StockLevelService } from './services/stock-level-service.js';
 import type { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import type { ThresholdAdminService } from './services/threshold-admin-service.js';
-import type { LowStockAlertService } from './services/low-stock-alert-service.js';
+import { RecentAnswers } from './services/recent-answers.js';
+import type { LowStockAlertService, LowStockSummaryRow } from './services/low-stock-alert-service.js';
 import type { AvailabilityNotificationService } from './services/availability-notification-service.js';
 import type { CsvStockImporter } from './services/csv-stock-importer.js';
 import type { StockSyncService } from './services/stock-sync-service.js';
@@ -112,15 +116,22 @@ export async function registerInventoryAdminRoutes(
   /** Spec 202 — the caller's product predicate over `column`; `none` without the wiring. */
   const visibleOf: (request: FastifyRequest, column: string) => Promise<VisibilityPredicate> = requestProductPredicate(deps);
 
+  // Issue #4013 — what the home page asks at every opening of the panel.
+  const recentKpis = new RecentAnswers<Awaited<ReturnType<StockLevelService['listLandingKpis']>>>();
+  const recentLowStock = new RecentAnswers<LowStockSummaryRow[]>();
+
   // ---------------------------------------------------------------------------
   // Inventory landing KPIs (US2)
   // ---------------------------------------------------------------------------
 
   app.get(
     '/api/v1/admin/inventory',
-    { preHandler: requireAdmin('inventory:read') },
+    { preHandler: requireAdmin('inventory:read'), config: { request: { query: inventoryFiguresQuerySchema } } },
     async (request) => {
-      const data = await stockLevelService.listLandingKpis(await visibleOf(request, '"sl"."product_id"'));
+      const { recent } = inventoryFiguresQuerySchema.parse(request.query ?? {});
+      const visible = await visibleOf(request, '"sl"."product_id"');
+      const read = () => stockLevelService.listLandingKpis(visible);
+      const data = await (recent === 'true' ? recentKpis.get(clauseSql(visible, 'where'), read) : read());
       return { data };
     },
   );
@@ -348,10 +359,13 @@ export async function registerInventoryAdminRoutes(
 
   app.get(
     '/api/v1/admin/inventory/low-stock',
-    { preHandler: requireAdmin('inventory:read') },
+    { preHandler: requireAdmin('inventory:read'), config: { request: { query: lowStockReportQuerySchema } } },
     async (request) => {
-      const items = await lowStockAlertService.listLowStock(await visibleOf(request, '"sl"."product_id"'));
-      return { items };
+      const { recent, limit } = lowStockReportQuerySchema.parse(request.query ?? {});
+      const visible = await visibleOf(request, '"sl"."product_id"');
+      const read = () => lowStockAlertService.listLowStock(visible);
+      const items = await (recent === 'true' ? recentLowStock.get(clauseSql(visible, 'where'), read) : read());
+      return { items: items.slice(0, limit) };
     },
   );
 

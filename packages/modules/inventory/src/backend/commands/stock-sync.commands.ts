@@ -401,7 +401,7 @@ export type StockSyncCompleteResult =
       alreadyCompleted: boolean;
       changes: StockLevelChange[];
       /** What each product named by its variants' SKUs had in all warehouses, for the low-stock check. */
-      variantTotals: Array<{ productId: string; before: number; after: number; ofVariants: true }>;
+      variantTotals: Array<{ productId: string; warehouseId: string; before: number; after: number; ofVariants: true }>;
       /** The products this run made count stock per variant, whose deleted variants' rows are retired after the commit (issue #3793). */
       switched: string[];
       /** The products a reservation of which was released. */
@@ -863,6 +863,8 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       const totalsAfter = await countedTotals(em, plan.productIds);
       const variantTotals = plan.productIds.map((productId) => ({
         productId,
+        // A run changes one warehouse, and a product that it switches had stock in no other.
+        warehouseId,
         before: totalsBefore.get(productId) ?? 0,
         after: totalsAfter.get(productId) ?? 0,
         ofVariants: true as const,

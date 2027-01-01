@@ -143,7 +143,7 @@ const KPIS: readonly Kpi[] = [
     // really are gated by it (`inventory/routes.admin.ts:103`).
     requiredPermission: 'orders:read',
     module: 'inventory',
-    path: () => '/api/v1/admin/inventory',
+    path: () => '/api/v1/admin/inventory?recent=true',
     read: (data) => {
       const count = (data as { data?: { outOfStockCount?: number } }).data?.outOfStockCount;
       return count === undefined ? null : String(count);
@@ -194,11 +194,13 @@ interface StockAlert {
   sku: string;
   name: string;
   qty: number;
-  threshold: number;
+  /** The warehouse `qty` is of, for a product with a low-stock threshold per warehouse. */
+  warehouse: string | null;
 }
 
-const STOCK_ALERTS_PATH = '/api/v1/admin/inventory/low-stock';
 const STOCK_ALERTS_SHOWN = 5;
+/** `recent` — an answer up to a minute old: read whole, the report is slow in a large catalogue (#4013). */
+const STOCK_ALERTS_PATH = `/api/v1/admin/inventory/low-stock?recent=true&limit=${STOCK_ALERTS_SHOWN}`;
 
 function readStockAlerts(data: unknown): StockAlert[] {
   const items =
@@ -208,16 +210,19 @@ function readStockAlerts(data: unknown): StockAlert[] {
         productSku: string;
         productName: string;
         cumulativeOnHand: number;
-        lowStockThreshold: number;
+        warehouses?: Array<{ name: string; onHand: number }>;
       }>;
     }).items ?? [];
-  return items.slice(0, STOCK_ALERTS_SHOWN).map((item) => ({
-    productId: item.productId,
-    sku: item.productSku,
-    name: item.productName,
-    qty: item.cumulativeOnHand,
-    threshold: item.lowStockThreshold,
-  }));
+  return items.slice(0, STOCK_ALERTS_SHOWN).map((item) => {
+    const [lowest] = [...(item.warehouses ?? [])].sort((a, b) => a.onHand - b.onHand);
+    return {
+      productId: item.productId,
+      sku: item.productSku,
+      name: item.productName,
+      qty: lowest?.onHand ?? item.cumulativeOnHand,
+      warehouse: lowest?.name ?? null,
+    };
+  });
 }
 
 export function HomePage(): ReactNode {
@@ -491,6 +496,7 @@ function StockAlertsCard(): ReactNode {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium">{alert.name}</span>
                   <span className="block font-mono text-xs text-muted-foreground">{alert.sku}</span>
+                  {alert.warehouse !== null && <span className="block truncate text-xs text-muted-foreground">{alert.warehouse}</span>}
                 </span>
                 <span
                   className={alert.qty === 0 ? 'b2b-badge b2b-badge--danger' : 'b2b-badge b2b-badge--warn'}

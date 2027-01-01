@@ -217,7 +217,7 @@ const SUBJECTS: Record<string, Subject> = {
     listUrl: '/api/v1/admin/inventory/low-stock',
     ready: {
       '/api/v1/admin/inventory/low-stock': () => ({
-        items: [{ productId: 'p1', productSku: 'SKU-1', productName: 'Oak chair', cumulativeOnHand: 1, lowStockThreshold: 2 }],
+        items: [{ productId: 'p1', productSku: 'SKU-1', productName: 'Oak chair', cumulativeOnHand: 1, lowStockThreshold: 2, warehouses: [] }],
       }),
     },
     row: 'Oak chair',

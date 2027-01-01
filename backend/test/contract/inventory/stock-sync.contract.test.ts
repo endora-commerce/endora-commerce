@@ -814,6 +814,9 @@ describe('ERP stock synchronisation (spec 219)', () => {
         `update "products" set "manage_stock" = true, "low_stock_threshold" = 5 where "id" in (?, ?, ?, ?)`,
         products.map((p) => p.id),
       );
+      // Issue #4013 — the threshold of one of them is the warehouse's default; its own does not count.
+      await sql(`update "products" set "low_stock_threshold_mode" = 'per_warehouse', "low_stock_threshold" = 0 where "id" = ?`, [b.id]);
+      await sql(`update "warehouses" set "default_low_stock_threshold" = 2 where "id" = ?`, [warehouse.id]);
       const alertsBefore = (await recorded('low_stock_alert')).length;
       // Another file of the same worker may have left digests of its own.
       const digestsBefore = new Set((await recorded('low_stock_digest')).map((row) => row.message_id));

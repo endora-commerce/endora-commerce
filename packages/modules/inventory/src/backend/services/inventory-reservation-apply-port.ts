@@ -7,7 +7,8 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level.commands.js';
 import { consumeFromLevel } from './stock-consumption.js';
 import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
-import { countedRows, lockProductsForReading, perVariantProducts } from './stock-scope.js';
+import type { LowStockChange } from './low-stock-alert-service.js';
+import { lockProductsForReading, onHandByWarehouse, perVariantProducts, sumOnHand } from './stock-scope.js';
 import { classifySentBatch, CountWriteCache, totalSentMoves, type CountWriteAudit } from './sent-stock-settlement.js';
 import { applySentBatch } from './sent-stock-settlement-apply.js';
 import type {
@@ -28,7 +29,7 @@ import type {
 } from '../../ports/index.js';
 
 /** `LowStockAlertService.sendDigest`: one e-mail per run id. */
-type LowStockDigest = (runId: string, changes: readonly { productId: string; before: number; after: number; ofVariants?: true }[]) => Promise<void>;
+type LowStockDigest = (runId: string, changes: readonly LowStockChange[]) => Promise<void>;
 
 /** How many settlement runs keep their history of files and imports at once; one runs at a time. */
 const RUN_CACHES_KEPT = 4;
@@ -587,7 +588,7 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     const levelByKey = new Map(levels.map((level) => [levelKey(level.productId, level.variantId, level.warehouseId), level]));
 
     const productIds = [...new Set(levels.map((level) => level.productId.toLowerCase()))];
-    const countedBefore = await this.#countedOnHand(em, productIds);
+    const countedBefore = await onHandByWarehouse(em, productIds);
 
     const now = new Date();
     /** The first counted row taken off per product: the warehouse and variant its announcement names. */
@@ -619,11 +620,11 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     }
     await em.flush();
 
-    const countedAfter = await this.#countedOnHand(em, productIds);
+    const countedAfter = await onHandByWarehouse(em, productIds);
     const changes: ConsumedStockChange[] = [];
     for (const product of productIds) {
-      const before = countedBefore.get(product) ?? 0;
-      const after = countedAfter.get(product) ?? 0;
+      const before = sumOnHand(countedBefore.get(product));
+      const after = sumOnHand(countedAfter.get(product));
       const row = firstRow.get(product);
       if (!row || before === after) continue;
       changes.push({
@@ -633,6 +634,7 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         before,
         after,
         cumulativeBefore: before,
+        warehousesBefore: countedBefore.get(product) ?? [],
       });
     }
     return answer(changes);
@@ -643,18 +645,6 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     for (const change of input.changes) {
       this.#events.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent({ ...change }) as never);
     }
-  }
-
-  /** What counts of each product's on-hand over every warehouse, read on `em`. */
-  async #countedOnHand(em: EntityManager, productIds: readonly string[]): Promise<Map<string, number>> {
-    if (productIds.length === 0) return new Map();
-    const rows = (await em.execute(
-      `select sl.product_id, coalesce(sum(sl.on_hand), 0)::int as on_hand from stock_levels sl
-        where sl.product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) and ${countedRows('sl')}
-        group by sl.product_id`,
-      [JSON.stringify(productIds)],
-    )) as Array<{ product_id: string; on_hand: number }>;
-    return new Map(rows.map((row) => [row.product_id.toLowerCase(), Number(row.on_hand)]));
   }
 
   async announceRelease({ productIds }: { productIds: readonly string[] }): Promise<void> {
@@ -700,6 +690,7 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         productId: change.productId.toLowerCase(),
         before: change.onHandTaken,
         after: 0,
+        warehouses: (change.warehouses ?? []).map((one) => ({ warehouseId: one.warehouseId.toLowerCase(), before: one.onHandTaken, after: 0 })),
         ...(perVariant.has(change.productId.toLowerCase()) ? { ofVariants: true as const } : {}),
       })),
     );

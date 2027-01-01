@@ -7,7 +7,7 @@ import { importedProducts, type ImportedProduct } from '../services/stock-import
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { lockStockLevels } from '../services/stock-level-locks.js';
-import { countedOnHand, lockProductsForReading, lockProductsForSwitch, productStockMode, perVariantProducts, switchToPerVariant, type ProductStockMode } from '../services/stock-scope.js';
+import { lockProductsForReading, lockProductsForSwitch, productStockMode, perVariantProducts, switchToPerVariant, onHandByWarehouse, sumOnHand, type ProductStockMode, type WarehouseOnHand } from '../services/stock-scope.js';
 
 /**
  * The stock level Commands (issue #2474, Constitution XIII):
@@ -44,6 +44,11 @@ export interface StockLevelChange {
    * synchronisation, where it is what counted when the changes before it had been applied.
    */
   cumulativeBefore?: number;
+  /**
+   * What counted in each warehouse before (issue #4013), on a write that may change more than this
+   * row: the one that made the product count per variant, and a consumption of several rows.
+   */
+  warehousesBefore?: readonly WarehouseOnHand[];
 }
 
 /**
@@ -85,6 +90,11 @@ async function writeOnHand(
   }
   await em.persist(row).flush();
   return before;
+}
+
+/** What a product that has just been switched to stock per variant had in each warehouse until then. */
+async function sharedRows(em: EntityManager, productId: string): Promise<WarehouseOnHand[]> {
+  return (await onHandByWarehouse(em, [productId], 'shared')).get(productId) ?? [];
 }
 
 export interface StockLevelAdjustValues {
@@ -139,7 +149,7 @@ export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Com
         variantId: values.variantId,
         before,
         after: values.onHand,
-        ...(switched ? { cumulativeBefore: switched.countedBefore } : {}),
+        ...(switched ? { cumulativeBefore: switched.countedBefore, warehousesBefore: await sharedRows(em, values.productId) } : {}),
       };
       if (before === values.onHand && !switched) return { result, skipAudit: true };
       return {
@@ -174,8 +184,9 @@ export interface ShareProductStockResult {
   productId: string;
   /** Warehouses that held stock rows of the product and were left out of `levels`, so they now count 0. */
   zeroedWarehouses: Array<{ id: string; code: string; name: string }>;
-  /** What the variants had together, for the low-stock check. */
+  /** What the variants had together, for the low-stock check, and in each warehouse. */
   cumulativeBefore: number;
+  warehousesBefore: readonly WarehouseOnHand[];
 }
 
 /**
@@ -204,23 +215,23 @@ export function makeShareProductStockCommand(values: {
       const { productId } = values;
       await lockProductsForSwitch(em, [productId]);
       if (!(await perVariantProducts(em, [productId])).has(productId)) {
-        return { result: { changed: false, productId, zeroedWarehouses: [], cumulativeBefore: 0 }, skipAudit: true };
+        return { result: { changed: false, productId, zeroedWarehouses: [], cumulativeBefore: 0, warehousesBefore: [] }, skipAudit: true };
       }
-      const onHandByWarehouse = new Map(values.levels.map((level) => [level.warehouseId.toLowerCase(), level.onHand]));
-      const known = await em.find(Warehouse, { id: { $in: [...onHandByWarehouse.keys()] } });
-      if (known.length < onHandByWarehouse.size) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
+      const given = new Map(values.levels.map((level) => [level.warehouseId.toLowerCase(), level.onHand]));
+      const known = await em.find(Warehouse, { id: { $in: [...given.keys()] } });
+      if (known.length < given.size) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
       const levels = await lockStockLevels(em, { productId });
-      const cumulativeBefore = await countedOnHand(em, productId);
+      const warehousesBefore = (await onHandByWarehouse(em, [productId])).get(productId) ?? [];
       const recorded = (): Array<Record<string, unknown>> =>
         levels.map((level) => ({ variantId: level.variantId ?? null, warehouseId: level.warehouseId, onHand: level.onHand, reserved: level.reserved }));
       const before = recorded();
-      for (const level of levels) level.onHand = level.variantId ? 0 : (onHandByWarehouse.get(level.warehouseId) ?? 0);
-      const leftOut = [...new Set(levels.map((level) => level.warehouseId))].filter((id) => !onHandByWarehouse.has(id));
+      for (const level of levels) level.onHand = level.variantId ? 0 : (given.get(level.warehouseId) ?? 0);
+      const leftOut = [...new Set(levels.map((level) => level.warehouseId))].filter((id) => !given.has(id));
       const zeroedWarehouses = (
         await em.find(Warehouse, { id: { $in: leftOut } }, { orderBy: { code: 'asc' } })
       ).map(({ id, code, name }) => ({ id, code, name }));
       const opened = new Set(levels.filter((level) => !level.variantId).map((level) => level.warehouseId));
-      for (const [warehouseId, onHand] of onHandByWarehouse) {
+      for (const [warehouseId, onHand] of given) {
         if (opened.has(warehouseId)) continue;
         const level = em.create(StockLevel, { productId, warehouseId, onHand });
         em.persist(level);
@@ -229,7 +240,7 @@ export function makeShareProductStockCommand(values: {
       await em.flush();
       await em.execute('delete from inventory_per_variant_products where product_id = ?', [productId]);
       return {
-        result: { changed: true, productId, zeroedWarehouses, cumulativeBefore },
+        result: { changed: true, productId, zeroedWarehouses, cumulativeBefore: sumOnHand(warehousesBefore), warehousesBefore },
         before: { countedPerVariant: true, levels: before },
         after: { productId, productSku: values.productSku, countedPerVariant: false, levels: recorded() },
       };
@@ -243,6 +254,7 @@ export function makeShareProductStockCommand(values: {
               occurredAt: new Date().toISOString(),
               productId: result.productId,
               cumulativeBefore: result.cumulativeBefore,
+              warehousesBefore: result.warehousesBefore,
             },
           }
         : undefined,
@@ -256,8 +268,9 @@ export interface SplitProductStockResult {
   productId: string;
   /** Warehouses with stock of the product for which `levels` names no variant, so they now count 0. */
   zeroedWarehouses: Array<{ id: string; code: string; name: string }>;
-  /** What the product had, for the low-stock check. */
+  /** What the product had, for the low-stock check, and in each warehouse. */
   cumulativeBefore: number;
+  warehousesBefore: readonly WarehouseOnHand[];
 }
 
 /**
@@ -317,7 +330,7 @@ export function makeSplitProductStockCommand(values: {
         await em.find(Warehouse, { id: { $in: leftOut } }, { orderBy: { code: 'asc' } })
       ).map(({ id, code, name }) => ({ id, code, name }));
       return {
-        result: { productId, zeroedWarehouses, cumulativeBefore: switched.countedBefore },
+        result: { productId, zeroedWarehouses, cumulativeBefore: switched.countedBefore, warehousesBefore: await sharedRows(em, productId) },
         before: { countedPerVariant: false, levels: before },
         after: {
           productId,
@@ -328,9 +341,9 @@ export function makeSplitProductStockCommand(values: {
         },
       };
     },
-    event: ({ productId, cumulativeBefore }) => ({
+    event: ({ productId, cumulativeBefore, warehousesBefore }) => ({
       eventName: PRODUCT_STOCK_SPLIT_EVENT,
-      payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), productId, cumulativeBefore },
+      payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), productId, cumulativeBefore, warehousesBefore },
     }),
   };
 }

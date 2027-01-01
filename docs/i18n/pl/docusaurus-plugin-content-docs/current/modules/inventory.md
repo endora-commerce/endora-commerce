@@ -59,14 +59,14 @@ rodzaj luki, który każda z czterech wcześniejszych poprawek uprawnień znajdo
 
 | Metoda i ścieżka | Uprawnienie | Przeznaczenie |
 | --- | --- | --- |
-| `GET /api/v1/admin/inventory` | `inventory:read` | Wskaźniki na stronę główną: śledzone produkty, łączny stan, liczba produktów niedostępnych i z niskim stanem, sumy dla magazynów |
+| `GET /api/v1/admin/inventory` | `inventory:read` | Wskaźniki na stronę główną: śledzone produkty, łączny stan, liczba produktów niedostępnych i z niskim stanem, sumy dla magazynów. Z `?recent=true` odpowiedź może mieć do minuty: tak pyta strona główna panelu, bo odczyt przechodzi przez cały stan |
 | `GET /api/v1/admin/inventory/levels` | `inventory:read` | Lista produktów z łącznym stanem, rozbiciem na magazyny i przedziałem dostępności |
 | `PUT /api/v1/admin/inventory/levels` | `inventory:write` | Ustawienie bezwzględnego stanu dla `(productId, warehouseId, variantId?)`; emituje `inventory.adjusted.v1` |
 | `GET /api/v1/admin/inventory/products/:productId/variant-levels` | `inventory:read` | Warianty produktu ze stanem każdego z nich w każdym magazynie oraz sposób liczenia stanu produktu |
 | `POST /api/v1/admin/inventory/products/:productId/split-stock` | `inventory:write` | Nadanie każdemu wariantowi produktu własnego stanu, z ilościami wszystkich wariantów w `levels` |
 | `POST /api/v1/admin/inventory/products/:productId/share-stock` | `inventory:write` | Powrót produktu do stanu wspólnego dla wariantów, z ilościami podanymi w `levels` |
 | `PUT /api/v1/admin/inventory/warehouse-low-stock-thresholds` | `inventory:write` | Progi niskiego stanu dla par (produkt, magazyn) |
-| `GET /api/v1/admin/inventory/low-stock` | `inventory:read` | Produkty, których łączny stan jest równy `lowStockThreshold` albo niższy |
+| `GET /api/v1/admin/inventory/low-stock` | `inventory:read` | Produkty, których stan jest równy [progowi niskiego stanu](#kiedy-produkt-ma-niski-stan) albo niższy, także 0. Produkt z progami dla magazynów ma `lowStockThreshold` równe `null` i wymienia magazyny, których to dotyczy, w `warehouses`. `?limit=` (1–100) zwraca tylko pierwsze z nich, a `?recent=true` odpowiedź mającą do minuty |
 | `GET /api/v1/admin/inventory/thresholds` | `inventory:read` | Odczyt progów przedziałów dostępności — globalnych, dla kategorii i dla produktów |
 | `PATCH /api/v1/admin/inventory/thresholds` | `inventory:write` | Aktualizacja progów |
 | `GET /api/v1/admin/warehouses[/:id]` | `inventory:read` | Lista i szczegóły magazynów |
@@ -157,7 +157,7 @@ Warianty produktu albo **dzielą** stan produktu, albo **każdy ma własny**. To
 
 Ilość zapisana na produkcie nie liczyła się w tym czasie i może być dawno nieaktualna, dlatego nigdy nie wraca do sprzedaży sama: pominięty magazyn dostaje 0, a odpowiedź wymienia takie magazyny w `zeroedWarehouses`. Ilości wariantów są zerowane. Otwarte rezerwacje zostają na swoim miejscu i pomniejszają stan wspólny. Wpis audytu `stock_level.share_product_stock` zachowuje wszystkie ilości sprzed zmiany. Ilość wariantu zapisana w tej samej chwili albo zostaje wyzerowana razem z innymi, albo sprawia, że produkt znowu liczy stan osobno; nigdy nie zostaje tam, gdzie się nie liczy.
 
-**Alerty.** Obie zmiany porównują sumę produktu przed zmianą i po niej z jego progiem niskiego stanu.
+**Alerty.** Obie zmiany porównują to, co produkt miał przed zmianą i po niej, łącznie albo w każdym magazynie, z jego [progiem niskiego stanu](#kiedy-produkt-ma-niski-stan).
 
 **W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami podzielonymi na [jeszcze niewysłane i wysłane](#counting-the-shelf), liczbą sztuk, które można zamówić, i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
 
@@ -169,8 +169,10 @@ Pięć nowych pól w `products`, zapisywanych przez `PATCH /api/v1/admin/catalog
   koszyk i zamówienia w ogóle pomijają rezerwację.
 - `backorderEnabled` (domyślnie `false`) — gdy `true`, a `inventory.allow_negative_stock` jest włączone dla kanału, checkout przy zerowym stanie jest akceptowany;
   powstały wiersz `stock_allocations` ma `is_backorder = true`.
-- `lowStockThreshold` — opcjonalna liczba całkowita; gdy null, produkt nie wywołuje alertów o niskim
-  stanie.
+- `lowStockThreshold` — opcjonalna liczba całkowita, próg łącznego stanu produktu; gdy null, liczy się
+  najwyższy domyślny próg jego magazynów. Używany, gdy `lowStockThresholdMode` ma wartość `cumulative`;
+  przy `per_warehouse` każdy magazyn ma własny próg. Zobacz
+  [Kiedy produkt ma niski stan](#kiedy-produkt-ma-niski-stan).
 - `fulfilmentStrategy` — nadpisanie strategii globalnej dla produktu.
 - `fulfilmentStrategyWarehouseOrder` — przy strategii `defined_order` uporządkowana lista UUID
   magazynów.
@@ -514,17 +516,39 @@ Zdarzenie `inventory.adjusted.v1` z pliku jednego magazynu wskazuje plik w polu 
 zostanie przywrócony albo ponownie włączony, gdy ma już stan, albo magazyn z towarem zostanie włączony lub
 przypisany do kanału, oczekujący subskrybenci dostaną powiadomienie dopiero wtedy, gdy znów się to zdarzy.
 
+## Kiedy produkt ma niski stan
+
+Jedna reguła (`services/low-stock-rule.ts`) decyduje o oznaczeniu i filtrze *Niski stan* na liście Magazyn,
+o liczbie takich produktów na stronie modułu, o filtrze *Niski stan* na liście produktów katalogu, o ekranie
+**Niskie stany** i o e-mailach. Dotyczy tylko produktów, których stan jest śledzony. O tym, który próg się
+liczy, decyduje tryb progu niskiego stanu produktu:
+
+- **Jeden próg dla łącznego stanu** (`cumulative`): własny próg produktu, a gdy go nie ma, najwyższy domyślny
+  próg magazynów, w których produkt ma wiersz stanu. Porównywany jest z nim stan wszystkich magazynów razem.
+- **Próg dla każdego magazynu** (`per_warehouse`): próg produktu dla tego magazynu, a gdy go nie ma, domyślny
+  próg magazynu. Każdy magazyn jest porównywany osobno i wystarczy jeden. Wspólny próg produktu może pozostać
+  zapisany sprzed przełączenia; nic go nie czyta.
+
+Bez żadnego z tych progów produkt nigdy nie ma niskiego stanu. Lista Magazyn i oba filtry pokazują niski stan,
+dopóki coś z produktu zostało: przy 0 produktu brak w magazynie. Ekran **Niskie stany** i e-maile obejmują też 0.
+
 ## Alerty o niskim stanie
 
-`LowStockAlertService.attach(eventBus)` nasłuchuje tego samego zdarzenia. Gdy łączny stan spada
-powyżej `lowStockThreshold` produktu do tej wartości albo poniżej, wysyłany jest jeden e-mail do
+`LowStockAlertService` nasłuchuje tego samego zdarzenia. Gdy zmiana sprowadza produkt z poziomu
+powyżej progu do progu albo poniżej, wysyłany jest jeden e-mail do
 odbiorcy z `inventory.low_stock_alert_recipient_email`. Wykrywanie działa dla całej platformy, a nie
-osobno dla kanałów.
+osobno dla kanałów. Spadek od razu do 0 też się liczy; o produkcie, który już ma niski stan, kolejny e-mail
+wychodzi dopiero wtedy, gdy jego stan był w międzyczasie powyżej progu.
+
+Dla produktu z progami dla magazynów e-mail wymienia magazyny, których stan spadł w tej zmianie do ich progu,
+każdy ze stanem i progiem: jeden e-mail na produkt i zmianę, bez względu na liczbę magazynów. W szablonie są to
+`warehouseList`, po jednym wierszu na magazyn, oraz `warehouses` dla bloku `{{for}}` z polami `name`, `code`,
+`onHand` i `threshold`; dla produktu z jednym progiem oba są puste.
 
 Synchronizacja stanów i plik ze stanami (*Import / Eksport* oraz plik jednego magazynu) wysyłają
 zamiast tego jeden e-mail na cały przebieg: e-mail transakcyjny **Niskie stany po aktualizacji
 stanów** (`low_stock_digest`), do tego samego odbiorcy. Wymienia produkty, których stan spadł w tym
-przebiegu do progu lub poniżej, od najniższego stanu, ze stanem i progiem:
+przebiegu do progu lub poniżej, od najniższego stanu, ze stanem i progiem, a przy progach dla magazynów osobno dla każdego z nich:
 najwyżej 50, a potem liczbę pozostałych. Przebieg, w którym żaden produkt nie spadł do progu,
 nie wysyła nic. Konektor, który wywołuje port importu partiami, powoduje jeden e-mail na partię, bo każde
 wywołanie to osobny przebieg. To osobny e-mail transakcyjny, więc operator edytuje go oraz włącza i wyłącza

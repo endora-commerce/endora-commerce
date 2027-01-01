@@ -7,6 +7,7 @@ import {
   makeRecordStockSettlementErrorCommand,
   makeAnnounceStockSettlementCommand,
   makeStartStockSettlementApplyCommand,
+  takenByWarehouse,
 } from '../commands/order-stock-settlement.commands.js';
 import {
   OrderStockSettlement,
@@ -185,9 +186,11 @@ export class OrderStockSettlementApplyService {
       const orderable = products.filter((product) => product.orderableAdded > 0).map((product) => product.productId);
       await this.deps.commandBus.run(
         makeAnnounceStockSettlementCommand(settlementId, async () => {
-          await port.announceSettled(this.deps.emFactory(), {
+          const em = this.deps.emFactory();
+          const byWarehouse = await takenByWarehouse(em, settlementId);
+          await port.announceSettled(em, {
             settlementId,
-            changes: products.map((product) => ({ productId: product.productId, onHandTaken: product.onHandTaken })),
+            changes: products.map(({ productId, onHandTaken }) => ({ productId, onHandTaken, warehouses: byWarehouse.get(productId) ?? [] })),
           });
           // A free raises what can be ordered, as a cancellation's release does: whoever waits for the
           // product is told, once per product for the whole settlement.
