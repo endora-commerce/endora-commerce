@@ -9,7 +9,7 @@ interface Discount {
 export type AppliedCoupon = Discount & { code: string };
 
 /**
- * Issue #4015 — what a cart's discount is made of, for the cart page and the checkout alike:
+ * Issue #4015 — what a cart's discount is made of, for the cart page, the checkout and the approver's page alike:
  *
  * - `coupon`: the code the buyer entered, with what it takes off alone;
  * - `promotion`: what the promotions that apply without a code take off together. They have no name
@@ -19,7 +19,7 @@ export type AppliedCoupon = Discount & { code: string };
  *
  * An older backend does not say which promotion applied by the code; the coupon then has the whole.
  */
-export function cartDiscounts(cart: Pick<CartSummary, 'discount' | 'appliedPromotions'>): {
+export function cartDiscounts(cart: { readonly [K in 'discount' | 'appliedPromotions']?: CartSummary[K] | undefined }): {
   coupon: AppliedCoupon | null;
   promotion: Discount | null;
   total: (Discount & { code: string | null }) | null;

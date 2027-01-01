@@ -344,7 +344,7 @@ w `details.permission` i jego przetłumaczoną nazwą w `details.permissionLabel
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `GET /api/v1/organization/carts` | Lista wszystkich koszyków w organizacji wywołującego |
-| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) oraz kwotami: `total` (wartość netto pozycji), `discount` z kodem kuponu, `grandTotal` (wartość netto po rabacie) i `vat`, obliczonymi tak jak w koszyku kupującego. `vat.grandTotalGross` to kwota do zapłaty bez kosztów dostawy i płatności |
+| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) oraz kwotami: `total` (wartość netto pozycji), `discount` z kodem kuponu, `appliedPromotions` (z czego składa się rabat, jak w koszyku kupującego), `grandTotal` (wartość netto po rabacie) i `vat`, obliczonymi tak jak w koszyku kupującego. `vat.grandTotalGross` to kwota do zapłaty bez kosztów dostawy i płatności |
 | `POST /api/v1/organization/carts/:id/approve` | Akceptacja oczekującego koszyka; koszyk, który nie oczekuje na akceptację, daje `422 CART_APPROVAL_NOT_PENDING`, własny oczekujący koszyk — `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Odrzucenie oczekującego koszyka z wymaganym powodem; odmowy jak przy akceptacji |
 | `GET /api/v1/organization/cart-approval-limit` | Limit akceptacji organizacji (`limit`, `null`, gdy go nie ma) i czas ostatniej zmiany |
@@ -725,10 +725,10 @@ zaakceptowanego `409 ORDER_CART_APPROVAL_REQUIRED`), więc kupujący nigdy nie p
 pokazywał koszyk, bez informacji o tym.
 
 Każdy wpis `appliedPromotions[]` koszyka zawiera kod, dzięki któremu promocja zadziałała (`code`), albo `null`
-dla promocji działającej bez kodu, i nigdy nie zawiera nazwy promocji, która jest wewnętrzna. Strona koszyka
-i kasa pokazują kupon z jego własnym rabatem i przyciskiem *Usuń*, a promocje bez kodu razem w jednym wierszu
-*Promocja*; `discount.amount` to wszystkie razem, a pojedynczy wiersz rabatu podaje kod tylko wtedy, gdy nie
-działa żadna inna promocja.
+dla promocji działającej bez kodu, i nigdy nie zawiera nazwy promocji, która jest wewnętrzna. Strona koszyka,
+kasa i strona, na której organizacja zatwierdza koszyk, pokazują kupon z jego własnym rabatem (usunąć go może
+tylko kupujący), a promocje bez kodu razem w jednym wierszu *Promocja*; `discount.amount` to wszystkie razem,
+a pojedynczy wiersz rabatu podaje kod tylko wtedy, gdy nie działa żadna inna promocja.
 
 ## Punkty rozszerzenia
 

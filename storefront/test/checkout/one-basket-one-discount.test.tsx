@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CartSummary } from '../../lib/api/cart';
 
 /**
- * Issue #4015 — the cart page, the checkout's coupon field and its order review say the same about one
- * basket: the coupon with its own discount, the promotions without a code on a line of their own, and a
+ * Issue #4015 — the cart page, the checkout's coupon field, its order review and the page on which the
+ * buyer's organization approves the cart say the same about one basket: the coupon with its own discount, the promotions without a code on a line of their own, and a
  * single discount row that names the code only where the whole discount is the coupon's.
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,6 +36,28 @@ vi.mock('../../lib/api/cart', () => ({
   getCart: async () => ({ cart }),
   getCartUpsells: async () => [],
   touchCart: async () => undefined,
+  // The same basket, read by its approver.
+  getOrganizationCart: async () => ({
+    id: 'c1',
+    ownerCustomerAccountId: 'acc-2',
+    ownerDisplayName: 'Buyer',
+    ownerEmail: null,
+    orderId: null,
+    status: 'active',
+    approvalStatus: 'pending',
+    itemCount: 1,
+    total: cart.subtotal,
+    lastActivityAt: '2027-01-01T09:00:00.000Z',
+    submittedForApprovalAt: '2027-01-01T09:00:00.000Z',
+    approvedAt: null,
+    rejectedAt: null,
+    rejectedReason: null,
+    discount: cart.discount,
+    appliedPromotions: cart.appliedPromotions,
+    grandTotal: cart.grandTotal,
+    vat: cart.vat,
+    items: cart.items.map((line) => ({ ...line, displayName: line.productName, productSku: null, lineTotal: cart.subtotal })),
+  }),
 }));
 vi.mock('../../lib/api/shopping-lists', () => ({ listShoppingLists: async () => [] }));
 vi.mock('../../lib/api/organization', () => ({ listAddresses: async () => [] }));
@@ -52,7 +74,7 @@ vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => nul
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
 vi.mock('../../lib/api/account', () => ({
   getMe: async () => ({
-    customerAccount: { permissions: ['carts.create'], organizationRole: { kind: 'member' } },
+    customerAccount: { id: 'acc-1', permissions: ['carts.create', 'carts.approve'], organizationRole: { kind: 'member' } },
     organization: { id: 'org-1', name: 'Acme', isPersonal: false, canTransact: true, status: 'approved', moderationMessage: null },
   }),
 }));
@@ -63,6 +85,7 @@ vi.mock('../../lib/api/pricing', () => ({
 vi.mock('../../components/analytics/EcommerceTrackers', () => ({ BeginCheckoutTracker: () => null, ViewCartTracker: () => null }));
 
 const { default: CartPage } = await import('../../app/(commerce)/cart/page');
+const { default: ApprovalPage } = await import('../../app/(account)/organization/carts/[id]/page');
 const { default: CheckoutPage } = await import('../../app/(commerce)/checkout/page');
 
 const applied = (code: string | null, amount: number) => ({ promotionId: `pr-${code}-${amount}`, couponId: null, code, amount, currency });
@@ -80,19 +103,20 @@ function basket(code: string | null, appliedPromotions: NonNullable<CartSummary[
     discount: { code, amount: off, currency },
     appliedPromotions,
     grandTotal: { amount: 60 - off, currency },
+    vat: { currency, rows: [], vatTotal: 0, subtotalGross: 60, discountNet: off, grandTotalGross: 60 - off },
   };
 }
 
 let host: HTMLElement;
 let root: Root;
 
-async function pages(): Promise<{ cartPage: string; checkout: string }> {
-  const read = async (page: typeof CartPage | typeof CheckoutPage): Promise<string> => {
-    const tree = await page({ searchParams: Promise.resolve({}) });
+async function pages(): Promise<{ cartPage: string; checkout: string; approval: string }> {
+  const read = async (page: (props: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) => Promise<ReactNode>): Promise<string> => {
+    const tree = await page({ params: Promise.resolve({ id: '00000000-0000-4000-8000-000000004015' }), searchParams: Promise.resolve({}) });
     await act(async () => root.render(<>{tree}</>));
     return host.textContent!.replaceAll('\u00a0', ' ');
   };
-  return { cartPage: await read(CartPage), checkout: await read(CheckoutPage) };
+  return { cartPage: await read(CartPage), checkout: await read(CheckoutPage), approval: await read(ApprovalPage) };
 }
 
 beforeEach(() => {
@@ -106,16 +130,16 @@ afterEach(async () => {
 });
 
 describe('a basket with a promotion that has no code (#4015)', () => {
-  it('shows a coupon beside it with its own amount, in the cart and in the checkout', async () => {
+  it('shows a coupon beside it with its own amount, in the cart, in the checkout and to the approver', async () => {
     cart = basket('SAVE10', [applied(null, 8.79), applied('SAVE10', 10), applied(null, 1)]);
-    const { cartPage, checkout } = await pages();
-    expect(cartPage).toContain('active — −PLN 10.00');
+    const { cartPage, checkout, approval } = await pages();
+    for (const text of [cartPage, approval]) expect(text).toContain('SAVE10 · active — −PLN 10.00');
     expect(checkout).toContain('Coupon SAVE10 applied — −PLN 10.00');
-    for (const text of [cartPage, checkout]) {
+    for (const text of [cartPage, checkout]) expect(text.match(/Remove(?!d)/g)?.length).toBeGreaterThan(0);
+    for (const text of [cartPage, checkout, approval]) {
       expect(text).toContain('Promotion — −PLN 9.79');
       expect(text).toMatch(/Discount−PLN 19\.79/);
       expect(text).not.toContain('(SAVE10');
-      expect(text.match(/Remove(?!d)/g)?.length).toBeGreaterThan(0);
     }
   });
 
@@ -127,17 +151,17 @@ describe('a basket with a promotion that has no code (#4015)', () => {
 
   it('shows no coupon where none was entered', async () => {
     cart = basket(null, [applied(null, 8.79)]);
-    const { cartPage, checkout } = await pages();
-    for (const text of [cartPage, checkout]) expect(text).toContain('Promotion — −PLN 8.79');
-    expect(cartPage).not.toContain('active — ');
+    const { cartPage, checkout, approval } = await pages();
+    for (const text of [cartPage, checkout, approval]) expect(text).toContain('Promotion — −PLN 8.79');
+    for (const text of [cartPage, approval]) expect(text).not.toContain('active — ');
     expect(checkout).not.toContain('applied — ');
   });
 
   it('names the code in the one row where the coupon is the whole discount', async () => {
     cart = basket('SAVE10', [applied('SAVE10', 10)]);
-    for (const text of Object.values(await pages())) {
-      expect(text).toMatch(/Discount \(SAVE10\)−PLN 10\.00/);
-      expect(text).not.toContain('Promotion — ');
-    }
+    const { cartPage, checkout, approval } = await pages();
+    // Where a row says the net, the code stands with the gross.
+    for (const text of [cartPage, checkout, approval]) expect(text).toMatch(/Discount \(SAVE10(, PLN 10\.00 gross)?\)−PLN 10\.00/);
+    for (const text of [cartPage, checkout, approval]) expect(text).not.toContain('Promotion — ');
   });
 });

@@ -354,7 +354,7 @@ naming the permission in `details.permission` and its translated name in
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/organization/carts` | List every cart in the caller's Organization |
-| `GET /api/v1/organization/carts/:id` | Detail of a member's cart, with its lines (`items`: name, SKU, quantity, unit price and line total as stored) and what they come to: `total` (the lines' net), `discount` with the coupon's code, `grandTotal` (net after the discount) and `vat`, computed as on the buyer's cart. `vat.grandTotalGross` is the amount to pay, without delivery and payment charges |
+| `GET /api/v1/organization/carts/:id` | Detail of a member's cart, with its lines (`items`: name, SKU, quantity, unit price and line total as stored) and what they come to: `total` (the lines' net), `discount` with the coupon's code, `appliedPromotions` (what the discount is made of, as on the buyer's cart), `grandTotal` (net after the discount) and `vat`, computed as on the buyer's cart. `vat.grandTotalGross` is the amount to pay, without delivery and payment charges |
 | `POST /api/v1/organization/carts/:id/approve` | Approve a pending cart; a cart not awaiting approval is `422 CART_APPROVAL_NOT_PENDING`, one's own pending cart `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Reject a pending cart with a required reason; refused as approve is |
 | `GET /api/v1/organization/cart-approval-limit` | The organization's approval limit (`limit`, `null` when there is none) and when it was last changed |
@@ -778,8 +778,9 @@ told.
 
 Each entry of the cart's `appliedPromotions[]` carries the `code` it applied by, `null`
 for a promotion that applies without one, and never the promotion's name, which is
-internal. The cart page and the checkout show the coupon with its own discount and
-*Remove*, and the promotions without a code together on one line, *Promotion*;
+internal. The cart page, the checkout and the page on which the organization approves
+the cart show the coupon with its own discount, which the buyer alone can remove, and
+the promotions without a code together on one line, *Promotion*;
 `discount.amount` is all of them together, and a single discount row names the code only
 when no other promotion takes part.
 

@@ -86,7 +86,7 @@ import {
   rethrowIfModuleDisabled,
   type RequireCustomerGuard,
 } from '@endora-commerce/platform/kernel';
-import { cartAmountsView, cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
+import { appliedPromotionsView, cartAmountsView, cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
 
 const ANON_COOKIE = 'b2b_cart_anon';
 
@@ -1367,15 +1367,7 @@ function serializeCart(
       discountTotal: application?.discountTotal ?? 0,
       vatKnown: vat !== null,
     }),
-    appliedPromotions: application
-      ? application.appliedPromotions.map((ap) => ({
-          promotionId: ap.promotionId,
-          couponId: ap.couponId ?? null,
-          ...(ap.code !== undefined ? { code: ap.code } : {}),
-          amount: ap.amount,
-          currency,
-        }))
-      : [],
+    appliedPromotions: appliedPromotionsView(application, currency),
     primaryCta: resolvePrimaryCta(cart),
     droppedLines: [],
     couponDroppedThisRead,

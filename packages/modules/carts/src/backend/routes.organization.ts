@@ -24,7 +24,7 @@ import type { CartApprovalService } from './services/cart-approval-service.js';
 import type { CartOrganizationVisibilityService } from './services/cart-organization-visibility-service.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel, type RequireCustomerGuard } from '@endora-commerce/platform/kernel';
-import { cartAmountsView, cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
+import { appliedPromotionsView, cartAmountsView, cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
 import { productMetaOf } from './services/cart-line-meta.js';
 import { approvalReturnOf } from './services/cart-approval-return.js';
 import { cartLineTaxRates } from './services/cart-coupon-check.js';
@@ -213,6 +213,7 @@ export async function registerCartsOrganizationRoutes(
         itemCount: items.length,
         total: { amount: total, currency },
         ...amounts,
+        appliedPromotions: appliedPromotionsView(application, currency),
         lastActivityAt: cart.lastActivityAt.toISOString(),
         submittedForApprovalAt: cart.submittedForApprovalAt?.toISOString() ?? null,
         approvedAt: cart.approvedAt?.toISOString() ?? null,

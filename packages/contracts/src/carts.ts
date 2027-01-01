@@ -835,6 +835,8 @@ export const orgCartDetailViewSchema = orgCartSummarySchema.extend({
    * out. Additive: a reply without the keys parses as `null`.
    */
   discount: cartDiscountSchema.default(null),
+  /** Issue #4015 — what `discount` is made of, as on the buyer's cart. Additive. */
+  appliedPromotions: z.array(cartAppliedPromotionSchema).default([]),
   grandTotal: moneySchema.nullable().default(null),
   vat: cartVatSchema.nullable().default(null),
   items: z.array(orgCartDetailLineSchema),

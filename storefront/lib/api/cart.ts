@@ -673,6 +673,8 @@ export interface OrgCartDetail extends Omit<OrgCartSummary, 'ownerCustomerAccoun
   approvalReturn?: CartApprovalReturn | null;
   /** Issue #3634 — as on {@link CartSummary}, for the prices stored on the lines; an older backend answers none. */
   discount?: { code: string | null; amount: number; currency: string } | null;
+  /** Issue #4015 — what the discount is made of, as on {@link CartSummary}. */
+  appliedPromotions?: CartSummary['appliedPromotions'];
   grandTotal?: { amount: number; currency: string } | null;
   vat?: CartVat | null;
   items: OrgCartDetailLine[];

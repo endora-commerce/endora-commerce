@@ -268,6 +268,29 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
     expect(approver.vat.grandTotalGross).toBeLessThan(buyer.vat.grandTotalGross + buyer.discount!.amount);
   });
 
+  it('shows the approver what the coupon and what a promotion without a code take off, as its buyer reads it (#4015)', async () => {
+    const auto = randomUUID();
+    await sql(
+      `insert into "promotions" ("id", "name", "action_type", "action_config", "is_active", "created_at", "updated_at")
+       values (?, ?, 'percentage_off_cart', '{"percent": 5}', true, now(), now())`,
+      [auto, `Internal name ${RUN}`],
+    );
+    try {
+      await h.salesChannels.membershipService.addToChannel(channelId, 'promotion', auto);
+      type Applied = { appliedPromotions: Array<{ promotionId: string; code: string | null; amount: number }> };
+      const id = await pendingBasket();
+      const buyer = await ok<Applied>(call(MEMBER, 'GET', '/api/v1/cart'));
+      const approver = await ok<Applied>(call(ADMIN, 'GET', `/api/v1/organization/carts/${id}`));
+      const codes = new Map(approver.appliedPromotions.map((one) => [one.promotionId, one.code]));
+      expect(codes.get(PROMOTION)).toBe(CODE);
+      expect(codes.get(auto)).toBeNull();
+      expect(approver.appliedPromotions).toEqual(buyer.appliedPromotions);
+      expect(JSON.stringify(approver)).not.toMatch(/Internal name|Dropped coupon/);
+    } finally {
+      await sql(`update "promotions" set "is_active" = false where "id" = ?`, [auto]);
+    }
+  });
+
   it('is left alone by a read while another request holds it', async () => {
     const id = await approvedBasket();
     await expire();
