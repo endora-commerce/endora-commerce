@@ -1,27 +1,37 @@
+import { workerVersionOf } from './worker-version';
+
 /**
- * Reloads the page once a **newer** service worker has taken it over, so its scripts match the new
- * build. The first worker a browser installs also takes the page over (`clients.claim()`), but there
- * is nothing to update then: reloading would send every page of a first visit twice, and with it
- * whatever the visitor had typed or the page had done (a verification link, a sign-in under way).
+ * What a page does when a service worker takes it over (issue #4017).
  *
- * `accepted` says that the visitor asked for the update. A page loaded past the worker (a forced
- * reload) has no controller either, and there their click must still reload it.
+ * It never reloads on its own: a page someone is working in keeps what they typed and what the page
+ * did (a verification link, a sign-in under way). A worker of the page's own build — the first one a
+ * browser installs, or the one replacing a worker of an earlier build on the first page of the new
+ * one — needs nothing. A worker of a newer build taking over a page of an older one means the page's
+ * scripts are behind: `stale` offers the reload (its chunks keep loading from the worker's copy of the
+ * build before). `accepted` says that the visitor asked for the update, and then the page reloads.
  */
 export function reloadOnUpdate(
   workers: Pick<ServiceWorkerContainer, 'controller' | 'addEventListener' | 'removeEventListener'>,
-  reload: () => void,
-  accepted: () => boolean = () => false,
+  page: {
+    readonly version: string;
+    readonly reload: () => void;
+    readonly stale: () => void;
+    readonly accepted?: () => boolean;
+  },
 ): () => void {
-  let controlled = workers.controller !== null;
   let reloading = false;
+  let offered = false;
   const onChange = (): void => {
-    if (!controlled && !accepted()) {
-      controlled = true;
+    if (page.accepted?.()) {
+      if (reloading) return;
+      reloading = true;
+      page.reload();
       return;
     }
-    if (reloading) return;
-    reloading = true;
-    reload();
+    const controller = workers.controller;
+    if (controller === null || workerVersionOf(controller.scriptURL) === page.version || offered) return;
+    offered = true;
+    page.stale();
   };
   workers.addEventListener('controllerchange', onChange);
   return () => workers.removeEventListener('controllerchange', onChange);
