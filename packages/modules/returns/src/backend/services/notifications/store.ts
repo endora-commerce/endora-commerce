@@ -50,6 +50,8 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
             }
           : null,
         language: rc.language ?? null,
+        statedCostBearer: rc.statedCostBearer ?? null,
+        returnDeliveryMethodId: rc.returnDeliveryMethodId ?? null,
       };
     },
     async loadStatement(returnCaseId) {

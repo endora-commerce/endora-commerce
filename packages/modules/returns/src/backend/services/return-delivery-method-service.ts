@@ -1,18 +1,19 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
-import type { ReturnDeliveryMethodDto } from '@endora-commerce/contracts';
+import type { ReturnDeliveryMethodDto, ReturnShippingCostSetting } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnDeliveryMethod } from '../entities/return-delivery-method.entity.js';
+import { returnShippingCost } from '../domain/return-cost.js';
 import { customerOutsideOrganization } from './return-case-scope.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 
 export interface ReturnDeliveryMethodServiceDeps {
   emFactory: () => EntityManager;
   graphService: ReturnStatusGraphService;
-  /** `'customer'` | `'shop'` default bearer once the free-return window passes. */
-  resolveDefaultCostBearer: (salesChannelId: string) => Promise<'customer' | 'shop'>;
+  /** Issue #3896 — `returns.return_shipping_cost_bearer` of a channel. */
+  resolveReturnCostSetting: (salesChannelId: string) => Promise<ReturnShippingCostSetting>;
   /** Every write runs through it (issue #2474, Constitution XIII). */
   commandBus: Pick<CommandBus, 'run'>;
 }
@@ -152,9 +153,16 @@ export class ReturnDeliveryMethodService {
           });
         }
 
-        const bearer: 'customer' | 'shop' = rc.freeReturnEligible
-          ? 'shop'
-          : await this.deps.resolveDefaultCostBearer(rc.salesChannelId);
+        // Issue #3896 — what the case told its customer at filing stands; a case that told them
+        // nothing records the bearer by the one rule the filing uses (`domain/return-cost.ts`).
+        const bearer: 'customer' | 'shop' =
+          rc.statedCostBearer ??
+          returnShippingCost({
+            kind: rc.kind,
+            consumerWithdrawal: rc.consumerWithdrawal === true,
+            freeReturnEligible: rc.freeReturnEligible,
+            setting: await this.deps.resolveReturnCostSetting(rc.salesChannelId),
+          }).recorded;
         rc.returnDeliveryMethodId = method.id;
         rc.appliedReturnCost = method.returnCost;
         rc.returnCostBearer = bearer;

@@ -19,6 +19,7 @@ import {
   RETURN_REJECTED_DEFAULT,
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
+  RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT,
 } from './transactional-defaults.js';
 
 /**
@@ -199,5 +200,60 @@ describe('the links in the default e-mails (#3361, #3372)', () => {
 
   it.each(CASE_EMAILS)('%s has no button while its address is empty', (_code, defaults, variable) => {
     for (const language of LANGUAGES) expect(renderBody(defaults, language, { [variable]: '' }).html).not.toContain('<a ');
+  });
+});
+
+/**
+ * Issues #3777 and #3896 — where the goods go back to and who pays for sending them: each sentence
+ * only inside its block, in both languages, and the cost never in a guest's complaint.
+ */
+describe('how the goods travel back (#3777, #3896)', () => {
+  const ADDRESS = 'Returns desk, Magazynowa 1, 00-001 Warszawa, Poland';
+  const SENTENCES = {
+    'en-US': {
+      address: `Send the goods back to: ${ADDRESS}.`,
+      shop: 'The shop pays for sending the goods back.',
+      customer: 'You pay for sending the goods back.',
+    },
+    'pl-PL': {
+      address: `Odeślij towar na adres: ${ADDRESS}.`,
+      shop: 'Koszt odesłania towaru pokrywa sklep.',
+      customer: 'Koszt odesłania towaru pokrywasz Ty.',
+    },
+  } as const;
+  const BASE = { isReturn: 'yes', isComplaint: '', goodsExpected: 'yes', rmaNumber: 'RMA-7', trackingUrl: LINK };
+  const EMAILS: Array<[string, { defaultContent: Record<string, unknown> }, boolean]> = [
+    ['return_authorized', RETURN_AUTHORIZED_DEFAULT, true],
+    ['return_withdrawal_acknowledgement', RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT, true],
+    ['return_guest_authorized', RETURN_GUEST_AUTHORIZED_DEFAULT, false],
+  ];
+
+  describe.each(EMAILS)('%s', (_code, defaults, statesCost) => {
+    it.each(LANGUAGES)('says each sentence only inside its block (%s)', (language) => {
+      const words = SENTENCES[language as keyof typeof SENTENCES];
+      const none = renderBody(defaults, language, { ...BASE, returnAddress: '', costByShop: '', costByCustomer: '' }).text;
+      expect(none).not.toContain(words.address);
+      expect(none).not.toContain(words.shop);
+      expect(none).not.toContain(words.customer);
+
+      const shop = renderBody(defaults, language, { ...BASE, returnAddress: ADDRESS, costByShop: 'yes', costByCustomer: '' }).text;
+      expect(shop).toContain(words.address);
+      expect(shop.includes(words.shop)).toBe(statesCost);
+      expect(shop).not.toContain(words.customer);
+
+      const customer = renderBody(defaults, language, { ...BASE, returnAddress: '', costByShop: '', costByCustomer: 'yes' }).text;
+      expect(customer).not.toContain(words.address);
+      expect(customer.includes(words.customer)).toBe(statesCost);
+      expect(customer).not.toContain(words.shop);
+    });
+  });
+
+  it('says the same in the built-in text used without a template sender', () => {
+    const base = { to: 'a@example.com', returnCaseId: 'r1', rmaNumber: 'RMA-7', kind: 'return' as const };
+    const told = buildReturnAuthorizedEmail({ ...base, returnAddress: ADDRESS, costBearer: 'shop' }).text;
+    expect(told).toContain(SENTENCES['en-US'].address);
+    expect(told).toContain(SENTENCES['en-US'].shop);
+    expect(buildReturnAuthorizedEmail({ ...base, costBearer: 'customer' }).text).toContain(SENTENCES['en-US'].customer);
+    expect(buildReturnAuthorizedEmail(base).text).not.toMatch(/Send the goods back to|for sending the goods back/);
   });
 });
