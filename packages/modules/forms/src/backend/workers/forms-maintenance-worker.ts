@@ -46,7 +46,7 @@ export interface FormsMaintenanceJobDeps {
   readonly isPresent: () => boolean;
   readonly retention: FormsMaintenancePass;
   /** `ctx.erasurePass`' handle: it asks presence, takes the pass's lock and logs what fails. */
-  readonly erasure: ErasurePassHandle;
+  readonly erasure: Pick<ErasurePassHandle, 'runOnce'>;
   readonly counters: FormsMaintenancePass;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }

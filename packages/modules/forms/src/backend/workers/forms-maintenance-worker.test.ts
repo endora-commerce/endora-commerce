@@ -65,7 +65,7 @@ function pass(scopeReason: string, hasWork: () => Promise<boolean> = async () =>
 /** The erasure's pass handle: the platform's half (presence, lock, scope, log) is `erasure-pass.test.ts`'. */
 function erasureHandle(runOnce: () => Promise<'done'> = async () => 'done') {
   const run = vi.fn(runOnce);
-  return { value: { runOnce: run } satisfies ErasurePassHandle, run };
+  return { value: { runOnce: run } satisfies Pick<ErasurePassHandle, 'runOnce'>, run };
 }
 
 function deps(overrides: Partial<FormsMaintenanceJobDeps> = {}): FormsMaintenanceJobDeps {

@@ -935,7 +935,9 @@ export interface ModuleContext {
    * `keepsPersonalDataWhileOff`; the composition refuses a pass without that
    * declaration, and a named port that is not marked in both manifests'
    * `erasurePorts` (`ErasurePassCompositionError`). On or off, a pass writes
-   * only its own module's tables: the platform refuses any other write.
+   * only its own module's tables: the platform refuses any other write. An
+   * account without a record is left alone unless the pass says otherwise
+   * (`erasesAccountsWithoutRecord`).
    *
    * ```ts
    * const erasure = ctx.erasurePass({

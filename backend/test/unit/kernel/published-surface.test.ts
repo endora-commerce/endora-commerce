@@ -109,8 +109,17 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   /** Row 6 — what 66 modules take through the barrel today. */
   'module-context.js': ['ModuleContext'],
   'lazy-port.js': ['lazyPort'],
-  /** Issue #3915 — the argument and the answer of `ctx.erasurePass`, types only. */
-  'erasure-pass.js': ['ErasurePass', 'ErasurePassHandle', 'ErasurePassOutcome', 'ErasurePassRun'],
+  /** Issue #3915 — the argument and the answer of `ctx.erasurePass`, and whose pass an owner's port is called by. */
+  'erasure-pass.js': [
+    'erasureCaller',
+    'ErasureCaller',
+    'ErasurePass',
+    'ErasurePassAccounts',
+    'ErasurePassHandle',
+    'ErasurePassOutcome',
+    'ErasurePassPage',
+    'ErasurePassRun',
+  ],
   /**
    * Row 6's "+4" includes both readers; the error is what
    * `resolvePublicApiBaseUrl` throws in production (issue #218), so a caller

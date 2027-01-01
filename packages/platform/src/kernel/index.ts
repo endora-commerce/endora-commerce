@@ -67,7 +67,8 @@
 export { type ModuleContext } from './module-context.js';
 export { lazyPort } from './lazy-port.js';
 /** Issue #3915 — what `ctx.erasurePass` takes and answers. */
-export type { ErasurePass, ErasurePassHandle, ErasurePassOutcome, ErasurePassRun } from './erasure-pass.js';
+export { erasureCaller, type ErasureCaller } from './erasure-pass.js';
+export type { ErasurePass, ErasurePassAccounts, ErasurePassHandle, ErasurePassOutcome, ErasurePassPage, ErasurePassRun } from './erasure-pass.js';
 
 /**
  * The public origin of this backend, and the error the second one throws when a
