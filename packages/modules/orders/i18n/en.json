@@ -264,7 +264,7 @@
   "paidByHandToo.error": "The return of the payment could not be recorded.",
   "paidByHandToo.withdraw.message": "The order says again that it was also paid through the gateway. No money is moved.",
   "refundMark.otherPayment.action": "Mark as paid: the customer’s other payment is still here",
-  "refundMark.otherPayment.hint": "The gateway’s payment was refunded in full. The order had also been marked as paid by hand.",
+  "refundMark.otherPayment.hint": "The gateway’s payment went back. The order was also marked as paid by hand.",
   "refundMark.otherPayment.title": "Mark the order as paid?",
   "refundMark.otherPayment.message": "You confirm that the customer’s other payment is still here. The order becomes paid, and once it is no longer on hold it can be sent. No money is moved. The change is recorded in the order’s history.",
   "refundMark.loading": "Loading the figures…",

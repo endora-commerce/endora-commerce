@@ -268,7 +268,7 @@
   "paidByHandToo.error": "Nie udało się zapisać zwrotu płatności.",
   "paidByHandToo.withdraw.message": "Zamówienie znów będzie informować, że opłacono je także przez bramkę. Żadne pieniądze nie są przesyłane.",
   "refundMark.otherPayment.action": "Oznacz jako opłacone: druga wpłata klienta nadal jest u nas",
-  "refundMark.otherPayment.hint": "Płatność przez bramkę zwrócono w całości. Zamówienie oznaczono też wcześniej ręcznie jako opłacone.",
+  "refundMark.otherPayment.hint": "Płatność z bramki zwrócono. Zamówienie oznaczono też ręcznie jako opłacone.",
   "refundMark.otherPayment.title": "Oznaczyć zamówienie jako opłacone?",
   "refundMark.otherPayment.message": "Potwierdzasz, że druga wpłata klienta nadal jest u Ciebie. Zamówienie stanie się opłacone, a po zdjęciu wstrzymania będzie można je wysłać. Żadne pieniądze nie są przesyłane. Zmiana zostanie zapisana w historii zamówienia.",
   "refundMark.loading": "Wczytuję kwoty…",
