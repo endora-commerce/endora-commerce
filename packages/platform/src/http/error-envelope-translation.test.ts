@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
+import { MODULE_TEXT_KEYS } from '../lifecycle/module-text.js';
 import { HttpError, registerErrorEnvelope } from './error-envelope.js';
 
 /**
@@ -47,6 +48,13 @@ const buildProbe = async (
       "Module 'stripe' is currently disabled.",
       { module: 'stripe' },
     );
+  });
+  app.get('/usage-unknown', async () => {
+    throw new HttpError(409, ERROR_CODES.DELIVERY_METHOD_USAGE_UNKNOWN, 'Shipments is switched off.', {
+      code: 'delete',
+      deliveryMethodId: 'dm-1',
+      module: 'shipments',
+    });
   });
   app.get('/module-off-unnamed', async () => {
     throw new HttpError(503, ERROR_CODES.MODULE_DISABLED, 'Something is switched off.');
@@ -335,6 +343,160 @@ describe('the error envelope filling a sentence from details', () => {
     });
     const response = await app.inject({ method: 'GET', url: '/module-off-unnamed' });
     expect(response.json().error.message).toBe('Module Disabled.');
+    await app.close();
+  });
+});
+
+/**
+ * Issue #3998 — the refusal names the module the way the Modules screen does.
+ *
+ * Issue #161 put the module into the sentence, but as its id: an operator read
+ * `The "inventory" module is off`, in every language, a word the Modules
+ * screen shows only in small print under the name. The name is the module's
+ * own prose (`module.name` in its own bundle, `lifecycle/module-text.ts`), so
+ * the envelope looks it up in the response's language and the id stays in
+ * `details` for tools that read it.
+ */
+describe('the error envelope naming a module by its translated name', () => {
+  const moduleDisabled = {
+    [ERROR_CODES.MODULE_DISABLED]: { moduleId: 'core', key: 'errors.MODULE_DISABLED' },
+  };
+  const OFF_SENTENCE = 'The "{module}" module is off, so this action was refused.';
+
+  /** Bundles by module, then key: what `_i18n`'s merged lookup answers. */
+  const bundlesTranslator =
+    (bundles: Record<string, Record<string, string>>, seen?: Array<{ moduleId: string; key: string; language: string }>) =>
+    async (args: {
+      moduleId: string;
+      key: string;
+      language: string;
+      originalMessage: string;
+      params?: Record<string, string | number>;
+    }): Promise<string> => {
+      seen?.push({ moduleId: args.moduleId, key: args.key, language: args.language });
+      const sentence = bundles[args.moduleId]?.[args.key];
+      if (sentence === undefined) return args.originalMessage;
+      return sentence.replace(/\{(\w+)\}/g, (_match, name: string) =>
+        args.params?.[name] != null ? String(args.params[name]) : `{${name}}`,
+      );
+    };
+
+  it('asks for the key the Modules screen reads the name from', () => {
+    expect(MODULE_TEXT_KEYS.name).toBe('module.name');
+  });
+
+  it("fills the sentence with the module's name, asked in the response's language", async () => {
+    const seen: Array<{ moduleId: string; key: string; language: string }> = [];
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      resolvePreferredLanguage: async () => 'pl',
+      translateErrorMessage: bundlesTranslator(
+        {
+          core: { 'errors.MODULE_DISABLED': 'Moduł "{module}" jest wyłączony.' },
+          stripe: { 'module.name': 'Płatności Stripe' },
+        },
+        seen,
+      ),
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.message).toBe('Moduł "Płatności Stripe" jest wyłączony.');
+    expect(seen).toContainEqual({ moduleId: 'stripe', key: MODULE_TEXT_KEYS.name, language: 'pl' });
+    await app.close();
+  });
+
+  it('names it in English too, where the bundle mirrors the manifest', async () => {
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      translateErrorMessage: bundlesTranslator({
+        core: { 'errors.MODULE_DISABLED': OFF_SENTENCE },
+        stripe: { 'module.name': 'Stripe payments' },
+      }),
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.message).toBe('The "Stripe payments" module is off, so this action was refused.');
+    await app.close();
+  });
+
+  it('keeps the id in details for tools that read them', async () => {
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      translateErrorMessage: bundlesTranslator({
+        core: { 'errors.MODULE_DISABLED': OFF_SENTENCE },
+        stripe: { 'module.name': 'Stripe payments' },
+      }),
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.details).toEqual({ module: 'stripe' });
+    await app.close();
+  });
+
+  it('falls back to the id when no name is known', async () => {
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      translateErrorMessage: bundlesTranslator({ core: { 'errors.MODULE_DISABLED': OFF_SENTENCE } }),
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.message).toBe('The "stripe" module is off, so this action was refused.');
+    await app.close();
+  });
+
+  it('falls back to the id when the name lookup fails, and still renders the sentence', async () => {
+    const sentences = bundlesTranslator({ core: { 'errors.MODULE_DISABLED': OFF_SENTENCE } });
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      translateErrorMessage: async (args) => {
+        if (args.key === MODULE_TEXT_KEYS.name) throw new Error('the bundle store is unreachable');
+        return sentences(args);
+      },
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.message).toBe('The "stripe" module is off, so this action was refused.');
+    await app.close();
+  });
+
+  it('falls back to the id when the lookup answers an empty name', async () => {
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      translateErrorMessage: bundlesTranslator({
+        core: { 'errors.MODULE_DISABLED': OFF_SENTENCE },
+        stripe: { 'module.name': '' },
+      }),
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.message).toBe('The "stripe" module is off, so this action was refused.');
+    await app.close();
+  });
+
+  it('names the module in any refusal whose details carry one, not only MODULE_DISABLED', async () => {
+    // `DELIVERY_METHOD_USAGE_UNKNOWN` and `RECORD_MERGE_BUSY` interpolate the
+    // same `{module}` out of the same `details.module`.
+    const app = await buildProbe({
+      errorTranslationTargets: {
+        [ERROR_CODES.DELIVERY_METHOD_USAGE_UNKNOWN]: {
+          moduleId: 'delivery_methods',
+          key: 'errors.DELIVERY_METHOD_USAGE_UNKNOWN',
+        },
+      },
+      translateErrorMessage: bundlesTranslator({
+        delivery_methods: { 'errors.DELIVERY_METHOD_USAGE_UNKNOWN.delete': 'The "{module}" module is switched off.' },
+        shipments: { 'module.name': 'Shipments' },
+      }),
+    });
+    const response = await app.inject({ method: 'GET', url: '/usage-unknown' });
+    expect(response.json().error.message).toBe('The "Shipments" module is switched off.');
+    expect(response.json().error.details).toMatchObject({ module: 'shipments' });
+    await app.close();
+  });
+
+  it('asks for no name when the details name no module', async () => {
+    const seen: Array<{ moduleId: string; key: string; language: string }> = [];
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      translateErrorMessage: bundlesTranslator({ core: { 'errors.MODULE_DISABLED': OFF_SENTENCE } }, seen),
+    });
+    await app.inject({ method: 'GET', url: '/module-off-unnamed' });
+    expect(seen.some((entry) => entry.key === MODULE_TEXT_KEYS.name)).toBe(false);
     await app.close();
   });
 });
