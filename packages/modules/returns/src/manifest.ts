@@ -828,9 +828,9 @@ export const manifest = defineModuleManifest({
   // and (#2189) the guest-data erasure of FR-070 – FR-073 (`specs/181-guest-complaints/`), run by the
   // daily `returns-maintenance` sweep and an operator's request, with no field set behind it either.
   erasureActions: ['return_case.erase_personal_data', 'return_case.guest_data.erase'],
-  // Issue #3915 — what the erasure pass uses: the log of the mail to a stated address, the files' store,
+  // Issue #3915 — what the erasure passes use: the log of the mail to a stated address, the files' bytes,
   // and the reasons `payments` keeps of refund statements.
-  erasurePorts: { uses: ['emailDeliveryErasurePort', 'objectStoragePort', 'paymentStatementReasonErasurePort'] },
+  erasurePorts: { uses: ['emailDeliveryErasurePort', 'paymentStatementReasonErasurePort', 'storedObjectErasurePort'] },
   /**
    * The error codes this module owns. The first, minted by feature 155
    * (`specs/155-catalog-order-constraints/contracts/error-codes.md`):

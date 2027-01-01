@@ -319,7 +319,10 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
     await anonymise(customerAccountId);
     return h.container.resolve<{ eraseForAccount(id: string): Promise<number> }>('returnsErasureService').eraseForAccount(customerAccountId);
   };
-  const pass = () => runWithoutTenantContext(() => h.container.resolve<ReturnsMaintenanceJobDeps>('returnsMaintenanceDeps').erasure.runOnce(new Date()));
+  const pass = () =>
+    runWithoutTenantContext(async () => {
+      for (const erasure of h.container.resolve<ReturnsMaintenanceJobDeps>('returnsMaintenanceDeps').erasures) await erasure.runOnce(new Date());
+    });
   const recordOf = async (id: string) => JSON.stringify(await sql('select result from payment_refund_records where idempotency_key = ?', [id]));
 
   it('clears the reason with the customer’s data, keeps the rest of the statement, and stays stated once', async () => {
@@ -360,5 +363,16 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
     expect(await recordOf(id)).not.toContain(REASON);
     expect(await recordOf(later.id)).not.toContain(REASON);
     expect(await recordOf(kept.id)).toContain(REASON);
+  });
+
+  it('clears the reason of an erased case whose account has no record, also on a colleague’s order; an unerased case of such an account stays', async () => {
+    const [erased, unerased] = [await statedCase(), await statedCase()];
+    const unknown = [randomUUID(), randomUUID()];
+    await sql('update return_cases set customer_account_id = ?, personal_data_erased_at = now() where id = ?', [unknown[0], erased.id]);
+    await sql('update return_cases set customer_account_id = ? where id = ?', [unknown[1], unerased.id]);
+    await pass();
+    expect(await recordOf(erased.id)).not.toContain(REASON);
+    expect(await recordOf(unerased.id)).toContain(REASON);
+    expect(await sql('select personal_data_erased_at as at from return_cases where id = ?', [unerased.id])).toEqual([{ at: null }]);
   });
 });

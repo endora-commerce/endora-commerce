@@ -189,8 +189,8 @@ export const manifest = defineModuleManifest({
         'module through the mail it sends, so declaring it back closes a cycle. It cannot be switched off.',
     },
   ],
-  // Issue #3915 — the erasure passes of other modules may use it.
-  erasurePorts: { grants: ['emailDeliveryErasurePort'] },
+  // Issue #3915 — what the erasure passes of other modules may call.
+  erasurePorts: { grants: { emailDeliveryErasurePort: { erases: ['anonymizeForAccount'] } } },
   // Feature 074 (Constitution XVII), test C3 — platform primitive. This module
   // had no activation declaration at all, which resolved as "always activated"
   // and read as an omission. It is the outbound transport every message leaves

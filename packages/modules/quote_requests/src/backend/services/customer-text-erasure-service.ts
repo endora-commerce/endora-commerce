@@ -1,5 +1,4 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import type { AuditRedactionPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -44,7 +43,7 @@ export class CustomerTextErasureService {
 
   /** The subscriber's body, in the system scope: there is no request behind it. */
   eraseForAccount(customerAccountId: string): Promise<void> {
-    return withSystemScope(CUSTOMER_TEXT_ERASURE_REASON, () => this.#erase(customerAccountId));
+    return withSystemScope(CUSTOMER_TEXT_ERASURE_REASON, () => this.erase(customerAccountId));
   }
 
   /** Whether any account is left to ask about — one boolean, asked outside any scope. */
@@ -66,12 +65,7 @@ export class CustomerTextErasureService {
   }
 
   /** The pass's erasure of one account, inside its scope. */
-  async erase(customerAccountId: string, accounts: Pick<CustomerAccountReadPort, 'findById'>): Promise<void> {
-    // The record of an account done refers to the account, so one that has none is looked at again.
-    await this.#erase(customerAccountId, (await accounts.findById(customerAccountId)) !== null);
-  }
-
-  async #erase(customerAccountId: string, hasRecord = true): Promise<void> {
+  async erase(customerAccountId: string): Promise<void> {
     let after = FIRST_ID;
     for (;;) {
       const page = await this.#quotesOf(customerAccountId, after);
@@ -89,7 +83,7 @@ export class CustomerTextErasureService {
         });
       }
       await this.deps.commandBus.run(
-        makeEraseCustomerTextsCommand({ customerAccountId, quoteRequestIds, complete: complete && hasRecord, now: new Date(), erasure: this.deps.erasure }),
+        makeEraseCustomerTextsCommand({ customerAccountId, quoteRequestIds, complete, now: new Date(), erasure: this.deps.erasure }),
       );
       if (complete) return;
       after = page[page.length - 1]!;

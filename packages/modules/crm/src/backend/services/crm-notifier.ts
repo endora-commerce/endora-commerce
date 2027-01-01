@@ -202,19 +202,17 @@ const DOCUMENT_PAGES: Readonly<Record<OpportunityDocumentKind, { readonly module
 
 /**
  * Takes an Event's name out of the reminders the bell keeps, on the caller's transaction (issue
- * #3914). The bell checks for itself that the account is anonymised.
+ * #3914). The bell takes this module's entries only.
  */
 export function eraseReminderNameWithin(
   bell: AdminNotificationErasurePort<EntityManager>,
   em: EntityManager,
-  customerAccountId: string,
   opportunity: { readonly id: string; readonly number: string },
 ): Promise<number> {
-  return bell.rewordForAccountWithin(em, customerAccountId, {
+  return bell.rewordForAccountWithin(em, {
     subjectType: 'crm_opportunity',
     subjectId: opportunity.id,
     kind: 'crm.opportunity.event_reminder',
-    sourceModuleId: 'crm',
     ...crmNotificationText.eventReminderErased(opportunity.number),
   });
 }

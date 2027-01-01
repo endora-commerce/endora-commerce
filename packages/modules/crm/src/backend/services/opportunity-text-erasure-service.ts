@@ -10,8 +10,7 @@ import type {
   QuoteRequestReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
-import type { AuditRedactionPort } from '@endora-commerce/platform/kernel';
-import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import type { AuditRedactionPort, ErasurePassAccounts } from '@endora-commerce/platform/kernel';
 import { makeEraseDeclineReasonsCommand } from '../commands/erase-decline-reasons.command.js';
 import {
   makeErasePersonalOpportunityTextsCommand,
@@ -23,12 +22,13 @@ import {
   quoteTriggerSentenceIn,
   type QuoteTriggerTranslate,
 } from '../domain/quote-trigger-sentences.js';
+import { CrmOpportunityStatusHistory } from '../entities/crm-opportunity-status-history.entity.js';
 import { eraseReminderNameWithin } from './crm-notifier.js';
 import { CRM_AUDIT_REDACTION_KEEP_KEYS } from './opportunity-audit-state.js';
 
 /** Opportunities taken per transaction. */
 export const PERSONAL_TEXT_ERASURE_BATCH = 100;
-/** Organizations, and status changes, the daily pass reads at once. */
+/** Status changes read, or emptied, at once. */
 export const TEXT_ERASURE_PAGE = 500;
 
 export const OPPORTUNITY_TEXT_ERASURE_REASON = 'crm: erase the texts of an anonymised customer account';
@@ -44,8 +44,8 @@ const DECLINE = `h."cause" = 'quote_trigger' and h."cause_trigger" in (${marks(T
   and h."reason" is not null and h."cause_quote_request_id" is not null`;
 
 /**
- * What an erasure asks of other modules. `null`: the owner cannot be reached now, and its part is
- * left for a later run. The daily pass reaches the owners that are switched off too (issue #3915).
+ * What an erasure asks of other modules, reached also while they are switched off (issue #3915).
+ * `null`: the owner is not installed, and its part is left for a later run.
  */
 export interface OpportunityTextErasurePorts {
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById' | 'listFullyAnonymizedOrganizations'>;
@@ -64,17 +64,12 @@ export interface OpportunityTextErasureServiceDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly auditRedaction: Pick<AuditRedactionPort, 'redact'>;
   readonly erasures: { readonly personalTexts: ErasureGrant; readonly declineReasons: ErasureGrant };
-  /** The ordinary ports, for the event. A pass brings its own. */
-  readonly ports: () => OpportunityTextErasurePorts;
 }
 
 interface AccountPage {
   readonly after: string | null;
   readonly limit: number;
 }
-/** A page of ids that are found in another order than their own. */
-const pageOf = (ids: ReadonlySet<string>, { after, limit }: AccountPage): string[] =>
-  [...ids].filter((id) => after === null || id > after).sort().slice(0, limit);
 
 interface DeclineRow {
   readonly id: string;
@@ -92,24 +87,13 @@ interface DeclineRow {
  *   (`commands/erase-personal-opportunity-texts.command.ts`). A deleted account that is not
  *   anonymised yet can still be restored, so it keeps them.
  *
- * Run by `customer_account.anonymized.v1` ({@link eraseForAccount}) and by two erasure passes
- * (`ctx.erasurePass`, issue #3915), one a rule, which find what the event did not reach: accounts
- * anonymised before this existed or while this module, Quote Requests or the bell was off, and runs
- * that failed. The platform runs them while this module is off.
+ * Two erasure passes (`ctx.erasurePass`, issue #3915), one a rule. `customer_account.anonymized.v1`
+ * runs them for its account; the daily run finds what the event did not reach: accounts anonymised
+ * before this existed or while this module was off, and runs that failed. The platform runs them
+ * while this module is off.
  */
 export class OpportunityTextErasureService {
   constructor(private readonly deps: OpportunityTextErasureServiceDeps) {}
-
-  /** The subscriber's body, in the system scope: there is no request behind it. */
-  eraseForAccount({ customerAccountId }: { readonly customerAccountId: string }): Promise<void> {
-    return withSystemScope(OPPORTUNITY_TEXT_ERASURE_REASON, async () => {
-      const ports = this.deps.ports();
-      const account = await ports.customerAccounts.findById(customerAccountId);
-      if (!account?.anonymizedAt) return;
-      await this.erasePersonalTexts(customerAccountId, ports);
-      await this.eraseDeclines(customerAccountId, ports, account.organizationId);
-    });
-  }
 
   /** True on most days: an Opportunity of a company or of a live customer is never marked as done. */
   async hasPersonalTexts(): Promise<boolean> {
@@ -122,49 +106,47 @@ export class OpportunityTextErasureService {
 
   async hasDeclines(): Promise<boolean> {
     const [row] = await this.#query<{ any: boolean }>(
-      `select exists (select 1 from "crm_opportunity_status_history" h where ${DECLINE}) as "any"`,
+      `select exists (select 1 from "crm_opportunity_status_history" h
+         where ${DECLINE} and (not h."reason_author_checked" or h."reason_author_account_id" is not null)) as "any"`,
       [...TYPED_REASON_TRIGGERS],
     );
     return row?.any === true;
   }
 
   /**
-   * One account for each personal Organization that is due. An Opportunity names its Organization
-   * and no account, so `customer_accounts` says whose it is, and that all its accounts are
-   * anonymised.
+   * One account for each personal Organization that is due, paged by Organization. An Opportunity
+   * names its Organization and no account, so `customer_accounts` says whose it is, and that all its
+   * accounts are anonymised.
    */
   async accountsWithPersonalTexts(
-    page: AccountPage,
+    { after, limit }: AccountPage,
     ports: Pick<OpportunityTextErasurePorts, 'organizations' | 'customerAccounts' | 'bell'>,
-  ): Promise<readonly string[]> {
-    const due = new Set<string>();
-    let after = FIRST_ID;
-    for (;;) {
-      const ids = (
-        await this.#query<{ id: string }>(
-          `select distinct "organization_id" as "id" from "crm_opportunities"
-           where "organization_id" > ? and ${stillDue(ports.bell !== null)} order by "organization_id" limit ${TEXT_ERASURE_PAGE}`,
-          [after],
-        )
-      ).map((row) => row.id);
-      if (ids.length === 0) break;
-      after = ids[ids.length - 1]!;
-      // Read a page at a time: every Opportunity of a company or of a live customer is among them, every day.
-      const personal = (await ports.organizations.findByIds(ids)).filter((organization) => organization.isPersonal);
-      if (personal.length > 0) {
-        const anonymized = await ports.customerAccounts.listFullyAnonymizedOrganizations(personal.map((organization) => organization.id));
-        for (const { customerAccountId } of anonymized) due.add(customerAccountId);
-      }
-      if (ids.length < TEXT_ERASURE_PAGE) break;
-    }
-    return pageOf(due, page);
+  ): Promise<ErasurePassAccounts> {
+    const ids = (
+      await this.#query<{ id: string }>(
+        `select distinct "organization_id" as "id" from "crm_opportunities"
+         where "organization_id" > ? and ${stillDue(ports.bell !== null)} order by "organization_id" limit ?`,
+        [after ?? FIRST_ID, limit],
+      )
+    ).map((row) => row.id);
+    const personal = ids.length === 0 ? [] : (await ports.organizations.findByIds(ids)).filter((organization) => organization.isPersonal);
+    const anonymized =
+      personal.length === 0 ? [] : await ports.customerAccounts.listFullyAnonymizedOrganizations(personal.map((organization) => organization.id));
+    return {
+      accounts: anonymized.map(({ customerAccountId }) => customerAccountId),
+      next: ids.length < limit ? null : ids[ids.length - 1]!,
+    };
   }
 
-  /** Whoever gave a reason that is still here. Who that was is on the quote. */
-  async accountsWithDeclines(page: AccountPage, ports: OpportunityTextErasurePorts): Promise<readonly string[]> {
-    const authors = new Set<string>();
-    for await (const decline of this.#declines(ports)) authors.add(decline.author);
-    return pageOf(authors, page);
+  /** The next page of customers whose own reason is still here. */
+  async accountsWithDeclines({ after, limit }: AccountPage, ports: OpportunityTextErasurePorts): Promise<readonly string[]> {
+    if (after === null) await this.#findAuthors(ports);
+    const rows = await this.#query<{ id: string }>(
+      `select distinct h."reason_author_account_id" as "id" from "crm_opportunity_status_history" h
+        where ${DECLINE} and h."reason_author_account_id" > ? order by 1 limit ?`,
+      [...TYPED_REASON_TRIGGERS, after ?? FIRST_ID, limit],
+    );
+    return rows.map((row) => row.id);
   }
 
   /** What administrators wrote about the person, when the account's Organization is that person's alone. */
@@ -175,20 +157,26 @@ export class OpportunityTextErasureService {
     if (organization?.isPersonal) await this.#eraseOrganization(organization.id, ports);
   }
 
-  /** The reasons one anonymised account gave; with `organizationId`, on that Organization's Opportunities only. */
-  async eraseDeclines(customerAccountId: string, ports: OpportunityTextErasurePorts, organizationId?: string): Promise<void> {
-    const statusHistoryIds: string[] = [];
-    for await (const decline of this.#declines(ports, organizationId)) {
-      if (decline.author === customerAccountId) statusHistoryIds.push(decline.id);
-    }
-    for (let start = 0; start < statusHistoryIds.length; start += TEXT_ERASURE_PAGE) {
+  /** The reasons one anonymised account gave. */
+  async eraseDeclines(customerAccountId: string, ports: OpportunityTextErasurePorts): Promise<void> {
+    await this.#findAuthors(ports);
+    let after = FIRST_ID;
+    for (;;) {
+      const rows = await this.#query<{ id: string }>(
+        `select h."id" from "crm_opportunity_status_history" h
+          where ${DECLINE} and h."reason_author_account_id" = ? and h."id" > ? order by h."id" limit ${TEXT_ERASURE_PAGE}`,
+        [...TYPED_REASON_TRIGGERS, customerAccountId, after],
+      );
+      if (rows.length === 0) return;
+      after = rows[rows.length - 1]!.id;
       await this.deps.commandBus.run(
         makeEraseDeclineReasonsCommand({
           customerAccountId,
-          statusHistoryIds: statusHistoryIds.slice(start, start + TEXT_ERASURE_PAGE),
+          statusHistoryIds: rows.map((row) => row.id),
           erasure: this.deps.erasures.declineReasons,
         }),
       );
+      if (rows.length < TEXT_ERASURE_PAGE) return;
     }
   }
 
@@ -197,7 +185,7 @@ export class OpportunityTextErasureService {
     const { bell } = ports;
     let after = FIRST_ID;
     for (;;) {
-      // Out of reach, its entries keep the names: the Opportunities with an Event are marked, and only the bell is done later.
+      // Not installed, its entries keep the names: the Opportunities with an Event are marked, and only the bell is done later.
       const rows = await this.#query<{ id: string; not_done: boolean }>(
         `select "id", ${NOT_DONE} as "not_done" from "crm_opportunities"
           where "organization_id" = ? and "id" > ? and ${stillDue(bell !== null)}
@@ -226,7 +214,7 @@ export class OpportunityTextErasureService {
           unfinishedIds,
           eraseReminderNames: bell === null
             ? null
-            : (em, opportunity) => eraseReminderNameWithin(bell, em, anonymized.customerAccountId, opportunity),
+            : (em, opportunity) => eraseReminderNameWithin(bell, em, opportunity),
           eventName,
           triggerSentences,
           isPersonal: (em) => ports.personalOrganizations.isPersonalWithin(em, organizationId),
@@ -240,7 +228,7 @@ export class OpportunityTextErasureService {
 
   /**
    * The numbers of the documents linked to each Opportunity. A Quote Request's number is its
-   * module's to say: with that module out of reach, an Opportunity whose number is not on its pairing either
+   * module's to say: with that module not installed, an Opportunity whose number is not on its pairing either
    * is `unfinished`, and a later pass takes its title up.
    */
   async #documentNumbers(
@@ -297,29 +285,36 @@ export class OpportunityTextErasureService {
     return { eventName: word === '' || word.endsWith(key) ? 'Event' : word, triggerSentences };
   }
 
-  /** The typed reasons still here and who gave each. Who declined is on the quote: none when it cannot be asked. */
-  async *#declines(
-    ports: OpportunityTextErasurePorts,
-    organizationId?: string,
-  ): AsyncGenerator<{ readonly id: string; readonly author: string }> {
-    if (ports.quoteRequests === null) return;
-    const { triggerSentences } = await this.#words(ports);
+  /**
+   * Notes who gave each reason not asked about yet; a sentence the trigger wrote itself has no author.
+   * Who declined is on the quote, so each is asked once, and a day without a decline asks nothing.
+   */
+  async #findAuthors(ports: OpportunityTextErasurePorts): Promise<void> {
+    const { quoteRequests } = ports;
+    if (quoteRequests === null) return;
+    let sentences: ReadonlySet<string> | null = null;
     let after = FIRST_ID;
     for (;;) {
       const page = await this.#query<DeclineRow>(
         `select h."id", h."cause_quote_request_id" as "quote_id", h."reason" from "crm_opportunity_status_history" h
-           ${organizationId ? `join "crm_opportunities" o on o."id" = h."opportunity_id" and o."organization_id" = ?` : ''}
-          where ${DECLINE} and h."id" > ? order by h."id" limit ${TEXT_ERASURE_PAGE}`,
-        [...(organizationId ? [organizationId] : []), ...TYPED_REASON_TRIGGERS, after],
+          where ${DECLINE} and not h."reason_author_checked" and h."id" > ? order by h."id" limit ${TEXT_ERASURE_PAGE}`,
+        [...TYPED_REASON_TRIGGERS, after],
       );
       if (page.length === 0) return;
       after = page[page.length - 1]!.id;
-      const rows = page.filter((row) => !triggerSentences.has(row.reason));
-      const quotes = rows.length === 0 ? [] : await ports.quoteRequests.findByIds([...new Set(rows.map((row) => row.quote_id))]);
-      const authorOf = new Map(quotes.map((quote) => [quote.id, quote.canceledByCustomerAccountId ?? null]));
-      for (const row of rows) {
-        const author = authorOf.get(row.quote_id);
-        if (author) yield { id: row.id, author };
+      sentences ??= (await this.#words(ports)).triggerSentences;
+      const typed = page.filter((row) => !sentences!.has(row.reason));
+      const quotes = typed.length === 0 ? [] : await quoteRequests.findByIds([...new Set(typed.map((row) => row.quote_id))]);
+      const canceledBy = new Map(quotes.map((quote) => [quote.id, quote.canceledByCustomerAccountId ?? null]));
+      const byAuthor = new Map<string | null, string[]>();
+      for (const row of page) {
+        const author = sentences.has(row.reason) ? null : (canceledBy.get(row.quote_id) ?? null);
+        byAuthor.set(author, [...(byAuthor.get(author) ?? []), row.id]);
+      }
+      const em = this.deps.emFactory();
+      for (const [reasonAuthorAccountId, ids] of byAuthor) {
+        // command-coverage-ignore: the erasure's own note of what the quote says; nobody's change, and the erasure is audited.
+        await em.nativeUpdate(CrmOpportunityStatusHistory, { id: { $in: ids } }, { reasonAuthorAccountId, reasonAuthorChecked: true });
       }
       if (page.length < TEXT_ERASURE_PAGE) return;
     }

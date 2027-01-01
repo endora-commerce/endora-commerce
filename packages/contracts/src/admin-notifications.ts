@@ -211,10 +211,10 @@ export interface AdminNotificationRecordPort<EM = unknown> {
  * one that names something about an anonymised customer, in the entries the calling module wrote,
  * as `AdminNotificationRecordPort.rewordBySubjectWithin` does.
  *
- * `admin_notifications` checks for itself and refuses an account that is not anonymised (one
- * without a record counts as anonymised). It sends nothing and deletes nothing; idempotent. On the
- * caller's `em` and transaction.
+ * Which module calls is the platform's to say (`erasureCaller()`), and so is that the account is to be
+ * erased: it answers only within an erasure pass, and reaches no entry that another module wrote. It
+ * sends nothing and deletes nothing; idempotent. On the caller's `em` and transaction.
  */
 export interface AdminNotificationErasurePort<EM = unknown> {
-  rewordForAccountWithin(em: EM, customerAccountId: string, input: RewordAdminNotificationsBySubjectInput): Promise<number>;
+  rewordForAccountWithin(em: EM, input: Omit<RewordAdminNotificationsBySubjectInput, 'sourceModuleId'>): Promise<number>;
 }

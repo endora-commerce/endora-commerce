@@ -597,8 +597,7 @@ Gdy konto klienta zostaje zanonimizowane, jego opinie zachowują ocenę, tekst i
 z zamówieniem. Zgłoszenia nadużyć wysłane przez klienta i prośby
 o opinię do niego są usuwane.
 
-Dzieje się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma. To samo dotyczy
-kont, które już nie istnieją.
+Dzieje się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Jak długo dane są przechowywane {#retention}
 

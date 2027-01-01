@@ -867,14 +867,9 @@ export function registerModule(ctx: ModuleContext): void {
   const textErasurePass = ctx.erasurePass({
     id: 'customer-texts',
     scopeReason: CUSTOMER_TEXT_ERASURE_REASON,
-    ports: ['customerAccountReadPort'],
     hasWork: () => textErasure().hasWork(),
     accounts: (page) => textErasure().accounts(page),
-    erase: (customerAccountId, run) => {
-      const accounts = run.port<CustomerAccountReadPort>('customerAccountReadPort');
-      if (accounts === undefined) throw new Error("quote_requests: 'customer_accounts' is not installed.");
-      return textErasure().erase(customerAccountId, accounts);
-    },
+    erase: (customerAccountId) => textErasure().erase(customerAccountId),
   });
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
     const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;

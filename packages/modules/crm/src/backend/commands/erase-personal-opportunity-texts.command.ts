@@ -152,7 +152,7 @@ export async function eraseReasons(
   if (rows.length === 0) return 0;
   const words = new Map<string, Set<string>>();
   for (const row of rows) words.set(row.opportunityId, (words.get(row.opportunityId) ?? new Set()).add(row.reason ?? ''));
-  await em.nativeUpdate(CrmOpportunityStatusHistory, { id: { $in: rows.map((row) => row.id) } }, { reason: null });
+  await em.nativeUpdate(CrmOpportunityStatusHistory, { id: { $in: rows.map((row) => row.id) } }, { reason: null, reasonAuthorAccountId: null });
   const values = await eraseValues(em, { opportunityIds: [...words.keys()] }, 'reason', (reason, opportunityId) =>
     words.get(opportunityId)?.has(reason) ? null : reason,
   );

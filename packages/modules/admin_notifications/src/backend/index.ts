@@ -2,7 +2,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   AdminNotificationErasurePort,
   AdminNotificationRecordPort,
-  CustomerAccountReadPort,
   PermissionReadPort,
 } from '@endora-commerce/contracts';
 import { effectiveState, lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
@@ -77,7 +76,7 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(({ emFactory }: AdminNotificationsCradle) => {
         const service = new AdminNotificationService(emFactory, { maxUnreadPerAudience: MAX_UNREAD_PER_AUDIENCE, presentModuleIds });
-        return createAdminNotificationErasurePort(() => service, lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'));
+        return createAdminNotificationErasurePort(() => service);
       })
       .singleton(),
   );

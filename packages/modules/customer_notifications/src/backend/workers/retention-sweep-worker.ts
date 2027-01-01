@@ -40,7 +40,7 @@ export interface RetentionSweepDeps {
     sweep(now: Date): Promise<RetentionSweepResult>;
   };
   /** `ctx.erasurePass`' handle: the entries of anonymised accounts. The platform runs it while this module is off. */
-  readonly erasure: ErasurePassHandle;
+  readonly erasure: Pick<ErasurePassHandle, 'runOnce'>;
   readonly log: Pick<PlatformLogger, 'info' | 'warn'>;
   /** The tick's clock; tests pin it. */
   readonly now?: () => Date;

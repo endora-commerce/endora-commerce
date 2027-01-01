@@ -4,8 +4,15 @@ import {
   type CustomerAccountReadPort,
   type EmailDeliveryAnonymizationPort,
   type EmailDeliveryErasurePort,
+  type EmailSentAbout,
 } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+
+interface AnonymizeOnly {
+  readonly customerAccountId: string;
+  readonly field: string;
+  readonly ids: readonly string[];
+}
 
 /**
  * `email`'s step in the customer-account anonymisation sweep (issue #928),
@@ -37,7 +44,8 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
     private readonly auditLog: AuditPort,
   ) {}
 
-  async anonymizeForRecipient(recipient: string): Promise<number> {
+  /** With `only`, the records of mail about one of those records, or about that account. */
+  async anonymizeForRecipient(recipient: string, only?: AnonymizeOnly): Promise<number> {
     const address = recipient.trim().toLowerCase();
     // The marker is every anonymised record's recipient: asking for it would
     // re-scrub and re-audit them all.
@@ -49,9 +57,13 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
       const changed = (await em.execute(
         `update "email_deliveries"
             set "recipient" = ?, "subject" = null, "context" = null, "detail" = null, "updated_at" = now()
-          where lower("recipient") = ?
+          where lower("recipient") = ?${
+            only === undefined
+              ? ''
+              : ` and ("context" ->> 'customerAccountId' = ? or "context" ->> ? in (${['null', ...only.ids.map(() => '?')].join(', ')}))`
+          }
           returning "id"`,
-        [ANONYMIZED_EMAIL_RECIPIENT, address],
+        [ANONYMIZED_EMAIL_RECIPIENT, address, ...(only === undefined ? [] : [only.customerAccountId, only.field, ...only.ids])],
       )) as Array<{ id: string }>;
       for (const { id } of changed) {
         this.auditLog.recordWithin(em, {
@@ -76,17 +88,17 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
 export class EmailDeliveryErasure implements EmailDeliveryErasurePort {
   constructor(
     private readonly accounts: Pick<CustomerAccountReadPort, 'findById' | 'findByEmail'>,
-    private readonly deliveries: EmailDeliveryAnonymizationPort,
+    private readonly deliveries: Pick<EmailDeliveryAnonymizationService, 'anonymizeForRecipient'>,
   ) {}
 
-  async anonymizeForAccount(customerAccountId: string, recipient: string): Promise<number> {
+  async anonymizeForAccount(customerAccountId: string, { recipient, about }: EmailSentAbout): Promise<number> {
     const account = await this.accounts.findById(customerAccountId);
-    if (account !== null && account.anonymizedAt === null) {
-      throw new Error(`[email] the account ${customerAccountId} is not anonymised; its e-mail records stay.`);
+    if (account?.anonymizedAt == null) {
+      throw new Error(`[email] the account ${customerAccountId} is not known to be anonymised; its e-mail records stay.`);
     }
     const address = recipient.trim().toLowerCase();
     const holder = await this.accounts.findByEmail(address);
     const another = holder !== null && holder.id !== customerAccountId && holder.deletedAt === null && holder.anonymizedAt === null;
-    return another ? 0 : this.deliveries.anonymizeForRecipient(address);
+    return another ? 0 : this.deliveries.anonymizeForRecipient(address, { customerAccountId, ...about });
   }
 }

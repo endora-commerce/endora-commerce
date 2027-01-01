@@ -212,8 +212,8 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  *   lists the owner actions a module may claim as a buyer's own write through the
  *   owner's port; the composer seals it before the first module registers and
  *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists;
- * - `erasurePorts` (issue #3915) marks the ports an erasure pass uses and the ones its
- *   owner grants; the composer refuses a pass whose port lacks either mark.
+ * - `erasurePorts` (issue #3915) marks the ports an erasure pass uses and the methods
+ *   their owner grants; the composer refuses a pass whose port lacks either mark.
  *
  * Four more are the form declarations of `specs/193-admin-form-extensions/` (issue
  * #2305), which any module writes in its own manifest and the form seal reads

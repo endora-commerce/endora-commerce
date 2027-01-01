@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { CustomerAccountReadPort, ModuleManifest } from '@endora-commerce/contracts';
+import type { CustomerAccountReadPort, ErasurePortGrant, ModuleManifest } from '@endora-commerce/contracts';
 import type { Redis } from 'ioredis';
-import { asWriter, outsideGuard, runAsGuardedWriter, type ModuleWriteRefusedError } from '../db/module-write-guard.js';
+import { asReader, asWriter, outsideGuard, runAsGuardedWriter, type ModuleWriteRefusedError } from '../db/module-write-guard.js';
 import type { KernelContainer } from './container.js';
 import { effectiveState } from './lifecycle/effective-state.js';
 import { rethrowIfModuleDisabled } from './lifecycle/plugin-helpers.js';
@@ -20,10 +20,13 @@ import { enterSystemScope } from './scope.js';
  *
  * A pass erases only what its own module owns: whatever it runs is judged at
  * the database connection (`../db/module-write-guard.ts`), on or off. Another
- * module's data goes through a port both manifests mark in `erasurePorts`.
+ * module's data goes through a port both manifests mark in `erasurePorts`, by
+ * the methods the owner's manifest names.
  *
  * `specs/conventions/module-activation.md` holds the rules a pass follows.
  */
+
+export { erasureCaller, type ErasureCaller } from '../db/module-write-guard.js';
 
 /** Accounts asked about at once. */
 export const ERASURE_PASS_PAGE = 500;
@@ -34,9 +37,28 @@ export interface ErasurePassRun {
   /**
    * A port the pass named in {@link ErasurePass.ports}, also while its owner is
    * off. `undefined` when the owner is not installed: leave that part for a
-   * later run. Methods only, and only until the account is done.
+   * later run. Only the methods its owner grants, and only until the account is
+   * done: in one granted under `reads` every write is refused.
    */
   port<T extends object>(name: string): T | undefined;
+}
+
+/** Where a page of {@link ErasurePass.accounts} starts. */
+export interface ErasurePassPage {
+  /** `null` on the first page; then the last id, or the `next`, the page before answered. */
+  readonly after: string | null;
+  readonly limit: number;
+  /**
+   * {@link ErasurePassRun.port}, until the page is answered, for a module whose
+   * tables do not name the account: methods granted under `reads` only.
+   */
+  readonly port: ErasurePassRun['port'];
+}
+
+/** A page whose order is not that of the accounts: `next` says where the one after it starts, `null` that there is none. */
+export interface ErasurePassAccounts {
+  readonly accounts: readonly string[];
+  readonly next: string | null;
 }
 
 export interface ErasurePass {
@@ -49,19 +71,25 @@ export interface ErasurePass {
    * `erasurePorts.uses` and in its owner's `erasurePorts.grants`.
    */
   readonly ports?: readonly string[];
+  /**
+   * `true`: erase also what belongs to an account that has no record any more.
+   * Nothing in the product deletes an account's row, so a missing one is unusual
+   * (an import, a partial restore) and by default its data stays.
+   */
+  readonly erasesAccountsWithoutRecord?: true;
   /** Whether a run could find anything — yes or no, asked outside any scope. */
   hasWork(now: Date): Promise<boolean>;
   /**
    * The next page of the customer accounts this module still holds data of:
-   * distinct ids greater than `after`, ascending, at most `limit`. Which of them
-   * are anonymised is the platform's question, not the pass's. `port` is
-   * {@link ErasurePassRun.port}, until the page is answered: for a module whose
-   * tables do not name the account.
+   * distinct ids greater than `after`, ascending, at most `limit`, or
+   * {@link ErasurePassAccounts} where it pages by something else. Page in the
+   * query: it runs every day. Which of them are anonymised is the platform's
+   * question, not the pass's.
    */
-  accounts(page: { readonly after: string | null; readonly limit: number; readonly port: ErasurePassRun['port'] }): Promise<readonly string[]>;
+  accounts(page: ErasurePassPage): Promise<readonly string[] | ErasurePassAccounts>;
   /**
    * Erase what the module holds of one account, which the platform has found
-   * anonymised or without a record. A failure is logged and the run goes on to
+   * anonymised, or without a record if the pass takes those. A failure is logged and the run goes on to
    * the next account. No retention period is applied here.
    */
   erase(customerAccountId: string, run: ErasurePassRun): Promise<unknown>;
@@ -73,10 +101,16 @@ export interface ErasurePass {
  */
 export type ErasurePassOutcome = 'absent' | 'idle' | 'busy' | 'done' | 'failed';
 
-/** What `ctx.erasurePass` answers: the pass, for the module's own clock. */
+/** What `ctx.erasurePass` answers: the pass, for the module's own clock and subscriber. */
 export interface ErasurePassHandle {
   /** Run the pass if the module is on, it has work and nobody else is running it. */
   runOnce(now?: Date): Promise<ErasurePassOutcome>;
+  /**
+   * Run the pass for one account at once, as a subscriber of
+   * `customer_account.anonymized.v1` does. `idle`: the account is not
+   * anonymised. It waits for no other run, and a failure is thrown.
+   */
+  runFor(customerAccountId: string, now?: Date): Promise<'absent' | 'idle' | 'done'>;
 }
 
 /** What a manifest says that a pass is judged by. */
@@ -85,8 +119,8 @@ export interface ErasurePassDeclaration {
   readonly keepsPersonalDataWhileOff: boolean;
   /** `erasurePorts.uses`: ports of other modules its passes may name. */
   readonly uses: readonly string[];
-  /** `erasurePorts.grants`: its own ports that a pass of another module may use. */
-  readonly grants: readonly string[];
+  /** `erasurePorts.grants`: the methods of its own ports that a pass of another module may call. */
+  readonly grants: Readonly<Record<string, ErasurePortGrant>>;
 }
 
 /** What the composer judges the passes against, from the manifests the root resolved. */
@@ -98,7 +132,7 @@ export function erasurePassDeclarationsFrom(manifests: readonly ModuleManifest[]
       'keepsPersonalDataWhileOff' in manifest.activation &&
       manifest.activation.keepsPersonalDataWhileOff === true,
     uses: manifest.erasurePorts?.uses ?? [],
-    grants: manifest.erasurePorts?.grants ?? [],
+    grants: manifest.erasurePorts?.grants ?? {},
   }));
 }
 
@@ -177,6 +211,8 @@ export class ErasurePassRegistry {
   readonly #passes: Registered[] = [];
   #lock: ErasurePassLock | undefined;
   #ownerOf: (name: string) => string | undefined = () => undefined;
+  /** `undefined`: a composition built by hand, whose ports are open whole. */
+  #grants: ReadonlyMap<string, ErasurePortGrant> | undefined;
   #sealed = false;
 
   constructor(options: ErasurePassRegistryOptions) {
@@ -198,6 +234,10 @@ export class ErasurePassRegistry {
         if (!effectiveState.isPresent(moduleId)) return 'absent';
         return this.#run(entry, now);
       },
+      runFor: async (customerAccountId, now = new Date()) => {
+        if (!effectiveState.isPresent(moduleId)) return 'absent';
+        return this.#runFor(entry, customerAccountId, now);
+      },
     };
   }
 
@@ -213,6 +253,7 @@ export class ErasurePassRegistry {
     this.#ownerOf = input.ownerOf;
     if (input.declarations === undefined) return;
     const byModule = new Map(input.declarations.map((declaration) => [declaration.moduleId, declaration]));
+    this.#grants = new Map(input.declarations.flatMap(({ grants }) => Object.entries(grants)));
     for (const { moduleId, pass } of this.#passes) {
       const declared = byModule.get(moduleId);
       if (declared?.keepsPersonalDataWhileOff !== true) {
@@ -228,7 +269,7 @@ export class ErasurePassRegistry {
           throw new ErasurePassCompositionError(moduleId, pass.id, `it names the port '${name}', which its manifest does not list in \`erasurePorts.uses\`.`);
         }
         // An owner that is not installed: the pass is answered `undefined`.
-        if (owner === undefined || byModule.get(owner)?.grants.includes(name) === true) continue;
+        if (owner === undefined || byModule.get(owner)?.grants[name] !== undefined) continue;
         throw new ErasurePassCompositionError(
           moduleId,
           pass.id,
@@ -237,7 +278,7 @@ export class ErasurePassRegistry {
       }
     }
     for (const { moduleId, grants } of input.declarations) {
-      for (const name of grants) {
+      for (const name of Object.keys(grants)) {
         if (input.ownerOf(name) === moduleId) continue;
         throw new ErasurePassCompositionError(moduleId, '', `\`erasurePorts.grants\` lists '${name}', which is not a port this module publishes.`);
       }
@@ -268,25 +309,80 @@ export class ErasurePassRegistry {
     }
   }
 
+  /** `work` is the pass's own code. `refused` hears a refusal the pass swallowed as well. */
+  #judged<T>({ moduleId, pass, log }: Registered, work: () => Promise<T>, refused: () => void = () => undefined): Promise<T> {
+    return runAsGuardedWriter(
+      moduleId,
+      (refusal: ModuleWriteRefusedError) => {
+        refused();
+        log.warn({ pass: pass.id, writer: refusal.moduleId, table: refusal.table, verb: refusal.verb }, 'erasure: a write was refused');
+      },
+      work,
+    );
+  }
+
+  async #pageAfter(entry: Registered, after: string | null): Promise<ErasurePassAccounts> {
+    const open = { value: true };
+    const port = <T extends object>(name: string) => this.#portFor<T>(entry, name, open, null);
+    let answer: readonly string[] | ErasurePassAccounts;
+    try {
+      answer = await this.#judged(entry, () => entry.pass.accounts({ after, limit: ERASURE_PASS_PAGE, port }));
+    } finally {
+      open.value = false;
+    }
+    const page = 'accounts' in answer ? answer : { accounts: answer, next: answer.at(-1) ?? null };
+    // A cursor of the pass's own is compared for equality only: its order is the database's.
+    if (page.next !== null && after !== null && (page.next === after || (!('accounts' in answer) && page.next < after))) {
+      throw new Error(`[erasure-pass] '${entry.moduleId}#${entry.pass.id}' answered a page that does not go on after the last one.`);
+    }
+    return page;
+  }
+
+  /** The erasure of one account, in the scope the caller is in. */
+  async #eraseOne(entry: Registered, customerAccountId: string, now: Date): Promise<{ readonly refused: boolean }> {
+    const open = { value: true };
+    // This account's own: what an earlier one left running does not mark it.
+    let refused = false;
+    try {
+      await this.#judged(
+        entry,
+        () =>
+          entry.pass.erase(customerAccountId, {
+            now,
+            port: <T extends object>(name: string) => this.#portFor<T>(entry, name, open, customerAccountId),
+          }),
+        () => {
+          refused = true;
+        },
+      );
+      return { refused };
+    } finally {
+      open.value = false;
+    }
+  }
+
+  async #runFor(entry: Registered, customerAccountId: string, now: Date): Promise<'idle' | 'done'> {
+    const { moduleId, pass } = entry;
+    return enterSystemScope(
+      pass.scopeReason,
+      async () => {
+        const { ids, unanswered } = await this.#erasable(pass, [customerAccountId]);
+        if (unanswered > 0) throw new Error(`[erasure-pass] '${moduleId}#${pass.id}': whether the account is anonymised was not answered.`);
+        if (ids.length === 0) return 'idle';
+        const { refused } = await this.#eraseOne(entry, customerAccountId, now);
+        if (refused) throw new Error(`[erasure-pass] '${moduleId}#${pass.id}': a write was refused, so the erasure is not complete.`);
+        return 'done';
+      },
+      { container: this.#container },
+    );
+  }
+
   async #run(entry: Registered, now: Date): Promise<ErasurePassOutcome> {
     const { moduleId, pass, log } = entry;
-    const judged = <T>(work: () => Promise<T>, refused: () => void = () => undefined): Promise<T> =>
-      runAsGuardedWriter(
-        moduleId,
-        // Hears a refusal the pass swallowed as well.
-        (refusal: ModuleWriteRefusedError) => {
-          refused();
-          log.warn(
-            { pass: pass.id, writer: refusal.moduleId, table: refusal.table, verb: refusal.verb },
-            "erasure: a write to another module's data was refused",
-          );
-        },
-        work,
-      );
 
     let hasWork = true;
     try {
-      hasWork = await judged(() => pass.hasWork(now));
+      hasWork = await this.#judged(entry, () => pass.hasWork(now));
     } catch (error) {
       rethrowIfModuleDisabled(error);
       // A question that cannot be answered counts as yes.
@@ -302,33 +398,13 @@ export class ErasurePassRegistry {
       await enterSystemScope(
         pass.scopeReason,
         async () => {
-          const pageAfter = async (after: string | null): Promise<readonly string[]> => {
-            const open = { value: true };
-            const port = <T extends object>(name: string) => this.#portFor<T>(entry, name, open);
-            try {
-              return await judged(() => pass.accounts({ after, limit: ERASURE_PASS_PAGE, port }));
-            } finally {
-              open.value = false;
-            }
-          };
-          for (let page = await pageAfter(null); page.length > 0; ) {
-            const verdict = await this.#erasable(page);
+          for (let after: string | null = null; ; ) {
+            const { accounts, next } = await this.#pageAfter(entry, after);
+            const verdict = await this.#erasable(pass, accounts);
             unanswered += verdict.unanswered;
             for (const customerAccountId of verdict.ids) {
-              const open = { value: true };
-              // This account's own: what an earlier one left running does not mark it.
-              let refused = false;
               try {
-                await judged(
-                  () =>
-                    pass.erase(customerAccountId, {
-                      now,
-                      port: <T extends object>(name: string) => this.#portFor<T>(entry, name, open),
-                    }),
-                  () => {
-                    refused = true;
-                  },
-                );
+                const { refused } = await this.#eraseOne(entry, customerAccountId, now);
                 // The refusal is logged; code that swallowed it is not a success.
                 if (refused) failed += 1;
               } catch (error) {
@@ -338,15 +414,10 @@ export class ErasurePassRegistry {
                   { pass: pass.id, customerAccountId, error: messageOf(error) },
                   'erasure: an account failed; the run goes on and the next one retries it',
                 );
-              } finally {
-                open.value = false;
               }
             }
-            const last = page[page.length - 1]!;
-            page = await pageAfter(last);
-            if (page.length > 0 && page[page.length - 1]! <= last) {
-              throw new Error(`[erasure-pass] '${moduleId}#${pass.id}' answered a page that does not go on after the last one.`);
-            }
+            if (next === null) break;
+            after = next;
           }
         },
         { container: this.#container },
@@ -365,12 +436,12 @@ export class ErasurePassRegistry {
   }
 
   /**
-   * Which of `ids` may be erased: anonymised, or answered one by one as having
-   * no record. An id the batch leaves out is asked again, and one that cannot be
-   * answered is left for the next run. A deleted account that can still be
-   * restored is not anonymised.
+   * Which of `ids` may be erased: anonymised, or, where the pass takes those,
+   * answered one by one as having no record. One that cannot be answered is left
+   * for the next run. A deleted account that can still be restored is not
+   * anonymised.
    */
-  async #erasable(ids: readonly string[]): Promise<{ readonly ids: readonly string[]; readonly unanswered: number }> {
+  async #erasable(pass: ErasurePass, ids: readonly string[]): Promise<{ readonly ids: readonly string[]; readonly unanswered: number }> {
     return outsideGuard(async () => {
       const accounts = this.#container.cradle['customerAccountReadPort'] as CustomerAccountReadPort;
       const known = new Map((await accounts.findByIds(ids)).map((account) => [account.id, account]));
@@ -379,6 +450,7 @@ export class ErasurePassRegistry {
       for (const id of ids) {
         let account: { readonly anonymizedAt: Date | null } | null | undefined = known.get(id);
         if (account === undefined) {
+          if (pass.erasesAccountsWithoutRecord !== true) continue;
           account = await accounts.findById(id).catch(() => undefined);
         }
         if (account === undefined) unanswered += 1;
@@ -400,7 +472,7 @@ export class ErasurePassRegistry {
   }
 
   /** The one place a port of a module that is off is handed out. */
-  #portFor<T extends object>({ moduleId, pass }: Registered, name: string, open: { readonly value: boolean }): T | undefined {
+  #portFor<T extends object>({ moduleId, pass }: Registered, name: string, open: { readonly value: boolean }, customerAccountId: string | null): T | undefined {
     if (!(pass.ports ?? []).includes(name)) {
       throw new Error(`[erasure-pass] '${moduleId}' asked for the port '${name}', which its pass '${pass.id}' does not name in \`ports\`.`);
     }
@@ -415,15 +487,26 @@ export class ErasurePassRegistry {
       return isOff(owner) ? (this.#container.cradle[ungated] as object) : undefined;
     };
     if (owner === undefined || resolve() === undefined) return undefined;
+    const grants = this.#grants;
+    const grant = grants?.get(name);
     return new Proxy({} as T, {
       get(_target, property) {
         if (typeof property === 'symbol' || property === 'then') return undefined;
         return (...args: unknown[]): unknown => {
           if (!open.value) throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}' after what it was handed out for was done.`);
+          const reads = grant?.reads?.includes(property) === true;
+          if (grants !== undefined && !reads && grant?.erases?.includes(property) !== true) {
+            throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}', which '${owner}' does not grant in \`erasurePorts.grants\`.`);
+          }
+          if (!reads && customerAccountId === null) {
+            throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}' while it listed accounts: it erases, so it is called for one account.`);
+          }
           const provider = resolve() as Record<string, (...a: unknown[]) => unknown> | undefined;
           if (provider === undefined) throw new Error(`[erasure-pass] the owner of '${name}' is no longer installed.`);
-          // The owner's own code: its tables count now, and the pass's do not.
-          return asWriter(owner, () => provider[property]!.apply(provider, args));
+          const call = (): unknown => provider[property]!.apply(provider, args);
+          // The owner's own code: nobody writes in a read, and in an erasure its tables count and the pass's do not.
+          if (reads) return asReader(owner, call);
+          return asWriter(owner, call, customerAccountId === null ? undefined : { moduleId, customerAccountId });
         };
       },
     });

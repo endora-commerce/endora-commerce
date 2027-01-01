@@ -3,8 +3,8 @@ import type {
   AdminNotificationErasurePort,
   AdminNotificationRecord,
   AdminNotificationRecordPort,
-  CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
+import { erasureCaller } from '@endora-commerce/platform/kernel';
 import type { AdminNotification } from '../entities/admin-notification.entity.js';
 import type { AdminNotificationService } from './admin-notification-service.js';
 
@@ -49,15 +49,13 @@ export function createAdminNotificationRecordPort(
 /** Issue #3915 — what the erasure passes of other modules may ask of the bell. */
 export function createAdminNotificationErasurePort(
   getService: () => Pick<AdminNotificationService, 'rewordBySubjectWithin'>,
-  accounts: Pick<CustomerAccountReadPort, 'findById'>,
+  caller: typeof erasureCaller = erasureCaller,
 ): AdminNotificationErasurePort<EntityManager> {
   return {
-    async rewordForAccountWithin(em, customerAccountId, input) {
-      const account = await accounts.findById(customerAccountId);
-      if (account !== null && account.anonymizedAt === null) {
-        throw new Error(`[admin_notifications] the account ${customerAccountId} is not anonymised; its entries stay.`);
-      }
-      return getService().rewordBySubjectWithin(em, input);
+    async rewordForAccountWithin(em, input) {
+      const sourceModuleId = caller()?.moduleId;
+      if (sourceModuleId === undefined) throw new Error('[admin_notifications] entries are reworded here only within an erasure pass.');
+      return getService().rewordBySubjectWithin(em, { ...input, sourceModuleId });
     },
   };
 }

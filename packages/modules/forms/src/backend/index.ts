@@ -270,6 +270,7 @@ export function registerModule(ctx: ModuleContext): void {
   const erasurePass = ctx.erasurePass({
     id: FORMS_ERASURE_PASS_ID,
     scopeReason: FORMS_ERASURE_SCOPE_REASON,
+    erasesAccountsWithoutRecord: true,
     hasWork: () => ctx.cradle<FormsCradle>().formsErasureService.hasWork(),
     accounts: (page) => ctx.cradle<FormsCradle>().formsErasureService.accounts(page),
     erase: (customerAccountId) => ctx.cradle<FormsCradle>().formsErasureService.erase(customerAccountId),

@@ -7,31 +7,31 @@ const build = (account: object | null, holder: object | null = null) => {
   const port = new EmailDeliveryErasure({ findById: async () => account, findByEmail: async () => holder } as never, { anonymizeForRecipient });
   return { port, anonymizeForRecipient };
 };
+const sentTo = (recipient: string) => ({ recipient, about: { field: 'returnCaseId', ids: ['case-1'] } });
 const anonymised = { id: 'a', deletedAt: new Date(), anonymizedAt: new Date() };
 
 describe('emailDeliveryErasurePort', () => {
-  it('refuses an account that is not anonymised, deleted or not', async () => {
-    for (const deletedAt of [null, new Date()]) {
-      const { port, anonymizeForRecipient } = build({ id: 'a', deletedAt, anonymizedAt: null });
-      await expect(port.anonymizeForAccount('a', 'x@shop.test')).rejects.toThrow(/not anonymised/);
+  it('refuses an account that is not anonymised, deleted or not, or has no record', async () => {
+    const live = [null, new Date()].map((deletedAt) => ({ id: 'a', deletedAt, anonymizedAt: null }));
+    for (const account of [...live, null]) {
+      const { port, anonymizeForRecipient } = build(account);
+      await expect(port.anonymizeForAccount('a', sentTo('x@shop.test'))).rejects.toThrow(/not known to be anonymised/);
       expect(anonymizeForRecipient).not.toHaveBeenCalled();
     }
   });
 
   it('keeps the records of an address that another live account has', async () => {
     const { port, anonymizeForRecipient } = build(anonymised, { id: 'b', deletedAt: null, anonymizedAt: null });
-    await expect(port.anonymizeForAccount('a', 'x@shop.test')).resolves.toBe(0);
+    await expect(port.anonymizeForAccount('a', sentTo('x@shop.test'))).resolves.toBe(0);
     expect(anonymizeForRecipient).not.toHaveBeenCalled();
   });
 
   it.each([
     ['nobody', null],
     ['a deleted account', { id: 'b', deletedAt: new Date(), anonymizedAt: null }],
-  ])('clears the records of an address that %s has', async (_label, holder) => {
-    for (const account of [anonymised, null]) {
-      const { port, anonymizeForRecipient } = build(account, holder);
-      await expect(port.anonymizeForAccount('a', ' X@Shop.test ')).resolves.toBe(2);
-      expect(anonymizeForRecipient).toHaveBeenCalledWith('x@shop.test');
-    }
+  ])('clears the records about the named cases at an address that %s has', async (_label, holder) => {
+    const { port, anonymizeForRecipient } = build(anonymised, holder);
+    await expect(port.anonymizeForAccount('a', sentTo(' X@Shop.test '))).resolves.toBe(2);
+    expect(anonymizeForRecipient).toHaveBeenCalledWith('x@shop.test', { customerAccountId: 'a', field: 'returnCaseId', ids: ['case-1'] });
   });
 });

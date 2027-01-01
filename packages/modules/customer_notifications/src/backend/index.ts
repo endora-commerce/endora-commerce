@@ -109,6 +109,7 @@ export function registerModule(ctx: ModuleContext): void {
   const erasurePass = ctx.erasurePass({
     id: 'entries',
     scopeReason: CUSTOMER_NOTIFICATIONS_ERASURE_SCOPE_REASON,
+    erasesAccountsWithoutRecord: true,
     hasWork: () => retentionStore().hasWork(),
     accounts: ({ after, limit }) => retentionStore().accountIdsAfter(after, limit),
     erase: (customerAccountId) => retentionStore().deleteForAccounts([customerAccountId]),

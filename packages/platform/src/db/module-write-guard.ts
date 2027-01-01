@@ -22,10 +22,22 @@ import { sqlWriteTargets, unaccountedStatement, type SqlWriteTarget } from './sq
  * deletes or empties in another table, nor what a database function does.
  */
 
+/** Whose erasure an owner's method is called for. */
+export interface ErasureCaller {
+  /** The module whose pass it is. */
+  readonly moduleId: string;
+  /** The account being erased, which the platform has checked. */
+  readonly customerAccountId: string;
+}
+
 interface Guarded {
   /** The module whose code is running. */
   readonly writer: string;
   readonly unit: Unit;
+  /** A call granted for reading: nobody writes, whoever's code runs in it. */
+  readonly readOnly?: true;
+  /** Within a call granted for erasing: the pass that made it. */
+  readonly caller?: ErasureCaller | undefined;
   /** The connection itself is at work: a judged statement, or a transaction's own begin and end. */
   readonly sending?: true;
 }
@@ -52,8 +64,9 @@ export class ModuleWriteRefusedError extends Error {
     readonly moduleId: string,
     readonly table: string,
     readonly verb: string,
+    why = "a pass writes only its own module's tables",
   ) {
-    super(`[erasure-pass] '${moduleId}' may not run ${verb} on "${table}": a pass writes only its own module's tables.`);
+    super(`[erasure-pass] '${moduleId}' may not run ${verb} on "${table}": ${why}.`);
     this.name = 'ModuleWriteRefusedError';
   }
 }
@@ -90,8 +103,8 @@ function skeleton(sql: string): string {
   });
 }
 
-/** Why `moduleId` may not send `statement`, or `null`. */
-export function refusalFor(moduleId: string, statement: string): ModuleWriteRefusedError | null {
+/** Why `moduleId` may not send `statement`, or `null`. With `readOnly` it may write nothing at all. */
+export function refusalFor(moduleId: string, statement: string, readOnly = false): ModuleWriteRefusedError | null {
   const sql = skeleton(statement);
   if (sql.split(';').filter((part) => part.trim() !== '').length > 1) {
     return new ModuleWriteRefusedError(moduleId, '(not readable)', 'more than one statement');
@@ -101,8 +114,12 @@ export function refusalFor(moduleId: string, statement: string): ModuleWriteRefu
   if (unread !== null) {
     return new ModuleWriteRefusedError(moduleId, '(not readable)', /^[a-z]+/i.exec(unread)?.[0].toLowerCase() ?? 'a statement');
   }
-  const foreign = sqlWriteTargets(sql).find((target) => !mayWrite(moduleId, target));
-  return foreign === undefined ? null : new ModuleWriteRefusedError(moduleId, foreign.table ?? foreign.index ?? '(dynamic SQL)', foreign.verb);
+  const foreign = sqlWriteTargets(sql).find((target) => readOnly || !mayWrite(moduleId, target));
+  if (foreign === undefined) return null;
+  const table = foreign.table ?? foreign.index ?? '(dynamic SQL)';
+  return readOnly
+    ? new ModuleWriteRefusedError(moduleId, table, foreign.verb, 'the call was granted for reading')
+    : new ModuleWriteRefusedError(moduleId, table, foreign.verb);
 }
 
 /** Run `work` as `moduleId`, judged. Once a statement in it was refused, no transaction of it commits. */
@@ -111,14 +128,33 @@ export function runAsGuardedWriter<T>(moduleId: string, onRefusal: Unit['onRefus
 }
 
 /** Within a guarded run, `work` is the code of `moduleId` and of nobody else: a marked port's owner, a hook's module. */
-export function asWriter<T>(moduleId: string, work: () => T): T {
+export function asWriter<T>(moduleId: string, work: () => T, caller?: ErasureCaller): T {
   const guarded = storage.getStore();
-  return guarded === undefined ? work() : storage.run({ ...guarded, writer: moduleId }, work);
+  return guarded === undefined ? work() : storage.run({ ...guarded, writer: moduleId, caller }, work);
 }
 
-/** `work` belongs to nobody's pass: another module's event subscriber, the platform's own work. */
+/**
+ * Within a method granted under `erasurePorts.grants.<port>.erases`: the pass
+ * that called it. An owner takes the calling module from here and never from an
+ * argument. `undefined` when the method was not called by a pass.
+ */
+export function erasureCaller(): ErasureCaller | undefined {
+  return storage.getStore()?.caller;
+}
+
+/** Within a guarded run, `work` is a call of `moduleId` granted for reading: nothing it starts may write. */
+export function asReader<T>(moduleId: string, work: () => T): T {
+  const guarded = storage.getStore();
+  return guarded === undefined ? work() : storage.run({ ...guarded, writer: moduleId, readOnly: true, caller: undefined }, work);
+}
+
+/**
+ * `work` belongs to nobody's pass: another module's event subscriber, the platform's own work.
+ * Started by a call granted for reading, it stays judged as that call.
+ */
 export function outsideGuard<T>(work: () => T): T {
-  return storage.getStore() === undefined ? work() : storage.run(undefined, work);
+  const guarded = storage.getStore();
+  return guarded === undefined || guarded.readOnly === true ? work() : storage.run(undefined, work);
 }
 
 function refuseWrite({ unit }: Guarded, refusal: ModuleWriteRefusedError): never {
@@ -224,7 +260,7 @@ export function installModuleWriteGuard(orm: { readonly em: { getDriver(): unkno
     wrap('execute', async (original, guarded, args) => {
       let refusal: ModuleWriteRefusedError | null;
       try {
-        refusal = refusalFor(guarded.writer, statementText(args[0], args[1] as readonly unknown[] | undefined, platform));
+        refusal = refusalFor(guarded.writer, statementText(args[0], args[1] as readonly unknown[] | undefined, platform), guarded.readOnly);
       } catch {
         refusal = new ModuleWriteRefusedError(guarded.writer, '(not readable)', 'a statement');
       }

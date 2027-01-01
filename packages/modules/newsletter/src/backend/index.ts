@@ -226,10 +226,16 @@ export function registerModule(ctx: ModuleContext): void {
   const erasurePass = ctx.erasurePass({
     id: 'subscribers',
     scopeReason: NEWSLETTER_ERASURE_SCOPE_REASON,
+    erasesAccountsWithoutRecord: true,
     ports: ['customerAccountReadPort'],
     hasWork: () => ctx.cradle<NewsletterCradle>().newsletterErasureService.hasWork(),
     accounts: (page) => ctx.cradle<NewsletterCradle>().newsletterErasureService.accounts(page),
-    erase: (customerAccountId) => ctx.cradle<NewsletterCradle>().newsletterErasureService.erase(customerAccountId),
+    erase: (customerAccountId, run) => {
+      const { emFactory, commandBus, newsletterErasureService } = ctx.cradle<NewsletterCradle>();
+      // `customer_accounts` cannot be uninstalled.
+      const customerAccounts = run.port<CustomerAccountReadPort>('customerAccountReadPort')!;
+      return newsletterErasureService.erase(customerAccountId, new NewsletterAccountLinkService({ emFactory, commandBus, customerAccounts }));
+    },
   });
 
   // Issue #3115 — the running subscription of an account and the link that ends it.

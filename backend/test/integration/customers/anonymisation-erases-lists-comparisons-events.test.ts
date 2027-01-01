@@ -169,7 +169,8 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
       const missed = await account(`missed-${subject.module}`, LONG_AGO);
       const live = await account(`live-off-${subject.module}`);
       const restorable = await account(`restorable-off-${subject.module}`, new Date());
-      for (const owner of [missed, live, restorable]) await subject.seed(owner);
+      const vanished = randomUUID();
+      for (const owner of [missed, live, restorable, vanished]) await subject.seed(owner);
       const seeded = await subject.left(missed);
       const bystander = await subject.bystander();
       await withModuleOff(subject.module, 'deactivated', async () => {
@@ -178,6 +179,8 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
         expect(await subject.left(missed)).toBe(seeded);
         await runErasuresWhileOff(h);
         expect(await subject.left(missed)).toBe(0);
+        // These modules erase what is left of an account that has no record, too.
+        expect(await subject.left(vanished)).toBe(0);
       });
       expect(await subject.left(live)).toBe(seeded);
       expect(await subject.left(restorable)).toBe(seeded);

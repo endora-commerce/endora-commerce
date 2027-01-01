@@ -258,7 +258,6 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory }: PaymentsCradle) =>
           new StatementReasonErasure(
             lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus, statementReasonErasure),
           ),
       )

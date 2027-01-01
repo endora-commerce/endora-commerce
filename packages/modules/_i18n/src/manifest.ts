@@ -101,7 +101,7 @@ export const manifest = defineModuleManifest({
   // (`packages/contracts/src/modules.ts`) refuses any other activation form
   // for one.
   // Issue #3915 — what an erasure pass of another module may ask, also while this one is off.
-  erasurePorts: { grants: ['adminI18nService'] },
+  erasurePorts: { grants: { adminI18nService: { reads: ['translate'] } } },
   activation: {
     nonDeactivatable: true,
     reason:

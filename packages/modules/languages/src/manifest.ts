@@ -36,7 +36,7 @@ export const manifest = defineModuleManifest({
   // decision resolves against the language catalogue, so its absence is not a
   // reduced platform but an unresolvable one.
   // Issue #3915 — what an erasure pass of another module may ask, also while this one is off.
-  erasurePorts: { grants: ['languageReadPort'] },
+  erasurePorts: { grants: { languageReadPort: { reads: ['getDefault'] } } },
   activation: {
     nonDeactivatable: true,
     reason:

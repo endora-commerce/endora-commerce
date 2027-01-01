@@ -204,6 +204,7 @@ The run needs a worker process, as every scheduled job does. The log names the a
 
 **Not covered:**
 
+- data of an account that has **no record** at all, for example after an import or a partial restore. Most modules leave it as it is; the ones that also erased it before still do;
 - a module that is **uninstalled** keeps its tables, and nothing erases personal data from them;
 - while **Customers** is switched off no account is anonymised at all, so there is nothing new to erase. The accounts that came due are anonymised after you switch it on again.
 
@@ -215,7 +216,7 @@ A module declares this in its manifest, beside its activation control:
 activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
 ```
 
-Declare it when the module stores customers' personal data and erases it on anonymisation, and register that erasure with `ctx.erasurePass`; a pass without the declaration stops the boot. Ports of other modules the erasure needs are listed in `erasurePorts`, in both manifests. The field is optional and means nothing on a `nonDeactivatable` module, which is never off; `defineModuleManifest` refuses it there. The module's own guide names this section instead of restating the rule.
+Declare it when the module stores customers' personal data and erases it on anonymisation, and register that erasure with `ctx.erasurePass`; a pass without the declaration stops the boot. Ports of other modules the erasure needs are listed in `erasurePorts`, in both manifests; the owner's names the methods it opens. The field is optional and means nothing on a `nonDeactivatable` module, which is never off; `defineModuleManifest` refuses it there. The module's own guide names this section instead of restating the rule.
 
 ## Adding a new module — walkthrough
 

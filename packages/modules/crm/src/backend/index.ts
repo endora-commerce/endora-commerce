@@ -1744,8 +1744,9 @@ export function registerModule(ctx: ModuleContext): void {
 
   // --- Texts after an anonymisation (issue #3914) -------------------------------------
   // The grants are closed over here and never registered: the bus runs an erasure only with its own
-  // (`specs/189-command-middleware/` D-296.13). The subscriber stops with the module; the two passes
-  // find what it missed, and the platform runs them while this module is off (issue #3915).
+  // (`specs/189-command-middleware/` D-296.13). The subscriber stops with the module and runs the two
+  // passes for its account; the daily run finds what it missed, and the platform does that while this module is
+  // off (issue #3915).
   const erasures = {
     personalTexts: ctx.erasureGrant(CRM_ERASE_PERSONAL_TEXTS_ACTION),
     declineReasons: ctx.erasureGrant(CRM_ERASE_DECLINE_REASONS_ACTION),
@@ -1759,20 +1760,6 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             auditRedaction: auditRedactionService,
             erasures,
-            ports: () => ({
-              customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-              organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-              personalOrganizations: lazyPort<PersonalOrganizationCheckPort<EntityManager>>(ctx, 'personalOrganizationCheckPort'),
-              orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
-              languages: lazyPort<LanguageReadPort>(ctx, 'languageReadPort'),
-              i18n: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
-              quoteRequests: effectiveState.isPresent('quote_requests')
-                ? lazyPort<QuoteRequestReadPort>(ctx, 'quoteRequestReadPort')
-                : null,
-              bell: effectiveState.isPresent('admin_notifications')
-                ? lazyPort<AdminNotificationErasurePort<EntityManager>>(ctx, 'adminNotificationErasurePort')
-                : null,
-            }),
           }),
       )
       .singleton(),
@@ -1818,7 +1805,11 @@ export function registerModule(ctx: ModuleContext): void {
     }),
   ];
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
-    await textErasure().eraseForAccount(payload as CustomerAccountAnonymizedEventV1);
+    const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
+    // Each on its own: one that fails does not keep the other from running, and the daily run does it again.
+    const results = await Promise.allSettled(textErasurePasses.map((pass) => pass.runFor(customerAccountId)));
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
   });
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<TextErasureCradle>();

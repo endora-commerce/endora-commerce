@@ -545,9 +545,8 @@ export const manifest = defineModuleManifest({
    * behind it.
    */
   erasureActions: ['quote_request.erase_customer_texts'],
-  // Issue #3915 — the erasure pass asks whether the account still has a record; the Sales CRM's
-  // asks who declined a quote.
-  erasurePorts: { uses: ['customerAccountReadPort'], grants: ['quoteRequestReadPort'] },
+  // Issue #3915 — the erasure pass of the Sales CRM asks who declined a quote.
+  erasurePorts: { grants: { quoteRequestReadPort: { reads: ['findByIds'] } } },
   /**
    * The error codes this module owns — feature 090 Phase 3
    * (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`

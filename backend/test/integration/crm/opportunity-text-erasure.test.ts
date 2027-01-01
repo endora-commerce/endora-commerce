@@ -437,6 +437,13 @@ describe('crm — texts after an anonymisation', () => {
     const reasons = async (id: string): Promise<Array<string | null>> =>
       (await sql<{ reason: string | null }>(`select "reason" from "crm_opportunity_status_history" where "opportunity_id" = ? and "cause_trigger" = 'rejected'`, [id])).map((row) => row.reason);
 
+    const authors = (id: string) =>
+      sql<{ author: string | null; checked: boolean }>(
+        `select "reason_author_account_id" as "author", "reason_author_checked" as "checked" from "crm_opportunity_status_history"
+          where "opportunity_id" = ? and "cause_trigger" = 'rejected'`,
+        [id],
+      );
+
     const { opportunityId } = await decline('my own words on a decline');
     const silent = await decline();
     const [sentence] = await reasons(silent.opportunityId);
@@ -449,15 +456,15 @@ describe('crm — texts after an anonymisation', () => {
 
     await sql(`update "customer_accounts" set "anonymized_at" = now() where "id" = ?`, [TEST_CUSTOMER_ID]);
     try {
-      // Who declined is on the quote: with Quote Requests off nothing is asked, and a later pass does it.
+      // Who declined is on the quote, which the pass reaches while Quote Requests is off, too.
       await withModuleOff('quote_requests', 'deactivated', () => announce(who));
-      expect(await reasons(opportunityId)).toEqual(['my own words on a decline']);
-      // The pass reaches that module while it is off, too.
-      await withModuleOff('quote_requests', 'deactivated', reconcile);
     } finally {
       await sql(`update "customer_accounts" set "anonymized_at" = null where "id" = ?`, [TEST_CUSTOMER_ID]);
     }
     expect(await reasons(opportunityId)).toEqual([null]);
+    // Asked once: the answer is kept with the reason, and goes with it.
+    expect(await authors(opportunityId)).toEqual([{ author: null, checked: true }]);
+    expect(await authors(silent.opportunityId)).toEqual([{ author: null, checked: true }]);
     const left = await stored(opportunityId);
     expect(left).not.toContain('my own words');
     expect(left).toContain('a private note');
@@ -465,5 +472,16 @@ describe('crm — texts after an anonymisation', () => {
     expect(await reasons(silent.opportunityId)).toEqual([sentence]);
     const entries = await audit(DECLINES, TEST_CUSTOMER_ID);
     expect(entries.map((entry) => entry.state_after)).toEqual([{ statusChangeCount: 1 }]);
+
+    // One whose author has no record stays, and a live customer's is not asked about again.
+    const unknown = await decline('words of nobody we know');
+    await reconcile();
+    expect(await authors(unknown.opportunityId)).toEqual([{ author: TEST_CUSTOMER_ID, checked: true }]);
+    await sql(`update "crm_opportunity_status_history" set "reason_author_account_id" = ? where "opportunity_id" = ? and "cause_trigger" = 'rejected'`, [
+      randomUUID(),
+      unknown.opportunityId,
+    ]);
+    await reconcile();
+    expect(await reasons(unknown.opportunityId)).toEqual(['words of nobody we know']);
   });
 });

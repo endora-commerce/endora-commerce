@@ -331,12 +331,19 @@ describe('quote_requests — the texts of an anonymised customer', () => {
     const kept = await quote({ contact: live, headerNote: 'live', revisions: [{ by: live, header: 'live', lines: [] }] });
     const untouched = JSON.stringify(await sql(`select * from "quote_requests" where "id" = ?`, [kept]));
     const id = await quote({ contact: me, headerNote: 'mine', revisions: [{ by: me, header: 'mine', lines: [] }] });
+    // An account without a record says nothing of itself: its request stays as it is, a colleague's revision on it too.
+    const vanished = randomUUID();
+    const [unknown, colleagues] = [
+      await quote({ contact: vanished, headerNote: 'vanished', revisions: [{ by: vanished, header: 'vanished', lines: [] }] }),
+      await quote({ contact: live, headerNote: 'by one', revisions: [{ by: vanished, header: 'by one', lines: [] }] }),
+    ];
     await withModuleOff('quote_requests', 'deactivated', async () => {
       await announce(me);
       expect((await read(id)).header_note).toBe('mine');
       await runErasuresWhileOff(h);
     });
     expect((await read(id)).header_note).toBeNull();
+    expect([(await read(unknown)).header_note, (await read(colleagues)).header_note]).toEqual(['vanished', 'by one']);
     expect(JSON.stringify(await sql(`select * from "quote_requests" where "id" = ?`, [kept]))).toBe(untouched);
     expect(await audit(live)).toEqual([]);
   });

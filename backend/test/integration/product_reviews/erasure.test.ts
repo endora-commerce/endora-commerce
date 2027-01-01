@@ -188,6 +188,7 @@ describe('product_reviews — erasure and maintenance', () => {
   it('with the module off the daily job erases the name the event missed, and a live author’s stays (#3915)', async () => {
     const missed = await account(true);
     const live = await account(false);
+    // An account without a record says nothing of itself, so nothing of it is erased.
     const vanished = { customerAccountId: randomUUID(), organizationId };
     const [missedReview, liveReview, vanishedReview] = [
       await insertReview(h, { productId: randomUUID(), author: missed, overrides: { display_name: 'Missed' } }),
@@ -202,8 +203,7 @@ describe('product_reviews — erasure and maintenance', () => {
     });
     expect(await reviewRow(missedReview)).toMatchObject({ display_name: null, customer_account_id: null });
     expect((await reviewRow(liveReview))['display_name']).toBe('Live');
-    // `customer_accounts` answers that this account has no record.
-    expect((await reviewRow(vanishedReview))['display_name']).toBeNull();
+    expect((await reviewRow(vanishedReview))['display_name']).toBe('Vanished');
   });
 
   it('reconciles an account that left only a report, a rate-limit row or a review request', async () => {
@@ -241,19 +241,17 @@ describe('product_reviews — erasure and maintenance', () => {
     const oldRejection = await review({ status: 'rejected', rejection_reason: 'spam', status_changed_at: ago(366) });
     const newRejection = await review({ status: 'rejected', rejection_reason: 'spam', status_changed_at: ago(364) });
     const oldApproval = await review({ status_changed_at: ago(400) });
-    // An account with a record: what is left of one without is the erasure pass's.
-    const owner = () => account(false);
-    const report = async (overrides: Record<string, unknown>) =>
-      insertReport(h, oldApproval, await owner(), overrides);
+    const report = (overrides: Record<string, unknown>) =>
+      insertReport(h, oldApproval, { customerAccountId: randomUUID(), organizationId }, overrides);
     await report({ status: 'dismissed', resolved_at: ago(181) });
     await report({ status: 'closed', resolved_at: ago(181) });
     const youngReport = await report({ status: 'dismissed', resolved_at: ago(179) });
     const openReport = await report({ created_at: ago(900) });
-    await insertAuthorWrite(h, (await owner()).customerAccountId, ago(1.1));
-    const youngWrite = await insertAuthorWrite(h, (await owner()).customerAccountId, ago(0.9));
+    await insertAuthorWrite(h, randomUUID(), ago(1.1));
+    const youngWrite = await insertAuthorWrite(h, randomUUID(), ago(0.9));
 
-    const request = async (overrides: Record<string, unknown>) =>
-      insertRequest(h, { ...(await owner()), overrides });
+    const request = (overrides: Record<string, unknown>) =>
+      insertRequest(h, { customerAccountId: randomUUID(), organizationId, overrides });
     await request({ status: 'sent', sent_at: ago(181), updated_at: ago(181) });
     await request({ status: 'skipped', skip_reason: 'late', updated_at: ago(181) });
     const youngRequest = await request({ status: 'cancelled', skip_reason: 'order_cancelled', updated_at: ago(179) });
