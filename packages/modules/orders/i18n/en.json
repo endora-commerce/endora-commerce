@@ -325,7 +325,7 @@
   "actions.stockSettlement.keywords": "stock, settle, sent, reserved, upgrade, inventory",
   "stockSettlement.title": "Stock of orders sent before the upgrade",
   "stockSettlement.description": "Orders sent before 0.118.0 still hold their pieces as reserved.",
-  "stockSettlement.descriptionFinished": "The orders sent before the upgrade were settled.",
+  "stockSettlement.descriptionFinished": "The settlement of the orders sent before the upgrade is finished.",
   "stockSettlement.help": "Before 0.118.0, sending took nothing off the stock. The preview decides per order: take the pieces off on hand, free the reservation, leave it to the next stock run, or list it for you. Nothing is written until you apply it.",
   "stockSettlement.loading": "Loading the stock settlement",
   "stockSettlement.loadError": "The stock settlement could not be loaded.",
