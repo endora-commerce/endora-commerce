@@ -238,8 +238,12 @@ export function StockSettlementPage(): ReactNode {
   };
 
   const prepare = (): void => void act(() => stockSettlementApi.prepareSettlement(), t('stockSettlement.announce.preparing'));
-  const continuePreparing = (): void =>
-    void act(() => stockSettlementApi.prepareSettlement(), t('stockSettlement.announce.preparing'), CONTINUE_OVERTAKEN);
+  // Issue #3997 — names the preview on screen: one abandoned or finished meanwhile is read again, not
+  // replaced by a new settlement.
+  const continuePreparing = (): void => {
+    const onScreen = settlement?.id;
+    void act(() => stockSettlementApi.prepareSettlement(onScreen), t('stockSettlement.announce.preparing'), CONTINUE_OVERTAKEN);
+  };
   const fresh = settlement === null || settlement.status === 'abandoned';
   const nothing = settlement ? nothingToWrite(settlement) : null;
 

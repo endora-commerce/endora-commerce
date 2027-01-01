@@ -10,5 +10,7 @@ The stock settlement screen no longer counts the settlement's items on every rea
 - **Failed reads.** While the screen cannot read the settlement again, it says so and keeps the figures it last read, instead of reporting a stall. If Inventory is off, it says that instead.
 - **Switched off.** While `orders.stock.consume_on_sent` is off, the screen says so, with no button. The button appears as soon as the setting is back on. With `inventory` off, the screen names the module instead of showing its id.
 - **Earlier failure.** A new run of a failed apply clears the failure it recorded when the run starts, before its first batch. A start whose job could not be queued keeps the failure on screen.
+- **Continue preparing continues that preview only.** The page sends the id of the preview on screen. If someone abandoned it or it finished meanwhile, the server opens no new settlement, and the page reads the settlement again. A first start still opens a new one (#3997).
+- **Clearing compares first.** A run clears a recorded failure only while it still equals the value the run read, so a failure recorded since by a run still alive is kept.
 - **A run that finishes meanwhile.** If *Continue* meets a run that has just finished, the screen reads the settlement again instead of showing an error. A first start still shows the error.
 - **Listed tab.** While the settlement is still applying, it no longer says the unconfirmed lines were left as they were.

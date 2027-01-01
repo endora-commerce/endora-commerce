@@ -366,6 +366,39 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(await prepare()).not.toBe(id);
   });
 
+  it('continues only the preview it names: abandoned meanwhile, it opens none (issue #3997)', async () => {
+    await twoOrders();
+    const id = await prepare();
+    const openCount = async () =>
+      (await f.sql<{ n: number }>(`select count(*)::int as "n" from "order_stock_settlements" where "status" in ('previewing', 'previewed', 'applying')`))[0]!.n;
+
+    // Still being prepared: carried on, the same settlement.
+    await f.sql(`update "order_stock_settlements" set "status" = 'previewing' where "id" = ?`, [id]);
+    jobs.length = 0;
+    const carried = await h.app.inject({ method: 'POST', url: BASE, cookies: STOCK_ONLY, payload: { settlementId: id } });
+    expect(carried.statusCode, carried.body).toBe(202);
+    expect(carried.json().data.settlementId).toBe(id);
+    expect(jobs).toEqual([{ kind: 'preview' }]);
+
+    // Another settlement named while this one is open: refused as open.
+    const other = await h.app.inject({ method: 'POST', url: BASE, cookies: STOCK_ONLY, payload: { settlementId: randomUUID() } });
+    expect(other.statusCode, other.body).toBe(409);
+    expect(other.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_OPEN);
+
+    // Abandoned by someone else: no new settlement with a new day, and no job.
+    const abandoned = await h.app.inject({ method: 'POST', url: `${BASE}/${id}/abandon`, cookies: STOCK_ONLY });
+    expect(abandoned.statusCode, abandoned.body).toBe(200);
+    jobs.length = 0;
+    const res = await h.app.inject({ method: 'POST', url: BASE, cookies: STOCK_ONLY, payload: { settlementId: id } });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_NOT_PREVIEWED);
+    expect(await openCount()).toBe(0);
+    expect(jobs).toEqual([]);
+
+    // Named nothing: a first start opens a new one, as before.
+    expect(await prepare()).not.toBe(id);
+  });
+
   it('refuses every write while the switch is off, and keeps the settlement readable', async () => {
     await twoOrders();
     const id = await prepare();

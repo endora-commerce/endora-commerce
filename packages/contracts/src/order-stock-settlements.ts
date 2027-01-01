@@ -201,6 +201,20 @@ export const StockSettlementIdParamsSchema = z.object({ id: z.string() });
  * "On hand is now the shelf count: free the reservation", for listed items of a `previewed`
  * settlement: each becomes `free` with the reason `operator_confirmed`. It never consumes.
  */
+/**
+ * Issue #3997 — the optional body of `POST /api/v1/admin/orders/stock-settlement`. With
+ * `settlementId`, the call carries on that preview only (*Continue preparing*): if it is no longer
+ * the open settlement — abandoned, or finished meanwhile — nothing is opened, and the call is refused
+ * (`STOCK_SETTLEMENT_NOT_PREVIEWED` when none is open, `STOCK_SETTLEMENT_OPEN` when another is).
+ * Without it, a first start opens a new settlement, as before.
+ */
+export const StockSettlementPrepareBodySchema = z
+  .object({
+    settlementId: z.uuid().optional(),
+  })
+  .strict();
+export type StockSettlementPrepareBody = z.infer<typeof StockSettlementPrepareBodySchema>;
+
 export const StockSettlementConfirmBodySchema = z.object({
   itemIds: z.array(z.uuid()).min(1).max(200),
 });

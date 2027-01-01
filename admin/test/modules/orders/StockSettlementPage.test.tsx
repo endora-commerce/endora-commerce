@@ -176,7 +176,9 @@ describe('the stock settlement screen (issue #3898)', () => {
     renderPage();
     expect(await screen.findByText(fill('stockSettlement.empty.title'))).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.prepare') }));
+    // A first start names none.
     expect(postSpy).toHaveBeenCalledWith(BASE);
+    expect(postSpy.mock.calls[0]).toHaveLength(1);
   });
 
   it('shows the totals per outcome, what becomes orderable again, and the returns sentence', async () => {
@@ -491,7 +493,8 @@ describe('the stock settlement screen (issue #3898)', () => {
       await seconds(61);
       expect(stalledTitle()).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continuePreparing') }), { advanceTimers: vi.advanceTimersByTime } as never);
-      await waitFor(() => expect(postSpy).toHaveBeenCalledWith(BASE));
+      // It names the preview on screen, so that it carries on that one only (issue #3997).
+      await waitFor(() => expect(postSpy).toHaveBeenCalledWith(BASE, { settlementId: ID }));
     });
 
     it('waits again whenever the settlement moves, even by a step that recorded no line', async () => {
@@ -596,6 +599,23 @@ describe('the stock settlement screen (issue #3898)', () => {
       await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continue') }), { advanceTimers: vi.advanceTimersByTime } as never);
       await waitFor(() => expect(screen.queryByRole('progressbar', { name: fill('stockSettlement.applying.title') })).toBeNull());
       expect(screen.queryByText('The stock settlement is not previewed.')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('reads again, and opens nothing new, when Continue preparing meets a preview someone abandoned (issue #3997)', async () => {
+      current = settlement(PREVIEWING);
+      renderPage();
+      await screen.findByText(fill('stockSettlement.preparing.count', { count: 7 }));
+      await seconds(61);
+      postSpy.mockImplementation(async () => {
+        current = settlement({ ...PREVIEWING, status: 'abandoned' });
+        throw refusal(409, 'STOCK_SETTLEMENT_NOT_PREVIEWED', 'The stock settlement is not open.');
+      });
+      await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continuePreparing') }), { advanceTimers: vi.advanceTimersByTime } as never);
+      expect(await screen.findByRole('button', { name: fill('stockSettlement.action.prepare') })).toBeInTheDocument();
+      expect(postSpy).toHaveBeenCalledTimes(1);
+      expect(postSpy).toHaveBeenCalledWith(BASE, { settlementId: ID });
+      expect(screen.queryByText('The stock settlement is not open.')).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
     });
 

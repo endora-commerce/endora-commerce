@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   isUuidShape,
   StockSettlementConfirmBodySchema,
+  StockSettlementPrepareBodySchema,
   StockSettlementIdParamsSchema,
   StockSettlementItemsQuerySchema,
   type StockSettlement,
@@ -118,7 +119,9 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     if (!queue.available()) {
       throw new HttpError(503, ERROR_CODES.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE, 'No queue runs in this deployment.');
     }
-    const opened = await deps.previews().open({ createdBy: resolveAdminUserId(request) });
+    // Issue #3997 — `settlementId` carries on that preview only; without it, a first start.
+    const { settlementId: continues } = StockSettlementPrepareBodySchema.parse(request.body ?? {});
+    const opened = await deps.previews().open({ createdBy: resolveAdminUserId(request), ...(continues ? { continues } : {}) });
     if ('refused' in opened) throw refusalError(opened);
     await queue.enqueue({ kind: 'preview' });
     return reply.code(202).send({ data: opened });
