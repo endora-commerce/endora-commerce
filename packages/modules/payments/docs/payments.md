@@ -59,6 +59,32 @@ Beyond the routes, orders dispatch to the adapters via
 The buyer's own retry (`POST /api/v1/orders/:orderId/payments/retry`) is a
 customer route and authorises through `requireCustomer`, not a permission.
 
+### Paying what a return left to pay {#paying-the-rest}
+
+A return of an unpaid order lowers the amount to pay. A new attempt then takes that
+amount, for the buyer and for the operator. The shop shows it on the button (*Pay
+120.00 PLN*), and the buyer's order reply says with `restPayableOnline` whether it is
+offered. It needs all of this:
+
+- the order's payment is *awaiting payment* or *failed*, and the account that asks placed
+  the order;
+- the order is not cancelled or closed in another way. *Completed* is no obstacle, because
+  goods are returned only then;
+- no other organization pays for the order;
+- the gateway's adapter declares `takesAmountDue` (see [Payment
+  methods](payment_methods.md#taking-the-rest));
+- the provider reported no money for the order that was not booked. Check such a
+  payment with the provider first: it may be the customer's.
+
+Otherwise the retry answers `409 PAYMENT_AMOUNT_LOWERED`, and the shop asks the
+customer to contact you. With nothing left to pay it answers `409 PAYMENT_NOT_DUE`.
+
+An open attempt of another amount is closed when the buyer presses the button, as an
+operator closes one, and the audit log names the buyer. The platform cannot withdraw
+the page the gateway already opened, so the customer can still pay there. That payment
+is recorded, and the order says what is owed to the customer. The operator's retry
+never closes an attempt by itself.
+
 ### Coming back to a started payment
 
 While an attempt is open, the buyer's retry starts nothing at the gateway. It
@@ -70,9 +96,8 @@ the order is over. How long the gateway's page works is up to the gateway.
 
 - The address is given only to the buyer who may open a new attempt, after the
   same checks. It is in no admin answer, event, audit entry or log.
-- When a return lowered what is left to pay, the retry is refused with
-  `PAYMENT_AMOUNT_LOWERED`, so the buyer is not sent to a page that asks for the
-  first amount.
+- When a return lowered what is left to pay, the buyer is not sent back to a page that
+  asks for the first amount: see below.
 - `nextAction.kind = 'none'` with `opened: false` means that the address is not
   known: the attempt was started before this release, by an operator, or by an
   adapter that answers no address. The shop then asks the buyer to finish on the
@@ -131,7 +156,7 @@ status is unchanged.
 | `PAYMENT_ATTEMPT_NOT_AT_GATEWAY` | `409` | an operator closes an attempt of a method without a gateway, such as a bank transfer | `orderId`, `paymentId` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay (issue #3757): an attempt takes the order's full total | — |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay, when the rest [cannot be paid online](#paying-the-rest) | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
 

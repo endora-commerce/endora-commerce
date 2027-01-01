@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { receivePaymentRequestSchema, settlementMismatchesOf, type OrderAmountDueReadPort, type PaymentMethodReadPort } from '@endora-commerce/contracts';
 import { SETTLEMENT_MISMATCH_KEY, type ReceivePaymentHandler } from './services/receive-payment-handler.js';
-import { assertAmountNotLowered } from './services/payment-retry-service.js';
+import type { PaymentRetryService } from './services/payment-retry-service.js';
 import type { PaymentService } from './services/payment-service.js';
 import type { PaymentAttemptCloseService } from './services/payment-attempt-close-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -37,6 +37,7 @@ export interface PaymentsRoutesDeps {
   receiveHandler: ReceivePaymentHandler;
   paymentService: PaymentService;
   attemptClose: PaymentAttemptCloseService;
+  retryService: Pick<PaymentRetryService, 'openForOperator'>;
   paymentMethodRead: PaymentMethodReadPort;
   /** Issue #3757 — what settled returns left to pay. */
   orderAmountDue: OrderAmountDueReadPort;
@@ -67,8 +68,7 @@ export async function registerPaymentsRoutes(
       // attempt and gets it, whether it had to be created or was already open.
       // The buyer-facing twin routes on that difference — see
       // `routes.customer.ts` — because only it starts a provider session.
-      await assertAmountNotLowered(deps.orderAmountDue, request.params.id);
-      const { payment } = await deps.paymentService.openRetry(request.params.id);
+      const payment = await deps.retryService.openForOperator(request.params.id);
       reply.status(201);
       return { data: serializePayment(payment) };
     },

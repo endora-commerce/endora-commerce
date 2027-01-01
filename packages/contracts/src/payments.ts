@@ -309,6 +309,46 @@ export function unmatchedPaymentsOf(
     .sort((a, b) => a.reportedAt.localeCompare(b.reportedAt));
 }
 
+/** What decides whether the rest of an order, lowered by a return, can be paid online (issue #3886). */
+export interface RestPayableOnlineInput {
+  readonly paymentStatus: string;
+  /** See {@link isOrderOverForPayment}. */
+  readonly orderOver: boolean;
+  /** Another organization than the buyer's pays for the order. */
+  readonly hasPayer: boolean;
+  readonly methodKind: string | null | undefined;
+  readonly due: number;
+  /** `PaymentAdapter.takesAmountDue` of the order's method, `undefined` without an adapter. */
+  readonly takesAmountDue: boolean | undefined;
+  /** Money a provider reported for the order that was not booked: see {@link unmatchedPaymentsOf}. */
+  readonly hasUnmatchedPayments: boolean;
+}
+
+/**
+ * Whether an order takes no payment of its rest any more: it is at a terminal status other than
+ * *completed*. Goods are returned after the order is completed, so that is where a return leaves
+ * something to pay; any other terminal status is somebody's decision that nothing is paid.
+ */
+export function isOrderOverForPayment(status: string, terminal: boolean): boolean {
+  return terminal && status !== 'completed';
+}
+
+/**
+ * The one rule behind the buyer's capability on the order reply and the refusal of the retry, so a
+ * button is never shown that the platform then refuses.
+ */
+export function isRestPayableOnline(input: RestPayableOnlineInput): boolean {
+  return (
+    (input.paymentStatus === 'awaiting_payment' || input.paymentStatus === 'failed') &&
+    !input.orderOver &&
+    !input.hasPayer &&
+    input.methodKind === 'gateway' &&
+    input.due > 0 &&
+    input.takesAmountDue === true &&
+    !input.hasUnmatchedPayments
+  );
+}
+
 export interface ReceivePaymentResult {
   paymentId: string;
   status: PaymentAttemptStatus;

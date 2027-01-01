@@ -122,6 +122,8 @@ adapter** — nie ma innego warunku. Wbudowane adaptery `bank_transfer`, `pickup
   `StartPaymentResult` (`awaiting_transfer | redirect | none`).
 - `onReceivePayment` — przekłada powiadomienie zwrotne **`receive_payment`** na wynik
   `PaymentOutcome` (sukces albo porażka).
+- `takesAmountDue?` — opcjonalne; adapter pobiera od kupującego dokładnie przekazaną kwotę `amount`.
+  Zob. [Zapłata reszty za zamówienie](#taking-the-rest).
 - `renderers?` — opcjonalne klucze szablonów `{ storefront?, admin?, email? }`; brak ⇒ używany jest
   szablon domyślny platformy.
 
@@ -183,6 +185,24 @@ wyliczeniu, a później wymiennego na konfigurowalny rejestr modułu zamówień 
    adapter; w przeciwnym razie użyte zostaną szablony domyślne.
 6. Włącz moduł → na `/payment-methods` pojawia się konfigurowalna metoda płatności. Zmiany w rdzeniu
    nie są potrzebne.
+
+### Zapłata reszty za zamówienie {#taking-the-rest}
+
+Zwrot nieopłaconego zamówienia obniża kwotę do zapłaty, więc `amount` w `onStorefrontOrderCreated`
+może być mniejsze niż suma zamówienia. Zadeklaruj `takesAmountDue: true`, gdy dostawca żąda wtedy od
+kupującego dokładnie `amount`. Jeśli wysyłasz pozycje zamówienia, a ich suma nie równa się `amount`,
+wyślij zamiast nich jedną pozycję na kwotę `amount`. Bez tej deklaracji sklep nie pozwala zapłacić
+reszty online.
+
+Zanim ją dodasz, sprawdź:
+
+1. Złóż zamówienie z dwiema pozycjami i nie płać za nie.
+2. Zwróć jedną z pozycji i rozlicz zwrot jako zwrot środków z opcją
+   *Nic nie jest wypłacane, a kwota do zapłaty maleje*.
+3. Na stronie zamówienia w sklepie naciśnij *Zapłać*.
+4. Porównaj kwotę na stronie dostawcy i w wysłanym żądaniu z kwotą *Pozostało do zapłaty* na
+   zamówieniu. Obie muszą być równe.
+5. Zapłać. Zamówienie jest oznaczone jako opłacone, a klientowi nic się nie należy.
 
 `paymentAdapterRegistry` to **singleton procesu** (`registry-singleton.ts`): jedna tabela adapterów
 na proces, niezależnie od tego, ile razy platforma jest składana, podłączona do sprawdzania

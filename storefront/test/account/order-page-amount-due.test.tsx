@@ -126,6 +126,13 @@ describe('order page — a return lowered what is left to pay (issue #3757)', ()
     expect(text).toContain('This amount cannot be paid online. Contact the shop to pay it.');
   });
 
+  it.each(['awaiting_payment', 'failed'])('names the amount on the button when the rest can be paid online (%s, #3886)', async (paymentStatus) => {
+    const text = await textOf({ paymentStatus, amountDue: { lowered: 23, due: 100 }, restPayableOnline: true });
+    expect(text).toMatch(/If you have already paid, do not pay again: it can take a while until the payment shows here\. +Pay PLN 100\.00/);
+    expect(text).not.toContain('Contact the shop');
+    expect(text).not.toContain('Pay again');
+  });
+
   it('says nothing of it on an order that is paid', async () => {
     expect(await textOf({ paymentStatus: 'paid', amountDue: { lowered: 23, due: 100 } })).not.toContain('Left to pay');
   });

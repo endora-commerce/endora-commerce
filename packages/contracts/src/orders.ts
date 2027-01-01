@@ -517,6 +517,12 @@ export const orderSchema = z.object({
    */
   customerCancellable: z.boolean().optional(),
   /**
+   * Issue #3886 — whether the buyer reading this order may pay `amountDue.due` online. Decided by
+   * the platform for the account that placed the order. Present on the reads of one order for its
+   * buyer, and only beside `amountDue`.
+   */
+  restPayableOnline: z.boolean().optional(),
+  /**
    * The follow-ups this order still owes — a stock or credit release that has
    * not completed yet (`specs/142-order-transition-atomicity/`, FR-019).
    *

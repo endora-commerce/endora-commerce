@@ -43,6 +43,7 @@ import { encodeLeftOut, readLeftOut } from '../../../../lib/orders/left-out';
 import { OrderLeftOutNotice } from '../../../../components/orders/OrderLeftOutNotice';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { format } from '../../../../lib/i18n/format';
+import { formatMoney } from '../../../../lib/i18n/money';
 import { codeLabel, richText } from '../../../../lib/account/labels';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDayAndTime } from '../../../../lib/i18n/moment';
@@ -272,20 +273,22 @@ export default async function OrderConfirmationPage({
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />
 
-      <AmountDueNotice order={order} locale={locale} online={order.paymentMethod.kind === 'gateway'} />
+      <AmountDueNotice order={order} locale={locale} online={order.paymentMethod.kind === 'gateway' && !canRetryPayment} />
 
       {transfer ? <TransferDetails details={transfer} total={amountDue?.due ?? order.total} lowered={amountDue !== undefined} currency={order.currency} locale={locale} /> : null}
 
       {canRetryPayment ? (
         <div className="mb-6">
           <p className="b2b-auth__hint">
-            {order.paymentStatus === 'failed' ? `${t('order.payment.retry.hint')} ` : null}
-            {t('order.payment.retry.continues')}
+            {order.paymentStatus === 'failed' && !amountDue ? `${t('order.payment.retry.hint')} ` : null}
+            {t(amountDue ? 'order.payment.retry.alreadyPaid' : 'order.payment.retry.continues')}
           </p>
           <form action={retryPaymentAction} className="mt-2 inline">
             <input type="hidden" name="id" value={order.id} />
             <button type="submit" className="btn btn--primary btn--sm">
-              {t(order.paymentStatus === 'failed' ? 'order.payment.retry.cta' : 'order.payment.retry.pay')}
+              {amountDue
+                ? format(t('order.payment.retry.payAmount'), { amount: formatMoney(amountDue.due, order.currency, locale) })
+                : t(order.paymentStatus === 'failed' ? 'order.payment.retry.cta' : 'order.payment.retry.pay')}
             </button>
           </form>
         </div>

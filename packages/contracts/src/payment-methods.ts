@@ -332,6 +332,15 @@ export interface PaymentAdapter {
 
   onReceivePayment(ctx: ReceivePaymentContext): Promise<PaymentOutcome>;
 
+  /**
+   * Issue #3886 — declares that `onStorefrontOrderCreated` has the buyer charged exactly `amount`,
+   * also when that is less than the order's total because a return lowered what is left to pay. An
+   * adapter that sends the order's lines or its total to the provider may declare it only when it
+   * sends one line of `amount` instead wherever they do not add up to it. Absent: the rest of such
+   * an order cannot be paid online.
+   */
+  readonly takesAmountDue?: true;
+
   /** Optional renderer keys; absent ⇒ the default fallback renderer is used. */
   readonly renderers?: { storefront?: string; admin?: string; email?: string };
 }

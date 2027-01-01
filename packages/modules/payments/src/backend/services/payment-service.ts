@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type OrderReadPort, isUuidShape } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import { Payment } from '../entities/payment.entity.js';
 import { isGatewayUrl } from '../domain/gateway-url.js';
 import { paymentsErrorCodes } from '../../manifest.js';
@@ -41,6 +42,7 @@ export class PaymentService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly orderRead: OrderReadPort,
+    private readonly orderLock: OrderPaymentStatusLockPort,
   ) {}
 
   /**
@@ -78,23 +80,28 @@ export class PaymentService {
    * The next attempt for `orderId`, opening one only when the latest has
    * failed.
    *
-   * The latest attempt is read `FOR UPDATE`, so two callers racing on the same
-   * order serialise here and the second sees what the first wrote: a buyer
-   * double-clicking gets one new attempt, not two. It is the same row the
-   * settlement ingress resolves, so a retry and a late gateway callback cannot
-   * interleave halfway through each other.
+   * The order's row is locked before its latest attempt is read, as a reported
+   * success and a close lock it, so two callers racing on the same order
+   * serialise here and the second sees what the first wrote: a buyer
+   * double-clicking gets one new attempt, not two. A lock on the attempt alone
+   * does not do that: the second caller waits for the row it already chose, and
+   * then reads that one instead of the newer.
+   *
+   * @param amount what the new attempt takes when returns lowered the order (issue #3886); without
+   *   it, what the latest attempt took.
    */
-  async openRetry(orderId: string): Promise<OpenRetryResult> {
+  async openRetry(orderId: string, amount?: number): Promise<OpenRetryResult> {
     // command-coverage-ignore: opens a new payment attempt after a failure —
     // checkout retry mechanics; the order/payment status transition is audited in
     // the orders flow.
     await this.#assertOrderInScope(orderId);
     const em = this.emFactory();
     return em.transactional(async (tx) => {
+      await this.orderLock.lockPaymentRecorded(tx, orderId);
       const latest = await tx.findOne(
         Payment,
         { orderId },
-        { orderBy: { attemptNo: 'desc' }, lockMode: LockMode.PESSIMISTIC_WRITE },
+        { orderBy: { attemptNo: 'desc' }, lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
       );
       if (!latest) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No payment exists for this order to retry.');
@@ -135,7 +142,7 @@ export class PaymentService {
       const next = tx.create(Payment, {
         orderId,
         paymentMethodId: latest.paymentMethodId,
-        amount: latest.amount,
+        amount: amount === undefined ? latest.amount : String(amount),
         currency: latest.currency,
         attemptNo: latest.attemptNo + 1,
       });

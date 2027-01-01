@@ -2,7 +2,7 @@
   "module.name": "Płatności",
   "errors.PAYMENT_NOT_DUE": "To zamówienie nie oczekuje na płatność.",
   "errors.PAYMENT_ORDER_CLOSED": "To zamówienie zostało zamknięte i nie można go już opłacić.",
-  "errors.PAYMENT_AMOUNT_LOWERED": "Zwrot obniżył kwotę do zapłaty za to zamówienie, więc nie można zapłacić online pełnej kwoty.",
+  "errors.PAYMENT_AMOUNT_LOWERED": "Zwrot obniżył kwotę do zapłaty za to zamówienie, a reszty nie można zapłacić online.",
   "errors.PAYMENT_ADAPTER_UNAVAILABLE": "Metoda płatności wybrana przy składaniu tego zamówienia nie jest już dostępna.",
   "errors.PAYMENT_ALREADY_PAID": "Ta płatność jest już opłacona.",
   "errors.PAYMENT_ALREADY_PAID.retry": "To zamówienie jest już opłacone, więc nie ma czego ponawiać.",

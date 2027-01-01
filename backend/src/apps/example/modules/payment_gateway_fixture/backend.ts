@@ -111,6 +111,9 @@ abstract class BasePaymentGatewayFixtureAdapter implements Required<PaymentAdapt
    */
   readonly type = 'gateway' as const;
 
+  /** It sends nothing but `amount` anywhere, so the rest of an order can be paid with it. */
+  readonly takesAmountDue = true as const;
+
   async validateUseOnStorefront(ctx: PaymentEligibilityContext): Promise<boolean> {
     return methodIsUsable(ctx);
   }

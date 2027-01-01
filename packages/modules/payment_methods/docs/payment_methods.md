@@ -127,6 +127,8 @@ condition. The bundled `bank_transfer`, `pickup`, `credit_limit`, and
   a `StartPaymentResult` (`awaiting_transfer | redirect | none`).
 - `onReceivePayment` — interprets a **`receive_payment`** callback into a
   success/failure `PaymentOutcome`.
+- `takesAmountDue?` — optional; the adapter has the buyer charged exactly the
+  `amount` it is given. See [Taking the rest of an order](#taking-the-rest).
 - `renderers?` — optional `{ storefront?, admin?, email? }` renderer keys;
   absent ⇒ the platform default renderer is used.
 
@@ -194,6 +196,25 @@ module's configurable registry later with no change here.
    adapter declares; otherwise the defaults render it.
 6. Enable the module → a configurable Payment Method appears at
    `/payment-methods`. No core change required.
+
+### Taking the rest of an order {#taking-the-rest}
+
+A return of an unpaid order lowers what is left to pay, so `amount` in
+`onStorefrontOrderCreated` can be less than the order's total. Declare
+`takesAmountDue: true` when the provider then asks the buyer for `amount` and nothing
+else. If you send the order's lines, and they do not add up to `amount`, send one line
+of `amount` instead. Without the declaration the shop offers no online payment of the
+rest.
+
+Check it before you declare it:
+
+1. Place an order with two lines, and do not pay it.
+2. Return one of the lines, and settle the return as a refund with
+   *Nothing is paid out, and the amount to pay goes down*.
+3. Press *Pay* on the order's page in the shop.
+4. Compare the amount on the provider's page, and in the request you sent, with *Left to
+   pay* on the order. Both have to be equal.
+5. Pay it. The order is marked as paid, and nothing is owed to the customer.
 
 The `paymentAdapterRegistry` is a **process-wide singleton**
 (`registry-singleton.ts`): one table of adapters per process, however many times

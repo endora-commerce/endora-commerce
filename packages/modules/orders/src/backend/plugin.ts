@@ -76,6 +76,7 @@ import type {
 import { createBusinessIdGenerator } from './services/business-id-generator.js';
 import { registerOrderRoutes } from './routes.js';
 import { OrderAmountDueService } from './services/order-amount-due-service.js';
+import { OrderRestPayable } from './services/order-rest-payable.js';
 import { OrderOverpaymentReturnService } from './services/order-overpayment-return-service.js';
 import { OrderRefundMarkService, type OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
@@ -728,6 +729,11 @@ export function commerceModule(options: OrdersModuleOptions) {
         amountDue: orderAmountDue,
       }),
       orderAmountDue,
+      orderRestPayable: new OrderRestPayable({
+        payments: options.refundMarkFacts.payments,
+        adapters: options.paymentAdapterRegistry,
+        isTerminal: async (status) => (await orderStatusGraphService.loadGraph()).isTerminal(status),
+      }),
       ...(options.stockSettings ? { orderStockSettings: options.stockSettings } : {}),
       ...(options.inventoryPresent ? { inventoryPresent: options.inventoryPresent } : {}),
       orderOverpaymentReturns: new OrderOverpaymentReturnService({

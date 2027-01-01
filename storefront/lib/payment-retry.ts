@@ -47,10 +47,13 @@ export function offersPaymentRetry(order: {
   paymentStatus: string;
   paymentMethod: { kind: string };
   amountDue?: { lowered: number } | null | undefined;
+  restPayableOnline?: boolean | undefined;
 }): boolean {
+  // Issue #3886 — what a return left to pay can be paid online when the platform says so, also once
+  // the order is completed: it knows whether the gateway takes that amount, and whether money already
+  // came in that was not booked.
+  if (order.amountDue) return order.restPayableOnline === true;
   if (isClosedOrder(order.status)) return false;
-  // Issue #3757 — a new payment would take the full total, returned goods included.
-  if (order.amountDue) return false;
   return BUYER_STILL_OWES.has(order.paymentStatus) && order.paymentMethod.kind === 'gateway';
 }
 

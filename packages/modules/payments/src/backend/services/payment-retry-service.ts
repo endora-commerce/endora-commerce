@@ -1,9 +1,15 @@
 import {
   ERROR_CODES,
+  compareDecimals,
+  isOrderOverForPayment,
+  isRestPayableOnline,
+  unmatchedPaymentsOf,
   type CustomerAccountReadPort,
+  type OrderAmountDue,
   type OrderAmountDueReadPort,
   type OrderPaymentStatus,
   type OrderReadPort,
+  type OrderRecord,
   type PaymentAdapterRegistryPort,
   type PaymentRetryNextAction,
   type PaymentRetryResult,
@@ -11,6 +17,8 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { paymentsErrorCodes } from '../../manifest.js';
+import type { Payment } from '../entities/payment.entity.js';
+import { amountLowered, type PaymentAttemptCloseService } from './payment-attempt-close-service.js';
 import type { PaymentService } from './payment-service.js';
 
 /**
@@ -74,14 +82,8 @@ const BUYER_STILL_OWES: ReadonlySet<OrderPaymentStatus> = new Set<OrderPaymentSt
   'failed',
 ]);
 
-/** Issue #3757 — a new attempt takes the order's full total, returned goods included, so none is opened. */
-export async function assertAmountNotLowered(orderAmountDue: Pick<OrderAmountDueReadPort, 'findByOrderId'>, orderId: string): Promise<void> {
-  if (!(await orderAmountDue.findByOrderId(orderId))) return;
-  throw new HttpError(
-    409,
-    paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
-    'A return lowered what is left to pay for this order, so a new payment of the full amount cannot be started.',
-  );
+function notDue(): HttpError {
+  return new HttpError(409, paymentsErrorCodes.PAYMENT_NOT_DUE, 'This order is not awaiting payment.');
 }
 
 function adapterUnavailable(): HttpError {
@@ -99,6 +101,7 @@ export interface PaymentRetryDeps {
   orderAmountDue: Pick<OrderAmountDueReadPort, 'findByOrderId'>;
   customerAccountRead: CustomerAccountReadPort;
   paymentService: PaymentService;
+  attemptClose: Pick<PaymentAttemptCloseService, 'closeOutdated'>;
   /**
    * Read per call rather than captured: the registry is contributed at boot by
    * whichever gateway modules are present, and an operator can switch one off
@@ -122,7 +125,8 @@ export class PaymentRetryService {
    *         terminal. A different condition and so a different code: the money
    *         may well still be owed, but the order it was owed on is over.
    * @throws 409 `PAYMENT_AMOUNT_LOWERED` when settled returns lowered what is
-   *         left to pay (issue #3757): an attempt takes the order's full total.
+   *         left to pay and the rest cannot be taken online (issues #3757 and
+   *         #3886): see `isRestPayableOnline`.
    * @throws 409 `PAYMENT_ADAPTER_UNAVAILABLE` when the method the order was
    *         placed with has no adapter registered any more. A third condition,
    *         and the only one that is about the shop rather than the order.
@@ -154,11 +158,7 @@ export class PaymentRetryService {
       // message. So a buyer read the English written here whatever language
       // they asked for. The message below is now the raise-site fallback the
       // envelope substitutes, reached only when no bundle answers.
-      throw new HttpError(
-        409,
-        paymentsErrorCodes.PAYMENT_NOT_DUE,
-        'This order is not awaiting payment.',
-      );
+      throw notDue();
     }
     // The lifecycle term (feature 085 Phase D). Asked of the graph, because the
     // terminal set is operator-configurable — and asked after the money term so
@@ -166,7 +166,11 @@ export class PaymentRetryService {
     // `null` is "no such order", which the read above says otherwise; it means
     // the order was deleted between the two reads, and the attempt this would
     // open is the one that then answers.
-    if ((await this.deps.orderRead.isTerminal(order.id)) === true) {
+    // What a return left to pay is the exception (issue #3886): goods come back after the order is
+    // completed, and that status decided nothing about the money.
+    const lowered = await this.deps.orderAmountDue.findByOrderId(order.id);
+    const terminal = (await this.deps.orderRead.isTerminal(order.id)) === true;
+    if (lowered ? isOrderOverForPayment(order.status, terminal) : terminal) {
       // A second code rather than the money term's, because the two terms are
       // orthogonal and so are the buyer's answers to them: `PAYMENT_NOT_DUE`
       // says there is nothing to pay, this says the order is over and the
@@ -179,10 +183,11 @@ export class PaymentRetryService {
         'This order is closed and can no longer be paid.',
       );
     }
-    await assertAmountNotLowered(this.deps.orderAmountDue, order.id);
+    const rest = lowered && (await this.#restToPay(order, lowered));
     await this.deps.assertOrganizationCanTransact(order.organizationId);
+    if (rest?.outdated) await this.#closeOutdated(order.id, rest.outdated.id);
 
-    const { payment, opened } = await this.deps.paymentService.openRetry(order.id);
+    const { payment, opened } = await this.deps.paymentService.openRetry(order.id, rest?.due);
     if (!opened) {
       // An attempt is already open. Contacting the provider again would be a
       // second object against one attempt — see `PaymentRetryResult`. The buyer
@@ -271,5 +276,54 @@ export class PaymentRetryService {
       opened: true,
       nextAction: started,
     };
+  }
+
+  /**
+   * The next attempt an operator asks for, without a session at the gateway. It takes what is left to
+   * pay as the buyer's does, and never ends an attempt by itself: *Close* is there for that.
+   */
+  async openForOperator(orderId: string): Promise<Payment> {
+    const order = await this.deps.orderRead.findById(orderId);
+    const lowered = order && (await this.deps.orderAmountDue.findByOrderId(orderId));
+    const rest = lowered && (await this.#restToPay(order, lowered));
+    if (rest?.outdated) throw amountLowered();
+    return (await this.deps.paymentService.openRetry(orderId, rest?.due)).payment;
+  }
+
+  /**
+   * Issue #3886 — what a new attempt takes once returns lowered the order, and the open attempt that
+   * still asks for another amount.
+   *
+   * Read before the order is locked. A return settled in between lowers the amount once more: the
+   * attempt then takes what it was opened for, and the order shows the rest as owed to the customer.
+   */
+  async #restToPay(order: OrderRecord, { due }: OrderAmountDue): Promise<{ due: number; outdated: Payment | undefined }> {
+    if (due <= 0) throw notDue();
+    const attempts = await this.deps.paymentService.listForOrder(order.id);
+    const { adapter, kind } = order.paymentMethodSnapshot;
+    const payable = isRestPayableOnline({
+      paymentStatus: order.paymentStatus,
+      orderOver: isOrderOverForPayment(order.status, (await this.deps.orderRead.isTerminal(order.id)) === true),
+      hasPayer: order.payerOrganizationId != null,
+      methodKind: kind,
+      due,
+      takesAmountDue: adapter ? this.deps.paymentAdapterRegistry().get(adapter)?.takesAmountDue : undefined,
+      hasUnmatchedPayments: unmatchedPaymentsOf(attempts.map((a) => ({ ...a, providerDetails: a.providerDetails ?? null }))).length > 0,
+    });
+    if (!payable) throw amountLowered();
+    return {
+      due,
+      outdated: attempts.find((a) => a.status === 'awaiting_payment' && compareDecimals(a.amount, due) !== 0),
+    };
+  }
+
+  async #closeOutdated(orderId: string, paymentId: string): Promise<void> {
+    try {
+      await this.deps.attemptClose.closeOutdated(orderId, paymentId);
+    } catch (error) {
+      // It got its result since it was read: a second press closed it, or it was paid. The attempt
+      // that is opened or refused next says which.
+      if (!(error instanceof HttpError && error.code === paymentsErrorCodes.PAYMENT_ATTEMPT_ENDED)) throw error;
+    }
   }
 }
