@@ -14,6 +14,23 @@ describe('admin API transport errors', () => {
     await expect(client.post('/preview', {})).rejects.toBe(bug);
   });
 
+  it('keeps aborted fetches and request serialization failures distinct from network outages', async () => {
+    const fetchFn = vi.fn<typeof fetch>();
+    const client = createApiClient({ baseUrl: 'https://example.test', fetchFn });
+    const aborted = new TypeError('The operation was aborted');
+    Object.defineProperty(aborted, 'name', { value: 'AbortError' });
+    fetchFn.mockRejectedValueOnce(aborted);
+    await expect(client.post('/preview', {})).rejects.toBe(aborted);
+    const cancelled = new TypeError('The operation was cancelled');
+    fetchFn.mockRejectedValueOnce(cancelled);
+    await expect(client.post('/preview', {}, { signal: AbortSignal.abort() })).rejects.toBe(cancelled);
+
+    const cyclic: { self?: unknown } = {};
+    cyclic.self = cyclic;
+    await expect(client.post('/preview', cyclic)).rejects.toThrow(TypeError);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps HTTP refusals as ApiError with their response status', async () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
       error: { code: 'VALIDATION_FAILED', message: 'Refused' },

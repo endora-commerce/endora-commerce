@@ -95,19 +95,25 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers.set('Authorization', `Bearer ${apiKey}`);
     }
 
+    const url = `${baseUrl}${path}`;
+    const requestInit: RequestInit = {
+      ...init,
+      method,
+      headers,
+      credentials: apiKey ? 'omit' : 'include',
+      ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
+    };
     let response: Response;
     try {
-      response = await (fetchFn ?? fetch)(`${baseUrl}${path}`, {
-        ...init,
-        method,
-        headers,
-        credentials: apiKey ? 'omit' : 'include',
-        ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
-      });
+      response = await (fetchFn ?? fetch)(url, requestInit);
     } catch (error) {
       // Fetch rejects with TypeError when the network fails. Keep any other
-      // exception (including aborts and bugs) distinct from an outage.
-      if (error instanceof TypeError) throw new ApiNetworkError(error);
+      // exception (including aborts and bugs) distinct from an outage. An
+      // aborted signal is authoritative even if a fetch implementation reports
+      // cancellation as a TypeError rather than a DOMException.
+      if (error instanceof TypeError && error.name !== 'AbortError' && !init.signal?.aborted) {
+        throw new ApiNetworkError(error);
+      }
       throw error;
     }
 
