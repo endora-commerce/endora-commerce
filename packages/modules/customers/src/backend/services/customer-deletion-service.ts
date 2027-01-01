@@ -60,7 +60,7 @@ export class CustomerDeletionService {
     // could be restored into a soft-deleted organisation. A row that is not
     // deleted, or already anonymised, is the owner's answer to give.
     if (customer.deletedAt && !customer.anonymizedAt) {
-      const cutoff = customerDeletionCutoff(await this.resolveRetentionDays(), new Date());
+      const cutoff = customerDeletionCutoff(await this.retentionDays(), new Date());
       if (customer.deletedAt < cutoff) {
         throw new HttpError(
           409,
@@ -70,6 +70,21 @@ export class CustomerDeletionService {
       }
     }
     return this.accountWrites.restore(customer.id);
+  }
+
+  /** Without the period nobody knows whether the account is due already, so the restore waits. */
+  private async retentionDays(): Promise<number> {
+    try {
+      return await this.resolveRetentionDays();
+    } catch (error) {
+      const refusal = new HttpError(
+        503,
+        ERROR_CODES.CUSTOMER_RESTORE_WINDOW_UNKNOWN,
+        'The period in which this account can be restored could not be read. Try again in a moment.',
+      );
+      refusal.cause = error;
+      throw refusal;
+    }
   }
 
   private async load(id: string): Promise<CustomerAccountRecord> {

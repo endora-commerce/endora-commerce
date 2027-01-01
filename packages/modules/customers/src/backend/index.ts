@@ -4,8 +4,6 @@ import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import {
-  CUSTOMER_DELETION_RETENTION_DAYS_SETTING,
-  DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS,
   ERROR_CODES,
   type PersonalOrganizationReadPort,
 } from '@endora-commerce/contracts';
@@ -446,8 +444,9 @@ export function registerModule(ctx: ModuleContext): void {
                 false,
                 'request',
               ),
+            // Never the default for a read that failed: the restore refuses then.
             resolveDeletionRetentionDays: () =>
-              readChannelSetting(CUSTOMER_DELETION_RETENTION_DAYS_SETTING, z.number(), DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS),
+              deletionRetentionDays(cradle().settingsReadPort, cradle().salesChannelResolutionPort),
             resolvePresenceFreshnessMinutes: () =>
               readChannelSetting(
                 CUSTOMERS_SETTING_CODES.PRESENCE_FRESHNESS_MINUTES,

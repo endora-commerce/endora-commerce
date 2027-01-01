@@ -94,7 +94,7 @@ import { CustomerAuthenticationThrottle } from './services/customer-authenticati
 import { CustomerGroupReadService } from './services/customer-group-read-port.js';
 import { CustomerGroupService } from './services/customer-group-service.js';
 import { CustomerRollupScopeService } from './services/customer-rollup-scope.js';
-import { deletionRetentionDaysReader } from './services/deletion-retention.js';
+import { createDeletionRetentionSettingValidator, deletionRetentionDaysReader } from './services/deletion-retention.js';
 import { PasswordResetService } from './services/password-reset-service.js';
 import { CommunicationConsentPurposeRegistry } from './services/communication-consent-purpose-registry.js';
 import { CommunicationConsentSenders, createConsentSenderSettingValidator } from './services/communication-consent-sender.js';
@@ -981,6 +981,7 @@ export function registerModule(ctx: ModuleContext): void {
   // A contribution, so no presence probe: the registry asks for the contributor's presence at each write.
   ctx.onBoot(() => {
     lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createConsentSenderSettingValidator());
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createDeletionRetentionSettingValidator());
   });
   const messages = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
   ctx.di.providePort(

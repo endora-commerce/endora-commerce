@@ -317,6 +317,7 @@ export const manifest = defineModuleManifest({
     { code: 'CUSTOMER_NOT_DELETED' },
     { code: 'CUSTOMER_NOT_FOUND' },
     { code: 'CUSTOMER_RESTORE_WINDOW_ELAPSED' },
+    { code: 'CUSTOMER_RESTORE_WINDOW_UNKNOWN' },
     // The communication-consent register (`specs/215-product-reviews/contracts/communication-consents.md`
     // §3). `…_LINK_INVALID` is one answer for every link that cannot be used and says no more.
     { code: 'COMMUNICATION_CONSENT_LINK_INVALID' },

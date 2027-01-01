@@ -9,6 +9,7 @@
   "errors.CUSTOMER_AUTHENTICATION_THROTTLED": "Too many attempts were made for this account, so further attempts are paused for a few minutes. Wait a moment and try again.",
   "errors.CUSTOMER_AUTHENTICATION_UNAVAILABLE": "Signing in is temporarily unavailable. Please try again in a moment.",
   "errors.CUSTOMER_RESTORE_WINDOW_ELAPSED": "The restore window for this account has elapsed, so it can no longer be restored. Its personal data has been, or will shortly be, permanently anonymized.",
+  "errors.CUSTOMER_RESTORE_WINDOW_UNKNOWN": "The period in which this account can be restored could not be read. Try again in a moment.",
   "actions.openCustomerGroups.label": "Customer groups",
   "actions.openCustomerGroups.description": "Manage the segmentation groups customers and organizations are assigned to",
   "groups.page.title": "Customer groups",
@@ -130,6 +131,7 @@
   "proofs.source.api": "through the API",
   "proofs.ending.unsubscribed": "withdrawn by unsubscribing",
   "proofs.ending.subscriberDeleted": "when the subscriber was deleted",
+  "settingRefusals.deletionRetentionDays": "The period has to be a whole number of days, at least 1.",
   "settingRefusals.privacyPolicyAddress": "The address of the privacy policy has to be a full web address, starting with https:// or http://.",
   "settingRefusals.senderName": "The legal name has to fit on one line, at most {max} characters."
 }

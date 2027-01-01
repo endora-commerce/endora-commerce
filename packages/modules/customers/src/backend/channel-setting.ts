@@ -1,3 +1,4 @@
+import { CUSTOMER_DELETION_RETENTION_DAYS_SETTING, customerDeletionRetentionDays } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 
 /** Which channel a setting is read for. */
@@ -51,4 +52,17 @@ export async function readChannelSetting<T>(
   } catch {
     return fallback;
   }
+}
+
+/**
+ * For how many days a deleted account can be restored: the value `customer_accounts` anonymizes by, read as
+ * it reads it. Unlike {@link readChannelSetting}, a read that fails throws.
+ */
+export async function deletionRetentionDays(
+  settings: Pick<SettingsReadPort, 'getMany'>,
+  channels: Pick<SalesChannelResolutionPort, 'getSystemDefault'>,
+): Promise<number> {
+  const code = CUSTOMER_DELETION_RETENTION_DAYS_SETTING;
+  const channel = await channels.getSystemDefault();
+  return customerDeletionRetentionDays((await settings.getMany([code], channel.id)).get(code));
 }

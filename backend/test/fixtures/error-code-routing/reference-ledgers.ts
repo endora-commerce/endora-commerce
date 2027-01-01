@@ -738,6 +738,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`ADMIN_AUTHENTICATION_THROTTLED` is not reused: its sentence and its audit rows are about ' +
       'an administrator account, and the storefront reads this one.',
   },
+  CUSTOMER_RESTORE_WINDOW_UNKNOWN: {
+    to: 'customer_accounts',
+    reason:
+      'Minted beside `CUSTOMER_RESTORE_WINDOW_ELAPSED` (issue #3955), for a restore asked for while the ' +
+      'setting of the window, which is this module\'s, cannot be read. Raised by `customers`\' ' +
+      '`customer-deletion-service.ts`.',
+  },
   CUSTOMER_AUTHENTICATION_UNAVAILABLE: {
     to: 'customer_accounts',
     reason:

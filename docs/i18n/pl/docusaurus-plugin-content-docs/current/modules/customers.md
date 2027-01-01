@@ -193,7 +193,8 @@ zamówienia, zapytania ofertowe i historia audytu zachowane. W konfigurowalnym o
 (`customers.deletion_retention_days`, domyślnie 365 dni) uprawniona osoba może przywrócić konto. Po
 jego upływie zadanie anonimizacji modułu *Konta klientów* nieodwracalnie usuwa dane osobowe i
 przywrócenie nie jest już możliwe: od chwili upływu okresu przywrócenie kończy się odpowiedzią
-`409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, nawet jeśli zadanie nie dotarło jeszcze do tego konta. Konto
+`409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, nawet jeśli zadanie nie dotarło jeszcze do tego konta. Gdy
+okresu nie da się odczytać, odpowiedzią jest `503 CUSTOMER_RESTORE_WINDOW_UNKNOWN`; spróbuj ponownie. Konto
 traci adres e-mail, imię i nazwisko, hasło oraz wszystkie wartości pól niestandardowych. W
 przypadku klienta indywidualnego zadanie anonimizuje też jego organizację osobistą: czyści jej
 nazwę, adres rejestrowy, nazwę prawną, adresy e-mail do potwierdzeń zamówień i wszystkie wartości

@@ -9,6 +9,7 @@
   "errors.CUSTOMER_AUTHENTICATION_THROTTLED": "Dla tego konta podjęto zbyt wiele prób, dlatego kolejne są wstrzymane na kilka minut. Odczekaj chwilę i spróbuj ponownie.",
   "errors.CUSTOMER_AUTHENTICATION_UNAVAILABLE": "Logowanie jest chwilowo niedostępne. Spróbuj ponownie za chwilę.",
   "errors.CUSTOMER_RESTORE_WINDOW_ELAPSED": "Okres, w którym można było przywrócić to konto, minął, więc nie można go już przywrócić. Jego dane osobowe zostały lub wkrótce zostaną trwale zanonimizowane.",
+  "errors.CUSTOMER_RESTORE_WINDOW_UNKNOWN": "Nie udało się odczytać okresu, w którym można przywrócić to konto. Spróbuj ponownie za chwilę.",
   "actions.openCustomerGroups.label": "Grupy klientów",
   "actions.openCustomerGroups.description": "Zarządzaj grupami segmentacji przypisywanymi klientom i organizacjom",
   "groups.page.title": "Grupy klientów",
@@ -130,6 +131,7 @@
   "proofs.source.api": "przez API",
   "proofs.ending.unsubscribed": "wycofana przez wypisanie się",
   "proofs.ending.subscriberDeleted": "przy usunięciu subskrybenta",
+  "settingRefusals.deletionRetentionDays": "Okres musi być pełną liczbą dni, co najmniej 1.",
   "settingRefusals.privacyPolicyAddress": "Podaj pełny adres polityki prywatności, zaczynający się od https:// albo http://.",
   "settingRefusals.senderName": "Nazwa prawna musi zmieścić się w jednym wierszu i mieć najwyżej {max} znaków."
 }

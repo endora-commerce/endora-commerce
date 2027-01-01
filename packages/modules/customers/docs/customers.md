@@ -208,7 +208,8 @@ default 365) an authorized actor can restore the account. After the window the
 anonymization sweep of *Customer accounts*
 irreversibly scrubs personal data, and restore is no longer possible: from the moment the window elapses,
 restore answers `409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, even if the sweep has
-not reached the account yet. The account loses its e-mail, name, password and
+not reached the account yet. While the window cannot be read, restore answers
+`503 CUSTOMER_RESTORE_WINDOW_UNKNOWN`; try again. The account loses its e-mail, name, password and
 all custom field values. For an individual, the sweep also scrubs their
 personal organization: its name, registered address, legal name,
 order-confirmation e-mails and all custom field values are cleared, and all

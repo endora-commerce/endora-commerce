@@ -97,6 +97,16 @@ export const CUSTOMER_DELETION_RETENTION_DAYS_SETTING = 'customers.deletion_rete
 export const DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS = 365;
 
 /**
+ * The days a read of the setting answers. Only one that is not registered, or holds no number, answers the
+ * default; a read that fails answers nothing, and the caller must not take the default for it.
+ */
+export function customerDeletionRetentionDays(read: { readonly ok: boolean; readonly value?: unknown } | undefined): number {
+  return read?.ok === true && typeof read.value === 'number' && Number.isFinite(read.value)
+    ? read.value
+    : DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS;
+}
+
+/**
  * The instant before which a deletion is past the retention window. The anonymization and the restore both
  * ask it, so they cannot disagree about an account.
  */
