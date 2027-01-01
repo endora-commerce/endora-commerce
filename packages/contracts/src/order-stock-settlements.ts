@@ -139,6 +139,11 @@ export const StockSettlementItemSchema = z.object({
   productName: z.string().nullable(),
   productSku: z.string().nullable(),
   variantId: z.uuid().nullable(),
+  /**
+   * The SKU of the line's variant; `null` for a line without one, and for a variant the catalogue
+   * no longer has (then `variantId` is set). Optional: an older release does not answer it.
+   */
+  variantSku: z.string().nullable().optional(),
   warehouseId: z.uuid(),
   warehouseName: z.string().nullable(),
   units: z.number().int().nonnegative(),

@@ -2662,7 +2662,7 @@
   "webhooks.deliveries.column.webhook": "Webhook",
   "webhooks.deliveries.empty": "Żadne dostarczenie nie pasuje do tego filtra.",
   "webhooks.deliveries.filter.all": "Wszystkie statusy",
-  "webhooks.deliveries.filter.deadLettered": "Dead-lettered",
+  "webhooks.deliveries.filter.deadLettered": "Bez dalszych prób",
   "webhooks.deliveries.filter.failed": "Nieudane",
   "webhooks.deliveries.replayQueued": "Powtórzenie zakolejkowane — nowy wiersz dostarczenia jest oczekujący.",
   "webhooks.deliveries.title": "Ostatnie dostarczenia",

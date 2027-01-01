@@ -390,7 +390,7 @@ function RuleNode({
 }): ReactNode {
   if (node.kind === 'all') {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <span>{labels.matchAll}</span>
         <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onChange(defaultCondition(builtinFields))}>
           <Plus className="mr-1 h-3 w-3" aria-hidden="true" /> {labels.addCondition}
@@ -502,7 +502,7 @@ function RuleNode({
             </Button>
           </div>
         ))}
-        <div className="flex gap-2 pt-2">
+        <div className="flex flex-wrap gap-2 pt-2">
           <Button
             type="button"
             size="sm"
