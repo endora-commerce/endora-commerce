@@ -120,12 +120,30 @@ describe('order placement carries the sales channel', () => {
     expect(request.headers['X-Sales-Channel']).toBe('b2b-eu');
   });
 
-  it('getOneClickEligibility asks for the channel and variant the buyer selected', async () => {
-    await getOneClickEligibility('session', 'product', ON_CHANNEL_B, 'variant');
+  it('basic getOneClickEligibility sends the channel without purchase parameters', async () => {
+    await getOneClickEligibility('session', ON_CHANNEL_B);
 
     const request = requestTo('/api/v1/quick-order/one-click/eligibility');
     expect(request.headers['X-Sales-Channel']).toBe('b2b-eu');
-    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({ productId: 'product', variantId: 'variant' });
+    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({});
+  });
+
+  it('one-click total preview sends its product, variant, quantity and packaging unit', async () => {
+    await getOneClickEligibility('session', ON_CHANNEL_B, {
+      productId: 'product',
+      variantId: 'variant',
+      quantity: 3,
+      packagingUnitId: 'unit',
+    });
+
+    const request = requestTo('/api/v1/quick-order/one-click/eligibility');
+    expect(request.headers['X-Sales-Channel']).toBe('b2b-eu');
+    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+      productId: 'product',
+      variantId: 'variant',
+      quantity: '3',
+      packagingUnitId: 'unit',
+    });
   });
 
   /**
