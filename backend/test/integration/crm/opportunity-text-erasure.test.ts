@@ -125,7 +125,7 @@ describe('crm — texts after an anonymisation', () => {
   const opportunity = async (id: string): Promise<{ title: string; description: string | null; version: number; updated_at: Date }> =>
     (await sql<{ title: string; description: string | null; version: number; updated_at: Date }>(`select * from "crm_opportunities" where "id" = ?`, [id]))[0]!;
   const audit = (action: string, objectId: string): Promise<Array<{ state_after: Record<string, unknown> }>> =>
-    sql(`select "state_after" from "audit_log_entries" where "action" = ? and "object_id" = ?`, [action, objectId]);
+    sql(`select "state_after" from "audit_log_entries" where "action" = ? and "object_id" = ? order by "acted_at"`, [action, objectId]);
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -485,6 +485,18 @@ describe('crm — texts after an anonymisation', () => {
     await pointTo(randomUUID());
     await reconcile();
     expect(await authors(unknown.opportunityId)).toEqual([{ author: null, checked: false }]);
+    // Nor does it turn CRM red on the modules screen: the run reached its end (issue #3966).
+    const passes = h.container.resolve<{ standings(): Promise<ReadonlyMap<string, { completedAt: Date | null; failedAt: Date | null }>> }>('erasurePassRegistry');
+    await sql(
+      `insert into "module_registrations" ("module_id", "version", "state", "installed_at", "last_state_change_at") values ('crm', '1.0.0', 'installed', now(), now())`,
+    );
+    try {
+      await reconcile();
+      expect((await passes.standings()).get('crm')).toEqual({ completedAt: expect.any(Date), failedAt: null });
+    } finally {
+      await sql(`delete from "erasure_pass_runs" where "module_id" = 'crm'`);
+      await sql(`delete from "module_registrations" where "module_id" = 'crm'`);
+    }
     await pointTo(link!.quote);
     await reconcile();
     expect(await authors(unknown.opportunityId)).toEqual([{ author: TEST_CUSTOMER_ID, checked: true }]);
