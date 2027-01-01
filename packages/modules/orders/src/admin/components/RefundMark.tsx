@@ -119,12 +119,14 @@ export function RefundMarkWithdrawal({
   const { mark, failed, retry } = useRefundMark(orderId);
   if (failed) return <LoadFailed message={t('refundMark.withdraw.loadFailed')} retry={retry} />;
   if (!mark?.withdrawable) return null;
+  // Issue #3952 — the gateway gave its payment back; whoever confirms says that the one marked by hand is still here.
+  const said = mark.otherPaymentByHand ? 'refundMark.otherPayment' : 'refundMark.withdraw';
 
   const withdraw = async (): Promise<void> => {
     const withdrawn = await confirm({
-      title: t('refundMark.withdraw.title'),
-      message: t('refundMark.withdraw.message'),
-      confirmLabel: t('refundMark.withdraw.action'),
+      title: t(`${said}.title`),
+      message: t(`${said}.message`),
+      confirmLabel: t(mark.otherPaymentByHand ? 'refundMark.otherPayment.confirm' : 'refundMark.withdraw.action'),
       action: () => apiClient.delete(pathOf(orderId)),
       describeError: (err) => (err instanceof ApiError ? err.envelope.error.message : t('refundMark.withdraw.error')),
     });
@@ -133,10 +135,10 @@ export function RefundMarkWithdrawal({
 
   return (
     <div className="md:col-start-2">
-      <Button type="button" variant="outline" size="sm" onClick={(): void => void withdraw()}>
-        {t('refundMark.withdraw.action')}
+      <Button type="button" variant="outline" size="sm" className="h-auto min-h-11 max-w-full whitespace-normal py-1.5 text-left sm:min-h-8" onClick={(): void => void withdraw()}>
+        {t(`${said}.action`)}
       </Button>
-      <p className="mt-1 text-xs text-muted-foreground">{t('refundMark.withdraw.hint')}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{t(`${said}.hint`)}</p>
     </div>
   );
 }

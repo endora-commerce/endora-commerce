@@ -87,6 +87,8 @@ const BUNDLE = {
     'orderPayments.outside.refundedOn': 'order refunded on {date}',
     'orderPayments.outside.attempts': 'attempts unchanged',
     'orderPayments.paidMoreThanOnce': 'paid more than once: {paid} for {due}, owed {owed}',
+    'orderPayments.paidByHandToo_open': 'by hand and {paid} at the gateway',
+    'orderPayments.paidByHandToo_refunded': 'gateway gave back {paid}',
     'orderPayments.closed': 'closed on {date}',
     'orderPayments.close.action': 'Close',
     'orderPayments.close.actionLabel': 'Close attempt {attempt}',
@@ -353,6 +355,21 @@ describe('payments contributes the order detail payment zone', () => {
       const settled = renderZone({});
       await waitFor(() => expect(settled.querySelector('table')).not.toBeNull());
       expect(settled.textContent).not.toContain('paid more than once');
+    });
+
+    it('says that the order was marked as paid by hand too, until that is settled (#3952)', async () => {
+      const data = [{ ...attempt, status: 'paid', closable: false, paidAt: '2026-12-31T10:00:00.000Z' }];
+      const shown = async (state: string): Promise<string> => {
+        getSpy.mockImplementation(async (url: string) =>
+          url.includes('/payments') ? { data, paidByHandToo: { paid: 100, state } } : { data: [] },
+        );
+        const zone = renderZone({});
+        await waitFor(() => expect(zone.querySelector('table')).not.toBeNull());
+        return zone.textContent ?? '';
+      };
+      expect(await shown('open')).toMatch(/by hand and .*100.* at the gateway/);
+      expect(await shown('refunded')).toMatch(/gateway gave back .*100/);
+      expect(await shown('returned')).not.toMatch(/gateway/);
     });
   });
 

@@ -98,6 +98,8 @@ export async function registerPaymentsRoutes(
           closable: p.status === 'awaiting_payment' && atGateway.has(p.paymentMethodId),
         })),
         order: { paymentStatus: order.paymentStatus, changedAt: order.changedAt?.toISOString() ?? null },
+        // Issue #3952 — also paid by hand, as far as anybody recorded.
+        ...(secondPayment?.byHand ? { paidByHandToo: { paid: secondPayment.byHand.paid, state: secondPayment.byHand.state } } : {}),
         // Issue #3807 — what was received and what is still owed to the customer.
         ...(secondPayment?.owed ? { secondPayment: { paid: secondPayment.paid, due: secondPayment.due, owed: secondPayment.owed, ...(secondPayment.receivedAfter ? { receivedAfter: secondPayment.receivedAfter } : {}) } } : {}),
       };

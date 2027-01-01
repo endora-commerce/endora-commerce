@@ -5843,6 +5843,24 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/extra-payment-returns": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{id}/extra-payment-returns/{returnId}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/overpayment-returns": {
       "post": {
         "responses": {

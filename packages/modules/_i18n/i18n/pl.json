@@ -310,6 +310,8 @@
   "auditLog.module.install_failed": "Instalacja modułu nie powiodła się",
   "auditLog.module.installed": "Zainstalowano moduł",
   "auditLog.module.uninstalled": "Odinstalowano moduł",
+  "auditLog.order.extra_payment_return.record": "Zapisano zwrot dodatkowej płatności",
+  "auditLog.order.extra_payment_return.withdraw": "Wycofano wpis o zwrocie dodatkowej płatności",
   "auditLog.order.overpayment_return.record": "Zapisano zwrot nadpłaty",
   "auditLog.order.overpayment_return.withdraw": "Wycofano wpis o zwrocie nadpłaty",
   "auditLog.order.place": "Złożono zamówienie",

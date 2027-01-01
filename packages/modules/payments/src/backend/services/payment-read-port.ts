@@ -5,7 +5,7 @@ import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
 import { PAID_STATUSES } from './refund-evidence.js';
 
-/** On `providerDetails`: the payment arrived when the order was refunded or cancelled already (issue #3807). */
+/** On `providerDetails`: the payment arrived when the order was refunded or cancelled already (issue #3807), or marked as paid by hand (issue #3952). */
 export const RECEIVED_AFTER_KEY = 'receivedAfter';
 
 /**
@@ -99,6 +99,6 @@ export function toPaymentRecord(payment: Payment): PaymentRecord {
     attemptNo: payment.attemptNo,
     createdAt: payment.createdAt,
     updatedAt: payment.updatedAt,
-    ...(after === 'refund' || after === 'cancellation' ? { receivedAfter: after } : {}),
+    ...(after === 'refund' || after === 'cancellation' || after === 'paid_by_hand' ? { receivedAfter: after } : {}),
   };
 }

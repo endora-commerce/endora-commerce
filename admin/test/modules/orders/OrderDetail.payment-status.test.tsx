@@ -118,6 +118,10 @@ const ORDERS_BUNDLE = passthroughBundle('orders', [
   'refundMark.withdraw.action',
   'refundMark.withdraw.title',
   'refundMark.withdraw.message',
+  'refundMark.otherPayment.action',
+  'refundMark.otherPayment.title',
+  'refundMark.otherPayment.message',
+  'refundMark.otherPayment.confirm',
 ]);
 
 const MARK = {
@@ -131,7 +135,7 @@ const MARK = {
   withdrawable: false,
 };
 /** What `GET …/refund-mark` answers; `null` fails it. */
-let mark: typeof MARK | null = MARK;
+let mark: (typeof MARK & { otherPaymentByHand?: true }) | null = MARK;
 
 function renderDetail(paymentStatus: string, permissions: string[] = ['*']): void {
   getSpy.mockImplementation((path: string) => {
@@ -349,6 +353,17 @@ describe('OrderDetail — the payment-status control (085 FR-024, #1470)', () =>
     const dialog = await screen.findByRole('dialog', { name: 'refundMark.withdraw.title' });
     expect(deleteSpy).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'refundMark.withdraw.action' }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/refund-mark'));
+  });
+
+  it('asks whether the payment marked by hand is still here, once the gateway gave its own back (#3952)', async () => {
+    mark = { ...MARK, withdrawable: true, otherPaymentByHand: true };
+    renderDetail('refunded');
+    await userEvent.click(await screen.findByRole('button', { name: 'refundMark.otherPayment.action' }));
+    const dialog = await screen.findByRole('dialog', { name: 'refundMark.otherPayment.title' });
+    expect(within(dialog).getByText('refundMark.otherPayment.message')).toBeInTheDocument();
+    expect(deleteSpy).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'refundMark.otherPayment.confirm' }));
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/refund-mark'));
   });
 

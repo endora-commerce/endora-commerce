@@ -22,7 +22,7 @@ export function amountDueOf(input: AmountDueInput): OrderAmountDue | null {
   const lowered = moneySum(input.refunds.map((refund) => refund.amountDueLowered ?? '0.00'));
   if (!positive(lowered)) return null;
   // One that arrived after the order had ended is owed as a whole: `secondPaymentOf` says it.
-  const { due, paid, over } = positionOf({ ...input, payments: input.payments.filter((payment) => !payment.receivedAfter) });
+  const { due, paid, over } = positionOf({ ...input, payments: input.payments.filter((payment) => !arrivedAfterTheEnd(payment)) });
   // A second payment of the order is not this return's to explain.
   const difference = smaller(over, lowered);
   // A payment's own refund, made or reported after the record, has already taken its part of the
@@ -46,7 +46,7 @@ export function amountDueOf(input: AmountDueInput): OrderAmountDue | null {
  * it had then, and a cancelled one takes no more money: only a payment that arrived later is owed. `null` for an order that at most one payment paid.
  */
 export function secondPaymentOf(input: AmountDueInput & { readonly paymentStatus: string; readonly returnedSince?: string }): OrderSecondPayment | null {
-  if (input.paymentStatus === 'refunded' || input.payments.some((payment) => payment.receivedAfter)) return paidAfterTheEnd(input);
+  if (input.paymentStatus === 'refunded' || input.payments.some(arrivedAfterTheEnd)) return paidAfterTheEnd(input);
   if (input.payments.filter((payment) => CAPTURED.has(payment.status)).length < 2) return null;
   const { due, paid, over } = positionOf(input);
   const lowered = moneySum(input.refunds.map((refund) => refund.amountDueLowered ?? '0.00'));
@@ -67,9 +67,9 @@ export function secondPaymentOf(input: AmountDueInput & { readonly paymentStatus
 
 /** The payments that arrived after the order's refund or cancellation. `returnedSince`: what was recorded as given back by hand after the first of them. */
 function paidAfterTheEnd(input: AmountDueInput & { readonly returnedSince?: string }): OrderSecondPayment | null {
-  const late = input.payments.filter((payment) => payment.receivedAfter && CAPTURED.has(payment.status));
+  const late = input.payments.filter((payment) => arrivedAfterTheEnd(payment) && CAPTURED.has(payment.status));
   const after = late[0]?.receivedAfter;
-  if (!after) return null;
+  if (!after || after === 'paid_by_hand') return null;
   const held = atLeastZero(moneyDifference(moneySum(late.map((payment) => payment.amount)), moneySum(late.map((payment) => payment.refundedAmount))));
   const returnedOutside = smaller(input.returnedSince ?? '0.00', held);
   const owed = moneyDifference(held, returnedOutside);
@@ -83,6 +83,10 @@ function paidAfterTheEnd(input: AmountDueInput & { readonly returnedSince?: stri
     ...(input.returns?.length ? { returns: [...input.returns] } : {}),
   };
 }
+
+/** Issue #3952 — not one that arrived on an order marked as paid by hand: nothing of that is known to be owed. */
+const arrivedAfterTheEnd = (payment: Pick<PaymentRecord, 'receivedAfter'>): boolean =>
+  payment.receivedAfter === 'refund' || payment.receivedAfter === 'cancellation';
 
 /** What the order comes to after its returns, what its payments came to, and how much more was kept of them. */
 function positionOf(input: AmountDueInput): { due: string; paid: string; over: string } {

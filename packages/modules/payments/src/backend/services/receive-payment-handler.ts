@@ -471,7 +471,7 @@ export class ReceivePaymentHandler {
           paymentStatus: 'paid',
         });
         const why = applied ? await this.#unexpected(tx, payment, applied) : null;
-        const after = applied ? receivedAfter(applied) : null;
+        const after = (applied && receivedAfter(applied)) ?? (why === 'marked_paid' ? 'paid_by_hand' : null);
         if (after) payment.providerDetails = { ...(payment.providerDetails ?? {}), [RECEIVED_AFTER_KEY]: after };
         if (why) this.secondPaymentBell?.ring(tx, payment, why, orderNumber);
         if (method?.statusOnSuccess) {

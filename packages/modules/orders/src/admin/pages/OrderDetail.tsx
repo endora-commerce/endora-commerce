@@ -20,6 +20,7 @@ import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
 import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
 import { AmountDueBeforePaid, AmountDueRows, Overpayment, UnmatchedPayments } from '../components/AmountDue.js';
+import { PaidByHandToo } from '../components/PaidByHandToo.js';
 import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
 import { CancelSentStockNote } from '../components/CancelSentStockNote.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
@@ -1059,6 +1060,19 @@ export function OrderDetail(): ReactNode {
                       orderId={order.id}
                       amountDue={order.amountDue}
                       secondPayment={order.secondPayment}
+                      currency={order.currency}
+                      canWrite={canWrite}
+                      confirm={confirm}
+                      onChanged={async (done): Promise<void> => {
+                        actionStatus.show(done, 'success');
+                        await refresh();
+                      }}
+                    />
+                  ) : null}
+                  {order.secondPayment?.byHand ? (
+                    <PaidByHandToo
+                      orderId={order.id}
+                      byHand={order.secondPayment.byHand}
                       currency={order.currency}
                       canWrite={canWrite}
                       confirm={confirm}
