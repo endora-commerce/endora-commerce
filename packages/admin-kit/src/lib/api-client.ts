@@ -44,6 +44,14 @@ export class ApiError extends Error {
   }
 }
 
+/** A failed fetch, distinguished from an HTTP refusal and from a client-side exception. */
+export class ApiNetworkError extends Error {
+  constructor(cause: TypeError) {
+    super('The API could not be reached.', { cause });
+    this.name = 'ApiNetworkError';
+  }
+}
+
 export interface ApiClient {
   get<T>(path: string, init?: RequestInit): Promise<T>;
   post<T>(path: string, body?: unknown, init?: RequestInit): Promise<T>;
@@ -87,13 +95,21 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers.set('Authorization', `Bearer ${apiKey}`);
     }
 
-    const response = await (fetchFn ?? fetch)(`${baseUrl}${path}`, {
-      ...init,
-      method,
-      headers,
-      credentials: apiKey ? 'omit' : 'include',
-      ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
-    });
+    let response: Response;
+    try {
+      response = await (fetchFn ?? fetch)(`${baseUrl}${path}`, {
+        ...init,
+        method,
+        headers,
+        credentials: apiKey ? 'omit' : 'include',
+        ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
+      });
+    } catch (error) {
+      // Fetch rejects with TypeError when the network fails. Keep any other
+      // exception (including aborts and bugs) distinct from an outage.
+      if (error instanceof TypeError) throw new ApiNetworkError(error);
+      throw error;
+    }
 
     if (!response.ok) {
       throw await apiErrorOf(response);
