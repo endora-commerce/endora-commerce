@@ -535,7 +535,15 @@ export const manifest = defineModuleManifest({
   ],
   settings,
   // Feature 073 (Constitution XVII) — the operator's activation control.
-  activation: { settingCode: 'quote_requests.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass below are gated with the module (issue #3914).
+  activation: { settingCode: 'quote_requests.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /**
+   * `specs/189-command-middleware/` D-296.13 — the removal of an anonymised customer's own texts
+   * (issue #3914), run from `customer_account.anonymized.v1` and the daily pass, with no field set
+   * behind it.
+   */
+  erasureActions: ['quote_request.erase_customer_texts'],
   /**
    * The error codes this module owns — feature 090 Phase 3
    * (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`
@@ -950,7 +958,8 @@ export const manifest = defineModuleManifest({
    */
   hookableActions: Object.values(QUOTE_REQUEST_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   /**
-   * The two negotiation-policy side tables (feature 146), declared so the
+   * The two negotiation-policy side tables (feature 146), and the record of the accounts whose
+   * texts were removed (issue #3914), declared so the
    * platform verifies their shape at `migrate` and at boot
    * (`specs/187-side-table-extensions/` FR-032): each primary key is a
    * cascading foreign key to its host's, and each entity follows its host's
@@ -961,6 +970,7 @@ export const manifest = defineModuleManifest({
   extends: [
     { entity: 'organizations.Organization', table: 'quote_request_org_policies' },
     { entity: 'customer_accounts.CustomerAccount', table: 'quote_request_account_policies' },
+    { entity: 'customer_accounts.CustomerAccount', table: 'quote_request_customer_erasures' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

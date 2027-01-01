@@ -138,11 +138,18 @@ describe('secondPaymentOf', () => {
     expect(both([400])).toEqual([undefined, undefined]);
   });
 
+  it('owes the whole of what arrived after the cancellation, and counts it once beside a return', () => {
+    const late = { ...(paid('300.00') as object), receivedAfter: 'cancellation' } as never;
+    expect(second([late], { paymentStatus: 'paid' })).toEqual({ paid: 300, due: 0, owed: 300, receivedAfter: 'cancellation' });
+    // The one paid before the cancellation is not this sentence's.
+    expect(second([paid('300.00'), late], { paymentStatus: 'paid' })?.owed).toBe(300);
+  });
+
   it('owes nothing on an order marked as refunded, but what arrived after the refund', () => {
     expect(second(twice, { paymentStatus: 'refunded' })).toBeNull();
-    const late = (refundedAmount = '0.00', status = 'paid') => ({ ...(paid('300.00', refundedAmount, status) as object), receivedAfterRefund: true }) as never;
+    const late = (refundedAmount = '0.00', status = 'paid') => ({ ...(paid('300.00', refundedAmount, status) as object), receivedAfter: 'refund' }) as never;
     const first = paid('300.00', '300.00', 'refunded');
-    expect(second([first, late()], { paymentStatus: 'refunded' })).toEqual({ paid: 300, due: 0, owed: 300, afterRefund: true });
+    expect(second([first, late()], { paymentStatus: 'refunded' })).toEqual({ paid: 300, due: 0, owed: 300, receivedAfter: 'refund' });
     // Marked as refunded by hand, with no other payment.
     expect(second([late()], { paymentStatus: 'refunded' })?.owed).toBe(300);
     expect(second([first, late('100.00', 'partially_refunded')], { paymentStatus: 'refunded' })?.owed).toBe(200);

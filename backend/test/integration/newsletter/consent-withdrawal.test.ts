@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
-import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
+import { newsletterTestCommandBus, newsletterTestErasure } from '../../helpers/newsletter-command-bus.js';
 import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
@@ -58,7 +58,7 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
       commandBus,
       ...newsletterConsentDeps(() => db.em()),
     });
-    admin = new NewsletterSubscriberAdminService(() => db.em(), commandBus, { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null });
+    admin = new NewsletterSubscriberAdminService(() => db.em(), commandBus, { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null }, newsletterTestErasure());
     const customerAccounts = customerAccountPortsFor(() => db.em()).read;
     const links = new NewsletterAccountLinkService({ emFactory: () => db.em(), commandBus, customerAccounts });
     self = new NewsletterSelfService(() => db.em(), service, links, customerAccounts);

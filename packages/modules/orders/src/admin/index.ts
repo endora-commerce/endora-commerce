@@ -87,6 +87,9 @@ const READ_PERMISSION = 'orders:read';
  */
 const CREATE_PERMISSION = 'orders:write';
 
+/** The code the stock settlement screen and every route behind it enforce (issue #3898). */
+const STOCK_SETTLEMENT_PERMISSION = 'inventory:write';
+
 /** The module's landing route: the order roster. */
 const ROUTE_PATH = '/orders';
 
@@ -112,6 +115,15 @@ export const contributions: AdminContributions = {
       path: `${ROUTE_PATH}/statuses`,
       component: () => import('./pages/OrderStatusConfigPage.js'),
       requiredPermission: READ_PERMISSION,
+    },
+    {
+      // Issue #3898 — settling the stock of orders sent before the 0.118.0 upgrade. Not in the
+      // sidebar: the palette (`stock-settlement`), the inventory tab's "Sent, not yet taken off"
+      // figure and the notice on `orders.stock.consume_on_sent` lead here. Every route behind it is
+      // gated by `inventory:write`, which this module co-declares, so the screen opens on it too.
+      path: `${ROUTE_PATH}/stock-settlement`,
+      component: () => import('./pages/StockSettlementPage.js'),
+      requiredPermission: STOCK_SETTLEMENT_PERMISSION,
     },
     {
       path: `${ROUTE_PATH}/:id`,

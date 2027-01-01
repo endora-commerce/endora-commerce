@@ -48,7 +48,7 @@ export type { EnumLabels, EnumTranslate } from './enum-labels.js';
 export { formatDate, formatDateTime } from './format.js';
 export { RANGE_PRESETS, isDayRange, presetRange } from './range-presets.js';
 export type { DayRange, RangePreset } from './range-presets.js';
-export { formatMoney, localeForCurrency, type FormatMoneyOptions } from './money.js';
+export { formatMoney, formatNumber, formatPercent, localeForCurrency, type FormatMoneyOptions } from './money.js';
 export { invoiceEmailNotSentReason, issueInvoiceNotice, sendInvoiceEmailMessage } from './invoice-email-outcome.js';
 export type { Translate } from './invoice-email-outcome.js';
 export {

@@ -134,6 +134,7 @@ describe('collectModuleCommands — the declaration is enumerable', () => {
       'cms block-names',
       'credentials reencrypt-secrets',
       'mfa reencrypt-secrets',
+      'orders stock-settlement',
       'orders transition-effects-repair',
       'product_feeds reencrypt-secrets',
       'quote_requests parties-fill',

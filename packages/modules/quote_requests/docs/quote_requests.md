@@ -104,6 +104,7 @@ answered an error makes one quote request, not two.
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | admin | Seed the basket of the customer who owns an Approved RFQ at the agreed unit prices, replacing what it held, for that customer to check out. The basket is the one of the channel the request was raised on. The same rules as the customer's own conversion; audited as `quote_request.prepare_customer_basket`. |
 | `POST /api/v1/admin/quote-requests/:id/cancel` | admin | Cancel with optional reason. |
 | `POST /api/v1/admin/quote-requests/:id/assign` | admin | Set `assignedAdminUserId` (informational). |
+| `POST /api/v1/admin/quote-requests/bulk/assign` | admin | Assign up to 200 quotes to one person in one request — see *Assigning quotes in bulk*. |
 | `GET`, `POST /api/v1/admin/quote-requests/list-views`; `PATCH`, `DELETE …/list-views/:id` | admin | Saved views on the quote request list — see *Saved views*. |
 | `GET /api/v1/admin/sales-reps/:adminUserId/organizations` | admin | Reverse view — organizations a rep is responsible for, with the count of open quote requests in each. |
 | `GET /api/v1/storefront/settings/quote-requests` | public | Returns the two storefront visibility flags. |
@@ -866,9 +867,17 @@ English and Polish:
 - **Who was told.** Under an entry that notified anybody, the deliveries are
   listed — recipient, channel and outcome; see *Notifications*. Admin-only,
   like the names.
+- **Assignments.** Each assignment — one quote at a time, in bulk, or the assignee an integration
+  names when a quote is submitted — is an entry, *Assignee changed*: who held the quote, who holds it
+  now (*nobody* for no one) and who made the change, and *Part of a bulk change* when it was one of
+  several quotes assigned together. It is read from the audit log, not stored as a quote event, so it
+  does not count as activity for the expiry and the customer never sees it. Assignments made before
+  this entry existed are shown too. An administrator who raises a quote on a customer's behalf, or
+  approves, cancels or changes one, also becomes its assignee; that shows as the entry of that
+  action, with no *Assignee changed* entry of its own.
 - **Bounded.** The history reads the **most recent 100 events**. When older
   events exist, the reply carries `truncated: true` and the tab says that older
-  entries are not shown.
+  entries are not shown. An assignment older than the oldest event shown is left out with them.
 
 Requests raised before this history existed are described from the data
 already stored; nothing is backfilled.
@@ -883,6 +892,79 @@ the basket and its size, not the customer. A carry from a sales opportunity
 names the carried fields as `changedCustomFields`, without their values. The
 values stay on the request, its revisions and this history, which is read
 under the request's own visibility.
+
+## Assigning quotes in bulk {#bulk-assign}
+
+`POST /api/v1/admin/quote-requests/bulk/assign` gives the ticked quotes of one page to one person.
+It needs what a single assignment needs, `rfqs:handle`.
+
+```json
+{ "toAdminUserId": "…", "records": [{ "id": "…", "expectedAdminUserId": "… or null" }] }
+```
+
+`expectedAdminUserId` is the assignee the screen showed. The request takes 1 to 200 quotes, each
+once. The recipient is checked first: one who is inactive, removed or without `rfqs:handle` is
+refused with `422 RFQ_ASSIGNEE_NOT_ELIGIBLE`, and nothing is written. Otherwise each quote is decided
+on its own, under its row lock, and one that cannot be moved never stops the others:
+
+| Outcome | When |
+| --- | --- |
+| `moved` | The quote was held by the person shown, and now by the recipient. It also counts a quote you can no longer see once it moved. |
+| `unchanged` | The recipient holds it already. Nothing is written. |
+| `skipped`, `no_longer_held` | Somebody other than the person shown holds it, or it changed while the action ran. |
+| `skipped`, `recipient_no_customer_access` | The recipient cannot reach the quote's organization. |
+| `skipped`, `not_available` | A quote you cannot see, one that was deleted and an unknown id all get this one answer. |
+| `skipped`, `could_not_change` | It failed for another reason; try again. |
+
+The answer is `{ operationId, counts: { moved, unchanged, skipped }, records: [{ id, outcome, reason? }] }`
+and carries nothing about a quote but the id the request named.
+
+Each moved quote has the effects of a single assignment: one entry in its history and its audit
+log, with the action's `operationId`, and the `rfq.assigned.v1` event, so a paired sales opportunity
+follows its quote. The creator never changes. Instead of one bell entry per quote, the recipient
+gets one entry with the count, linking to their own quotes, and each person replaced one entry with
+the count and the recipient's name. The person who acted is told nothing, and nobody is told while
+`admin_notifications` is off; the quotes move all the same.
+
+`quoteRequestCommandPort.reassign` runs the same decision for one quote, for another module that
+moves a quote on a person's behalf.
+
+## When a customer account is anonymised {#when-a-customer-is-anonymised}
+
+The anonymisation of a customer account also removes the customer's own texts from quote requests.
+The request, its lines, prices, statuses and dates stay.
+
+**Removed:**
+
+- the note on a request and the notes on its lines, in every revision as well;
+- the reason the customer gave when declining an offer, on the request and in its history;
+- copies of those texts on requests made from the customer's: *Submit again* and quotes based on
+  another one, also when a colleague or an administrator made them;
+- a later text in the same place, the note on the request or the same line, that contains the whole
+  of the customer's as words of its own, whoever wrote it. A text rewritten in other words stays, and
+  a customer's text shorter than 5 characters goes only where it is the whole note;
+- on requests whose contact is the customer, the e-mail addresses in the *PDF sent* entries of the
+  history. An address an administrator typed goes too, because it cannot be told from the customer's.
+
+**Kept:**
+
+- what colleagues and administrators wrote, also on the same request: a text belongs to the person
+  whose revision brought it in. A text on an old request that no revision explains counts as the
+  contact's, unless an administrator created the request;
+- line descriptions, separators and group names, which administrators write;
+- that a PDF was sent, when, by whom and with what message.
+
+A removed text reads as if none had been given. An edit form an administrator had open on such a
+request is refused with `409 VERSION_CONFLICT`, so the text cannot be saved back.
+
+**E-mails and PDF files already sent cannot be taken back.** A PDF downloaded or sent later is made
+from the request as it is now, without the removed texts.
+
+It happens when the account is anonymised. A daily pass does the same for accounts anonymised before
+this existed or while the module was switched off, once for each account; for the second case see
+*Personal data in a switched-off module* in the module lifecycle documentation. The audit log
+records `quote_request.erase_customer_texts` on the account, with the number of requests, revisions
+and history entries changed and none of the texts.
 
 ## Customer draft edits
 
@@ -1901,6 +1983,13 @@ some channel therefore sees that value take effect on the first ticks after
 upgrading — a channel with a lower value expires its backlog of quiet requests,
 and a channel set to `0` stops expiring.
 
+### Removing anonymised customers' texts {#customer-text-erasure-job}
+
+Once a day, on the queue `quote_requests.customer-text-erasure`, the module looks for anonymised
+customer accounts whose texts it has not removed yet — see
+[When a customer account is anonymised](#when-a-customer-is-anonymised). It writes a
+`tenant.escape_hatch` audit row on a day it has accounts to check.
+
 ## Data model
 
 Three tables on top of the foundation `quote_requests` and
@@ -1917,6 +2006,9 @@ Three tables on top of the foundation `quote_requests` and
   the recipient's table. It replaced `quote_request_notification_events`, which
   the migration `20261113T081826_quote_requests_notifications_redesign.ts`
   dropped with its rows — nothing had ever delivered them.
+
+One more table, `quote_request_customer_erasures`, records each anonymised account whose texts were
+removed, when, and by which version of the rules.
 
 `quote_requests.shared_with_customer` (not null, default `true`, so every
 quote that existed before sharing did is shared), `shared_at`,
@@ -2413,6 +2505,7 @@ QuoteRequest aggregate's write port, declared as `QuoteRequestCommandPort` in
 | `update(id, patch, options?)` | `quote_request.modify` | `PATCH /api/v1/admin/quote-requests/:id` |
 | `setCustomFieldValues(id, merge, options?)` | `quote_request.custom_fields.update` | — (the admin sends values with `PATCH`) |
 | `assign(id, { adminUserId }, options?)` | `quote_request.assign` | `POST /api/v1/admin/quote-requests/:id/assign` |
+| `reassign(id, { toAdminUserId, operationId, expectedAdminUserId, orUnassigned?, requireOpen?, journal? }, options?)` | `quote_request.assign` | one record of `POST /api/v1/admin/quote-requests/bulk/assign` — answers `moved`, `unchanged` or `skipped` with a reason instead of refusing |
 | `approve(id, { note? }, options?)` | `quote_request.approve` | `POST /api/v1/admin/quote-requests/:id/approve` |
 | `cancel(id, { reason }, options?)` | `quote_request.cancel` | `POST /api/v1/admin/quote-requests/:id/cancel` |
 | `sendDocument(id, input, options?)` | `quote_request.send_document` | `POST /api/v1/admin/quote-requests/:id/pdf/send` |

@@ -134,6 +134,14 @@ describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', 
     expect(screen.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
   });
 
+  it('gives the submission time on the cards in the shop’s time zone, as the case page does (#3869)', async () => {
+    withViewportWidth(390);
+    await renderList();
+    expect(screen.queryByRole('table')).toBeNull();
+    // One time on each of the two cards.
+    expect(screen.getAllByText(/Nov 1, 2026, 11:00.AM \(Europe\/Warsaw\)$/)).toHaveLength(2);
+  });
+
   it('leaves it off the cards of a page without a withdrawal', async () => {
     api.get.mockImplementation(async (path: string) => {
       if (path.startsWith('/api/v1/admin/returns/statuses')) return { data: { statuses: [], transitions: [] } };
@@ -218,7 +226,7 @@ describe('ReturnsList — a difference a late payment left owed (#3887)', () => 
     rows = [ROW, late];
     await renderList();
     const row = within(screen.getAllByRole('link', { name: '#CCCCCCCC' })[0]!.closest('tr')!);
-    expect(row.getByText(/^60,00.zł owed after a late payment$/)).toBeInTheDocument();
+    expect(row.getByText(/^PLN.60\.00 owed after a late payment$/)).toBeInTheDocument();
     expect(row.queryByText(/Nothing paid out/)).toBeNull();
     expect(row.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
   });

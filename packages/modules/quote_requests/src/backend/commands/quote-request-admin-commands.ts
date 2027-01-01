@@ -250,7 +250,7 @@ function event(eventName: string, payload: Record<string, unknown>): CommandEven
  * Constitution XI): a request outside the operator's organizations, or one the visibility
  * setting hides, answers exactly as an unknown id does, so its existence does not leak.
  */
-async function findVisible(
+export async function findVisible(
   em: EntityManager,
   deps: Pick<QuoteRequestAdminCommandDeps, 'salesRepAssignment' | 'quoteVisibility' | 'isPlatformAdmin'>,
   operator: QuoteRequestOperator,

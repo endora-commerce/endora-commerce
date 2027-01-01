@@ -21,7 +21,7 @@ import {
   type ListPageLoad,
   type MethodSalesChannelOptions,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { useAdminZone, AdminZone } from '@endora-commerce/admin-kit/zones';
 
 import {
@@ -64,6 +64,7 @@ const ADAPTER_LABEL_KEYS: Record<string, string> = {
  * is the row menu's last entry, after a separator, and is confirmed.
  */
 export function DeliveryMethodsPage(): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('core');
   const { confirm, confirmDialog } = useConfirmDialog();
   // The adapter picker's copy lives in this module's own bundle; the rest of the
@@ -315,7 +316,7 @@ export function DeliveryMethodsPage(): ReactNode {
                     <AdapterCell method={r} />
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {formatMoney(r.cost.amount, r.cost.currency)}
+                    {formatMoney(r.cost.amount, r.cost.currency, language)}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {statusLabel(r.statusOnSuccess)} / {statusLabel(r.statusOnFailure)}

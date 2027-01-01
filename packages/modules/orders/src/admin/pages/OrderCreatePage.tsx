@@ -15,8 +15,7 @@ import {
   useAdminName,
   useAuth,
   useUnsavedChangesPrompt,
-  formatMoney as formatMoneyShared,
-  type FormatMoneyOptions,
+  formatMoney,
 } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -358,10 +357,6 @@ const PREVIEW_DEBOUNCE_MS = 250;
 function customerLabel(c: AdminCustomerListItem): string {
   const name = `${c.firstName} ${c.lastName}`.trim();
   return name.length > 0 ? name : c.email;
-}
-
-function formatMoney(amount: number, currency: string, locale?: string, options?: FormatMoneyOptions): string {
-  return formatMoneyShared(amount, currency, locale, options);
 }
 
 /**
@@ -1206,7 +1201,7 @@ export function OrderCreatePage(): ReactNode {
   const summaryRow = (label: string, value: number, currency: string, strong = false): ReactNode => (
     <div className={`flex justify-between text-sm ${strong ? 'font-semibold' : ''}`}>
       <span className={strong ? '' : 'text-muted-foreground'}>{label}</span>
-      <span>{formatMoney(value, currency)}</span>
+      <span>{formatMoney(value, currency, language)}</span>
     </div>
   );
 
@@ -1547,10 +1542,10 @@ export function OrderCreatePage(): ReactNode {
                       ) : (
                         <>
                           <TableCell className="text-right text-muted-foreground">
-                            {line ? formatMoney(Number(line.unitPrice), line.currency, undefined, { unitPrice: true }) : null}
+                            {line ? formatMoney(Number(line.unitPrice), line.currency, language, { unitPrice: true }) : null}
                           </TableCell>
                           <TableCell className="text-right font-medium">
-                            {line ? formatMoney(line.lineTotal, line.currency) : null}
+                            {line ? formatMoney(line.lineTotal, line.currency, language) : null}
                           </TableCell>
                         </>
                       )}
@@ -1618,7 +1613,7 @@ export function OrderCreatePage(): ReactNode {
                 <AlertDescription>{t('orderCreate.notice.unavailableLines')}</AlertDescription>
               </Alert>
             ) : null}
-            {orderTotalRows(preview.summary, t).map((row) => (
+            {orderTotalRows(preview.summary, t, language).map((row) => (
               <Fragment key={row.key}>
                 {row.key === 'total' ? <Separator /> : null}
                 {summaryRow(row.label, row.amount, preview.summary.currency, row.key === 'total')}

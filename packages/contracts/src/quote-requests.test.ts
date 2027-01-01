@@ -281,9 +281,43 @@ describe('quote request history — entries and response', () => {
     }
     // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`;
     // `specs/219-quote-base-document/` added `derived_quote_created` (projected) and `superseded`;
-    // issue #3558 added `variant_completed`.
-    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(20);
-    expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded', 'variant_completed']));
+    // issue #3558 added `variant_completed`; `specs/228-bulk-owner-reassignment/` added `assigned` (projected).
+    // Exhaustive on purpose: a new kind fails here until it is named, and parsed below if it carries a payload.
+    expect([...quoteRequestHistoryEntryKindSchema.options].sort()).toEqual(
+      [
+        'submitted',
+        'resubmitted',
+        'created_by_admin',
+        'created',
+        'modified',
+        'approved',
+        'accepted_by_customer',
+        'rejected_by_customer',
+        'canceled',
+        'expired',
+        'completed',
+        'note_added',
+        'pdf_sent',
+        'custom_field_carry_skipped',
+        'shared',
+        'parties_changed',
+        'parties_filled',
+        'derived_quote_created',
+        'superseded',
+        'variant_completed',
+        'assigned',
+      ].sort(),
+    );
+  });
+
+  it('228 — an assigned entry names who held the quote and who holds it, and the bulk change it was part of', () => {
+    const assignment = { from: { adminUserId: ID(41), name: 'Anna Nowak' }, to: null, operationId: ID(42) };
+    expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind: 'assigned', assignment }).assignment).toEqual(assignment);
+    expect(quoteRequestHistoryEntrySchema.parse(ENTRY)).not.toHaveProperty('assignment');
+    expect(
+      quoteRequestHistoryEntrySchema.safeParse({ ...ENTRY, kind: 'assigned', assignment: { ...assignment, from: { adminUserId: 'x', name: null } } })
+        .success,
+    ).toBe(false);
   });
 
   it('219 — an entry may name its related quote, as its reader may see it', () => {

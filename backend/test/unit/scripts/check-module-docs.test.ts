@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  bareBracesIn,
   checkModuleDocs,
   collectProsePages,
   DERIVED_FACTS_IN_PROSE,
@@ -20,6 +21,7 @@ import {
   proseKey,
   vacuousLinkWalkReason,
   sitesOf,
+  type BareBraceSite,
   type DerivedFactSite,
   type ForeignLinkLedger,
   type ModuleDocsFindingKind,
@@ -101,6 +103,7 @@ function run(
     rows?: readonly { moduleId: string; slug?: string | undefined }[];
     links?: readonly PageLink[];
     proseSites?: readonly DerivedFactSite[];
+    bareBraces?: readonly BareBraceSite[];
     ledgers?: {
       undocumented?: Readonly<Record<string, string>>;
       orphans?: Readonly<Record<string, string>>;
@@ -108,7 +111,7 @@ function run(
       derivedFacts?: Readonly<Record<string, string | { sites: number; reason: string }>>;
     };
   } = {},
-): { findings: readonly { kind: ModuleDocsFindingKind; key: string }[] } {
+): { findings: readonly { kind: ModuleDocsFindingKind; key: string; detail: string }[] } {
   const base = compliant();
   const modules = overrides.modules ?? base.modules;
   const pages = overrides.pages ?? base.pages;
@@ -139,6 +142,7 @@ function run(
       ),
       links: overrides.links ?? linksOf(attribution),
       proseSites: overrides.proseSites ?? [],
+      bareBraces: overrides.bareBraces ?? [],
       ledgers: {
         undocumented: {},
         orphans: {},
@@ -926,6 +930,51 @@ describe('the finding predicates', () => {
     ).toEqual([
       expect.objectContaining({ kind: 'derived-fact-in-prose', key: 'architecture/kernel#deadbeef' }),
     ]);
+  });
+
+  describe('a bare brace in prose (issue #3812)', () => {
+    const page = { docId: 'modules/transactional-emails', path: '/repo/docs/transactional-emails.md' };
+    const found = (source: string): string[] => bareBracesIn(page, source).map((site) => `${site.line} ${site.text}`);
+
+    it.each([
+      ['the sentence that stopped the build', '# Title\n\nPress **Copy from {language}**.', ['3 {language}']],
+      ['a double brace, once', 'Write {{name}} here.', ['1 {{name}}']],
+      ['two on one line', '{count} of {total}', ['1 {count}', '1 {total}']],
+      ['a table cell', '| Name | {name} |', ['1 {name}']],
+      ['a link text', '[about {name}](./name.md)', ['1 {name}']],
+      ['an indented line, which MDX reads as prose', '    {name}', ['1 {name}']],
+      ['a brace that never closes', 'Open { here', ['1 { here']],
+      ['the line in the file, below front matter and a fence', '---\ntitle: T\n---\n\n```\n{a}\n```\n{b}', ['8 {b}']],
+      ['prose after a code span', '`{a}` and {b}', ['1 {b}']],
+      ['a lone backtick, which opens no code span', 'a ` {b}\n\nc `', ['1 {b}']],
+      ['a shorter fence inside a longer one', '````\n```\n{a}\n````\n{b}', ['5 {b}']],
+    ])('reports %s', (_name, source, sites) => {
+      expect(found(source)).toEqual(sites);
+    });
+
+    it.each([
+      ['front matter', '---\ntitle: "{name}"\n---\n\nText.'],
+      ['a fenced block', '```ts\nconst a = {name};\n```'],
+      ['a tilde fence', '~~~\n```\n{name}\n~~~'],
+      ['a fence in a list', '- item\n\n  ```ts\n  {name}\n  ```'],
+      ['a fence in a quote', '> ```\n> {name}\n> ```'],
+      ['a code span', 'Press `Copy from {language}`.'],
+      ['a code span with two backticks', '``a ` {name}``'],
+      ['a code span over a line end', '`one\n{name}`'],
+      ['an escaped brace', 'Press Copy from \\{language}.'],
+      ['a link address', '[the route](/orders/{id})'],
+      ['a tag on purpose', '<Tabs values={tabs}>\n'],
+      ['a comment', '<!-- {name} -->\n\n{/* {name} */}'],
+      ['the anchor of a heading', '## Status {#status}'],
+    ])('says nothing about %s', (_name, source) => {
+      expect(found(source)).toEqual([]);
+    });
+
+    it('names the file and the line, and says what to write instead', () => {
+      const [finding] = run({ bareBraces: bareBracesIn(page, 'Copy from {language}') }).findings;
+      expect(finding).toMatchObject({ kind: 'bare-brace-in-prose', key: `${page.path}:1` });
+      expect(finding!.detail).toContain('`{language}`');
+    });
   });
 
   it('reports a ledger count that no longer describes the sentence, in both directions', () => {

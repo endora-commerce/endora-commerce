@@ -21,6 +21,7 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { ComparisonService } from './services/comparison-service.js';
 import { createGuestComparisonStep } from './services/guest-comparison-step.js';
 import { ComparisonAdminService } from './services/comparison-admin.service.js';
@@ -77,6 +78,8 @@ export interface ComparisonsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ comparisonsCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // `specs/192-organization-merge/` T051 — this module's part of an
   // Organization merge, under the key its manifest declares.
   const mergeDeps = (): ComparisonMergeParticipantDeps => ctx.cradle<ComparisonMergeParticipantDeps>();

@@ -28,7 +28,8 @@ const RECORDED_KEYS: Readonly<Record<string, readonly string[]>> = {
   'quote_request.modify': ['currentRevisionNumber', 'status', 'groups', 'separatorCount', 'lineDescriptionCount'],
   'quote_request.approve': ['status'],
   'quote_request.cancel': ['status', 'hasReason'],
-  'quote_request.assign': ['assignedAdminUserId'],
+  // `specs/228-bulk-owner-reassignment/` — a reassignment adds the operation it was part of.
+  'quote_request.assign': ['assignedAdminUserId', 'operationId'],
   'quote_request.custom_fields.update': ['changedCustomFields'],
   'quote_request.custom_fields.carry': ['changedCustomFields', 'customFieldCarry'],
   'quote_request.share': ['sharedWithCustomer', 'expiresAt', 'version'],

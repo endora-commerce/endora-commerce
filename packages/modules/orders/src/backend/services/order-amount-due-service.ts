@@ -26,9 +26,9 @@ export class OrderAmountDueService implements OrderAmountDueReadPort {
   /** Issue #3807 — what is said of an order that more than one payment paid. */
   async secondPayment(order: Pick<Order, 'id' | 'total' | 'paymentStatus'>): Promise<OrderSecondPayment | null> {
     const payments = (await this.deps.facts.payments()?.listByOrderId(order.id)) ?? [];
-    if (payments.length < 2 && !payments.some((payment) => payment.receivedAfterRefund)) return null;
+    if (payments.length < 2 && !payments.some((payment) => payment.receivedAfter)) return null;
     const refunds = (await this.deps.facts.returns()?.listForOrder(order.id)) ?? [];
-    const since = payments.flatMap((payment) => (payment.receivedAfterRefund && payment.paidAt ? [payment.paidAt.getTime()] : []));
+    const since = payments.flatMap((payment) => (payment.receivedAfter && payment.paidAt ? [payment.paidAt.getTime()] : []));
     const rows = await this.#returnRowsOf(order.id);
     return secondPaymentOf({
       total: order.total,

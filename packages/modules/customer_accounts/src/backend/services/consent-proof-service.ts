@@ -32,6 +32,7 @@ export interface ConsentProofServiceDeps {
   readonly codec: () => ConsentProofAddressCodec | null;
   /** `null` while `orders` is not present. */
   readonly orders: () => Pick<OrderReadPort, 'findIdsByBusinessId'> | null;
+  /** The shop's name for either kind; the purpose's label is used for an account's proof only. */
   readonly namesOf: (
     proof: { readonly purposeCode: string; readonly salesChannelId: string },
     language: string,
@@ -76,6 +77,10 @@ export class ConsentProofService {
         searchedBy: query.by,
         ...(found.orderIds === undefined ? {} : { orderIds: found.orderIds }),
         proofIds: found.proofs.map((proof) => proof.id),
+        counts: {
+          account: found.proofs.filter((proof) => proof.kind === 'account').length,
+          newsletter: found.proofs.filter((proof) => proof.kind === 'newsletter').length,
+        },
         truncated: found.truncated,
         unreadable: found.unreadable,
       }),
@@ -196,12 +201,13 @@ export class ConsentProofService {
       );
     }
     const orderIds = await orders.findIdsByBusinessId(typed);
-    const found = await this.latest({ provenanceKind: 'order', provenanceId: { $in: orderIds } });
+    // Issue #3755 — an order leads to the consents given with it, which are an account's.
+    const found = await this.latest({ kind: 'account', provenanceKind: 'order', provenanceId: { $in: orderIds } });
     return { ...found, orderIds, unreadable: 0, withoutAddress: 0 };
   }
 
   private async latest(
-    where: { id: { $in: string[] } } | { provenanceKind: string; provenanceId: { $in: string[] } },
+    where: { id: { $in: string[] } } | { kind: 'account'; provenanceKind: string; provenanceId: { $in: string[] } },
   ): Promise<Pick<Found, 'proofs' | 'truncated'>> {
     const rows = await this.deps.emFactory().find(CustomerCommunicationConsentProof, where, {
       orderBy: { endedAt: 'desc', id: 'asc' },
@@ -214,18 +220,28 @@ export class ConsentProofService {
   }
 
   private async toView(proof: CustomerCommunicationConsentProof, language: string): Promise<CommunicationConsentProof> {
+    const named =
+      proof.salesChannelId != null
+        ? await this.deps.namesOf({ purposeCode: proof.purposeCode, salesChannelId: proof.salesChannelId }, language)
+        : { shopName: null, label: null };
+    // The shop is named for either kind; a newsletter consent's code names no purpose of the register.
+    const names = { shopName: named.shopName, label: proof.kind === 'account' ? named.label : null };
     return {
       id: proof.id,
+      kind: proof.kind,
       purposeCode: proof.purposeCode,
-      ...(await this.deps.namesOf(proof, language)),
+      consentType: (proof.consentType ?? null) as CommunicationConsentProof['consentType'],
+      ...names,
       grantedAt: proof.grantedAt.toISOString(),
+      confirmedAt: proof.confirmedAt?.toISOString() ?? null,
       source: proof.source,
-      salesChannelId: proof.salesChannelId,
+      salesChannelId: proof.salesChannelId ?? null,
       language: proof.language,
       text: proof.text,
-      notice: proof.notice,
-      senderName: proof.senderName,
-      privacyPolicyUrl: proof.privacyPolicyUrl,
+      textRich: proof.textRich ?? null,
+      notice: proof.notice ?? null,
+      senderName: proof.senderName ?? null,
+      privacyPolicyUrl: proof.privacyPolicyUrl ?? null,
       lastEmailAt: proof.lastEmailAt?.toISOString() ?? null,
       endedAt: proof.endedAt.toISOString(),
       ending: proof.ending,

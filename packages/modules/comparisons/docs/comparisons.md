@@ -330,6 +330,17 @@ The comparisons module has zero compile-time dependencies on the
 `carts` module. Removing the comparisons module leaves catalog,
 settings, sales_channels, and carts working — no dangling references.
 
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, the customer's comparisons are deleted and the links shared to
+them stop working. A daily pass (queue `comparisons.customer-erasure`) does the same for accounts
+anonymised earlier. The audit history gets one entry per account, with the number of comparisons
+only. The comparison of a visitor who never signed in belongs to no account and stays.
+
+An account that is only deleted can still be restored, so its comparisons stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 Comparisons saved by the duplicate's buyers move to the organization that stays. See *Merging

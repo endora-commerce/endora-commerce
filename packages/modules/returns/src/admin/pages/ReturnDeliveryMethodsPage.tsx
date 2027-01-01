@@ -193,7 +193,7 @@ export function ReturnDeliveryMethodsPage(): ReactNode {
               id: 'cost',
               header: tr('methods.col.cost'),
               className: 'text-right tabular-nums',
-              render: (r) => (r.returnCost === 0 ? tr('methods.free') : formatMoney(r.returnCost, r.currency)),
+              render: (r) => (r.returnCost === 0 ? tr('methods.free') : formatMoney(r.returnCost, r.currency, language)),
             },
             {
               id: 'active',

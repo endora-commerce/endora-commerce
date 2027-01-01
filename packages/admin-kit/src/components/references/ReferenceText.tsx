@@ -44,9 +44,9 @@ const ICON: Record<RecordReferenceType, typeof AtSign> = {
 };
 
 /** A decimal-string amount in the conventions of its currency, or the dash. */
-function moneyLabel(amount: string, currency: string): string {
+function moneyLabel(amount: string, currency: string, language: string): string {
   const value = Number(amount);
-  return amount !== '' && Number.isFinite(value) ? formatMoney(value, currency) : '—';
+  return amount !== '' && Number.isFinite(value) ? formatMoney(value, currency, language) : '—';
 }
 
 const CHIP =
@@ -104,7 +104,7 @@ export function ReferenceText(props: ReferenceTextProps): ReactNode {
       const facts = order
         ? [
             props.orderStatusLabel ? props.orderStatusLabel(order.status) : order.status,
-            moneyLabel(order.total, order.currency),
+            moneyLabel(order.total, order.currency, language),
             formatDate(order.placedAt, language),
             order.customerName,
           ].filter((fact): fact is string => Boolean(fact))

@@ -2640,6 +2640,36 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'same key holds its lock. It was `409 VALIDATION_FAILED` with `details.code` `intake_busy`, ' +
       'which is gone: one code, one reason.',
   },
+  STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: refused while the `orders.consume_on_sent` switch is off. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_OPEN: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: another settlement is still open. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_NOT_PREVIEWED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: the settlement is not previewed, so it cannot be confirmed or applied. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_QUEUE_UNAVAILABLE: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: no queue runs in this deployment, so nothing would run a start. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_SCOPE_REFUSED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: it covers every customer, so an administrator who sees only some is refused. New surface, no earlier code.',
+  },
   SHIPMENT_ALREADY_GENERATED: {
     to: 'shipments',
     reason:

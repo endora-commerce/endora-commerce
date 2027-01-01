@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type {
   AdminNotificationRecordPort,
+  AdminRolePort,
   AdminTenantScopePort,
   AdminUserReadPort,
   BuyerLinePricePort,
@@ -66,6 +67,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { AddressReadPort, LinkedPayer } from '@endora-commerce/contracts';
 import { PartyCandidatesService } from './services/party-candidates-service.js';
 import { PartiesFillService } from './services/parties-fill-service.js';
+import { QuoteBulkAssignService } from './services/quote-bulk-assign-service.js';
 
 /**
  * Conditions the storefront flag handler has already reported (D-43). Per
@@ -172,6 +174,10 @@ export interface QuoteRequestsModuleOptions {
   customerAccounts: CustomerAccountReadPort;
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
+  /** `specs/228-bulk-owner-reassignment/` (R-12) — the assignments the admin history shows. */
+  assignmentLog: Pick<AuditPort, 'findByObjectIds'>;
+  /** `specs/228-bulk-owner-reassignment/` — the roles an assignment's author is shown with. */
+  adminRoles: Pick<AdminRolePort, 'list'>;
   orders: OrderReadPort;
   /** `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
   orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
@@ -459,6 +465,8 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     customerAccounts: options.customerAccounts,
     organizations: options.organizations,
     adminUsers: options.adminUsers,
+    assignmentLog: options.assignmentLog,
+    adminRoles: options.adminRoles,
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,
@@ -467,6 +475,17 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     log: options.log ?? consoleLogger,
     partyCandidates,
     ...(options.orderQuoteSource ? { orderQuoteSource: options.orderQuoteSource } : {}),
+  });
+
+  // `specs/228-bulk-owner-reassignment/` — the selection action on quotes, through the admin
+  // service's own Commands and runner; the bell only while `admin_notifications` is present.
+  const bulkAssignService = new QuoteBulkAssignService({
+    admin: () => adminService,
+    adminUsers: options.adminUsers,
+    permissions: options.permissions,
+    bell: options.delivery.bell,
+    isPresent: options.delivery.isPresent,
+    ...(options.log ? { log: { warn: (context: Record<string, unknown>, message: string) => options.log!.warn(context, message) } } : {}),
   });
 
   const expiryWorker = new RfqExpiryWorker({
@@ -534,6 +553,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
         statusName: (status, language) => quoteRequestStatusName(options.delivery.translate, status, language),
         lineCatalog: options.lineCatalog,
         accessorySuggestions: options.accessorySuggestions,
+        bulkAssign: bulkAssignService,
       });
       // D-166 — this module's one endpoint of the sales-rep pair, in this
       // module's own file. It used to `import()` `organizations`' route file

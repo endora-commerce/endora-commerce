@@ -94,11 +94,9 @@ function tr(language: Language, key: string, params: Record<string, string | num
   return template.replace(/\{(\w+)\}/g, (_m, name: string) => String(params[name]));
 }
 
-function amount(language: Language, n: number): string {
-  return new Intl.NumberFormat(LOCALE[language], {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n);
+/** A price as the kit writes it in this language, with plain spaces as the queries read them. */
+function money(language: Language, n: number): string {
+  return language === 'en' ? `PLN ${n}.00` : `${n},00 zł`;
 }
 
 function dateTime(language: Language, iso: string): string {
@@ -211,6 +209,8 @@ const FULL: QuoteRequestHistory = {
     // `specs/219-quote-base-document/` T012 — the projected derivation and the closure.
     entry('derived_quote_created', REP),
     entry('variant_completed', REP, { note: 'Shirt' }),
+    // `specs/228-bulk-owner-reassignment/` — an assignment, projected from the audit log.
+    entry('assigned', REP, { assignment: { from: null, to: { adminUserId: REP.adminUserId, name: 'Carl Rep' }, operationId: null } }),
     entry('superseded', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
     entry('pdf_sent', REP, {
@@ -242,8 +242,8 @@ function answerHistory(history: QuoteRequestHistory): void {
   });
 }
 
-function renderHistory(language: Language): ReturnType<typeof render> {
-  const bundle: Bundle = { core: ENTRIES[language], quote_requests: MODULE_ENTRIES[language] };
+function renderHistory(language: Language, overrides: Record<string, string> = {}): ReturnType<typeof render> {
+  const bundle: Bundle = { core: { ...ENTRIES[language], ...overrides }, quote_requests: MODULE_ENTRIES[language] };
   const wrapper = ({ children }: { children: ReactNode }): ReactElement => (
     <TranslationProvider language={language} initialBundle={bundle}>
       {/* The entries link the related quote by its number (spec 219): a router, as on the screen. */}
@@ -374,6 +374,37 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(container.textContent).not.toContain(A);
   });
 
+  it('names who held the quote and who holds it now, nobody and a removed person included, and marks a bulk change (228)', async () => {
+    const OPERATION = '00000000-0000-4000-8000-0000000228c1';
+    answerHistory({
+      truncated: false,
+      entries: [
+        entry('assigned', REP, {
+          assignment: { from: { adminUserId: REP.adminUserId, name: XSS }, to: { adminUserId: CUSTOM_ROLE_ADMIN.adminUserId, name: 'Dana Lead' }, operationId: OPERATION },
+        }),
+        entry('assigned', SYSTEM, {
+          assignment: { from: null, to: { adminUserId: DELETED_ADMIN.adminUserId, name: null }, operationId: null },
+        }),
+      ],
+    });
+    const { container } = renderHistory(language);
+    await screen.findAllByText(tr(language, 'entry.assigned'));
+
+    expect(screen.getByText(tr(language, 'assignment', { from: XSS, to: 'Dana Lead' }))).toBeInTheDocument();
+    expect(
+      screen.getByText(tr(language, 'assignment', { from: tr(language, 'assignmentNobody'), to: unknownUser() })),
+    ).toBeInTheDocument();
+    // Each says who made it as the neighbouring entries do: name and role, or the system.
+    const madeBy = (from: string, to: string) =>
+      screen.getByText(tr(language, 'assignment', { from, to })).closest('li')?.textContent ?? '';
+    expect(madeBy(XSS, 'Dana Lead')).toContain(withDetail('Carl Rep', role('salesRepresentative')));
+    expect(madeBy(tr(language, 'assignmentNobody'), unknownUser())).toContain(tr(language, 'actor.system'));
+    // Only the bulk change says so, and nobody is shown by id or operation id.
+    expect(screen.getAllByText(tr(language, 'assignmentBulk'))).toHaveLength(1);
+    expect(container.textContent).not.toContain(OPERATION);
+    expect(container.querySelector('img, script')).toBeNull();
+  });
+
   it('names a skipped field by the label stored with the skip, in the reader\'s language (162, V3, T067)', async () => {
     const longLabel = `L${'y'.repeat(70)}`;
     answerHistory({
@@ -450,6 +481,15 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(container.querySelector('script, img')).toBeNull();
   });
 
+  it('names no recipient of a PDF once the contact was anonymised (#3914)', async () => {
+    const sent = FULL.entries.find((each) => each.kind === 'pdf_sent')!;
+    answerHistory({ ...FULL, entries: [{ ...sent, delivery: { ...sent.delivery!, recipients: [] } }] });
+    renderHistory(language);
+    await screen.findAllByText(tr(language, 'entry.pdf_sent'));
+    expect(screen.queryByText(tr(language, 'pdfSent.recipients', { recipients: '' }).trim())).toBeNull();
+    expect(screen.getByText(tr(language, 'pdfSent.template', { name: 'With discounts' }))).toBeTruthy();
+  });
+
   it('lists every change kind as a sentence, variants kept apart (FR-012, FR-015)', async () => {
     answerHistory(FULL);
     renderHistory(language);
@@ -460,21 +500,19 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
       tr(language, 'change.line_added', {
         line: line(plain),
         quantity: 3,
-        price: `${amount(language, 50)} PLN`,
+        price: money(language, 50),
       }),
       tr(language, 'change.line_quantity', { line: line(blue), before: 10, after: 12 }),
       tr(language, 'change.line_quantity', { line: line(red), before: 4, after: 5 }),
       tr(language, 'change.line_agreed_unit_price', {
         line: line(blue),
-        before: amount(language, 110),
-        after: amount(language, 105),
-        currency: 'PLN',
+        before: money(language, 110),
+        after: money(language, 105),
       }),
       tr(language, 'change.line_proposed_unit_price', {
         line: line(blue),
-        before: amount(language, 100),
-        after: amount(language, 95),
-        currency: 'PLN',
+        before: money(language, 100),
+        after: money(language, 95),
       }),
       tr(language, 'change.line_note', { line: line(blue), before: 'old', after: XSS }),
       tr(language, 'change.line_removed', { line: line(red) }),
@@ -493,7 +531,13 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     answerHistory(FULL);
     renderHistory(language);
     expect(await screen.findByText('Widget (colour=Blue): quantity 10 → 12')).toBeInTheDocument();
-    expect(screen.getByText('Widget (colour=Blue): agreed price 110.00 → 105.00 PLN')).toBeInTheDocument();
+    expect(screen.getByText('Widget (colour=Blue): agreed price PLN 110.00 → PLN 105.00')).toBeInTheDocument();
+  });
+
+  it('says the currency once where an override of the sentence still names it (#3882)', async () => {
+    answerHistory(FULL);
+    renderHistory('en', { 'rfq.detail.history.change.line_agreed_unit_price': '{line}: price {before} → {after} {currency}' });
+    expect(await screen.findByText('Widget (colour=Blue): price PLN 110.00 → PLN 105.00')).toBeInTheDocument();
   });
 
   it('says "set" and "removed" for a validity date with no other side (US2 #4)', async () => {

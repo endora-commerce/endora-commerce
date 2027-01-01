@@ -137,6 +137,12 @@ export const RESOLUTIONS_OF_UNPUBLISHED_NAMES: Readonly<Record<string, string>> 
     "connection and miss the caller's own writes. Retired by F4 package " +
     "entry points, as the matching `permanent: true` entries in this module's " +
     'cross-module-imports shard say.',
+  'crm:personalOrganizationProvisionApi':
+    'Issue #3914 — the entry above for its read half: the Command that removes the texts about an ' +
+    'anonymised person reads the Organization on its own transaction, under a share lock, so a ' +
+    'conversion to a company running at the same time waits or is seen. The method takes the ' +
+    "caller's `EntityManager`, which FR-034 keeps out of `@endora-commerce/contracts`. Retired " +
+    'the way the entry above is.',
 };
 
 /**

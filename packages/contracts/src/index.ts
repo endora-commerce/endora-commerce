@@ -35,6 +35,8 @@ export * from './bank-account-number.js';
 export * from './customers.js';
 export * from './carts.js';
 export * from './orders.js';
+// Issue #3898, part 3 — the admin API of a stock settlement of sent orders.
+export * from './order-stock-settlements.js';
 // Saved list views shared by the order, product and quote-request lists (specs/147-saved-views/).
 export * from './saved-list-views.js';
 export * from './returns.js';
@@ -453,3 +455,6 @@ export * from './product-reviews.js';
 // (`specs/215-product-reviews/contracts/communication-consents.md`).
 export * from './communication-consents.js';
 export * from './control-characters.js';
+// The shared terms of a change of the responsible person: reasons, outcomes, the selection requests
+// and answer, and who is told (`specs/228-bulk-owner-reassignment/`).
+export * from './record-handovers.js';

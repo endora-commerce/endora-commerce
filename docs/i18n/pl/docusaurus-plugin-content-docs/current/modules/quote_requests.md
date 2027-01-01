@@ -108,6 +108,7 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | administrator | Wypełnienie koszyka klienta, do którego należy zatwierdzone zapytanie, pozycjami po uzgodnionych cenach jednostkowych — z zastąpieniem jego dotychczasowej zawartości — aby klient sfinalizował zakup w checkoucie. Koszyk należy do kanału, w którym złożono zapytanie. Te same zasady co przy konwersji wykonywanej przez klienta; zapisywane w audycie jako `quote_request.prepare_customer_basket`. |
 | `POST /api/v1/admin/quote-requests/:id/cancel` | administrator | Anulowanie z opcjonalnym powodem. |
 | `POST /api/v1/admin/quote-requests/:id/assign` | administrator | Ustawienie `assignedAdminUserId` (wyłącznie informacyjne). |
+| `POST /api/v1/admin/quote-requests/bulk/assign` | administrator | Przypisanie do 200 zapytań jednej osobie w jednym żądaniu — zob. *Zbiorcze przypisywanie zapytań*. |
 | `GET`, `POST /api/v1/admin/quote-requests/list-views`; `PATCH`, `DELETE …/list-views/:id` | administrator | Zapisane widoki listy zapytań ofertowych — zob. *Zapisane widoki*. |
 | `GET /api/v1/admin/sales-reps/:adminUserId/organizations` | administrator | Widok odwrotny — organizacje, za które odpowiada opiekun, z liczbą otwartych zapytań w każdej z nich. |
 | `GET /api/v1/storefront/settings/quote-requests` | publiczny | Zwraca dwie flagi widoczności w storefroncie. |
@@ -832,8 +833,17 @@ angielsku:
   zapytania u klienta nigdy go nie pokazuje. Przeniesione wartości nie mają osobnego wpisu.
 - **Kogo powiadomiono.** Pod wpisem, który kogoś powiadomił, wymienione są doręczenia —
   odbiorca, kanał i wynik; zobacz *Powiadomienia*. Tylko w panelu administracyjnym, jak nazwiska.
+- **Przypisania.** Każde przypisanie — pojedyncze, zbiorcze albo osoba wskazana przez integrację przy
+  wysłaniu zapytania — jest wpisem *Zmieniono osobę przypisaną*: kto miał zapytanie, kto ma je teraz
+  (*nikt*, gdy nikt) i kto dokonał zmiany, a gdy zapytanie było jednym z kilku przypisanych razem —
+  *W ramach zmiany zbiorczej*. Wpis jest odczytywany z dziennika audytu, a nie zapisywany jako
+  zdarzenie zapytania, więc nie liczy się jako aktywność dla wygasania i klient nigdy go nie widzi.
+  Pokazywane są także przypisania sprzed powstania tego wpisu. Administrator, który tworzy zapytanie w
+  imieniu klienta albo je zatwierdza, anuluje lub zmienia, także zostaje osobą przypisaną; widać to we
+  wpisie tej czynności, bez osobnego wpisu *Zmieniono osobę przypisaną*.
 - **Ograniczona.** Historia odczytuje **100 najnowszych zdarzeń**. Gdy istnieją starsze, odpowiedź
-  zawiera `truncated: true`, a zakładka informuje, że starsze wpisy nie są wyświetlane.
+  zawiera `truncated: true`, a zakładka informuje, że starsze wpisy nie są wyświetlane. Przypisanie
+  starsze niż najstarsze pokazane zdarzenie jest pomijane razem z nimi.
 
 Zapytania złożone, zanim ta historia powstała, są opisywane na podstawie już zapisanych danych;
 niczego się nie uzupełnia wstecz.
@@ -846,6 +856,81 @@ nigdy same adresy. Przygotowanie koszyka klienta zapisuje koszyk i jego wielkoś
 Przeniesienie z szansy sprzedażowej wymienia przeniesione pola jako `changedCustomFields`, bez ich
 wartości. Wartości zostają w zapytaniu, jego rewizjach i tej historii, czytanej zgodnie z
 widocznością samego zapytania.
+
+## Zbiorcze przypisywanie zapytań {#bulk-assign}
+
+`POST /api/v1/admin/quote-requests/bulk/assign` przekazuje zaznaczone zapytania z jednej strony
+listy jednej osobie. Wymaga tego samego co pojedyncze przypisanie, czyli `rfqs:handle`.
+
+```json
+{ "toAdminUserId": "…", "records": [{ "id": "…", "expectedAdminUserId": "… lub null" }] }
+```
+
+`expectedAdminUserId` to osoba przypisana, którą pokazał ekran. Żądanie obejmuje od 1 do 200
+zapytań, każde raz. Najpierw sprawdzany jest odbiorca: nieaktywny, usunięty albo bez `rfqs:handle`
+oznacza odmowę `422 RFQ_ASSIGNEE_NOT_ELIGIBLE` i nic nie zostaje zapisane. W przeciwnym razie każde
+zapytanie jest rozstrzygane osobno, pod blokadą swojego wiersza, a takie, którego nie da się
+przenieść, nie zatrzymuje pozostałych:
+
+| Wynik | Kiedy |
+| --- | --- |
+| `moved` | Zapytanie miała osoba pokazana na ekranie, a teraz ma je odbiorca. Liczy się także zapytanie, którego po przeniesieniu już nie widzisz. |
+| `unchanged` | Odbiorca już je ma. Nic nie jest zapisywane. |
+| `skipped`, `no_longer_held` | Ma je ktoś inny niż osoba pokazana na ekranie albo zmieniło się w trakcie akcji. |
+| `skipped`, `recipient_no_customer_access` | Odbiorca nie ma dostępu do organizacji zapytania. |
+| `skipped`, `not_available` | Zapytanie, którego nie widzisz, usunięte i nieznany identyfikator dostają tę samą odpowiedź. |
+| `skipped`, `could_not_change` | Nie udało się z innego powodu; spróbuj ponownie. |
+
+Odpowiedź to `{ operationId, counts: { moved, unchanged, skipped }, records: [{ id, outcome, reason? }] }`
+i o zapytaniu nie mówi nic poza identyfikatorem podanym w żądaniu.
+
+Każde przeniesione zapytanie ma skutki pojedynczego przypisania: jeden wpis w swojej historii i w
+dzienniku audytu, z `operationId` całej akcji, oraz zdarzenie `rfq.assigned.v1`, więc sparowana
+szansa sprzedaży podąża za swoim zapytaniem. Twórca zapytania nigdy się nie zmienia. Zamiast jednego
+powiadomienia na zapytanie odbiorca dostaje jeden wpis z liczbą, prowadzący do jego własnych
+zapytań, a każda zastąpiona osoba jeden wpis z liczbą i nazwiskiem odbiorcy. Osoba wykonująca akcję
+nie dostaje niczego, a gdy `admin_notifications` jest wyłączony, nikt nie jest powiadamiany; zapytania
+i tak zostają przeniesione.
+
+`quoteRequestCommandPort.reassign` podejmuje tę samą decyzję dla jednego zapytania — dla innego
+modułu, który przenosi zapytanie w czyimś imieniu.
+
+## Gdy konto klienta zostaje zanonimizowane {#when-a-customer-is-anonymised}
+
+Anonimizacja konta klienta usuwa też własne teksty klienta z zapytań ofertowych. Zapytanie, jego
+pozycje, ceny, statusy i daty zostają.
+
+**Usuwane są:**
+
+- notatka do zapytania i notatki do pozycji, także w każdej rewizji;
+- powód, który klient podał, odrzucając ofertę — w zapytaniu i w jego historii;
+- kopie tych tekstów w zapytaniach utworzonych na podstawie zapytań klienta: przez ponowne wysłanie
+  i w ofertach opartych na innej, także gdy utworzył je współpracownik klienta lub administrator;
+- późniejszy tekst w tym samym miejscu, czyli w notatce do zapytania lub do tej samej pozycji, który
+  zawiera cały tekst klienta jako osobne słowa, bez względu na autora. Tekst napisany innymi słowami
+  zostaje, a tekst klienta krótszy niż 5 znaków znika tylko tam, gdzie jest całą notatką;
+- w zapytaniach, których osobą kontaktową jest klient, adresy e-mail we wpisach historii o wysłaniu
+  PDF. Znika też adres wpisany przez administratora, bo nie da się go odróżnić od adresu klienta.
+
+**Zostają:**
+
+- teksty współpracowników klienta i administratorów, także w tym samym zapytaniu: tekst należy do
+  osoby, której rewizja go wprowadziła. Tekst w starym zapytaniu, którego nie wyjaśnia żadna rewizja,
+  uznaje się za tekst osoby kontaktowej, chyba że zapytanie utworzył administrator;
+- opisy pozycji, separatory i nazwy grup, które piszą administratorzy;
+- informacja, że PDF wysłano, kiedy, kto to zrobił i z jaką wiadomością.
+
+Usunięty tekst wygląda tak, jakby nigdy go nie podano. Zapis z formularza edycji, który administrator
+miał wtedy otwarty, jest odrzucany z kodem `409 VERSION_CONFLICT`, więc tekst nie może wrócić.
+
+**Wysłanych już e-maili i plików PDF nie da się cofnąć.** PDF pobrany lub wysłany później powstaje
+z obecnej treści zapytania, bez usuniętych tekstów.
+
+Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych,
+zanim ta funkcja powstała, oraz wtedy, gdy moduł był wyłączony — raz dla każdego konta; o tym drugim
+przypadku mówi sekcja *Dane osobowe w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik
+audytu zapisuje na koncie `quote_request.erase_customer_texts` z liczbą zmienionych zapytań, rewizji
+i wpisów historii, bez samych tekstów.
 
 ## Edycja szkicu przez klienta
 
@@ -1800,6 +1885,13 @@ każdego zapytania. Instancja, która miała już inną wartość ustawioną dla
 więc jej działanie przy pierwszych uruchomieniach po aktualizacji — kanał z niższą wartością
 wygasi swoje zaległe, nieaktywne zapytania, a kanał ustawiony na `0` przestanie wygaszać.
 
+### Usuwanie tekstów zanonimizowanych klientów {#customer-text-erasure-job}
+
+Raz dziennie, w kolejce `quote_requests.customer-text-erasure`, moduł szuka zanonimizowanych kont
+klientów, których tekstów jeszcze nie usunął — zob.
+[Gdy konto klienta zostaje zanonimizowane](#when-a-customer-is-anonymised). W dniu, w którym ma
+konta do sprawdzenia, zapisuje w dzienniku audytu wpis `tenant.escape_hatch`.
+
 ## Model danych
 
 Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
@@ -1814,6 +1906,9 @@ Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
   tabeli odbiorcy. Zastąpiła `quote_request_notification_events`, którą migracja
   `20261113T081826_quote_requests_notifications_redesign.ts` usunęła razem z wierszami — nic ich
   nigdy nie doręczyło.
+
+Jeszcze jedna tabela, `quote_request_customer_erasures`, zapisuje każde zanonimizowane konto, którego
+teksty usunięto, kiedy to zrobiono i według której wersji reguł.
 
 `quote_requests.shared_with_customer` (not null, domyślnie `true`, więc każda oferta istniejąca przed
 wprowadzeniem udostępniania jest udostępniona), `shared_at`, `shared_by_admin_user_id` i
@@ -2305,6 +2400,7 @@ sam do tabel tego modułu.
 | `update(id, patch, options?)` | `quote_request.modify` | `PATCH /api/v1/admin/quote-requests/:id` |
 | `setCustomFieldValues(id, merge, options?)` | `quote_request.custom_fields.update` | — (administrator wysyła wartości przez `PATCH`) |
 | `assign(id, { adminUserId }, options?)` | `quote_request.assign` | `POST /api/v1/admin/quote-requests/:id/assign` |
+| `reassign(id, { toAdminUserId, operationId, expectedAdminUserId, orUnassigned?, requireOpen?, journal? }, options?)` | `quote_request.assign` | jeden rekord `POST /api/v1/admin/quote-requests/bulk/assign` — zamiast odmawiać, odpowiada `moved`, `unchanged` albo `skipped` z powodem |
 | `approve(id, { note? }, options?)` | `quote_request.approve` | `POST /api/v1/admin/quote-requests/:id/approve` |
 | `cancel(id, { reason }, options?)` | `quote_request.cancel` | `POST /api/v1/admin/quote-requests/:id/cancel` |
 | `sendDocument(id, input, options?)` | `quote_request.send_document` | `POST /api/v1/admin/quote-requests/:id/pdf/send` |

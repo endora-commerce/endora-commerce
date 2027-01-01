@@ -14,7 +14,7 @@ import { Alert, AlertDescription, Badge, Button, type BadgeProps } from '@endora
 import { resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { LINK_MARK, LinkedSentence } from '../components/linked-sentence.js';
-import { adminNumberLocale, rfqNumberFormat } from '../number-format.js';
+import { rfqNumberFormat } from '../number-format.js';
 import { validityDeadlineDays } from '../validity.js';
 import { historyPartyLabels } from '../lib/labels.js';
 
@@ -66,9 +66,8 @@ interface Formatters {
   t: T;
   /** This module's own bundle (feature 162). */
   q: T;
-  amount: (n: number | null) => string;
-  /** A unit price: its significant places, up to four (owner ruling of 2026-10-25). */
-  unitAmount: (n: number | null) => string;
+  /** A unit price with its currency: its significant places, up to four (owner ruling of 2026-10-25). */
+  unitMoney: (n: number | null, currency: string) => string;
   dateTime: (iso: string) => string;
   /** `specs/192` — a validity in days as a whole phrase: "1 day", "14 days", "no deadline" (0 or none). */
   validityDays: (days: number | null) => string;
@@ -84,15 +83,13 @@ function useFormatters(): Formatters {
   const q = useTranslation('quote_requests');
   const { language, tPlural } = useTranslationContext();
   return useMemo(() => {
-    const locale = adminNumberLocale(language);
-    const numbers = rfqNumberFormat(locale);
-    const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    const numbers = rfqNumberFormat(language);
+    const dates = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : language, { dateStyle: 'medium', timeStyle: 'short' });
     const h: T = (key, params) => t(`rfq.detail.history.${key}`, params);
     return {
       t: h,
       q,
-      amount: (n) => (n === null ? h('none') : numbers.amount(n)),
-      unitAmount: (n) => (n === null ? h('none') : numbers.unitAmount(n)),
+      unitMoney: (n, currency) => (n === null ? h('none') : numbers.unitMoney(n, currency)),
       dateTime: (iso) => {
         const d = new Date(iso);
         return Number.isNaN(d.getTime()) ? iso : dates.format(d);
@@ -163,10 +160,7 @@ function changeSentence(f: Formatters, change: QuoteRequestHistoryChange): strin
       return t('change.line_added', {
         line: lineLabel(t, change.line),
         quantity: change.quantity,
-        price:
-          change.agreedUnitPrice === null
-            ? t('none')
-            : t('money', { amount: f.unitAmount(change.agreedUnitPrice), currency: change.currency }),
+        price: f.unitMoney(change.agreedUnitPrice, change.currency),
       });
     case 'line_removed':
       return t('change.line_removed', { line: lineLabel(t, change.line) });
@@ -180,9 +174,11 @@ function changeSentence(f: Formatters, change: QuoteRequestHistoryChange): strin
     case 'line_proposed_unit_price':
       return t(`change.${change.kind}`, {
         line: lineLabel(t, change.line),
-        before: f.unitAmount(change.before),
-        after: f.unitAmount(change.after),
-        currency: change.currency,
+        before: f.unitMoney(change.before, change.currency),
+        after: f.unitMoney(change.after, change.currency),
+        // Issue #3882 — each price names its currency. An override of the sentence written before
+        // still ends in {currency}; an empty value keeps it from being said twice.
+        currency: '',
       });
     case 'line_note':
       return t('change.line_note', {
@@ -298,6 +294,12 @@ function shownKey(key: string): string {
   return key.length > SHOWN_KEY_LIMIT ? `${key.slice(0, SHOWN_KEY_LIMIT)}…` : key;
 }
 
+/** A person an assignment names: their name, else "unknown user"; nobody when there was none. */
+function personName(t: T, person: { name: string | null } | null): string {
+  if (person === null) return t('assignmentNobody');
+  return person.name ?? t('actor.unknownUser');
+}
+
 function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Formatters }): ReactNode {
   const { t, q, fieldName } = f;
   const keys = entry.changes === null ? [] : changeKeys(entry.changes);
@@ -310,6 +312,17 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
         {entry.revisionNumber !== null ? <span>{t('revision', { number: entry.revisionNumber })}</span> : null}
       </div>
       <p className="font-medium">{t(`entry.${entry.kind}`)}</p>
+      {entry.assignment ? (
+        // `specs/228-bulk-owner-reassignment/` (FR-029) — who held the quote and who holds it now, by
+        // name, and whether it was part of a bulk change. Names are text nodes. The change is the
+        // entry's content, in the normal text style as a party change is; only the remark is muted.
+        <div className="mt-1 space-y-0.5">
+          <p className="break-words">
+            {t('assignment', { from: personName(t, entry.assignment.from), to: personName(t, entry.assignment.to) })}
+          </p>
+          {entry.assignment.operationId !== null ? <p className="text-muted-foreground">{t('assignmentBulk')}</p> : null}
+        </div>
+      ) : null}
       {carry !== null ? (
         <p className="mt-1 break-words text-muted-foreground">
           {q('history.carrySource', { reference: carry.source.reference })}
@@ -355,7 +368,10 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
       ) : null}
       {entry.delivery ? (
         <div className="mt-1 space-y-0.5 text-muted-foreground">
-          <p className="break-words">{t('pdfSent.recipients', { recipients: entry.delivery.recipients.join(', ') })}</p>
+          {/* None once the contact's account was anonymised (issue #3914). */}
+          {entry.delivery.recipients.length > 0 ? (
+            <p className="break-words">{t('pdfSent.recipients', { recipients: entry.delivery.recipients.join(', ') })}</p>
+          ) : null}
           <p>
             {entry.delivery.templateName !== null
               ? t('pdfSent.template', { name: entry.delivery.templateName })

@@ -267,7 +267,7 @@ describe('closing an open payment attempt', () => {
     const total = Number((await h.em().fork().findOneOrFail(Payment, { id: newer })).amount);
     await refundInFull(newer, total);
     await report(closed);
-    expect(await second(orderId)).toEqual({ paid: total, due: 0, owed: total, afterRefund: true });
+    expect(await second(orderId)).toEqual({ paid: total, due: 0, owed: total, receivedAfter: 'refund' });
     expect(await bells(orderId)).toMatchObject([{ title: expect.stringContaining('paid after the refund') as string }]);
     expect((await list(orderId)).order.paymentStatus).toBe('refunded');
 
@@ -289,12 +289,34 @@ describe('closing an open payment attempt', () => {
     await h.em().execute(`update "orders" set "status" = 'cancelled' where "id" = ?`, [cancelled]);
     await report(closed);
     expect(await bells(cancelled)).toMatchObject([{ title: expect.stringContaining('paid after the cancellation') as string }]);
+    const total = Number((await h.em().fork().findOneOrFail(Payment, { id: closed })).amount);
+    expect(await second(cancelled)).toEqual({ paid: total, due: 0, owed: total, receivedAfter: 'cancellation' });
+    await refundInFull(closed, total);
+    expect(await second(cancelled)).toBeUndefined();
 
     const byHand = await place();
     const waiting = await closeLatest(byHand);
     await h.em().execute(`update "orders" set "payment_status" = 'paid' where "id" = ?`, [byHand]);
     await report(waiting);
     expect(await bells(byHand)).toMatchObject([{ title: expect.stringContaining('marked as paid by hand') as string }]);
+  });
+
+  it('acknowledges a decline reported after the payment was given back, and changes nothing by it', async () => {
+    const orderId = await place();
+    const { id } = (await list(orderId)).data[0]!;
+    await report(id);
+    const total = Number((await h.em().fork().findOneOrFail(Payment, { id })).amount);
+    await refundInFull(id, total);
+    const before = await h.em().fork().findOneOrFail(Payment, { id });
+    const events = await announced(orderId, async () => {
+      await report(id, 'failure');
+      await report(id, 'failure');
+    });
+    const after = await h.em().fork().findOneOrFail(Payment, { id });
+    expect(events).toEqual([]);
+    expect([after.status, after.refundedAmount, after.failureReason]).toEqual(['refunded', before.refundedAmount, before.failureReason]);
+    expect(after.providerDetails).toMatchObject({ ...before.providerDetails, declinedAfterRefund: {} });
+    expect((await list(orderId)).order.paymentStatus).toBe('refunded');
   });
 
   it('keeps the order waiting when a decline crosses a close', async () => {

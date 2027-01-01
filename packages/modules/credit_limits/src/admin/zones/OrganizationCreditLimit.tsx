@@ -5,7 +5,7 @@ import type { AdminZoneProps, CreditLimitView } from '@endora-commerce/contracts
 import { moneyDifference } from '@endora-commerce/contracts';
 import { ApiError, apiClient, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Button, EditorSection } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { creditLimitDeepLink } from '../deep-link.js';
 
 /**
@@ -81,13 +81,14 @@ export function OrganizationCreditLimit({ organizationId }: OrganizationCreditLi
 }
 
 function Summary({ limit }: { limit: CreditLimitView }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('credit_limits');
   const reserved = Number(moneyDifference(limit.grantedAmount, limit.availableAmount));
   const overdrawn = limit.availableAmount < 0;
   const figures: { key: string; label: string; value: ReactNode }[] = [
-    { key: 'granted', label: t('organizationPanel.granted'), value: formatMoney(limit.grantedAmount, limit.currency) },
-    { key: 'reserved', label: t('organizationPanel.reserved'), value: formatMoney(reserved, limit.currency) },
-    { key: 'available', label: t('organizationPanel.available'), value: formatMoney(limit.availableAmount, limit.currency) },
+    { key: 'granted', label: t('organizationPanel.granted'), value: formatMoney(limit.grantedAmount, limit.currency, language) },
+    { key: 'reserved', label: t('organizationPanel.reserved'), value: formatMoney(reserved, limit.currency, language) },
+    { key: 'available', label: t('organizationPanel.available'), value: formatMoney(limit.availableAmount, limit.currency, language) },
     { key: 'reservations', label: t('organizationPanel.reservations'), value: limit.activeReservationCount },
   ];
   return (
@@ -105,7 +106,7 @@ function Summary({ limit }: { limit: CreditLimitView }): ReactNode {
         // reader is not interrupted on every load.
         <p data-section-attention="" className="flex items-center gap-2 text-sm text-destructive">
           <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
-          {t('organizationPanel.overdrawn', { amount: formatMoney(-limit.availableAmount, limit.currency) })}
+          {t('organizationPanel.overdrawn', { amount: formatMoney(-limit.availableAmount, limit.currency, language) })}
         </p>
       ) : null}
     </div>

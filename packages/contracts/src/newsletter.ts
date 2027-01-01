@@ -219,6 +219,20 @@ export const subscriberDetailSchema = subscriberSummarySchema.extend({
 });
 export type SubscriberDetail = z.infer<typeof subscriberDetailSchema>;
 
+/**
+ * Issue #3755 — what deleting one subscriber now keeps of their consents, asked by the delete dialog before
+ * the operator confirms:
+ *
+ * - `none` — the subscriber has no consent record: nothing is kept, and no e-mail is sent;
+ * - `kept` — each record is kept in the archive of e-mail consents, and the address gets one e-mail;
+ * - `kept_without_email` — kept, and no e-mail: the sign-up was never confirmed, or the address hard-bounced;
+ * - `not_kept` — no usable encryption key is set for the archive: nothing is kept, and no e-mail is sent.
+ */
+export const subscriberDeletionProofSchema = z.object({
+  proof: z.enum(['none', 'kept', 'kept_without_email', 'not_kept']),
+});
+export type SubscriberDeletionProof = z.infer<typeof subscriberDeletionProofSchema>;
+
 export const subscriberListResponseSchema = z.object({
   items: z.array(subscriberSummarySchema),
   page: z.number().int(),

@@ -106,6 +106,7 @@ describe('the committed platform’s transitive tenancy chains', () => {
     // `transitive-parent-module-ownership.test.ts` holds. The row follows the
     // account rather than copying an organization id that would go stale when
     // the account moves (research R10).
+    // **`QuoteRequestCustomerErasure`** (issue #3914) takes the same hop: one row per anonymised account.
     // **Two more since `specs/159-quote-request-item-groups/`** (research R-7):
     // `QuoteRequestItemGroup` -> `QuoteRequest` and `OrderItemGroup` -> `Order`,
     // each a named group of its document's lines, one hop to a parent owned by
@@ -156,6 +157,7 @@ describe('the committed platform’s transitive tenancy chains', () => {
         'OrderItemGroup',
         'OrderOverpaymentReturn',
         'QuoteRequestAccountPolicy',
+        'QuoteRequestCustomerErasure',
         'QuoteRequestEvent',
         'QuoteRequestItem',
         'QuoteRequestItemGroup',
