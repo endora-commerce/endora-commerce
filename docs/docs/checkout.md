@@ -13,6 +13,11 @@ an Order is created at the payment method's pending status (shown to the buyer
 as *New*), and the buyer lands on the **Success Page**; on failure the cart is
 left untouched and the buyer lands on the **Failure Page** with a retry button.
 
+For billing, a member of a company who may manage its addresses can also choose the
+company's **registered address**, as long as it is complete, its country is one the
+shop takes and the address book does not hold it yet. It is never chosen beforehand.
+Placing the order saves it to the company's address book, as a new address is.
+
 This page documents the two operator-facing aspects most likely to need
 configuration: the **business Order ID** and the **eligible method lists**. For
 shop authors it also documents the **checkout sections** a module adds to the page.
