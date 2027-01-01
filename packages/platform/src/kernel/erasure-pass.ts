@@ -407,7 +407,7 @@ export class ErasurePassRegistry {
     };
     if (owner === undefined || resolve() === undefined) return undefined;
     return new Proxy({} as T, {
-      get: (_target, property) => {
+      get(_target, property) {
         if (typeof property === 'symbol' || property === 'then') return undefined;
         return (...args: unknown[]): unknown => {
           if (!open.value) throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}' after the account was done.`);
