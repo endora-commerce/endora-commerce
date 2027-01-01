@@ -38,6 +38,18 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   produkt), `spend_x_percent_off`, `spend_x_amount_off`, `every_nth_product_percent_off`,
   `buy_x_units_y_free`, `buy_x_units_percent_off`, `buy_x_units_amount_off`. Inne moduły rejestrują
   dodatkowe typy akcji przez `PromotionActionRegistry.register(...)`.
+- **Starsze promocje** — promocja utworzona przez API albo import może mieć
+  starsze pola `kind` i `value` zamiast akcji. Formularz pokazuje wtedy jej
+  rabat, a zapis go zachowuje. Tak samo jest z typem akcji, który zarejestrował
+  inny moduł: jego ustawień nie można zmienić w formularzu. Wybranie typu akcji
+  zastępuje starszy rabat. Nadal działają wtedy daty, minimalna wartość koszyka,
+  organizacja, grupa klientów i kod promocji, ale nie działa ograniczenie do
+  produktu, kategorii ani innych kryteriów: akcja czyta tylko regułę, a starszy
+  rabat nigdy jej nie czyta.
+- **Powiązana zapisana reguła** — promocja utworzona przez API może wskazywać
+  zapisaną regułę (`ruleId`). Formularz pokazuje tę regułę, a promocja zachowuje
+  powiązanie, dopóki nie zmienisz reguły w formularzu. Gdy reguły nie da się
+  wczytać, formularz o tym informuje, a zapis zachowuje powiązanie.
 - **Priorytet i łączenie** — pasujące promocje są stosowane w kolejności malejącego `priority`
   (remisy rozstrzyga deterministycznie `createdAt`, a potem `id`). Promocja z flagą `stopFurther`
   wstrzymuje promocje o niższym priorytecie. Rabaty nigdy nie obniżają poniżej zera wartości

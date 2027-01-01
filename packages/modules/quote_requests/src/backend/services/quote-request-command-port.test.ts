@@ -89,3 +89,64 @@ describe('quoteRequestCommandPort — the caller is decided first (spec 202, FR-
     expect(documents).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * `specs/228-bulk-owner-reassignment/` (research R-10, `contracts/ports-and-events.md` §4) —
+ * `reassign` hands every option on to the Command and reads its ids lower-case, so a caller naming a
+ * holder or a recipient upper-case is compared as the same person. The real Command runs over an
+ * in-memory row; what it decides on its own is `commands/reassign-quote-request-command.test.ts`.
+ */
+describe('quoteRequestCommandPort — reassign (228)', () => {
+  const A = '00000000-0000-4000-8000-0000000228aa';
+  const B = '00000000-0000-4000-8000-0000000228bb';
+  const OPERATION = '00000000-0000-4000-8000-0000000228cc';
+  const QUOTE = '00000000-0000-4000-8000-0000000228dd';
+
+  function reassignPort(row: { assignedAdminUserId: string | null; status?: string }) {
+    const quote = Object.assign(new QuoteRequest(), { id: QUOTE, organizationId: ORG, version: 1, status: 'Pending', ...row });
+    const em = {
+      findOne: async (_entity: unknown, where: { id: string }) => (where.id === QUOTE ? quote : null),
+      execute: async () => [{ version: quote.version, status: quote.status, assigned_admin_user_id: quote.assignedAdminUserId ?? null }],
+      flush: async () => {},
+    };
+    const commandDeps = {
+      quoteVisibility: { sees: async () => true },
+      salesRepAssignment: { canSeeOrganization: async () => false },
+      assigneeEligibility: async () => true,
+      isPlatformAdmin: () => true,
+    };
+    const runWrite = vi.fn(async (command: { run: (ctx: { em: unknown }) => Promise<{ result: unknown }> }) => (await command.run({ em })).result);
+    const service = new QuoteRequestCommandService({
+      admin: () => ({ commandDeps: commandDeps as never, runWrite: runWrite as never }),
+      documents: () => ({ send: vi.fn() }) as never,
+      operator: async () => ({ kind: 'system', adminUserId: null, roleLabel: 'System' }),
+    });
+    return { service, quote, em };
+  }
+
+  it.each([
+    ['the expected holder named upper-case', { assignedAdminUserId: A }, { expectedAdminUserId: A.toUpperCase() }, { outcome: 'moved' }],
+    ['a recipient who holds it, named upper-case', { assignedAdminUserId: B }, { toAdminUserId: B.toUpperCase() }, { outcome: 'unchanged' }],
+    ['nobody holding it, with orUnassigned', { assignedAdminUserId: null }, { orUnassigned: true }, { outcome: 'moved' }],
+    ['nobody holding it, without orUnassigned', { assignedAdminUserId: null }, {}, { outcome: 'skipped', reason: 'no_longer_held' }],
+    ['a closed quote, with requireOpen', { assignedAdminUserId: A, status: 'Completed' }, { requireOpen: true }, { outcome: 'skipped', reason: 'no_longer_held' }],
+    ['a closed quote, without requireOpen', { assignedAdminUserId: A, status: 'Completed' }, {}, { outcome: 'moved' }],
+  ] as const)('answers %s', async (_label, row, input, expected) => {
+    const { service, quote } = reassignPort(row);
+
+    const answer = await service.reassign(QUOTE, { toAdminUserId: B, operationId: OPERATION, expectedAdminUserId: A, ...input });
+
+    expect(answer).toEqual(expected);
+    expect(quote.assignedAdminUserId).toBe(expected.outcome === 'skipped' ? row.assignedAdminUserId : B);
+  });
+
+  it('calls the journal once, on the write\'s EntityManager, when the quote moves', async () => {
+    const { service, em } = reassignPort({ assignedAdminUserId: A });
+    const journal = vi.fn(async () => {});
+
+    await service.reassign(QUOTE, { toAdminUserId: B, operationId: OPERATION, expectedAdminUserId: A, journal });
+
+    expect(journal).toHaveBeenCalledTimes(1);
+    expect(journal).toHaveBeenCalledWith(em, { recordId: QUOTE, restore: { wasClosed: false, previousHolder: A } });
+  });
+});

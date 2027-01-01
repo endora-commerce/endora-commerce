@@ -25,7 +25,7 @@
 export { resolveIcon } from './admin-actions/icon-map.js';
 export { preferredContentLanguage, useAdminName } from './admin-name.js';
 export { pickLocalizedEntry } from './localized-entry.js';
-export { ApiError, apiBaseUrl, apiClient, getBlob, onUnauthorized, postMultipart, storefrontBaseUrl } from './api-client.js';
+export { ApiError, ApiNetworkError, apiBaseUrl, apiClient, getBlob, onUnauthorized, postMultipart, storefrontBaseUrl } from './api-client.js';
 export type { BlobResponse } from './api-client.js';
 export { toAbsoluteAssetUrl } from './asset-url.js';
 export { AuthProvider, useAuth } from './auth.js';
@@ -48,7 +48,7 @@ export type { EnumLabels, EnumTranslate } from './enum-labels.js';
 export { formatDate, formatDateTime } from './format.js';
 export { RANGE_PRESETS, isDayRange, presetRange } from './range-presets.js';
 export type { DayRange, RangePreset } from './range-presets.js';
-export { formatMoney, localeForCurrency, type FormatMoneyOptions } from './money.js';
+export { formatMoney, formatNumber, formatPercent, localeForCurrency, type FormatMoneyOptions } from './money.js';
 export { invoiceEmailNotSentReason, issueInvoiceNotice, sendInvoiceEmailMessage } from './invoice-email-outcome.js';
 export type { Translate } from './invoice-email-outcome.js';
 export {

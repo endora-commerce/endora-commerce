@@ -973,11 +973,11 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const languages = storedLanguages(original);
     const prose = proseLanguages(languages);
     const goodsNames = input.lines.map((l, index) => mirrored[index]!.names ?? { primary: l.productName, secondary: null });
-    const first = await this.#texts(input, this.lineProse.language ?? prose.primary, goodsNames.map((n) => n.primary));
+    const first = await this.#texts(input, this.lineProse.language ?? prose.primary, goodsNames.map((n) => n.primary), salesChannelId);
     const second =
       prose.secondary === null
         ? null
-        : await this.#texts(input, prose.secondary, goodsNames.map((n) => n.secondary ?? n.primary));
+        : await this.#texts(input, prose.secondary, goodsNames.map((n) => n.secondary ?? n.primary), salesChannelId);
     const correctionReason = first.reason;
     const secondaryCorrectionReason = correctionReason === null ? null : secondText(correctionReason, second?.reason);
     const correctionCause = correctionCauseOf(input);
@@ -1018,14 +1018,15 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     input: CorrectiveInvoiceInput,
     language: TranslationLanguage,
     products: readonly string[],
+    salesChannelId: string | null,
   ): Promise<{ names: string[]; reason: string | null }> {
     const names: string[] = [];
     const reasons: string[][] = [];
     for (const [index, l] of input.lines.entries()) {
       const product = products[index]!;
-      const prose = await this.#lineProse(l, input, language);
-      names.push(prose.names ? (await this.#fill(prose, product, language)).slice(0, 512) : product);
-      reasons.push(await this.#reasonForms(prose, language));
+      const prose = await this.#lineProse(l, input, language, salesChannelId);
+      names.push(prose.names ? (await this.#fill(prose, product, language, salesChannelId)).slice(0, 512) : product);
+      reasons.push(await this.#reasonForms(prose, language, salesChannelId));
     }
     // A correction crediting only the order's charges states its return.
     if (input.lines.length === 0) {
@@ -1033,23 +1034,24 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         { orderItemId: '', productName: '', quantity: 0, amount: 0, basis: 'returned_goods' },
         input,
         language,
+        salesChannelId,
       );
-      reasons.push(await this.#reasonForms(prose, language));
+      reasons.push(await this.#reasonForms(prose, language, salesChannelId));
     }
     return { names, reason: joinCorrectionReasons(reasons) };
   }
 
   /** A line template filled in `language`, with `product` for the product. */
-  async #fill(prose: Pick<LineProse, 'key' | 'params'>, product: string, language: TranslationLanguage): Promise<string> {
-    return invoicesProse(this.lineProse.translate, prose.key, language, { ...prose.params, product });
+  async #fill(prose: Pick<LineProse, 'key' | 'params'>, product: string, language: TranslationLanguage, salesChannelId: string | null): Promise<string> {
+    return invoicesProse(this.lineProse.translate, prose.key, language, { ...prose.params, product }, { channel: salesChannelId });
   }
 
   /** A line's reason without the product, in its full form and then its shorter ones. */
-  async #reasonForms(prose: LineProse, language: TranslationLanguage): Promise<string[]> {
+  async #reasonForms(prose: LineProse, language: TranslationLanguage, salesChannelId: string | null): Promise<string[]> {
     const forms: string[] = [];
     const generic = prose.reasonFeeReason === undefined ? {} : { feeReason: prose.reasonFeeReason };
     for (const params of [prose.params, ...(prose.shorter ?? [])]) {
-      forms.push(reasonWithoutProduct(await this.#fill({ key: prose.key, params: { ...params, ...generic } }, PRODUCT_SLOT, language)));
+      forms.push(reasonWithoutProduct(await this.#fill({ key: prose.key, params: { ...params, ...generic } }, PRODUCT_SLOT, language, salesChannelId)));
     }
     return forms;
   }
@@ -1065,8 +1067,9 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     line: CorrectiveInvoiceInput['lines'][number],
     input: CorrectiveInvoiceInput,
     language: TranslationLanguage,
+    salesChannelId: string | null,
   ): Promise<LineProse> {
-    if (line.basis !== 'price_reduction') return this.#returnedLineProse(line, input, language);
+    if (line.basis !== 'price_reduction') return this.#returnedLineProse(line, input, language, salesChannelId);
     const date = input.reductionAgreedOn;
     const rma = input.caseReference;
     if (date) {
@@ -1095,10 +1098,11 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     line: CorrectiveInvoiceInput['lines'][number],
     input: CorrectiveInvoiceInput,
     language: TranslationLanguage,
+    salesChannelId: string | null,
   ): Promise<LineProse> {
     const date = input.returnedOn;
     const undated = date ? '' : 'Undated';
-    const prose = (key: InvoicesProseKey, params: ProseParams) => invoicesProse(this.lineProse.translate, key, language, params);
+    const prose = (key: InvoicesProseKey, params: ProseParams) => invoicesProse(this.lineProse.translate, key, language, params, { channel: salesChannelId });
     const rma = input.caseReference;
     const params: ProseParams = { ...(date ? { date } : {}), ...(rma ? { rma } : {}) };
     // Issue #2787 (accountant's ruling of 2026-12-20) — goods the invoice
@@ -1181,7 +1185,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const issuedLabels = await labelsAtIssue(this.lineProse.translate, {
       ...prose,
       primary: this.lineProse.language ?? prose.primary,
-    });
+    }, undefined, { channel: salesChannelId });
     // Captured out of the transaction: see the same note in `InvoiceService`.
     let drawnNumber: string | null = null;
     const invoiceId = randomUUID();

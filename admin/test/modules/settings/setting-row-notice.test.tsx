@@ -92,6 +92,14 @@ describe('SettingRowEditor — a notice from the owning module', () => {
     expect(screen.getByRole('status').textContent).toContain('Not in force: no key.');
   });
 
+  // Issue #3898 — a notice may lead to the screen that resolves it: the sentence is the link.
+  it('renders the sentence as a link to the screen the notice names', () => {
+    inPolish(flag({ code: 'unmet', message: 'Not in force: no key.', href: '/orders/stock-settlement' }));
+    const link = screen.getByRole('link', { name: 'Nie obowiązuje: brak klucza.' });
+    expect(link.getAttribute('href')).toBe('/orders/stock-settlement');
+    expect(screen.getByRole('status').contains(link)).toBe(true);
+  });
+
   it('renders nothing when there is no notice', () => {
     inPolish(flag());
     expect(screen.queryByRole('status')).toBeNull();

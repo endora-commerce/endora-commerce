@@ -939,16 +939,20 @@ export function registerModule(ctx: ModuleContext): void {
             // system scope of its own (the handler's ends when it returns) and
             // never rejects: there is nobody left to hear it, so a failure is
             // logged. Whether the module is still on is asked by the work
-            // itself, after every pause — `stillPresent`, below.
-            defer: (work) =>
-              enterSystemScope('crm: a placed document, read again after its commit', async () => {
+            // itself, after every pause — `stillPresent`, below. The bus's
+            // shutdown drain waits for it, so the container still resolves.
+            defer: (work) => {
+              const looking = enterSystemScope('crm: a placed document, read again after its commit', async () => {
                 await work();
               }).catch((error: unknown) => {
                 ctx.log.warn(
                   { error: error instanceof Error ? error.message : String(error) },
                   'crm: a placed document could not be handled after its commit',
                 );
-              }),
+              });
+              eventBus.waitFor(looking, { eventName: 'a placed document, read again', subscriber: 'crm' });
+              return looking;
+            },
             stillPresent: () => effectiveState.isPresent('crm'),
             pairing: ctx.cradle<QuoteLedCradle>().crmQuoteLedPairingService,
             projectLinks: ctx.cradle<QuoteLedCradle>().crmProjectLinks,

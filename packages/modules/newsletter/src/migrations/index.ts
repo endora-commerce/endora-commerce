@@ -34,6 +34,7 @@ import { Migration20261227T012515NewsletterCampaignSendClaim } from './20261227T
 import { Migration20261227T150000NewsletterConsentChannelAndLanguage } from './20261227T150000_newsletter_consent_channel_and_language.js';
 import { Migration20261227T210000NewsletterCampaignAudienceFilters } from './20261227T210000_newsletter_campaign_audience_filters.js';
 import { Migration20261228T051417NewsletterAutomationRunSubscriberIdx } from './20261228T051417_newsletter_automation_run_subscriber_idx.js';
+import { Migration20261231T175109NewsletterErasureNotices } from './20261231T175109_newsletter_erasure_notices.js';
 
 export const migrations = [
   Migration20260629T200954NewsletterInit,
@@ -48,6 +49,7 @@ export const migrations = [
   Migration20261227T150000NewsletterConsentChannelAndLanguage,
   Migration20261227T210000NewsletterCampaignAudienceFilters,
   Migration20261228T051417NewsletterAutomationRunSubscriberIdx,
+  Migration20261231T175109NewsletterErasureNotices,
 ];
 
 export {
@@ -63,4 +65,5 @@ export {
   Migration20261227T150000NewsletterConsentChannelAndLanguage,
   Migration20261227T210000NewsletterCampaignAudienceFilters,
   Migration20261228T051417NewsletterAutomationRunSubscriberIdx,
+  Migration20261231T175109NewsletterErasureNotices,
 };

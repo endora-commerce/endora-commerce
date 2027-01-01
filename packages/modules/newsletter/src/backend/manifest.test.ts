@@ -222,6 +222,9 @@ describe('newsletter consent-definition channel bridge (T010)', () => {
     registerModule(ctx);
     for (const boot of boots) await boot();
     expect(registered).toEqual([BRIDGE]);
-    expect(emails).toEqual([['newsletter_confirmation', 'newsletter']]);
+    expect(emails).toEqual([
+      ['newsletter_confirmation', 'newsletter'],
+      ['newsletter_erasure_notice', 'newsletter'],
+    ]);
   });
 });

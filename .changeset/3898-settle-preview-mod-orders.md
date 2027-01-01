@@ -17,7 +17,7 @@ Orders sent before their pieces were taken off the stock can now be previewed fo
 
 **How it runs.** The preview is built in batches of up to 200 orders or 2,000 order lines. A preview that broke off is carried on by running the command again, and two runs at once share one preview. Only one settlement is open at a time. `--abandon` closes the open preview, whether it is finished or broken off, so that another can be prepared.
 
-**When it refuses.** It refuses while `orders.stock.consume_on_sent` is off and while `inventory` is switched off. Applying a preview comes in a later release.
+**When it refuses.** It refuses while `orders.stock.consume_on_sent` is off and while `inventory` is switched off.
 
 Also new:
 

@@ -87,6 +87,8 @@ interface Over {
   /** `null`: the note's own languages, as the composition reads them. */
   language?: 'pl' | 'en' | null;
   languages?: InvoiceLanguages;
+  order?: OrderRecord;
+  translate?: InvoicesTranslate;
 }
 
 function harness(over: Over = {}) {
@@ -106,13 +108,13 @@ function harness(over: Over = {}) {
     email,
     emFactory: () => em,
     orders: {
-      findById: async (id: string) => (id === ORDER_ID ? ORDER : null),
+      findById: async (id: string) => (id === ORDER_ID ? over.order ?? ORDER : null),
       listItems: async () => over.items ?? [],
     } as unknown as Pick<OrderReadPort, 'findById' | 'listItems'>,
     numbers: () => ({ next }),
     sellerSettings: { resolve: over.seller ?? (async () => SELLER) } as never,
     commandBus,
-    lineProse: { translate, ...(over.language === null ? {} : { language: over.language ?? 'en' }) },
+    lineProse: { translate: over.translate ?? translate, ...(over.language === null ? {} : { language: over.language ?? 'en' }) },
     ...(over.languages ? { languages: { forOrder: async () => over.languages! } } : {}),
   });
   return { service, tables, recorded, next, email };
@@ -129,6 +131,44 @@ const input = (over: Partial<DebitNoteInput> = {}): DebitNoteInput => ({
     { orderItemId: '11111111-0000-4000-8000-0000000000b1', productName: 'Washer', amount: '2.50', reason: 'Dented' },
   ],
   ...over,
+});
+
+describe('debit note wording follows its order channel (#2444)', () => {
+  const elsewhere = '11111111-0000-4000-8000-000000000099';
+  const scoped: InvoicesTranslate = async (key, language, params, options) => {
+    const channel = options?.channel === undefined ? 'ambient-admin' : options.channel ?? 'instance';
+    return fillPlaceholders(`${channel} ${language} ${key}${key.startsWith('debitNote.line') ? ': {reason} / {product}' : ''}`, params);
+  };
+
+  it.each([CHANNEL_ID, null] as const)('stores line prose and both languages of issued labels for channel %s', async (channel) => {
+    const { service, tables } = harness({
+      order: { ...ORDER, salesChannelId: channel } as OrderRecord,
+      language: null,
+      languages: { primary: 'pl-PL', secondary: 'en-US' },
+      translate: scoped,
+    });
+    await service.issueForReturn(input({ lines: [{ ...input().lines[0]!, reason: '' }] }));
+    const note = tables.get(DebitNote)![0]!;
+    const line = tables.get(DebitNoteLine)![0]!;
+    const scope = channel ?? 'instance';
+    expect(note.salesChannelId).toBe(channel);
+    expect(note.issuedLabels).toMatchObject({
+      primary: { 'pdf.label.seller': `${scope} pl pdf.label.seller` },
+      secondary: { 'pdf.label.seller': `${scope} en pdf.label.seller` },
+    });
+    expect(line.name).toBe(`${scope} pl debitNote.line: ${scope} pl debitNote.reasonGeneric / Bolt`);
+    expect(line.secondaryName).toBe(`${scope} en debitNote.line: ${scope} en debitNote.reasonGeneric / Bolt`);
+  });
+
+  it('keeps different order channels separate when issuing notes with the same translator', async () => {
+    const issue = async (channel: string) => {
+      const { service, tables } = harness({ order: { ...ORDER, salesChannelId: channel } as OrderRecord, translate: scoped });
+      await service.issueForReturn(input());
+      return tables.get(DebitNote)![0]!.issuedLabels as { primary: Record<string, string> };
+    };
+    expect((await issue(CHANNEL_ID)).primary['pdf.label.seller']).toBe(`${CHANNEL_ID} pl pdf.label.seller`);
+    expect((await issue(elsewhere)).primary['pdf.label.seller']).toBe(`${elsewhere} pl pdf.label.seller`);
+  });
 });
 
 describe('DebitNoteService (#2787, PR 3)', () => {

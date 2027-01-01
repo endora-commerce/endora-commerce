@@ -11,20 +11,19 @@ import type {
 } from '@endora-commerce/mod-inventory/ports';
 import {
   makeAbandonStockSettlementCommand,
+  makeConfirmStockSettlementItemsCommand,
   makeFinishStockSettlementPreviewCommand,
   makeRecordStockSettlementBatchCommand,
   makeStartStockSettlementCommand,
   StockSettlementOpenError,
 } from '../commands/order-stock-settlement.commands.js';
-import { ORDER_PLACE_AUDIT_ACTIONS } from '../commands/order-place.command.js';
-import { ORDER_STATUS_TRANSITION_ACTION } from '../commands/order-status-transition.command.js';
 import {
   OPEN_STOCK_SETTLEMENT_STATUSES,
   OrderStockSettlement,
   type OrderStockSettlementStatus,
   type OrderStockSettlementTotals,
 } from '../entities/order-stock-settlement.entity.js';
-import { sentWindowOf, type SentMomentEntry } from '../domain/sent-moment.js';
+import { describeSettlementOrders, group, settlementUpperBound, type SelectedOrder } from './stock-settlement-orders.js';
 import type { OrderTransitionHistoryReader } from './order-transition-history.js';
 import type { OrderStockSettings } from './order-stock-settings.js';
 
@@ -67,12 +66,14 @@ const ORDERS_PER_BATCH = 200;
 /** Order lines per batch: a batch ends at the order that would take it past this, never before its first. */
 const LINES_PER_BATCH = 2000;
 
-/** The 0.118.0 migration that made a sending take the pieces off: after it, every sending is recorded. */
-const CONSUME_ON_SENT_MIGRATION = 'Migration20261229T214530OrdersStockConsumeEffect';
-
+/**
+ * Why a preview or an apply did not run, or stopped. A switch that is off refuses; for an apply that
+ * had started it pauses it, before its next batch (`paused`), and running the apply again carries on.
+ */
 export type StockSettlementRefusal =
-  | { readonly refused: 'consume_on_sent_off' }
-  | { readonly refused: 'inventory_off' }
+  | { readonly refused: 'consume_on_sent_off'; readonly settlementId?: string; readonly paused?: true }
+  | { readonly refused: 'inventory_off'; readonly settlementId?: string; readonly paused?: true }
+  | { readonly refused: 'not_previewed'; readonly settlementId: string; readonly status: OrderStockSettlementStatus | null }
   | { readonly refused: 'settlement_open'; readonly settlementId: string; readonly status: OrderStockSettlementStatus }
   | { readonly refused: 'not_open'; readonly settlementId: string | null }
   | { readonly refused: 'abandoned'; readonly settlementId: string };
@@ -109,23 +110,21 @@ export interface OrderStockSettlementPreviewDeps {
   readonly batch?: { readonly orders: number; readonly lines: number };
 }
 
-interface SelectedOrder {
-  id: string;
-  business_id: string;
-  sent_at: Date | string | null;
-  placed_at: Date | string;
-  created_at: Date | string;
-  completed_at: Date | string | null;
+/** Why nothing may be settled now — the switch or `inventory` off — or `null`. */
+export async function switchRefusal(
+  deps: Pick<OrderStockSettlementPreviewDeps, 'stockSettings' | 'isPresent'>,
+): Promise<{ readonly refused: 'consume_on_sent_off' } | { readonly refused: 'inventory_off' } | null> {
+  if (!(await deps.stockSettings.consumeOnSent())) return { refused: 'consume_on_sent_off' };
+  if (!deps.isPresent('inventory')) return { refused: 'inventory_off' };
+  return null;
 }
 
 export class OrderStockSettlementPreviewService {
   constructor(private readonly deps: OrderStockSettlementPreviewDeps) {}
 
   /** Why a preview cannot be built now, or `null` when it can. */
-  private async refusal(): Promise<StockSettlementRefusal | null> {
-    if (!(await this.deps.stockSettings.consumeOnSent())) return { refused: 'consume_on_sent_off' };
-    if (!this.deps.isPresent('inventory')) return { refused: 'inventory_off' };
-    return null;
+  private refusal(): Promise<StockSettlementRefusal | null> {
+    return switchRefusal(this.deps);
   }
 
   /** The open settlement, if there is one. */
@@ -142,6 +141,17 @@ export class OrderStockSettlementPreviewService {
    * off, or while a settlement is `previewed` or `applying`.
    */
   async preview(options: { createdBy?: string | null } = {}): Promise<StockSettlementPreview | StockSettlementRefusal> {
+    const opened = await this.open(options);
+    if ('refused' in opened) return opened;
+    return this.build(opened.settlementId);
+  }
+
+  /**
+   * Opens a preview without building it — the screen's start, whose batches a queued job then builds
+   * with {@link preview}: a new settlement in `previewing`, or the one still `previewing`. Refused as
+   * {@link preview} is.
+   */
+  async open(options: { createdBy?: string | null } = {}): Promise<{ settlementId: string; status: 'previewing' } | StockSettlementRefusal> {
     const refused = await this.refusal();
     if (refused) return refused;
     let open = await this.openSettlement();
@@ -161,7 +171,37 @@ export class OrderStockSettlementPreviewService {
       }
     }
     if (open.status !== 'previewing') return { refused: 'settlement_open', settlementId: open.id, status: open.status };
-    return this.build(open.id);
+    return { settlementId: open.id, status: 'previewing' };
+  }
+
+  /**
+   * "On hand is now the shelf count: free the reservation", for listed items of the `previewed`
+   * settlement (`makeConfirmStockSettlementItemsCommand`). Refused while the switch or `inventory` is
+   * off, and for a settlement that is not `previewed`.
+   */
+  async confirm(settlementId: string, itemIds: readonly string[]): Promise<{ confirmed: number } | StockSettlementRefusal> {
+    const refused = await this.refusal();
+    if (refused) return refused;
+    const port = this.deps.reservationApply();
+    const confirmed = await this.deps.commandBus.run(
+      makeConfirmStockSettlementItemsCommand({
+        settlementId,
+        itemIds,
+        total: async (moves) =>
+          (
+            await port.totalSentBeforeUpgrade(this.deps.emFactory(), {
+              moves: moves.map((row) => ({
+                productId: row.product_id,
+                countedLevelId: row.counted_level_id,
+                reservedLevelId: row.reserved_level_id,
+                outcome: row.outcome,
+                units: Number(row.units),
+              })),
+            })
+          ).products,
+      }),
+    );
+    return 'recorded' in confirmed ? { refused: 'not_previewed', settlementId, status: confirmed.status } : confirmed;
   }
 
   /**
@@ -186,7 +226,7 @@ export class OrderStockSettlementPreviewService {
       const settlement = await em.findOne(OrderStockSettlement, { id: settlementId }, { refresh: true });
       if (!settlement || settlement.status === 'abandoned') return { refused: 'abandoned', settlementId };
       if (settlement.status !== 'previewing') return this.stored(em, settlement);
-      upperBound ??= await this.upperBound(em, settlement.asOf);
+      upperBound ??= await settlementUpperBound(em, settlement.asOf);
 
       const after = settlement.previewCursor ?? null;
       const batch = await this.nextBatch(em, sentCodes, after, upperBound);
@@ -200,19 +240,9 @@ export class OrderStockSettlementPreviewService {
         );
         continue;
       }
-      const { items } = batch.orders.length > 0 ? await port.classifySentBeforeUpgrade(em, { orders: batch.orders }) : { items: [] };
+      const { items } = batch.orders.length > 0 ? await port.classifySentBeforeUpgrade(em, { orders: batch.orders, runKey: settlementId }) : { items: [] };
       await this.deps.commandBus.run(makeRecordStockSettlementBatchCommand({ settlementId, after, cursor: batch.cursor, items }));
     }
-  }
-
-  /** The earlier of the 0.118.0 upgrade, after which every sending stamps `sent_at`, and the preview's own instant. */
-  private async upperBound(em: EntityManager, asOf: Date): Promise<Date> {
-    const [upgrade] = await em.execute<Array<{ executed_at: Date | string | null }>>(
-      `select min("executed_at") as "executed_at" from "mikro_orm_migrations" where "name" = ?`,
-      [CONSUME_ON_SENT_MIGRATION],
-    );
-    const upgradedAt = upgrade?.executed_at ? new Date(upgrade.executed_at) : asOf;
-    return upgradedAt < asOf ? upgradedAt : asOf;
   }
 
   /**
@@ -256,38 +286,7 @@ export class OrderStockSettlementPreviewService {
     const cursor = covered[covered.length - 1]!.id;
     if (selected.length === 0) return { orders: [], cursor };
 
-    const ids = selected.map((order) => order.id);
-    const synced = await em.execute<Array<{ order_id: string; system: string }>>(
-      `select distinct "order_id", "system" from "order_external_references"
-        where "order_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid) and "state" = 'synced'`,
-      [JSON.stringify(ids)],
-    );
-    const syncedOf = group(synced, (row) => row.order_id);
-    // Read for every order, `sent_at` or not: a second sending makes the moment a window.
-    const transitions = await this.entriesOf([ORDER_STATUS_TRANSITION_ACTION], ids);
-    const placements = await this.entriesOf([ORDER_PLACE_AUDIT_ACTIONS.storefront, ORDER_PLACE_AUDIT_ACTIONS.on_behalf], ids);
-
-    const orders = selected.map((order): SentStockSettlementOrder => {
-      const key = order.id.toLowerCase();
-      const window = sentWindowOf(
-        {
-          placedAt: new Date(order.placed_at),
-          createdAt: new Date(order.created_at),
-          completedAt: order.completed_at === null ? null : new Date(order.completed_at),
-          sentAt: order.sent_at === null ? null : new Date(order.sent_at),
-          transitions: transitions.get(key) ?? [],
-          placements: placements.get(key) ?? [],
-        },
-        sentCodes,
-        upperBound,
-      );
-      return {
-        orderId: order.id,
-        items: (linesOf.get(key) ?? []).map((line) => ({ orderItemId: line.id, productId: line.product_id, variantId: line.variant_id })),
-        syncedSystems: (syncedOf.get(key) ?? []).map((row) => row.system),
-        sentWindow: { from: window.from, to: window.to },
-      };
-    });
+    const orders = await describeSettlementOrders(this.deps.history, em, selected, linesOf, sentCodes, upperBound);
     return { orders, cursor };
   }
 
@@ -339,34 +338,4 @@ export class OrderStockSettlementPreviewService {
     };
   }
 
-  /** The orders' audit entries of `actions`, as the sent moment reads them, by lower-case order id. */
-  private async entriesOf(actions: readonly string[], orderIds: readonly string[]): Promise<Map<string, SentMomentEntry[]>> {
-    const byOrder = new Map<string, SentMomentEntry[]>();
-    for (const action of [...new Set(actions)]) {
-      const entries = await this.deps.history.findByObjectIds({
-        action,
-        // Both a transition and a placement are recorded against the order.
-        objectType: 'order',
-        objectIds: orderIds,
-      });
-      for (const entry of entries) {
-        const status = entry.stateAfter?.['status'];
-        const key = entry.objectId.toLowerCase();
-        byOrder.set(key, [...(byOrder.get(key) ?? []), { actedAt: new Date(entry.actedAt), status: typeof status === 'string' ? status : null }]);
-      }
-    }
-    return byOrder;
-  }
-}
-
-/** Rows grouped by a key, in lower case. */
-function group<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
-  const map = new Map<string, T[]>();
-  for (const row of rows) {
-    const k = key(row).toLowerCase();
-    const list = map.get(k);
-    if (list) list.push(row);
-    else map.set(k, [row]);
-  }
-  return map;
 }

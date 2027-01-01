@@ -89,13 +89,13 @@ export function orderSectionTotals(lines: readonly OrderSummaryLine[]): OrderSec
 /** "3 items · Net 300,00 zł · VAT 69,00 zł · Gross 369,00 zł". */
 export function useOrderSectionSummaryText(): (totals: OrderSectionTotals, currency: string) => string {
   const t = useTranslation('orders');
-  const { tPlural } = useTranslationContext();
+  const { language, tPlural } = useTranslationContext();
   return useMemo(() => {
     return (totals, currency) => {
       const parts = [tPlural('orders', 'lineGroups.summary.items', totals.count)];
-      if (totals.net !== null) parts.push(t('lineGroups.summary.net', { amount: formatMoney(totals.net, currency) }));
-      if (totals.vat !== null) parts.push(t('lineGroups.summary.vat', { amount: formatMoney(totals.vat, currency) }));
-      if (totals.gross !== null) parts.push(t('lineGroups.summary.gross', { amount: formatMoney(totals.gross, currency) }));
+      if (totals.net !== null) parts.push(t('lineGroups.summary.net', { amount: formatMoney(totals.net, currency, language) }));
+      if (totals.vat !== null) parts.push(t('lineGroups.summary.vat', { amount: formatMoney(totals.vat, currency, language) }));
+      if (totals.gross !== null) parts.push(t('lineGroups.summary.gross', { amount: formatMoney(totals.gross, currency, language) }));
       return parts.join(' · ');
     };
   }, [t, tPlural]);

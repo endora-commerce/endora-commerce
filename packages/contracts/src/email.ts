@@ -155,6 +155,27 @@ export interface EmailSentAbout {
   readonly about: { readonly field: string; readonly ids: readonly string[] };
 }
 
+/**
+ * Container name: `emailDeliveryMessageErasurePort`. Owner: `email`.
+ *
+ * Issue #3755 — the delivery records of **one message**, by its message id, lose what they hold about the
+ * person, as {@link EmailDeliveryAnonymizationPort} does for an address: `recipient` becomes
+ * {@link ANONYMIZED_EMAIL_RECIPIENT}, and `subject`, `context` and `detail` become `null`. For a message
+ * sent to an address that was erased just before, such as `newsletter`'s notice that a subscriber was
+ * deleted: matching the address would reach the records of everything else ever sent to it, which are
+ * not the sender's to erase.
+ *
+ * Each record it changed gets one `email_delivery.anonymized` audit entry, with a null actor and no
+ * payload. Answers how many records it changed; idempotent, since a changed record holds no address. The
+ * sender calls it once the message has reached its last state — sent, or given up.
+ *
+ * **Owner off:** there is no such state. `email` declares `activation.nonDeactivatable`, which is why this
+ * name is an ordinary `ctx.di.register`.
+ */
+export interface EmailDeliveryMessageErasurePort {
+  anonymizeForMessage(messageId: string): Promise<number>;
+}
+
 // --- ports -------------------------------------------------------------------
 //
 // Plain TypeScript rather than Zod from here down: these describe in-process

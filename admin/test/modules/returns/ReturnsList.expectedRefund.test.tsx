@@ -88,7 +88,7 @@ describe('ReturnsList — the refund (issue #3800)', () => {
     expect(await refundOf('#CCCCCCCC')).toMatch(/293[.,]60/);
     expect(await refundOf('#DDDDDDDD')).toContain('Nothing due');
     // Issue #905 — what a settlement only lowered is no refund.
-    expect(await refundOf('#EEEEEEEE')).toMatch(/Nothing paid out, 75[.,]88.* less to pay/);
+    expect(await refundOf('#EEEEEEEE')).toMatch(/Nothing paid out, PLN\s75[.,]88.* less to pay/);
     const part = await refundOf('#FFFFFFFF');
     expect(part).toMatch(/5[.,]00/);
     expect(part).not.toMatch(/7[05][.,]88/);

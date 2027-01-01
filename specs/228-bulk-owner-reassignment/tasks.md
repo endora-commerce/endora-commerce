@@ -92,14 +92,14 @@ the new Command in a file of its own. No migration in this slice.
 
 ### Phase A: shared shapes
 
-- [ ] T010 [P] [US5] Failing `CON/record-handovers.test.ts`: the digest gives one entry for B and one per replaced
+- [x] T010 [P] [US5] Failing `CON/record-handovers.test.ts`: the digest gives one entry for B and one per replaced
   person; none for the actor, for an inactive or removed person, or for zero; B's count leaves out what B cannot see;
   a replaced person's count includes what they cannot see; the selection request refuses 0 and 201 records and a
   repeated id.
-- [ ] T011 [US5] `CON/record-handovers.ts`: `HandoverReason` and the outcomes with their `@extensible` marks,
+- [x] T011 [US5] `CON/record-handovers.ts`: `HandoverReason` and the outcomes with their `@extensible` marks,
   `ReassignmentResult`, `HandoverMoveResult`, `HandoverJournal<EM = unknown>` with its entry (PORTS §2), the request
   schemas, `planReassignmentDigest`. Export from the barrel.
-- [ ] T012 [P] [US1] Failing cases in `QR/src/backend/commands/reassign-quote-request-command.test.ts`: the same person
+- [x] T012 [P] [US1] Failing cases in `QR/src/backend/commands/reassign-quote-request-command.test.ts`: the same person
   is `unchanged` with no version, entry or event; another holder than expected is `no_longer_held`; a B without reach
   is `recipient_no_customer_access`; a move raises the version once and sends `rfq.assigned.v1`; the journal is called
   only on a move; an unassigned quote gets B.
@@ -108,22 +108,22 @@ the new Command in a file of its own. No migration in this slice.
 
 ### Phase B: Command, port, endpoint
 
-- [ ] T013 [US1] `QR/src/backend/commands/reassign-quote-request-command.ts`: `makeReassignQuoteRequestCommand` (R-10),
+- [x] T013 [US1] `QR/src/backend/commands/reassign-quote-request-command.ts`: `makeReassignQuoteRequestCommand` (R-10),
   action `quote_request.assign`, `operationId` in the after-state. Move `findVisible` and `lockUnchangedRow` to a shared
   file only if they are not exported yet. `makeAssignQuoteRequestCommand` stays unchanged.
-- [ ] T014 [US1] `QuoteRequestCommandPort.reassign` in `CON/quote-requests.ts` and
+- [x] T014 [US1] `QuoteRequestCommandPort.reassign` in `CON/quote-requests.ts` and
   `QR/src/backend/services/quote-request-command-port.ts` (PORTS §4).
-- [ ] T015 [US1] Failing `BT/contract/quote_requests/bulk-assign.contract.test.ts`: 40 quotes move with one operation
+- [x] T015 [US1] Failing `BT/contract/quote_requests/bulk-assign.contract.test.ts`: 40 quotes move with one operation
   id and their creators are unchanged; hidden, deleted and unknown ids get equal answers and the others move; `403`
   without `rfqs:handle`; `422` for an inactive B and nothing written; a record the actor loses sight of by moving it is
   counted as moved.
-- [ ] T016 [US1] `QR/src/backend/services/quote-bulk-assign-service.ts` and the route `POST
+- [x] T016 [US1] `QR/src/backend/services/quote-bulk-assign-service.ts` and the route `POST
   …/quote-requests/bulk/assign` in `QR/src/backend/routes.admin.ts`, registered before `/:id`.
-- [ ] T017 [US5] Failing case in `BT/integration/quote_requests/bulk-assign.test.ts`: 60 quotes give B one unread entry
+- [x] T017 [US5] Failing case in `BT/integration/quote_requests/bulk-assign.test.ts`: 60 quotes give B one unread entry
   and A one, neither names a quote, and none is written when `admin_notifications` is off while the quotes still move.
-- [ ] T018 [US5] The digest entries, written after the last record: `titleMessage` and `bodyMessage` with their English
+- [x] T018 [US5] The digest entries, written after the last record: `titleMessage` and `bodyMessage` with their English
   beside them (R-13), `sourceModuleId`, a link to `/quote-requests?scope=mine`.
-- [ ] T019 [US1] Concurrency case in the same file: two bulk requests over the same quotes to B and to C leave each
+- [x] T019 [US1] Concurrency case in the same file: two bulk requests over the same quotes to B and to C leave each
   quote with one of them, and the loser reports `no_longer_held`.
 
 **Verification**: the route's answers and permissions, contract layer; bell entries and the race, integration layer.
@@ -131,18 +131,18 @@ FR-019, FR-024, FR-027, FR-028, SC-003.
 
 ### Phase C: history
 
-- [ ] T020 [US1] Failing cases in `QR/src/backend/services/history/history-projection.test.ts`: an assignment entry
+- [x] T020 [US1] Failing cases in `QR/src/backend/services/history/history-projection.test.ts`: an assignment entry
   shows both people and the actor; one with `operationId` says it was part of a bulk change; entries older than the
   oldest event of a cut page are left out.
-- [ ] T021 [US1] `RfqAdminService.history` merges `quote_request.assign` entries from the audit port (R-12); a new entry
+- [x] T021 [US1] `RfqAdminService.history` merges `quote_request.assign` entries from the audit port (R-12); a new entry
   kind in `CON/quote-requests.ts`; `QR/src/admin/pages/RfqHistory.tsx` draws it. No new `quote_request_events` type.
-- [ ] T022 [US1] Failing case in `BT/integration/quote_requests/bulk-assign.test.ts`: an assignment does not move the
+- [x] T022 [US1] Failing case in `BT/integration/quote_requests/bulk-assign.test.ts`: an assignment does not move the
   quote's expiry, and the customer's history does not show it.
-- [ ] T023 [P] Add `operationId` to the key list in `QR/src/backend/services/quote-request-audit-state.ts` and its test.
+- [x] T023 [P] Add `operationId` to the key list in `QR/src/backend/services/quote-request-audit-state.ts` and its test.
   `BT/integration/quote_requests/audit-state-sentinels.test.ts:317` stays green unchanged.
-- [ ] T024 [P] Off-state: extend the module's off-state test with the new route (`503 MODULE_DISABLED`).
-- [ ] T025 Perf case `BT/perf/quote_requests/bulk-assign.bench.ts`: 200 quotes under 10 s.
-- [ ] T026 Close (contracts, quote_requests). "After upgrading:" assignments now appear in a quote's history, earlier
+- [x] T024 [P] Off-state: extend the module's off-state test with the new route (`503 MODULE_DISABLED`).
+- [x] T025 Perf case `BT/perf/quote_requests/bulk-assign.bench.ts`: 200 quotes under 10 s.
+- [x] T026 Close (contracts, quote_requests). "After upgrading:" assignments now appear in a quote's history, earlier
   ones included (finding F-2).
 
 **Verification**: the history page, unit layer for the projection, integration for expiry and the customer's view.

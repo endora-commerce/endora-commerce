@@ -1,3 +1,4 @@
+import { formatPercent } from '@endora-commerce/admin-kit/lib';
 import type { VatSummaryRow } from '@endora-commerce/contracts';
 
 /** The amounts of an order, or of the preview of one being placed, as the API answers them. */
@@ -31,6 +32,7 @@ export interface OrderTotalRow {
 export function orderTotalRows(
   order: OrderAmounts,
   t: (key: string, params?: Record<string, string>) => string,
+  language: string,
   options: { discountSuffix?: string } = {},
 ): OrderTotalRow[] {
   const surcharge = order.paymentSurcharge ?? 0;
@@ -52,7 +54,7 @@ export function orderTotalRows(
     ...(order.vatRows
       ? order.vatRows.map((row) => ({
           key: `vat-${row.taxRate}`,
-          label: t('orderDetail.totals.vatAtRate', { rate: `${Number((row.taxRate * 100).toFixed(2))}%` }),
+          label: t('orderDetail.totals.vatAtRate', { rate: formatPercent(row.taxRate, language) }),
           amount: row.vatAmount,
         }))
       : [{ key: 'vat', label: t('orderDetail.totals.tax'), amount: order.taxTotal }]),

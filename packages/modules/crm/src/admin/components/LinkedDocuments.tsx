@@ -125,7 +125,7 @@ export function LinkedDocuments(props: LinkedDocumentsProps): ReactNode {
         label: order.businessId,
         description: `${orderStatusLabel(order.status, orderStatuses, language)} · ${moneyLabel(
           String(order.total),
-          order.currency,
+          order.currency, language,
         )}`,
       }));
   }, [found, orderLinks, orderStatuses, language]);
@@ -234,7 +234,7 @@ export function LinkedDocuments(props: LinkedDocumentsProps): ReactNode {
                     ) : null}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {item.available ? moneyLabel(item.total, item.currency ?? opportunity.currency) : null}
+                    {item.available ? moneyLabel(item.total, item.currency ?? opportunity.currency, language) : null}
                   </TableCell>
                   <TableCell>
                     {canLink ? (

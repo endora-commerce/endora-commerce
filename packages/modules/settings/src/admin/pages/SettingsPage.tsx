@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { StickyFormActions, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import type {
   SalesChannelListResponse,
@@ -78,6 +78,10 @@ export function SettingsPage(): ReactNode {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Record<string, string>>({});
+  // Issue #3777 — a refused save's `details[].path`, per setting, for a
+  // contributed structured editor to show at its fields. Kept until the setting
+  // saves, its changes are discarded or "Editing for" changes.
+  const [saveErrors, setSaveErrors] = useState<Record<string, Readonly<Record<string, string>>>>({});
   const [saving, setSaving] = useState(false);
   const [resettingCode, setResettingCode] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -290,6 +294,7 @@ export function SettingsPage(): ReactNode {
       return out;
     });
     setConflicts({});
+    setSaveErrors({});
   }, [groups, channelContext]);
 
   // A staged change is asked about before a link, the browser's Back / Forward,
@@ -307,6 +312,7 @@ export function SettingsPage(): ReactNode {
       channelContextRef.current = next;
       setChannelContext(next);
       setConflicts({});
+      setSaveErrors({});
       // Re-baseline every draft for the new context.
       setDrafts(() => {
         const out: Record<string, SettingDraft> = {};
@@ -380,6 +386,7 @@ export function SettingsPage(): ReactNode {
     setError(null);
     setInfo(null);
     const newConflicts: Record<string, string> = {};
+    const newSaveErrors: Record<string, Readonly<Record<string, string>>> = {};
     const savedCodes = new Set<string>();
 
     // A setting judged with another one of the same Save (issue #3920: a strategy and its list of
@@ -418,6 +425,8 @@ export function SettingsPage(): ReactNode {
             newConflicts[s.code] =
               err instanceof ApiError ? err.envelope.error.message : 'Save failed.';
           }
+          const byPath = fieldErrorsOf(err);
+          if (byPath !== null) newSaveErrors[s.code] = byPath;
         }
       }
       pending = savedCodes.size > savedBefore ? refused : [];
@@ -435,6 +444,11 @@ export function SettingsPage(): ReactNode {
     setConflicts((prev) => ({
       ...Object.fromEntries(Object.entries(prev).filter(([code]) => !savedCodes.has(code))),
       ...newConflicts,
+    }));
+    // Every setting this save tried says only what this save said about it.
+    setSaveErrors((prev) => ({
+      ...Object.fromEntries(Object.entries(prev).filter(([code]) => !allDirtySettings.some((s) => s.code === code))),
+      ...newSaveErrors,
     }));
     if (savedCodes.size > 0) {
       // What an accepted confirmation set in motion, in the owner's words
@@ -564,7 +578,8 @@ export function SettingsPage(): ReactNode {
         )}
       </div>
 
-      <div className={cn('space-y-4', totalDirtyCount > 0 && 'pb-24')}>
+      {/* Below 1024 px the save bar is fixed to the bottom of the screen: room for it under the last group. */}
+      <div className={cn('space-y-4', totalDirtyCount > 0 && 'max-lg:pb-36')}>
         {loading && (
           <p className="text-sm text-muted-foreground">{t('state.loading')}</p>
         )}
@@ -678,6 +693,7 @@ export function SettingsPage(): ReactNode {
                                   // Only a switched-off module's row is faded.
                                   dimmed={s.editable === false && s.missingWritePermission === undefined}
                                   {...(rowReasonId !== undefined ? { readOnlyReasonId: rowReasonId } : {})}
+                                  {...(saveErrors[s.code] !== undefined ? { saveErrors: saveErrors[s.code] } : {})}
                                   onChange={(patch) => patchDraft(s.code, patch)}
                                   onCopyCode={() => void onCopyCode(s.code)}
                                   onReset={() => void resetSetting(s.code)}
@@ -696,39 +712,48 @@ export function SettingsPage(): ReactNode {
       </div>
 
       {totalDirtyCount > 0 && (
-        <div
-          role="region"
-          aria-label={tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6 lg:px-8"
-        >
-          <span className="mr-auto text-sm text-muted-foreground">
-            {channelContext !== null
-              ? `${t('context.channelOverride', { code: channelContext })} · ${tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}`
-              : tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={discardAll}
-            disabled={saving}
-          >
-            {t('actions.discard')}
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => void saveAll()}
-            disabled={saving}
-          >
-            {saving
-              ? t('actions.saveAll') + '…'
-              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
-          </Button>
+        // `contents`: the landmark has no box of its own, so the bar still sticks within the page.
+        <div role="region" aria-label={tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)} className="contents">
+          <StickyFormActions
+            desktop="sticky"
+            dirtyCount={totalDirtyCount}
+            {...(channelContext !== null ? { note: t('context.channelOverride', { code: channelContext }) } : {})}
+            secondary={
+              <Button variant="outline" size="sm" onClick={discardAll} disabled={saving}>
+                {t('actions.discard')}
+              </Button>
+            }
+            primary={
+              <Button size="sm" onClick={() => void saveAll()} disabled={saving}>
+                {saving
+                  ? t('actions.saveAll') + '…'
+                  : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
+              </Button>
+            }
+          />
         </div>
       )}
       {confirmDialog}
       {guard.dialog}
     </>
   );
+}
+
+/**
+ * Issue #3777 — a `422 VALIDATION_FAILED` refusal's `details[].path` → `issue`,
+ * the paths that name a field only; `null` for any other failure, or one that
+ * names none.
+ */
+function fieldErrorsOf(err: unknown): Readonly<Record<string, string>> | null {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== 'VALIDATION_FAILED') return null;
+  const details = err.envelope.error.details;
+  if (!Array.isArray(details)) return null;
+  const out: Record<string, string> = {};
+  for (const detail of details) {
+    if (detail.path === '' || out[detail.path] !== undefined) continue;
+    out[detail.path] = detail.issue ?? '';
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /** The page's read-only notice, which describes every row it locks (issue #3238). */

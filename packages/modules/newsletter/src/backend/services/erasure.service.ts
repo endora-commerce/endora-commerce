@@ -1,9 +1,12 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { makeEraseSubscribersForAccountCommand } from '../commands/erase-subscribers-for-account.command.js';
+import { makeEraseSubscribersForAccountCommand, type EraseSubscribersForAccountResult } from '../commands/erase-subscribers-for-account.command.js';
 import type { NewsletterAccountLinkService } from './account-link.service.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
+import { erasureFailureReason, type NewsletterErasureNotices } from './erasure-notice.service.js';
+import type { SubscriberErasureArchive } from './subscriber-consent-proofs.js';
 
 export const NEWSLETTER_ERASE_FOR_ACCOUNT_REASON = 'newsletter: erase the subscribers of an anonymised customer account';
 
@@ -18,6 +21,10 @@ export interface NewsletterErasureServiceDeps {
    * carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
   readonly erasure: ErasureGrant;
+  /** Issue #3755 — the archive of e-mail consents the erased subscribers' consents go to. */
+  readonly proofs: SubscriberErasureArchive;
+  /** Issue #3755 — the notices the erasure queued, sent after its commit. */
+  readonly notices: Pick<NewsletterErasureNotices, 'dispatch' | 'queue'>;
 }
 
 /**
@@ -32,9 +39,13 @@ export interface NewsletterErasureServiceDeps {
  *   the sweep);
  * - **the pass** — once a day the platform asks for the distinct owning
  *   account ids of `newsletter_subscribers` ({@link accounts}) and hands back
- *   those that are anonymised or have no record ({@link erase}), also while the
+ *   those that are anonymised or have no record ({@link eraseInPass}), also while the
  *   newsletter is off (`ctx.erasurePass`, issue #3915). It is state-based, so an
  *   anonymisation whose event nobody heard here is caught.
+ *
+ * Every consent of the erased subscribers is kept as proof in the archive of
+ * e-mail consents first, and each address that is due one is told once after
+ * the commit (issue #3755).
  *
  * Subscribers are matched by owner only, never by address: an anonymous
  * subscriber with the same address is not the account's. One whose address
@@ -46,7 +57,11 @@ export class NewsletterErasureService {
 
   /** The event subscriber's body. Answers how many subscribers went. */
   async eraseForAccount(customerAccountId: string): Promise<number> {
-    return withSystemScope(NEWSLETTER_ERASE_FOR_ACCOUNT_REASON, () => this.erase(customerAccountId));
+    return withSystemScope(NEWSLETTER_ERASE_FOR_ACCOUNT_REASON, async () => {
+      const result = await this.#run(customerAccountId, this.deps);
+      await this.deps.notices.dispatch(result.noticeIds);
+      return result.deletedSubscribers;
+    });
   }
 
   /**
@@ -64,13 +79,30 @@ export class NewsletterErasureService {
     return rows[0]?.any === true;
   }
 
-  /** One account's subscribers, in the scope the caller is in; the pass brings `links` of its own. Answers how many went. */
-  async erase(customerAccountId: string, links = this.deps.links): Promise<number> {
+  /**
+   * One account's subscribers, as the pass asks for it, with the ports it was handed. Its error says why by a
+   * code only: the platform logs it, and the error itself can quote the address. Notices are left to their
+   * queue, never sent here: a pass writes its own module's data, and a message writes the delivery log.
+   */
+  async eraseInPass(
+    customerAccountId: string,
+    pass: Pick<NewsletterErasureServiceDeps, 'links' | 'proofs'> & { readonly sendsNotices: boolean },
+  ): Promise<number> {
+    try {
+      const result = await this.#run(customerAccountId, pass);
+      if (pass.sendsNotices) await this.deps.notices.queue(result.noticeIds);
+      return result.deletedSubscribers;
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      throw new Error(`newsletter: the subscribers of an anonymised account were not erased: ${erasureFailureReason(error)}`);
+    }
+  }
+
+  async #run(customerAccountId: string, { links, proofs }: Pick<NewsletterErasureServiceDeps, 'links' | 'proofs'>): Promise<EraseSubscribersForAccountResult> {
     const keep = await links.releaseHeldByAnother(customerAccountId);
-    const result = await this.deps.commandBus.run(
-      makeEraseSubscribersForAccountCommand({ customerAccountId, keep, erasure: this.deps.erasure }),
+    return this.deps.commandBus.run(
+      makeEraseSubscribersForAccountCommand({ customerAccountId, keep, erasure: this.deps.erasure, archive: proofs }),
     );
-    return result.deletedSubscribers;
   }
 
   /** The next page of distinct owning account ids after `after`, in id order (keyset paging). */

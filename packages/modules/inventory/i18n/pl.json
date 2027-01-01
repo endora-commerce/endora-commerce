@@ -46,7 +46,7 @@
   "actions.importStock.keywords": "stany, magazyn",
   "settingGroups.inventory.name": "Stany magazynowe",
   "settingLabels.inventory.low_stock_alert_recipient_email.name": "Adres e-mail odbiorcy alertów o niskim stanie",
-  "settingLabels.inventory.low_stock_alert_recipient_email.description": "Adres alertów o niskim stanie. Gdy pusty, używana jest zmienna INVENTORY_LOW_STOCK_RECIPIENT; bez niej alert nie jest wysyłany.",
+  "settingLabels.inventory.low_stock_alert_recipient_email.description": "Dostaje alerty o niskim stanie; liczy się wartość kanału domyślnego. Gdy pusty: INVENTORY_LOW_STOCK_RECIPIENT, a bez niej brak alertów.",
   "settingLabels.inventory.enabled.name": "Magazyn włączony",
   "settingLabels.inventory.display_mode.name": "Sposób pokazywania stanu w sklepie",
   "settingLabels.inventory.display_mode.description": "Jak karty i strony produktów pokazują stan: exact, band lub available_or_not.",

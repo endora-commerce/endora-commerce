@@ -841,6 +841,10 @@ export async function composeTestServer(
  */
 export async function teardownTestServer(handle: TestServerHandle): Promise<void> {
   await handle.app.close();
+  // As `composition.dispose()` does: the event handlers a test left running finish while the
+  // container still resolves. Without it they fail after the file has ended, and a line they log
+  // then ends the whole run with vitest's `EnvironmentTeardownError`.
+  await handle.eventBus.drain();
   // Runs every registration's disposer and drops the resolution cache, so a
   // file's composed services do not outlive its server.
   await handle.container.dispose();

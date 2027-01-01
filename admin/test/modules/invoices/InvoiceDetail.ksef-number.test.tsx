@@ -118,3 +118,11 @@ describe('InvoiceDetail — the KSeF number row (134 T137)', () => {
     expect(screen.queryByText(LABEL)).toBeNull();
   });
 });
+
+describe('InvoiceDetail — its dates', () => {
+  it('writes the sale date as it writes the date of issue', async () => {
+    await renderDetail(null);
+    expect(screen.queryByText('2026-09-26')).toBeNull();
+    expect(screen.getAllByText('Sep 26, 2026')).toHaveLength(2);
+  });
+});

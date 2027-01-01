@@ -240,7 +240,7 @@ describe('ReturnDetail — a return of an order with no recorded payment (#3757)
     stub({ ...RECEIVED, statusCode: 'resolved', resolutionType: 'refund', amountDueLowered: 12.3, orderId: 'o9', owedAfterPayment: true }, PREFILL);
     render();
     const label = await screen.findByText('detail.paymentMissing.label');
-    expect(label.nextElementSibling).toHaveTextContent(/^12[.,]30/);
+    expect(label.nextElementSibling).toHaveTextContent(/^PLN\s12[.,]30/);
     expect(screen.getByRole('link', { name: 'detail.paymentMissing.owedLink' })).toHaveAttribute('href', '/orders/o9');
   });
 });

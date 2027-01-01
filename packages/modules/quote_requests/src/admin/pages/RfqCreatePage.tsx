@@ -48,7 +48,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
-import { createPricePrefillQueue, type PricePrefillQueue } from '../lib/price-prefill-queue';
+import { createPricePrefillQueue, type PricePrefillQueue } from '../lib/price-prefill-queue.js';
 import { resolveCustomerPriceChunk } from '../reference-view.js';
 import { SectionSummary, sectionTotals, useQuoteLineGroupLabels, useSectionSummaryText } from '../line-groups.js';
 import { quoteNet } from '../quote-totals.js';

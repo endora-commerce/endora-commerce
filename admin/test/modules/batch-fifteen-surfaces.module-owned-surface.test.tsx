@@ -294,6 +294,9 @@ const SUBJECTS: readonly Subject[] = [
       // this batch records, and the reason `routes` is a pair.
       ['/orders/new', 'orders:write'],
       ['/orders/statuses', 'orders:read'],
+      // Issue #3898 — settling the stock of orders sent before the upgrade: not in the sidebar,
+      // opened by the code every route behind it enforces.
+      ['/orders/stock-settlement', 'inventory:write'],
       ['/orders/:id', 'orders:read'],
     ],
     navTargets: ['/orders', '/orders/new', '/orders/statuses'],
@@ -516,7 +519,9 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     // the whole surface moving, and a registry that dropped a route would leave
     // the landing screen answering and the rest on the admin's not-found page.
     presentModules = new Set([subject.module]);
-    permissions = new Set([...codesFor(subject), subject.nearMiss]);
+    // Every code a route of the module is opened by: `/orders/stock-settlement` opens on
+    // `inventory:write`, which `orders` co-declares (issue #3898).
+    permissions = new Set([...codesFor(subject), subject.nearMiss, ...subject.routes.flatMap(([, code]) => code)]);
     for (const [pattern] of subject.routes) {
       const rendered = renderAt(concreteUrl(pattern));
       // The screen's own content is behind a `React.lazy` boundary and a

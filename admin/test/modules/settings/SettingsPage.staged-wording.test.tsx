@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SettingDto, SettingGroupDto } from '@endora-commerce/contracts';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import settingsPl from '../../../../packages/modules/settings/i18n/pl.json';
+import { shippedCoreBundle } from '../../helpers/core-bundle';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 
 /**
@@ -88,7 +89,7 @@ async function stageOne(): Promise<void> {
       </MemoryRouter>,
       { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['settings', 'fixture_mod'] }) },
     ),
-    { settings: settingsPl },
+    { ...shippedCoreBundle('pl'), settings: settingsPl },
     { language: 'pl' },
   );
   fireEvent.click(await screen.findByRole('switch', { name: 'Enforced' }));
