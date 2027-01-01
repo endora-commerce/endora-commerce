@@ -89,9 +89,10 @@ export interface IssueInvoiceOptions {
 export interface CapturedPaymentsLookup {
   /**
    * `reportedOfPaidByHand`: `PaymentRecord`'s, summed (issue #3819). `returnedOutside`: what an operator
-   * gave back of a payment above the lowered amount (issue #3765).
+   * gave back of a payment above the lowered amount (issue #3765). `paymentStatus` is the order's:
+   * `paymentsCountedFor` says which payments count.
    */
-  capturedFor(orderId: string): Promise<{ captured: string; refunded: string; reportedOfPaidByHand?: string; returnedOutside?: string } | null>;
+  capturedFor(orderId: string, paymentStatus: string): Promise<{ captured: string; refunded: string; reportedOfPaidByHand?: string; returnedOutside?: string } | null>;
 }
 
 /**
@@ -448,7 +449,7 @@ export class InvoiceService {
       orderTotal: order.total,
       paymentStatus: order.paymentStatus,
       paymentKind: order.paymentMethodSnapshot?.kind ?? null,
-      payments: (await this.capturedPayments?.capturedFor(orderId)) ?? null,
+      payments: (await this.capturedPayments?.capturedFor(orderId, order.paymentStatus)) ?? null,
       returnRefunds: (await this.returnRefunds?.refundsFor(orderId)) ?? [],
       // Issues #2754 (owner ruling Q2), #2787 — the refund a complaint's or a
       // return's correction after this invoice documents is not netted out of

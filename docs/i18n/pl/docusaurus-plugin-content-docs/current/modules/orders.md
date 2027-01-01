@@ -30,6 +30,8 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | administrator | Wycofuje oznaczenie zwrotu ustawione ręcznie: zamówienie jest znów opłacone (`orders:write`, w dzienniku audytu) |
 | `POST /api/v1/admin/orders/:id/overpayment-returns` | administrator | Zapisuje, że oddano różnicę, którą klient zapłacił ponad obniżoną kwotę albo drugą płatnością: `amount`, `returnedOn` (`orders:write`, w dzienniku audytu) |
 | `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | administrator | Wycofuje taki wpis (`orders:write`, w dzienniku audytu) |
+| `POST /api/v1/admin/orders/:id/extra-payment-returns` | administrator | Zapisuje dzień, w którym inną drogą oddano płatność z bramki za zamówienie oznaczone ręcznie jako opłacone: `returnedOn` (`orders:write`, w dzienniku audytu) |
+| `DELETE /api/v1/admin/orders/:id/extra-payment-returns/:returnId` | administrator | Wycofuje taki wpis (`orders:write`, w dzienniku audytu) |
 
 Kod po stronie serwera zmienia zamówienie przez `orderCommandPort` (zob. *Zapisy po stronie
 serwera* niżej).
@@ -457,6 +459,26 @@ Zamówienie, które operator oznaczył jako opłacone, nie pokazuje należnej kw
 Zanim nieopłacone zamówienie zostanie oznaczone jako opłacone, okno pokazuje też pieniądze, które operator płatności
 zgłosił, ale których nie zaksięgowano, bo ich kwota różni się od należnej.
 
+### Oznaczone ręcznie jako opłacone i opłacone przez bramkę {#paid-by-hand-too}
+
+Gdy przez bramkę wpłynie płatność za zamówienie, które operator albo integracja oznaczyła już jako opłacone,
+zamówienie informuje, że stało się jedno i drugie, i podaje kwotę z bramki. Nie pisze, że coś się klientowi należy,
+bo oznaczenie nie ma kwoty: klient mógł zapłacić dwa razy, ale oznaczenie mogło też dotyczyć tej samej płatności.
+Operator sprawdza to i robi jedną z dwóch rzeczy:
+
+- zwraca płatność u operatora płatności;
+- oddaje pieniądze inną drogą i zapisuje **dzień** zwrotu pod statusem zamówienia. Kwoty się nie zapisuje i żadna
+  kwota na fakturze się nie zmienia. Wpis można wycofać. Gdy takiej płatności już nie ma, wpis jest odrzucany
+  (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `no_extra_payment`).
+
+Pełny zwrot u operatora płatności oznacza zamówienie jako zwrócone i je wstrzymuje, tak jak każdy inny. Zamówienie
+podaje wtedy powód. Jeśli druga wpłata klienta nadal jest w sklepie, osoba z prawem zmiany zamówienia potwierdza to
+przyciskiem **Oznacz jako opłacone: druga wpłata klienta nadal jest u nas**
+(`DELETE /api/v1/admin/orders/:id/refund-mark`). Zamówienie jest znów opłacone i pozostaje wstrzymane, dopóki operator
+nie zmieni jego statusu. Faktura wystawiona później traktuje zamówienie jako opłacone, a samo zamówienie można potem
+ponownie oznaczyć jako zwrócone. Bez tej odpowiedzi zamówienie zostaje zwrócone. Przycisku nie ma, gdy zwrotu
+dokonano w ramach sprawy zwrotu towaru, bo towar wrócił.
+
 ### Oznaczenie zwrotu {#the-refunded-mark}
 
 Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
@@ -482,7 +504,8 @@ może je ustawić (`orders:write`). Zamówienie jest znów opłacone, historia z
 (`order.refund_mark_withdraw`), a `order.payment_status_changed.v1` jest ogłaszane z `from: refunded`
 i `to: paid`. Kredyt nie jest ani zwalniany, ani zajmowany. Oznaczenie można potem ustawić ponownie.
 
-Zamówienie, którego płatność została **w całości zwrócona przez bramkę**, nie ma oznaczenia
+Poza zamówieniem [oznaczonym też ręcznie jako opłacone](#paid-by-hand-too) zamówienie, którego płatność
+została **w całości zwrócona przez bramkę**, nie ma oznaczenia
 operatora, więc nie ma czego wycofać: odpowiedź to `409` `payment_refund_recorded`, a strona nie
 pokazuje przycisku. Gdy `payments` jest wyłączone, nie można tego sprawdzić i wycofanie jest dozwolone.
 

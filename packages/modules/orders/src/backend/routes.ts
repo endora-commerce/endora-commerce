@@ -11,6 +11,7 @@ interface OrderStockView {
 const DEFAULT_ORDER_STOCK_VIEW: OrderStockView = { settings: DEFAULT_ORDER_STOCK_SETTINGS, inventoryPresent: () => true };
 import {
   lineAmountHalfUp,
+  recordExtraPaymentReturnRequestSchema,
   recordOverpaymentReturnRequestSchema,
   adminAddOrderCommentRequestSchema,
   adminCreateOrderRequestSchema,
@@ -126,7 +127,7 @@ export interface OrdersDeps {
   /** Issue #3757 — what settled returns left to pay. */
   orderAmountDue: Pick<OrderAmountDueService, 'of' | 'secondPayment' | 'unmatchedPayments'>;
   /** Issue #3765 — what an operator gave back of a payment above the lowered amount. */
-  orderOverpaymentReturns: Pick<OrderOverpaymentReturnService, 'record' | 'withdraw'>;
+  orderOverpaymentReturns: Pick<OrderOverpaymentReturnService, 'record' | 'withdraw' | 'recordExtraPayment' | 'withdrawExtraPayment'>;
   /** Issue #3841 — which statuses count as sent, and whether sent pieces leave the stock. */
   orderStockSettings?: OrderStockSettings;
   /**
@@ -1503,6 +1504,27 @@ export async function registerOrderRoutes(
     async (request) => {
       const order = await loadScopedAdminOrder(request.params.id);
       await deps.orderOverpaymentReturns.withdraw(order, request.params.returnId);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
+    },
+  );
+
+  // --- A payment beside the mark by hand, given back another way (issue #3952) ---
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/extra-payment-returns',
+    { preHandler: requireAdmin('orders:write'), schema: { body: recordExtraPaymentReturnRequestSchema } },
+    async (request) => {
+      const order = await loadScopedAdminOrder(request.params.id);
+      await deps.orderOverpaymentReturns.recordExtraPayment(order, recordExtraPaymentReturnRequestSchema.parse(request.body));
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
+    },
+  );
+
+  app.delete<{ Params: { id: string; returnId: string } }>(
+    '/api/v1/admin/orders/:id/extra-payment-returns/:returnId',
+    { preHandler: requireAdmin('orders:write') },
+    async (request) => {
+      const order = await loadScopedAdminOrder(request.params.id);
+      await deps.orderOverpaymentReturns.withdrawExtraPayment(order, request.params.returnId);
       return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
     },
   );

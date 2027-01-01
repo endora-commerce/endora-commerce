@@ -116,8 +116,9 @@ to the customer. That goes away in either of two ways:
 
 A sum that a settled return took off the order is shown apart, so each is said once; the
 record covers that sum first. For a payment that arrives after the order was refunded or
-cancelled, the tabs say how much came in since and is owed. An order an operator had marked as paid by
-hand has one payment on it, so only the bell tells of the second one. With the
+cancelled, the tabs say how much came in since and is owed. Of an order an operator had marked
+as paid by hand, they say that both happened and call nothing owed (see *Marked as paid by hand and paid
+through the gateway* on the `orders` page). With the
 `admin_notifications` module off, only the two tabs say it.
 
 ## Refusals

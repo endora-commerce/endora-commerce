@@ -82,7 +82,7 @@ const BUNDLE = passthroughBundle('core', [
 
 const ORDERS_BUNDLE = {
   orders: {
-    ...passthroughBundle('orders', ['amountDue.lowered', 'amountDue.due', 'overpayment.amount', 'overpayment.day', 'overpayment.record', 'overpayment.recorded', 'overpayment.returned', 'overpayment.withdraw.action', 'overpayment.withdraw.title', 'overpayment.withdraw.message']).orders,
+    ...passthroughBundle('orders', ['amountDue.lowered', 'amountDue.due', 'overpayment.amount', 'overpayment.day', 'overpayment.record', 'overpayment.recorded', 'overpayment.returned', 'overpayment.withdraw.action', 'overpayment.withdraw.title', 'overpayment.withdraw.message', 'paidByHandToo.open', 'paidByHandToo.day', 'paidByHandToo.record', 'paidByHandToo.returned']).orders,
     'amountDue.beforePaid': 'lowered {lowered}, due {due} of {total}',
     'amountDue.overpaid': 'paid {paid}, owed {owed}',
     'secondPayment.owed': 'twice {paid} for {due}, owed {owed}',
@@ -269,5 +269,31 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     renderDetail(paymentStatus);
     expect(await screen.findByText(said)).toBeInTheDocument();
     expect(screen.getByLabelText(/overpayment\.amount/)).toHaveValue('200');
+  });
+
+  it('says that the order was paid by hand and through the gateway, and records the day alone (#3952)', async () => {
+    secondPayment = { paid: 300, due: 300, byHand: { paid: 300, state: 'open' } };
+    renderDetail('paid');
+    expect(await screen.findByText('paidByHandToo.open')).toBeInTheDocument();
+    expect(screen.queryByLabelText('overpayment.amount')).toBeNull();
+    fireEvent.change(screen.getByLabelText('paidByHandToo.day'), { target: { value: '2026-12-30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'paidByHandToo.record' }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/extra-payment-returns', { returnedOn: '2026-12-30' }));
+  });
+
+  it('lists the recorded return with its withdrawal, and asks for nothing more (#3952)', async () => {
+    secondPayment = { paid: 300, due: 300, byHand: { paid: 300, state: 'returned', returns: [{ id: 'r1', returnedOn: '2026-12-30' }] } };
+    renderDetail('paid');
+    expect(await screen.findByText('paidByHandToo.returned')).toBeInTheDocument();
+    expect(screen.queryByText('paidByHandToo.open')).toBeNull();
+    expect(screen.queryByLabelText('paidByHandToo.day')).toBeNull();
+    expect(screen.getByRole('button', { name: /overpayment\.withdraw\.action/ })).toBeInTheDocument();
+  });
+
+  it('only tells it to a reader who may not change the order (#3952)', async () => {
+    secondPayment = { paid: 300, due: 300, byHand: { paid: 300, state: 'open' } };
+    renderDetail('paid', ['orders:read']);
+    expect(await screen.findByText('paidByHandToo.open')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'paidByHandToo.record' })).toBeNull();
   });
 });

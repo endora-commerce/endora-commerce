@@ -144,8 +144,12 @@ export interface PaymentRecord {
    * string, given by `listByOrderId`. Absent: none.
    */
   reportedOfPaidByHand?: string;
-  /** Issue #3807 — what had ended the order before the payment arrived, so its money is to be given back. */
-  receivedAfter?: 'refund' | 'cancellation';
+  /**
+   * Issue #3807 — what had ended the order before the payment arrived, so its money is to be given back.
+   * `paid_by_hand` (issue #3952): an operator or an integration had marked the order as paid, and no other
+   * payment held money. Nothing is known to be owed then: the mark holds no sum.
+   */
+  receivedAfter?: 'refund' | 'cancellation' | 'paid_by_hand';
   currency: string;
   paidAt: Date | null;
   externalReference: string | null;
@@ -323,6 +327,18 @@ export interface ReceivePaymentResult {
    * `idempotent: true` and records nothing new.
    */
   settlementMismatch?: ReceivePaymentSettlementMismatch;
+}
+
+/**
+ * The captured payments an order's money is counted by, on its invoice and under its *refunded* mark
+ * alike. Issue #3952: of an order that is paid, a payment that arrived beside a mark by hand and was
+ * refunded in full is left out. The other payment, which is on no record, is the one that pays for it.
+ */
+export function paymentsCountedFor<P extends Pick<PaymentRecord, 'status' | 'receivedAfter'>>(payments: readonly P[], orderPaymentStatus: string): P[] {
+  return payments.filter((payment) => {
+    if (payment.status === 'refunded') return !(orderPaymentStatus === 'paid' && payment.receivedAfter === 'paid_by_hand');
+    return payment.status === 'paid' || payment.status === 'partially_refunded';
+  });
 }
 
 /** What a gateway reports when a provider reflects a refund back to us. */

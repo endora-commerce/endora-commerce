@@ -375,6 +375,19 @@ export const orderSecondPaymentSchema = z.object({
   /** How much of the rest an operator recorded as given back by hand; absent when it is nothing. */
   returnedOutside: z.number().finite().positive().optional(),
   receivedAfter: z.enum(['refund', 'cancellation']).optional(),
+  /**
+   * Issue #3952 — the order was marked as paid by hand and then paid through the gateway. `paid` is the
+   * gateway's money alone, and never part of `owed`: the mark holds no sum. `open`: to be looked at.
+   * `returned`: an operator recorded that it was given back another way. `refunded`: the gateway gave
+   * it back in full and the order is refunded, until an operator says that the other payment is there.
+   */
+  byHand: z
+    .object({
+      paid: z.number().finite().positive(),
+      state: z.enum(['open', 'returned', 'refunded']),
+      returns: z.array(z.object({ id: uuidSchema, returnedOn: calendarDateSchema })).optional(),
+    })
+    .optional(),
   /** The records of the order, as `OrderAmountDue.overpaymentReturns` lists them. */
   returns: z
     .array(z.object({ id: uuidSchema, amount: z.number().finite().positive(), returnedOn: calendarDateSchema }))
@@ -995,9 +1008,16 @@ export const recordOverpaymentReturnRequestSchema = z
   .strict();
 export type RecordOverpaymentReturnRequest = z.infer<typeof recordOverpaymentReturnRequestSchema>;
 
+/**
+ * `POST /api/v1/admin/orders/:id/extra-payment-returns` (issue #3952) — an operator records that the
+ * gateway's payment of an order marked as paid by hand was given back another way. No sum: none is known to be owed.
+ */
+export const recordExtraPaymentReturnRequestSchema = z.object({ returnedOn: calendarDateSchema }).strict();
+export type RecordExtraPaymentReturnRequest = z.infer<typeof recordExtraPaymentReturnRequestSchema>;
+
 /** `error.details` of a 409 `ORDER_OVERPAYMENT_RETURN_REFUSED`. */
 export const overpaymentReturnRefusalDetailsSchema = z.object({
-  code: z.enum(['nothing_owed', 'more_than_owed', 'future_date']),
+  code: z.enum(['nothing_owed', 'more_than_owed', 'future_date', 'no_extra_payment']),
   /** With `more_than_owed`: what is owed, a two-place decimal string in `currency`. */
   owed: z.string().optional(),
   currency: z.string().optional(),
@@ -1025,6 +1045,8 @@ export const orderRefundMarkSchema = z.object({
   goodsKept: z.boolean(),
   /** The order is marked refunded and no payment record says so: an operator may take the mark back. */
   withdrawable: z.boolean(),
+  /** Issue #3952 — the gateway refunded the payment in full, and withdrawing says that the one marked by hand is still here. */
+  otherPaymentByHand: z.literal(true).optional(),
 });
 export type OrderRefundMark = z.infer<typeof orderRefundMarkSchema>;
 

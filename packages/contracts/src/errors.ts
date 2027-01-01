@@ -621,7 +621,8 @@ export const ERROR_CODES = {
   ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED',
   /**
    * 409 — a returned overpayment is not recorded (issue #3765): token `nothing_owed`,
-   * `more_than_owed` (with `details.owed`, `details.currency`) or `future_date`.
+   * `more_than_owed` (with `details.owed`, `details.currency`), `future_date` or
+   * `no_extra_payment` (issue #3952).
    */
   ORDER_OVERPAYMENT_RETURN_REFUSED: 'ORDER_OVERPAYMENT_RETURN_REFUSED',
   /**

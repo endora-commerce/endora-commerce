@@ -160,6 +160,7 @@ import {
 } from './email-templates/adapter-line-baselines.js';
 import { OrderAppliedPromotion } from './entities/order-applied-promotion.entity.js';
 import { OrderComment } from './entities/order-comment.entity.js';
+import { OrderExtraPaymentReturn } from './entities/order-extra-payment-return.entity.js';
 import { OrderOverpaymentReturn } from './entities/order-overpayment-return.entity.js';
 import { OrderItem } from './entities/order-item.entity.js';
 import { OrderItemGroup } from './entities/order-item-group.entity.js';
@@ -1615,6 +1616,7 @@ export const entities = [
   OrderItem,
   OrderItemGroup,
   OrderListSavedView,
+  OrderExtraPaymentReturn,
   OrderOverpaymentReturn,
   OrderPlacementIntent,
   OrderStatusTransition,

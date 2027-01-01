@@ -143,6 +143,8 @@ interface PaymentsReply {
   data: PaymentRow[];
   order?: OrderPaymentState;
   secondPayment?: { paid: number; due: number; owed: number; receivedAfter?: 'refund' | 'cancellation' };
+  /** The order was also marked as paid by hand (issue #3952); nothing is known to be owed. */
+  paidByHandToo?: { paid: number; state: 'open' | 'returned' | 'refunded' };
 }
 
 interface InvoiceRow {
@@ -230,6 +232,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
   const { language } = useTranslationContext();
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [second, setSecond] = useState<PaymentsReply['secondPayment'] | null>(null);
+  const [byHandToo, setByHandToo] = useState<PaymentsReply['paidByHandToo'] | null>(null);
   const [order, setOrder] = useState<OrderPaymentState | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -244,6 +247,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
     setPayments(p.data);
     setOrder(p.order ?? null);
     setSecond(p.secondPayment ?? null);
+    setByHandToo(p.paidByHandToo ?? null);
   }, [props.orderId]);
 
   useEffect(() => {
@@ -261,6 +265,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
         setPayments(p.data);
         setOrder(p.order ?? null);
         setSecond(p.secondPayment ?? null);
+        setByHandToo(p.paidByHandToo ?? null);
         setInvoices(inv.data);
       })
       .catch(() => {
@@ -324,6 +329,13 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                 due: formatMoney(second.due, payments[0].currency, language),
                 owed: formatMoney(second.owed, payments[0].currency, language),
               })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {byHandToo && byHandToo.state !== 'returned' && payments[0] ? (
+          <Alert variant="warning" className="mb-4">
+            <AlertDescription>
+              {tp(`orderPayments.paidByHandToo_${byHandToo.state}`, { paid: formatMoney(byHandToo.paid, payments[0].currency, language) })}
             </AlertDescription>
           </Alert>
         ) : null}

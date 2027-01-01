@@ -27,7 +27,6 @@ import type {
   OrderAmountDueReadPort,
   OrderReadPort,
   OrganizationPermissionPort,
-  PaymentAttemptStatus,
   PaidOrderRecipientsPort,
   PaymentReadPort,
   ReturnCaseCommandPort,
@@ -39,14 +38,8 @@ import type {
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { ORDER_HOOKABLE_ACTIONS, RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
+import { ORDER_HOOKABLE_ACTIONS, RETURN_REFUND_SETTLED_EVENT, moneySum, paymentsCountedFor } from '@endora-commerce/contracts';
 
-/**
- * A payment attempt whose amount was captured: paid, or paid and since
- * refunded in part or in full (a refund is the return's to record, not the
- * invoice's).
- */
-const CAPTURED: ReadonlySet<PaymentAttemptStatus> = new Set(['paid', 'partially_refunded', 'refunded']);
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   effectiveState,
@@ -314,11 +307,9 @@ export function registerModule(ctx: ModuleContext): void {
           // Issue #417 — what was captured for an order, from `payments` when
           // it is present (a `degrades-without` dependency of this manifest).
           capturedPayments: {
-            capturedFor: async (orderId) => {
+            capturedFor: async (orderId, paymentStatus) => {
               if (!effectiveState.isPresent('payments')) return null;
-              const captured = (await lazyPort<PaymentReadPort>(ctx, 'paymentReadPort').listByOrderId(orderId)).filter(
-                (p) => CAPTURED.has(p.status),
-              );
+              const captured = paymentsCountedFor(await lazyPort<PaymentReadPort>(ctx, 'paymentReadPort').listByOrderId(orderId), paymentStatus);
               if (captured.length === 0) return null;
               const due = lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort');
               const [amountDue, second] = [await due.findByOrderId(orderId), await due.findSecondPayment(orderId)];

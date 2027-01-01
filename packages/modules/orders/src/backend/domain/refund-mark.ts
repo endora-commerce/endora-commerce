@@ -2,6 +2,7 @@ import {
   compareDecimals,
   moneyDifference,
   moneySum,
+  paymentsCountedFor,
   refundedThroughPayments,
   refundsOutsidePayments,
   totalLessLowered,
@@ -10,6 +11,7 @@ import {
   type OrderReturnedQuantity,
   type PaymentRecord,
 } from '@endora-commerce/contracts';
+import { refundedBesideTheMark } from './paid-by-hand-too.js';
 import { sentStatusCodes } from './sent-statuses.js';
 
 /** The statuses in which the goods of an order have left the seller, as the lifecycle is seeded. */
@@ -38,7 +40,7 @@ export interface RefundMarkInput {
   };
   readonly lines: readonly { readonly id: string; readonly quantity: number }[];
   /** The order's payment attempts; empty with `payments` off. */
-  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand'>[];
+  readonly payments: readonly Pick<PaymentRecord, 'id' | 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand' | 'receivedAfter'>[];
   /** What the order's settled returns refunded and took back; empty with `returns` off. */
   readonly refunds: readonly OrderReturnRefund[];
   readonly returned: readonly OrderReturnedQuantity[];
@@ -56,7 +58,7 @@ export interface RefundMarkInput {
  * the invoice will be judged by.
  */
 export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
-  const captured = input.payments.filter((payment) => CAPTURED.has(payment.status));
+  const captured = paymentsCountedFor(input.payments, input.order.paymentStatus);
   const received =
     captured.length > 0
       ? moneySum(captured.map((payment) => payment.amount))
@@ -69,6 +71,8 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
     input.overpaymentReturned ?? 0,
   ]);
   const left = moneyDifference(received, refunded);
+
+  const otherByHand = input.order.paymentStatus === 'refunded' && refundedBesideTheMark(input.payments, input.refunds);
 
   const back = new Map<string, number>();
   for (const row of input.returned) back.set(row.orderItemId, (back.get(row.orderItemId) ?? 0) + row.quantity);
@@ -86,6 +90,7 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
     keptFees: moneySum(input.returned.map((row) => row.retained ?? '0.00')),
     markAdds: compareDecimals(left, 0) > 0 ? left : '0.00',
     goodsKept: sent && input.lines.some((line) => (back.get(line.id) ?? 0) < line.quantity),
-    withdrawable: input.order.paymentStatus === 'refunded' && !refundIsRecorded(input.payments),
+    withdrawable: otherByHand || (input.order.paymentStatus === 'refunded' && !refundIsRecorded(input.payments)),
+    ...(otherByHand ? { otherPaymentByHand: true as const } : {}),
   };
 }

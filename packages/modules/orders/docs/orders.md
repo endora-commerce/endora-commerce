@@ -30,6 +30,8 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
 | `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that what a customer paid above the lowered amount, or with a second payment, was returned: `amount`, `returnedOn` (`orders:write`, audited) |
 | `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | admin | Withdraws such a record (`orders:write`, audited) |
+| `POST /api/v1/admin/orders/:id/extra-payment-returns` | admin | Records the day the gateway's payment of an order marked as paid by hand was returned another way: `returnedOn` (`orders:write`, audited) |
+| `DELETE /api/v1/admin/orders/:id/extra-payment-returns/:returnId` | admin | Withdraws such a record (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -478,6 +480,25 @@ paid and how much is **owed to them**. Return it outside the platform, and recor
 
 An order that an operator marked as paid shows nothing owed: nobody recorded how much arrived.
 
+### Marked as paid by hand and paid through the gateway {#paid-by-hand-too}
+
+When a payment arrives through the gateway for an order that an operator or an integration had marked as paid, the
+order says that both happened, and names the gateway's amount. It calls nothing owed, because the mark holds no
+amount: the customer may have paid twice, or the mark may have been for that same payment. An operator checks, and
+then does one of these:
+
+- refunds the payment at the payment provider;
+- returns the money another way and records the **day** under the order's status. No amount is recorded, and none
+  changes on an invoice. The record can be withdrawn. It is refused when there is no such payment left
+  (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `no_extra_payment`).
+
+A refund in full at the payment provider makes the order refunded and puts it on hold, as any other. The order then
+says why. If the customer's other payment is still here, whoever may change the order confirms it with **Mark as
+paid: the customer's other payment is still here** (`DELETE /api/v1/admin/orders/:id/refund-mark`). The order is paid
+again and stays on hold until an operator changes its status. An invoice issued afterwards counts the order as paid,
+and the order can be marked refunded again later. Without that answer the order stays refunded. The choice is not
+offered when a return case made the refund, because the goods came back.
+
 Before an unpaid order is marked as paid, the dialog also lists the money a payment provider reported that was not
 booked, because it differs from the amount due.
 
@@ -509,7 +530,8 @@ A mark set by mistake is **withdrawn** on the order page, by whoever may set it
 announced with `from: refunded`, `to: paid`. No credit is released or taken. The
 mark can be set again afterwards.
 
-An order whose payment was **refunded in full through the gateway** carries no
+Except for an order that was [also marked as paid by hand](#paid-by-hand-too), an order whose payment was
+**refunded in full through the gateway** carries no
 mark of an operator's, so there is nothing to withdraw: `409`
 `payment_refund_recorded`, and the page offers no button. With `payments`
 switched off that record cannot be asked, and the withdrawal is allowed.

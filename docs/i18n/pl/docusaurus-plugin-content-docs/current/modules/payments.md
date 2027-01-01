@@ -110,8 +110,9 @@ mówią, ile wpłynęło, ile było do zapłaty i ile należy się klientowi. Zn
 
 Kwota, którą odjął od zamówienia rozliczony zwrot towaru, jest podana osobno, więc każda pada raz;
 zapis pokrywa ją w pierwszej kolejności. Gdy płatność wpłynie po zwrocie pieniędzy za zamówienie albo po jego anulowaniu, karty
-mówią, ile od tego czasu wpłynęło i ile należy się klientowi. Zamówienie, które operator oznaczył
-ręcznie jako opłacone, ma jedną płatność, więc o drugiej mówi tylko powiadomienie. Gdy moduł `admin_notifications` jest
+mówią, ile od tego czasu wpłynęło i ile należy się klientowi. O zamówieniu, które operator oznaczył
+ręcznie jako opłacone, mówią, że stało się jedno i drugie, i nie podają, że coś się należy (zob. *Oznaczone
+ręcznie jako opłacone i opłacone przez bramkę* na stronie `orders`). Gdy moduł `admin_notifications` jest
 wyłączony, mówią o tym tylko te dwie karty.
 
 ## Odmowy

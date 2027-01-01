@@ -30,6 +30,8 @@
   "notifications.secondPayment.title": "Order {order}: another payment received",
   "notifications.secondPayment.body": "{amount} arrived although the order was already paid. One payment is to be given back to the customer.",
   "orderPayments.paidMoreThanOnce": "This order was paid more than once. Received: {paid}, to pay: {due}. {owed} is owed to the customer. Refund it at the payment provider, or return it another way and record that on the Overview tab.",
+  "orderPayments.paidByHandToo_open": "This order was marked as paid by hand, and {paid} was paid through the gateway as well. Check whether the customer paid twice. If so, refund the payment at the payment provider, or return the money another way and record that on the Overview tab.",
+  "orderPayments.paidByHandToo_refunded": "The payment of {paid} through the gateway was refunded in full, so the order is refunded. It had also been marked as paid by hand. If the customer’s other payment is still here, mark the order as paid on the Overview tab.",
   "orderPayments.paidAfter_cancellation": "{paid} came in after this order was cancelled. {owed} is owed to the customer. Refund it at the payment provider, or return it another way and record that on the Overview tab.",
   "orderPayments.paidAfter_refund": "{paid} came in after this order was refunded. {owed} is owed to the customer. Refund it at the payment provider, or return it another way and record that on the Overview tab.",
   "errors.PAYMENT_ATTEMPT_NOT_AT_GATEWAY": "Only a payment at a payment provider can be closed. This one, for example a bank transfer, simply waits for the money.",

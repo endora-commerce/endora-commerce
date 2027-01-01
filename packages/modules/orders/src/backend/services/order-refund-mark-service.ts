@@ -10,6 +10,7 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { makeOrderRefundMarkWithdrawCommand } from '../commands/order-refund-mark-withdraw.command.js';
+import { refundedBesideTheMark } from '../domain/paid-by-hand-too.js';
 import { refundIsRecorded, refundMarkOf } from '../domain/refund-mark.js';
 import { Order } from '../entities/order.entity.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
@@ -72,12 +73,19 @@ export class OrderRefundMarkService {
     const visible = await this.#load(orderId);
     const { order, from } = await this.deps.commandBus.run(
       makeOrderRefundMarkWithdrawCommand(
-        { refundIsRecorded: async (id) => refundIsRecorded((await this.deps.facts.payments()?.listByOrderId(id)) ?? []) },
+        { refundIsRecorded: (id) => this.#refundIsRecorded(id) },
         visible.id,
       ),
     );
     announcePaymentStatusChange(this.deps.events, order, from);
     return order;
+  }
+
+  /** Issue #3952 — not when only the payment that arrived beside a mark by hand was refunded: whoever withdraws says that the other is here. */
+  async #refundIsRecorded(orderId: string): Promise<boolean> {
+    const payments = (await this.deps.facts.payments()?.listByOrderId(orderId)) ?? [];
+    if (!refundIsRecorded(payments)) return false;
+    return !refundedBesideTheMark(payments, (await this.deps.facts.returns()?.listForOrder(orderId)) ?? []);
   }
 
   async #load(orderId: string): Promise<Order> {

@@ -310,6 +310,8 @@
   "auditLog.module.install_failed": "Module install failed",
   "auditLog.module.installed": "Module installed",
   "auditLog.module.uninstalled": "Module uninstalled",
+  "auditLog.order.extra_payment_return.record": "Return of an extra payment recorded",
+  "auditLog.order.extra_payment_return.withdraw": "Return of an extra payment withdrawn",
   "auditLog.order.overpayment_return.record": "Return of an overpayment recorded",
   "auditLog.order.overpayment_return.withdraw": "Return of an overpayment withdrawn",
   "auditLog.order.place": "Order placed",

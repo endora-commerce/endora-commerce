@@ -30,6 +30,8 @@
   "notifications.secondPayment.title": "Zamówienie {order}: wpłynęła kolejna płatność",
   "notifications.secondPayment.body": "Wpłynęło {amount}, choć zamówienie było już opłacone. Jedną płatność trzeba oddać klientowi.",
   "orderPayments.paidMoreThanOnce": "To zamówienie opłacono więcej niż raz. Wpłynęło {paid}, do zapłaty było {due}. Klientowi należy się {owed}. Zwróć tę kwotę u operatora płatności albo oddaj ją inaczej i zapisz to na karcie Przegląd.",
+  "orderPayments.paidByHandToo_open": "To zamówienie oznaczono ręcznie jako opłacone, a przez bramkę wpłynęło też {paid}. Sprawdź, czy klient nie zapłacił dwa razy. Jeśli tak, zwróć płatność u operatora płatności albo oddaj pieniądze inaczej i zapisz to na karcie Przegląd.",
+  "orderPayments.paidByHandToo_refunded": "Płatność przez bramkę w kwocie {paid} została zwrócona w całości, dlatego zamówienie ma status zwróconego. Wcześniej oznaczono je też ręcznie jako opłacone. Jeśli druga wpłata klienta nadal jest u Ciebie, oznacz zamówienie jako opłacone na karcie Przegląd.",
   "orderPayments.paidAfter_cancellation": "Po anulowaniu tego zamówienia wpłynęło {paid}. Klientowi należy się {owed}. Zwróć tę kwotę u operatora płatności albo oddaj ją inaczej i zapisz to na karcie Przegląd.",
   "orderPayments.paidAfter_refund": "Po zwrocie pieniędzy za to zamówienie wpłynęło {paid}. Klientowi należy się {owed}. Zwróć tę kwotę u operatora płatności albo oddaj ją inaczej i zapisz to na karcie Przegląd.",
   "errors.PAYMENT_ATTEMPT_NOT_AT_GATEWAY": "Zamknąć można tylko płatność u operatora płatności. Ta, na przykład przelew bankowy, po prostu czeka na pieniądze.",
