@@ -113,7 +113,6 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
     ...host,
     customers: {
       plugin: async () => undefined,
-      handle: () => ({ anonymizationSweepWorker: { sweep: vi.fn(async () => 0), hasDue: vi.fn(async () => false) } }),
     },
   };
   const noop = (): void => undefined;

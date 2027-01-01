@@ -124,8 +124,7 @@ export interface CustomersModuleOptions {
    *
    * Since `specs/186-aggregate-ports/` (issue #1822) the writes are
    * `customerAccountCommandPort`'s — block, unblock, delete, restore, the
-   * group, the custom-field patch, the standalone registration and the
-   * retention scrub. The two Organization moves are `membershipPort`'s
+   * group, the custom-field patch and the standalone registration. The two Organization moves are `membershipPort`'s
    * (`specs/191-membership-join-requests/` T027).
    */
   customerAccountCommandPort: CustomerAccountCommandPort;
@@ -141,8 +140,7 @@ export interface CustomersModuleOptions {
   /**
    * `organizations`' published surface: the row-level read the admin list and
    * the assignment screen ask for names and existence with, and the personal
-   * organisation a B2C registration provisions — which is also what the
-   * retention sweep cascades onto.
+   * organisation a B2C registration provisions.
    */
   organizationDetailsPort: OrganizationDetailsPort;
   customerSignInCompletionPort: CustomerSignInCompletionPort;

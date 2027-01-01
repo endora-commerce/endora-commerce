@@ -17,11 +17,12 @@ import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
+import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
 import {
   AnonymizationSweepError,
-  CustomerDeletionService,
+  CustomerAnonymizationService,
   type AnonymizedHistoryDeps,
-} from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
+} from '../../../../packages/modules/customer_accounts/src/backend/services/customer-anonymization-service.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
 import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
@@ -67,6 +68,9 @@ const NO_HISTORY: AnonymizedHistoryDeps = {
   organizations: { findById: async () => null },
 };
 
+/** What `customers` offers about a deleted account, and what `customer_accounts` does with it (issue #3955). */
+type Lifecycle = Pick<CustomerDeletionService, 'softDelete' | 'restore'> & Pick<CustomerAnonymizationService, 'hasDue' | 'sweep'>;
+
 /**
  * Feature 040, US7 — soft-delete, restore within window, and the permanent
  * anonymization sweep.
@@ -75,7 +79,7 @@ describe('CustomerDeletionService', () => {
   let db: TestDb;
   let em: EntityManager;
   let redis: Redis;
-  let svc: CustomerDeletionService;
+  let svc: Lifecycle;
   let personalOrgs: PersonalOrganizationService;
   let addresses: ReturnType<typeof createAddressServicePort>;
   const actor = { adminUserId: '00000000-0000-4000-8000-00000000b001', isPlatformAdmin: true };
@@ -134,28 +138,33 @@ describe('CustomerDeletionService', () => {
     personalOrganizations?: PersonalOrganizationPort;
     addresses?: Pick<AddressServicePort, 'anonymizeForOrganization'>;
     history?: AnonymizedHistoryDeps;
-  } = {}): CustomerDeletionService {
+  } = {}): Lifecycle {
     const writes = overrides.accountWrites ?? accountWrites;
-    return new CustomerDeletionService(
+    const recorded = overriding(writes, {
+      anonymize: async (id: string) => {
+        const record = await writes.anonymize(id);
+        finished.push(id);
+        return record;
+      },
+      // The operator's request around the operator's writes, as the admin
+      // route has it: the Command takes its actor from the ambient scope.
+      softDelete: (id: string) => asOperator(() => writes.softDelete(id)),
+      restore: (id: string) => asOperator(() => writes.restore(id)),
+    });
+    const deletion = new CustomerDeletionService(
       accounts,
-      overriding(writes, {
-        anonymize: async (id: string) => {
-          const record = await writes.anonymize(id);
-          finished.push(id);
-          return record;
-        },
-        // The operator's request around the operator's writes, as the admin
-        // route has it: the Command takes its actor from the ambient scope.
-        softDelete: (id: string) => asOperator(() => writes.softDelete(id)),
-        restore: (id: string) => asOperator(() => writes.restore(id)),
-      }),
-      overrides.personalOrganizations ?? personalOrganizationPortOver(personalOrgs),
+      recorded,
       new CustomerAuthorityService({ canSeeOrganization: async () => true }),
+      // `customers.deletion_retention_days`, at its default (issue #800).
+      async () => 365,
+    );
+    const anonymization = new CustomerAnonymizationService(
+      accounts,
+      recorded,
+      overrides.personalOrganizations ?? personalOrganizationPortOver(personalOrgs),
       // `specs/173-b2c-address-book-merge/` OD-7 — the scrubbed personal
       // Organization's saved addresses go with it.
       overrides.addresses ?? addresses,
-      // `customers.deletion_retention_days`, at its default (issue #800).
-      async () => 365,
       // Issue #920 — `carts`' step; this file seeds no cart. Its behaviour is
       // `anonymization-cart-reasons.test.ts`.
       { anonymizeForCustomerAccount: async () => 0 },
@@ -166,6 +175,12 @@ describe('CustomerDeletionService', () => {
       // real redaction, the rest a no-op.
       overrides.history ?? NO_HISTORY,
     );
+    return {
+      softDelete: (id, by) => deletion.softDelete(id, by),
+      restore: (id, by) => deletion.restore(id, by),
+      hasDue: (days, now) => anonymization.hasDue(days, now),
+      sweep: (days, now) => anonymization.sweep(days, now),
+    };
   }
 
   beforeEach(async () => {
@@ -214,7 +229,7 @@ describe('CustomerDeletionService', () => {
   async function sweepFor(
     subjects: readonly string[],
     now: Date,
-    { retentionDays = 0, service = svc }: { retentionDays?: number; service?: CustomerDeletionService } = {},
+    { retentionDays = 0, service = svc }: { retentionDays?: number; service?: Lifecycle } = {},
   ): Promise<string[]> {
     const from = finished.length;
     await service.sweep(retentionDays, now);

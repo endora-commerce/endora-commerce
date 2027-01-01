@@ -205,8 +205,8 @@ Deletion is a soft-disable: login is denied, the account is hidden, and sessions
 are revoked, while orders, quote requests, and audit history are retained.
 Within a configurable retention window (`customers.deletion_retention_days`,
 default 365) an authorized actor can restore the account. After the window the
-anonymization sweep (`AnonymizationSweepWorker`) irreversibly scrubs personal
-data, and restore is no longer possible: from the moment the window elapses,
+anonymization sweep of [Customer accounts](./customer_accounts.md#anonymization-of-deleted-accounts)
+irreversibly scrubs personal data, and restore is no longer possible: from the moment the window elapses,
 restore answers `409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, even if the sweep has
 not reached the account yet. The account loses its e-mail, name, password and
 all custom field values. For an individual, the sweep also scrubs their
@@ -291,10 +291,10 @@ nothing else in it. The address is matched without regard to letter case.
 Records of e-mails sent to an account anonymized before this release are not
 reached, because that account's address is already erased.
 
-The sweep runs once a day, in the worker process and only while this module is
-on, so an account is anonymized up to a day after its window elapses. While the
-module is off no run happens; the accounts that came due meanwhile are
-anonymized by the first run after it is switched back on. A run first checks
+The sweep runs once a day, in the worker process, so an account is anonymized up
+to a day after its window elapses. **It goes on while this module is switched
+off:** it belongs to `customer_accounts`, which cannot be switched off. What
+stops with this module is deleting and restoring accounts. A run first checks
 whether any account is due or any earlier scrub is left to finish, and when
 none is it does nothing and writes no audit entry. If that check cannot be
 answered, the run goes ahead. Two runs that overlap anonymize an account once.
@@ -385,8 +385,11 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | Code | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `customers.allow_registration_without_organization` | boolean | `false` | Gate standalone registration, per sales channel |
-| `customers.deletion_retention_days` | number | `365` | Restore window before permanent anonymization |
 | `customers.presence_freshness_minutes` | number | `10` | "Online" threshold |
+
+How long a deleted account can be restored, `customers.deletion_retention_days`, is a
+setting of `customer_accounts`, in the group *Deleted customer accounts*. It can be read and
+changed while this module is off.
 
 ## Schema
 

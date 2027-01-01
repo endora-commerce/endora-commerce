@@ -37,8 +37,7 @@ import { CartAnonymizationService } from '../../../../packages/modules/carts/dis
 // **`dist`** — handed to a `dist` carts service in this file, whose constructor
 // type is the `dist` class (issue #2501).
 import { stageCartHistory } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
-import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
-import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
+import { CustomerAnonymizationService } from '../../../../packages/modules/customer_accounts/src/backend/services/customer-anonymization-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
 import { transactionBoundCommandBus } from '../../helpers/sales-channels-service.js';
 
@@ -67,7 +66,7 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
   let personalOrgs: PersonalOrganizationService;
   let addresses: AddressServicePort;
   let accountWrites: CustomerAccountCommandPort;
-  let svc: CustomerDeletionService;
+  let svc: CustomerAnonymizationService;
   /** `customer_account.anonymized.v1`, as `customer_accounts` announces it. */
   let anonymizedEvents: string[];
 
@@ -115,18 +114,16 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
     };
   }
 
-  function buildService(overrides: { accountWrites?: CustomerAccountCommandPort } = {}): CustomerDeletionService {
+  function buildService(overrides: { accountWrites?: CustomerAccountCommandPort } = {}): CustomerAnonymizationService {
     const organizationRoles = {
       predefinedRoleId: (organizationId: string, kind: 'administrator' | 'member') =>
         predefinedRoleIdOf(em, organizationId, kind),
     };
-    return new CustomerDeletionService(
+    return new CustomerAnonymizationService(
       new CustomerAccountReadService(() => em, twoFactorEnrolmentsFor(() => em, 'customer'), organizationRoles),
       overrides.accountWrites ?? accountWrites,
       personalOrganizationPortOver(personalOrgs),
-      new CustomerAuthorityService({ canSeeOrganization: async () => true }),
       addresses,
-      async () => 365,
       carts,
       // Issue #928 — `email`'s step; this file seeds no delivery record.
       { anonymizeForRecipient: async () => 0 },

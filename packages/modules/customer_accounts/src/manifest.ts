@@ -1,6 +1,8 @@
 import {
   CUSTOMER_ACCOUNT_FIELD_SET,
   CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
+  CUSTOMER_DELETION_RETENTION_DAYS_SETTING,
+  DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
@@ -30,15 +32,21 @@ export const CUSTOMER_ACCOUNTS_SETTING_CODES = {
   CONSENT_SENDER_NAME: 'customer_accounts.consent_sender_name',
   /** Where that sender's privacy policy is, per sales channel. */
   CONSENT_PRIVACY_POLICY_URL: 'customer_accounts.consent_privacy_policy_url',
+  /** How long a deleted account can be restored. Its code dates from when `customers` owned it (issue #3955). */
+  DELETION_RETENTION_DAYS: CUSTOMER_DELETION_RETENTION_DAYS_SETTING,
 } as const;
 
 /**
  * What a consent to e-mails has to name (`specs/215-product-reviews/contracts/communication-consents.md`
- * §1a). Empty by default: until the shop states both, no consent is offered on the channel.
+ * §1a). Empty by default: until the shop states both, no consent is offered on the channel. And how
+ * long a deleted account waits before this module anonymizes it (issue #3955).
  */
 const settings = defineModuleSettingsManifest({
   moduleCode: 'customer_accounts',
-  groups: [{ code: 'customer_accounts', name: 'E-mail consents' }],
+  groups: [
+    { code: 'customer_accounts', name: 'E-mail consents' },
+    { code: 'customer_accounts_deletion', name: 'Deleted customer accounts' },
+  ],
   settings: [
     {
       code: CUSTOMER_ACCOUNTS_SETTING_CODES.CONSENT_SENDER_NAME,
@@ -57,6 +65,15 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'customer_accounts',
       valueType: 'string',
       defaultValue: '',
+    },
+    {
+      code: CUSTOMER_ACCOUNTS_SETTING_CODES.DELETION_RETENTION_DAYS,
+      name: 'Customer deletion retention window (days)',
+      description:
+        'Number of days a deleted Customer account can be restored before its personal data is permanently anonymized. The proof of the customer\'s e-mail consents is kept for six more years. Default 365 (1 year).',
+      groupCode: 'customer_accounts_deletion',
+      valueType: 'number',
+      defaultValue: DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS,
     },
   ],
 });
@@ -101,6 +118,38 @@ export const manifest = defineModuleManifest({
   // `settings` owns the registry this module's rule about the two consent settings is pushed into
   // (`specs/215-product-reviews/contracts/communication-consents.md` §1a). It cannot be switched off.
   dependencies: ['_i18n', 'audit_logs', 'auth', 'organizations', 'settings'],
+  // Issue #3955 — the anonymization of a deleted account ends in three modules whose own
+  // dependencies lead back here.
+  acknowledgedDependencies: [
+    {
+      moduleId: 'addresses',
+      port: 'addressServicePort',
+      reason:
+        'The anonymization of a deleted account clears the saved addresses of its personal Organization. ' +
+        '`addresses` declares `organizations`, which reaches this module, so declaring it back closes a cycle.',
+    },
+    {
+      moduleId: 'addresses',
+      port: 'addressReadPort',
+      reason:
+        'The ids of those addresses, for erasing their audit history with the account\'s. ' +
+        '`addresses` declares `organizations`, which reaches this module, so declaring it back closes a cycle.',
+    },
+    {
+      moduleId: 'carts',
+      port: 'cartAnonymizationPort',
+      reason:
+        'The anonymization of a deleted account clears the reasons written about its carts. ' +
+        '`carts` declares this module, so declaring it back closes a cycle.',
+    },
+    {
+      moduleId: 'email',
+      port: 'emailDeliveryAnonymizationPort',
+      reason:
+        'The anonymization of a deleted account clears the records of the e-mails sent to it. ' +
+        '`email` asks this module whether an account is anonymised, so a declared edge closes a cycle.',
+    },
+  ],
   /**
    * D-96 — `mfaLoginPort`, the second factor on customer login.
    *

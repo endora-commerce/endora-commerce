@@ -176,7 +176,7 @@ describe('customer_accounts anonymization sweep schedule (#677)', () => {
       await runAnonymizationSweepTick({ sweeper: { hasDue: async () => true, sweep }, log });
       expect(sweep).toHaveBeenCalledTimes(1);
       expect(mode).toBe('system');
-      expect(ANONYMIZATION_SWEEP_SCOPE_REASON).toContain('customers');
+      expect(ANONYMIZATION_SWEEP_SCOPE_REASON).toContain('customer_accounts');
       expect(log.info).toHaveBeenCalledWith({ anonymized: 3 }, expect.any(String));
     });
 

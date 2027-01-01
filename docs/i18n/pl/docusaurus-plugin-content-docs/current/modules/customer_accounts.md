@@ -360,6 +360,20 @@ samej nazwie tutaj. Oba porty zachowują tylko przeniesienia między organizacja
 cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, należy do
 `customerAccountReadPort`.
 
+## Anonimizacja usuniętych kont {#anonymization-of-deleted-accounts}
+
+Konto usunięte w panelu albo przez samego klienta można przywrócić przez ustaloną liczbę dni. Potem ten moduł
+trwale je anonimizuje, raz dziennie w procesie workera. Modułu nie można wyłączyć, więc dzieje się to także
+wtedy, gdy moduł **Klienci**, w którym konta się usuwa i przywraca, jest wyłączony. Co i w jakiej kolejności
+jest usuwane, opisuje dokumentacja modułu [Klienci](./customers.md#usuwanie-i-anonimizacja).
+
+Liczbę dni określa ustawienie `customers.deletion_retention_days` (domyślnie 365) w grupie *Usunięte konta
+klientów*. Liczy się wartość dla wszystkich kanałów, a gdy jej nie ma, wartość kanału domyślnego. Gdy
+ustawienia nie da się odczytać, nic nie jest anonimizowane, a następny przebieg próbuje ponownie.
+
+Harmonogram działa w kolejce `customer_accounts.anonymization-sweep`. Przy pierwszym uruchomieniu worker usuwa
+kolejkę wydań sprzed 0.119.0, `customers.anonymization.sweep`, razem z jej harmonogramem.
+
 ## Preferowany język
 
 Każde konto może zapisać język, w którym czyta jego właściciel, jako

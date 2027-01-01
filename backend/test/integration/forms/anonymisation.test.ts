@@ -27,7 +27,7 @@ const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const YEAR = 365 * 24 * 60 * 60 * 1000;
 
 interface SweepHandle {
-  handle(): { anonymizationSweepWorker: { sweep(now?: Date): Promise<number> } };
+  sweep(now?: Date): Promise<number>;
 }
 
 /**
@@ -57,7 +57,7 @@ describe('forms — erasure of an anonymised customer account (FR-047)', () => {
 
   const sweep = (): Promise<number> =>
     withSystemScope('forms anonymisation test: run the customers retention sweep', () =>
-      (h.container.resolve('customers') as SweepHandle).handle().anonymizationSweepWorker.sweep(new Date()),
+      (h.container.resolve('anonymizationSweepWorker') as SweepHandle).sweep(new Date()),
     );
 
   const tick = (): Promise<void> => {

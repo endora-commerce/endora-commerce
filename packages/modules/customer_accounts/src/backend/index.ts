@@ -6,8 +6,11 @@ import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type ChannelMemberEntityType } from 
 import { normalizeEmailAddress } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type {
+  AddressReadPort,
+  AddressServicePort,
   AdminI18nTranslatePort,
   AuthSessionPort,
+  CartAnonymizationPort,
   CustomerAccountAdminSearchPort,
   CustomerAccountCommandPort,
   CustomerAccountLifecycleWritePort,
@@ -26,16 +29,20 @@ import type {
   CustomerPasswordVerificationPort,
   CustomerRolePort,
   CustomerRollupScopePort,
+  EmailDeliveryAnonymizationPort,
   MfaEnrolmentStatePort,
   MfaLoginPort,
+  OrganizationDetailsPort,
   OrganizationRoleReadPort,
   OrderReadPort,
+  PersonalOrganizationPort,
   SecretReencryptionRegistryPort,
   SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type {
   AttemptCounterStore,
   AuditPort,
+  AuditRedactionPort,
   SalesChannelAccessPort,
 } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -79,6 +86,7 @@ import {
   CustomerAccountAdminSearchService,
   CustomerAccountLifecycleWriteService,
 } from './services/customer-account-lifecycle-ports.js';
+import { CustomerAnonymizationService } from './services/customer-anonymization-service.js';
 import { CustomerAuthService } from './services/customer-auth-service.js';
 import { CustomerAccountCommandService } from './services/customer-account-command-port.js';
 import { CustomerAccountPreferenceService } from './services/customer-account-preference-port.js';
@@ -86,6 +94,7 @@ import { CustomerAuthenticationThrottle } from './services/customer-authenticati
 import { CustomerGroupReadService } from './services/customer-group-read-port.js';
 import { CustomerGroupService } from './services/customer-group-service.js';
 import { CustomerRollupScopeService } from './services/customer-rollup-scope.js';
+import { deletionRetentionDaysReader } from './services/deletion-retention.js';
 import { PasswordResetService } from './services/password-reset-service.js';
 import { CommunicationConsentPurposeRegistry } from './services/communication-consent-purpose-registry.js';
 import { CommunicationConsentSenders, createConsentSenderSettingValidator } from './services/communication-consent-sender.js';
@@ -102,6 +111,7 @@ import { createConsentProofReencryptionStore } from './services/consent-proof-re
 import { ConsentProofService } from './services/consent-proof-service.js';
 import { EXPIRE_CONSENT_PROOF_ACTION } from './commands/consent-proof.commands.js';
 import { registerConsentProofAdminRoutes } from './routes.admin.consent-proofs.js';
+import { AnonymizationSweepWorker, startAnonymizationSweep } from './workers/anonymization-sweep-worker.js';
 import { startConsentProofExpiry } from './workers/consent-proof-expiry-worker.js';
 import { registerCommunicationConsentRoutes } from './routes.communication-consents.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
@@ -186,6 +196,8 @@ export interface CustomerAccountsCradle {
   };
   readonly emFactory: () => EntityManager;
   readonly auditLogService: AuditPort;
+  /** Platform-owned, beside the writer (issue #844); the anonymization's. */
+  readonly auditRedactionService: AuditRedactionPort;
   /** The host's Redis client, as far as the authentication throttle uses it. */
   readonly redis: AttemptCounterStore;
   /** Feature 054 — the customer-group writes audit co-transactionally. */
@@ -216,6 +228,7 @@ export interface CustomerAccountsCradle {
   readonly communicationConsentSenders: CommunicationConsentSenders;
   readonly communicationConsentPort: CommunicationConsentService;
   readonly consentProofService: ConsentProofService;
+  readonly anonymizationSweepWorker: AnonymizationSweepWorker;
   /** Whether this process consumes queues, and the connection to build one on. */
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
@@ -1040,6 +1053,52 @@ export function registerModule(ctx: ModuleContext): void {
       processRunsWorkers: ctx.cradle<CustomerAccountsCradle>().processRunsWorkers,
       moduleQueueRedis: ctx.cradle<CustomerAccountsCradle>().moduleQueueRedis,
       proofs,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+  });
+
+  /**
+   * The permanent anonymization of deleted accounts and its daily clock (issues #677, #3955). It is here
+   * because this module cannot be switched off: `customers` offers the deletion and the restore, and a
+   * deleted account is anonymized on time whether or not it is on.
+   */
+  ctx.di.register({
+    anonymizationSweepWorker: ctx
+      .asFunction(
+        ({ auditRedactionService }: CustomerAccountsCradle) =>
+          new AnonymizationSweepWorker(
+            new CustomerAnonymizationService(
+              lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+              lazyPort<CustomerAccountCommandPort>(ctx, 'customerAccountCommandPort'),
+              lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
+              lazyPort<AddressServicePort>(ctx, 'addressServicePort'),
+              lazyPort<CartAnonymizationPort>(ctx, 'cartAnonymizationPort'),
+              lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
+              {
+                redaction: auditRedactionService,
+                addressReads: lazyPort<AddressReadPort>(ctx, 'addressReadPort'),
+                // Issue #3585 — the personal organization of an account anonymized under older rules.
+                organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+              },
+            ),
+            deletionRetentionDaysReader(
+              lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+              lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+            ),
+          ),
+      )
+      .singleton(),
+  });
+  ctx.routes(async (app) => {
+    const { processRunsWorkers, moduleQueueRedis, anonymizationSweepWorker } = ctx.cradle<CustomerAccountsCradle>();
+    await startAnonymizationSweep({
+      processRunsWorkers,
+      moduleQueueRedis,
+      sweeper: anonymizationSweepWorker,
       log: ctx.log,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
       onClose: (close) => {

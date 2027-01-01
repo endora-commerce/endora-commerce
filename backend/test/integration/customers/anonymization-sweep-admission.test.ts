@@ -8,13 +8,13 @@ import {
   COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL,
 } from '../../../src/apps/example/modules/command_middleware_fixture/manifest.js';
 import { commandMiddlewareFixtureObserved } from '../../../src/apps/example/modules/command_middleware_fixture/backend.js';
-// `dist`, not `src`: the composed `customers` module runs from `dist`, and the
+// `dist`, not `src`: the composed `customer_accounts` module runs from `dist`, and the
 // tick recognises the sweep's `AnonymizationSweepError` by class, so the tick
 // under test must be the same module instance as the sweep that throws it.
 import {
   runAnonymizationSweepTick,
   type AnonymizationSweepWorker,
-} from '../../../../packages/modules/customers/dist/backend/workers/anonymization-sweep-worker.js';
+} from '../../../../packages/modules/customer_accounts/dist/backend/workers/anonymization-sweep-worker.js';
 
 const DAY_MS = 86_400_000;
 /** Past the default `customers.deletion_retention_days` of 365. */
@@ -64,8 +64,7 @@ describe('the retention sweep under admission middleware (#2161, D-296.11)', () 
   });
 
   const sweeper = (): AnonymizationSweepWorker =>
-    (h.container.cradle as unknown as { customers: { handle(): { anonymizationSweepWorker: AnonymizationSweepWorker } } })
-      .customers.handle().anonymizationSweepWorker;
+    h.container.resolve<AnonymizationSweepWorker>('anonymizationSweepWorker');
 
   /** One sweep in a system scope whose request id carries `marker`. */
   const sweepMarked = (marker: string): Promise<number> =>

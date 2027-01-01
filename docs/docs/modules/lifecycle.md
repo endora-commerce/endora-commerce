@@ -205,8 +205,9 @@ The run needs a worker process, as every scheduled job does. The log names the a
 **Not covered:**
 
 - data of an account that has **no record** at all, for example after an import or a partial restore. Most modules leave it as it is; the ones that also erased it before still do;
-- a module that is **uninstalled** keeps its tables, and nothing erases personal data from them;
-- while **Customers** is switched off no account is anonymised at all, so there is nothing new to erase. The accounts that came due are anonymised after you switch it on again.
+- a module that is **uninstalled** keeps its tables, and nothing erases personal data from them.
+
+A deleted customer account is anonymised on time also while **Customers** is switched off.
 
 When you switch off a module that keeps personal data, the confirmation on **Platform → Modules** says what goes on and what waits.
 

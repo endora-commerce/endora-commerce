@@ -61,10 +61,7 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
   const sweep = vi.fn(async () => 0);
   const cradle = {
     ...host,
-    customers: {
-      plugin: async () => undefined,
-      handle: () => ({ anonymizationSweepWorker: { sweep } }),
-    },
+    anonymizationSweepWorker: { hasDue: async () => true, sweep },
   };
   const noop = (): void => undefined;
   const ctx = {
@@ -81,12 +78,17 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
     },
     cradle: () => cradle,
     log: { info: noop, warn: noop, error: noop, debug: noop },
-    // `specs/189-command-middleware/` D-296.15 — the registration's caller grant; unused here.
+    // `specs/189-command-middleware/` — the grants this module asks for; unused here.
     buyerSelfServiceCallGrant: () => ({}),
+    buyerSelfServiceGrant: () => ({}),
+    buyerSelfServiceCallCheck: () => () => false,
+    fieldSets: noop,
+    merge: { participate: noop },
+    erasureGrant: () => ({}),
   } as unknown as ModuleContext;
 
   registerModule(ctx);
-  const app = { log: {}, addHook: noop };
+  const app = { log: {}, addHook: noop, get: noop, post: noop, put: noop, patch: noop, delete: noop };
   for (const mount of routes) await mount(app);
   return { attached, sweep };
 }
@@ -98,6 +100,8 @@ describe('customer_accounts — the anonymization sweep is scheduled by the modu
     const consumer = bull.workers.find((worker) => worker.name === ANONYMIZATION_SWEEP_QUEUE);
     expect(consumer, 'a consumer of the sweep queue').toBeDefined();
     expect(attached).toContain(consumer);
+    // Once: two consumers of this module, each on its own queue.
+    expect(bull.workers.filter((worker) => worker.name === ANONYMIZATION_SWEEP_QUEUE)).toHaveLength(1);
     const queue = bull.queues.find((candidate) => candidate.name === ANONYMIZATION_SWEEP_QUEUE);
     expect(queue?.upsertJobScheduler).toHaveBeenCalledWith(
       ANONYMIZATION_SWEEP_SCHEDULER_ID,

@@ -7,7 +7,7 @@ import {
 } from '../../helpers/test-server.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
-import type { AnonymizationSweepWorker } from '../../../../packages/modules/customers/src/backend/workers/anonymization-sweep-worker.js';
+import type { AnonymizationSweepWorker } from '../../../../packages/modules/customer_accounts/src/backend/workers/anonymization-sweep-worker.js';
 
 const DAY_MS = 86_400_000;
 
@@ -62,11 +62,7 @@ describe('customers — erasure after the personal address book is dropped (spec
   }
 
   function composedSweeper(): AnonymizationSweepWorker {
-    return (
-      h.container.cradle as unknown as {
-        customers: { handle(): { anonymizationSweepWorker: AnonymizationSweepWorker } };
-      }
-    ).customers.handle().anonymizationSweepWorker;
+    return h.container.resolve<AnonymizationSweepWorker>('anonymizationSweepWorker');
   }
 
   beforeAll(async () => {
