@@ -101,6 +101,17 @@ describe('the tracking page (S-7)', () => {
   });
 
   // Issue #3284
+  it('says where to send the goods back, never who pays, and nothing without an address (#3777)', async () => {
+    const shop = { name: 'Returns desk', street: 'Magazynowa 1', postalCode: '00-002', city: 'Kraków', countryCode: 'PL' };
+    getTrackedCase.mockResolvedValue({ ...VIEW, returnShipping: { address: shop } });
+    const text = visibleText(await render());
+    expect(text).toContain('Send the goods back to:');
+    expect(text).toContain('Magazynowa 1');
+    expect(text).not.toMatch(/for sending the goods back/);
+    getTrackedCase.mockResolvedValue(VIEW);
+    expect(visibleText(await render())).not.toContain('Send the goods back to');
+  });
+
   it('says how a settled complaint was settled, and nothing before it is', async () => {
     expect(visibleText(await render())).not.toContain(en('returns.settlement.heading'));
     getTrackedCase.mockResolvedValue({ ...VIEW, isClosed: true, resolutionType: 'repair' });
