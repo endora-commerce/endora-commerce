@@ -235,6 +235,11 @@ clocks wait. So a module that keeps customers' personal data registers its erasu
   memory and ends.
 
 Both take one lock per pass, so a module switched on during the daily run is not erased twice at once.
+Each run also notes how it ended in `erasure_pass_runs`, which **Platform → Modules** shows (issue #3966):
+a run with nothing to do is complete, one that left an account behind is not. A pass id is the key of its
+row, so a renamed pass starts without one, and the old row stays and is ignored. Complete does not cover the
+data behind a port whose owner is uninstalled: `port()` answers `undefined`, the pass skips that part, and a
+run after the owner is installed again has to find it.
 The platform asks `hasWork` outside any scope, enters the system scope, asks `accounts` for the
 customer accounts the module still holds data of, a page at a time, and calls `erase` for each one it
 finds anonymised. **The platform decides which accounts those are, not the pass**: an account that is

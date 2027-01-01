@@ -196,6 +196,7 @@ import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-com
 import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
 import { Migration20261228T065950CoreAuditCustomerNetworkIndex } from '@endora-commerce/platform/migrations';
 import { Migration20261231T114116CoreSettingGroupCustomName } from '@endora-commerce/platform/migrations';
+import { Migration20270101T132151CoreErasurePassRuns } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -817,6 +818,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261217T194428CoreAuditCallerSource),
   migration('core', Migration20261228T065950CoreAuditCustomerNetworkIndex),
   migration('core', Migration20261231T114116CoreSettingGroupCustomName),
+  migration('core', Migration20270101T132151CoreErasurePassRuns),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),

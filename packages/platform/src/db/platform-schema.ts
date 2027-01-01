@@ -62,6 +62,7 @@ import { CommandOutboxEntry } from '../commands/outbox/command-outbox-entry.enti
 import { RecordMerge } from '../kernel/merge/record-merge.entity.js';
 import { RecordMergeStep } from '../kernel/merge/record-merge-step.entity.js';
 import { RecordMergeLock } from '../kernel/merge/record-merge-lock.entity.js';
+import { ErasurePassRunRecord } from '../kernel/erasure-pass-run.entity.js';
 import {
   Migration20260424T165847CoreFoundationInit,
   Migration20260425T050720CoreCommerceInit,
@@ -88,6 +89,7 @@ import {
   Migration20261217T194428CoreAuditCallerSource,
   Migration20261228T065950CoreAuditCustomerNetworkIndex,
   Migration20261231T114116CoreSettingGroupCustomName,
+  Migration20270101T132151CoreErasurePassRuns,
 } from '../migrations/index.js';
 import type { MigrationRegistryEntry } from './migration-order.js';
 
@@ -123,6 +125,7 @@ export const PLATFORM_ENTITIES: readonly EntityClassLike[] = [
   RecordMerge,
   RecordMergeStep,
   RecordMergeLock,
+  ErasurePassRunRecord,
 ];
 
 /**
@@ -165,6 +168,7 @@ export const PLATFORM_MIGRATION_ENTRIES: readonly MigrationRegistryEntry[] = [
   Migration20261217T194428CoreAuditCallerSource,
   Migration20261228T065950CoreAuditCustomerNetworkIndex,
   Migration20261231T114116CoreSettingGroupCustomName,
+  Migration20270101T132151CoreErasurePassRuns,
 ].map((cls) => ({ moduleId: CORE_MODULE_ID, cls }));
 
 /**

@@ -303,6 +303,7 @@ export function registerModule(ctx: ModuleContext): void {
         await registerLifecycleAdminRoutes(app, {
           orchestrator,
           requireAdmin: cradle.requireAdmin,
+          erasures: ctx.cradle<LifecycleCradle>().erasurePassRegistry,
           // Issue #1809 — each module's name, description and lock reason in the
           // reader's language. `_i18n` is non-deactivatable; a refusal still
           // answers the manifest's English, since this route is ungated.

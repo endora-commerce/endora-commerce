@@ -59,6 +59,11 @@ describe('module:uninstall — the soft-uninstall banner', () => {
     expect(uninstallSource).toMatch(/recreates them from the manifest defaults/);
     expect(uninstallSource).toMatch(/Use module:disable to pause a module/);
   });
+
+  it('says of a module that keeps personal data that nothing erases it meanwhile (#3966)', () => {
+    expect(uninstallSource).toMatch(/nothing erases it until the module is installed again/);
+    expect(uninstallSource).toMatch(/keepsPersonalData \? PERSONAL_DATA_KEPT : ''/);
+  });
 });
 
 describe('module:uninstall — the non-deactivatable refusal', () => {

@@ -196,6 +196,16 @@ The enabled set is cached per process and refreshed via Redis pub/sub on the `b2
 
 The run needs a worker process, as every scheduled job does. The log names the accounts that failed; the next run tries them again.
 
+**Platform → Modules shows how the erasure stands**, under the name of each module that keeps personal data, on or off:
+
+- when it last ran to the end. A run that finds nothing to erase counts. A module with several erasures shows the oldest of their times, and none until each has run to the end once;
+- that the last run did not finish, because it failed or left an account behind, and when. The next run to the end takes this away;
+- that no complete run has been recorded yet, as after an upgrade or an installation. If it still says so after a day, no run has taken place: check the worker process.
+
+A run to the end does not reach what another module keeps for this one while that module is uninstalled. That part follows with the first run after it is installed again.
+
+A time that is several days old means that the run does not take place: check the worker process.
+
 **What still waits until the module is switched on again:**
 
 - data a module keeps for a set period, such as old notifications or expired newsletter sign-ups;
@@ -205,7 +215,7 @@ The run needs a worker process, as every scheduled job does. The log names the a
 **Not covered:**
 
 - data of an account that has **no record** at all, for example after an import or a partial restore. Most modules leave it as it is; the ones that also erased it before still do;
-- a module that is **uninstalled** keeps its tables, and nothing erases personal data from them.
+- a module that is **uninstalled** keeps its tables, and nothing erases personal data from them until it is installed again. `module:uninstall` says so.
 
 A deleted customer account is anonymised on time also while **Customers** is switched off.
 

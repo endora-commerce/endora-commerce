@@ -85,6 +85,7 @@ const bundle = passthroughBundle('core', [
   'platform.modules.countFiltered',
   'platform.modules.group.other',
   'platform.modules.details.toggle',
+  'platform.modules.erasure.none',
   'platform.modules.details.dependencies',
   'platform.modules.activation.switchLabel',
   'platform.modules.recentActivity.switchLabel',
@@ -112,6 +113,8 @@ const bundle = passthroughBundle('core', [
   'platform.modules.versionDrift',
 ]);
 // The chips carry their count, which a passthrough key cannot show.
+bundle['core']!['platform.modules.erasure.completed'] = 'Erased {date}';
+bundle['core']!['platform.modules.erasure.failed'] = 'Unfinished {date}';
 bundle['core']!['platform.modules.filter.on'] = 'On ({count})';
 bundle['core']!['platform.modules.filter.off'] = 'Off ({count})';
 bundle['core']!['platform.modules.filter.notOffered'] = 'Not offered ({count})';
@@ -592,5 +595,29 @@ describe('ModulesPage — no modules at all', () => {
     await waitFor(() => expect(document.querySelector('[data-empty-state="no-data"]')).not.toBeNull());
     expect(screen.getByText('platform.modules.empty')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
+  });
+});
+
+describe('ModulesPage — how the erasure of personal data stands (#3966)', () => {
+  it('shows the last complete run, one that did not finish and that there was none, also of a module that is off, and nothing for the others', async () => {
+    listed = [
+      moduleItem({ id: 'forms', erasureCompletedAt: '2027-01-01T12:10:00.000Z' }),
+      moduleItem({ id: 'crm', erasureCompletedAt: '2026-12-30T12:10:00.000Z', erasureFailedAt: '2027-01-01T12:10:00.000Z' }),
+      moduleItem({ id: 'pwa', erasureCompletedAt: null }),
+      moduleItem({ id: 'mfa', erasureCompletedAt: null, erasureFailedAt: '2027-01-01T12:10:00.000Z' }),
+      moduleItem({ id: 'blog' }),
+    ];
+    presence = [presenceItem({ id: 'crm', present: false, activated: false }), ...['forms', 'pwa', 'mfa', 'blog'].map((id) => presenceItem({ id }))];
+    await renderPage();
+
+    expect(within(row('forms')).getByText(/^Erased .*2027/)).toBeInTheDocument();
+    expect(within(row('forms')).queryByText(/Unfinished|erasure/)).toBeNull();
+    expect(within(row('crm')).getByText(/^Erased .*2026/)).toBeInTheDocument();
+    expect(within(row('crm')).getByText(/^Unfinished .*2027/)).toBeInTheDocument();
+    expect(within(row('pwa')).getByText('platform.modules.erasure.none')).toBeInTheDocument();
+    expect(within(row('mfa')).getByText(/^Unfinished .*2027/)).toBeInTheDocument();
+    expect(within(row('mfa')).queryByText(/Erased|erasure/)).toBeNull();
+    expect(within(row('blog')).queryByText(/Erased|Unfinished|erasure/)).toBeNull();
+    await expectNoAxeViolations(document.body);
   });
 });

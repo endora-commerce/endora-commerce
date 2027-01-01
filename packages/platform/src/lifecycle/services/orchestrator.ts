@@ -600,6 +600,9 @@ export class ModuleLifecycleOrchestrator {
         row.lastStateChangeAt = new Date();
         await em.flush();
       }
+      // Issue #3966 — how its erasures ended, in both kinds of uninstall: nothing runs them any more. After
+      // the registration, which a run holds while it notes its end.
+      await this.operationEm().execute(`delete from "erasure_pass_runs" where "module_id" = ?`, [moduleId]);
 
       // command-coverage-ignore: run by the deployment's `module:uninstall` command, which has no signed-in operator and composes no Command Bus (`operator-entry.ts`); reverted migrations and the uninstall hook cannot share one transaction, which a Command needs, so the entry records the operation and `actorAdminUserId` is null.
       await this.deps.auditLog.record({

@@ -52,6 +52,8 @@ describe('kernel-owned schema is filed under the core migration group', () => {
       // `specs/176-command-hooks-outbox/` FR-030 — the transactional outbox the
       // Command Bus writes `afterCommit` rows into, created by a `core` migration.
       'command_outbox',
+      // Issue #3966 — how each erasure pass last ended, created by a `core` migration.
+      'erasure_pass_runs',
       // D-37 absorbed the presence machinery, `ModuleRegistration` with it. The
       // migration was already filed under `core`, so only this guard moved.
       'module_registrations',

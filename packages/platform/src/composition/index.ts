@@ -269,6 +269,8 @@ export { KERNEL_MERGE_PARTICIPATIONS } from '../kernel/merge/completeness.js';
 export { RecordMerge } from '../kernel/merge/record-merge.entity.js';
 export { RecordMergeStep } from '../kernel/merge/record-merge-step.entity.js';
 export { RecordMergeLock } from '../kernel/merge/record-merge-lock.entity.js';
+/** Issue #3966 — how each erasure pass ended; an entity, so that an application's ORM carries its table. */
+export { ErasurePassRunRecord } from '../kernel/erasure-pass-run.entity.js';
 // `specs/110-instance-repository/` T119c. The platform-availability row itself —
 // the entity class `module_registrations` is mapped by. It is here and **not** on
 // `./kernel`, and that is `host-package.md` §1.3's **A** classification applied
