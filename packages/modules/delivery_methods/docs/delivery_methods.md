@@ -47,7 +47,8 @@ holding the `delivery_methods` codes grants nothing on the sales-channel screens
 | `DELETE /api/v1/admin/delivery-methods/:id` | admin | `delivery_methods:write` | Hard delete (guarded: rejected with `409 DELIVERY_METHOD_IN_USE` when a `Shipment` references the method — set status `inactive` instead — and with `409 DELIVERY_METHOD_USAGE_UNKNOWN` while the `shipments` module is off) |
 
 The admin status selectors read their options from `GET /api/v1/admin/order-statuses`
-(owned by the payment-methods admin routes; shared `OrderStatusRegistry`). That
+(registered by the payment-methods admin routes; the statuses configured in the orders
+module — see [Order statuses](#order-statuses)). That
 route is gated `payment_methods:read` **or** `delivery_methods:read` — an any-of
 over the two editors that read it, so the code that opens this screen also opens
 its status selectors.
@@ -154,14 +155,39 @@ documentation), `status` (`active`/`inactive`),
 shipment generation succeeds/fails). There is **no** `statusOnPending` and no
 `kind` column — a shipping method is identified by its `adapter` alone.
 
-`statusOnSuccess` / `statusOnFailure` reference Order statuses resolved through
-the `OrderStatusRegistry` port (enum-backed by the order `status` enum until the
-Orders module ships a configurable registry). Seed defaults: `shipped` /
-`in_fulfilment`.
+`statusOnSuccess` / `statusOnFailure` reference the Order statuses configured in the
+orders module, checked on save through `OrderReadPort.listStatusDefinitions()`.
+Defaults for a new method: `shipment_sent` / `processing`.
 
 Sales-channel scoping reuses the generic `SalesChannelMembershipService`
 (`'delivery-method'`); per-Organization availability reuses
 `OrganizationRestrictionService` (`'delivery_method'`, opt-out blocklist).
+
+## Order statuses {#order-statuses}
+
+The two order-status pickers offer the statuses configured for orders in this shop, in their
+lifecycle order and under the names the shop gives them in the admin's language — a status the
+shop added included — and the list of methods names each method's statuses the same way. The
+form says it in one sentence: stock, credit and the withdrawal period follow the sent,
+completed and cancelled statuses, so a status of your own does not trigger them.
+
+- **A save is checked against that list.** A status the shop does not have is refused with
+  `422 VALIDATION_FAILED`, and `details` names the field (`statusOnSuccess` or
+  `statusOnFailure`). A new method with no status chosen gets `shipment_sent` / `processing`,
+  and is refused the same way if the shop has deleted either.
+- **A deleted status stays visible.** A method that stores a status the shop has since
+  deleted shows *Deleted status (`code`)* in that picker, with a warning under it, and the
+  list of methods marks it *Uses a deleted order status*. Choose another status and save.
+- **A shipment that cannot move its order leaves a note.** When a shipment is recorded and
+  the order cannot be moved to the status the method names — the status no longer exists, or
+  the order's lifecycle does not lead there from where the order is — the order stays where
+  it is, and the order's history gets an internal note saying so. The note is written once
+  per order, method status and starting status; it is not written when the order is already
+  past that status. Buyers never see it, and no e-mail is sent about it.
+- **While the statuses cannot be read**, the pickers are disabled and show the stored codes as
+  they are, and a save that keeps every status unchanged still goes through. A save that
+  changes one is refused with `503 ORDER_STATUSES_UNAVAILABLE` and
+  `details.code: "change_status"`.
 
 ## Choosing the adapter
 

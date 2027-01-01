@@ -45,7 +45,8 @@ usunąć jej kanały sprzedaży, a `delivery_methods:read` — aby zobaczyć kan
 | `DELETE /api/v1/admin/delivery-methods/:id` | administrator | `delivery_methods:write` | Trwałe usunięcie (chronione: odrzucane z `409 DELIVERY_METHOD_IN_USE`, gdy metoda jest używana przez przesyłkę `Shipment` — zamiast tego ustaw status `inactive` — oraz z `409 DELIVERY_METHOD_USAGE_UNKNOWN`, gdy moduł `shipments` jest wyłączony) |
 
 Listy wyboru statusów w panelu pobierają opcje z `GET /api/v1/admin/order-statuses` (trasa
-administracyjna modułu metod płatności; wspólny `OrderStatusRegistry`). Ta trasa wymaga
+administracyjna modułu metod płatności; statusy skonfigurowane w module zamówień — zobacz
+[Statusy zamówienia](#order-statuses)). Ta trasa wymaga
 `payment_methods:read` **albo** `delivery_methods:read` — wystarczy jedno z uprawnień obu
 edytorów, które z niej korzystają, więc kod otwierający ten ekran otwiera też jego listy statusów.
 
@@ -140,13 +141,39 @@ towarów, zob. *VAT od dostawy i dopłaty za płatność* w dokumentacji zamówi
 przesyłki). **Nie ma** `statusOnPending` ani kolumny `kind` — metodę dostawy identyfikuje wyłącznie
 `adapter`.
 
-`statusOnSuccess` / `statusOnFailure` odwołują się do statusów zamówienia wyznaczanych przez port
-`OrderStatusRegistry` (oparty na wyliczeniu statusów zamówienia, dopóki moduł zamówień nie dostarczy
-konfigurowalnego rejestru). Domyślne wartości początkowe: `shipped` / `in_fulfilment`.
+`statusOnSuccess` / `statusOnFailure` odwołują się do statusów zamówienia skonfigurowanych w module
+zamówień, sprawdzanych przy zapisie przez `OrderReadPort.listStatusDefinitions()`. Wartości
+domyślne nowej metody: `shipment_sent` / `processing`.
 
 Przypisanie do kanałów sprzedaży korzysta z ogólnego `SalesChannelMembershipService`
 (`'delivery-method'`); dostępność dla organizacji korzysta z `OrganizationRestrictionService`
 (`'delivery_method'`, lista blokad).
+
+## Statusy zamówienia {#order-statuses}
+
+Dwie listy wyboru statusu zamówienia podają statusy skonfigurowane dla zamówień w tym sklepie, w
+kolejności cyklu życia zamówienia i pod nazwami, jakie sklep nadał im w języku panelu — także
+statusy dodane przez sklep — a lista metod tak samo nazywa statusy każdej metody. Formularz mówi to
+jednym zdaniem: stan magazynowy, kredyt kupiecki i termin na odstąpienie od umowy zależą od
+statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia.
+
+- **Zapis jest sprawdzany względem tej listy.** Status, którego sklep nie ma, zostaje odrzucony
+  odpowiedzią `422 VALIDATION_FAILED`, a `details` wskazuje pole (`statusOnSuccess` lub
+  `statusOnFailure`). Nowa metoda bez wybranych statusów dostaje `shipment_sent` / `processing`
+  i zostaje odrzucona w ten sam sposób, jeśli sklep usunął któryś z nich.
+- **Usunięty status pozostaje widoczny.** Metoda, która zapisała status usunięty później przez
+  sklep, pokazuje na tej liście *Usunięty status (`code`)* z ostrzeżeniem pod polem, a lista metod
+  oznacza ją etykietą *Używa usuniętego statusu zamówienia*. Wybierz inny status i zapisz.
+- **Przesyłka, która nie może przenieść zamówienia, zostawia notatkę.** Gdy zostanie zarejestrowana
+  przesyłka, a zamówienia nie da się przenieść do statusu wskazanego przez metodę — bo status już
+  nie istnieje albo cykl życia zamówienia nie prowadzi do niego z bieżącego statusu — zamówienie
+  pozostaje w swoim statusie, a w jego historii pojawia się wewnętrzna notatka z wyjaśnieniem.
+  Notatka powstaje raz dla danego zamówienia, statusu metody i statusu wyjściowego; nie powstaje,
+  gdy zamówienie jest już dalej niż ten status. Kupujący nigdy jej nie widzi i nie jest o niej
+  wysyłany żaden e-mail.
+- **Gdy statusów nie można odczytać**, listy wyboru są wyłączone i pokazują zapisane kody bez
+  zmian, a zapis, który nie zmienia żadnego statusu, nadal przechodzi. Zapis zmieniający status
+  zostaje odrzucony odpowiedzią `503 ORDER_STATUSES_UNAVAILABLE` z `details.code: "change_status"`.
 
 ## Wybór adaptera
 

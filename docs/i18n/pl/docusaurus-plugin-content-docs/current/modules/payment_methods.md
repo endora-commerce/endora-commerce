@@ -38,8 +38,8 @@ uprawnienie do katalogu nie daje już dostępu do wspólnej listy.
 | `GET /api/v1/admin/payment-methods/adapters` | administrator | `payment_methods:read` | Zarejestrowane klucze adapterów, do listy wyboru w panelu |
 | `GET /api/v1/admin/payment-methods/currencies` | administrator | `payment_methods:read` | Kody aktywnych walut do wyboru dla dopłaty, w formacie `{ data: [{ code }] }`; bez dodatkowego uprawnienia do walut |
 | `GET /api/v1/admin/payment-methods/sales-channels` | administrator | `payment_methods:read` | Kanały sprzedaży, do których można przypisać metodę — `{ id, code, name, active }` dla każdego kanału, także nieaktywnych |
-| `GET /api/v1/admin/order-statuses` | administrator | `payment_methods:read` **albo** `delivery_methods:read` | Statusy zamówienia do list wyboru `statusOn*`, tutaj i na ekranie metod dostawy |
-| `PUT /api/v1/admin/payment-methods/:code` | administrator | `payment_methods:write` | Utworzenie lub aktualizacja według kodu; dodatnie `additionalPrice` wymaga `currency` w tym samym żądaniu. `adapter` domyślnie przyjmuje wartość `kind`, a `statusOn*` jest sprawdzane względem rejestru statusów zamówienia |
+| `GET /api/v1/admin/order-statuses` | administrator | `payment_methods:read` **albo** `delivery_methods:read` | Statusy zamówienia skonfigurowane w sklepie, do list wyboru `statusOn*`, tutaj i na ekranie metod dostawy: `{ data: [{ code, name, defaultName, isTerminal }] }` w kolejności cyklu życia, a `name` zawiera każdy język, w którym sklep nazwał status. `503 ORDER_STATUSES_UNAVAILABLE`, gdy nie można ich odczytać |
+| `PUT /api/v1/admin/payment-methods/:code` | administrator | `payment_methods:write` | Utworzenie lub aktualizacja według kodu; dodatnie `additionalPrice` wymaga `currency` w tym samym żądaniu. `adapter` domyślnie przyjmuje wartość `kind`, a `statusOn*` jest sprawdzane względem statusów zamówienia skonfigurowanych w sklepie — zobacz [Statusy zamówienia](#order-statuses) |
 | `PATCH /api/v1/admin/payment-methods/:id/status` | administrator | `payment_methods:write` | Wyłącznie dostępność — jedyna zmiana, do której odsyłają cztery ekrany bramek płatności |
 | `DELETE /api/v1/admin/payment-methods/:id` | administrator | `payment_methods:write` | Usunięcie — zablokowane odpowiedzią `409 PAYMENT_METHOD_IN_USE` (`details`: `paymentMethodId`, `paymentMethodCode`, `paymentCount`), gdy metoda jest używana przez płatność `Payment`, oraz odpowiedzią `409 PAYMENT_METHOD_USAGE_UNKNOWN` (`details`: `paymentMethodId`, `module: "payments"`), gdy moduł `payments` jest wyłączony; zamiast tego ustaw `inactive`. Do zgłoszenia #635 obie były odpowiedzią `409 VALIDATION_FAILED` |
 
@@ -51,6 +51,32 @@ towarów), **`currency`** (waluta dopłaty lub `null` w przypadku metody bez dop
 trzy odwołania do statusów zamówienia: **`statusOnPending` / `statusOnSuccess` / `statusOnFailure`**.
 Przypisanie do kanałów sprzedaży przez `sales_channel_payment_methods`; dostępność dla organizacji
 przez `organization_payment_methods`.
+
+## Statusy zamówienia {#order-statuses}
+
+Trzy listy wyboru statusu zamówienia podają statusy skonfigurowane dla zamówień w tym sklepie,
+w kolejności cyklu życia zamówienia i pod nazwami, jakie sklep nadał im w języku panelu — także
+statusy dodane przez sklep. Formularz mówi to jednym zdaniem: stan magazynowy, kredyt kupiecki i
+termin na odstąpienie od umowy zależą od statusów wysłania, zakończenia i anulowania, więc własny
+status ich nie uruchamia.
+
+- **Zapis jest sprawdzany względem tej listy.** Status, którego sklep nie ma, zostaje odrzucony
+  odpowiedzią `422 VALIDATION_FAILED`, a `details` wskazuje pole (`statusOnPending`,
+  `statusOnSuccess` lub `statusOnFailure`).
+- **Usunięty status pozostaje widoczny.** Metoda, która zapisała status usunięty później przez
+  sklep, pokazuje na tej liście *Usunięty status (`code`)* z ostrzeżeniem pod polem, a lista metod
+  oznacza ją etykietą *Używa usuniętego statusu zamówienia*. Wybierz inny status i zapisz.
+- **Płatność, która nie może przenieść zamówienia, zostawia notatkę.** Gdy zostanie zarejestrowana
+  płatność, a zamówienia nie da się przenieść do statusu wskazanego przez metodę — bo status już
+  nie istnieje albo cykl życia zamówienia nie prowadzi do niego z bieżącego statusu — zamówienie
+  pozostaje w swoim statusie, a w jego historii pojawia się wewnętrzna notatka z wyjaśnieniem.
+  Notatka powstaje raz dla danego zamówienia, statusu metody i statusu wyjściowego; nie powstaje,
+  gdy zamówienie jest już dalej niż ten status. Kupujący nigdy jej nie widzi i nie jest o niej
+  wysyłany żaden e-mail.
+- **Gdy statusów nie można odczytać**, `GET /api/v1/admin/order-statuses` odpowiada
+  `503 ORDER_STATUSES_UNAVAILABLE`, listy wyboru są wyłączone i pokazują zapisane kody bez zmian,
+  a zapis, który nie zmienia żadnego statusu, nadal przechodzi. Zapis zmieniający status zostaje
+  odrzucony tym samym kodem z `details.code: "change_status"`.
 
 ## Konfiguracja dopłaty {#surcharge-configuration}
 
@@ -145,8 +171,8 @@ adapter** — nie ma innego warunku. Wbudowane adaptery `bank_transfer`, `pickup
 
 `Payment.status` (stan procesu płatności: `awaiting_payment → paid | failed`, a także `deferred` dla
 limitu kredytowego) jest **niezależny** od przekładania na statusy zamówienia. `statusOn*` odwołują
-się do *statusów zamówienia* wyznaczanych przez port `OrderStatusRegistry` — dziś opartego na
-wyliczeniu, a później wymiennego na konfigurowalny rejestr modułu zamówień bez zmian w tym module.
+się do *statusów zamówienia* skonfigurowanych w module zamówień, odczytywanych przez
+`OrderReadPort.listStatusDefinitions()`.
 
 ### Jak zbudować własny moduł metody płatności
 

@@ -60,7 +60,6 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `invoices` | nie | degrades-without `orderTransferDetailsPort` — e-mail z potwierdzeniem zamówienia opłacanego przelewem mówi, że dane do przelewu prześle sklep, zamiast podać proformę albo konto |
 | `payment_methods` | nie | degrades-without `paymentAdapterRegistry` — checkout nie oferuje żadnej metody płatności do wyboru |
 | `payment_methods` | nie | degrades-without `paymentMethodReadPort` — podgląd tworzenia zamówienia w panelu administracyjnym nie wycenia dopłaty za płatność, bo nie ma katalogu metod, z którego można by ją pobrać |
-| `payment_methods` | nie | degrades-without `paymentOrderStatusRegistry` — checkout nie oferuje żadnej metody płatności do wyboru |
 | `payments` | nie | degrades-without `paymentEmailRendererPort` — potwierdzenie zamówienia nadal jest wysyłane, z wierszem płatności opisanym na podstawie zapisanych danych metody zamiast sformułowania samej bramki |
 | `payments` | nie | refuses-without `paymentPlacementApplyPort` — sklep nie przyjmuje żadnych zamówień: nie zostaje żadna metoda płatności do wyboru, a zamówienie, które mimo to dotrze do checkoutu, jest odrzucane zamiast zapisane jako nieopłacone |
 | `payments` | nie | degrades-without `paymentReadPort` — kwoty pokazywane przed oznaczeniem zamówienia jako zwróconego nie uwzględniają zapisów płatności, a oznaczenie jako zwrócone można cofnąć bez sprawdzenia ich |

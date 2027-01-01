@@ -41,8 +41,8 @@ holder reaches the shared list any more.
 | `GET /api/v1/admin/payment-methods/adapters` | admin | `payment_methods:read` | Registered adapter keys, for the admin adapter picker |
 | `GET /api/v1/admin/payment-methods/currencies` | admin | `payment_methods:read` | Active currency codes for the surcharge picker, as `{ data: [{ code }] }`; no separate currency permission is required |
 | `GET /api/v1/admin/payment-methods/sales-channels` | admin | `payment_methods:read` | The sales channels a method may be assigned to — `{ id, code, name, active }` for every channel, inactive ones included |
-| `GET /api/v1/admin/order-statuses` | admin | `payment_methods:read` **or** `delivery_methods:read` | Order-status options for the `statusOn*` selectors, here and on the delivery-method screen |
-| `PUT /api/v1/admin/payment-methods/:code` | admin | `payment_methods:write` | Upsert by code; a positive `additionalPrice` requires `currency` in the same request. `adapter` defaults to `kind`; `statusOn*` is validated against the order-status registry |
+| `GET /api/v1/admin/order-statuses` | admin | `payment_methods:read` **or** `delivery_methods:read` | The shop's order statuses for the `statusOn*` selectors, here and on the delivery-method screen: `{ data: [{ code, name, defaultName, isTerminal }] }` in lifecycle order, `name` holding every language the shop named the status in. `503 ORDER_STATUSES_UNAVAILABLE` while they cannot be read |
+| `PUT /api/v1/admin/payment-methods/:code` | admin | `payment_methods:write` | Upsert by code; a positive `additionalPrice` requires `currency` in the same request. `adapter` defaults to `kind`; `statusOn*` is validated against the shop's order statuses — see [Order statuses](#order-statuses) |
 | `PATCH /api/v1/admin/payment-methods/:id/status` | admin | `payment_methods:write` | Availability alone — the one write the four gateway screens link to |
 | `DELETE /api/v1/admin/payment-methods/:id` | admin | `payment_methods:write` | Delete — blocked with `409 PAYMENT_METHOD_IN_USE` (`details`: `paymentMethodId`, `paymentMethodCode`, `paymentCount`) when a `Payment` references the method, and with `409 PAYMENT_METHOD_USAGE_UNKNOWN` (`details`: `paymentMethodId`, `module: "payments"`) while the `payments` module is off; set it `inactive` instead. Both were `409 VALIDATION_FAILED` until issue #635 |
 
@@ -55,6 +55,31 @@ or `null` for a free method), and the three Order-status references
 **`statusOnPending` / `statusOnSuccess` / `statusOnFailure`**. Sales-channel
 scoping via `sales_channel_payment_methods`; per-Organization availability via
 `organization_payment_methods`.
+
+## Order statuses {#order-statuses}
+
+The three order-status pickers offer the statuses configured for orders in this shop, in
+their lifecycle order and under the names the shop gives them in the admin's language — a
+status the shop added included. The form says it in one sentence: stock, credit and the
+withdrawal period follow the sent, completed and cancelled statuses, so a status of your own
+does not trigger them.
+
+- **A save is checked against that list.** A status the shop does not have is refused with
+  `422 VALIDATION_FAILED`, and `details` names the field (`statusOnPending`,
+  `statusOnSuccess` or `statusOnFailure`).
+- **A deleted status stays visible.** A method that stores a status the shop has since
+  deleted shows *Deleted status (`code`)* in that picker, with a warning under it, and the
+  list of methods marks it *Uses a deleted order status*. Choose another status and save.
+- **A payment that cannot move its order leaves a note.** When a payment is recorded and
+  the order cannot be moved to the status the method names — the status no longer exists,
+  or the order's lifecycle does not lead there from where the order is — the order stays
+  where it is, and the order's history gets an internal note saying so. The note is written
+  once per order, method status and starting status; it is not written when the order is
+  already past that status. Buyers never see it, and no e-mail is sent about it.
+- **While the statuses cannot be read**, `GET /api/v1/admin/order-statuses` answers
+  `503 ORDER_STATUSES_UNAVAILABLE`, the pickers are disabled and show the stored codes as
+  they are, and a save that keeps every status unchanged still goes through. A save that
+  changes one is refused with the same code and `details.code: "change_status"`.
 
 ## Surcharge configuration {#surcharge-configuration}
 
@@ -152,9 +177,8 @@ condition. The bundled `bank_transfer`, `pickup`, `credit_limit`, and
 
 `Payment.status` (the payment-process status: `awaiting_payment → paid |
 failed`, plus `deferred` for credit limit) is **separate** from the
-order-status mapping. `statusOn*` reference *Order statuses* resolved through
-the `OrderStatusRegistry` port — enum-backed today, swappable for the Orders
-module's configurable registry later with no change here.
+order-status mapping. `statusOn*` reference the *Order statuses* configured in the
+orders module, read through `OrderReadPort.listStatusDefinitions()`.
 
 ### Build your own payment-method module
 
