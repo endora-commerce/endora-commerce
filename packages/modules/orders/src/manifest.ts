@@ -1152,4 +1152,10 @@ export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
     run: async (context) =>
       (await import('./backend/cli/transition-effects-repair.js')).transitionEffectsRepair(context),
   },
+  {
+    name: 'stock-settlement',
+    summary:
+      'Prepare and print the preview of settling the stock of orders sent before their pieces were taken off; --abandon closes it.',
+    run: async (context) => (await import('./backend/cli/stock-settlement.js')).stockSettlement(context),
+  },
 ];

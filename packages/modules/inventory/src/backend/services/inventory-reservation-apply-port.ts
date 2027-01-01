@@ -8,11 +8,16 @@ import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level
 import { consumeFromLevel } from './stock-consumption.js';
 import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
 import { countedRows, lockProductsForReading, perVariantProducts } from './stock-scope.js';
+import { classifySentBatch, totalSentMoves, type CountWriteAudit } from './sent-stock-settlement.js';
 import type {
   ConsumedStockChange,
   InventoryReservationApplyPort,
   PlacementLineStockSnapshot,
   PlacementStockSnapshot,
+  SentStockSettlementItem,
+  SentStockSettlementMove,
+  SentStockSettlementTotal,
+  SentStockSettlementOrder,
   StockConsumeOrder,
   StockConsumeOrderResult,
 } from '../../ports/index.js';
@@ -75,14 +80,19 @@ export class InventoryReservationApplyService implements InventoryReservationApp
   readonly #events: Pick<EventBus, 'emit'> | undefined;
   /** Where {@link announceRelease} tells the waiting buyers (issue #377); absent, it tells nobody. */
   readonly #announceProducts: (productIds: readonly string[]) => Promise<void>;
+  /** The kernel's audit log, which records the count writes a settlement weighs. */
+  readonly #audit: CountWriteAudit | undefined;
 
   constructor(
     deps: {
       eventBus?: Pick<EventBus, 'emit'>;
       announceProducts?: (productIds: readonly string[]) => Promise<void>;
+      /** Where {@link settleSentBeforeUpgrade} reads the count history (issue #3898); absent, it refuses. */
+      audit?: CountWriteAudit;
     } = {},
   ) {
     this.#events = deps.eventBus;
+    this.#audit = deps.audit;
     this.#announceProducts = deps.announceProducts ?? (async () => undefined);
   }
 
@@ -632,4 +642,19 @@ export class InventoryReservationApplyService implements InventoryReservationApp
   async announceRelease({ productIds }: { productIds: readonly string[] }): Promise<void> {
     await this.#announceProducts(productIds);
   }
+
+  async classifySentBeforeUpgrade(
+    em: EntityManager,
+    input: { orders: readonly SentStockSettlementOrder[] },
+  ): Promise<{ items: SentStockSettlementItem[] }> {
+    // Issue #3898 — reads and writes nothing (`sent-stock-settlement.ts`). A settlement that could not
+    // see the count writes would consume what a hand count already took off.
+    if (!this.#audit) throw new Error('classifySentBeforeUpgrade needs the audit log, which this instance was built without.');
+    return { items: await classifySentBatch(em, this.#audit, input.orders) };
+  }
+
+  async totalSentBeforeUpgrade(em: EntityManager, input: { moves: readonly SentStockSettlementMove[] }): Promise<SentStockSettlementTotal> {
+    return totalSentMoves(em, input.moves);
+  }
+
 }

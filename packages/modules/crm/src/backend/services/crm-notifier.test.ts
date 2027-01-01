@@ -67,6 +67,7 @@ const SENTENCES: Record<string, CrmNotificationText> = {
     number: 'OPP-000042',
     allDay: true,
   }),
+  'event reminder, the name removed': crmNotificationText.eventReminderErased('OPP-000042'),
   // `specs/224-crm-stalled-opportunities/` `contracts/stall-detection.md` §4.
   stalled: crmNotificationText.stalled({ number: 'OPP-000042', status: 'Offer sent', days: 7 }),
   'stalled, nobody usable assigned': crmNotificationText.stalledUnassigned({
@@ -89,6 +90,7 @@ describe('crmNotificationText', () => {
       'event reminder, timed': 'Reminder: Demo at the warehouse, October 12, 2026, 10:00 AM (Europe/Warsaw) — opportunity OPP-000042',
       'event reminder, all day': 'Reminder: Offer deadline, all day on October 12, 2026 — opportunity OPP-000042',
       'automatic creation refused': 'No opportunity was created for OPP-000042',
+      'event reminder, the name removed': 'Reminder of an event — opportunity OPP-000042',
       stalled: 'Opportunity OPP-000042 has passed the alert threshold of Offer sent (7 d)',
       'stalled, nobody usable assigned':
         'Opportunity OPP-000042 has passed the alert threshold of Offer sent (7 d) and nobody usable is assigned to it',

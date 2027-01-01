@@ -62,6 +62,11 @@ describe('periodEndAfter — calendar days in the returns time zone', () => {
     expect(periodEndAfter(at('2026-10-25T09:00:00Z'), 14, WARSAW)).toEqual(at('2026-11-09T22:59:59.999Z'));
   });
 
+  it('ends with the day before one whose midnight the clock skips', () => {
+    // Cairo goes from 24:00 on Thursday 23 April to 01:00 on Friday.
+    expect(periodEndAfter(at('2026-04-09T10:00:00.000Z'), 14, 'Africa/Cairo')).toEqual(at('2026-04-23T21:59:59.999Z'));
+  });
+
   it('refuses a zone the runtime does not know', () => {
     expect(() => periodEndAfter(at('2026-10-20T10:00:00Z'), 14, 'Mars/Olympus')).toThrow(RangeError);
   });
@@ -141,4 +146,22 @@ describe('startOfDay', () => {
     expect(startOfDay('2026-03-29', WARSAW)).toEqual(at('2026-03-28T23:00:00.000Z'));
     expect(startOfDay('2026-10-25', WARSAW)).toEqual(at('2026-10-24T22:00:00.000Z'));
   });
+
+  it('is the first moment of a day whose midnight the clock skips (#3802)', () => {
+    expect(startOfDay('2026-09-06', 'America/Santiago')).toEqual(at('2026-09-06T04:00:00.000Z'));
+    expect(startOfDay('2026-03-29', 'Asia/Beirut')).toEqual(at('2026-03-28T22:00:00.000Z'));
+  });
+
+  it.each(['America/Santiago', 'America/Havana', 'Asia/Beirut', 'Africa/Cairo', 'Atlantic/Azores', WARSAW])(
+    'begins each day of 2026 where the day before ends, in %s',
+    (timeZone) => {
+      const dayOf = (instant: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(instant);
+      for (let n = 0; n < 365; n += 1) {
+        const day = new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10);
+        const start = startOfDay(day, timeZone);
+        expect(dayOf(start), day).toBe(day);
+        expect(dayOf(later(start, -1)) < day, day).toBe(true);
+      }
+    },
+  );
 });

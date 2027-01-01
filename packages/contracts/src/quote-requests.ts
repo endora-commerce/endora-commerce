@@ -1869,6 +1869,13 @@ export interface QuoteRequestRecord {
    * `null` while not cancelled. Optional on the type; always filled by `quote_requests`.
    */
   canceledBy?: 'customer' | 'admin' | null;
+  /**
+   * Issue #3914 — the customer account that cancelled it (declined the offer), whose words
+   * `cancellationReason` then is; `null` for an operator's cancellation and while not cancelled.
+   * Kept after the account is anonymised. Optional on the type; always filled by `quote_requests`
+   * where `canceledBy` is.
+   */
+  canceledByCustomerAccountId?: string | null;
   /** The document currency (ISO 4217), decided at creation and never changed. */
   currency: string;
   version: number;

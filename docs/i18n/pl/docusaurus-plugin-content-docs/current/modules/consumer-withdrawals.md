@@ -191,8 +191,12 @@ zostaje zapisany, a sprawa pozostaje rozliczona.
   platforma nie zna dnia dostawy, i nie jest obietnicą dla klienta.
 - Nadal przekazuj klientom ustawowe pouczenie o prawie odstąpienia i wzór formularza odstąpienia, także w
   potwierdzeniu zamówienia. Funkcja w sklepie ich nie zastępuje.
-- Podaj klientom adres, na który mają odesłać towar. Platforma go nie zna: dodaj go do e-maila *Przyjęcie odstąpienia od umowy* w
-  **Wiadomości → Maile transakcyjne**.
+- Podaj klientom adres, na który mają odesłać towar, i to, kto pokrywa koszt odesłania. Ustaw **Adres do zwrotów** i **Kto
+  pokrywa koszt odesłania towaru** w **Ustawienia → Zwroty**, dla całego sklepu albo dla kanału sprzedaży. Potwierdzenie
+  odstąpienia, e-mail o akceptacji zwrotu i strona sprawy podają wtedy jedno i drugie, a formularz odstąpienia podaje, kto
+  pokrywa koszt. Przy odstąpieniu konsumenta decyduje to ustawienie, także w okresie bezpłatnego zwrotu. Sprawa zachowuje to,
+  co podała w chwili złożenia. Dopóki nic nie jest ustawione, nic nie jest podawane: przekaż to klientom po swojemu. Zob.
+  [Dokąd wraca towar i kto pokrywa koszt](./returns.md#return-shipping), wraz z tym, co zrobić po aktualizacji do 0.118.0.
 
 ## Pouczenie i wzór formularza w potwierdzeniu zamówienia {#order-confirmation}
 

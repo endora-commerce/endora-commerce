@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { ReturnCostSentence } from '../../../../../../components/returns/ReturnShipping';
 import { WithdrawalNotYours } from '../../../../../../components/returns/WithdrawalNotYours';
 import { StorefrontApiError } from '../../../../../../lib/api/client';
 import { getMyReturn } from '../../../../../../lib/api/returns';
@@ -94,6 +95,8 @@ export default async function WithdrawReceivedPage({
           <p role="note" className="b2b-auth__notice">{t('account.withdraw.refund.rejected')}</p>
         ) : null}
       </section>
+      {/* Issue #3896 — who pays for sending the goods back, as the case stated it. */}
+      <ReturnCostSentence bearer={filed.returnShipping?.costBearer} t={t} />
       <p className="mt-4">{t('account.withdraw.received.next')}</p>
       <p className="mt-3 flex flex-wrap gap-2">
         <LocalizedLink href={`/returns/${filed.id}`} className="btn btn--primary">{t('account.withdraw.received.toCase')}</LocalizedLink>

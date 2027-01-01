@@ -6,7 +6,9 @@ import {
   type TransactionalEmailSender,
   type WithdrawalAcknowledgementText,
 } from '@endora-commerce/contracts';
+import type { ReturnAddressSnapshot, ReturnCostBearer } from '@endora-commerce/contracts';
 import { ModuleDisabledError, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { returnShippingVariables } from '../return-shipping.js';
 import { caseReference } from '../../domain/case-reference.js';
 import type { DebitNoteEmail } from '../debit-note-email.js';
 import type { GuestLinks } from '../guest/guest-tracking-link.js';
@@ -85,6 +87,10 @@ export interface NotificationCase {
   readonly settlement?: SettledCase | null;
   /** A guest case's language (issue #3346); absent on older cases. */
   readonly language?: string | null;
+  /** Issue #3896 — who pays for sending the goods back, as stated at filing; `null` or absent = nothing. */
+  readonly statedCostBearer?: ReturnCostBearer | null;
+  /** Issue #3777 — a return delivery method fetches the goods: no address to send them to. */
+  readonly returnDeliveryMethodId?: string | null;
 }
 
 /** A withdrawal statement, as its acknowledgement repeats it (issue #905). */
@@ -192,6 +198,8 @@ export interface DispatchDeps {
   readonly storefrontOrigin: (salesChannelId: string, language: string) => Promise<string>;
   /** The shop's e-mail address and telephone number for its customers; `''` when it has set none. */
   readonly shopContact: (salesChannelId: string) => Promise<string>;
+  /** Issue #3777 — `returns.return_address` of the channel, `null` while none is set. Absent: none. */
+  readonly returnAddress?: (salesChannelId: string) => Promise<ReturnAddressSnapshot | null>;
   readonly adminBaseUrl: string | null;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
@@ -818,6 +826,13 @@ export class ReturnsNotificationDispatch {
       caseReference: caseReference(rc),
       caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
       shopContact: await this.deps.shopContact(rc.salesChannelId),
+      // Issues #3777, #3896 — where the goods go back to, and who pays for it as stated at filing.
+      ...returnShippingVariables(
+        rc,
+        this.deps.returnAddress ? await this.deps.returnAddress(rc.salesChannelId) : null,
+        language,
+        statement.goodsExpected,
+      ),
     };
   }
 

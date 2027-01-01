@@ -253,6 +253,18 @@ describe('the review', () => {
     expect(html).not.toContain('it will be counted only once');
   });
 
+  it('says who pays for sending the goods back, and nothing while the shop states nothing (#3896)', async () => {
+    drafted();
+    available({ returnCostBearer: 'shop' });
+    expect(await review()).toContain('The shop pays for sending the goods back.');
+    available({ returnCostBearer: 'customer' });
+    locale = 'pl-PL';
+    expect(await review()).toContain('Koszt odesłania towaru pokrywasz Ty.');
+    locale = 'en-US';
+    available();
+    expect(await review()).not.toMatch(/for sending the goods back/);
+  });
+
   it('goes back to the form with nothing to review', async () => {
     await expect(review()).rejects.toThrow(`redirect:/orders/${ORDER}/withdraw`);
   });
@@ -285,6 +297,16 @@ describe('the receipt', () => {
       'Potwierdzenie wysłaliśmy na Twój adres e-mail.',
     ]);
     expect(tForLocale('en-US')('account.withdraw.received.noEmail')).toBe('We sent the confirmation to your e-mail address.');
+  });
+
+  it('says who pays for sending the goods back as the case stated it, and never the address (#3896)', async () => {
+    const address = { name: 'Returns desk', street: 'Magazynowa 1', postalCode: '00-001', city: 'Warszawa', countryCode: 'PL' };
+    reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: statement, refundAccount: null, returnShipping: { address, costBearer: 'customer' } });
+    const html = await received();
+    expect(html).toContain('You pay for sending the goods back.');
+    expect(html).not.toContain('Magazynowa 1');
+    reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: statement, refundAccount: null });
+    expect(await received()).not.toMatch(/for sending the goods back/);
   });
 
   it('is not shown for a case of another order', async () => {

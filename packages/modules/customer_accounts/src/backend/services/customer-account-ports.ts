@@ -8,6 +8,7 @@ import {
   type CustomerAccountMemberWritePort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
+  type FullyAnonymizedOrganization,
   type VerifiedCustomerAddress,
   type CustomerAuthPort,
   type CustomerPasswordStatePort,
@@ -258,6 +259,21 @@ export class CustomerAccountReadService implements CustomerAccountReadPort {
       ? administratorsFirst(accounts, await this.roles.predefinedRoleId(organizationId, 'administrator'))
       : accounts;
     return toCustomerAccountRecords(this.twoFactorEnrolments, ordered);
+  }
+
+  async listFullyAnonymizedOrganizations(organizationIds: readonly string[]): Promise<FullyAnonymizedOrganization[]> {
+    if (organizationIds.length === 0) return [];
+    return this.emFactory()
+      .getConnection()
+      .execute<FullyAnonymizedOrganization[]>(
+        `select "organization_id" as "organizationId",
+                (array_agg("id" order by "created_at", "id"))[1] as "customerAccountId"
+           from "customer_accounts"
+          where "organization_id" in (${organizationIds.map(() => '?').join(', ')})
+          group by "organization_id"
+         having bool_and("anonymized_at" is not null)`,
+        [...organizationIds],
+      );
   }
 
   async countAdministrators(
