@@ -26,12 +26,10 @@
  * - A `formatDate(` / `formatDateTime(` call with one argument fails: it is the
  *   deprecated browser-locale form.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+import { adminSources, repoRoot } from '../helpers/admin-sources';
 
 /** `toLocaleString(` calls that format a number, not a date. Keyed by repo-relative file. */
 const NUMBER_LEDGER: Record<string, { count: number; reason: string }> = {
@@ -39,40 +37,15 @@ const NUMBER_LEDGER: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: 'the deprecated no-language fallback of formatDateTime, kept for consumers outside this repository',
   },
-  'packages/modules/analytics/src/admin/pages/AnalyticsPage.tsx': { count: 2, reason: 'event counts' },
-  'packages/modules/catalog/src/admin/components/ProductInventoryTab.tsx': { count: 8, reason: 'stock quantities' },
-  'packages/modules/catalog/src/admin/components/ProductVariantStockSection.tsx': { count: 7, reason: 'stock quantities' },
-  'packages/modules/inventory/src/admin/components/LastStockSync.tsx': { count: 1, reason: 'stock synchronisation counts' },
-  'packages/modules/inventory/src/admin/pages/InventoryPage.tsx': { count: 8, reason: 'stock quantities' },
-  'packages/modules/inventory/src/admin/pages/LowStockPage.tsx': { count: 2, reason: 'stock quantities' },
-  'packages/modules/inventory/src/admin/pages/WarehousesList.tsx': { count: 2, reason: 'stock quantities' },
   'packages/modules/invoices/src/admin/templates/invoice-puck-config.tsx': { count: 2, reason: 'invoice preview amounts' },
 };
 
 const DATE_ONLY = /\.toLocale(?:Date|Time)String\(/g;
 const DATE_OR_NUMBER = /\.toLocaleString\(/g;
 
-function roots(): string[] {
-  const fixed = ['admin/src', 'packages/admin-kit/src', 'packages/admin-shell/src'];
-  const modulesDir = path.join(repoRoot, 'packages/modules');
-  const modules = readdirSync(modulesDir).flatMap((id) =>
-    ['src/admin', 'src/admin-ui'].map((sub) => `packages/modules/${id}/${sub}`),
-  );
-  return [...fixed, ...modules].filter((rel) => existsSync(path.join(repoRoot, rel)));
-}
-
-function sources(rel: string): string[] {
-  const abs = path.join(repoRoot, rel);
-  return readdirSync(abs).flatMap((entry) => {
-    const child = `${rel}/${entry}`;
-    if (statSync(path.join(abs, entry)).isDirectory()) return entry === 'node_modules' ? [] : sources(child);
-    return /\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry) ? [child] : [];
-  });
-}
-
 function scan(pattern: RegExp): Record<string, number> {
   const found: Record<string, number> = {};
-  for (const file of roots().flatMap(sources)) {
+  for (const file of adminSources()) {
     const count = readFileSync(path.join(repoRoot, file), 'utf8').match(pattern)?.length ?? 0;
     if (count > 0) found[file] = count;
   }
@@ -84,7 +57,7 @@ const KIT_CALL = /\bformat(?:Date|DateTime)\(/g;
 /** `file:line` of every kit date-formatter call with fewer than two arguments. */
 function oneArgumentCalls(): string[] {
   const out: string[] = [];
-  for (const file of roots().flatMap(sources)) {
+  for (const file of adminSources()) {
     const text = readFileSync(path.join(repoRoot, file), 'utf8');
     for (const match of text.matchAll(KIT_CALL)) {
       const before = text.slice(Math.max(0, match.index - 9), match.index);
@@ -125,6 +98,6 @@ describe('admin dates use the kit formatter with the admin language (#1776)', ()
   });
 
   it('the scan still sees the sources, so the rules above still mean something', () => {
-    expect(roots().flatMap(sources).length).toBeGreaterThan(500);
+    expect(adminSources().length).toBeGreaterThan(500);
   });
 });

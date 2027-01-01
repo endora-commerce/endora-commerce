@@ -264,8 +264,8 @@ export default function CartDetail(): ReactNode {
                 <TableRow key={it.id}>
                   <TableCell>{it.productName}</TableCell>
                   <TableCell className="tabular-nums">{it.quantity}</TableCell>
-                  <TableCell className="tabular-nums">{formatMoney(it.unitPrice.amount, it.unitPrice.currency, undefined, { unitPrice: true })}</TableCell>
-                  <TableCell className="tabular-nums">{formatMoney(it.lineTotal.amount, it.lineTotal.currency)}</TableCell>
+                  <TableCell className="tabular-nums">{formatMoney(it.unitPrice.amount, it.unitPrice.currency, language, { unitPrice: true })}</TableCell>
+                  <TableCell className="tabular-nums">{formatMoney(it.lineTotal.amount, it.lineTotal.currency, language)}</TableCell>
                 </TableRow>
               ))}
               {cart.discount && cart.discount.amount > 0 ? (
@@ -274,19 +274,19 @@ export default function CartDetail(): ReactNode {
                     {t('carts.column.discount')}
                   </TableCell>
                   <TableCell className="tabular-nums text-ok">
-                    −{formatMoney(cart.discount.amount, cart.discount.currency)}
+                    {formatMoney(-cart.discount.amount, cart.discount.currency, language)}
                   </TableCell>
                 </TableRow>
               ) : null}
               <TableRow>
                 <TableCell colSpan={3} className="text-right">{t('carts.detail.netTotal')}</TableCell>
-                <TableCell className="tabular-nums">{formatMoney(cart.total.amount, cart.total.currency)}</TableCell>
+                <TableCell className="tabular-nums">{formatMoney(cart.total.amount, cart.total.currency, language)}</TableCell>
               </TableRow>
               {cart.totalGross ? (
                 <TableRow>
                   <TableCell colSpan={3} className="text-right font-semibold">{t('carts.detail.grossTotal')}</TableCell>
                   <TableCell className="tabular-nums font-semibold">
-                    {formatMoney(cart.totalGross.amount, cart.totalGross.currency)}
+                    {formatMoney(cart.totalGross.amount, cart.totalGross.currency, language)}
                   </TableCell>
                 </TableRow>
               ) : null}

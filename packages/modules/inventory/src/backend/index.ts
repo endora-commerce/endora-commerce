@@ -395,6 +395,8 @@ export function registerModule(ctx: ModuleContext): void {
             announceProducts: (productIds) => stockImportNotifier.announceProducts(productIds),
             // Issue #3898 — the count writes a settlement of sent orders weighs, read through the kernel's port.
             audit: auditLogService,
+            // Issue #3898 — a finished settlement's one digest.
+            lowStockDigest: (runId, changes) => ctx.cradle<InventoryCradle>().inventory.handle.lowStockAlertService.sendDigest(runId, changes),
           }),
       )
       .singleton(),

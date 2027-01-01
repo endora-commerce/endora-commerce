@@ -337,7 +337,7 @@ describe('OpportunityDetail — linked orders', () => {
     // The Order's status is shown by its name, not by its code — once the
     // Orders module's statuses have been read, which is a request of its own.
     expect(await within(region).findByText('New')).toBeInTheDocument();
-    expect(within(region).getByText(/990,00/)).toBeInTheDocument();
+    expect(within(region).getByText(/990\.00/)).toBeInTheDocument();
   });
 
   it('links an order of the same organization, found by search', async () => {
@@ -907,7 +907,7 @@ describe('OpportunityDetail — the header and the sidebar (User Story 20)', () 
 
     const value = group('opportunity.facts.valueAndDeadline');
     const figure = within(value).getByRole('group', { name: en('value.title') });
-    expect(figure).toHaveTextContent(/12[\s ]500,00/);
+    expect(figure).toHaveTextContent(/12,500\.00/);
     expect(within(figure).getByText(en('value.mode.manual'))).toBeInTheDocument();
     expect(fact(value, 'opportunity.field.expectedCloseDate')).not.toHaveTextContent(
       en('opportunity.facts.notSet'),

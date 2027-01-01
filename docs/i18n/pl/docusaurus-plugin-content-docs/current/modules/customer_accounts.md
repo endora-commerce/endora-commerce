@@ -524,7 +524,7 @@ od jednego z nich blokuje link wszystkim.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
-| `GET /api/v1/me/communication-consents` | Niewycofane zgody zalogowanego klienta, każda z `id` i nazwą sklepu, oraz informacja, czy włączony jest moduł, który o zgodę prosi (`offered`). `label` ma wartość `null`, gdy moduł danej zgody jest wyłączony |
+| `GET /api/v1/me/communication-consents` | Niewycofane zgody zalogowanego klienta, każda z `id` i nazwą sklepu, oraz informacja, czy włączony jest moduł, który o zgodę prosi (`offered`). `label` ma wartość `null`, gdy moduł danej zgody jest wyłączony. `proofKeeping` to `{ years, addressKept }`: przez ile lat dowód byłby przechowywany i czy z adresem, jak w części [Dowody zgód na e-maile](#consent-proofs) |
 | `DELETE /api/v1/me/communication-consents/:consentId` | Wycofanie jednej zgody, `204`; tak samo, gdy już się skończyła. `404` dla nieznanego identyfikatora i dla zgody innego klienta |
 | `POST /api/v1/communication-consents/withdraw` | Wycofanie za pomocą `token` z linku, bez logowania, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` dla linku, który już nie działa |
 | `POST /api/v1/communication-consents/withdraw/check` | Odpowiedź, której udzieliłaby trasa powyżej; niczego nie zapisuje |
@@ -557,6 +557,23 @@ jako *nie zapisano*.
   polityce prywatności.
 - **Konta zanonimizowane i subskrybenci newslettera usunięci, zanim zaczęto przechowywać dowody, nie mają
   ich.** Ich zgody zostały usunięte.
+
+**Gdzie czytają o tym klient i operator.** Przy usunięciu konta nic nie jest wysyłane, dlatego obaj dowiadują
+się o tym wcześniej, słowami dwóch punktów powyżej: jak długo dowód jest przechowywany, licząc od końca roku, i
+czy zawiera adres, co ma miejsce tylko przy działającym kluczu.
+
+- Klient czyta to pod wstępem strony **Zgody na e-maile** na swoim koncie, gdy ma co najmniej jedną zgodę.
+- Operator czyta to w potwierdzeniu **Usuń** na stronie klienta, gdy klient wyraził co najmniej jedną zgodę,
+  także wycofaną.
+- Okres i to, czy adres jest przechowywany, oba miejsca biorą z odpowiedzi backendu, z pola `proofKeeping`
+  w `GET /api/v1/me/communication-consents` powyżej i w zgodach klienta w module `customers`; gdy go brak, nie
+  mówią o dowodzie nic.
+
+**Aktualizacja własnego storefrontu.** Sklep ma własną kopię storefrontu, więc akapit trafi do niego dopiero po
+skopiowaniu: akapit po wstępie i funkcja `proofKeepingNotice` w
+`app/(account)/account/communication-consents/page.tsx` oraz klucze `communicationConsents.list.proofKept.*`
+w `lib/i18n/messages/communication-consents.ts`, po angielsku i po polsku. Okres jest grupą form liczby
+mnogiej, więc zachowaj wszystkie cztery formy.
 
 **Aby znaleźć dowód**, otwórz **Dowody zgód na e-maile** z palety poleceń (⌘K lub Ctrl+K). Nie ma ich w menu
 bocznym. Szukaj po adresie e-mail, co znajduje oba rodzaje dowodów, albo po numerze zamówienia, przy którym

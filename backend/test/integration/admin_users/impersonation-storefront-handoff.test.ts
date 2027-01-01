@@ -124,6 +124,23 @@ describe('impersonation hand-off to the storefront (#3912)', () => {
       expect(account.json().data.impersonation).not.toBeNull();
     });
 
+    it('the exchange answers the code’s session, whoever is signed in where it is made', async () => {
+      const code = async () => codeOf(await viaCustomer(operator, fx.a.code));
+      for (const cookies of [{ b2b_session: 'stub-customer-session-other-org' }, { b2b_session: 'stub-admin-session' }]) {
+        const redeemed = await h.app.inject({
+          method: 'POST',
+          url: EXCHANGE,
+          cookies,
+          headers: { 'x-sales-channel': fx.a.code },
+          payload: { code: await code() },
+        });
+        expect(redeemed.statusCode, redeemed.body).toBe(200);
+        const account = await me(cookieOf(redeemed, 'b2b_session')!, fx.a.code);
+        expect(account.statusCode, account.body).toBe(200);
+        expect(account.json().data.impersonation).not.toBeNull();
+      }
+    });
+
     it('the storefront’s end, with its own cookie alone, ends the session and audits it', async () => {
       const started = await viaCustomer(operator, fx.a.code);
       const redeemed = await exchange(codeOf(started), fx.a.code);

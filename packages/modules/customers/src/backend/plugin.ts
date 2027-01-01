@@ -197,7 +197,7 @@ export interface CustomersModuleOptions {
   orderReadPort: OrderReadPort;
   rfqService: RfqCustomerPort;
   /** `customer_accounts`' consent register, for the customer's record (issue #2986). */
-  communicationConsentPort: Pick<CommunicationConsentPort, 'history'>;
+  communicationConsentPort: Pick<CommunicationConsentPort, 'history' | 'proofKeeping'>;
   /** What the customer's change history is read from (issue #3627). */
   history: CustomersAdminDeps['history'];
   /**

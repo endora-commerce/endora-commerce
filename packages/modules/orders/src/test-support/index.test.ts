@@ -25,8 +25,8 @@ function tablesCreatedByOwnMigrations(): Set<string> {
 }
 
 describe('orders test support', () => {
-  it('declares the stock settlements and their items volatile', () => {
-    expect([...volatileTables].sort()).toEqual(['order_stock_settlement_items', 'order_stock_settlements']);
+  it('declares the stock settlements, their items and their products volatile', () => {
+    expect([...volatileTables].sort()).toEqual(['order_stock_settlement_items', 'order_stock_settlement_products', 'order_stock_settlements']);
   });
 
   it('names only tables this module creates', () => {

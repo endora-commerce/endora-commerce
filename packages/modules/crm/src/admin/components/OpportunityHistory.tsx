@@ -286,7 +286,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
       case 'valueMode':
         return raw === 'computed' ? t('value.mode.computed') : t('value.mode.manual');
       case 'manualValue':
-        return moneyLabel(String(raw), opportunity.currency);
+        return moneyLabel(String(raw), opportunity.currency, language);
       case 'expectedCloseDate':
         return calendarDateLabel(String(raw), language);
       case 'documentKind':

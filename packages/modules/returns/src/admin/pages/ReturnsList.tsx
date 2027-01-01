@@ -70,15 +70,16 @@ const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => 
 
 /** Issue #3800 — the refund of a settled case; before that the expected amount, named so, or a dash, never a 0. */
 function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('returns');
   // Issue #905 — nothing was paid for the order, so there is nothing to refund yet.
   if (row.nothingOwed) return <span>{t('list.nothingOwed')}</span>;
   // Issue #3887 — a late payment left a difference owed: that is what is still to be given back.
   const difference = row.reimbursement?.differenceOwed;
-  if (difference !== undefined) return <span className="tabular-nums">{t('list.differenceOwed', { amount: formatMoney(difference, row.currency) })}</span>;
+  if (difference !== undefined) return <span className="tabular-nums">{t('list.differenceOwed', { amount: formatMoney(difference, row.currency, language) })}</span>;
   const lowered = row.refundLowered;
   if (lowered && lowered.givenBack === 0) {
-    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency) })}</span>;
+    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency, language) })}</span>;
   }
   if (row.offPlatform || (row.resolutionType === null && row.expectedRefundAmount === undefined)) {
     return (
@@ -91,8 +92,8 @@ function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
   return (
     <span className="tabular-nums">
       {row.expectedRefundAmount === undefined
-        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency)
-        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency) })}
+        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency, language)
+        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency, language) })}
     </span>
   );
 }

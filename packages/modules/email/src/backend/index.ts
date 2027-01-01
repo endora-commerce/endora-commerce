@@ -4,6 +4,7 @@ import type {
   EmailBlockRendererRegistryPort,
   EmailDeliveryAnonymizationPort,
   EmailDeliveryErasurePort,
+  EmailDeliveryMessageErasurePort,
   EmailDeliveryRecorder,
   EmailMailerPort,
 } from '@endora-commerce/contracts';
@@ -62,6 +63,11 @@ export interface EmailCradle {
    */
   readonly emailDeliveryAnonymizationPort: EmailDeliveryAnonymizationPort;
   readonly emailDeliveryErasurePort: EmailDeliveryErasurePort;
+  /**
+   * Issue #3755 — the delivery records of one message lose what they hold
+   * about the person: a message sent to an address after its erasure.
+   */
+  readonly emailDeliveryMessageErasurePort: EmailDeliveryMessageErasurePort;
   /**
    * The platform's transactional mailer. Consumed by every sending module,
    * against the `EmailMailerPort` contract since feature 075's Phase P.
@@ -131,6 +137,15 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
           ),
+      )
+      .singleton(),
+
+    // Issue #3755 — the same scrub for the records of one message id, for a
+    // message sent to an address erased just before it. Plain, as above.
+    emailDeliveryMessageErasurePort: ctx
+      .asFunction(
+        ({ emFactory, auditLogService }: EmailCradle): EmailDeliveryMessageErasurePort =>
+          new EmailDeliveryAnonymizationService(emFactory, auditLogService),
       )
       .singleton(),
 

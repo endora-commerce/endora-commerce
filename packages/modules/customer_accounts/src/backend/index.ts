@@ -1010,6 +1010,7 @@ export function registerModule(ctx: ModuleContext): void {
             senders: communicationConsentSenders,
             links: consentWithdrawalLinks,
             translate: (moduleId, key, language) => messages.translate(moduleId, key, language),
+            proofAddressCodec,
           }),
       )
       .singleton(),

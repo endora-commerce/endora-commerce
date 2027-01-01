@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifySentAllocations,
+  CountWriteCache,
   earliestOf,
   readCountWrites,
   settledFigures,
@@ -375,5 +376,54 @@ describe('readCountWrites (issue #3898)', () => {
     // Newest first, 500 a page: the first page reaches back to second 700, past 900, so the files
     // take one page, and the imports, of which there are none, another.
     expect(audit.pages).toBe(2);
+  });
+
+  describe('with a cache kept across the batches of one run', () => {
+    const second = (index: number): Date => new Date(at(0).getTime() + index * 1000);
+    const file = (index: number, warehouseId = 'w1') => ({
+      ...entry(`f${String(index).padStart(5, '0')}`, 'stock_level.bulk_import', 'bulk_operation', `b${index}`, 0, { warehouseId }),
+      actedAt: second(index),
+    });
+
+    it('reads the history once, then only its head, and still sees a file written after it was filled', async () => {
+      const log: Entry[] = Array.from({ length: 1200 }, (_, index) => file(index, 'w9'));
+      const audit = auditOf(log);
+      const cache = new CountWriteCache();
+
+      expect((await readCountWrites(audit, ['p1'], ['w1'], second(0), cache)).lastWrite('p1', 'w1')).toBeNull();
+      const filled = audit.pages;
+      // Three pages of files back to the start, and one of imports.
+      expect(filled).toBe(4);
+
+      // A file of this warehouse, written after the cache was filled.
+      log.push(file(5000, 'w1'));
+      expect((await readCountWrites(audit, ['p1'], ['w1'], second(0), cache)).lastWrite('p1', 'w1')).toEqual(second(5000));
+      // The head only: a page of files and one of imports.
+      expect(audit.pages - filled).toBe(2);
+    });
+
+    it('reads further back when a later batch reaches before what it holds', async () => {
+      const log: Entry[] = [file(10, 'w1'), file(1000, 'w2')];
+      const audit = auditOf(log);
+      const cache = new CountWriteCache();
+      expect((await readCountWrites(audit, ['p1'], ['w1', 'w2'], second(500), cache)).lastWrite('p1', 'w1')).toBeNull();
+      expect((await readCountWrites(audit, ['p1'], ['w1', 'w2'], second(0), cache)).lastWrite('p1', 'w1')).toEqual(second(10));
+    });
+
+    it('reads every new file of a history it held none of', async () => {
+      const log: Entry[] = [];
+      const audit = auditOf(log);
+      const cache = new CountWriteCache();
+      await readCountWrites(audit, ['p1'], ['w1'], second(0), cache);
+      log.push(...Array.from({ length: 1200 }, (_, index) => file(index, index === 0 ? 'w1' : 'w9')));
+      expect((await readCountWrites(audit, ['p1'], ['w1'], second(0), cache)).lastWrite('p1', 'w1')).toEqual(second(0));
+    });
+
+    it('answers no write before the batch asks from, although it holds one', async () => {
+      const audit = auditOf([file(10, 'w1')]);
+      const cache = new CountWriteCache();
+      await readCountWrites(audit, ['p1'], ['w1'], second(0), cache);
+      expect((await readCountWrites(audit, ['p1'], ['w1'], second(20), cache)).lastWrite('p1', 'w1')).toBeNull();
+    });
   });
 });

@@ -22,7 +22,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { ImpersonationService } from './services/impersonation-service.js';
 import type { ImpersonationHandoffService } from './services/impersonation-handoff.js';
-import { currentSalesChannel, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, runAsAnonymous, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
  * Admin impersonation routes (T191).
@@ -227,7 +227,12 @@ export async function registerImpersonationRoutes(
   // the route-gate reader can resolve it.
   app.post(
     '/api/v1/auth/impersonation/exchange',
-    { schema: { body: impersonationHandoffExchangeRequestSchema }, config: exchangeConfig },
+    // The code names the support session, whoever is signed in where the request is made.
+    {
+      preHandler: runAsAnonymous,
+      schema: { body: impersonationHandoffExchangeRequestSchema },
+      config: exchangeConfig,
+    },
     async (request, reply): Promise<ImpersonationHandoffExchangeResponse> => {
       const body = impersonationHandoffExchangeRequestSchema.parse(request.body);
       const redeemed = await deps.impersonationHandoff.redeem({

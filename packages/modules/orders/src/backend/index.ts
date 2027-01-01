@@ -25,6 +25,7 @@ import type {
   EmailDefaultsRegistryPort,
   InventoryFulfilmentPlanningPort,
   InventoryStockReadPort,
+  PermissionReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
@@ -54,6 +55,7 @@ import type {
   TaxServicePort,
   ProductDisplayModePort,
   SalesChannelAttributionRegistryPort,
+  SettingNoticeRegistryPort,
   SettingWriteValidatorRegistryPort,
   ShippingEmailRendererPort,
   TransactionalEmailSender,
@@ -133,11 +135,18 @@ import { createOrderTransitionEffectHandlers } from './services/order-transition
 import { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderTransitionEffectRepairService } from './services/order-transition-effect-repair-service.js';
 import { OrderStockSettlementPreviewService } from './services/order-stock-settlement-preview-service.js';
+import { OrderStockSettlementApplyService } from './services/order-stock-settlement-apply-service.js';
 import { OrderStockSettlement } from './entities/order-stock-settlement.entity.js';
 import { OrderStockSettlementItem } from './entities/order-stock-settlement-item.entity.js';
+import { OrderStockSettlementProduct } from './entities/order-stock-settlement-product.entity.js';
 import { OrderPaymentSettlementEffectsService } from './services/order-payment-settlement-effects-port.js';
 import type { OrderPaymentSettlementEffectsPort } from '../ports/index.js';
 import { startTransitionEffectSweep } from './workers/transition-effect-sweep-worker.js';
+import { StockSettlementQueueProducer, startStockSettlementWorker } from './workers/stock-settlement-worker.js';
+import { registerStockSettlementRoutes, type StockSettlementQueue } from './routes.stock-settlement.js';
+import { OrderStockSettlementReadService } from './services/order-stock-settlement-read-service.js';
+import { createStockSettlementNotice } from './services/stock-settlement-notice.js';
+import { settlementUpperBound } from './services/stock-settlement-orders.js';
 import { ORDER_CONFIRMATION_DEFAULT } from './email-templates/order-confirmation.default.js';
 import { ADMIN_CREATED_ORDER_DEFAULT, ORDER_COMMENT_DEFAULT, REORDER_CREATED_DEFAULT } from './email-templates/secondary-defaults.js';
 import { ordersPromptTools } from './prompt-tools.js';
@@ -312,6 +321,9 @@ export interface OrdersCradle {
   readonly orderStockSettings: OrderStockSettings;
   readonly orderTransitionEffectRepairService: OrderTransitionEffectRepairService;
   readonly orderStockSettlementPreviewService: OrderStockSettlementPreviewService;
+  readonly orderStockSettlementApplyService: OrderStockSettlementApplyService;
+  readonly orderStockSettlementReadService: OrderStockSettlementReadService;
+  readonly orderStockSettlementQueue: StockSettlementQueue;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
    * one module-agnostic answer, `false` in the test kit.
@@ -619,6 +631,42 @@ export function registerModule(ctx: ModuleContext): void {
           reservationApply: () => reservationApply,
         });
       })
+      .singleton(),
+    // Issue #3898, part 2 — applying that preview, by the command's `--apply` and the
+    // `orders.stock_settlement` worker; gated on `inventory` the same way.
+    orderStockSettlementApplyService: ctx
+      .asFunction(({ emFactory, commandBus, auditLogService, orderStockSettings }: OrdersCradle) => {
+        const reservationApply = lazyPort<InventoryReservationApplyPort>(ctx, 'inventoryReservationApplyPort');
+        return new OrderStockSettlementApplyService({
+          emFactory,
+          commandBus,
+          history: auditLogService,
+          stockSettings: orderStockSettings,
+          isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+          reservationApply: () => reservationApply,
+        });
+      })
+      .singleton(),
+    // Issue #3898, part 3 — the screen's reads, naming products through `catalog`'s port and
+    // warehouses through `inventory`'s; and the producer its starts queue their work on.
+    orderStockSettlementReadService: ctx
+      .asFunction(({ emFactory }: OrdersCradle) => {
+        const settlementCatalog = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
+        const settlementWarehouses = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        return new OrderStockSettlementReadService({
+          emFactory,
+          productNames: async (productIds) => {
+            if (productIds.length === 0) return new Map();
+            const found = await settlementCatalog.findByIds(productIds);
+            return new Map(found.map((product) => [product.id.toLowerCase(), { name: product.name, sku: product.sku }]));
+          },
+          warehouseNames: async () =>
+            new Map((await settlementWarehouses.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
+        });
+      })
+      .singleton(),
+    orderStockSettlementQueue: ctx
+      .asFunction(({ moduleQueueRedis }: OrdersCradle) => new StockSettlementQueueProducer(moduleQueueRedis))
       .singleton(),
   });
 
@@ -1368,6 +1416,22 @@ export function registerModule(ctx: ModuleContext): void {
         app.addHook('onClose', close);
       },
     });
+    // Issue #3898, part 3 — the stock settlement screen's routes. Resolved per request, so the
+    // services and the queue are the container's at the moment of the call.
+    const settlementPermissions = lazyPort<PermissionReadPort>(ctx, 'permissionService');
+    await registerStockSettlementRoutes(app, {
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+      previews: () => cradle().orderStockSettlementPreviewService,
+      applies: () => cradle().orderStockSettlementApplyService,
+      reads: () => cradle().orderStockSettlementReadService,
+      queue: () => cradle().orderStockSettlementQueue,
+      permissionsOf: (adminUserId) => settlementPermissions.listPermissions(adminUserId),
+    });
+    app.addHook('onClose', async () => {
+      const queue = cradle().orderStockSettlementQueue;
+      if (queue instanceof StockSettlementQueueProducer) await queue.close();
+    });
 
     await registerCheckoutDraftRoutes(app, {
       store: cradle().checkoutDraftStore,
@@ -1395,6 +1459,17 @@ export function registerModule(ctx: ModuleContext): void {
       onClose: (close) => {
         app.addHook('onClose', close);
       },
+    });
+
+    // Issue #3898 — the consumer that applies a stock settlement started from the screen; attached
+    // here for the same reasons as the sweep above.
+    startStockSettlementWorker({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      settlements: cradle().orderStockSettlementApplyService,
+      previews: cradle().orderStockSettlementPreviewService,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });
   });
 
@@ -1501,6 +1576,36 @@ export function registerModule(ctx: ModuleContext): void {
     validators.register(createSentStatusValidator());
   });
 
+  /**
+   * Issue #3898, part 3 — beside `orders.stock.consume_on_sent`, the notice that leads to the stock
+   * settlement screen while orders sent before the 0.118.0 upgrade wait for one.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
+      createStockSettlementNotice({
+        isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+        seesEveryCustomer: () => orgConstraintFor().kind === 'all',
+        sentBeforeUpgrade: async () => {
+          const em = cradle().emFactory();
+          const codes = [...(await cradle().orderStockSettings.sentStatusCodes())];
+          if (codes.length === 0) return false;
+          const upperBound = await settlementUpperBound(em, new Date());
+          const [row] = await em.execute<Array<{ found: boolean }>>(
+            `select exists(select 1 from "orders" where "placed_at" < ? and "status" in (select jsonb_array_elements_text(?::jsonb))) as "found"`,
+            [upperBound, JSON.stringify(codes)],
+          );
+          return row?.found === true;
+        },
+        settled: async () => {
+          const [row] = await cradle()
+            .emFactory()
+            .execute<Array<{ found: boolean }>>(`select exists(select 1 from "order_stock_settlements" where "status" = 'finished') as "found"`);
+          return row?.found === true;
+        },
+      }),
+    );
+  });
+
   ctx.onBoot(() => {
     const registry = cradle().promptActionToolRegistry;
     for (const tool of ordersPromptTools({
@@ -1568,5 +1673,6 @@ export const entities = [
   OrderStatus,
   OrderStockSettlement,
   OrderStockSettlementItem,
+  OrderStockSettlementProduct,
   Order,
 ];

@@ -534,7 +534,7 @@ from one of them stops the link for everyone.
 
 | Verb + Path | Purpose |
 | --- | --- |
-| `GET /api/v1/me/communication-consents` | The signed-in customer's consents that are not withdrawn, each with its `id` and the name of its shop, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off |
+| `GET /api/v1/me/communication-consents` | The signed-in customer's consents that are not withdrawn, each with its `id` and the name of its shop, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off. `proofKeeping` is `{ years, addressKept }`: for how many years a proof would be kept and whether with the address, as in [Proofs of e-mail consents](#consent-proofs) |
 | `DELETE /api/v1/me/communication-consents/:consentId` | Withdraw one, `204`; the same when it has ended already. `404` for an unknown id and for another customer's |
 | `POST /api/v1/communication-consents/withdraw` | Withdraw by the link's `token`, no sign-in, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` for a link that no longer works |
 | `POST /api/v1/communication-consents/withdraw/check` | What the route above would answer; writes nothing |
@@ -566,6 +566,24 @@ screen shows those as *not recorded*.
   e-mails can be identified from them. Say so in your record of processing activities and your privacy policy.
 - **Accounts anonymised and newsletter subscribers deleted before proofs were kept have none.** Their consents
   were deleted.
+
+**Where the customer and the operator read this.** Nothing is sent when an account is deleted, so both are told
+beforehand, in the words of the two points above: how long the proof is kept, counted from the end of the year,
+and whether it keeps the address, which it does only under a usable key.
+
+- The customer reads it under the introduction of **E-mail consents** in their account, while they have at
+  least one consent.
+- The operator reads it in the confirmation of **Delete** on the customer's page, when the customer has given
+  at least one consent, withdrawn ones included.
+- Both take the period and whether the address is kept from the backend's answer, the field `proofKeeping` of
+  `GET /api/v1/me/communication-consents` above and of the customer's consents in `customers`, and say nothing
+  about the proof where it is absent.
+
+**Upgrading a storefront of your own.** Shops keep their own copy of the storefront, so the paragraph reaches
+yours only when you copy it: the paragraph after the introduction and the function `proofKeepingNotice` in
+`app/(account)/account/communication-consents/page.tsx`, and the keys `communicationConsents.list.proofKept.*`
+in `lib/i18n/messages/communication-consents.ts`, in English and Polish. The period is a plural group, so
+keep its four forms.
 
 **To find a proof**, open **Proofs of e-mail consents** from the command palette (⌘K or Ctrl+K). It is not in
 the sidebar. Search by the e-mail address, which finds both kinds of proof, or by the number of the order the

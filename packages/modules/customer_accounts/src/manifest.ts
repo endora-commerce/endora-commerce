@@ -366,7 +366,10 @@ export const manifest = defineModuleManifest({
   erasureActions: ['customer_account.history_redaction_recorded', 'communication_consent_proof.expired'],
   // Issue #3915 — what the erasure passes of other modules may ask: whose an address is, and whose an Organization.
   erasurePorts: {
-    grants: { customerAccountReadPort: { reads: ['findById', 'findVerifiedByEmails', 'listFullyAnonymizedOrganizations'] } },
+    grants: {
+      consentProofArchivePort: { erases: ['archive'] },
+      customerAccountReadPort: { reads: ['findById', 'findVerifiedByEmails', 'listFullyAnonymizedOrganizations'] },
+    },
   },
   // No `ruleCheckActions` since D-300.96 (issue #2023): the two registrations
   // write the account through their child `customer_account.create`, a

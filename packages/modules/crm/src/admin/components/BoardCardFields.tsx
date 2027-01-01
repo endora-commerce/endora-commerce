@@ -115,7 +115,7 @@ export function BoardCardFields(props: {
       case 'builtin:value':
         rows.push(
           <p key={field.ref} className="text-sm tabular-nums">
-            {moneyLabel(item.value, item.currency)}
+            {moneyLabel(item.value, item.currency, language)}
           </p>,
         );
         break;

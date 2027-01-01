@@ -102,8 +102,8 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
         await h.em().fork().find(AuditLogEntry, { objectId: id, action: `return_case.consumer_withdrawal.${action}` }, { orderBy: { actedAt: 'asc' } })
       ).map((e) => [e.stateBefore, e.stateAfter]),
     );
-  const tick = () =>
-    runWithoutTenantContext(() => runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps));
+  const tick = (now = new Date()) =>
+    runWithoutTenantContext(() => runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps, now));
   const rung = async (id: string) =>
     (
       await h.em().fork().find(AdminNotification, { subjectId: id, kind: 'returns.reimbursement_due' }, { filters: false, orderBy: { createdAt: 'asc' } })
@@ -138,8 +138,10 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
     expect(buyer.body).not.toMatch(/withdrawalMark|reimbursement|Kowalski/);
 
     // Another day is another deadline, told anew.
-    expect((await marked(id, 13)).reimbursement).toMatchObject({ pastDue: false });
-    await tick();
+    const again = (await marked(id, 13)).reimbursement!;
+    expect(again).toMatchObject({ pastDue: false });
+    // A weekend can put it off by two days, so the bell is asked the day before it, not today.
+    await tick(new Date(Date.parse(again.dueAt) - DAY));
     expect(await rung(id)).toEqual(['overdue', 'due_soon']);
   });
 

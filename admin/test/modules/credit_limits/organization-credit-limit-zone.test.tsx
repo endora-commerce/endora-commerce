@@ -44,7 +44,7 @@ const fill = (template: string, values: Record<string, string | number>): string
   Object.entries(values).reduce((text, [key, value]) => text.replaceAll(`{${key}}`, String(value)), template);
 
 /** As the DOM matcher reads it: Testing Library collapses the no-break spaces `Intl` writes. */
-const money = (amount: number, currency: string): string => formatMoney(amount, currency).replace(/\s+/g, ' ');
+const money = (amount: number, currency: string): string => formatMoney(amount, currency, 'en').replace(/\s+/g, ' ');
 
 const view = (overrides: Partial<CreditLimitView> = {}): CreditLimitView => ({
   organizationId: ORG,

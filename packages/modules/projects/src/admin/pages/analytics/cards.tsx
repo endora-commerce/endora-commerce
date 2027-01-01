@@ -10,7 +10,7 @@ import {
   type Figure,
 } from '@endora-commerce/admin-kit/components';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
-import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useAppLanguage, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type {
   DurationsFigure,
   LossesFigure,
@@ -282,6 +282,7 @@ export function LossReasonsCard({ figure }: { figure: Figure<LossesFigure> }): R
 }
 
 export function LostValueCard({ figure }: { figure: Figure<LossesFigure> }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('projects');
   return (
     <FigureCard
@@ -305,7 +306,7 @@ export function LostValueCard({ figure }: { figure: Figure<LossesFigure> }): Rea
               <TableRow key={row.currency}>
                 <TableCell className="font-medium">{row.currency}</TableCell>
                 <TableCell className="whitespace-nowrap text-right text-lg font-semibold tabular-nums">
-                  {valueLabel(row)}
+                  {valueLabel(row, language)}
                 </TableCell>
               </TableRow>
             ))}
@@ -317,6 +318,7 @@ export function LostValueCard({ figure }: { figure: Figure<LossesFigure> }): Rea
 }
 
 export function AverageValueCard({ figure }: { figure: Figure<ValueFigure> }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('projects');
   return (
     <FigureCard
@@ -341,7 +343,7 @@ export function AverageValueCard({ figure }: { figure: Figure<ValueFigure> }): R
               <TableRow key={row.currency}>
                 <TableCell className="font-medium">{row.currency}</TableCell>
                 <TableCell className="whitespace-nowrap text-right text-lg font-semibold tabular-nums">
-                  {valueLabel(row)}
+                  {valueLabel(row, language)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{row.count}</TableCell>
               </TableRow>
@@ -364,6 +366,7 @@ function byCurrency(rows: readonly ProjectSummary[]): Array<[string, ProjectSumm
 }
 
 export function TopOpenCard({ figure }: { figure: Figure<TopOpenFigure> }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('projects');
   return (
     <FigureCard
@@ -412,7 +415,7 @@ export function TopOpenCard({ figure }: { figure: Figure<TopOpenFigure> }): Reac
                         )}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">
-                        {valueLabel(row.value)}
+                        {valueLabel(row.value, language)}
                       </TableCell>
                     </TableRow>
                   ))}

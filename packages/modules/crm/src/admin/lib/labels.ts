@@ -96,11 +96,11 @@ export function orderStatusLabel(
   );
 }
 
-/** A decimal-string amount in the conventions of its currency, or the dash. */
-export function moneyLabel(amount: string | null | undefined, currency: string): string {
+/** A decimal-string amount in `language`, the admin UI language, or the dash. */
+export function moneyLabel(amount: string | null | undefined, currency: string, language: string): string {
   if (amount === null || amount === undefined || amount === '') return NO_VALUE;
   const value = Number(amount);
-  return Number.isFinite(value) ? formatMoney(value, currency) : NO_VALUE;
+  return Number.isFinite(value) ? formatMoney(value, currency, language) : NO_VALUE;
 }
 
 /**

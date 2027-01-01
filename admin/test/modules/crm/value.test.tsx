@@ -241,7 +241,7 @@ describe('the value in a narrow column', () => {
   it('keeps the amount on one line and stacks the switch below the figure instead of beside it', async () => {
     await openOpportunity();
     const value = await section(en('value.title'));
-    const amount = within(value).getByText(/^12\s500,00\s*zł$/);
+    const amount = within(value).getByText(/^PLN\s12,500\.00$/);
     expect(amount).toHaveClass('whitespace-nowrap', 'tabular-nums');
 
     // The nearest box holding both the figure and the switch stacks them: it

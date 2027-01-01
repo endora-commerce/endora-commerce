@@ -164,7 +164,8 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
       [doomed.id],
     );
     expect(audit).toHaveLength(1);
-    expect(audit[0]!.state_after).toEqual({ deletedSubscribers: 1, deletedConsentRecords: 1 });
+    // Issue #3755 — beside what the archive of e-mail consents answered (`consent-proof-erasure.test.ts`).
+    expect(audit[0]!.state_after).toMatchObject({ deletedSubscribers: 1, deletedConsentRecords: 1 });
     expect(JSON.stringify(audit)).not.toContain(doomed.email);
   });
 

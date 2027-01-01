@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, DateInput, Input, Label } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { RefundUnconfirmed, SettlementPrefill, SettlementRequest } from '@endora-commerce/contracts';
 
 /** What the operator read at the payment provider of a refund it made (issues #2903, #3342). */
@@ -53,14 +53,15 @@ export function OtherStatedMadeWarning({ prefill }: { prefill: SettlementPrefill
 
 /** Why the operator cannot state that the unconfirmed refund was not made; nothing while they can. */
 export function NotMadeRefused({ prefill }: { prefill: SettlementPrefill }): ReactNode {
+  const { language } = useTranslationContext();
   const tr = useTranslation('returns');
   const refund = prefill.refundUnconfirmed;
   if (!refund || refund.notMade === 'allowed') return null;
   return (
     <p className="text-sm">
       {tr(`detail.refundUnconfirmed.notMade.${refund.notMade}`, {
-        amount: formatMoney(refund.amount, prefill.currency),
-        reported: formatMoney(refund.reported, prefill.currency),
+        amount: formatMoney(refund.amount, prefill.currency, language),
+        reported: formatMoney(refund.reported, prefill.currency, language),
       })}
     </p>
   );
@@ -68,11 +69,12 @@ export function NotMadeRefused({ prefill }: { prefill: SettlementPrefill }): Rea
 
 /** Refunds the provider reported on other payments of the order; one of them may be this one (issue #3419). */
 export function OtherPaymentsReported({ payments }: { payments: RefundUnconfirmed['reportedOnOtherPayments'] }): ReactNode {
+  const { language } = useTranslationContext();
   const tr = useTranslation('returns');
   if (!payments?.length) return null;
   return (
     <p className="text-sm">
-      {tr('detail.refundUnconfirmed.otherPayments', { amounts: payments.map((p) => formatMoney(p.amount, p.currency)).join(', ') })}
+      {tr('detail.refundUnconfirmed.otherPayments', { amounts: payments.map((p) => formatMoney(p.amount, p.currency, language)).join(', ') })}
     </p>
   );
 }
