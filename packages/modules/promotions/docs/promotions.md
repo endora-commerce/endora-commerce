@@ -220,7 +220,7 @@ architecture page.
 | Action | Ref | Written by | Hook data |
 | --- | --- | --- | --- |
 | `promotion.create` | `PROMOTION_HOOKABLE_ACTIONS.create` | `POST /api/v1/admin/promotions` | the promotion summary |
-| `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id`, and `POST /api/v1/admin/promotions` with a code that already exists | the promotion summary, `changedFields`, `activationChange` |
+| `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id` | the promotion summary, `changedFields`, `activationChange` |
 | `coupon.create_single` | `PROMOTION_HOOKABLE_ACTIONS.createCoupon` | `POST /api/v1/admin/promotions/:id/coupons` | `promotionId`, `couponId`, `code`, `limitScope` |
 | `coupon.generate_batch` | `PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch` | `POST /api/v1/admin/promotions/:id/coupon-batches` | `promotionId`, `batchId`, `generated`, `limitScope`, `codes` |
 | `promotion.delete` | `PROMOTION_HOOKABLE_ACTIONS.delete` | `DELETE /api/v1/admin/promotions/:id` | `promotionId`, `kind`, `actionType`, `couponCount` |
@@ -289,6 +289,7 @@ token in front of the message until issue #628; the status is unchanged.
 | Code | Status | When | `details` |
 | --- | --- | --- | --- |
 | `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — a promotion's usage limit was reached between the cart and placement | `promotionId`; with a coupon, `code: 'with_coupon'` and `couponCode`; without one, `total` and `currency`: what the order costs without the promotion |
+| `PROMOTION_CODE_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotions[/:id]` — another promotion has this code, also one that is switched off or has ended | `promotionCode` |
 | `PROMOTION_COUPON_CODE_TAKEN` | `409` | `POST …/coupons` — another coupon has this code | `couponCode` |
 | `PROMOTION_COUPON_SPACE_EXHAUSTED` | `400` | `POST …/coupon-batches` — the length and format hold fewer unique codes than asked for | `requested`, `generated` |
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — another rule has this name | `name` |

@@ -221,7 +221,7 @@ export async function registerPromotionRoutes(
     { preHandler: writeGate, schema: { body: upsertPromotionRequestSchema } },
     async (request, reply): Promise<{ data: PromotionView }> => {
       const body = upsertPromotionRequestSchema.parse(request.body);
-      const row = await promotionService.upsert(toUpsertInput(body));
+      const row = await promotionService.create(toUpsertInput(body));
       reply.status(201);
       return { data: serialize(row) };
     },

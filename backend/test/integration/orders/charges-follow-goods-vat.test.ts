@@ -224,7 +224,7 @@ describe('orders — delivery and surcharge at the goods’ VAT rates (#904) [in
 
   it('charges a free delivery nothing and taxes nothing for it', async () => {
     await setCharges('15.99', '0.00');
-    await promotionServiceFor(h).upsert({ name: `Free delivery ${stamp}`, kind: 'free_delivery', value: 0 });
+    await promotionServiceFor(h).create({ name: `Free delivery ${stamp}`, kind: 'free_delivery', value: 0 });
     try {
       const { preview, order } = await previewAndPlace();
       expect(figures(preview)).toEqual(figures(order));

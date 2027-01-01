@@ -210,7 +210,7 @@ architektury *Command Bus*.
 | Akcja | Referencja | Zapisywana przez | Dane hooka |
 | --- | --- | --- | --- |
 | `promotion.create` | `PROMOTION_HOOKABLE_ACTIONS.create` | `POST /api/v1/admin/promotions` | podsumowanie promocji |
-| `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id` oraz `POST /api/v1/admin/promotions` z kodem, który już istnieje | podsumowanie promocji, `changedFields`, `activationChange` |
+| `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id` | podsumowanie promocji, `changedFields`, `activationChange` |
 | `coupon.create_single` | `PROMOTION_HOOKABLE_ACTIONS.createCoupon` | `POST /api/v1/admin/promotions/:id/coupons` | `promotionId`, `couponId`, `code`, `limitScope` |
 | `coupon.generate_batch` | `PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch` | `POST /api/v1/admin/promotions/:id/coupon-batches` | `promotionId`, `batchId`, `generated`, `limitScope`, `codes` |
 | `promotion.delete` | `PROMOTION_HOOKABLE_ACTIONS.delete` | `DELETE /api/v1/admin/promotions/:id` | `promotionId`, `kind`, `actionType`, `couponCount` |
@@ -275,6 +275,7 @@ komunikatu; status się nie zmienił.
 | Kod | Status | Kiedy | `details` |
 | --- | --- | --- | --- |
 | `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — limit użyć promocji wyczerpał się między koszykiem a złożeniem zamówienia | `promotionId`; z kuponem także `code: 'with_coupon'` i `couponCode`; bez kuponu `total` i `currency`: ile zamówienie kosztuje bez tej promocji |
+| `PROMOTION_CODE_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotions[/:id]` — ten kod ma już inna promocja, także wyłączona lub zakończona | `promotionCode` |
 | `PROMOTION_COUPON_CODE_TAKEN` | `409` | `POST …/coupons` — inny kupon ma już ten kod | `couponCode` |
 | `PROMOTION_COUPON_SPACE_EXHAUSTED` | `400` | `POST …/coupon-batches` — długość i format mieszczą mniej unikalnych kodów, niż zamówiono | `requested`, `generated` |
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — inna reguła ma już tę nazwę | `name` |

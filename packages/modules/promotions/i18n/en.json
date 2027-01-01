@@ -61,6 +61,7 @@
   "settingGroups.promotions.name": "Promotions",
   "errors.PROMOTION_USAGE_LIMIT_REACHED": "A promotion in your cart has reached its usage limit, so the order was not placed. Go back to your cart to see the current price.",
   "errors.PROMOTION_USAGE_LIMIT_REACHED.with_coupon": "The promotion of coupon {couponCode} has reached its usage limit, so the order was not placed. Remove the coupon or go back to your cart to see the current price.",
+  "errors.PROMOTION_CODE_TAKEN": "Another promotion already has the code {promotionCode}. Choose a different code, or edit that promotion.",
   "errors.PROMOTION_COUPON_CODE_TAKEN": "The coupon code {couponCode} is already in use. Choose a different code.",
   "errors.PROMOTION_COUPON_SPACE_EXHAUSTED": "Only {generated} of {requested} unique codes fit this length and format. Make the codes longer or widen the format.",
   "errors.PROMOTION_RULE_NAME_TAKEN": "A rule named {name} already exists. Choose a different name.",

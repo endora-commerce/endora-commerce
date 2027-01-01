@@ -12,7 +12,7 @@ import { promotionServiceFor } from '../../helpers/promotion-service.js';
  *
  * Exercises the apply / replace / clear flows + reason-specific drops.
  * Real PostgreSQL via the backend test rig; promotions are pre-arranged
- * directly through PromotionService.upsert.
+ * directly through PromotionService.create.
  */
 
 describe('POST /api/v1/cart/coupon', () => {
@@ -76,7 +76,7 @@ describe('POST /api/v1/cart/coupon', () => {
   });
 
   it('applies an automatic-style code when its criteria are met', async () => {
-    await promotionService.upsert({
+    await promotionService.create({
       code: 'BIGSAVE',
       name: 'Big save',
       kind: 'percentage_off',
@@ -105,7 +105,7 @@ describe('POST /api/v1/cart/coupon', () => {
   });
 
   it('returns 422 with reason=below_min_spend + shortfall when subtotal is too low', async () => {
-    await promotionService.upsert({
+    await promotionService.create({
       code: 'HUGEMIN',
       name: 'High minimum',
       kind: 'percentage_off',
@@ -142,7 +142,7 @@ describe('POST /api/v1/cart/coupon', () => {
   });
 
   it('clears the active coupon when code=null is submitted', async () => {
-    await promotionService.upsert({
+    await promotionService.create({
       code: 'CLEARME',
       name: 'Clear me',
       kind: 'percentage_off',
@@ -175,7 +175,7 @@ describe('POST /api/v1/cart/coupon', () => {
   });
 
   it('DELETE /api/v1/cart/coupon is an alias for POST {code:null}', async () => {
-    await promotionService.upsert({
+    await promotionService.create({
       code: 'ALIASTEST',
       name: 'Alias',
       kind: 'percentage_off',

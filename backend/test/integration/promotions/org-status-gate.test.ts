@@ -101,7 +101,7 @@ describe('PromotionService — org-status gate (feature 026 US5)', () => {
   }
 
   it('applies an org-targeted promotion when the Organization is active', async () => {
-    await h.promotions.promotionService.upsert({
+    await h.promotions.promotionService.create({
       name: '10% off for Active Org',
       kind: 'percentage_off',
       value: 10,
@@ -112,7 +112,7 @@ describe('PromotionService — org-status gate (feature 026 US5)', () => {
   });
 
   it('skips an org-targeted promotion when the Organization is blocked', async () => {
-    await h.promotions.promotionService.upsert({
+    await h.promotions.promotionService.create({
       name: '10% off for Blocked Org',
       kind: 'percentage_off',
       value: 10,
@@ -123,7 +123,7 @@ describe('PromotionService — org-status gate (feature 026 US5)', () => {
   });
 
   it('skips an org-targeted promotion when the Organization is pending_verification', async () => {
-    await h.promotions.promotionService.upsert({
+    await h.promotions.promotionService.create({
       name: '10% off for Pending Org',
       kind: 'percentage_off',
       value: 10,
@@ -134,7 +134,7 @@ describe('PromotionService — org-status gate (feature 026 US5)', () => {
   });
 
   it('still applies platform-wide (no org filter) promotions to a blocked-org cart', async () => {
-    await h.promotions.promotionService.upsert({
+    await h.promotions.promotionService.create({
       name: '10% off everyone',
       kind: 'percentage_off',
       value: 10,

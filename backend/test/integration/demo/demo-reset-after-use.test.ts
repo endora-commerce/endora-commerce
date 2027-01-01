@@ -1470,7 +1470,7 @@ let demoDefaultChannelCode: string;
     // placement path, counters included.
     const promotions = promotionServiceFor(h);
     operatorPromotionId = (
-      await promotions.upsert({
+      await promotions.create({
         name: 'An operator promotion with limits',
         action: { type: 'percentage_off_cart', percent: 5 },
         rule: { kind: 'all' },

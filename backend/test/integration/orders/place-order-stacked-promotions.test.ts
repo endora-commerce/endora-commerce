@@ -94,8 +94,8 @@ describe('placeOrder — stacked promotions never make the total negative (issue
   });
 
   /** Creates an automatic promotion bound to this file's channel alone. */
-  async function promotion(input: Parameters<ReturnType<typeof promotionServiceFor>['upsert']>[0]): Promise<void> {
-    const row = await promotionServiceFor(h).upsert(input);
+  async function promotion(input: Parameters<ReturnType<typeof promotionServiceFor>['create']>[0]): Promise<void> {
+    const row = await promotionServiceFor(h).create(input);
     created.push(row.id);
     await h.salesChannels.membershipService.replaceChannelsForEntity('promotion', row.id, [channelId]);
   }

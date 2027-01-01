@@ -75,7 +75,7 @@ describe('promotion statistics', () => {
   const CH = '00000000-0000-4000-8000-0000000000f1';
 
   it('reconciles totals and an organization breakdown', async () => {
-    const p = await svc.upsert({ name: 's', action: { type: 'free_delivery' }, rule: { kind: 'all' } });
+    const p = await svc.create({ name: 's', action: { type: 'free_delivery' }, rule: { kind: 'all' } });
     const fin = (orderId: string, organizationId: string, amount: number) =>
       h.em().transactional((tx) =>
         svc.finalizeUsage(tx, {
@@ -171,7 +171,7 @@ describe('promotion statistics by the reader’s organizations', () => {
         ADMIN_COOKIES[cookie] = { adminUserId: rep.id };
       }
     });
-    promotionId = (await svc.upsert({ name: `stats ${stamp}`, action: { type: 'free_delivery' }, rule: { kind: 'all' } })).id;
+    promotionId = (await svc.create({ name: `stats ${stamp}`, action: { type: 'free_delivery' }, rule: { kind: 'all' } })).id;
     couponId = randomUUID();
     await h.em().getConnection().execute(
       `insert into "promotion_coupons" ("id", "promotion_id", "code", "limit_scope", "created_at") values (?, ?, ?, 'per_coupon', now())`,
@@ -219,7 +219,7 @@ describe('promotion statistics by the reader’s organizations', () => {
   });
 
   it('a usage limit still counts the redemptions of every organization', async () => {
-    const limited = await svc.upsert({ name: `limited ${stamp}`, action: { type: 'free_delivery' }, rule: { kind: 'all' }, usageLimitGlobal: 2 });
+    const limited = await svc.create({ name: `limited ${stamp}`, action: { type: 'free_delivery' }, rule: { kind: 'all' }, usageLimitGlobal: 2 });
     await redeem(limited.id, null, own, CUSTOMER_OWN, 1);
     await redeem(limited.id, null, other, CUSTOMER_OTHER, 1);
     await expect(redeem(limited.id, null, own, CUSTOMER_OWN, 1)).rejects.toMatchObject({ code: 'PROMOTION_USAGE_LIMIT_REACHED' });

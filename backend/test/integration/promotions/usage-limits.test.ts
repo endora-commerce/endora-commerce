@@ -87,7 +87,7 @@ describe('promotion usage limits', () => {
   });
 
   async function makePromo(limits: Record<string, number>): Promise<string> {
-    const p = await svc.upsert({
+    const p = await svc.create({
       name: 'limited',
       action: { type: 'free_delivery' },
       rule: { kind: 'all' },

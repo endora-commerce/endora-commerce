@@ -136,7 +136,7 @@ describe('order.place — hooks, rollback and announcements on the placement tra
   beforeAll(async () => {
     h = await setupBackendServer();
     await topUpStock(h.em(), [SEED_PRODUCT_101_ID]);
-    const promo = await promotionServiceFor(h).upsert({
+    const promo = await promotionServiceFor(h).create({
       name: 'Auto 10% off (1887)',
       action: { type: 'percentage_off_cart', percent: 10 },
       rule: { kind: 'all' },

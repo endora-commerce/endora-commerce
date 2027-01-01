@@ -120,7 +120,7 @@ describe('a refused coupon carries the sentence written for its reason (issue #2
   });
 
   it('expired — a lapsed code says it expired', async () => {
-    await promotionServiceFor(h).upsert({
+    await promotionServiceFor(h).create({
       code: 'W231EXPIRED',
       name: 'Expired (issue 231)',
       kind: 'percentage_off',
@@ -135,7 +135,7 @@ describe('a refused coupon carries the sentence written for its reason (issue #2
   });
 
   it('below_min_spend — the buyer is told to add more, not that the code is bad', async () => {
-    await promotionServiceFor(h).upsert({
+    await promotionServiceFor(h).create({
       code: 'W231MINSPEND',
       name: 'High minimum (issue 231)',
       kind: 'percentage_off',
@@ -150,7 +150,7 @@ describe('a refused coupon carries the sentence written for its reason (issue #2
   });
 
   it('wrong_organization — an organization-restricted code says so', async () => {
-    await promotionServiceFor(h).upsert({
+    await promotionServiceFor(h).create({
       code: 'W231ORGONLY',
       name: 'Organization only (issue 231)',
       kind: 'percentage_off',
@@ -165,7 +165,7 @@ describe('a refused coupon carries the sentence written for its reason (issue #2
   });
 
   it('wrong_customer_group — a group-restricted code says so', async () => {
-    await promotionServiceFor(h).upsert({
+    await promotionServiceFor(h).create({
       code: 'W231VIPONLY',
       name: 'VIP only (issue 231)',
       kind: 'percentage_off',

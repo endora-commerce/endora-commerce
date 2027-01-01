@@ -61,6 +61,7 @@
   "settingGroups.promotions.name": "Promocje",
   "errors.PROMOTION_USAGE_LIMIT_REACHED": "Promocja w Twoim koszyku osiągnęła limit użyć, więc zamówienie nie zostało złożone. Wróć do koszyka, aby zobaczyć aktualną cenę.",
   "errors.PROMOTION_USAGE_LIMIT_REACHED.with_coupon": "Promocja kuponu {couponCode} osiągnęła limit użyć, więc zamówienie nie zostało złożone. Usuń kupon albo wróć do koszyka, aby zobaczyć aktualną cenę.",
+  "errors.PROMOTION_CODE_TAKEN": "Inna promocja ma już kod {promotionCode}. Wybierz inny kod albo edytuj tamtą promocję.",
   "errors.PROMOTION_COUPON_CODE_TAKEN": "Kod kuponu {couponCode} jest już używany. Wybierz inny kod.",
   "errors.PROMOTION_COUPON_SPACE_EXHAUSTED": "W tej długości i formacie mieści się tylko {generated} z {requested} unikalnych kodów. Wydłuż kody albo poszerz format.",
   "errors.PROMOTION_RULE_NAME_TAKEN": "Reguła o nazwie {name} już istnieje. Wybierz inną nazwę.",

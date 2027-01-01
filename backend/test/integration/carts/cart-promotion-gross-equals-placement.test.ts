@@ -116,7 +116,7 @@ describe('#1350 / #1396 — promotions discount and compare the gross, on every 
     await addMixedRateLines();
 
     // Above any promotion another file left behind, and the only one applied.
-    const promotion = await promotionServiceFor(h).upsert({
+    const promotion = await promotionServiceFor(h).create({
       name: `10 % off ${stamp}`,
       priority: 1_000_000,
       stopFurther: true,
@@ -231,7 +231,7 @@ describe('#1350 / #1396 — promotions discount and compare the gross, on every 
     const highCode = `GROSS1396-HIGH-${stamp}`.toUpperCase();
     const metCode = `GROSS1396-${stamp}`.toUpperCase();
     const promotions = promotionServiceFor(h);
-    const tooHigh = await promotions.upsert({
+    const tooHigh = await promotions.create({
       code: highCode,
       name: `Over 120 ${stamp}`,
       priority: 1_000_000,
@@ -240,7 +240,7 @@ describe('#1350 / #1396 — promotions discount and compare the gross, on every 
       action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' },
       rule: { kind: 'all' },
     });
-    const met = await promotions.upsert({
+    const met = await promotions.create({
       code: metCode,
       name: `500 off over 100 ${stamp}`,
       priority: 1_000_000,

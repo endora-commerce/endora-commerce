@@ -41,7 +41,7 @@ describe('placeOrder — coupon discount stamped on the order (feature 036)', ()
 
     // Arrange a 10%-off coupon and apply it to the stub customer's cart.
     const promotionService = promotionServiceFor(h);
-    await promotionService.upsert({
+    await promotionService.create({
       code: 'CHECKOUT10',
       name: 'Checkout 10% off',
       kind: 'percentage_off',

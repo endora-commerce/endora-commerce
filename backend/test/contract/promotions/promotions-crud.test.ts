@@ -175,6 +175,36 @@ describe('Promotions CRUD (feature 045)', () => {
     expect(await put(cleared)).toMatchObject(cleared);
   });
 
+  // Issue #4014 — creating with a taken code changed the promotion that has it.
+  it('refuses a code another promotion has, on a create and on an edit, and changes nothing', async () => {
+    const action = { type: 'percentage_off_cart', percent: 10 };
+    const call = (method: 'POST' | 'PUT' | 'DELETE', path: string, payload?: Record<string, unknown>) =>
+      h.app.inject({ method, url: `/api/v1/admin/promotions${path}`, cookies: adminCookie, ...(payload ? { payload } : {}) });
+    const idOf = (res: { json(): unknown }): string => (res.json() as { data: { id: string } }).data.id;
+    // Switched off: the code is held whatever the status.
+    const first = await call('POST', '', { name: 'First', code: 'TAKEN', action, isActive: false });
+    const second = idOf(await call('POST', '', { name: 'Second', action }));
+    for (const refused of [
+      await call('POST', '', { name: 'Third', code: 'TAKEN', action }),
+      await call('PUT', `/${second}`, { name: 'Second', code: 'TAKEN' }),
+    ]) {
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toMatchObject({
+        error: { code: 'PROMOTION_CODE_TAKEN', details: { promotionCode: 'TAKEN' }, message: expect.stringContaining('TAKEN') },
+      });
+    }
+    const list = await h.app.inject({ method: 'GET', url: '/api/v1/admin/promotions', cookies: adminCookie });
+    expect((list.json() as { data: Array<{ name: string; code: string | null }> }).data.map(({ name, code }) => [name, code])).toEqual([
+      ['First', 'TAKEN'],
+      ['Second', null],
+    ]);
+
+    // Its own code, sent back, is not taken; a deleted promotion leaves its code free.
+    expect((await call('PUT', `/${idOf(first)}`, { name: 'First', code: 'TAKEN' })).statusCode).toBe(200);
+    await call('DELETE', `/${idOf(first)}`);
+    expect((await call('POST', '', { name: 'Third', code: 'TAKEN', action })).statusCode).toBe(201);
+  });
+
   it('refuses an end that is not after the start, also against the stored date', async () => {
     const write = (method: 'POST' | 'PUT', url: string, payload: Record<string, unknown>) =>
       h.app.inject({ method, url, cookies: adminCookie, payload: { name: 'Dated', ...payload } });

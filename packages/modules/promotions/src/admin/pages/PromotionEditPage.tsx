@@ -131,6 +131,8 @@ export const PromotionEditPage = (): ReactNode => {
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const ruleFields = useRuleFields(draft.rule);
   const zone = usePromotionTimeZone();
+  /** Why the server refused the code: another promotion has it. */
+  const [codeTaken, setCodeTaken] = useState<string | null>(null);
   const [refusedDate, setRefusedDate] = useState<RefusedDate | null>(null);
   /** Issue #3808 — a condition holds values that must not be saved. */
   const ruleInvalid = useRef(false);
@@ -294,6 +296,10 @@ export const PromotionEditPage = (): ReactNode => {
       return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('promotions.error.save'));
+      if (err instanceof ApiError && err.envelope.error.code === 'PROMOTION_CODE_TAKEN') {
+        setCodeTaken(err.envelope.error.message);
+        refuse();
+      }
       return false;
     } finally {
       setSaving(false);
@@ -377,7 +383,21 @@ export const PromotionEditPage = (): ReactNode => {
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="code">{t('promotions.field.code')}</Label>
-                  <Input id="code" value={draft.code} onChange={(e) => patch({ code: e.target.value })} />
+                  <Input
+                    id="code"
+                    value={draft.code}
+                    aria-invalid={codeTaken === null ? undefined : true}
+                    aria-describedby={codeTaken === null ? undefined : 'code-taken'}
+                    onChange={(e) => {
+                      setCodeTaken(null);
+                      patch({ code: e.target.value });
+                    }}
+                  />
+                  {codeTaken === null ? null : (
+                    <p id="code-taken" className="text-xs text-destructive">
+                      {codeTaken}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col gap-1 md:col-span-2">
                   <Label htmlFor="description">{t('promotions.field.description')}</Label>

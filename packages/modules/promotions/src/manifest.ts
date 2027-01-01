@@ -144,6 +144,8 @@ export const manifest = defineModuleManifest({
     // token glued to an English message. The usage limit is a buyer's: with a
     // coupon applied, the token `with_coupon` picks the sentence naming it.
     { code: 'PROMOTION_USAGE_LIMIT_REACHED', tokens: ['with_coupon'] },
+    // Issue #4014 — creating with a taken code used to edit the promotion that has it.
+    { code: 'PROMOTION_CODE_TAKEN' },
     { code: 'PROMOTION_COUPON_CODE_TAKEN' },
     { code: 'PROMOTION_COUPON_SPACE_EXHAUSTED' },
     { code: 'PROMOTION_RULE_NAME_TAKEN' },

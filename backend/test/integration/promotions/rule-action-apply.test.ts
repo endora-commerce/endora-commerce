@@ -48,7 +48,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
   });
 
   it('applies a percentage_off_cart action when the rule matches (cartTotal >= 500)', async () => {
-    await svc.upsert({
+    await svc.create({
       name: '10% over 500',
       action: { type: 'percentage_off_cart', percent: 10 },
       rule: {
@@ -65,7 +65,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
   });
 
   it('does not apply when the rule does not match', async () => {
-    await svc.upsert({
+    await svc.create({
       name: '10% over 5000',
       action: { type: 'percentage_off_cart', percent: 10 },
       rule: {
@@ -81,7 +81,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
   });
 
   it('applies free_delivery action', async () => {
-    await svc.upsert({
+    await svc.create({
       name: 'free shipping',
       action: { type: 'free_delivery' },
       rule: { kind: 'all' },
@@ -92,14 +92,14 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
   });
 
   it('honours priority and stop-further stacking', async () => {
-    await svc.upsert({
+    await svc.create({
       name: 'high prio exclusive',
       priority: 20,
       stopFurther: true,
       action: { type: 'amount_off_cart', amount: 50, currency: 'PLN' },
       rule: { kind: 'all' },
     });
-    await svc.upsert({
+    await svc.create({
       name: 'low prio',
       priority: 10,
       action: { type: 'percentage_off_cart', percent: 50 },
@@ -112,13 +112,13 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
   });
 
   it('stacks multiple promotions in priority order when stop-further is off', async () => {
-    await svc.upsert({
+    await svc.create({
       name: 'first',
       priority: 20,
       action: { type: 'amount_off_cart', amount: 100, currency: 'PLN' },
       rule: { kind: 'all' },
     });
-    await svc.upsert({
+    await svc.create({
       name: 'second',
       priority: 10,
       action: { type: 'percentage_off_cart', percent: 10 },
@@ -150,7 +150,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
       });
 
     it('takes 10 % of the gross, and answers the gross the buyer pays as the total', async () => {
-      await svc.upsert({ name: '10%', action: { type: 'percentage_off_cart', percent: 10 }, rule: { kind: 'all' } });
+      await svc.create({ name: '10%', action: { type: 'percentage_off_cart', percent: 10 }, rule: { kind: 'all' } });
       const result = await svc.applyToCart(taxed());
       expect(result.subtotal).toBe(600);
       expect(result.discountTotal).toBe(73.8);
@@ -160,14 +160,14 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
     });
 
     it('takes 100 % of the gross, not only of the net', async () => {
-      await svc.upsert({ name: 'all', action: { type: 'percentage_off_cart', percent: 100 }, rule: { kind: 'all' } });
+      await svc.create({ name: 'all', action: { type: 'percentage_off_cart', percent: 100 }, rule: { kind: 'all' } });
       const result = await svc.applyToCart(taxed());
       expect(result.discountTotal).toBe(738);
       expect(result.total).toBe(20);
     });
 
     it('frees a unit VAT included', async () => {
-      await svc.upsert({
+      await svc.create({
         name: 'b1g1',
         action: { type: 'buy_x_get_y_free', buyQuantity: 1, freeQuantity: 1, target: 'cheapest' },
         rule: { kind: 'all' },
@@ -177,13 +177,13 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
     });
 
     it('stacks on the gross left after the earlier promotion; fixed amounts are unchanged', async () => {
-      await svc.upsert({
+      await svc.create({
         name: 'first',
         priority: 20,
         action: { type: 'amount_off_cart', amount: 100, currency: 'PLN' },
         rule: { kind: 'all' },
       });
-      await svc.upsert({ name: 'second', priority: 10, action: { type: 'percentage_off_cart', percent: 10 }, rule: { kind: 'all' } });
+      await svc.create({ name: 'second', priority: 10, action: { type: 'percentage_off_cart', percent: 10 }, rule: { kind: 'all' } });
       const result = await svc.applyToCart(taxed());
       // 100.00 off → 638.00 gross left; 10 % of it is 63.80.
       expect(result.appliedPromotions.map((a) => a.amount)).toEqual([100, 63.8]);
@@ -213,7 +213,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
       });
 
     it('compares a cart-total threshold with the gross', async () => {
-      await svc.upsert({
+      await svc.create({
         name: '10% over 700',
         action: { type: 'percentage_off_cart', percent: 10 },
         rule: { kind: 'condition', field: { kind: 'builtin', key: 'cartTotal' }, op: 'gte', values: [700] },
@@ -224,7 +224,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
     });
 
     it('refuses a cart-total threshold above the gross', async () => {
-      await svc.upsert({
+      await svc.create({
         name: '10% over 740',
         action: { type: 'percentage_off_cart', percent: 10 },
         rule: { kind: 'condition', field: { kind: 'builtin', key: 'cartTotal' }, op: 'gte', values: [740] },
@@ -233,7 +233,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
     });
 
     it('compares minCartSubtotal with the gross', async () => {
-      await svc.upsert({
+      await svc.create({
         name: '50 off over 700',
         minCartSubtotal: 700,
         action: { type: 'amount_off_cart', amount: 50, currency: 'PLN' },
@@ -243,7 +243,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
     });
 
     it('caps a fixed amount at the gross: the goods are free, VAT included', async () => {
-      await svc.upsert({
+      await svc.create({
         name: '1000 off',
         action: { type: 'amount_off_cart', amount: 1000, currency: 'PLN' },
         rule: { kind: 'all' },
@@ -255,7 +255,7 @@ describe('PromotionService — action + rule engine (feature 045)', () => {
     });
 
     it('counts "spend X" steps on the gross', async () => {
-      await svc.upsert({
+      await svc.create({
         name: '25 per 350',
         action: { type: 'spend_x_amount_off', spendStep: 350, amount: 25, currency: 'PLN' },
         rule: { kind: 'all' },

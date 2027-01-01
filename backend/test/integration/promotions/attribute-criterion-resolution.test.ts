@@ -105,7 +105,7 @@ describe('PromotionService — attribute criterion resolution (T056)', () => {
   });
 
   it('applies a 10% discount only to the lines whose attribute value matches the `in` set', async () => {
-    await svc.upsert({
+    await svc.create({
       name: '10% off steel',
       kind: 'percentage_off',
       value: 10,
@@ -125,7 +125,7 @@ describe('PromotionService — attribute criterion resolution (T056)', () => {
   });
 
   it('matches scalar via the `equals` operator', async () => {
-    await svc.upsert({
+    await svc.create({
       name: '20% off aluminium',
       kind: 'percentage_off',
       value: 20,
@@ -139,7 +139,7 @@ describe('PromotionService — attribute criterion resolution (T056)', () => {
   });
 
   it('skips the criterion silently after the operator flips isPromoRule = false (FR-039)', async () => {
-    await svc.upsert({
+    await svc.create({
       name: '50% off steel',
       kind: 'percentage_off',
       value: 50,

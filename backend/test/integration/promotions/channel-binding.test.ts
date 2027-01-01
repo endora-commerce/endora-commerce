@@ -16,13 +16,13 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
  * cart with no resolved channel matches no channel-bound promotion (fail closed).
  *
  * The promotions module in the test harness is wired with the sales-channel
- * membership service, so `upsert` auto-binds a new promotion to the system
+ * membership service, so `create` auto-binds a new promotion to the system
  * default channel (that is "channel A" here). "Channel B" is a second channel
  * the promotion is NOT bound to.
  */
 describe('PromotionService — sales-channel gate (feature 052 US3)', () => {
   let h: BackendServerHandle;
-  let channelAId: string; // system default — the promotion binds here on upsert
+  let channelAId: string; // system default — the promotion binds here on create
   let channelBId: string; // a second channel the promotion is not bound to
 
   beforeAll(async () => {
@@ -78,8 +78,8 @@ describe('PromotionService — sales-channel gate (feature 052 US3)', () => {
   }
 
   async function createPromotionBoundToDefault(): Promise<void> {
-    // `upsert` auto-binds the new promotion to the system-default channel (A).
-    await h.promotions.promotionService.upsert({
+    // `create` auto-binds the new promotion to the system-default channel (A).
+    await h.promotions.promotionService.create({
       name: '10% off (channel-A bound)',
       kind: 'percentage_off',
       value: 10,

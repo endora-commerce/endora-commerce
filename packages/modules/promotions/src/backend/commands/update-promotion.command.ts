@@ -26,8 +26,7 @@ function activationChange({ promotion, wasActive }: UpdatePromotionResult): 'act
 
 /**
  * `promotion.update` — an operator edits a promotion (issue #1844; the write
- * `PromotionService.updateById`, and `upsert` for a code that already exists,
- * made by hand with a co-transactional audit row until then).
+ * `PromotionService.updateById` made by hand with a co-transactional audit row until then).
  *
  * There is no separate activation write: the edit form's *Active* checkbox is
  * this Command, so switching a promotion on or off is an update whose hook

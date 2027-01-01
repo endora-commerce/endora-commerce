@@ -40,7 +40,7 @@ describe('Promotions dictionary boundary', () => {
     // shape the optional parameters used to produce.
     const catalog = unreachableCatalogPorts('the dictionary boundary suite composes no container');
     // Issue #251 — the remaining arguments are required too. The ones the
-    // upsert path actually exercises are the real kernel services over this
+    // create path actually exercises are the real kernel services over this
     // suite's transactional `em` (the channel bind, and the audit writer the
     // Command Bus below records with — issue #2474 removed the service's own);
     // the org-status resolver refuses, because this suite creates no
@@ -69,28 +69,28 @@ describe('Promotions dictionary boundary', () => {
   });
 
   it('refuses unknown and inactive currencies for amount promotions', async () => {
-    await expect(service.upsert(basePromotion('bad', 'ZZZ'))).rejects.toMatchObject({
+    await expect(service.create(basePromotion('bad', 'ZZZ'))).rejects.toMatchObject({
       statusCode: 409,
       code: 'DICTIONARY_ENTRY_NOT_FOUND',
     });
     await em.nativeUpdate(Currency, { code: 'PLN' }, { isActive: false });
     validator.invalidate();
-    await expect(service.upsert(basePromotion('inactive', 'PLN'))).rejects.toMatchObject({
+    await expect(service.create(basePromotion('inactive', 'PLN'))).rejects.toMatchObject({
       statusCode: 409,
       code: 'DICTIONARY_ENTRY_INACTIVE',
     });
   });
 
   it('allows unchanged inactive currency updates but validates currency changes', async () => {
-    await service.upsert(basePromotion('promo-pln', 'PLN'));
+    const { id } = await service.create(basePromotion('promo-pln', 'PLN'));
     await em.nativeUpdate(Currency, { code: 'PLN' }, { isActive: false });
     validator.invalidate();
 
-    await expect(service.upsert({ ...basePromotion('promo-pln', 'PLN'), name: 'Updated' })).resolves.toMatchObject({
+    await expect(service.updateById(id, { ...basePromotion('promo-pln', 'PLN'), name: 'Updated' })).resolves.toMatchObject({
       currency: 'PLN',
       name: 'Updated',
     });
-    await expect(service.upsert({ ...basePromotion('promo-pln', 'ZZZ'), name: 'Bad' })).rejects.toMatchObject({
+    await expect(service.updateById(id, { ...basePromotion('promo-pln', 'ZZZ'), name: 'Bad' })).rejects.toMatchObject({
       statusCode: 409,
       code: 'DICTIONARY_ENTRY_NOT_FOUND',
     });

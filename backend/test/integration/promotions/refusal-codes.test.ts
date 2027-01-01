@@ -260,7 +260,7 @@ describe('promotions refusals carry their own code and sentence (issue #628)', (
     'ORDER_COUPON_REMOVED when the coupon’s last use went between the cart and placement (%s)',
     async (language) => {
       await seedCartForStubCustomer(h.em());
-      const promotion = await promotionServiceFor(h).upsert({
+      const promotion = await promotionServiceFor(h).create({
         name: 'Last use',
         action: { type: 'percentage_off_cart', percent: 10 },
         rule: { kind: 'all' },
@@ -309,9 +309,10 @@ describe('promotions refusals carry their own code and sentence (issue #628)', (
     },
   );
 
-  it('routes the six codes to promotions, the module that raises them', () => {
+  it('routes the seven codes to promotions, the module that raises them', () => {
     for (const code of [
       'PROMOTION_USAGE_LIMIT_REACHED',
+      'PROMOTION_CODE_TAKEN',
       'PROMOTION_COUPON_CODE_TAKEN',
       'PROMOTION_COUPON_SPACE_EXHAUSTED',
       'PROMOTION_RULE_NAME_TAKEN',

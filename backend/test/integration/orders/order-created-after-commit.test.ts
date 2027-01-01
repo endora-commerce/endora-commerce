@@ -191,7 +191,7 @@ describe('orders — order.created.v1 is announced after the placement commits',
     let promotionId: string;
 
     beforeAll(async () => {
-      const promotion = await promotionServiceFor(h).upsert({
+      const promotion = await promotionServiceFor(h).create({
         name: 'issue 171 — automatic 10% off',
         action: { type: 'percentage_off_cart', percent: 10 },
         rule: { kind: 'all' },

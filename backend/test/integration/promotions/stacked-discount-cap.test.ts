@@ -81,7 +81,7 @@ function expectWithinCap(snap: CartSnapshot, result: PromotionApplication): void
 
 describe('PromotionService — stacked discounts never exceed what the buyer pays (issue #855)', () => {
   let h: BackendServerHandle;
-  let svc: Pick<PromotionService, 'upsert' | 'applyToCart'>;
+  let svc: Pick<PromotionService, 'create' | 'applyToCart'>;
   let created: string[] = [];
 
   beforeAll(async () => {
@@ -103,8 +103,8 @@ describe('PromotionService — stacked discounts never exceed what the buyer pay
     const service = promotionServiceFor(h);
     svc = {
       // Every promotion this file creates is bound to its channel alone.
-      upsert: async (input) => {
-        const row = await service.upsert(input);
+      create: async (input) => {
+        const row = await service.create(input);
         created.push(row.id);
         await h.salesChannels.membershipService.replaceChannelsForEntity('promotion', row.id, [channelId]);
         return row;
@@ -123,8 +123,8 @@ describe('PromotionService — stacked discounts never exceed what the buyer pay
   });
 
   it('two amount_off_cart actions, each ≤ the gross, together > the gross', async () => {
-    await svc.upsert({ name: 'A 500', priority: 20, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
-    await svc.upsert({ name: 'B 500', priority: 10, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: 'A 500', priority: 20, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: 'B 500', priority: 10, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
     const snap = snapshot();
     const result = await svc.applyToCart(snap);
     expect(result.appliedPromotions).toHaveLength(2);
@@ -133,29 +133,29 @@ describe('PromotionService — stacked discounts never exceed what the buyer pay
   });
 
   it('percentage_off_cart 80 % then amount_off_cart 500', async () => {
-    await svc.upsert({ name: '80 %', priority: 20, action: { type: 'percentage_off_cart', percent: 80 }, rule: { kind: 'all' } });
-    await svc.upsert({ name: '500', priority: 10, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: '80 %', priority: 20, action: { type: 'percentage_off_cart', percent: 80 }, rule: { kind: 'all' } });
+    await svc.create({ name: '500', priority: 10, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
     const snap = snapshot();
     const result = await svc.applyToCart(snap);
     expectWithinCap(snap, result);
   });
 
   it('buy_x_units_amount_off then amount_off_cart', async () => {
-    await svc.upsert({
+    await svc.create({
       name: 'buy 2 get 600 off',
       priority: 20,
       action: { type: 'buy_x_units_amount_off', productId: PROD_A, buyUnits: 2, amount: 600, currency: 'PLN' },
       rule: { kind: 'all' },
     });
-    await svc.upsert({ name: '500', priority: 10, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: '500', priority: 10, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
     const snap = snapshot();
     const result = await svc.applyToCart(snap);
     expectWithinCap(snap, result);
   });
 
   it('an order discount does not eat into the delivery', async () => {
-    await svc.upsert({ name: '1000', action: { type: 'amount_off_cart', amount: 1000, currency: 'PLN' }, rule: { kind: 'all' } });
-    await svc.upsert({ name: '1000 again', action: { type: 'amount_off_cart', amount: 1000, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: '1000', action: { type: 'amount_off_cart', amount: 1000, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: '1000 again', action: { type: 'amount_off_cart', amount: 1000, currency: 'PLN' }, rule: { kind: 'all' } });
     const snap = snapshot();
     const result = await svc.applyToCart(snap);
     expect(result.deliveryTotal).toBe(DELIVERY);
@@ -164,32 +164,32 @@ describe('PromotionService — stacked discounts never exceed what the buyer pay
   });
 
   it('two legacy amount_off promotions, each ≤ the gross, together > the gross', async () => {
-    await svc.upsert({ name: 'legacy A 500', priority: 20, kind: 'amount_off', value: 500, currency: 'PLN' });
-    await svc.upsert({ name: 'legacy B 500', priority: 10, kind: 'amount_off', value: 500, currency: 'PLN' });
+    await svc.create({ name: 'legacy A 500', priority: 20, kind: 'amount_off', value: 500, currency: 'PLN' });
+    await svc.create({ name: 'legacy B 500', priority: 10, kind: 'amount_off', value: 500, currency: 'PLN' });
     const snap = snapshot();
     const result = await svc.applyToCart(snap);
     expectWithinCap(snap, result);
   });
 
   it('two legacy percentage_off promotions of 60 %', async () => {
-    await svc.upsert({ name: 'legacy 60 % A', priority: 20, kind: 'percentage_off', value: 60 });
-    await svc.upsert({ name: 'legacy 60 % B', priority: 10, kind: 'percentage_off', value: 60 });
+    await svc.create({ name: 'legacy 60 % A', priority: 20, kind: 'percentage_off', value: 60 });
+    await svc.create({ name: 'legacy 60 % B', priority: 10, kind: 'percentage_off', value: 60 });
     const snap = snapshot();
     const result = await svc.applyToCart(snap);
     expectWithinCap(snap, result);
   });
 
   it('an amount_off_cart action followed by a legacy amount_off', async () => {
-    await svc.upsert({ name: 'action 500', priority: 20, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
-    await svc.upsert({ name: 'legacy 500', priority: 10, kind: 'amount_off', value: 500, currency: 'PLN' });
+    await svc.create({ name: 'action 500', priority: 20, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: 'legacy 500', priority: 10, kind: 'amount_off', value: 500, currency: 'PLN' });
     const snap = snapshot();
     const result = await svc.applyToCart(snap);
     expectWithinCap(snap, result);
   });
 
   it('a legacy coupon on top of an automatic action promotion', async () => {
-    await svc.upsert({ name: 'auto 500', priority: 0, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
-    await svc.upsert({ code: 'STACK500', name: 'coupon 500', priority: 0, kind: 'amount_off', value: 500, currency: 'PLN' });
+    await svc.create({ name: 'auto 500', priority: 0, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ code: 'STACK500', name: 'coupon 500', priority: 0, kind: 'amount_off', value: 500, currency: 'PLN' });
     const snap = snapshot({ promotionCode: 'STACK500' });
     const result = await svc.applyToCart(snap);
     expect(result.appliedPromotions).toHaveLength(2);
@@ -197,8 +197,8 @@ describe('PromotionService — stacked discounts never exceed what the buyer pay
   });
 
   it('an action coupon on top of an automatic action promotion', async () => {
-    await svc.upsert({ name: 'auto 500', priority: 0, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
-    await svc.upsert({ code: 'ACT500', name: 'coupon 500', priority: 0, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ name: 'auto 500', priority: 0, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
+    await svc.create({ code: 'ACT500', name: 'coupon 500', priority: 0, action: { type: 'amount_off_cart', amount: 500, currency: 'PLN' }, rule: { kind: 'all' } });
     const snap = snapshot({ promotionCode: 'ACT500' });
     const result = await svc.applyToCart(snap);
     expect(result.appliedPromotions).toHaveLength(2);

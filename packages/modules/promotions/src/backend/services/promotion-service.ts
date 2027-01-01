@@ -249,21 +249,12 @@ export class PromotionService {
   }
 
   /**
-   * Create a promotion, or edit the one that already has `input.code` — the
-   * `promotion.create` and `promotion.update` Commands (issue #1844). A new
-   * promotion is bound to the system-default channel after its Command
-   * commits, as it was before the write was a Command.
+   * Create a promotion — the `promotion.create` Command (issue #1844). It is
+   * bound to the system-default channel after its Command commits, as it was
+   * before the write was a Command. A code another promotion has is refused
+   * (issue #4014).
    */
-  async upsert(input: UpsertPromotionInput): Promise<Promotion> {
-    const existing = input.code
-      ? await this.emFactory().findOne(Promotion, { code: input.code })
-      : null;
-    if (existing) {
-      const { promotion } = await this.commandBus.run(
-        makeUpdatePromotionCommand({ promotionId: existing.id, input, validate: this.#validate }),
-      );
-      return promotion;
-    }
+  async create(input: UpsertPromotionInput): Promise<Promotion> {
     const row = await this.commandBus.run(makeCreatePromotionCommand({ input, validate: this.#validate }));
     await this.salesChannelMembership.bindToDefaultIfEmpty('promotion', row.id);
     return row;
@@ -292,6 +283,12 @@ export class PromotionService {
       await this.validateCriteria(
         input.criteria.filter((criterion) => !existing?.criteria.some((stored) => isDeepStrictEqual(stored, criterion))),
       );
+    }
+    if (input.code && input.code !== existing?.code && (await em.count(Promotion, { code: input.code })) > 0) {
+      // `promotionCode`, because `details.code` is the envelope's refusal-token slot (issue #628).
+      throw new HttpError(409, ERROR_CODES.PROMOTION_CODE_TAKEN, `Another promotion has the code ${input.code}.`, {
+        promotionCode: input.code,
+      });
     }
     assertEndAfterStart(input, existing);
     assertRuleValues(input.rule, existing?.ruleDefinition);

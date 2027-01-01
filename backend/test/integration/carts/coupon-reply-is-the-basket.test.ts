@@ -63,7 +63,7 @@ describe('#3293 — the reply of a basket write is the basket', () => {
     );
 
   const promotion = async (code: string | null, percent: number, minCartSubtotal?: number) => {
-    const created = await promotionServiceFor(h).upsert({
+    const created = await promotionServiceFor(h).create({
       ...(code ? { code } : {}),
       name: `${percent} off ${stamp}`,
       priority: 1_000_000,
