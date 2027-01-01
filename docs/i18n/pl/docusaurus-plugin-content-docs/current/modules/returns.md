@@ -1551,8 +1551,8 @@ dodany dyrektywą (UE) 2023/2673).
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu, komentarz wysłany razem z nim, a także ten adres w dzienniku wysłanych e-maili, chyba
-  że używa go inne konto. Numer rachunku do zwrotu pieniędzy też znika, chyba że może jeszcze nastąpić
+  oświadczeniu, komentarz wysłany razem z nim, a także ten adres w dzienniku e-maili wysłanych w tej
+  sprawie, chyba że używa go inne konto. Numer rachunku do zwrotu pieniędzy też znika, chyba że może jeszcze nastąpić
   przelew (zob. *Rachunek do zwrotu pieniędzy*). Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.

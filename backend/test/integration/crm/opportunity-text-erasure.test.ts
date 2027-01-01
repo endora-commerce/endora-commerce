@@ -331,20 +331,20 @@ describe('crm — texts after an anonymisation', () => {
 
     const plain = await createCrmOpportunity(h, { organizationId: who.organizationId, title: 'No event', description: 'a private description' });
 
-    // With the bell off the event does not reach its rows: that part of the opportunity with an event stays due.
-    await withModuleOff('admin_notifications', 'deactivated', async () => {
-      await announce(who);
-      const marks = await sql<{ id: string; bell: boolean; done: number | null }>(
-        `select "id", "personal_texts_in_bell" as "bell", "personal_texts_erased_version" as "done" from "crm_opportunities" where "organization_id" = ?`,
-        [who.organizationId],
-      );
-      expect(new Map(marks.map((row) => [row.id, [row.bell, row.done]]))).toEqual(new Map([[id, [true, 1]], [plain.id, [false, 1]]]));
-    });
+    // The passes reach the bell while it is off, from the event too.
+    await withModuleOff('admin_notifications', 'deactivated', () => announce(who));
+    const marks = await sql<{ id: string; bell: boolean; done: number | null }>(
+      `select "id", "personal_texts_in_bell" as "bell", "personal_texts_erased_version" as "done" from "crm_opportunities" where "organization_id" = ?`,
+      [who.organizationId],
+    );
+    expect(new Map(marks.map((row) => [row.id, [row.bell, row.done]]))).toEqual(new Map([[id, [false, 1]], [plain.id, [false, 1]]]));
     expect((await opportunity(id)).description).toBeNull();
     const { version } = await opportunity(id);
-    expect((await entries('crm.opportunity.event_reminder'))[0]!.title).toContain('a private event');
+    expect((await entries('crm.opportunity.event_reminder')).map((entry) => entry.title).join()).not.toContain('a private event');
 
-    // Deleted meanwhile: the entry in the bell is still there. The pass reaches the bell while it is off.
+    // What a run without the bell left: the opportunity done but for its reminders, its event deleted since.
+    await sql(`update "admin_notifications" set "title" = 'Reminder: a private event, tomorrow' where "subject_id" = ? and "kind" = 'crm.opportunity.event_reminder'`, [id]);
+    await sql(`update "crm_opportunities" set "personal_texts_in_bell" = true where "id" = ?`, [id]);
     await sql(`delete from "crm_opportunity_events" where "opportunity_id" = ?`, [id]);
     await withModuleOff('admin_notifications', 'deactivated', reconcile);
     expect((await opportunity(id)).version).toBe(version);

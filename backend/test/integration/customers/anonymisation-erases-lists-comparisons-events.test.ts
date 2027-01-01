@@ -54,6 +54,8 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     readonly module: string;
     readonly action: string;
     readonly after: Record<string, number>;
+    /** Its rows refer to the account, so none is left without one. */
+    readonly needsRecord?: true;
     /** Seeds what the module keeps of `owner`. */
     seed(owner: string): Promise<void>;
     left(owner: string): Promise<number>;
@@ -99,6 +101,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     },
     {
       module: 'comparisons',
+      needsRecord: true,
       action: 'comparison.erase_for_account',
       after: { deletedComparisons: 1 },
       seed: async (owner) => void (await comparison(owner, null)),
@@ -170,7 +173,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
       const live = await account(`live-off-${subject.module}`);
       const restorable = await account(`restorable-off-${subject.module}`, new Date());
       const vanished = randomUUID();
-      for (const owner of [missed, live, restorable, vanished]) await subject.seed(owner);
+      for (const owner of [missed, live, restorable, ...(subject.needsRecord ? [] : [vanished])]) await subject.seed(owner);
       const seeded = await subject.left(missed);
       const bystander = await subject.bystander();
       await withModuleOff(subject.module, 'deactivated', async () => {
