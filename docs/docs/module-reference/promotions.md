@@ -46,7 +46,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | --- | --- | --- |
 | `promotions:delete` | Delete promotions and rules | — |
 | `promotions:read` | View promotions | — |
-| `promotions:write` | Create + edit promotions and rules | — |
+| `promotions:write` | Create + edit promotions and rules | `catalog:read` |
 
 ## Command palette
 

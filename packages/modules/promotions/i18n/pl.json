@@ -128,5 +128,19 @@
   "edit.restrictions.organizations": "Organizacje",
   "edit.restrictions.attribute": "Atrybut",
   "edit.restrictions.remove": "Usuń",
-  "edit.restrictions.removeNamed": "Usuń ograniczenie {limit}"
+  "edit.restrictions.removeNamed": "Usuń ograniczenie {limit}",
+  "list.value.buy_x_get_y_free": "Kup {buy}, {free} gratis",
+  "list.value.spend_x_percent_off": "{discount} rabatu za każde wydane {step}",
+  "list.value.spend_x_amount_off": "{discount} rabatu za każde wydane {step}",
+  "list.value.every_nth_product_percent_off": "{discount} rabatu na co {nth}. produkt",
+  "list.value.buy_x_units_y_free": "Kup {buy} szt. produktu, {free} gratis",
+  "list.value.buy_x_units_percent_off": "{discount} rabatu na koszyk za {buy} szt. produktu",
+  "list.value.buy_x_units_amount_off": "{discount} rabatu na koszyk za {buy} szt. produktu",
+  "edit.actionProduct.missing": "Wybierz produkt.",
+  "edit.actionProduct.unavailable": "Niedostępny: usunięty lub poza Twoim dostępem",
+  "stats.noAccess": "Brak dostępu",
+  "stats.deleted.customer": "Usunięty klient",
+  "stats.deleted.customerGroup": "Usunięta grupa klientów",
+  "stats.deleted.organization": "Usunięta organizacja",
+  "stats.deleted.salesChannel": "Usunięty kanał sprzedaży"
 }

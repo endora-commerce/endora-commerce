@@ -465,6 +465,10 @@ export const promotionUsageStatsSchema = z.object({
   breakdown: z.array(
     z.object({
       key: z.string().nullable(),
+      /** The name of what the key stands for; absent when it could not be read. */
+      label: z.string().optional(),
+      /** Why there is no name to show: the record is gone, or the reader may not see it. */
+      unnamed: z.enum(['deleted', 'no_access']).optional(),
       uses: z.number().int().nonnegative(),
       discount: z.number().nonnegative(),
     }),

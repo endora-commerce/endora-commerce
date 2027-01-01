@@ -158,7 +158,12 @@ export const manifest = defineModuleManifest({
   docs: { dir: 'docs' },
   permissions: [
     { code: PROMOTION_PERMISSIONS.READ, label: 'View promotions' },
-    { code: PROMOTION_PERMISSIONS.WRITE, label: 'Create + edit promotions and rules' },
+    {
+      code: PROMOTION_PERMISSIONS.WRITE,
+      label: 'Create + edit promotions and rules',
+      // Advisory (D-175): an action for one product chooses it with the shared product picker.
+      requires: ['catalog:read'],
+    },
     { code: PROMOTION_PERMISSIONS.DELETE, label: 'Delete promotions and rules' },
   ],
   actions: [

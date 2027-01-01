@@ -88,7 +88,11 @@ and surfaces the result in the cart and on the placed order.
   denormalized dimensions, aggregated into totals + breakdowns by customer,
   customer group, organization, and sales channel. An administrator limited to
   some organizations sees the figures of those organizations. The usage limits
-  always count the redemptions of every organization.
+  always count the redemptions of every organization. Each bar carries the name
+  of what it stands for; a customer without a name is shown by the e-mail
+  address. Customers and personal organizations are named to an administrator with
+  `customers:read`; to others their bars read *No access*. A record that is gone reads, for example,
+  *Deleted customer*. The figures stay in every case.
 
 ## Application flow
 
@@ -198,7 +202,7 @@ meant for, `null` for everybody; the caller compares them with its buyer.
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Activate or deactivate many coupons at once |
 | `POST /api/v1/admin/promotions/:id/coupon-batches` | Bulk generator |
 | `GET .../coupon-batches/:batchId/export` | CSV export of generated codes |
-| `GET /api/v1/admin/promotions/:id/stats` | Usage statistics |
+| `GET /api/v1/admin/promotions/:id/stats` | Usage statistics. With `?groupBy=`, an entry of `breakdown` has the name of its `key` in `label`, or `unnamed` (`deleted`, `no_access`); with neither, the name could not be read |
 | `GET /api/v1/admin/promotions/coupons/:couponId/stats` | Usage statistics of one coupon |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotion-rules[/:id]` | Named-rule library |
 
@@ -309,6 +313,7 @@ table or the legacy column.
 
 - `promotions:read` — view promotions, rules, coupons, statistics.
 - `promotions:write` — create + edit promotions and rules, manage coupons.
+  Choosing the product of an action also takes `catalog:read`.
 - `promotions:delete` — delete promotions and rules.
 
 ## Performance note

@@ -6,6 +6,7 @@ import { Alert, AlertDescription, Badge, Button, Card, CardContent, Checkbox, De
 import {
   ImmediateBadge,
   PaginationFooter,
+  ProductPicker,
   RuleBuilder,
   StickyFormActions,
   useConfirmDialog,
@@ -131,6 +132,8 @@ export const PromotionEditPage = (): ReactNode => {
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const ruleFields = useRuleFields(draft.rule);
   const zone = usePromotionTimeZone();
+  /** The action is for one product and a save found none chosen. */
+  const [productMissing, setProductMissing] = useState(false);
   /** Why the server refused the code: another promotion has it. */
   const [codeTaken, setCodeTaken] = useState<string | null>(null);
   const [refusedDate, setRefusedDate] = useState<RefusedDate | null>(null);
@@ -212,7 +215,7 @@ export const PromotionEditPage = (): ReactNode => {
     }
     if (!stored.kind) return null;
     const kind = tp(`list.kind.${stored.kind}`);
-    return stored.kind === 'free_delivery' ? kind : `${kind}: ${effectValue(stored, language)}`;
+    return stored.kind === 'free_delivery' ? kind : `${kind}: ${effectValue(stored, language, tp)}`;
   })();
   /** Limits only the older discount reads (`matchingLines`); an action knows only the rule, and free delivery neither. */
   const ignoredBy =
@@ -260,6 +263,12 @@ export const PromotionEditPage = (): ReactNode => {
     setRefusedDate(date);
     if (date) {
       setError(tp(`edit.validity.${date.problem}`));
+      refuse();
+      return false;
+    }
+    if (draft.action && 'productId' in draft.action && draft.action.productId === '') {
+      setProductMissing(true);
+      setError(tp('edit.actionProduct.missing'));
       refuse();
       return false;
     }
@@ -461,7 +470,15 @@ export const PromotionEditPage = (): ReactNode => {
                   </Select>
                 </div>
                 {draft.action ? (
-                  <ActionConfigEditor action={draft.action} onChange={(action) => patch({ action })} />
+                  <ActionConfigEditor
+                    action={draft.action}
+                    onChange={(action) => {
+                      setProductMissing(false);
+                      patch({ action });
+                    }}
+                    productMissing={productMissing}
+                    disabled={!canWrite}
+                  />
                 ) : null}
                 {keptDiscount !== null ? (
                   <Alert variant={draft.action ? 'warning' : 'default'}>
@@ -830,6 +847,9 @@ function CouponsSection({ promotionId, canWrite }: { promotionId: string; canWri
   );
 }
 
+/** Any live product may be the one an action is for. */
+const ACTION_PRODUCT_RULES = { initialStatus: 'all', blockArchived: true } as const;
+
 /** A labelled field of the action — the label is linked to its control and said in words. */
 function ActionField({
   label,
@@ -883,9 +903,13 @@ function AmountField({
 function ActionConfigEditor({
   action,
   onChange,
+  productMissing,
+  disabled,
 }: {
   action: PromotionAction;
   onChange: (a: PromotionAction) => void;
+  productMissing: boolean;
+  disabled: boolean;
 }): ReactNode {
   const t = useTranslation('core');
   const grid = 'grid gap-3 md:grid-cols-3';
@@ -962,7 +986,12 @@ function ActionConfigEditor({
     case 'buy_x_units_y_free':
       return (
         <div className={grid}>
-          <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
+          <ActionProductField
+            value={action.productId}
+            onChange={(productId) => onChange({ ...action, productId })}
+            missing={productMissing}
+            disabled={disabled}
+          />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
           <NumberField
             label={t('promotions.actionField.freeUnits')}
@@ -974,7 +1003,12 @@ function ActionConfigEditor({
     case 'buy_x_units_percent_off':
       return (
         <div className={grid}>
-          <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
+          <ActionProductField
+            value={action.productId}
+            onChange={(productId) => onChange({ ...action, productId })}
+            missing={productMissing}
+            disabled={disabled}
+          />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
           <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
@@ -982,7 +1016,12 @@ function ActionConfigEditor({
     case 'buy_x_units_amount_off':
       return (
         <div className={grid}>
-          <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
+          <ActionProductField
+            value={action.productId}
+            onChange={(productId) => onChange({ ...action, productId })}
+            missing={productMissing}
+            disabled={disabled}
+          />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
           <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
@@ -1000,17 +1039,57 @@ function CurrencyField({ value, onChange }: { value: string; onChange: (v: strin
   );
 }
 
-function ProductIdField({ value, onChange }: { value: string; onChange: (v: string) => void }): ReactNode {
+/** The one product the action is for; `''` while none is chosen. */
+function ActionProductField({
+  value,
+  onChange,
+  missing,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  missing: boolean;
+  disabled: boolean;
+}): ReactNode {
   const t = useTranslation('core');
+  const tp = useTranslation('promotions');
+  const missingId = useId();
+  /** The names of the products held so far, read with the right to read promotions; the picker needs more. */
+  const [labels, setLabels] = useState<Readonly<Record<string, string>>>({});
+  useEffect(() => {
+    if (value === '') return;
+    let alive = true;
+    promotionsClient.ruleTargetProducts([value]).then(
+      ([product]) => {
+        if (alive) setLabels({ [value]: product ? product.name || product.sku : tp('edit.actionProduct.unavailable') });
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [value, tp]);
   return (
     <ActionField label={t('promotions.actionField.productId')}>
       {(id) => (
-        <Input
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={t('promotions.actionField.productIdPlaceholder')}
-        />
+        <>
+          <ProductPicker
+            mode="select"
+            id={id}
+            value={value === '' ? null : value}
+            onChange={(next) => onChange(next ?? '')}
+            rules={ACTION_PRODUCT_RULES}
+            knownLabels={labels}
+            disabled={disabled}
+            invalid={missing}
+            {...(missing ? { ariaDescribedBy: missingId } : {})}
+          />
+          {missing ? (
+            <p id={missingId} className="text-xs text-destructive">
+              {tp('edit.actionProduct.missing')}
+            </p>
+          ) : null}
+        </>
       )}
     </ActionField>
   );

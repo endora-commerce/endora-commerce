@@ -46,7 +46,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | --- | --- | --- |
 | `promotions:delete` | Delete promotions and rules | — |
 | `promotions:read` | View promotions | — |
-| `promotions:write` | Create + edit promotions and rules | — |
+| `promotions:write` | Create + edit promotions and rules | `catalog:read` |
 
 ## Paleta poleceń
 

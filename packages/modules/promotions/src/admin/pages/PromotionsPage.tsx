@@ -144,7 +144,7 @@ export const PromotionsPage = (): ReactNode => {
     {
       id: 'value',
       header: t('promotions.column.value'),
-      render: (p) => <span className="tabular-nums">{effectValue(p, language)}</span>,
+      render: (p) => <span className="tabular-nums">{effectValue(p, language, tp)}</span>,
     },
     {
       id: 'minCart',

@@ -82,7 +82,10 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
 - **Statystyki** — `promotion_usages` zapisuje każde wykorzystanie promocji wraz z danymi do analizy
   i sumuje je w podziale na klientów, grupy klientów, organizacje i kanały sprzedaży.
   Administrator ograniczony do wybranych organizacji widzi statystyki tych organizacji. Limity
-  wykorzystania zawsze liczą użycia ze wszystkich organizacji.
+  wykorzystania zawsze liczą użycia ze wszystkich organizacji. Każdy słupek ma nazwę tego, czego
+  dotyczy; klienta bez imienia i nazwiska pokazuje adres e-mail. Nazwy klientów i organizacji osobistych widzi administrator
+  z uprawnieniem `customers:read`; pozostali widzą przy ich słupkach *Brak dostępu*. Rekord, którego
+  już nie ma, jest opisany na przykład jako *Usunięty klient*. Liczby są widoczne w każdym przypadku.
 
 ## Stosowanie promocji
 
@@ -190,7 +193,7 @@ z kupującym porównuje je wywołujący.
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Aktywowanie lub dezaktywowanie wielu kuponów naraz |
 | `POST /api/v1/admin/promotions/:id/coupon-batches` | Generowanie kuponów hurtowo |
 | `GET .../coupon-batches/:batchId/export` | Eksport wygenerowanych kodów do CSV |
-| `GET /api/v1/admin/promotions/:id/stats` | Statystyki wykorzystania |
+| `GET /api/v1/admin/promotions/:id/stats` | Statystyki wykorzystania. Z `?groupBy=` wpis w `breakdown` ma nazwę swojego `key` w polu `label` albo pole `unnamed` (`deleted`, `no_access`); bez obu pól nazwy nie udało się odczytać |
 | `GET /api/v1/admin/promotions/coupons/:couponId/stats` | Statystyki wykorzystania jednego kuponu |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotion-rules[/:id]` | Biblioteka nazwanych reguł |
 
@@ -293,6 +296,7 @@ Kupony w storefroncie realizuje się przez istniejące endpointy kuponu w koszyk
 
 - `promotions:read` — podgląd promocji, reguł, kuponów i statystyk.
 - `promotions:write` — tworzenie i edycja promocji i reguł, zarządzanie kuponami.
+  Wybór produktu w akcji wymaga też `catalog:read`.
 - `promotions:delete` — usuwanie promocji i reguł.
 
 ## Wydajność

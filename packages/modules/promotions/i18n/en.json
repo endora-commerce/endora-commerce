@@ -128,5 +128,19 @@
   "edit.restrictions.organizations": "Organizations",
   "edit.restrictions.attribute": "Attribute",
   "edit.restrictions.remove": "Remove",
-  "edit.restrictions.removeNamed": "Remove the restriction {limit}"
+  "edit.restrictions.removeNamed": "Remove the restriction {limit}",
+  "list.value.buy_x_get_y_free": "Buy {buy}, get {free} free",
+  "list.value.spend_x_percent_off": "{discount} off for every {step} spent",
+  "list.value.spend_x_amount_off": "{discount} off for every {step} spent",
+  "list.value.every_nth_product_percent_off": "{discount} off 1 in every {nth} items",
+  "list.value.buy_x_units_y_free": "Buy {buy} of a product, get {free} free",
+  "list.value.buy_x_units_percent_off": "{discount} off the cart for {buy} of a product",
+  "list.value.buy_x_units_amount_off": "{discount} off the cart for {buy} of a product",
+  "edit.actionProduct.missing": "Choose a product.",
+  "edit.actionProduct.unavailable": "Unavailable: deleted or outside your access",
+  "stats.noAccess": "No access",
+  "stats.deleted.customer": "Deleted customer",
+  "stats.deleted.customerGroup": "Deleted customer group",
+  "stats.deleted.organization": "Deleted organization",
+  "stats.deleted.salesChannel": "Deleted sales channel"
 }

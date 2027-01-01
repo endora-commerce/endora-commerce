@@ -1,14 +1,16 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { promotionTimeZoneResponseSchema, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor } from '@endora-commerce/contracts';
+import { permissionsNotHeld, promotionTimeZoneResponseSchema, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor } from '@endora-commerce/contracts';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
 import type {
   CatalogCategoryReadPort,
   CatalogProductReadPort,
   CatalogPromoAttributePort,
+  CustomerAccountReadPort,
   CustomerGroupReadPort,
   DeliveryMethodReadPort,
   OrganizationDetailsPort,
   PaymentMethodReadPort,
+  PermissionReadPort,
   PromotionApplyPort,
   PromotionCodePort,
   DictionaryValidator,
@@ -36,6 +38,7 @@ import { PromotionCodeService } from './services/promotion-code-port.js';
 import { CouponService } from './services/coupon-service.js';
 import { PromotionRuleStore } from './services/promotion-rule-store.js';
 import { PromotionStatsService } from './services/promotion-stats-service.js';
+import { nameStatsBreakdown } from './services/stats-names.js';
 import { registerPromotionRoutes } from './routes.js';
 import type { PromotionRuleTargetPorts } from './routes.js';
 import { createRuleTargets } from './services/rule-targets.js';
@@ -299,6 +302,21 @@ export function registerModule(ctx: ModuleContext): void {
         'catalogPromoAttributePort',
       ),
       ruleTargets: promotionRuleTargets,
+      nameStats: (stats, adminUserId) =>
+        nameStatsBreakdown(
+          stats,
+          {
+            targets: promotionRuleTargets,
+            customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            mayReadCustomers: async (reader) =>
+              permissionsNotHeld(
+                ['customers:read'],
+                await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(reader),
+              ).length === 0,
+          },
+          adminUserId,
+        ),
       timeZone: async () =>
         salesChannelTimeZoneFor(
           (id) =>

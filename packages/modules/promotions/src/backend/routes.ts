@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   bulkCouponActiveRequestSchema,
   cartSnapshotSchema,
@@ -15,6 +15,7 @@ import {
   type PromotionRuleListResponse,
   type PromotionRuleRecord,
   type PromotionTimeZoneResponse,
+  type PromotionUsageStats,
 } from '@endora-commerce/contracts';
 import type { PromotionService, UpsertPromotionInput } from './services/promotion-service.js';
 import { promotionStatusAt } from './services/promotion-status.js';
@@ -92,6 +93,8 @@ export interface PromotionRoutesDeps {
    * (issue #164 again — the outer `?.` guarded nothing).
    */
   ruleTargets: PromotionRuleTargetPorts;
+  /** Names the entries of a breakdown for the administrator who reads it (issue #4004). */
+  nameStats: (stats: PromotionUsageStats, adminUserId: string | null) => Promise<PromotionUsageStats>;
   /** The zone promotion dates are written in: the default sales channel's. */
   timeZone: () => Promise<string>;
 }
@@ -108,8 +111,12 @@ export async function registerPromotionRoutes(
     requireAdmin,
     catalogPromoAttributes,
     ruleTargets,
+    nameStats,
     timeZone,
   } = deps;
+
+  const readerOf = (request: FastifyRequest): string | null =>
+    request.actor.kind === 'admin' ? request.actor.adminUserId : null;
 
   const parseStatsQuery = (q: Record<string, unknown>): StatsQuery => {
     const out: StatsQuery = {};
@@ -369,7 +376,7 @@ export async function registerPromotionRoutes(
     { preHandler: readGate },
     async (request) => {
       const data = await statsService.forPromotion(request.params.id, parseStatsQuery(request.query ?? {}));
-      return { data };
+      return { data: await nameStats(data, readerOf(request)) };
     },
   );
 
@@ -378,7 +385,7 @@ export async function registerPromotionRoutes(
     { preHandler: readGate },
     async (request) => {
       const data = await statsService.forCoupon(request.params.couponId, parseStatsQuery(request.query ?? {}));
-      return { data };
+      return { data: await nameStats(data, readerOf(request)) };
     },
   );
 

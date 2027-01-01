@@ -278,7 +278,6 @@ describe('PromotionEditPage copy (EN + PL)', () => {
       'promotions.edit.ruleCopyMessage',
       ...['percent', 'amount', 'buyQuantity', 'freeQuantity', 'target', 'spendStep', 'nth',
         'productId', 'buyUnits', 'freeUnits'].map((k) => `promotions.actionField.${k}`),
-      'promotions.actionField.productIdPlaceholder',
       'promotions.actionTarget.cheapest',
       'promotions.actionTarget.most_expensive',
       'promotions.generator.formatAlnum',

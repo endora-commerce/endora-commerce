@@ -7,3 +7,5 @@ The promotion form shows and changes the start, the end, the minimum cart value,
 The list says *Scheduled*, *Active*, *Ended* or *Off* in place of *Active: yes*, on a phone too, and can be filtered by it.
 
 In the API, `minCartSubtotal: null` now clears the minimum; it used to be ignored. An end that is not later than the start is refused with `400`, unless both dates are already stored that way.
+
+The list says in a few words what *Buy X get Y free* and the other newer promotions give, in place of a dash. An action for one product offers the product picker in place of a field for its id.

@@ -10,7 +10,8 @@ import { PromotionStatsService } from '../../../../packages/modules/promotions/s
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { AdminRole, AdminUser, Order, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
+import { AdminRole, AdminUser, CustomerAccount, Order, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
+import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { makeOrganization } from '../related_payers/fixtures.js';
 
@@ -123,7 +124,7 @@ describe('promotion statistics by the reader’s organizations', () => {
   let couponId = '';
   let grantedBefore: string[] | null = null;
 
-  type Stats = { totalUses: number; totalDiscount: number; currency: string | null; breakdown: Array<{ key: string | null; uses: number; discount: number }> };
+  type Stats = { totalUses: number; totalDiscount: number; currency: string | null; breakdown: Array<{ key: string | null; label?: string; unnamed?: string; uses: number; discount: number }> };
   const read = async (cookie: string, url: string): Promise<Stats> => {
     const res = await h.app.inject({ method: 'GET', url, cookies: { b2b_session: cookie } });
     expect(res.statusCode, res.body).toBe(200);
@@ -216,6 +217,46 @@ describe('promotion statistics by the reader’s organizations', () => {
       expect(all).toMatchObject({ totalUses: 4, totalDiscount: 32, currency: 'PLN' });
       expect(byKey(all)).toEqual({ [own]: [2, 25], [other]: [1, 5], null: [1, 2] });
     }
+  });
+
+  // Issue #4004 — the bars carried the ids.
+  it('names the organizations and the customers to whoever may read them', async () => {
+    const [url] = routes();
+    const names = (stats: Stats) => Object.fromEntries(stats.breakdown.map((row) => [String(row.key), row.label ?? row.unnamed]));
+    expect(names(await read('stub-admin-session', `${url}?groupBy=organization`))).toEqual({
+      [own]: `stats own ${stamp} ${own.slice(0, 8)}`,
+      [other]: `stats other ${stamp} ${other.slice(0, 8)}`,
+      null: undefined,
+    });
+    expect(names(await read(REP, `${url}?groupBy=organization`))).toEqual({ [own]: `stats own ${stamp} ${own.slice(0, 8)}` });
+    // The accounts of these redemptions do not exist.
+    expect(names(await read('stub-admin-session', `${url}?groupBy=customer`))).toMatchObject({ [CUSTOMER_OWN]: 'deleted' });
+
+    await withSystemScope('promotion statistics test: an account', async () => {
+      const em = h.orm.em.fork();
+      await em.persist(
+        em.create(CustomerAccount, {
+          id: CUSTOMER_OWN,
+          organizationId: own,
+          organizationRoleId: await predefinedRoleIdOf(em, own, 'administrator'),
+          email: `stats-${stamp}@customer.test`,
+          passwordHash: 'x'.repeat(60),
+          firstName: 'Anna',
+          lastName: 'Nowak',
+        }),
+      ).flush();
+      const role = await em.findOneOrFail(AdminRole, { code: 'sales_representative' });
+      role.permissions = role.permissions.filter((code) => code !== 'customers:read' && code !== '*');
+      await em.flush();
+    });
+    expect(names(await read('stub-admin-session', `${url}?groupBy=customer`))).toMatchObject({ [CUSTOMER_OWN]: 'Anna Nowak' });
+    const withoutCustomers = await read(REP, `${url}?groupBy=customer`);
+    expect(withoutCustomers.breakdown).toEqual([{ key: CUSTOMER_OWN, unnamed: 'no_access', uses: 2, discount: 25 }]);
+
+    // A personal organization has its customer's name.
+    await h.em().getConnection().execute(`update "organizations" set "is_personal" = true, "tax_id" = null where "id" = ?`, [own]);
+    expect(names(await read('stub-admin-session', `${url}?groupBy=organization`))).toMatchObject({ [own]: `stats own ${stamp} ${own.slice(0, 8)}` });
+    expect((await read(REP, `${url}?groupBy=organization`)).breakdown).toEqual([{ key: own, unnamed: 'no_access', uses: 2, discount: 25 }]);
   });
 
   it('a usage limit still counts the redemptions of every organization', async () => {

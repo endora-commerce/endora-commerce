@@ -138,6 +138,34 @@ describe('PromotionsPage (issue #1664)', () => {
     ).toBeInTheDocument();
   });
 
+  it('says in a few words what each newer action gives', async () => {
+    const product = '00000000-0000-4000-8000-0000000000a1';
+    const currency = 'PLN';
+    answer([
+      promotion(1, { action: { type: 'buy_x_get_y_free', buyQuantity: 2, freeQuantity: 1, target: 'cheapest' } }),
+      promotion(2, { action: { type: 'spend_x_percent_off', spendStep: 100, percent: 5, currency } }),
+      promotion(3, { action: { type: 'spend_x_amount_off', spendStep: 100, amount: 20, currency } }),
+      promotion(4, { action: { type: 'every_nth_product_percent_off', nth: 3, percent: 50 } }),
+      promotion(5, { action: { type: 'buy_x_units_y_free', productId: product, buyUnits: 5, freeUnits: 1 } }),
+      promotion(6, { action: { type: 'buy_x_units_percent_off', productId: product, buyUnits: 5, percent: 10 } }),
+      promotion(7, { action: { type: 'buy_x_units_amount_off', productId: product, buyUnits: 5, amount: 20, currency } }),
+    ]);
+    render();
+    const row = async (n: number): Promise<HTMLElement> => (await screen.findByRole('link', { name: `Promo ${n}` })).closest('tr')!;
+    const words: Array<[string, Record<string, string | number>]> = [
+      ['buy_x_get_y_free', { buy: 2, free: 1 }],
+      ['spend_x_percent_off', { discount: '5%', step: 'PLN 100.00' }],
+      ['spend_x_amount_off', { discount: 'PLN 20.00', step: 'PLN 100.00' }],
+      ['every_nth_product_percent_off', { discount: '50%', nth: 3 }],
+      ['buy_x_units_y_free', { buy: 5, free: 1 }],
+      ['buy_x_units_percent_off', { discount: '10%', buy: 5 }],
+      ['buy_x_units_amount_off', { discount: 'PLN 20.00', buy: 5 }],
+    ];
+    for (const [index, [type, values]] of words.entries()) {
+      expect(await row(index + 1)).toHaveTextContent(fill(promo[`list.value.${type}`]!, values));
+    }
+  });
+
   it('puts New promotion in the header, the name as the link, and Delete last in the row menu, confirmed', async () => {
     answer([promotion(1)]);
     api.delete.mockResolvedValue(undefined);
