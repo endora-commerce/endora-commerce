@@ -53,7 +53,7 @@ import {
   searchCustomersForAdmin,
   type CustomerAdminSearchProviderDeps,
 } from './admin-search-provider.js';
-import { readChannelSetting as readSetting, type ChannelSettingScope } from './channel-setting.js';
+import { deletionRetentionDays, readChannelSetting as readSetting, type ChannelSettingScope } from './channel-setting.js';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   currentSalesChannel,
