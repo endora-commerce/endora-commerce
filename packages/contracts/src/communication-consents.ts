@@ -111,11 +111,27 @@ export const myCommunicationConsentSchema = z
   .strict();
 export type MyCommunicationConsent = z.infer<typeof myCommunicationConsentSchema>;
 
+/**
+ * How the proof of an account's consents is kept once the account is deleted and anonymised (issue #3755),
+ * for telling the customer and the operator who deletes the account.
+ */
+export const communicationConsentProofKeepingSchema = z
+  .object({
+    /** Full years after the end of the year in which the consent ended or its last e-mail was sent. */
+    years: z.number().int().positive(),
+    /** Whether the proof keeps the e-mail address, encrypted. `false` while no usable key is configured. */
+    addressKept: z.boolean(),
+  })
+  .strict();
+export type CommunicationConsentProofKeeping = z.infer<typeof communicationConsentProofKeepingSchema>;
+
 export const myCommunicationConsentsSchema = z
   .object({
     consents: z.array(myCommunicationConsentSchema),
     /** Whether any module that asks for such a consent is available. */
     offered: z.boolean(),
+    /** Absent from a backend older than issue #3755: then say nothing about it. */
+    proofKeeping: communicationConsentProofKeepingSchema.optional(),
   })
   .strict();
 export type MyCommunicationConsents = z.infer<typeof myCommunicationConsentsSchema>;
@@ -155,8 +171,13 @@ export type CommunicationConsentRecord = z.infer<typeof communicationConsentReco
 
 /** `GET /api/v1/admin/customers/:id/communication-consents`. */
 export const adminCustomerCommunicationConsentsResponseSchema = z
-  .object({ data: z.array(communicationConsentRecordSchema) })
+  .object({
+    data: z.array(communicationConsentRecordSchema),
+    /** Absent from a backend older than issue #3755: then say nothing about it. */
+    proofKeeping: communicationConsentProofKeepingSchema.optional(),
+  })
   .strict();
+export type AdminCustomerCommunicationConsentsResponse = z.infer<typeof adminCustomerCommunicationConsentsResponseSchema>;
 
 // --- the proof archive (`specs/215-product-reviews/contracts/consent-proofs.md`) ---
 
@@ -524,4 +545,9 @@ export interface CommunicationConsentPort {
    * consents moved to the proof archive. Never depends on the purpose's module.
    */
   history(customerAccountId: string, language: string): Promise<readonly CommunicationConsentRecord[]>;
+  /**
+   * How an account's consents are kept once it is anonymised (issue #3755): for how long, by the period the
+   * proof archive dates its deletions with, and whether with the address. The same for every account.
+   */
+  proofKeeping(): Promise<CommunicationConsentProofKeeping>;
 }

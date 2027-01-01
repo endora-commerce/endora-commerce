@@ -44,7 +44,7 @@ Dziewięć kluczy w grupie `inventory`:
 | `inventory.global_threshold_high` | number | `100` | Łączny stan, od którego produkt ma „wysoki stan” |
 | `inventory.global_threshold_medium` | number | `20` | Od którego ma „średni stan” |
 | `inventory.global_threshold_low` | number | `1` | Od którego ma „niski stan”; poniżej jest niedostępny |
-| `inventory.low_stock_alert_recipient_email` | string | `''` | Gdy puste, używana jest zmienna środowiskowa `INVENTORY_LOW_STOCK_RECIPIENT` |
+| `inventory.low_stock_alert_recipient_email` | string | `''` | Dla wszystkich kanałów liczy się wartość domyślnego kanału sprzedaży. Gdy puste, używana jest zmienna środowiskowa `INVENTORY_LOW_STOCK_RECIPIENT` |
 | `inventory.allow_negative_stock` | boolean | `false` | Globalna zgoda na zamówienia poniżej stanu, dla kanału sprzedaży: dopóki jest `false`, żaden produkt nie przyjmuje zamówienia poniżej dostępnego stanu, niezależnie od flagi `backorderEnabled` |
 
 ## API publiczne
@@ -293,7 +293,7 @@ Sztuki zamówienia są rezerwowane przy jego złożeniu. **Gdy zamówienie zosta
 
 **Anulowanie wysłanego zamówienia niczego nie oddaje na stan.** Sztuki opuściły magazyn, więc anulowanie niczego nie dodaje do *Na stanie*. Okno anulowania wysłanego zamówienia o tym mówi i wymienia produkty oraz ilości. **Gdy przesyłka wróci, dodaj je ręcznie**, w zakładce *Magazyn* produktu.
 
-**Zamówienie w statusie wysłania, którego sztuk nigdy nie zdjęto ze stanu,** zachowuje rezerwację, dopóki nie zostanie wysłane ponownie. To zamówienie wysłane przed aktualizacją, zamówienie utworzone od razu w statusie wysłania i zamówienie wysłane przy wyłączonym przełączniku opisanym niżej. Przejście między statusami wysłania niczego nie zdejmuje. Cofnięcie do statusu, który nie jest statusem wysłania, i ponowne wysłanie zdejmuje wtedy jego sztuki, raz. Anulowanie zwalnia jego rezerwację, jak przed wprowadzeniem tej zmiany, i niczego nie dodaje do *Na stanie*. Okno anulowania mówi jednym zdaniem, że sztuki nie wrócą same na stan i że po anulowaniu trzeba sprawdzić stan. Zamówienia wysłane przed aktualizacją rozliczy kolejne wydanie ([#3898](https://github.com/endora-commerce/endora-commerce/issues/3898)).
+**Zamówienie w statusie wysłania, którego sztuk nigdy nie zdjęto ze stanu,** zachowuje rezerwację, dopóki nie zostanie wysłane ponownie. To zamówienie wysłane przed aktualizacją, zamówienie utworzone od razu w statusie wysłania i zamówienie wysłane przy wyłączonym przełączniku opisanym niżej. Przejście między statusami wysłania niczego nie zdejmuje. Cofnięcie do statusu, który nie jest statusem wysłania, i ponowne wysłanie zdejmuje wtedy jego sztuki, raz. Anulowanie zwalnia jego rezerwację, jak przed wprowadzeniem tej zmiany, i niczego nie dodaje do *Na stanie*. Okno anulowania mówi jednym zdaniem, że sztuki nie wrócą same na stan i że po anulowaniu trzeba sprawdzić stan. Zamówienia wysłane przed aktualizacją rozlicza się tak, jak [opisano niżej](#settling-sent-before-upgrade).
 
 **Zwrot nie przywraca stanu.** Przyjęcie ani rozliczenie zgłoszenia zwrotu nie zmienia żadnej liczby stanu. Sztuki, które wróciły, dodaj ręcznie, gdy je sprawdzisz.
 
@@ -301,7 +301,28 @@ Sztuki zamówienia są rezerwowane przy jego złożeniu. **Gdy zamówienie zosta
 
 **Przełącznik.** **Zdejmuj wysłane sztuki ze stanu** (`orders.stock.consume_on_sent`, domyślnie włączony) wyłącza to wszystko. Gdy jest wyłączony, sztuki wysłanego zamówienia zostają w *Na stanie* i *Zarezerwowane* do inwentaryzacji albo synchronizacji, a anulowanie oddaje rezerwację, jak przed wprowadzeniem tej zmiany. Wyłączenie nie cofa niczego, co już zdjęto, a ponowne włączenie nie zdejmuje niczego z zamówienia wysłanego w tym czasie, dopóki to zamówienie nie zostanie wysłane ponownie. Nie działa, gdy moduł *Magazyn* jest wyłączony; zamówienie wysłane w tym czasie jest zdejmowane ze stanu po powrocie modułu.
 
-**Zamówienia wysłane przed aktualizacją nie są w tym wydaniu zdejmowane ze stanu.** Ich sztuki zostają w *Na stanie* i *Zarezerwowane*, a ekrany stanów liczą je jako *Wysłane, jeszcze nie zdjęte ze stanu*. Przeniesienie takiego zamówienia do *Zakończone* niczego nie zdejmuje, a anulowanie zwalnia jego rezerwację, jak opisano wyżej. Rozliczy je kolejne wydanie ([#3898](https://github.com/endora-commerce/endora-commerce/issues/3898)).
+**Zamówienia wysłane przed aktualizacją nie są zdejmowane ze stanu same.** Ich sztuki zostają w *Na stanie* i *Zarezerwowane*, a ekrany stanów liczą je jako *Wysłane, jeszcze nie zdjęte ze stanu*. Przeniesienie takiego zamówienia do *Zakończone* niczego nie zdejmuje, a anulowanie zwalnia jego rezerwację, jak opisano wyżej. Rozlicz je raz, jak [opisano niżej](#settling-sent-before-upgrade).
+
+### Rozliczenie zamówień wysłanych przed aktualizacją {#settling-sent-before-upgrade}
+
+Zamówienia wysłane przed 0.118.0 wciąż trzymają sztuki w rezerwacji, a *Na stanie* wciąż je liczy. Ekran **Stany zamówień wysłanych przed aktualizacją** (`/orders/stock-settlement`) rozlicza je raz. Nie ma go w menu bocznym: znajduje go paleta poleceń (*Rozlicz stany zamówień wysłanych przed aktualizacją*), prowadzi do niego liczba *Wysłane, jeszcze nie zdjęte ze stanu* w zakładce *Magazyn* produktu, a także komunikat przy **Zdejmuj wysłane sztuki ze stanu**, dopóki takie zamówienia czekają. Wymaga uprawnienia **Zarządzanie stanami i magazynami** (`inventory:write`); numery zamówień widzą tylko role, które mogą też czytać zamówienia. Rozliczenie obejmuje zamówienia wszystkich klientów, więc administrator, który widzi tylko część klientów (przedstawiciel handlowy), dostaje odmowę i nie prowadzi go tam zakładka *Magazyn* ani komunikat. Działa tylko wtedy, gdy ten przełącznik jest włączony, a *Magazyn* jest włączony. Nic nie jest rozliczane samo.
+
+**Przygotuj podgląd.** Przygotowanie nie zmienia stanów. Dla każdego wysłanego zamówienia, które wciąż trzyma sztuki, podgląd wyznacza jeden wynik na pozycję, na podstawie historii stanu od wysłania:
+
+- **Zdjęte ze stanu** — nic nie policzyło wiersza od wysłania: sztuki schodzą z *Na stanie* i *Zarezerwowane*, jakby zamówienie wysłano dziś.
+- **Zwolniona rezerwacja** — ręczne liczenie albo synchronizacja z ERP po wysłaniu już pominęły je w *Na stanie*: zwalniana jest tylko rezerwacja, a *Można zamówić* rośnie.
+- **Zostawione najbliższej synchronizacji z ERP** — zamówienie potwierdził Twój ERP, który synchronizuje ten magazyn: rozliczy je jego najbliższa synchronizacja.
+- **Do Twojej decyzji** — z historii nie wynika, czy *Na stanie* wciąż obejmuje te sztuki, na przykład gdy wiersz policzono ręcznie po wysłaniu.
+
+Podgląd pokazuje te sumy, produkty, którym rośnie *Można zamówić*, oraz każdą pozycję z jej powodem; pozycje można filtrować według wyniku i powodu. W zakładce *Do decyzji* potwierdź pozycję dopiero po policzeniu półki, gdy *Na stanie* nie obejmuje już jej sztuk: wybierz **Zwolnij rezerwację (stan zgodny z półką)**, dla jednej pozycji albo dla zaznaczonych. Jeśli *Na stanie* wciąż je obejmuje, mogą zostać sprzedane dwa razy. Potwierdzenie zwalnia rezerwację i nigdy niczego nie zdejmuje z *Na stanie*. Podgląd, który nie ma czego zapisać, mówi to i nie proponuje wykonania.
+
+**Wykonaj.** **Wykonaj…** mówi, o ile sztuk zmniejszy się *Na stanie*, o ile *Zarezerwowane*, w ilu produktach, i że tego nie można cofnąć; zaznacz pole, aby kontynuować. Niepotwierdzone pozycje do decyzji i pozycje zostawione ERP zachowują rezerwację. Rozliczenie biegnie w tle partiami, z paskiem postępu. Każda pozycja jest najpierw sprawdzana ponownie: pozycja, której zamówienie anulowano albo cofnięto, której wiersz policzono lub zsynchronizowano po podglądzie, albo której zamówienie potwierdził w tym czasie ERP, zostaje bez zmian i jest pokazana jako *Zmienione od podglądu*. Potwierdzona przez Ciebie pozycja zwalnia rezerwację tylko wtedy, gdy nic nie policzyło jej wiersza po potwierdzeniu. Jeśli partia się nie powiedzie, zostaje w całości wycofana; **Kontynuuj wykonywanie** idzie dalej od tego miejsca. Na końcu ekran pokazuje, co zapisano, co zmieniło się od podglądu i czy cokolwiek zapisano inaczej, niż pokazał podgląd. Jeden e-mail o niskich stanach obejmuje całe rozliczenie, a kto czeka na produkt, który zwolniona rezerwacja znów udostępniła, dostaje jedno powiadomienie.
+
+**Towar, który wrócił i nie został przyjęty na stan, trzeba przyjąć ręcznie po rozliczeniu.** Rozliczenie nie widzi paczki, która wróciła: dodaj jej sztuki w zakładce *Magazyn* produktu.
+
+**Z ERP zsynchronizuj stany przed przygotowaniem podglądu.** Podgląd czyta historię stanu: pozycja, której wiersz synchronizacja odczytała po wysłaniu, jest zwalniana (albo trafia do Twojej decyzji, gdy warianty produktu mają osobne stany) zamiast zdejmowana, bo ten odczyt już pominął sztuki w *Na stanie*. Synchronizacja, która przyjdzie po podglądzie, zmienia pozycję, a wykonanie zostawia ją jako *Zmienione od podglądu*. Zsynchronizuj, przygotuj podgląd, a potem wykonaj bez synchronizacji pomiędzy.
+
+Bez ekranu administracyjnego `pnpm run cli orders stock-settlement` przygotowuje ten sam podgląd, `--apply --settlement=<id>` go wykonuje, a `--abandon` go zamyka.
 
 ### Liczenie półki, gdy zamówienia wychodzą {#counting-the-shelf}
 

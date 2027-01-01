@@ -22,6 +22,7 @@ import { fourDecimalUnitPrice } from './money-input.js';
 import { organizationOutOfReachSchema } from './organizations.js';
 import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
+import type { HandoverJournal, HandoverMoveResult } from './record-handovers.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 
 /**
@@ -459,6 +460,9 @@ export const quoteRequestHistoryEntryKindSchema = z.enum([
   'superseded',
   // Issue #3558 — the variant of a line was set; `note` names the line's product.
   'variant_completed',
+  // `specs/228-bulk-owner-reassignment/` (FR-029, research R-12) — the assignee changed, one by one
+  // or in bulk. Projected at read time from the audit log, never stored as an event: admin history only.
+  'assigned',
 ]);
 export type QuoteRequestHistoryEntryKind = z.infer<typeof quoteRequestHistoryEntryKindSchema>;
 
@@ -524,6 +528,9 @@ export const quoteRequestHistoryPartyChangeSchema = z.object({
 });
 export type QuoteRequestHistoryPartyChange = z.infer<typeof quoteRequestHistoryPartyChangeSchema>;
 
+/** `specs/228-bulk-owner-reassignment/` — an administrator an entry names, by first and last name only. */
+const quoteRequestHistoryPersonSchema = z.object({ adminUserId: uuidSchema, name: z.string().nullable() });
+
 export const quoteRequestHistoryEntrySchema = z.object({
   /** Id of the first merged event. */
   id: uuidSchema,
@@ -587,6 +594,18 @@ export const quoteRequestHistoryEntrySchema = z.object({
    * event is one of `eventIds`. Absent on the customer route (FR-071).
    */
   deliveries: z.array(quoteRequestDeliverySchema).optional(),
+  /**
+   * `specs/228-bulk-owner-reassignment/` (FR-029) — `assigned` entries only: who held the quote and
+   * who holds it now (`null` = nobody), named for the reader, and the bulk change it was part of by
+   * id (`null` for a single assignment).
+   */
+  assignment: z
+    .object({
+      from: quoteRequestHistoryPersonSchema.nullable(),
+      to: quoteRequestHistoryPersonSchema.nullable(),
+      operationId: uuidSchema.nullable(),
+    })
+    .optional(),
 });
 export type QuoteRequestHistoryEntry = z.infer<typeof quoteRequestHistoryEntrySchema>;
 
@@ -1869,6 +1888,13 @@ export interface QuoteRequestRecord {
    * `null` while not cancelled. Optional on the type; always filled by `quote_requests`.
    */
   canceledBy?: 'customer' | 'admin' | null;
+  /**
+   * Issue #3914 — the customer account that cancelled it (declined the offer), whose words
+   * `cancellationReason` then is; `null` for an operator's cancellation and while not cancelled.
+   * Kept after the account is anonymised. Optional on the type; always filled by `quote_requests`
+   * where `canceledBy` is.
+   */
+  canceledByCustomerAccountId?: string | null;
   /** The document currency (ISO 4217), decided at creation and never changed. */
   currency: string;
   version: number;
@@ -2165,6 +2191,45 @@ export interface QuoteRequestCommandPort {
     input: { adminUserId: string | null },
     options?: AggregateCommandOptions,
   ): Promise<QuoteRequestRecord>;
+  /**
+   * `quote_request.assign` as a change of the responsible person
+   * (`specs/228-bulk-owner-reassignment/`, research R-10): the same action, entry and
+   * `rfq.assigned.v1` as {@link QuoteRequestCommandPort.assign}, answered per record instead of
+   * refused. Decided on the row under its lock:
+   *
+   * - `unchanged` when `toAdminUserId` already holds it: no version, no entry, no event;
+   * - `skipped` `no_longer_held` when anybody but `expectedAdminUserId` holds it (`orUnassigned`
+   *   also accepts nobody), when it changed since it was read, or, with `requireOpen`, when it is
+   *   no longer open;
+   * - `skipped` `recipient_no_customer_access` when `toAdminUserId` fails the assignee rule for
+   *   its Organization. Whether that person may take quotes at all is the caller's to ask first;
+   * - `moved` otherwise: the entry's after-state carries `operationId`, and `journal` is called
+   *   once, on the write's own transaction, before it commits.
+   *
+   * **Whose sight.** The ambient actor's, as for every method here: an administrator, or work done
+   * on one's behalf (`withSystemScopeActingFor`), reaches only quotes of Organizations they reach and
+   * sees them through `quote_requests.visibility`; a quote they may not see answers `404 NOT_FOUND`,
+   * as an unknown id does. In the system scope (a worker, a subscriber, `withSystemScope`, an API
+   * key) the reach is platform-wide and the visibility setting narrows nothing; an administrator's
+   * context with no id throws rather than falling back to it. **The caller must have checked the
+   * actor's permission (`rfqs:handle`) itself**: the port answers for the record, never for who may
+   * ask. Ids are read lower-case. Notifies nobody.
+   *
+   * `EM` is the caller's MikroORM `EntityManager`, which `journal` is handed: a type parameter,
+   * because this package holds no `@mikro-orm` import (`contracts/ports-and-events.md`).
+   */
+  reassign<EM = unknown>(
+    id: string,
+    input: {
+      toAdminUserId: string;
+      operationId: string;
+      expectedAdminUserId: string | null;
+      orUnassigned?: boolean;
+      requireOpen?: boolean;
+      journal?: HandoverJournal<EM>;
+    },
+    options?: AggregateCommandOptions,
+  ): Promise<HandoverMoveResult>;
   /**
    * `quote_request.approve` — a `Pending` request whose every line is priced
    * (`409 QUOTE_INCOMPLETE` otherwise). The optional note becomes a history

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { normalizeBankAccountNumber } from '@endora-commerce/contracts';
+import { ReturnCostSentence } from '../../../../../../components/returns/ReturnShipping';
 import { WithdrawalNotYours } from '../../../../../../components/returns/WithdrawalNotYours';
 import { format } from '../../../../../../lib/i18n/format';
 import { LocalizedForm, LocalizedLink } from '../../../../../../lib/i18n/localized-link';
@@ -76,6 +77,8 @@ export default async function WithdrawReviewPage({ params }: { params: Promise<{
           </p>
         ) : null}
       </section>
+      {/* Issue #3896 — who pays for sending the goods back, as the case will state it. */}
+      <ReturnCostSentence bearer={availability.returnCostBearer} t={t} />
       <LocalizedForm method="post" action={`${withdrawalHref(id)}/submit`} className="mt-4">
         <input type="hidden" name="step" value="confirm" />
         <input type="hidden" name="submissionId" value={draft.submissionId} />

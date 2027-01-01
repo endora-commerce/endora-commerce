@@ -115,6 +115,86 @@ describe('Promotions CRUD (feature 045)', () => {
     expect(disagreements(strictPromotion, body.data)).toEqual([]);
   });
 
+  describe('an edit that names no discount keeps the stored one', () => {
+    /** What the panel sends for a promotion whose discount it cannot edit, and the operator only described. */
+    const formBody = (row: { name: string; priority: number }): Record<string, unknown> => ({
+      name: row.name,
+      description: 'Only this is new',
+      isActive: true,
+      priority: row.priority,
+      stopFurther: false,
+      code: null,
+      usageLimitGlobal: null,
+      usageLimitPerOrganization: null,
+      usageLimitPerCustomer: null,
+    });
+    const rowOf = async (id: string): Promise<Record<string, unknown>> => {
+      const [row] = await h.em().getConnection().execute('select * from promotions where id = ?', [id]);
+      const { updated_at: _at, description: _d, ...rest } = row as Record<string, unknown>;
+      return rest;
+    };
+    const create = async (payload: Record<string, unknown>): Promise<string> => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/promotions',
+        cookies: adminCookie,
+        payload: { name: 'Imported', ...payload },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return (res.json() as { data: { id: string } }).data.id;
+    };
+    const describeOnly = async (id: string): Promise<void> => {
+      const before = await rowOf(id);
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/promotions/${id}`,
+        cookies: adminCookie,
+        payload: formBody(before as { name: string; priority: number }),
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: { description: string } }).data.description).toBe('Only this is new');
+      expect(await rowOf(id)).toEqual(before);
+    };
+
+    it.each([
+      ['percent', { kind: 'percentage_off', value: 30 }],
+      ['amount', { kind: 'amount_off', value: 12.5, currency: 'PLN', minCartSubtotal: 50 }],
+      ['free delivery', { kind: 'free_delivery', value: 0 }],
+      ['one product', { kind: 'percentage_off', value: 30, productId: '00000000-0000-4000-8000-00000000a001' }],
+      ['one category', { kind: 'percentage_off', value: 30, categoryId: '00000000-0000-4000-8000-00000000a002' }],
+    ])('%s', async (_name, payload) => {
+      await describeOnly(await create(payload));
+    });
+
+    it('a linked saved rule', async () => {
+      const rule = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/promotion-rules',
+        cookies: adminCookie,
+        payload: {
+          name: 'Big carts',
+          definition: { kind: 'condition', field: { kind: 'builtin', key: 'cartTotal' }, op: 'gte', values: [500] },
+        },
+      });
+      const ruleId = (rule.json() as { data: { id: string } }).data.id;
+      const id = await create({ action: { type: 'percentage_off_cart', percent: 15 }, ruleId });
+      await describeOnly(id);
+      expect((await rowOf(id)).rule_id).toBe(ruleId);
+    });
+
+    it('an action type no present module registers', async () => {
+      const id = await create({ kind: 'percentage_off', value: 5 });
+      await h
+        .em()
+        .getConnection()
+        .execute(
+          `update promotions set kind = null, value = null, action_type = 'overlay_points', action_config = '{"points": 7}'::jsonb where id = ?`,
+          [id],
+        );
+      await describeOnly(id);
+    });
+  });
+
   it('rejects a promotion with neither action nor legacy kind', async () => {
     const res = await h.app.inject({
       method: 'POST',

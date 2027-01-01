@@ -360,8 +360,8 @@ describe('custom fields in the change history', () => {
     renderProjects(<ProjectHistory project={detail()} />, { permissions: WITH_FIELDS });
     // One *Value* row, each side in its currency's conventions, as the Project screen shows it.
     expect(await screen.findByText(en('history.field.value'))).toBeTruthy();
-    expect(screen.getByText(money(formatMoney(1234.56, 'PLN')))).toBeTruthy();
-    expect(screen.getByText(money(formatMoney(987.65, 'PLN')))).toBeTruthy();
+    expect(screen.getByText(money(formatMoney(1234.56, 'PLN', 'en')))).toBeTruthy();
+    expect(screen.getByText(money(formatMoney(987.65, 'PLN', 'en')))).toBeTruthy();
     // One row for the amount and its currency together — no *Currency* row of its own.
     expect(screen.getAllByText(en('history.field.value'))).toHaveLength(1);
     expect(screen.queryByText(en('history.field.valueCurrency'))).toBeNull();
@@ -386,7 +386,7 @@ describe('custom fields in the change history', () => {
       return Promise.reject(new Error(`unexpected GET ${path}`));
     });
     renderProjects(<ProjectHistory project={detail()} />, { permissions: WITH_FIELDS });
-    expect(await screen.findByText(money(formatMoney(100, 'EUR')))).toBeTruthy();
-    expect(screen.getByText(money(formatMoney(100, 'PLN')))).toBeTruthy();
+    expect(await screen.findByText(money(formatMoney(100, 'EUR', 'en')))).toBeTruthy();
+    expect(screen.getByText(money(formatMoney(100, 'PLN', 'en')))).toBeTruthy();
   });
 });

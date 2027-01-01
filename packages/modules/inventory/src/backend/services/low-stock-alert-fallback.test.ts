@@ -101,7 +101,7 @@ function harness(options: {
     mailer,
     catalogProducts,
     settings,
-    'channel-default',
+    async () => 'channel-default',
     templateEmail,
     language,
   );

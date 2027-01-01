@@ -310,7 +310,7 @@ export class EventReminderService {
     let outcome: ReminderDeliveryOutcome | null = null;
     // A claim that is no longer this pass's is neither delivered nor settled.
     let withdrawn = false;
-    const name = reminderEventName(claim.name);
+    let name = '';
     try {
       if (!(await this.#stillHeld(claim, now))) {
         withdrawn = true;
@@ -327,13 +327,30 @@ export class EventReminderService {
       // UI while it is enabled, else English — the language the e-mail is sent
       // in. The bell param stays a pre-worded string (issue #2457).
       const when = eventWhen(claim, messageLanguageOf(recipient.preferredLanguage));
-      const bell = await this.deps.notifier.notify({
-        kind: 'crm.opportunity.event_reminder',
-        targetAdminUserId: recipient.id,
-        opportunityId: claim.opportunityId,
-        eventId: claim.id,
-        ...crmNotificationText.eventReminder({ name, when, number: claim.number, allDay: claim.allDay }),
+      // The Opportunity's row is held while the bell is written, and the name read under the lock: an
+      // erasure of the texts (issue #3914) finds the entry, or has already taken the name. Not the
+      // Event's row — another tick may mark this claim meanwhile.
+      const bell = await this.deps.emFactory().transactional(async (tx) => {
+        await tx.execute(`select 1 from "crm_opportunities" where "id" = ? for share`, [claim.opportunityId]);
+        const [held] = await tx.execute<Array<{ name: string }>>(
+          `select "name" from "crm_opportunity_events" where "id" = ? and "reminder_handled_at" = ?`,
+          [claim.id, now],
+        );
+        if (held === undefined) return null;
+        name = reminderEventName(held.name);
+        return this.deps.notifier.notify({
+          kind: 'crm.opportunity.event_reminder',
+          targetAdminUserId: recipient.id,
+          opportunityId: claim.opportunityId,
+          eventId: claim.id,
+          ...crmNotificationText.eventReminder({ name, when, number: claim.number, allDay: claim.allDay }),
+        }, tx);
       });
+      if (bell === null) {
+        withdrawn = true;
+        summary.withdrawn += 1;
+        return;
+      }
       const inBell = bell === 'recorded';
       // From here on the reminder is delivered as far as the bell goes, and
       // that is what is recorded whatever becomes of the e-mail.

@@ -1560,7 +1560,14 @@ export type CreateOpportunityEventRequest = z.infer<typeof CreateOpportunityEven
  * reminder and a different `remindAt` arms it again.
  */
 export const UpdateOpportunityEventRequestSchema = z
-  .object(opportunityEventWriteShape)
+  .object({
+    ...opportunityEventWriteShape,
+    /**
+     * The Event's `updatedAt` as the caller read it. Sent, the edit is refused with 409
+     * `VERSION_CONFLICT` when the Event changed since; absent, nothing is checked.
+     */
+    expectedUpdatedAt: isoDateTimeSchema,
+  })
   .partial()
   .strict()
   .superRefine(refineEventSpan);

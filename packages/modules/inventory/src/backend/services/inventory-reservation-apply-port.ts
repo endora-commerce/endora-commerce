@@ -8,14 +8,30 @@ import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level
 import { consumeFromLevel } from './stock-consumption.js';
 import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
 import { countedRows, lockProductsForReading, perVariantProducts } from './stock-scope.js';
+import { classifySentBatch, CountWriteCache, totalSentMoves, type CountWriteAudit } from './sent-stock-settlement.js';
+import { applySentBatch } from './sent-stock-settlement-apply.js';
 import type {
   ConsumedStockChange,
   InventoryReservationApplyPort,
   PlacementLineStockSnapshot,
   PlacementStockSnapshot,
+  SentStockSettlementItem,
+  SentStockSettlementMove,
+  SentStockSettlementTotal,
+  SentStockSettlementOrder,
+  SentStockSettlementApplyAnswer,
+  SentStockSettlementChange,
+  SentStockSettlementPlanItem,
+  SentStockSettlementRunKey,
   StockConsumeOrder,
   StockConsumeOrderResult,
 } from '../../ports/index.js';
+
+/** `LowStockAlertService.sendDigest`: one e-mail per run id. */
+type LowStockDigest = (runId: string, changes: readonly { productId: string; before: number; after: number; ofVariants?: true }[]) => Promise<void>;
+
+/** How many settlement runs keep their history of files and imports at once; one runs at a time. */
+const RUN_CACHES_KEPT = 4;
 
 /** The most basket lines one locking read names; see `lockStockForPlacement`. */
 const LINES_PER_LOCK_READ = 1000;
@@ -75,14 +91,26 @@ export class InventoryReservationApplyService implements InventoryReservationApp
   readonly #events: Pick<EventBus, 'emit'> | undefined;
   /** Where {@link announceRelease} tells the waiting buyers (issue #377); absent, it tells nobody. */
   readonly #announceProducts: (productIds: readonly string[]) => Promise<void>;
+  /** The kernel's audit log, which records the count writes a settlement weighs. */
+  readonly #audit: CountWriteAudit | undefined;
+  /** Where {@link announceSettled} sends its digest; absent, it sends none. */
+  readonly #lowStockDigest: LowStockDigest | undefined;
+  /** The file and import history per settlement run (issue #3898), the most recent few. */
+  readonly #runCaches = new Map<string, CountWriteCache>();
 
   constructor(
     deps: {
       eventBus?: Pick<EventBus, 'emit'>;
       announceProducts?: (productIds: readonly string[]) => Promise<void>;
+      /** Where {@link settleSentBeforeUpgrade} reads the count history (issue #3898); absent, it refuses. */
+      audit?: CountWriteAudit;
+      /** `LowStockAlertService.sendDigest`, which {@link announceSettled} calls. */
+      lowStockDigest?: LowStockDigest;
     } = {},
   ) {
+    this.#lowStockDigest = deps.lowStockDigest;
     this.#events = deps.eventBus;
+    this.#audit = deps.audit;
     this.#announceProducts = deps.announceProducts ?? (async () => undefined);
   }
 
@@ -632,4 +660,63 @@ export class InventoryReservationApplyService implements InventoryReservationApp
   async announceRelease({ productIds }: { productIds: readonly string[] }): Promise<void> {
     await this.#announceProducts(productIds);
   }
+
+  async classifySentBeforeUpgrade(
+    em: EntityManager,
+    input: { orders: readonly SentStockSettlementOrder[]; runKey?: SentStockSettlementRunKey },
+  ): Promise<{ items: SentStockSettlementItem[] }> {
+    // Issue #3898 — reads and writes nothing (`sent-stock-settlement.ts`). A settlement that could not
+    // see the count writes would consume what a hand count already took off.
+    if (!this.#audit) throw new Error('classifySentBeforeUpgrade needs the audit log, which this instance was built without.');
+    return { items: await classifySentBatch(em, this.#audit, input.orders, this.#cacheOf(input.runKey)) };
+  }
+
+  async totalSentBeforeUpgrade(em: EntityManager, input: { moves: readonly SentStockSettlementMove[] }): Promise<SentStockSettlementTotal> {
+    return totalSentMoves(em, input.moves);
+  }
+
+  async settleSentBeforeUpgrade(
+    em: EntityManager,
+    input: {
+      orders: readonly SentStockSettlementOrder[];
+      plan: readonly SentStockSettlementPlanItem[];
+      asOf: Date;
+      runKey?: SentStockSettlementRunKey;
+    },
+  ): Promise<SentStockSettlementApplyAnswer> {
+    if (!this.#audit) throw new Error('settleSentBeforeUpgrade needs the audit log, which this instance was built without.');
+    return applySentBatch(em, this.#audit, input, this.#cacheOf(input.runKey));
+  }
+
+  async announceSettled(em: EntityManager, input: { settlementId: string; changes: readonly SentStockSettlementChange[] }): Promise<void> {
+    const taken = input.changes.filter((change) => change.onHandTaken > 0);
+    if (!this.#lowStockDigest || taken.length === 0) return;
+    // The digest weighs the delta against the product's on hand now; for a product counted per
+    // variant that is the total of its variants (issue #3558).
+    const perVariant = await perVariantProducts(em, taken.map((change) => change.productId.toLowerCase()));
+    await this.#lowStockDigest(
+      input.settlementId,
+      taken.map((change) => ({
+        productId: change.productId.toLowerCase(),
+        before: change.onHandTaken,
+        after: 0,
+        ...(perVariant.has(change.productId.toLowerCase()) ? { ofVariants: true as const } : {}),
+      })),
+    );
+  }
+
+  /** The cache of `runKey`'s run, kept for the most recent {@link RUN_CACHES_KEPT} runs; none without a key. */
+  #cacheOf(runKey: SentStockSettlementRunKey | undefined): CountWriteCache | undefined {
+    if (runKey === undefined) return undefined;
+    let cache = this.#runCaches.get(runKey);
+    if (cache) {
+      this.#runCaches.delete(runKey);
+    } else {
+      cache = new CountWriteCache();
+      while (this.#runCaches.size >= RUN_CACHES_KEPT) this.#runCaches.delete(this.#runCaches.keys().next().value!);
+    }
+    this.#runCaches.set(runKey, cache);
+    return cache;
+  }
+
 }

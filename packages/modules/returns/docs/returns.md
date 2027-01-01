@@ -553,8 +553,9 @@ from it only the files that no row of `return_case_attachments` still names.
 - **Eligibility & free-return window** — a case is allowed once the order
   reaches its fulfilment-completing status; the free-return window
   (`returns.free_return_days`, default **14**, the statutory withdrawal period
-  of Directive 2011/83 art. 9) is counted from that moment and governs who
-  bears the return shipping cost. The moment is the order's completion as
+  of Directive 2011/83 art. 9) is counted from that moment; a return filed
+  inside it is the shop's to send back (see *Where the goods go back, and who
+  pays* below). The moment is the order's completion as
   `orders` records it (`orders.completed_at`), which a later edit of the order
   does not move; in earlier releases it was the order's last edit. See *Counting the
   windows* below.
@@ -1402,6 +1403,76 @@ settlement retried after its refund went through — the corrective invoice
 failed, say — settles without refunding a second time (see *A settlement started
 and not finished*). The *Payments* module
 page describes both.
+
+## Where the goods go back, and who pays {#return-shipping}
+
+Two settings of the **Returns** group say how the goods travel back. Both can be set for the whole
+shop and, on a sales channel, for that channel alone.
+
+- **Return address** (`returns.return_address`) — where customers send the goods back. It is a
+  form of its own on the Settings screen: **Recipient name**, **Company**, **Street and number**,
+  **Postal code**, **City**, **Country** (picked from the list) and **Telephone**. Company and
+  telephone are optional; the fields marked * are needed. Saved with a field missing or wrong,
+  the address is refused, the field says what is wrong, and the cursor moves to the first such
+  field. **Clear address** empties the form; saved empty, no address is shown anywhere. Pick a
+  sales channel under *Editing for* to give that channel an address of its own. The address is
+  read each time it is shown, so a change reaches every open case. A stored value the form cannot
+  show whole, such as one written through the API with a field the address does not have, is
+  shown as JSON text instead, so that nothing is overwritten unseen.
+- **Who pays for sending the goods back** (`returns.return_shipping_cost_bearer`) — *Not stated*
+  (the default), *The customer* or *The shop*. For a consumer's withdrawal this setting decides.
+  For an ordinary return, a return filed inside the free-return window is the shop's to pay, and
+  outside it the setting decides. While the setting is *Not stated*, nothing is said on any case. A complaint never says who pays. What a case says is fixed
+  when it is filed: changing the setting later changes no case, and a case filed before this
+  release says nothing.
+
+**Where they are shown.** The confirmation of a withdrawal (`return_withdrawal_acknowledgement`),
+the e-mail about an authorised return or complaint (`return_authorized`, and
+`return_guest_authorized` for a guest), the customer's page of the case and a guest's tracking
+page. The withdrawal form's review and receipt say who pays, not the address. The e-mail
+templates carry three new variables:
+
+| Variable | Value |
+| --- | --- |
+| `returnAddress` | The address on one line, the country named in the e-mail's language; empty when none is shown |
+| `costByShop` | `yes` when the shop pays, otherwise empty |
+| `costByCustomer` | `yes` when the customer pays, otherwise empty |
+
+**When they are shown.** Only while the customer still has goods to send:
+
+- **From when.** A consumer's withdrawal shows both at once. An ordinary return or a complaint
+  shows the address on its page from *Authorized* on, when the shop has agreed to take the goods
+  back; the cost of an ordinary return shows from filing.
+- **Until when.** Both disappear once the goods are received, or once a parcel with a tracking
+  reference proves they are on their way. A parcel recorded without a tracking reference proves
+  nothing and keeps them. The case records its goods as a whole, not line by line, so the first
+  receipt or proof ends both for the whole case.
+- **Goods that never left the shop.** A withdrawal from an order nothing was sent of shows
+  neither, and its form does not say who pays. The case still records what it stated, so the
+  sentence appears once the operator marks the goods as coming back after all.
+- **The address alone** is not shown while it is not set, or while its stored value is no valid
+  address (that is logged), and not when a return delivery method was chosen on the case,
+  because a courier or a locker fetches the goods. The sentence about the cost does not depend
+  on the delivery method.
+- **Never** on a closed or settled case, and never in the operator's view of a case.
+
+**The case's recorded bearer** (`returnCostBearer`, beside the cost of a chosen delivery method)
+follows the same rule as what the customer is told, so the two never disagree. It is written when
+the case is filed, and when a return delivery method is chosen; there, a case that stated who pays
+keeps it.
+
+### Upgrading to 0.118.0 {#return-shipping-upgrade}
+
+- The setting **Return cost bearer outside the free-return window**
+  (`returns.default_cost_bearer_outside_window`) is removed. A shop that had it set to *The
+  shop* now has **Who pays for sending the goods back** set to *The shop*, at the same scope, and
+  tells its customers that the shop pays. A value of *The customer* is not carried over: set the
+  new setting to *The customer* to tell them so.
+- Set **Return address** to have the address shown.
+- A template you edited does not get the new blocks. Add them by hand in **Messaging →
+  Transactional emails**, for example
+  `{{if returnAddress}}Send the goods back to: {{var returnAddress}}.{{/if}}` and
+  `{{if costByShop}}The shop pays for sending the goods back.{{/if}}{{if costByCustomer}}You pay for sending the goods back.{{/if}}`.
 
 ## Counting the windows
 

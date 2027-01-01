@@ -71,7 +71,7 @@ const labels = await import('../../../../packages/modules/crm/src/admin/lib/labe
  * side only — so the expectation is folded the same way.
  */
 const moneyLabel = (amount: string, currency: string): string =>
-  labels.moneyLabel(amount, currency).replace(/\s+/g, ' ');
+  labels.moneyLabel(amount, currency, 'en').replace(/\s+/g, ' ');
 
 const BASE = '/api/v1/admin/crm/analytics';
 const DAY = 86_400;

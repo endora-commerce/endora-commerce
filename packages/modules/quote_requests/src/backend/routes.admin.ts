@@ -26,6 +26,8 @@ import {
   quoteAccessorySuggestionsSchema,
   quoteLineCatalogRequestSchema,
   quoteLineCatalogSchema,
+  reassignmentResultSchema,
+  recordSelectionAssignRequestSchema,
   updateQuoteRequestSavedViewRequestSchema,
   type AdminQuoteRequestListPagination,
   type TranslationLanguage,
@@ -36,6 +38,7 @@ import { RfqAdminService, type AdminContext } from './services/rfq-admin-service
 import type { LineCatalog } from './services/line-catalog.js';
 import type { AccessorySuggestions } from './services/accessory-suggestions.js';
 import type { QuoteRequestListViewService } from './services/quote-request-list-view-service.js';
+import type { QuoteBulkAssignService } from './services/quote-bulk-assign-service.js';
 import {
   getResolvedChannel,
   type RequireAdminAnyFactory,
@@ -61,6 +64,8 @@ export interface QuoteRequestsAdminDeps {
   lineCatalog: LineCatalog;
   /** `specs/208-quote-line-editing/` (R-10) — the accessory suggestions route's read. */
   accessorySuggestions: AccessorySuggestions;
+  /** `specs/228-bulk-owner-reassignment/` — the selection action on quotes. */
+  bulkAssign: Pick<QuoteBulkAssignService, 'assign'>;
 }
 
 /** The list's one query member with a schema: the custom-field filters (feature 157). */
@@ -82,7 +87,7 @@ export async function registerQuoteRequestsAdminRoutes(
   app: FastifyInstance,
   deps: QuoteRequestsAdminDeps,
 ): Promise<void> {
-  const { adminService, requireAdmin, requireAdminAny, resolveAdminContext, listViewService, statusName, lineCatalog, accessorySuggestions } = deps;
+  const { adminService, requireAdmin, requireAdminAny, resolveAdminContext, listViewService, statusName, lineCatalog, accessorySuggestions, bulkAssign } = deps;
   /** Every write, and the three `GET`s that serve only the create screen. */
   const guard = requireAdmin('rfqs:handle');
   /**
@@ -434,6 +439,19 @@ export async function registerQuoteRequestsAdminRoutes(
       const rfq = await adminService.cancel(ctx, request.params.id, expectedVersion, body.reason);
       setEtag(reply, rfq.version);
       return { data: rfq };
+    },
+  );
+
+  // `specs/228-bulk-owner-reassignment/` (`contracts/admin-api.md` §1) — the ticked quotes of one page
+  // to one person, per record and answered at once (`quote-bulk-assign-service.ts`). Under the
+  // single assignment's own gate (FR-028). The static `bulk` segment outranks `:id`.
+  app.post(
+    '/api/v1/admin/quote-requests/bulk/assign',
+    { preHandler: guard, schema: { body: recordSelectionAssignRequestSchema } },
+    async (request) => {
+      const ctx = await resolveAdminContext(request);
+      const body = recordSelectionAssignRequestSchema.parse(request.body);
+      return { data: reassignmentResultSchema.parse(await bulkAssign.assign(ctx, body)) };
     },
   );
 

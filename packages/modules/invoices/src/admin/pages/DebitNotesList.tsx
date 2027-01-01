@@ -104,7 +104,7 @@ export function DebitNotesList(): ReactNode {
     {
       id: 'total',
       header: ti('debitNotes.columns.total'),
-      render: (n) => <span className="tabular-nums">{formatMoney(n.total, n.currency)}</span>,
+      render: (n) => <span className="tabular-nums">{formatMoney(n.total, n.currency, language)}</span>,
     },
   ];
 

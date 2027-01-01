@@ -17,6 +17,7 @@ const MODULES = fileURLToPath(new URL('../../../../packages/modules/', import.me
 const WAITING = [
   'analytics',
   'comparisons',
+  'crm',
   'customer_notifications',
   'inventory',
   'mfa',

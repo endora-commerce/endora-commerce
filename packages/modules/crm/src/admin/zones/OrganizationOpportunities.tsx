@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { AdminZoneProps, OpportunitySummary } from '@endora-commerce/contracts';
 import { statusBadgeStyle, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { Badge, EditorSection } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { moneyLabel } from '../lib/labels.js';
 import { OpportunityLink } from '../components/OpportunityLink.js';
@@ -33,6 +33,7 @@ type State =
 export type OrganizationOpportunitiesProps = AdminZoneProps<'organization.detail.sales'>;
 
 export function OrganizationOpportunities({ organizationId }: OrganizationOpportunitiesProps): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
@@ -113,7 +114,7 @@ export function OrganizationOpportunities({ organizationId }: OrganizationOpport
                       {row.status.name}
                     </Badge>
                   </td>
-                  <td className="py-2 text-right tabular-nums">{moneyLabel(row.value, row.currency)}</td>
+                  <td className="py-2 text-right tabular-nums">{moneyLabel(row.value, row.currency, language)}</td>
                 </tr>
               ))}
             </tbody>

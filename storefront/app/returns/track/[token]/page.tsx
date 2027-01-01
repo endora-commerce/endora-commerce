@@ -17,6 +17,7 @@ import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
 import { formatDay } from '../../../../lib/i18n/moment';
 import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
+import { ReturnShippingNotice } from '../../../../components/returns/ReturnShipping';
 import { recordTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011); `Referrer-Policy: no-referrer` and `X-Robots-Tag` come from `next.config.js` (F-5). */
@@ -114,6 +115,8 @@ export default async function TrackedComplaintPage({
       ) : null}
 
       {rc.resolutionType ? <CaseSettlement resolution={rc.resolutionType} t={t} /> : null}
+      {/* Issue #3777 — where to send the goods back; a complaint never says who pays. */}
+      <ReturnShippingNotice shipping={rc.returnShipping} t={t} locale={locale} />
 
       <section className="b2b-stacked__card">
         <h2>{t('account.common.items')}</h2>

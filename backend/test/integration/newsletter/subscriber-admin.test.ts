@@ -4,7 +4,7 @@
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
+import { newsletterTestCommandBus, newsletterTestErasure } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterTagService } from '../../../../packages/modules/newsletter/dist/backend/services/tag.service.js';
 import { NewsletterCustomFieldService } from '../../../../packages/modules/newsletter/dist/backend/services/custom-field.service.js';
 import { NewsletterSubscriberAdminService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber-admin.service.js';
@@ -26,7 +26,7 @@ describe('newsletter subscriber admin (US3)', () => {
     await db.beginTx();
     tags = new NewsletterTagService(() => db.em(), newsletterTestCommandBus(() => db.em()));
     fields = new NewsletterCustomFieldService(() => db.em(), newsletterTestCommandBus(() => db.em()));
-    admin = new NewsletterSubscriberAdminService(() => db.em(), newsletterTestCommandBus(() => db.em()), { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null });
+    admin = new NewsletterSubscriberAdminService(() => db.em(), newsletterTestCommandBus(() => db.em()), { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null }, newsletterTestErasure());
   });
   afterEach(async () => {
     await db.rollbackTx();
