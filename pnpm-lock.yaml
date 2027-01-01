@@ -2217,6 +2217,9 @@ importers:
       '@endora-commerce/email-components':
         specifier: workspace:*
         version: link:../../email-components
+      '@endora-commerce/mod-organizations':
+        specifier: workspace:*
+        version: link:../organizations
       '@endora-commerce/platform':
         specifier: workspace:*
         version: link:../../platform

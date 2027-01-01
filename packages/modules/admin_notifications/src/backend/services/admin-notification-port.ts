@@ -19,8 +19,8 @@ import type { AdminNotificationService } from './admin-notification-service.js';
  *
  * `recordWithin` is the co-transactional twin (`specs/165-task-management/`
  * SC-004): the entry is persisted into the caller's unit of work and commits
- * with it. `removeBySubjectWithin` and `markReadBySubjectWithin` are the same
- * shape for a subject's entries (`specs/212-staff-announcements/` R-6).
+ * with it. `removeBySubjectWithin`, `markReadBySubjectWithin` and `rewordBySubjectWithin`
+ * (issue #3914) are the same shape for a subject's entries (`specs/212-staff-announcements/` R-6).
  */
 export function createAdminNotificationRecordPort(
   getService: () => AdminNotificationService,
@@ -37,6 +37,9 @@ export function createAdminNotificationRecordPort(
     },
     markReadBySubjectWithin(em, input) {
       return getService().markReadBySubjectWithin(em, input);
+    },
+    rewordBySubjectWithin(em, input) {
+      return getService().rewordBySubjectWithin(em, input);
     },
   };
 }

@@ -221,6 +221,7 @@ import { Migration20261127T091624CrmOpportunityCommentCustomFieldValues } from '
 import { Migration20261208T130308CrmQuoteLedMode } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261227T120509CrmCommentsNotesWalkIndex } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261227T170946CrmOpportunityStalls } from '@endora-commerce/mod-crm/migrations';
+import { Migration20261231T123449CrmPersonalTextsErased } from '@endora-commerce/mod-crm/migrations';
 
 // ── currencies ──────────────────────────────────────────────────────────────
 import { Migration20261117T065542CurrenciesTable } from '@endora-commerce/mod-currencies/migrations';
@@ -407,6 +408,7 @@ import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-com
 import { Migration20261227T200000OrdersBuyerAtPlacement } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261229T120000OrdersOverpaymentReturns } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261229T214530OrdersStockConsumeEffect } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261231T113117OrdersStockSettlements } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -838,6 +840,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('crm', Migration20261208T130308CrmQuoteLedMode),
   migration('crm', Migration20261227T120509CrmCommentsNotesWalkIndex),
   migration('crm', Migration20261227T170946CrmOpportunityStalls),
+  migration('crm', Migration20261231T123449CrmPersonalTextsErased),
 
   // ── currencies ──────────────────────────────────────────────────────────────
   migration('currencies', Migration20261117T065542CurrenciesTable),
@@ -1024,6 +1027,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261227T200000OrdersBuyerAtPlacement),
   migration('orders', Migration20261229T120000OrdersOverpaymentReturns),
   migration('orders', Migration20261229T214530OrdersStockConsumeEffect),
+  migration('orders', Migration20261231T113117OrdersStockSettlements),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),

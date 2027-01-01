@@ -40,7 +40,7 @@ import { AvailabilityNotificationOrganizationMergeParticipant, type Availability
  * (FR-034).
  */
 import type { InventoryReservationApplyPort } from '../ports/index.js';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AuditPort, ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   lazyPort,
   deferRequireAdmin,
@@ -118,6 +118,8 @@ export interface InventoryCradle {
    * CSV import write of the admin screens.
    */
   readonly commandBus: CommandBus;
+  /** The kernel's audit log, read by the settlement of sent orders (issue #3898). */
+  readonly auditLogService: AuditPort;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: InventoryModuleOptions['requireCustomer'];
   readonly customerContextResolver: InventoryModuleOptions['resolveCustomerContext'];
@@ -387,10 +389,12 @@ export function registerModule(ctx: ModuleContext): void {
     // commit; issue #377 — who waits for a product a release lets an order take again.
     ctx
       .asFunction(
-        ({ eventBus, stockImportNotifier }: InventoryCradle) =>
+        ({ eventBus, stockImportNotifier, auditLogService }: InventoryCradle) =>
           new InventoryReservationApplyService({
             eventBus,
             announceProducts: (productIds) => stockImportNotifier.announceProducts(productIds),
+            // Issue #3898 — the count writes a settlement of sent orders weighs, read through the kernel's port.
+            audit: auditLogService,
           }),
       )
       .singleton(),

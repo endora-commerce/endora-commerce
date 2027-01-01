@@ -113,4 +113,5 @@ polecenia mają postać `pnpm --filter backend run cli -- orders <command>`.
 
 | Polecenie | Działanie |
 | --- | --- |
+| `pnpm run cli orders stock-settlement` | Przygotowuje i wypisuje podgląd rozliczenia stanu magazynowego zamówień wysłanych, zanim ich sztuki zostały zdjęte ze stanu; opcja --abandon zamyka podgląd. |
 | `pnpm run cli orders transition-effects-repair` | Wypisuje anulowane lub opłacone zamówienia, które nadal trzymają stan magazynowy lub limit kredytowy; z opcją --apply zwalnia je. |
