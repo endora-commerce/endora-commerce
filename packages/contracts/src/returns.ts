@@ -2400,9 +2400,9 @@ export interface PaymentRefundPort {
    * Issue #3419 — clear the reasons stated under these keys, because the data of
    * the customers they are about was erased. The outcome, who stated it, when,
    * and the provider's reference stay. Answers how many were cleared; a repeat
-   * clears none.
+   * clears none. The replacement also checks that the account is anonymised.
    *
-   * @deprecated since 0.119.0; use {@link PaymentStatementReasonErasurePort} instead: it checks the account.
+   * @deprecated since 0.119.0; use {@link PaymentStatementReasonErasurePort} instead.
    */
   eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
   /**
