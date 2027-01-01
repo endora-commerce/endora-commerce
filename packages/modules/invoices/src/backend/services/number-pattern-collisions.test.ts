@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NumberingSeries } from '@endora-commerce/contracts';
 import {
   findNumberPatternCollisions,
@@ -44,9 +44,25 @@ function series(code: string, pattern: string): NumberingSeries {
   };
 }
 
-const currentYear = new Date().getFullYear();
+/** A fixed day, so that the turn of a year does not change what the cases expect. */
+const currentYear = 2026;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('findNumberPatternCollisions', () => {
+  it.each([
+    ['2027-01-01T00:30:00Z', 'FV 1/2026'],
+    ['2027-01-01T12:00:00Z', 'FV 1/2027'],
+  ])('at %s counts as current the year it still is in some time zone', (now, example) => {
+    vi.setSystemTime(new Date(now));
+    const found = findNumberPatternCollisions([series('a', 'FV {seq}/{YYYY}'), series('b', 'FV {seq}/{YYYY}')]);
+    expect(found.map((collision) => collision.example)).toEqual([example]);
+  });
+
   it('reports two channels sharing a pattern without {channel}, with a renderable example', () => {
     const found = findNumberPatternCollisions([
       series('a', 'FV {seq}/{YYYY}'),
