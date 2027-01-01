@@ -217,17 +217,17 @@ export default function CartDetail(): ReactNode {
       <Card className="mb-4">
         <CardContent className="space-y-2">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4 text-sm">
-            <div><Label>{t('carts.column.status')}</Label><Badge>{cartStatusLabels.label(t, cart.status)}</Badge></div>
-            <div><Label>{t('carts.column.approval')}</Label><Badge>{cartApprovalStatusLabels.label(t, cart.approvalStatus)}</Badge></div>
-            <div><Label>{t('carts.column.owner')}</Label><span>{cart.ownerDisplayName ?? t('carts.owner.anonymous')}</span></div>
-            <div><Label>{t('carts.column.org')}</Label><span>{cart.organizationDisplayName ?? '—'}</span></div>
-            <div><Label>{t('carts.column.lastActivity')}</Label><span>{formatDateTime(cart.lastActivityAt, language)}</span></div>
-            <div><Label>{t('carts.column.created')}</Label><span>{formatDateTime(cart.createdAt, language)}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.status')}</Label><Badge>{cartStatusLabels.label(t, cart.status)}</Badge></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.approval')}</Label><Badge>{cartApprovalStatusLabels.label(t, cart.approvalStatus)}</Badge></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.owner')}</Label><span>{cart.ownerDisplayName ?? t('carts.owner.anonymous')}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.org')}</Label><span>{cart.organizationDisplayName ?? '—'}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.lastActivity')}</Label><span>{formatDateTime(cart.lastActivityAt, language)}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.created')}</Label><span>{formatDateTime(cart.createdAt, language)}</span></div>
             {cart.appliedPromotionCode ? (
-              <div><Label>{t('carts.column.coupon')}</Label><Badge variant="secondary">{cart.appliedPromotionCode}</Badge></div>
+              <div className="grid justify-items-start gap-1"><Label>{t('carts.column.coupon')}</Label><Badge variant="secondary">{cart.appliedPromotionCode}</Badge></div>
             ) : null}
             {cart.convertedToQuoteRequestId ? (
-              <div><Label>{t('carts.column.convertedToQr')}</Label><span className="font-mono text-xs">{cart.convertedToQuoteRequestId.slice(0, 8)}</span></div>
+              <div className="grid justify-items-start gap-1"><Label>{t('carts.column.convertedToQr')}</Label><span className="font-mono text-xs">{cart.convertedToQuoteRequestId.slice(0, 8)}</span></div>
             ) : null}
             {cart.rejectedReason ? (
               <div

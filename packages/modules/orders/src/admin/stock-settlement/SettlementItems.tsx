@@ -34,6 +34,16 @@ const PAGE = 50;
 
 type Translate = ReturnType<typeof useTranslation>;
 
+/**
+ * A line's state. A line that was never to be written — listed and not confirmed, or left to the ERP —
+ * ends `skipped`, as an item that is no longer open does, and the stored state does not tell whether it
+ * still holds its reservation. So it says only that the settlement left it as it was.
+ */
+function stateLabel(t: Translate, item: StockSettlementItem): string {
+  const kept = item.state === 'skipped' && (item.outcome === 'listed' || item.outcome === 'left_to_run');
+  return t(`stockSettlement.state.${kept ? 'kept' : item.state}`);
+}
+
 /** A reason's label; a reason a later release adds reads as its code rather than as nothing. */
 export function reasonLabel(t: Translate, reason: string): string {
   return KNOWN_REASONS.has(reason) ? t(`stockSettlement.reason.${reason}`) : reason;
@@ -46,8 +56,8 @@ function productLabel(t: Translate, item: StockSettlementItem): string {
 /**
  * Issue #3898, part 3 — a settlement's lines, a page at a time.
  *
- * `mode="all"` filters by outcome and by reason. `mode="listed"` shows the lines still waiting for
- * the operator, with "On hand is now the shelf count: free the reservation" per line and for a
+ * `mode="all"` filters by outcome and by reason. `mode="listed"` shows the lines left to the operator:
+ * those still waiting while the settlement is previewed, and those nobody confirmed once it is not, with "On hand is now the shelf count: free the reservation" per line and for a
  * selection; it is offered only while the settlement is previewed (`canConfirm`). An order is named
  * only when the server names it, which it does for a reader who may read orders.
  */
@@ -87,7 +97,7 @@ export function SettlementItems({
       try {
         const filter =
           mode === 'listed'
-            ? { outcome: 'listed' as const, state: 'pending' as const }
+            ? { outcome: 'listed' as const, state: canConfirm ? ('pending' as const) : undefined }
             : { outcome: outcome || undefined, reason: reason || undefined };
         const page = await stockSettlementApi.readItems(settlement.id, { ...filter, cursor: after, limit: PAGE });
         if (mine !== request.current) return;
@@ -102,13 +112,14 @@ export function SettlementItems({
         if (mine === request.current) setLoading(false);
       }
     },
-    [settlement.id, mode, outcome, reason, t],
+    [settlement.id, mode, canConfirm, outcome, reason, t],
   );
 
   useEffect(() => {
     setSelected(new Set());
     void load(null);
-  }, [load]);
+    // The status too: what an apply did to the lines is read again when it ends.
+  }, [load, settlement.status]);
 
   const confirm = async (itemIds: readonly string[]): Promise<void> => {
     if (itemIds.length === 0) return;
@@ -171,7 +182,9 @@ export function SettlementItems({
           </div>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">{t('stockSettlement.listed.description')}</p>
+        <p className="text-sm text-muted-foreground">
+          {t(canConfirm ? 'stockSettlement.listed.description' : 'stockSettlement.listed.descriptionClosed')}
+        </p>
       )}
 
       <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
@@ -183,6 +196,7 @@ export function SettlementItems({
           <Button
             type="button"
             variant="outline"
+            className="h-auto min-h-9 max-w-full whitespace-normal text-left"
             disabled={selected.size === 0}
             aria-disabled={busy || undefined}
             aria-busy={busy || undefined}
@@ -298,7 +312,7 @@ export function SettlementItems({
                       </TableCell>
                     ) : null}
                     <TableCell>{reasonLabel(t, item.reason)}</TableCell>
-                    {settlement.status !== 'previewed' ? <TableCell>{t(`stockSettlement.state.${item.state}`)}</TableCell> : null}
+                    {settlement.status !== 'previewed' ? <TableCell>{stateLabel(t, item)}</TableCell> : null}
                     {confirmable ? (
                       <TableCell>
                         <Button

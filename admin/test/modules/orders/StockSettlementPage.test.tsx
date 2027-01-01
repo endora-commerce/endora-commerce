@@ -369,6 +369,47 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(screen.queryByText(fill('stockSettlement.description'))).toBeNull();
   });
 
+  it('reads the lines again once the apply ends, and says which the settlement left as they were', async () => {
+    const applied = {
+      done: { consume: count(1, 2), free: count(1, 4) },
+      changedSincePreview: count(0, 0),
+      skipped: count(0, 0),
+      products: [],
+      deltaByOutcome: null,
+      differsFromPreview: false,
+    };
+    current = settlement({ status: 'finished', finishedAt: '2026-12-31T11:00:00.000Z', applied });
+    const kept = item(LISTED_A, { outcome: 'listed', reason: 'counted_by_hand_after_sent', productName: 'Saw', state: 'skipped' });
+    const asked: URLSearchParams[] = [];
+    getSpy.mockImplementation((path: string) => {
+      if (path === BASE) return Promise.resolve({ data: current });
+      const query = new URLSearchParams(path.split('?')[1]);
+      asked.push(query);
+      // As the server answers: nothing is pending any more.
+      return Promise.resolve(page(query.get('state') === 'pending' ? [] : [kept, item(LISTED_B, { productName: 'Drill', state: 'skipped' }), item('00000000-0000-4000-8000-00000000c003', { productName: 'Plane', outcome: 'left_to_run', reason: 'left_to_stock_run', state: 'skipped' })]));
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: new RegExp(fill('stockSettlement.tab.listed')) }));
+    const saw = (await screen.findByText('Saw')).closest('tr')!;
+    expect(within(saw).getByText(fill('stockSettlement.state.kept'))).toBeInTheDocument();
+    expect(within(screen.getByText('Plane').closest('tr')!).getByText(fill('stockSettlement.state.kept'))).toBeInTheDocument();
+    // A line that was to be written, and whose order moved on, says what it always said.
+    expect(within(screen.getByText('Drill').closest('tr')!).getByText(fill('stockSettlement.state.skipped'))).toBeInTheDocument();
+    expect(asked.at(-1)!.get('outcome')).toBe('listed');
+    // Nothing can be confirmed here any more, so the tab does not ask for it.
+    expect(screen.getByText(fill('stockSettlement.listed.descriptionClosed'))).toBeInTheDocument();
+    expect(screen.queryByText(fill('stockSettlement.listed.description'))).toBeNull();
+  });
+
+  it('reads the open tab again when the status changes under it', async () => {
+    current = settlement({ status: 'applying' });
+    renderPage();
+    const lines = () => getSpy.mock.calls.filter(([path]) => String(path).includes('/items')).length;
+    await waitFor(() => expect(lines()).toBe(1));
+    current = settlement({ status: 'finished', finishedAt: '2026-12-31T11:00:00.000Z' });
+    await waitFor(() => expect(lines()).toBe(2), { timeout: 4000 });
+  });
+
   it('ships every string of the screen in Polish too, with the same placeholders', () => {
     const english = en as Record<string, string>;
     const polish = pl as Record<string, string>;
