@@ -233,6 +233,32 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(postSpy).toHaveBeenLastCalledWith(`${BASE}/${ID}/confirm`, { itemIds: [LISTED_A] });
   });
 
+  it('tells the variants of one product apart, and never shows the product’s SKU as a variant’s', async () => {
+    const V = (n: number): string => `00000000-0000-4000-8000-00000000d00${n}`;
+    const line = { outcome: 'listed', reason: 'counted_by_hand_after_sent' } as const;
+    getSpy.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === BASE
+          ? { data: current }
+          : page([
+              item(LISTED_A, { ...line, variantId: V(1), variantSku: 'HAM-1-RED' }),
+              item(LISTED_B, { ...line, variantId: V(2), variantSku: 'HAM-1-BLUE' }),
+              item(V(8), { ...line, variantId: V(3), variantSku: null }),
+              // An answer of an older release, during a rolling upgrade.
+              item(V(9), { ...line, variantId: V(4) }),
+            ]),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText('HAM-1-RED')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: new RegExp(fill('stockSettlement.tab.listed')) }));
+    expect(await screen.findByRole('checkbox', { name: fill('stockSettlement.listed.select', { product: 'Hammer, HAM-1-BLUE' }) })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: fill('stockSettlement.listed.confirmOne', { product: 'Hammer, HAM-1-RED' }) })).toBeInTheDocument();
+    expect(screen.getAllByText(fill('stockSettlement.unknownVariant'))).toHaveLength(2);
+    const lines = screen.getAllByRole('table').at(-1)!;
+    expect(within(lines).queryByText('HAM-1')).not.toBeInTheDocument();
+  });
+
   it('asks before applying: names pieces and products, cannot be undone, and refuses until the box is ticked', async () => {
     postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'applying' } });
     renderPage();
