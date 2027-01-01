@@ -76,4 +76,14 @@ describe('the quote PDF’s built-in layout, worded by the bundle', () => {
     expect(await type.builtInContentIn!('de-DE', { salesChannelId: 'ch-a' })).not.toBeNull();
     expect(await type.builtInContentIn!('de-DE', { salesChannelId: 'ch-b' })).toBeNull();
   });
+
+  it('counts the texts a language lacks (#4011)', async () => {
+    const missing = (language: string, overrides?: Record<string, string>) =>
+      typeWith(overrides).missingBuiltInTextsIn!(language, { salesChannelId: null });
+    const two = Object.fromEntries(Object.entries(GERMAN).slice(2));
+    expect(await missing('de', GERMAN)).toBe(0);
+    expect(await missing('de', two)).toBe(2);
+    expect(await missing('de')).toBe(QUOTE_LAYOUT_TEXTS.length);
+    expect(await missing('pl')).toBe(0);
+  });
 });

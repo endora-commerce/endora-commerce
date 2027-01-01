@@ -40,6 +40,8 @@ ofertowego i porównania produktów bierze słowa z tekstów tego modułu na ekr
 w brzmieniu ustawionym dla kanału sprzedaży dokumentu. Jest drukowany po angielsku, po polsku i w każdym
 innym języku włączonym do tłumaczeń, który ma wszystkie teksty układu. Gdy brakuje choć jednego, cały
 dokument jest po angielsku, razem z datami i liczbami, więc żaden nie jest przetłumaczony w połowie.
+**Podgląd PDF** układu wbudowanego wymienia każdy taki język z liczbą brakujących tekstów i otwiera
+je na ekranie Tłumaczenia; gdy wszystkie są kompletne, nic nie mówi.
 Szablon utworzony na podstawie układu wbudowanego ma te same języki — swojego kanału sprzedaży albo
 wszystkich aktywnych kanałów — i słowa z dnia utworzenia; słowa szablonu nigdy nie zmieniają się same.
 
@@ -268,7 +270,9 @@ zawiera własne słowa, może też podać `builtInContentIn(language, { salesCha
 w jednym języku, z tekstami z tłumaczeń modułu, albo `null`, dopóki w tym języku brakuje któregoś
 z tekstów układu (mówi o tym `translate` z `englishFallback: false`). Jest o niego pytany tylko dla
 włączonego języka; dla każdego innego, dla `null`, dla tekstu dłuższego, niż mieści szablon, oraz
-w razie błędu drukowany jest `defaultContent`.
+w razie błędu drukowany jest `defaultContent`. Podane obok `missingBuiltInTextsIn(language, { salesChannelId })`
+zwraca liczbę tych brakujących tekstów, którą pokazuje podgląd układu wbudowanego; bez niego podgląd
+nie wymienia żadnego języka.
 
 Pola bloku mają nazwy w języku administratora, z tekstów modułu, do którego blok
 należy. Przy `labelKey` bloku `blocks.note.label` pole `align` czyta

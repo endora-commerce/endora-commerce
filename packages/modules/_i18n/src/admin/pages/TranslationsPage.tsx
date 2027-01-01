@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Download, Languages, Upload } from 'lucide-react';
 import type {
   TranslationLanguageEntry,
@@ -179,6 +180,10 @@ function CompletenessDialog(props: {
  * language picker and, per surface and module, behind *Completeness* (FR-012).
  * *Export CSV* downloads the list as filtered, every page, for the language
  * edited; *Import CSV* checks a file before writing it (WP-9, #2425).
+ *
+ * A link may open the list narrowed (issue #4011): `?language=<code>` picks the language,
+ * `&filter=missing` shows the texts missing in it, `&namespace=<module id>` one module. The address
+ * is read once, when the screen opens; a language that is not offered leaves the screen as usual.
  */
 export function TranslationsPage(): ReactNode {
   const t = useTranslation('core');
@@ -195,7 +200,12 @@ export function TranslationsPage(): ReactNode {
   const [language, setLanguage] = useState<string | null>(null);
   const [summary, setSummary] = useState<TranslationSummary | null>(null);
   const [surface, setSurface] = useState<TranslationSurface>('platform');
-  const [namespace, setNamespace] = useState('');
+  const [search] = useSearchParams();
+  const linked = useRef<{ language: string | null; missing: boolean } | null>({
+    language: search.get('language'),
+    missing: search.get('filter') === 'missing',
+  });
+  const [namespace, setNamespace] = useState(() => search.get('namespace') ?? '');
   const [filter, setFilter] = useState('');
   const [channelId, setChannelId] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -227,7 +237,14 @@ export function TranslationsPage(): ReactNode {
       .then((list) => {
         if (!alive) return;
         setLanguages(list);
-        setLanguage((current) => current ?? defaultLanguage(list, uiLanguage));
+        const asked = linked.current;
+        linked.current = null;
+        if (asked?.language && list.some((entry) => entry.code === asked.language)) {
+          setLanguage(asked.language);
+          if (asked.missing) setFilter(`missingIn:${asked.language}`);
+        } else {
+          setLanguage((current) => current ?? defaultLanguage(list, uiLanguage));
+        }
       })
       .catch(() => {
         // Without the list the screen still edits English; the picker offers it alone.

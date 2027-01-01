@@ -71,24 +71,25 @@ export async function quoteDocumentTextsIn(
 }
 
 /**
- * Whether this module has every text of `paths` (in {@link QuoteDocumentTexts}) in `language`, shipped
- * or overridden. English and Polish are delivered.
+ * How many texts of `paths` (in {@link QuoteDocumentTexts}) this module has no wording for in
+ * `language`, shipped or overridden. English and Polish are delivered.
  */
-export async function hasQuoteDocumentTextsIn(
+export async function missingQuoteDocumentTextsIn(
   translate: QuoteDocumentTranslate | undefined,
   language: string,
   paths: readonly string[],
   salesChannelId: string | null,
-): Promise<boolean> {
+): Promise<number> {
   const bundleLanguage = messageLanguageOf(language);
-  if (bundleLanguage === 'en' || bundleLanguage === 'pl') return true;
-  if (!translate) return false;
+  if (bundleLanguage === 'en' || bundleLanguage === 'pl') return 0;
+  if (!translate) return paths.length;
+  let missing = 0;
   for (const path of paths) {
     const key = quoteDocumentTextKey(path);
     const text = await bundleText(translate, key, bundleLanguage, { channel: salesChannelId, englishFallback: false });
-    if (!text?.trim()) return false;
+    if (!text?.trim()) missing += 1;
   }
-  return true;
+  return missing;
 }
 
 /** Yes and no in `language`, as a boolean value prints. */

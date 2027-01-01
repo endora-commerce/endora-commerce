@@ -5,7 +5,7 @@ import { imageDataUri, pickOrientation } from '../services/comparison-pdf-shared
 import { comparisonHeaderBlock } from './blocks/header.js';
 import { comparisonShareLinkBlock } from './blocks/share-link.js';
 import { comparisonTableBlock } from './blocks/table.js';
-import { comparisonBuiltInLayout, comparisonBuiltInLayoutIn, hasLayoutTextsIn, layoutTextsIn } from './built-in-layout.js';
+import { comparisonBuiltInLayout, comparisonBuiltInLayoutIn, layoutTextsIn, missingLayoutTextsIn } from './built-in-layout.js';
 import { sampleComparisonDataIn, type SampleTranslate } from './sample-comparison.js';
 import type { ComparisonPrepared } from './types.js';
 
@@ -60,9 +60,10 @@ export function createComparisonDocumentType(
     }),
     defaultContent: comparisonBuiltInLayout,
     async builtInContentIn(language, { salesChannelId }) {
-      if (!(await hasLayoutTextsIn(options.translate, language, salesChannelId))) return null;
+      if ((await missingLayoutTextsIn(options.translate, language, salesChannelId)) > 0) return null;
       return comparisonBuiltInLayoutIn(language, await layoutTextsIn(options.translate, language, { channel: salesChannelId }));
     },
+    missingBuiltInTextsIn: (language, { salesChannelId }) => missingLayoutTextsIn(options.translate, language, salesChannelId),
     suggestOrientation: (data) => pickOrientation(data.view.products.length),
     async prepareRender(data, { placedBlocks, language, salesChannelId }) {
       const images = new Map<string, string>();

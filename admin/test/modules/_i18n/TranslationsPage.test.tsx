@@ -65,9 +65,12 @@ const { TranslationsPage } = await import('../../../../packages/modules/_i18n/sr
 
 const EN = shippedCoreBundle('en');
 
-function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write']): ReturnType<typeof renderWithSession> {
+function renderPage(
+  permissions: readonly string[] = ['translations:read', 'translations:write'],
+  path = '/settings/translations',
+): ReturnType<typeof renderWithSession> {
   return renderWithSession(
-    <MemoryRouter initialEntries={['/settings/translations']}>
+    <MemoryRouter initialEntries={[path]}>
       <TranslationsPage />
     </MemoryRouter>,
     {
@@ -182,6 +185,18 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
   });
 
   // Issue #2480 — the names come with the summary, which the screen's own read code serves.
+  it('opens narrowed by a link, and as usual by one naming a language that is not offered (#4011)', async () => {
+    const other = LANGUAGES.find((entry) => entry.code !== 'en')!.code;
+    const { unmount } = renderPage(undefined, `/settings/translations?language=${other}&filter=missing&namespace=quote_requests`);
+    await waitFor(() => expect(listSpy).toHaveBeenCalled());
+    expect(listSpy.mock.calls[0]![0]).toMatchObject({ languages: ['en', other], filter: `missingIn:${other}`, namespace: 'quote_requests' });
+    unmount();
+    listSpy.mockClear();
+    renderPage(undefined, '/settings/translations?language=xx&filter=missing');
+    await waitFor(() => expect(listSpy).toHaveBeenCalled());
+    expect(listSpy.mock.calls[0]![0]).toMatchObject({ filter: '' });
+  });
+
   it('names the modules for a role holding translations:read alone', async () => {
     summarySpy.mockResolvedValue({ ...SUMMARY, moduleNames: { quote_requests: 'Zapytania ofertowe', carts: 'Koszyki' } });
     renderPage(['translations:read']);

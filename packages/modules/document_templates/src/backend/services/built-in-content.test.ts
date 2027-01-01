@@ -3,7 +3,7 @@ import { ITEMS_TABLE_LIMITS, type DocumentTypeRegistration } from '@endora-comme
 import { ModuleDisabledError, registerTranslationLanguageProvider, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { DocumentTypeRegistry } from '../registry/document-type-registry.js';
 import { BlockDeclarations } from './block-declarations.js';
-import { builtInContentFor, builtInContentOfChannel } from './built-in-content.js';
+import { builtInContentFor, builtInContentOfChannel, incompleteLanguagesOf } from './built-in-content.js';
 import { DocumentTemplateService } from './document-template-service.js';
 
 /** Issue #2520 — a template started from the built-in layout has the languages that layout prints in. */
@@ -110,5 +110,26 @@ describe('the built-in layout’s languages', () => {
       Object.keys((await builtInContentFor(registration('x'.repeat(length)), ['de-DE'], null)).languages);
     expect(await at(ITEMS_TABLE_LIMITS.maxTableEmptyTextLength)).toEqual(['en-US', 'de-DE']);
     expect(await at(ITEMS_TABLE_LIMITS.maxTableEmptyTextLength + 1)).toEqual(['en-US']);
+  });
+
+  it('names every switched-on language that lacks texts, and no other (#4011)', async () => {
+    const MISSING: Record<string, number> = { de: 3, es: 12, fr: 5 };
+    const asked: unknown[] = [];
+    const counting = (over: object = {}) => ({
+      ...registration(),
+      missingBuiltInTextsIn: async (language: string, options: unknown) => (asked.push(options), MISSING[language] ?? 0),
+      ...over,
+    });
+    expect(await incompleteLanguagesOf(counting())).toEqual([
+      { language: 'de', missingTexts: 3 },
+      { language: 'es', missingTexts: 12 },
+    ]);
+    expect(asked[0]).toEqual({ salesChannelId: null });
+    expect(await incompleteLanguagesOf(counting({ languages: ['en-US', 'de-DE'] }))).toEqual([{ language: 'de', missingTexts: 3 }]);
+    expect(await incompleteLanguagesOf(registration())).toEqual([]);
+    expect((await service().service.getType('acme.note')).incompleteLanguages).toEqual([]);
+    const failing = (error: Error) => incompleteLanguagesOf(counting({ missingBuiltInTextsIn: () => Promise.reject(error) }));
+    expect(await failing(new Error('down'))).toEqual([]);
+    await expect(failing(new ModuleDisabledError('acme'))).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });

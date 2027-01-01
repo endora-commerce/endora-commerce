@@ -45,7 +45,9 @@ words from that module's texts on the Translations screen, with the wording set
 for the document's sales channel. It prints in English, in Polish and in every
 other language switched on for translation that has all the layout's texts. While
 one of them is missing, the whole document is in English, its dates and numbers
-included, so no document is half translated. A template started from the built-in
+included, so no document is half translated. **Preview PDF** of the built-in layout
+names each such language with its number of missing texts and opens them on the
+Translations screen; it says nothing when all are complete. A template started from the built-in
 layout holds it in the same languages — those of its sales channel, or of every
 active channel — with the words as they were on that day; a template's words
 never change by themselves.
@@ -300,7 +302,9 @@ layout in one language, read from its bundle, or `null` while the bundle lacks
 one of the layout's texts in it (`translate` with `englishFallback: false` says
 so). It is asked only for a language that is switched on; for any other, for
 `null`, for a text longer than a template may hold, and when it fails,
-`defaultContent` prints.
+`defaultContent` prints. `missingBuiltInTextsIn(language, { salesChannelId })` beside
+it gives the number of those missing texts, which the preview of the built-in layout
+shows; without it the preview names no language.
 
 A block's fields are named in the administrator's language from the bundle of the
 module that owns the block. With the block's `labelKey` `blocks.note.label`, the

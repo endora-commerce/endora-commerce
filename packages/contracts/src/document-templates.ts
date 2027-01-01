@@ -770,6 +770,13 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
     language: string,
     options: { readonly salesChannelId: string | null },
   ): Promise<DocumentTemplateContent | null>;
+  /**
+   * How many texts of the built-in layout `language` has no wording for, shipped or overridden: `0`
+   * exactly when {@link builtInContentIn} has every label (issue #4011). `language` is a translation
+   * language that is switched on. The preview of the built-in layout names the languages above `0`;
+   * without this nothing is named.
+   */
+  missingBuiltInTextsIn?(language: string, options: { readonly salesChannelId: string | null }): Promise<number>;
   /** Code layout used when no candidate tree renders anything. */
   renderBuiltIn?(data: TData, prepared: TPrepared, context: DocumentRenderContext): unknown[];
 
@@ -916,12 +923,24 @@ export const documentCollectionDetailSchema = z.object({
 });
 export type DocumentCollectionDetail = z.infer<typeof documentCollectionDetailSchema>;
 
+export const documentIncompleteLanguageSchema = z.object({
+  /** A translation language, e.g. `de`. */
+  language: z.string(),
+  missingTexts: z.number().int().positive(),
+});
+export type DocumentIncompleteLanguage = z.infer<typeof documentIncompleteLanguageSchema>;
+
 export const documentTypeDetailSchema = documentTypeSummarySchema.extend({
   /** `null` = every active content language. */
   languages: z.array(z.string()).nullable(),
   variables: z.array(documentVariableSchema),
   sample: z.unknown(),
   builtInContent: documentTemplateContentSchema,
+  /**
+   * The switched-on translation languages in which the built-in layout lacks texts, so that it prints
+   * in English there (issue #4011); `[]` when every one is complete.
+   */
+  incompleteLanguages: z.array(documentIncompleteLanguageSchema).default([]),
   pageDefaults: documentRootPropsSchema,
   /** Feature 153 — the type's line collections; `[]` when it declares none. */
   collections: z.array(documentCollectionDetailSchema).default([]),
