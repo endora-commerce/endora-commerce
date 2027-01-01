@@ -40,7 +40,7 @@ import { AvailabilityNotificationOrganizationMergeParticipant, type Availability
  * (FR-034).
  */
 import type { InventoryReservationApplyPort } from '../ports/index.js';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AuditPort, ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   lazyPort,
   deferRequireAdmin,
@@ -50,6 +50,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { inventoryModule, type InventoryModuleOptions } from './plugin.js';
 import type { AdjustedPayload } from './services/availability-worker.js';
 import type { SettingsValueChangedPayload } from './services/threshold-settings-mirror.js';
@@ -117,6 +118,8 @@ export interface InventoryCradle {
    * CSV import write of the admin screens.
    */
   readonly commandBus: CommandBus;
+  /** The kernel's audit log, read by the settlement of sent orders (issue #3898). */
+  readonly auditLogService: AuditPort;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: InventoryModuleOptions['requireCustomer'];
   readonly customerContextResolver: InventoryModuleOptions['resolveCustomerContext'];
@@ -184,6 +187,8 @@ export interface InventoryCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ inventoryCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // Spec 202 (T052) — `product_visibility_rules` is `degrades-without`: presence is decided here,
   // in front of the port; absent, the stock lists and the set-stock tool read with the system scope.
   const productVisibilityPort = lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort');
@@ -384,10 +389,12 @@ export function registerModule(ctx: ModuleContext): void {
     // commit; issue #377 — who waits for a product a release lets an order take again.
     ctx
       .asFunction(
-        ({ eventBus, stockImportNotifier }: InventoryCradle) =>
+        ({ eventBus, stockImportNotifier, auditLogService }: InventoryCradle) =>
           new InventoryReservationApplyService({
             eventBus,
             announceProducts: (productIds) => stockImportNotifier.announceProducts(productIds),
+            // Issue #3898 — the count writes a settlement of sent orders weighs, read through the kernel's port.
+            audit: auditLogService,
           }),
       )
       .singleton(),

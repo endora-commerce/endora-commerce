@@ -48,6 +48,11 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     owner: 'admin_users',
     reason: 'Signing out is always possible.',
   },
+  'POST /api/v1/auth/impersonation/exchange': {
+    owner: 'admin_users',
+    reason:
+      'The storefront redeems a support session\'s one-time hand-off before any session exists on its host; the hand-off names the channel it may be redeemed on.',
+  },
 
   // second factor and federated sign-in — `mfa`, both surfaces
   'POST /api/v1/auth/admin/mfa/verify': { owner: 'mfa', reason: MFA },

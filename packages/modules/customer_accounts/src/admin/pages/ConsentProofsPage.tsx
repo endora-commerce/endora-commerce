@@ -18,6 +18,7 @@ import {
   PageHeader,
   Select,
 } from '@endora-commerce/admin-kit/ui';
+import { useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { consentProofsClient } from '../api/consent-proofs-client.js';
 import {
@@ -39,6 +40,8 @@ const messageOf = (error: unknown, fallback: string): string =>
  */
 export function ConsentProofsPage(): ReactNode {
   const t = useTranslation('customer_accounts');
+  // No sidebar row covers this address, so the screen names itself (issue #3882).
+  useBreadcrumbTrail([{ label: t('proofs.page.title') }]);
   const [options, setOptions] = useState<CommunicationConsentProofSearchOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 

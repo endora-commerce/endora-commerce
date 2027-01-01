@@ -97,6 +97,19 @@ sprawdza obecność tego modułu i liczy w `UTC`, gdy Analityka jest wyłączona
   przy stałych wolumenach rzędu milionów utwórz tu dzienną tabelę zestawień i zapisuj do niej przy
   indeksowaniu.
 
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta jego zdarzenia zostają, więc liczby w raportach się nie zmieniają, ale
+tracą konto, sesję i `properties`. Dzieje się to partiami po 1000 zdarzeń. Codzienny przebieg
+(kolejka `analytics.customer-erasure`) robi to samo dla kont zanonimizowanych wcześniej i dla kont,
+które już nie istnieją. Historia audytu dostaje jeden wpis na partię, z samą liczbą zdarzeń.
+Zdarzenia wysłane, zanim klient się zalogował, nie wskazują żadnego konta i pozostają bez zmian,
+podobnie jak dane przekazane już do Google Analytics.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego zdarzenia zachowują te dane do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest czyszczone: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Zdarzenia zapisane dla duplikatu są przepinane na organizację, która zostaje, więc raporty

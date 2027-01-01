@@ -103,6 +103,32 @@ describe('admin_notifications — removeBySubjectWithin / markReadBySubjectWithi
     expect(await rows()).toHaveLength(1);
   });
 
+  it('rewords the entries of one kind about a subject, whoever read or archived them, and no other module’s', async () => {
+    const subject = randomUUID();
+    await port().record(input({ subjectId: subject, title: 'A name', body: 'A name too', linkPath: '/there' }));
+    await port().record(input({ subjectId: subject, title: 'A name', sourceModuleId: null }));
+    await port().record(input({ subjectId: subject, title: 'Another module', sourceModuleId: OTHER_SOURCE }));
+    await port().record(input({ subjectId: randomUUID(), title: 'Another subject' }));
+    await h.em().getConnection().execute(`update "admin_notifications" set "archived_at" = now() where "subject_id" = ? and "body" is not null`, [subject]);
+    const reword = (kind = KIND) =>
+      h.em().transactional((em) =>
+        port().rewordBySubjectWithin(em, {
+          subjectType: SUBJECT_TYPE,
+          subjectId: subject,
+          kind,
+          sourceModuleId: SOURCE,
+          title: 'No name',
+          titleMessage: { scope: SOURCE, key: 'no.name', params: {} },
+        }),
+      );
+    expect(await reword('test.another_kind')).toBe(0);
+    expect(await reword()).toBe(2);
+    expect((await rows()).map((row) => row.title)).toEqual(['No name', 'No name', 'Another module', 'Another subject']);
+    expect((await rows())[0]!.body ?? null).toBeNull();
+    expect((await rows())[0]).toMatchObject({ linkPath: '/there', titleMessage: { key: 'no.name' } });
+    expect(await reword()).toBe(0);
+  });
+
   it('refuses either method without a sourceModuleId, before anything is written', async () => {
     const subject = randomUUID();
     await port().record(input({ subjectId: subject }));

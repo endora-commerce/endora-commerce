@@ -210,6 +210,18 @@ binaries is out of scope; the technical readiness is:
 4. Set `NEXT_PUBLIC_BUILD_ID` / `VITE_BUILD_ID` in the deploy pipeline.
 5. Device-test install + push over HTTPS.
 
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, its push subscriptions, with their deliveries, and its push
+preferences are deleted. A daily pass (queue `pwa.customer-erasure`) does the same for accounts
+anonymised earlier and for accounts that no longer exist. The audit history gets one entry per
+account, with the numbers of rows only. The subscription of a device that nobody signed in on stays,
+and so do the sent messages, which name the account by its id only.
+
+An account that is only deleted can still be restored, so its rows stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 Push subscriptions and push preferences of the duplicate's members move to the organization that

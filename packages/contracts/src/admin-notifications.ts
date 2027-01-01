@@ -124,6 +124,19 @@ export interface MarkAdminNotificationsReadBySubjectInput {
   sourceModuleId: string;
 }
 
+/** The input of {@link AdminNotificationRecordPort.rewordBySubjectWithin}. */
+export interface RewordAdminNotificationsBySubjectInput {
+  subjectType: string;
+  subjectId: string;
+  /** Only the entries of this kind. */
+  kind: string;
+  /** The calling module's id. Entries that name no writing module are taken too, so `kind` has to be the caller's own. */
+  sourceModuleId: string;
+  /** The finished English sentence, and its translatable form. A `body` the entries had goes. */
+  title: string;
+  titleMessage: AdminNotificationMessage;
+}
+
 /**
  * Container name: `adminNotificationRecordPort`. Owner: `admin_notifications`.
  *
@@ -178,4 +191,13 @@ export interface AdminNotificationRecordPort<EM = unknown> {
    * `sourceModuleId` (required). Answers how many changed.
    */
   markReadBySubjectWithin(em: EM, input: MarkAdminNotificationsReadBySubjectInput): Promise<number>;
+
+  /**
+   * Issue #3914 — put another sentence in place of what the entries of one kind say about a
+   * subject, on the caller's `em` and transaction: a text that was removed elsewhere must not stay
+   * readable here. Archived entries are taken too, because they are kept. Who the entries are for,
+   * whether they were read, their date and their link stay. Answers how many changed; a repeat
+   * answers 0.
+   */
+  rewordBySubjectWithin(em: EM, input: RewordAdminNotificationsBySubjectInput): Promise<number>;
 }

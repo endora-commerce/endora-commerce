@@ -131,6 +131,9 @@ import { createOrderStockSettings, createSentStatusValidator, type OrderStockSet
 import { createOrderTransitionEffectHandlers } from './services/order-transition-effect-handlers.js';
 import { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderTransitionEffectRepairService } from './services/order-transition-effect-repair-service.js';
+import { OrderStockSettlementPreviewService } from './services/order-stock-settlement-preview-service.js';
+import { OrderStockSettlement } from './entities/order-stock-settlement.entity.js';
+import { OrderStockSettlementItem } from './entities/order-stock-settlement-item.entity.js';
 import { OrderPaymentSettlementEffectsService } from './services/order-payment-settlement-effects-port.js';
 import type { OrderPaymentSettlementEffectsPort } from '../ports/index.js';
 import { startTransitionEffectSweep } from './workers/transition-effect-sweep-worker.js';
@@ -300,6 +303,7 @@ export interface OrdersCradle {
   /** Issue #3841 — `orders.stock.sent_status` and `orders.stock.consume_on_sent`. */
   readonly orderStockSettings: OrderStockSettings;
   readonly orderTransitionEffectRepairService: OrderTransitionEffectRepairService;
+  readonly orderStockSettlementPreviewService: OrderStockSettlementPreviewService;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
    * one module-agnostic answer, `false` in the test kit.
@@ -582,6 +586,29 @@ export function registerModule(ctx: ModuleContext): void {
           isPresent: (moduleId) => effectiveState.isPresent(moduleId),
           stockRead: () => stockRead,
           creditRead: () => creditRead,
+        });
+      })
+      .singleton(),
+  });
+
+  /**
+   * Issue #3898 — the stored preview of settling the stock of orders sent before their pieces were
+   * taken off, read off the cradle by the `stock-settlement` command. `inventory` classifies, through
+   * `inventoryReservationApplyPort`, already an edge of this module; the service asks
+   * `effectiveState.isPresent('inventory')` before the accessor resolves it, and refuses while it is
+   * off.
+   */
+  ctx.di.register({
+    orderStockSettlementPreviewService: ctx
+      .asFunction(({ emFactory, commandBus, auditLogService, orderStockSettings }: OrdersCradle) => {
+        const reservationApply = lazyPort<InventoryReservationApplyPort>(ctx, 'inventoryReservationApplyPort');
+        return new OrderStockSettlementPreviewService({
+          emFactory,
+          commandBus,
+          history: auditLogService,
+          stockSettings: orderStockSettings,
+          isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+          reservationApply: () => reservationApply,
         });
       })
       .singleton(),
@@ -1488,5 +1515,7 @@ export const entities = [
   OrderTransitionEffect,
   OrderExternalReference,
   OrderStatus,
+  OrderStockSettlement,
+  OrderStockSettlementItem,
   Order,
 ];

@@ -327,6 +327,13 @@ export interface VerifiedCustomerAddress {
   readonly organizationId: string;
 }
 
+/** Issue #3914 — an Organization whose accounts are all anonymised, and one of them. */
+export interface FullyAnonymizedOrganization {
+  organizationId: string;
+  /** The oldest of its accounts. */
+  customerAccountId: string;
+}
+
 /**
  * Container name: `customerAccountReadPort`. Owner: `customer_accounts`.
  *
@@ -390,6 +397,13 @@ export interface CustomerAccountReadPort {
     organizationId: string,
     options?: CustomerAccountLookupOptions,
   ): Promise<CustomerAccountRecord[]>;
+
+  /**
+   * Issue #3914 — of these Organizations, the ones that have an account and whose accounts are all
+   * anonymised, in one read. A deleted account that is not anonymised can still be restored, so its
+   * Organization is not among them.
+   */
+  listFullyAnonymizedOrganizations(organizationIds: readonly string[]): Promise<FullyAnonymizedOrganization[]>;
 
   /**
    * How many accounts of the organisation hold its *Administrator* role — the
