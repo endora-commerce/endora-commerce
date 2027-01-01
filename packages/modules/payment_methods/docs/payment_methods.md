@@ -81,7 +81,7 @@ does not trigger them.
 - **The pending status cannot be a final one.** A terminal status (*Cancelled*,
   *Completed*, or one of the shop's own that no transition leaves) newly set as
   `statusOnPending` is refused with `422 VALIDATION_FAILED`: an order placed with the method
-  would start in it and skip what the way there does. A method that already stores one keeps
+  would start in it and skip the steps that lead to it. A method that already stores one keeps
   it, with a warning under the picker and the mark *Pending payment ends the order* in the
   list.
 - **A method an adapter installs keeps the statuses the adapter names.** A payment module's

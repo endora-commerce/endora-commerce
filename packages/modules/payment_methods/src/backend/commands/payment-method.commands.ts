@@ -127,8 +127,8 @@ export function makeUpsertPaymentMethodCommand(
           value: sent ?? stored ?? fallback,
           stored: stored ?? null,
           sent: sent !== undefined,
-          // An order placed straight into a terminal status skips what the
-          // transitions into it do (review of #3976).
+          // An order placed straight into a terminal status skips the steps
+          // that lead to it (review of #3976).
           mustNotBeTerminal: field === 'statusOnPending',
         })),
         input.orderStatuses,

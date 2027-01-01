@@ -16,7 +16,7 @@
   "orderStatusRefusals.unknownDefault": "The order status \"{code}\" a new method gets by default does not exist. Choose a status for it.",
   "orderStatusRefusals.several": "Some of the order statuses cannot be saved. Choose other statuses.",
   "orderStatusRefusals.terminalPending": "The order status \"{code}\" is a final status, so an order cannot be placed in it. Choose another status for a pending payment.",
-  "methods.orderStatus.terminalPending": "\"{name}\" is a final status: an order placed with this method would start in it and skip what the way there does. Choose another status.",
+  "methods.orderStatus.terminalPending": "\"{name}\" is a final status: an order placed with this method would start in it and skip the steps that lead to it. Choose another status.",
   "methods.orderStatus.terminalPendingInList": "Pending payment ends the order",
   "module.name": "Payment methods",
   "module.description": "Payment method definitions and per-channel availability."
