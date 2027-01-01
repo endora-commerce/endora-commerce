@@ -1132,10 +1132,10 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     // 189 D-296.12 — sealed after the form registry, from its erasures, and
     // before the middleware registry, which reads them back.
     erasureGrantRegistry,
-    // Issue #3915 — sealed after the grants, against the same manifest set.
-    erasurePasses: erasurePassDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest)),
     // 187 B1 — sealed after the middleware registry.
     entityExtensionLoaderRegistry,
+    // Issue #3915 — sealed after the grants, against the same manifest set.
+    erasurePasses: erasurePassDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest)),
     // 193 WP-B — sealed after the loader registry, against the same manifest
     // set and the deployment's grants.
     formRegistry,

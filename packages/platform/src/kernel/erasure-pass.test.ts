@@ -13,7 +13,7 @@ import {
   type ErasurePass,
   type ErasurePassDeclaration,
   type ErasurePassHandle,
-  type ErasurePassRegistry,
+  ErasurePassRegistry,
 } from './erasure-pass.js';
 import { ModuleDisabledError } from './lifecycle/plugin-helpers.js';
 import { registryCache } from './lifecycle/registry-cache.js';
@@ -303,6 +303,27 @@ describe('the ports a pass names', () => {
     expect(heard).toEqual([{ moduleId: 'widgets', customerAccountId: 'a' }, 'nobody']);
     expect(erasureCaller()).toBeUndefined();
     expect(log.warn.mock.calls[0]![0]).toMatchObject({ customerAccountId: 'a', error: expect.stringContaining("'bellPort.wipe', which 'bell' does not grant") });
+  });
+
+  it('grants no method in a composition without declarations', async () => {
+    const forget = vi.fn();
+    const container = createRootContainer();
+    container.register({
+      customerAccountReadPort: asValue({ findByIds: async (ids: readonly string[]) => ids.map((id) => ({ id, anonymizedAt: new Date() })) }),
+      bellPort: asValue({ forget }),
+    });
+    const registry = new ErasurePassRegistry({ container });
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const handle = registry.register(
+      'widgets',
+      pass({ ports: ['bellPort'], erase: async (_id, run) => run.port<{ forget: () => void }>('bellPort')!.forget() }),
+      log as never,
+    );
+    registry.seal({ ownerOf: () => 'bell' });
+    presence();
+    await handle.runOnce();
+    expect(forget).not.toHaveBeenCalled();
+    expect(log.warn.mock.calls[0]![0]).toMatchObject({ error: expect.stringContaining("'bellPort.forget', which 'bell' does not grant") });
   });
 
   it('refuses a port the pass did not name', async () => {

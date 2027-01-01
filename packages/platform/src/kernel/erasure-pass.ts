@@ -211,8 +211,8 @@ export class ErasurePassRegistry {
   readonly #passes: Registered[] = [];
   #lock: ErasurePassLock | undefined;
   #ownerOf: (name: string) => string | undefined = () => undefined;
-  /** `undefined`: a composition built by hand, whose ports are open whole. */
-  #grants: ReadonlyMap<string, ErasurePortGrant> | undefined;
+  /** Empty without declarations, so a pass gets no method of a port then. */
+  #grants: ReadonlyMap<string, ErasurePortGrant> = new Map();
   #sealed = false;
 
   constructor(options: ErasurePassRegistryOptions) {
@@ -243,7 +243,8 @@ export class ErasurePassRegistry {
 
   /**
    * Judge every pass against the manifests, once every module has registered.
-   * Without `declarations` — a composition built by hand — nothing is judged.
+   * Without `declarations` — a composition built by hand — nothing is judged here, and no port grants
+   * a method: a pass that uses one fails when it calls it.
    */
   seal(input: {
     readonly declarations?: readonly ErasurePassDeclaration[] | undefined;
@@ -487,15 +488,14 @@ export class ErasurePassRegistry {
       return isOff(owner) ? (this.#container.cradle[ungated] as object) : undefined;
     };
     if (owner === undefined || resolve() === undefined) return undefined;
-    const grants = this.#grants;
-    const grant = grants?.get(name);
+    const grant = this.#grants.get(name);
     return new Proxy({} as T, {
       get(_target, property) {
         if (typeof property === 'symbol' || property === 'then') return undefined;
         return (...args: unknown[]): unknown => {
           if (!open.value) throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}' after what it was handed out for was done.`);
           const reads = grant?.reads?.includes(property) === true;
-          if (grants !== undefined && !reads && grant?.erases?.includes(property) !== true) {
+          if (!reads && grant?.erases?.includes(property) !== true) {
             throw new Error(`[erasure-pass] '${moduleId}' called '${name}.${property}', which '${owner}' does not grant in \`erasurePorts.grants\`.`);
           }
           if (!reads && customerAccountId === null) {
