@@ -72,7 +72,7 @@ describe('the comparison PDF’s built-in layout, worded by the bundle', () => {
     expect((await layoutTextsIn(bundleTranslate({ ':pl:documentLayout.title': ' ' }), 'pl-PL')).title).toBe('Porównanie produktów');
     expect(await layoutTextsIn(async () => Promise.reject(new Error('down')), 'pl-PL')).toEqual(BUILT_IN_TEXTS['pl-PL']);
     await expect(
-      layoutTextsIn(async () => Promise.reject(new ModuleDisabledError('_i18n', 'adminI18nService')), 'pl-PL'),
+      layoutTextsIn(async () => Promise.reject(new ModuleDisabledError('_i18n')), 'pl-PL'),
     ).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });

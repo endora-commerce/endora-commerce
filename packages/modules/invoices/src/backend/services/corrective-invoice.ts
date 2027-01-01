@@ -18,6 +18,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { momentOfIssue, type DocumentTimeZoneResolver } from './document-day.js';
+import { withDecimalMark } from './decimal-mark.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { InvoiceCommandRunner, InvoiceDomainEventEmitter } from './invoice-service.js';
 import { chargeRefundByPart } from './charges-left.js';
@@ -1125,8 +1126,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     let reasonFeeReason: string | undefined;
     if (fee) {
       // Two places, the document language's decimal mark, no grouping.
-      const amount = roundHalfUp(fee.amount);
-      params['amount'] = language === 'pl' ? amount.replace('.', ',') : amount;
+      params['amount'] = withDecimalMark(roundHalfUp(fee.amount), language);
       params['currency'] = input.currency;
       const generic = await prose('lines.returnFeeReason', {});
       params['feeReason'] = fee.reason ?? generic;

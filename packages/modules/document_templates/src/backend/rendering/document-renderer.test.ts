@@ -662,7 +662,7 @@ describe('DocumentRenderer — the built-in layout in the document’s language'
     const failing = (error: Error) => setup({ registration: { builtInContentIn: async () => Promise.reject(error) } as never });
     const built = await failing(new Error('down')).renderer.buildDefinition(input());
     expect(texts(built.definition)).toEqual(['built-in tree|Real|-|calm']);
-    await expect(failing(new ModuleDisabledError('acme', 'x')).renderer.buildDefinition(input())).rejects.toBeInstanceOf(ModuleDisabledError);
+    await expect(failing(new ModuleDisabledError('acme')).renderer.buildDefinition(input())).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 
   it('leaves the labels of a stored template as they were typed', async () => {

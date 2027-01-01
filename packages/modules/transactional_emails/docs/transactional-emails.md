@@ -32,6 +32,11 @@ substitutes at send time.
   2. English across the same three the same way, `en-US` first;
   3. the e-mail's first language, as a last resort.
 
+  The texts a module ships with an e-mail are in English and Polish. They are the
+  starting content of the editor, not phrases of the Translations screen: another
+  language is written in the editor, as the whole e-mail, and until then its
+  recipients get the English one.
+
   The e-mail is rendered in the language of the content that answered, not the
   one asked for. A Polish recipient therefore gets the shipped Polish default
   ahead of a global English override; to change what Polish recipients read,

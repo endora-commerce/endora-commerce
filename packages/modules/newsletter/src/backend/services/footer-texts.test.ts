@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_FOOTER_BLOCK_CODE, defaultFooterTree } from '@endora-commerce/email-components/defaults/default-footer';
 import { ModuleDisabledError, registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
-import coreEn from '../../../../_i18n/i18n/en.json' with { type: 'json' };
-import corePl from '../../../../_i18n/i18n/pl.json' with { type: 'json' };
 import { NewsletterContentService, renderNewsletterEmail } from './content.service.js';
 import { newsletterFooterTexts } from './footer-texts.js';
 
 /** Issue #2520 — a newsletter's default footer reads the `core` bundle, at the message's sales channel. */
 
-const BUNDLES: Record<string, Record<string, string>> = { en: coreEn, pl: corePl };
 const REASON = 'emailComponents.newsletterFooter.reason';
 const UNSUBSCRIBE = 'emailComponents.defaultFooter.unsubscribe';
+/** The delivered `core` texts; `layout-texts.test.ts` of `email-components` holds the built-in ones equal to the bundle. */
+const BUNDLES: Record<string, Record<string, string>> = {
+  en: { [REASON]: 'You receive this e-mail because this address is subscribed to our newsletter.', [UNSUBSCRIBE]: 'Unsubscribe' },
+  pl: { [REASON]: 'Otrzymujesz tę wiadomość, bo zapisano ten adres do naszego newslettera.', [UNSUBSCRIBE]: 'Wypisz się' },
+};
 const URL = 'https://shop.example/newsletter/unsubscribe?token=a&b=1';
 
 const i18n = (overrides: Record<string, string> = {}) => ({
@@ -93,6 +95,6 @@ describe('the default footer of a newsletter e-mail', () => {
     const failing = (error: Error) => newsletterFooterTexts({ translate: async () => Promise.reject(error) });
     expect(await failing(new Error('down'))('pl-PL', null)).toEqual({});
     expect(await newsletterFooterTexts(i18n({ [`:pl:${REASON}`]: ' ', [`:pl:${UNSUBSCRIBE}`]: '' }) as never)('pl-PL', null)).toEqual({});
-    await expect(failing(new ModuleDisabledError('_i18n', 'adminI18nService'))('pl-PL', null)).rejects.toBeInstanceOf(ModuleDisabledError);
+    await expect(failing(new ModuleDisabledError('_i18n'))('pl-PL', null)).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });
