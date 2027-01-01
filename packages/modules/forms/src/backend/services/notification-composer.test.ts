@@ -12,8 +12,10 @@ import { composeConfirmation, composeShopNotification, type MailTranslate } from
  * with the version's default language behind it.
  */
 
-const translate: MailTranslate = async (key, params) =>
-  params ? `${key}(${Object.entries(params).map(([name, value]) => `${name}=${value}`).join(',')})` : key;
+const translate: MailTranslate = async (key) =>
+  ['mail.notification.subject', 'mail.notification.heading', 'mail.confirmation.subject', 'mail.confirmation.body'].includes(key)
+    ? [{ kind: 'text', text: `${key}(form=` }, { kind: 'placeholder', name: 'form' }, { kind: 'text', text: ')' }]
+    : [{ kind: 'text', text: key }];
 
 function definition(extra: Partial<FormDefinitionInput> = {}): FormDefinition {
   return formDefinitionSchema.parse({
