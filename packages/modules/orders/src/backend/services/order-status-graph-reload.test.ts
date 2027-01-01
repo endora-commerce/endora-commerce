@@ -67,8 +67,12 @@ describe('OrderStatusGraphService.reloadGraph (#3976)', () => {
 });
 
 describe('applyStatusAsOutcome — a stale graph is read again before a refusal (#3976)', () => {
-  function deps(graph: ReturnType<typeof staleGraphService>, transactional = vi.fn(async () => undefined)) {
-    const order = { id: ORDER_ID, status: 'new', paymentMethodSnapshot: null, deliveryMethodSnapshot: null };
+  function deps(
+    graph: ReturnType<typeof staleGraphService>,
+    transactional = vi.fn(async () => undefined),
+    status = 'new',
+  ) {
+    const order = { id: ORDER_ID, status, paymentMethodSnapshot: null, deliveryMethodSnapshot: null };
     const apply = vi.fn(async () => undefined);
     const d: OrderStatusOutcomeDeps = {
       emFactory: () => ({ findOne: async () => order, transactional }) as never,
@@ -112,6 +116,37 @@ describe('applyStatusAsOutcome — a stale graph is read again before a refusal 
     expect(apply).not.toHaveBeenCalled();
     expect(transactional).toHaveBeenCalledTimes(1);
     expect(graph.reloadGraph).toHaveBeenCalledTimes(1);
+  });
+
+  // A provider repeats its callback: an order that is terminal, or already further on
+  // than the status asked, is refused from the cached graph without reading it again.
+  it('does not read again when the order stands in a terminal status', async () => {
+    const graph = { loadGraph: vi.fn(async () => seeded), reloadGraph: vi.fn(async () => seeded) };
+    const { d, apply, transactional } = deps(graph, undefined, 'cancelled');
+    const outcome = await applyStatusAsOutcome(d, { ...input, to: 'paid' });
+    expect(outcome).toMatchObject({ applied: false, reason: 'not_permitted', from: 'cancelled' });
+    expect(graph.reloadGraph).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(transactional).not.toHaveBeenCalled();
+  });
+
+  it('does not read again when the order has already moved past the status asked', async () => {
+    const graph = { loadGraph: vi.fn(async () => seeded), reloadGraph: vi.fn(async () => seeded) };
+    const { d, apply, transactional } = deps(graph, undefined, 'shipment_sent');
+    const outcome = await applyStatusAsOutcome(d, { ...input, to: 'paid' });
+    expect(outcome).toMatchObject({ applied: false, reason: 'not_permitted', from: 'shipment_sent' });
+    expect(graph.reloadGraph).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(transactional).not.toHaveBeenCalled();
+  });
+
+  it('does not read again when the order is terminal, even for a status the cached graph lacks', async () => {
+    const graph = staleGraphService();
+    const { d, transactional } = deps(graph, undefined, 'completed');
+    const outcome = await applyStatusAsOutcome(d, input);
+    expect(outcome).toMatchObject({ applied: false, reason: 'unknown_status', from: 'completed' });
+    expect(graph.reloadGraph).not.toHaveBeenCalled();
+    expect(transactional).not.toHaveBeenCalled();
   });
 
   it('does not read again when the cached graph already allows the move', async () => {
