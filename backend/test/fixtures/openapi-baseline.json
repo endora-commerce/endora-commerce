@@ -5773,6 +5773,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/kept-customer-note/read": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/overpayment-returns": {
       "post": {
         "responses": {
