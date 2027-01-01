@@ -3,6 +3,7 @@ import {
   ADDRESS_AUDIT_KEEP_KEYS,
   CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS,
   ORGANIZATION_AUDIT_KEEP_KEYS,
+  customerDeletionCutoff,
   type AddressServicePort,
   type CartAnonymizationPort,
   type CustomerAccountCommandPort,
@@ -15,13 +16,11 @@ import {
 import { ModuleDisabledError, type AuditRedactionInput } from '@endora-commerce/platform/kernel';
 import {
   AnonymizationSweepError,
-  CustomerDeletionService,
+  CustomerAnonymizationService,
   HISTORY_REDACTION_BATCH_SIZE,
   HISTORY_REDACTION_RULES_VERSION,
-  retentionCutoff,
   type AnonymizedHistoryDeps,
-} from './customer-deletion-service.js';
-import type { CustomerAuthorityService } from './customer-authority-service.js';
+} from './customer-anonymization-service.js';
 
 /**
  * Issue #800 — the order of the anonymisation sweep, without a database.
@@ -101,14 +100,12 @@ function harness(failAt: { step: Step; error: Error } | null = null) {
       return 1;
     },
   };
-  const service = new CustomerDeletionService(
+  const service = new CustomerAnonymizationService(
     // The work list is the read port's since `specs/186-aggregate-ports/`.
     accountWrites as unknown as CustomerAccountReadPort,
     accountWrites,
     personalOrganizations,
-    {} as CustomerAuthorityService,
     addresses,
-    async () => 365,
     carts,
     emailDeliveries,
     NO_HISTORY,
@@ -116,7 +113,7 @@ function harness(failAt: { step: Step; error: Error } | null = null) {
   return { service, calls, probed };
 }
 
-describe('CustomerDeletionService.sweep (issue #800)', () => {
+describe('CustomerAnonymizationService.sweep (issue #800)', () => {
   it('U-1 — runs organisation, then addresses, then carts, then e-mail deliveries, then the account, per account', async () => {
     const { service, calls } = harness();
     expect(await service.sweep(0, new Date())).toBe(2);
@@ -163,7 +160,7 @@ describe('CustomerDeletionService.sweep (issue #800)', () => {
  * as incompletely scrubbed, each once. Every subject goes through the same
  * cascade, so the finish is the convergent re-run #800 already made safe.
  */
-describe('CustomerDeletionService.sweep — subjects an earlier rule left unfinished (issue #923)', () => {
+describe('CustomerAnonymizationService.sweep — subjects an earlier rule left unfinished (issue #923)', () => {
   type Member = { id: string; anonymized: boolean };
 
   function residualHarness(options: {
@@ -210,14 +207,12 @@ describe('CustomerDeletionService.sweep — subjects an earlier rule left unfini
         return options.incomplete;
       },
     } as unknown as PersonalOrganizationPort;
-    const service = new CustomerDeletionService(
+    const service = new CustomerAnonymizationService(
       // The work list is the read port's since `specs/186-aggregate-ports/`.
       { ...accountWrites, ...accounts } as unknown as CustomerAccountReadPort,
       accountWrites,
       personalOrganizations,
-      {} as CustomerAuthorityService,
       { anonymizeForOrganization: async () => 0 },
-      async () => 365,
       // Issue #920 — `carts`' step; these harnesses seed no cart.
       { anonymizeForCustomerAccount: async () => 0 },
       // Issue #928 — `email`'s step.
@@ -309,12 +304,12 @@ describe('CustomerDeletionService.sweep — subjects an earlier rule left unfini
   );
 });
 
-describe('CustomerDeletionService.hasDue (issue #857)', () => {
+describe('CustomerAnonymizationService.hasDue (issue #857)', () => {
   it('U-4 — asks the owner of the table about the same cutoff the sweep lists by', async () => {
     const { service, calls, probed } = harness();
     const now = new Date('2026-11-07T12:00:00.000Z');
     expect(await service.hasDue(30, now)).toBe(true);
-    expect(probed).toEqual([retentionCutoff(30, now)]);
+    expect(probed).toEqual([customerDeletionCutoff(30, now)]);
     // A question, not a pass.
     expect(calls).toEqual([]);
   });
@@ -347,14 +342,12 @@ describe('CustomerDeletionService.hasDue (issue #857)', () => {
         return options.orgs;
       },
     } as unknown as PersonalOrganizationPort;
-    const service = new CustomerDeletionService(
+    const service = new CustomerAnonymizationService(
       // The work list is the read port's since `specs/186-aggregate-ports/`.
       accountWrites as unknown as CustomerAccountReadPort,
       accountWrites,
       personalOrganizations,
-      {} as CustomerAuthorityService,
       { anonymizeForOrganization: async () => 0 },
-      async () => 365,
       // Issue #920 — `carts`' step; these harnesses seed no cart.
       { anonymizeForCustomerAccount: async () => 0 },
       // Issue #928 — `email`'s step; a question runs no step.
@@ -400,7 +393,7 @@ describe('CustomerDeletionService.hasDue (issue #857)', () => {
  * stays the one fact that says the subject is finished. A throw at step 3
  * leaves the account due, and the next tick finishes it.
  */
-describe("CustomerDeletionService.sweep — the subject's audit history (issue #844)", () => {
+describe("CustomerAnonymizationService.sweep — the subject's audit history (issue #844)", () => {
   const ACCOUNT = '00000000-0000-4000-8000-000000844001';
   const PERSONAL_ORG = '00000000-0000-4000-8000-000000844002';
   const ADDRESS_LIVE = '00000000-0000-4000-8000-000000844003';
@@ -457,19 +450,17 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
       },
       organizations: { findById: async () => null },
     };
-    const service = new CustomerDeletionService(
+    const service = new CustomerAnonymizationService(
       // The work list is the read port's since `specs/186-aggregate-ports/`.
       accountWrites as unknown as CustomerAccountReadPort,
       accountWrites,
       personalOrganizations,
-      {} as CustomerAuthorityService,
       {
         anonymizeForOrganization: async () => {
           calls.push('addresses');
           return 0;
         },
       },
-      async () => 365,
       {
         anonymizeForCustomerAccount: async () => {
           calls.push('carts');
@@ -557,7 +548,7 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
  * the anonymized accounts below {@link HISTORY_REDACTION_RULES_VERSION} in
  * bounded batches, and runs the history step and the version write only.
  */
-describe('CustomerDeletionService.sweep — history redacted under older rules (issue #3585)', () => {
+describe('CustomerAnonymizationService.sweep — history redacted under older rules (issue #3585)', () => {
   const ORG = (id: string) => `00000000-0000-4000-8000-0000035850${id.slice(-2)}`;
 
   function reRedactionHarness(options: {
@@ -628,18 +619,16 @@ describe('CustomerDeletionService.sweep — history redacted under older rules (
         },
       },
     };
-    const service = new CustomerDeletionService(
+    const service = new CustomerAnonymizationService(
       accountWrites as unknown as CustomerAccountReadPort,
       accountWrites,
       personalOrganizations,
-      {} as CustomerAuthorityService,
       {
         anonymizeForOrganization: async (organizationId: string) => {
           calls.push(`addresses:${organizationId}`);
           return 0;
         },
       },
-      async () => 365,
       {
         anonymizeForCustomerAccount: async (id: string) => {
           calls.push(`carts:${id}`);
@@ -725,7 +714,7 @@ describe('CustomerDeletionService.sweep — history redacted under older rules (
   });
 });
 
-describe('CustomerDeletionService.hasDue — history redacted under older rules (issue #3585)', () => {
+describe('CustomerAnonymizationService.hasDue — history redacted under older rules (issue #3585)', () => {
   function probe(options: { accountsDue: boolean; history: boolean; orgs: boolean }) {
     const asked: Array<[string, unknown]> = [];
     const accounts = {
@@ -744,13 +733,11 @@ describe('CustomerDeletionService.hasDue — history redacted under older rules 
         return options.orgs;
       },
     } as unknown as PersonalOrganizationPort;
-    const service = new CustomerDeletionService(
+    const service = new CustomerAnonymizationService(
       accounts,
       {} as CustomerAccountCommandPort,
       personalOrganizations,
-      {} as CustomerAuthorityService,
       { anonymizeForOrganization: async () => 0 },
-      async () => 365,
       { anonymizeForCustomerAccount: async () => 0 },
       { anonymizeForRecipient: async () => 0 },
       NO_HISTORY,

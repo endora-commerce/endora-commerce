@@ -4,12 +4,13 @@ import { CommandRefusedError } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
-import { AnonymizationSweepError } from '../services/customer-deletion-service.js';
+import { AnonymizationSweepError } from '../services/customer-anonymization-service.js';
 import {
   ANONYMIZATION_SWEEP_EVERY_MS,
   ANONYMIZATION_SWEEP_QUEUE,
   ANONYMIZATION_SWEEP_SCHEDULER_ID,
   ANONYMIZATION_SWEEP_SCOPE_REASON,
+  FORMER_ANONYMIZATION_SWEEP_QUEUE,
   AnonymizationSweepWorker,
   ensureAnonymizationSweepSchedule,
   runAnonymizationSweepTick,
@@ -27,12 +28,21 @@ import {
  * job end to end is `backend/test/integration/customers/anonymization-schedule.test.ts`.
  */
 const bull = vi.hoisted(() => ({
-  queues: [] as Array<{ name: string; upsertJobScheduler: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
+  queues: [] as Array<{
+    name: string;
+    upsertJobScheduler: ReturnType<typeof vi.fn>;
+    obliterate: ReturnType<typeof vi.fn>;
+    close: ReturnType<typeof vi.fn>;
+  }>,
+  obliterateFails: false,
   workers: [] as Array<{ name: string; processor: () => Promise<unknown>; options: Record<string, unknown> }>,
 }));
 vi.mock('bullmq', () => ({
   Queue: class {
     readonly upsertJobScheduler = vi.fn(async () => undefined);
+    readonly obliterate = vi.fn(async () => {
+      if (bull.obliterateFails) throw new Error('redis is busy');
+    });
     readonly close = vi.fn(async () => undefined);
     constructor(readonly name: string) {
       bull.queues.push(this);
@@ -51,9 +61,9 @@ vi.mock('bullmq', () => ({
 
 const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() });
 
-describe('customers anonymization sweep schedule (#677)', () => {
+describe('customer_accounts anonymization sweep schedule (#677)', () => {
   it('names a queue BullMQ accepts, and fires once a day', () => {
-    expect(ANONYMIZATION_SWEEP_QUEUE).toBe('customers.anonymization.sweep');
+    expect(ANONYMIZATION_SWEEP_QUEUE).toBe('customer_accounts.anonymization-sweep');
     expect(ANONYMIZATION_SWEEP_QUEUE).not.toContain(':');
     expect(ANONYMIZATION_SWEEP_SCHEDULER_ID).not.toContain(':');
     expect(ANONYMIZATION_SWEEP_EVERY_MS).toBe(24 * 60 * 60 * 1000);
@@ -97,13 +107,19 @@ describe('customers anonymization sweep schedule (#677)', () => {
     });
 
     expect(started).toBe(true);
-    expect(bull.queues.map((queue) => queue.name)).toEqual([ANONYMIZATION_SWEEP_QUEUE]);
+    // Issue #3955 — the queue `customers` ran the sweep on goes first, its schedule with it.
+    expect(bull.queues.map((queue) => queue.name)).toEqual([FORMER_ANONYMIZATION_SWEEP_QUEUE, ANONYMIZATION_SWEEP_QUEUE]);
+    const [former, current] = bull.queues;
+    expect(former?.obliterate).toHaveBeenCalledWith({ force: true });
+    expect(former?.upsertJobScheduler).not.toHaveBeenCalled();
+    expect(former?.close).toHaveBeenCalledTimes(1);
+    expect(current?.obliterate).not.toHaveBeenCalled();
     expect(bull.workers.map((worker) => worker.name)).toEqual([ANONYMIZATION_SWEEP_QUEUE]);
     // The consumer reaches the platform's worker seam, which is what stops it with the module.
     expect(attach).toHaveBeenCalledTimes(1);
     expect(attach).toHaveBeenCalledWith(bull.workers[0]);
     expect(bull.workers[0]?.options).toMatchObject({ concurrency: 1 });
-    expect(bull.queues[0]?.upsertJobScheduler).toHaveBeenCalledWith(
+    expect(current?.upsertJobScheduler).toHaveBeenCalledWith(
       ANONYMIZATION_SWEEP_SCHEDULER_ID,
       { every: ANONYMIZATION_SWEEP_EVERY_MS },
       { name: 'sweep', data: {} },
@@ -111,7 +127,29 @@ describe('customers anonymization sweep schedule (#677)', () => {
     // The queue closes with the application.
     expect(closers).toHaveLength(1);
     await closers[0]?.();
+    expect(current?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts all the same when the former queue cannot be removed, and says so', async () => {
+    bull.queues.length = 0;
+    bull.obliterateFails = true;
+    const log = logger();
+    try {
+      const started = await startAnonymizationSweep({
+        sweeper: { hasDue: async () => false, sweep: async () => 0 },
+        log,
+        processRunsWorkers: true,
+        moduleQueueRedis: {} as never,
+        attach: vi.fn(),
+        onClose: vi.fn(),
+      });
+      expect(started).toBe(true);
+    } finally {
+      bull.obliterateFails = false;
+    }
+    expect(log.warn).toHaveBeenCalledTimes(1);
     expect(bull.queues[0]?.close).toHaveBeenCalledTimes(1);
+    expect(bull.queues[1]?.upsertJobScheduler).toHaveBeenCalledTimes(1);
   });
 
   it('the schedule is one module-wide scheduler under a stable id, so every boot of every replica upserts the same one', async () => {
@@ -120,7 +158,7 @@ describe('customers anonymization sweep schedule (#677)', () => {
     await ensureAnonymizationSweepSchedule({ upsertJobScheduler } as never);
     expect(upsertJobScheduler).toHaveBeenCalledTimes(2);
     expect(upsertJobScheduler.mock.calls[0]).toEqual([
-      'customers.anonymization.sweep',
+      'customer_accounts.anonymization-sweep',
       { every: 86_400_000 },
       { name: 'sweep', data: {} },
     ]);

@@ -6,7 +6,7 @@ import {
   rethrowIfModuleDisabled,
   type PlatformLogger,
 } from '@endora-commerce/platform/kernel';
-import { AnonymizationSweepError, type CustomerDeletionService } from '../services/customer-deletion-service.js';
+import { AnonymizationSweepError, type CustomerAnonymizationService } from '../services/customer-anonymization-service.js';
 
 /**
  * AnonymizationSweepWorker — repeatable job that permanently anonymizes
@@ -19,7 +19,7 @@ import { AnonymizationSweepError, type CustomerDeletionService } from '../servic
  */
 export class AnonymizationSweepWorker {
   constructor(
-    private readonly deletion: CustomerDeletionService,
+    private readonly anonymization: Pick<CustomerAnonymizationService, 'hasDue' | 'sweep'>,
     private readonly resolveRetentionDays: () => Promise<number>,
   ) {}
 
@@ -30,24 +30,19 @@ export class AnonymizationSweepWorker {
    */
   async hasDue(now: Date = new Date()): Promise<boolean> {
     const retentionDays = await this.resolveRetentionDays();
-    return this.deletion.hasDue(retentionDays, now);
+    return this.anonymization.hasDue(retentionDays, now);
   }
 
   async sweep(now: Date = new Date()): Promise<number> {
     const retentionDays = await this.resolveRetentionDays();
-    return this.deletion.sweep(retentionDays, now);
+    return this.anonymization.sweep(retentionDays, now);
   }
 }
 
 /**
- * The clock for the retention sweep (issue #677).
- *
- * `AnonymizationSweepWorker.sweep()` was built, exposed on the module's handle
- * and documented as what scrubs a deleted account once
- * `customers.deletion_retention_days` has elapsed — and nothing ever called
- * it, so a deleted account kept its personal data indefinitely and
- * `customer_account.anonymized.v1` was announced by no instance. What follows
- * is the missing caller, on the `quote_requests` expiry sweep's pattern.
+ * The clock for the retention sweep (issue #677). It is this module's since
+ * issue #3955: `customers`, which ran it before, can be switched off, and a
+ * deleted account is anonymized on time all the same.
  *
  * **BullMQ is the clock and nothing more.** One module-wide Job Scheduler, under
  * a stable id, fires once a day and its job carries no data: what is due is
@@ -60,13 +55,15 @@ export class AnonymizationSweepWorker {
  * in days, on a 365-day default.
  */
 
-export const ANONYMIZATION_SWEEP_QUEUE = 'customers.anonymization.sweep';
-export const ANONYMIZATION_SWEEP_SCHEDULER_ID = 'customers.anonymization.sweep';
+export const ANONYMIZATION_SWEEP_QUEUE = 'customer_accounts.anonymization-sweep';
+export const ANONYMIZATION_SWEEP_SCHEDULER_ID = 'customer_accounts.anonymization-sweep';
+/** The queue `customers` ran the sweep on before issue #3955; see {@link removeFormerAnonymizationSweepQueue}. */
+export const FORMER_ANONYMIZATION_SWEEP_QUEUE = 'customers.anonymization.sweep';
 /** Once a day. */
 export const ANONYMIZATION_SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export const ANONYMIZATION_SWEEP_SCOPE_REASON =
-  'customers: anonymize soft-deleted accounts past the retention window';
+  'customer_accounts: anonymize soft-deleted accounts past the retention window';
 
 export type AnonymizationSweepJobData = Record<string, never>;
 
@@ -89,7 +86,7 @@ export interface AnonymizationSweepDeps {
  * question and is re-thrown.
  *
  * A failed sweep is logged and **re-thrown**, so the job is recorded as failed:
- * `CustomerDeletionService.sweep` anonymizes every account it can and then
+ * `CustomerAnonymizationService.sweep` anonymizes every account it can and then
  * throws once, naming the ids that failed, for exactly that purpose. The job is
  * not retried; the next tick is the retry, and the failed accounts are still
  * due. A module switched off underneath the sweep is re-thrown as it is
@@ -107,14 +104,14 @@ export async function runAnonymizationSweepTick(deps: AnonymizationSweepDeps): P
   try {
     const anonymized = await enterSystemScope(ANONYMIZATION_SWEEP_SCOPE_REASON, () => deps.sweeper.sweep());
     if (anonymized > 0) {
-      deps.log.info({ anonymized }, 'customers: anonymization sweep finished');
+      deps.log.info({ anonymized }, 'customer_accounts: anonymization sweep finished');
     }
   } catch (error) {
     rethrowIfModuleDisabled(error);
     logAdmissionRefusals(deps.log, error);
     deps.log.warn(
       { error: error instanceof Error ? error.message : String(error) },
-      'customers: the anonymization sweep failed; the next tick retries',
+      'customer_accounts: the anonymization sweep failed; the next tick retries',
     );
     throw error;
   }
@@ -126,7 +123,8 @@ export async function runAnonymizationSweepTick(deps: AnonymizationSweepDeps): P
  * deployment's deliberate hold (a legal hold). Retrying daily cannot lift it,
  * so each refused subject is logged at `error` — the account id and the
  * refusal code, nothing else — and the tick still fails as any failed tick
- * does. Logs only: no audit entry, no metric, no admin notice (owner ruling
+ * does. The message keeps the name it had while `customers` ran the sweep, for
+ * the alerts that look for it. Logs only: no audit entry, no metric, no admin notice (owner ruling
  * of 2026-12-03, point (b)).
  */
 function logAdmissionRefusals(log: PlatformLogger, error: unknown): void {
@@ -176,6 +174,40 @@ export async function ensureAnonymizationSweepSchedule(
 }
 
 /**
+ * Removes the queue `customers` ran the sweep on, its schedule included, so an
+ * upgraded shop keeps one schedule. Nothing consumes that queue any more.
+ * `obliterate({ force: true })` takes it whole and does nothing where it is
+ * already gone, so every boot may run it. A failure is logged and does not stop
+ * the boot; the next one tries again.
+ *
+ * It can go once every instance has booted a release that runs it.
+ */
+export async function removeFormerAnonymizationSweepQueue(input: {
+  readonly redis: Redis;
+  readonly log: PlatformLogger;
+  readonly prefix?: string;
+}): Promise<void> {
+  const queue = new Queue(FORMER_ANONYMIZATION_SWEEP_QUEUE, {
+    connection: input.redis,
+    // BullMQ writes the queue's `meta` hash from the constructor, unawaited; one
+    // landing after `obliterate` would leave the key behind, so write none.
+    skipMetasUpdate: true,
+    ...(input.prefix !== undefined ? { prefix: input.prefix } : {}),
+  });
+  try {
+    // command-coverage-ignore: Redis-only. The former queue of this same job; no database row is written.
+    await queue.obliterate({ force: true });
+  } catch (error) {
+    input.log.warn(
+      { err: error },
+      `customer_accounts: could not remove the former queue ${FORMER_ANONYMIZATION_SWEEP_QUEUE}; the next boot tries again`,
+    );
+  } finally {
+    await queue.close();
+  }
+}
+
+/**
  * Build and start the consumer — where the host says this process runs one.
  *
  * A consumer is built only when the process consumes queues
@@ -184,9 +216,8 @@ export async function ensureAnonymizationSweepSchedule(
  * `sweep()` directly.
  *
  * `attach` is the platform's worker seam — `ctx.worker` — which is what puts
- * the consumer in the registry the platform reconciles and stops, so while
- * `customers` is switched off no tick runs; `onClose` registers the queue's own
- * shutdown. `queuePrefix` is BullMQ's key prefix and is left alone in
+ * the consumer in the registry the platform reconciles and stops; `onClose`
+ * registers the queue's own shutdown. `queuePrefix` is BullMQ's key prefix and is left alone in
  * production: a test that shares a Redis with other runs sets one of its own.
  * Answers whether a consumer was started.
  */
@@ -201,6 +232,11 @@ export async function startAnonymizationSweep(
 ): Promise<boolean> {
   const { processRunsWorkers, moduleQueueRedis, queuePrefix } = input;
   if (!processRunsWorkers || moduleQueueRedis === undefined) return false;
+  await removeFormerAnonymizationSweepQueue({
+    redis: moduleQueueRedis,
+    log: input.log,
+    ...(queuePrefix !== undefined ? { prefix: queuePrefix } : {}),
+  });
   const queue = createAnonymizationSweepQueue(moduleQueueRedis, queuePrefix);
   input.onClose(async () => {
     await queue.close();

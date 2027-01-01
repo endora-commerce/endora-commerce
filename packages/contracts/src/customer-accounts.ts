@@ -86,6 +86,24 @@ export const CustomerAccountBlockedEventV1Schema = z
   .strict();
 export type CustomerAccountBlockedEventV1 = z.infer<typeof CustomerAccountBlockedEventV1Schema>;
 
+/**
+ * The setting that says for how many days a deleted account can be restored before it is anonymized.
+ * `customer_accounts` declares it and anonymizes by it; `customers` refuses a later restore by it. The code
+ * keeps the name it had while `customers` declared it, and so does an operator's stored value.
+ */
+export const CUSTOMER_DELETION_RETENTION_DAYS_SETTING = 'customers.deletion_retention_days';
+
+/** Its default, for a shop where the setting is not registered yet. */
+export const DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS = 365;
+
+/**
+ * The instant before which a deletion is past the retention window. The anonymization and the restore both
+ * ask it, so they cannot disagree about an account.
+ */
+export function customerDeletionCutoff(retentionDays: number, now: Date): Date {
+  return new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
+}
+
 /** `customer_account.deleted` or `customer_account.remove_member` committed: the account is soft-deleted. */
 export const CUSTOMER_ACCOUNT_DELETED_EVENT = 'customer_account.deleted.v1';
 

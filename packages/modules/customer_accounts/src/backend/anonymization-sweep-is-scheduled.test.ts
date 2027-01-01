@@ -91,7 +91,7 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
   return { attached, sweep };
 }
 
-describe('customers — the anonymization sweep is scheduled by the module’s own composition (#677)', () => {
+describe('customer_accounts — the anonymization sweep is scheduled by the module’s own composition (#677)', () => {
   it('in a process that consumes queues: a consumer of the sweep queue reaches ctx.worker, and the scheduler is installed', async () => {
     const { attached, sweep } = await composeAndMountRoutes({ processRunsWorkers: true, moduleQueueRedis: {} });
 

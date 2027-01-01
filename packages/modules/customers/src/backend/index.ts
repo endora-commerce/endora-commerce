@@ -2,21 +2,19 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import type { AuditPort, AuditRedactionPort } from '@endora-commerce/platform/kernel';
+import type { AuditPort } from '@endora-commerce/platform/kernel';
 import {
   type PersonalOrganizationReadPort, ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
   Actor,
   AddressReadPort,
-  AddressServicePort,
   AdminI18nTranslatePort,
   AdminSearchProviderRegistryPort,
   AdminRolePort,
   AdminUserReadPort,
   AuthSessionPort,
   AuthSessionReadPort,
-  CartAnonymizationPort,
   CartQueryPort,
   CustomFieldListFilterPort,
   CustomFieldDefinitionReadPort,
@@ -33,7 +31,6 @@ import type {
   CustomerPasswordResetPort,
   DefaultPreferencePort,
   EmailDefaultsRegistryPort,
-  EmailDeliveryAnonymizationPort,
   EmailMailerPort,
   ImpersonationPort,
   OrderListPort,
@@ -44,7 +41,6 @@ import type {
   OrganizationRoleReadPort,
   CustomerEmailVerificationPort,
   CustomerSignInCompletionPort,
-  PersonalOrganizationPort,
   RfqCustomerPort,
   CommunicationConsentPort,
   TemplateEmailPort,
@@ -70,7 +66,6 @@ import type { SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { CUSTOMERS_SETTING_CODES } from '../manifest.js';
 import { customersModule, type CustomersModuleOptions } from './plugin.js';
 import { removeRetiredAddressBookQueue } from './workers/retired-address-book-queue.js';
-import { startAnonymizationSweep } from './workers/anonymization-sweep-worker.js';
 import { ADMIN_PASSWORD_RESET_DEFAULT } from './email-templates/transactional-defaults.js';
 import { ADMIN_PASSWORD_RESET_EMAIL_CODE } from './services/admin-password-reset-email.js';
 
@@ -119,7 +114,6 @@ import { ADMIN_PASSWORD_RESET_EMAIL_CODE } from './services/admin-password-reset
 export interface CustomersCradle {
   readonly emFactory: () => EntityManager;
   /** Platform-owned, beside the writer (issue #844); the retention sweep's. */
-  readonly auditRedactionService: AuditRedactionPort;
   /** The kernel's audit port: the customer's change history (issue #3627). */
   readonly auditLogService: AuditPort;
   readonly settingsReadPort: SettingsReadPort;
@@ -288,10 +282,9 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     customers: ctx
       .asFunction(
-        ({ emFactory, auditRedactionService, auditLogService }: CustomersCradle) =>
+        ({ emFactory, auditLogService }: CustomersCradle) =>
           customersModule({
             emFactory,
-            auditRedactionService,
             // Every one of these is another module's gated port and is stored by
             // the constructor, so a singleton may not hold one directly.
             // Feature 075, Phase C (issue #195) — `customerAuthPort` rather
@@ -358,7 +351,6 @@ export function registerModule(ctx: ModuleContext): void {
             // customer's one address book (`specs/173-b2c-address-book-merge/`).
             addressReadPort: lazyPort<AddressReadPort>(ctx, 'addressReadPort'),
             // …and its write: the retention sweep anonymizes with it (OD-7).
-            addressServicePort: lazyPort<AddressServicePort>(ctx, 'addressServicePort'),
             customFieldValues: lazyPort<CustomFieldValuePort>(ctx, 'customFieldValueService'),
             // `specs/193-admin-form-extensions/` D-300.56 — the definitions
             // `validateAndMerge` reads, for what `extensions` means on the write.
@@ -401,13 +393,6 @@ export function registerModule(ctx: ModuleContext): void {
             // each from an import of the owner's directory. Both are gated
             // ports, so a singleton may not hold one directly.
             cartQueryPort: lazyPort<CartQueryPort>(ctx, 'cartQueryPort'),
-            // Issue #920 — and its step in the anonymisation sweep.
-            cartAnonymizationPort: lazyPort<CartAnonymizationPort>(ctx, 'cartAnonymizationPort'),
-            // Issue #928 — `email`'s step: the records of the e-mails sent to the account.
-            emailDeliveryAnonymizationPort: lazyPort<EmailDeliveryAnonymizationPort>(
-              ctx,
-              'emailDeliveryAnonymizationPort',
-            ),
             impersonationPort: lazyPort<ImpersonationPort>(ctx, 'impersonationPort'),
             // `auth`'s read over the session table, for the online-customers
             // panel — the last thing in this module that named `Session`.
@@ -462,7 +447,7 @@ export function registerModule(ctx: ModuleContext): void {
                 'request',
               ),
             resolveDeletionRetentionDays: () =>
-              readChannelSetting(CUSTOMERS_SETTING_CODES.DELETION_RETENTION_DAYS, z.number(), 365),
+              readChannelSetting(CUSTOMER_DELETION_RETENTION_DAYS_SETTING, z.number(), DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS),
             resolvePresenceFreshnessMinutes: () =>
               readChannelSetting(
                 CUSTOMERS_SETTING_CODES.PRESENCE_FRESHNESS_MINUTES,
@@ -488,22 +473,6 @@ export function registerModule(ctx: ModuleContext): void {
       log: ctx.log,
     });
 
-    // The clock of the retention sweep (issue #677): a daily Job Scheduler and
-    // its consumer. Until this call existed nothing ran
-    // `AnonymizationSweepWorker.sweep()` at all, so a deleted account kept its
-    // personal data past `customers.deletion_retention_days` indefinitely.
-    // Attached through `ctx.worker`, so no tick runs while this module is off,
-    // and only where this process consumes queues.
-    await startAnonymizationSweep({
-      processRunsWorkers: cradle().processRunsWorkers,
-      moduleQueueRedis: cradle().moduleQueueRedis,
-      sweeper: cradle().customers.handle().anonymizationSweepWorker,
-      log: ctx.log,
-      attach: (worker) => ctx.worker(worker, { logger: app.log }),
-      onClose: (close) => {
-        app.addHook('onClose', close);
-      },
-    });
   });
 
   /**

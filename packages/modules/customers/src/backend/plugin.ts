@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditRedactionPort, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import type { SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { CustomerRegistrationService } from './services/customer-registration-service.js';
 import { CustomerDefaultsService } from './services/customer-defaults-service.js';
 import {
@@ -12,16 +12,12 @@ import { CustomerAdminQueryService } from './services/customer-admin-query-servi
 import { CustomerOrgAssignmentService } from './services/customer-org-assignment-service.js';
 import { CustomerDeletionService } from './services/customer-deletion-service.js';
 import { CustomerPresenceService } from './services/customer-presence-service.js';
-import { AnonymizationSweepWorker } from './workers/anonymization-sweep-worker.js';
 import type {
   PersonalOrganizationReadPort,
   AddressReadPort,
-  AddressServicePort,
   AuthSessionPort,
   AuthSessionReadPort,
-  CartAnonymizationPort,
   CartQueryPort,
-  EmailDeliveryAnonymizationPort,
   CustomFieldDefinitionReadPort,
   CustomFieldValuePort,
   CustomerAccountAdminSearchPort,
@@ -43,7 +39,6 @@ import type {
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
-  PersonalOrganizationPort,
   CustomerEmailVerificationPort,
   CustomerSignInCompletionPort,
   RfqCustomerPort,
@@ -150,7 +145,6 @@ export interface CustomersModuleOptions {
    * retention sweep cascades onto.
    */
   organizationDetailsPort: OrganizationDetailsPort;
-  personalOrganizationPort: PersonalOrganizationPort;
   customerSignInCompletionPort: CustomerSignInCompletionPort;
   customerEmailVerificationPort: CustomerEmailVerificationPort;
   /**
@@ -168,12 +162,6 @@ export interface CustomersModuleOptions {
    * customer's one address book since `specs/173-b2c-address-book-merge/`.
    */
   addressReadPort: AddressReadPort;
-  /**
-   * `addresses`' published write (`specs/173-b2c-address-book-merge/` OD-7):
-   * the retention sweep anonymizes a scrubbed personal Organization's
-   * addresses with it.
-   */
-  addressServicePort: AddressServicePort;
   /**
    * Which organizations the acting staff member may see —
    * `organizations`' `organizationSalesRepScopePort` (issue #108).
@@ -215,11 +203,6 @@ export interface CustomersModuleOptions {
   /** What the customer's change history is read from (issue #3627). */
   history: CustomersAdminDeps['history'];
   /**
-   * The platform-owned audit redaction (issue #844): the retention sweep
-   * erases the anonymised subject's audit history through it.
-   */
-  auditRedactionService: AuditRedactionPort;
-  /**
    * `quick_order`'s ordering defaults, which the customer-detail screen and
    * self-service profile render and edit (issue #216).
    *
@@ -246,16 +229,6 @@ export interface CustomersModuleOptions {
    * `CartQueryService` from an import of that module's directory (feature 075).
    */
   cartQueryPort: CartQueryPort;
-  /**
-   * `carts`' step in the anonymisation sweep (issue #920): the reasons
-   * operators and approvers wrote about the account's carts are erased.
-   */
-  cartAnonymizationPort: CartAnonymizationPort;
-  /**
-   * `email`'s step in the anonymisation sweep (issue #928): the records of the
-   * e-mails sent to the account lose the address, the subject and the envelope.
-   */
-  emailDeliveryAnonymizationPort: EmailDeliveryAnonymizationPort;
   /** Base URL for the storefront set-password link in reset emails. */
   storefrontAddressFor: CustomersAdminDeps['storefrontAddressFor'];
   /** Feature 167 — the channel admin-sent storefront links are composed for (system default). */
@@ -291,7 +264,6 @@ export interface CustomersModuleOptions {
 
 export interface CustomersModuleHandle {
   registrationService: CustomerRegistrationService;
-  anonymizationSweepWorker: AnonymizationSweepWorker;
   /**
    * Exposed so the sales-rep scope this module *uses* can be asserted (issue
    * #108). The defect it closes was invisible to `tsc` and to every route test,
@@ -343,18 +315,8 @@ export function customersModule(options: CustomersModuleOptions): {
   const deletionService = new CustomerDeletionService(
     options.customerAccountReadPort,
     options.customerAccountCommandPort,
-    options.personalOrganizationPort,
     authorityService,
-    options.addressServicePort,
     options.resolveDeletionRetentionDays,
-    options.cartAnonymizationPort,
-    options.emailDeliveryAnonymizationPort,
-    {
-      redaction: options.auditRedactionService,
-      addressReads: options.addressReadPort,
-      // Issue #3585 — the personal organization of an account anonymized under older rules.
-      organizations: options.organizationDetailsPort,
-    },
   );
   const presenceService = new CustomerPresenceService(
     {
@@ -366,10 +328,6 @@ export function customersModule(options: CustomersModuleOptions): {
     options.customerAccountReadPort,
   );
   const passwordResetService = options.passwordResetService;
-  const anonymizationSweepWorker = new AnonymizationSweepWorker(
-    deletionService,
-    options.resolveDeletionRetentionDays,
-  );
 
   const plugin: ModuleAttach = async (app) => {
     await registerCustomersRegisterRoutes(app, {
@@ -423,6 +381,6 @@ export function customersModule(options: CustomersModuleOptions): {
 
   return {
     plugin,
-    handle: () => ({ registrationService, anonymizationSweepWorker, authorityService }),
+    handle: () => ({ registrationService, authorityService }),
   };
 }
