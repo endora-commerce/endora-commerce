@@ -13,6 +13,7 @@ import {
   makeAbandonStockSettlementCommand,
   makeConfirmStockSettlementItemsCommand,
   makeFinishStockSettlementPreviewCommand,
+  makeRecordStockSettlementProgressCommand,
   makeRecordStockSettlementBatchCommand,
   makeStartStockSettlementCommand,
   StockSettlementOpenError,
@@ -232,6 +233,9 @@ export class OrderStockSettlementPreviewService {
       const batch = await this.nextBatch(em, sentCodes, after, upperBound);
       const port = this.deps.reservationApply();
       if (batch.cursor === null) {
+        // Issue #3964 — the totals read every item and write nothing until the finish: they start from a
+        // moment recorded now, so that long totals are not taken for a stall.
+        await this.deps.commandBus.run(makeRecordStockSettlementProgressCommand(settlementId, 'previewing'));
         const total = await port.totalSentBeforeUpgrade(em, { moves: await this.movesOf(em, settlementId) });
         // Recorded or not — another run may have finished it, or recorded a batch meanwhile — the
         // settlement is read again.

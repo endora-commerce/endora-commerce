@@ -4,6 +4,7 @@ import type { InventoryReservationApplyPort } from '@endora-commerce/mod-invento
 import {
   makeApplyStockSettlementBatchCommand,
   makeClearStockSettlementErrorCommand,
+  makeRecordStockSettlementProgressCommand,
   makeFinishStockSettlementApplyCommand,
   makeRecordStockSettlementErrorCommand,
   makeAnnounceStockSettlementCommand,
@@ -100,9 +101,6 @@ export class OrderStockSettlementApplyService {
     if (first.status === 'previewed') {
       const started = await this.deps.commandBus.run(makeStartStockSettlementApplyCommand(settlementId));
       if ('recorded' in started && started.status !== 'applying') return { refused: 'not_previewed', settlementId, status: started.status };
-    } else if (first.lastError) {
-      // Issue #3964 — a new run of a failed apply: its earlier failure is no longer what the screen shows.
-      await this.deps.commandBus.run(makeClearStockSettlementErrorCommand(settlementId));
     }
     return { settlementId, status: 'applying' };
   }
@@ -122,6 +120,10 @@ export class OrderStockSettlementApplyService {
       if ('recorded' in started && started.status !== 'applying') {
         return started.status === 'finished' ? this.announce(settlementId) : { refused: 'not_previewed', settlementId, status: started.status };
       }
+    } else if (first.lastError) {
+      // Issue #3964 — this run carries on after a failed batch: the failure is no longer what the
+      // screen shows. Cleared here, by the run, so that a start whose job was never queued keeps it.
+      await this.deps.commandBus.run(makeClearStockSettlementErrorCommand(settlementId));
     }
 
     const sentCodes = await this.deps.stockSettings.sentStatusCodes();
@@ -135,6 +137,9 @@ export class OrderStockSettlementApplyService {
 
       const orderIds = await this.nextBatch(em, settlementId);
       if (orderIds.length === 0) {
+        // Issue #3964 — the finish counts every item and writes only at its end: it starts from a moment
+        // recorded now, so that a long finish is not taken for a stall.
+        await this.deps.commandBus.run(makeRecordStockSettlementProgressCommand(settlementId, 'applying'));
         await this.deps.commandBus.run(makeFinishStockSettlementApplyCommand(settlementId));
         continue;
       }

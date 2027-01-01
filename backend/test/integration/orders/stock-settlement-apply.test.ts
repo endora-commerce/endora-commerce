@@ -921,18 +921,99 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect((await settlement(id)).last_error).toBe('injected after the write');
     expect((await settlement(id)).status).toBe('applying');
 
-    // Issue #3964 — "Continue applying" starts a new run: the earlier failure is cleared at once, before
-    // any batch, so the screen stops showing it; a new failure would be recorded again.
+    // Issue #3964 — "Continue applying" answers the start and leaves the failure: it is the queued run
+    // that clears it, when it starts and before any batch, so a job that never got queued leaves the
+    // failure on the screen; a new failure would be recorded again.
     expect(await inScope(() => applyOf(1).begin(id))).toEqual({ settlementId: id, status: 'applying' });
-    expect((await settlement(id)).last_error).toBeNull();
+    expect((await settlement(id)).last_error).toBe('injected after the write');
     expect((await settlement(id)).status).toBe('applying');
 
-    const resumed = await inScope(() => applyOf(1).apply(id));
+    let atFirstBatch: string | null | undefined;
+    const resumed = await inScope(() =>
+      applyOf(1, {
+        port: portAround(async (call, settle) => {
+          if (call === 1) atFirstBatch = (await settlement(id)).last_error;
+          return settle();
+        }),
+      }).apply(id),
+    );
+    expect(atFirstBatch).toBeNull();
     expect('refused' in resumed).toBe(false);
     for (const product of products) expect(await row(product.productId)).toEqual({ onHand: 8, reserved: 0 });
     for (const orderId of orders) expect(await repairs(orderId)).toHaveLength(1);
     expect((await settlement(id)).totals.applied).toMatchObject({ done: { consume: { allocations: 3, units: 6 } }, differsFromPreview: false });
     expect((await settlement(id)).last_error).toBeNull();
+  });
+
+  /** When the settlement's last step was recorded, as the database holds it. */
+  const progressAt = async (id: string): Promise<Date | null> =>
+    (await f.sql<{ at: string | null }>(`select "last_progress_at"::text as "at" from "order_stock_settlements" where "id" = ?`, [id])).map((r) => (r.at === null ? null : new Date(r.at)))[0]!;
+  const LONG_AGO = '2000-01-01T00:00:00.000Z';
+
+  it('records a step just before the preview counts its totals, which writes nothing while it runs (issue #3964)', async () => {
+    await sentOrder((await stocked(10)).productId, 2);
+    const cradle = h.container.cradle as Record<string, unknown>;
+    let failOnce = true;
+    let atTotal: Date | null | undefined;
+    let settlementId = '';
+    const preview = new OrderStockSettlementPreviewService({
+      emFactory: cradle['emFactory'] as never,
+      commandBus: cradle['commandBus'] as never,
+      history: cradle['auditLogService'] as never,
+      stockSettings: cradle['orderStockSettings'] as never,
+      isPresent: (moduleId: string) => effectiveState.isPresent(moduleId),
+      reservationApply: () => ({
+        classifySentBeforeUpgrade: realPort().classifySentBeforeUpgrade.bind(realPort()),
+        totalSentBeforeUpgrade: async (em: Parameters<InventoryReservationApplyPort['totalSentBeforeUpgrade']>[0], input: Parameters<InventoryReservationApplyPort['totalSentBeforeUpgrade']>[1]) => {
+          if (failOnce) {
+            failOnce = false;
+            throw new Error('injected before the totals');
+          }
+          atTotal = await progressAt(settlementId);
+          return realPort().totalSentBeforeUpgrade(em, input);
+        },
+      }),
+      batch: { orders: 1, lines: 2000 },
+    });
+    // Every batch recorded, then the totals failed: a preview left with nothing but its totals to count.
+    await expect(inScope(() => preview.preview())).rejects.toThrow('injected before the totals');
+    settlementId = (await f.sql<{ id: string }>(`select "id" from "order_stock_settlements" where "status" = 'previewing'`))[0]!.id;
+    await f.sql(`update "order_stock_settlements" set "last_progress_at" = ? where "id" = ?`, [LONG_AGO, settlementId]);
+
+    const before = Date.now();
+    const prepared = await inScope(() => preview.preview());
+    expect('refused' in prepared).toBe(false);
+    expect(atTotal, 'the moment the totals began to be counted').toBeInstanceOf(Date);
+    expect(atTotal!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it('records a step just before the apply finishes, which writes nothing while it counts (issue #3964)', async () => {
+    const orders = [await sentOrder((await stocked(10)).productId, 2), await sentOrder((await stocked(10)).productId, 2)];
+    const id = await prepare();
+    // An apply whose every batch is written and whose finish has not run: only the finish is left.
+    await inScope(() => applyOf(1).begin(id));
+    await f.sql(
+      `update "order_stock_settlement_items" set "state" = 'skipped' where "settlement_id" = ? and "order_id" = any(?::uuid[])`,
+      [id, `{${orders.join(',')}}`],
+    );
+    await f.sql(`update "order_stock_settlements" set "last_progress_at" = ? where "id" = ?`, [LONG_AGO, id]);
+
+    // What the finish found when it began: the moment before the Command after which it is finished.
+    let atFinish: Date | null | undefined;
+    const bus = (h.container.cradle as Record<string, unknown>)['commandBus'] as CommandBus;
+    const commandBus = {
+      run: async (command: Parameters<CommandBus['run']>[0]) => {
+        const at = await progressAt(id);
+        const result = await bus.run(command);
+        if (atFinish === undefined && (await settlement(id)).status === 'finished') atFinish = at;
+        return result;
+      },
+    } as unknown as CommandBus;
+    const before = Date.now();
+    await inScope(() => applyOf(1, { commandBus }).apply(id));
+    expect((await settlement(id)).status).toBe('finished');
+    expect(atFinish, 'the moment the finish began').toBeInstanceOf(Date);
+    expect(atFinish!.getTime()).toBeGreaterThanOrEqual(before - 1000);
   });
 
   it('races a live cancel, a live consume and a stock file on the same rows without taking anything twice or deadlocking', async () => {

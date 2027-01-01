@@ -620,8 +620,9 @@ export function makeRecordStockSettlementErrorCommand(settlementId: string, mess
 }
 
 /**
- * Issue #3964 — the operator starts a failed apply again: the failure it recorded is cleared at once,
- * so that the screen stops showing it while the new run has not reached a batch. A new failure is
+ * Issue #3964 — a new run of a failed apply has started: the failure it recorded is cleared before its
+ * first batch, so that the screen stops showing it. Run by the queued run itself, never by the start
+ * that queues it: a job that was never queued leaves the failure on the screen. A new failure is
  * recorded again. Only for a settlement still `applying` with a failure recorded.
  */
 export function makeClearStockSettlementErrorCommand(settlementId: string): Command<void> {
@@ -635,6 +636,26 @@ export function makeClearStockSettlementErrorCommand(settlementId: string): Comm
         settlement.lastError = null;
         await em.flush();
       }
+      return { result: undefined, skipAudit: true };
+    },
+  };
+}
+
+/**
+ * Issue #3964 — records that the settlement moved, just before a step that writes nothing while it
+ * runs and may take long on a large shop: the preview's totals and the apply's finish. The screen
+ * measures a stall from this moment. Only while the settlement is still in `status`.
+ */
+export function makeRecordStockSettlementProgressCommand(
+  settlementId: string,
+  status: Extract<OrderStockSettlementStatus, 'previewing' | 'applying'>,
+): Command<void> {
+  return {
+    action: status === 'previewing' ? STOCK_SETTLEMENT_PREVIEW_ACTION : STOCK_SETTLEMENT_APPLY_ACTION,
+    objectType: STOCK_SETTLEMENT_OBJECT_TYPE,
+    objectId: settlementId,
+    run: async ({ em }) => {
+      await em.nativeUpdate(OrderStockSettlement, { id: settlementId, status }, { lastProgressAt: new Date() });
       return { result: undefined, skipAudit: true };
     },
   };

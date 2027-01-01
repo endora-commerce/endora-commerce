@@ -38,6 +38,8 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
   const BOTH = { b2b_session: `stub-settle-both-${run}` };
   const jobs: StockSettlementJobData[] = [];
   let queueRuns = true;
+  /** The queue answers that it runs, then fails to take the job. */
+  let enqueueFails = false;
   const made: string[] = [];
 
   const asAdmin = async (key: string, permissions: string[]) => {
@@ -72,6 +74,7 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
         available: () => queueRuns,
         enqueue: async (job: StockSettlementJobData) => {
           if (!queueRuns) return false;
+          if (enqueueFails) throw new Error('the queue refused the job');
           jobs.push(job);
           await runStockSettlementJob(
             {
@@ -93,6 +96,7 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
 
   beforeEach(async () => {
     queueRuns = true;
+    enqueueFails = false;
     jobs.length = 0;
     await setSetting('orders.stock.consume_on_sent', true);
     await setSetting('orders.stock.sent_status', 'shipment_sent');
@@ -489,5 +493,16 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE);
     const [row] = await f.sql<{ status: string }>(`select "status" from "order_stock_settlements" where "id" = ?`, [id]);
     expect(row!.status).toBe('previewed');
+  });
+
+  it('keeps a failed batch on the screen when Continue applying cannot queue the run (issue #3964)', async () => {
+    await twoOrders();
+    const id = await prepare();
+    await f.sql(`update "order_stock_settlements" set "status" = 'applying', "started_at" = now(), "last_error" = 'deadlock detected' where "id" = ?`, [id]);
+    enqueueFails = true;
+    const res = await h.app.inject({ method: 'POST', url: `${BASE}/${id}/apply`, cookies: SUPER });
+    expect(res.statusCode, res.body).toBe(500);
+    const [row] = await f.sql<{ last_error: string | null }>(`select "last_error" from "order_stock_settlements" where "id" = ?`, [id]);
+    expect(row!.last_error).toBe('deadlock detected');
   });
 });

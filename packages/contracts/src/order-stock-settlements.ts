@@ -102,10 +102,12 @@ export const StockSettlementSchema = z.object({
   /**
    * Issue #3964 — when a step of the settlement last moved: a batch of its preview recorded (even one
    * that recorded no line), its preview finished, its apply started, a batch of it applied, or it
-   * finished. `null` for a settlement written before 0.119.0 that has not moved since. The screen
-   * says that nothing has been written for a while when this and the progress stand still.
+   * finished, and just before its totals and its finish, which write nothing while they run.
+   * `null` for a settlement written before 0.119.0 that has not moved since. The screen says that
+   * the settlement is slow or has stopped when this and the progress stand still. Optional: an
+   * older server does not send it.
    */
-  lastProgressAt: z.iso.datetime().nullable(),
+  lastProgressAt: z.iso.datetime().nullable().optional(),
   /**
    * Issue #3964 — whether `orders.stock.consume_on_sent` is on. While it is off nothing is written:
    * a preview is not built, an apply pauses before its next batch, and the screen says so instead of
