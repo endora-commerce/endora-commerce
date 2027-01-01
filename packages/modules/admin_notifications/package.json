@@ -43,7 +43,8 @@
   "scripts": {
     "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "test": "vitest run"
   },
   "peerDependencies": {
     "@endora-commerce/contracts": "workspace:*",
@@ -65,6 +66,7 @@
     "@types/node": "^22.20.8",
     "fastify": "^5.12.10",
     "typescript": "^6.0.3",
+    "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
 }

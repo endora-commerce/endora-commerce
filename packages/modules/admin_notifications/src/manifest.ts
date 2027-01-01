@@ -22,7 +22,9 @@ export const manifest = defineModuleManifest({
   // which admits the `all_admins` broadcasts (one that names a permission
   // of its own is admitted by that, issue #2909). It depends on nothing, so the
   // edge closes no cycle.
-  dependencies: ['admin_roles', 'admin_users', 'auth'],
+  // `customer_accounts` since issue #3915: before `adminNotificationErasurePort` rewords an entry it
+  // checks that the account is anonymised.
+  dependencies: ['admin_roles', 'admin_users', 'auth', 'customer_accounts'],
   // Issue #884 — the bundle carries the settings group's translated heading.
   i18n: { bundlesDir: 'i18n' },
   settings: {
