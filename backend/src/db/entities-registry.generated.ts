@@ -40,6 +40,7 @@
 import type { EntityClassLike } from '../packages/package-runtime.js';
 import { CommandOutboxEntry } from '@endora-commerce/platform/composition';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { ErasurePassRunRecord } from '@endora-commerce/platform/composition';
 import { ModuleRegistration } from '@endora-commerce/platform/composition';
 import { RecordMergeLock } from '@endora-commerce/platform/composition';
 import { RecordMergeStep } from '@endora-commerce/platform/composition';
@@ -120,6 +121,7 @@ import { entities as webhooksEntities } from '@endora-commerce/mod-webhooks/back
 export const ALL_ENTITIES = [
   CommandOutboxEntry,
   AuditLogEntry,
+  ErasurePassRunRecord,
   ModuleRegistration,
   RecordMergeLock,
   RecordMergeStep,

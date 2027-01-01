@@ -106,6 +106,7 @@ async function buildTestApp(opts: {
   await registerLifecycleAdminRoutes(app, {
     orchestrator: opts.orchestrator,
     requireAdmin: requireAdmin as never,
+    erasures: { standings: async () => new Map([['blog', { completedAt: new Date('2027-01-01T03:10:00Z'), failedAt: null }]]) },
     ...(opts.translate ? { translate: opts.translate } : {}),
   });
   await app.ready();
@@ -136,6 +137,15 @@ describe('GET /api/v1/admin/modules — admin HTTP contract (E-1)', () => {
       'blog',
       'old_promotions',
     ]);
+  });
+
+  it('says how the erasure of a module stands, and nothing for one without (#3966)', async () => {
+    const res = await allowedApp.inject({ method: 'GET', url: '/api/v1/admin/modules' });
+    const { modules } = ModuleListResponseSchema.parse(res.json());
+    const blog = modules.find((entry) => entry.id === 'blog')!;
+    expect(blog.erasureCompletedAt).toBe('2027-01-01T03:10:00.000Z');
+    expect(blog).not.toHaveProperty('erasureFailedAt');
+    expect(modules.find((entry) => entry.id === 'auth')).not.toHaveProperty('erasureCompletedAt');
   });
 
   it('filters by ?state=installed (excludes disabled)', async () => {

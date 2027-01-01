@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { CustomerAccountReadPort, ErasurePortGrant, ModuleManifest } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import { asReader, asWriter, outsideGuard, runAsGuardedWriter, type ModuleWriteRefusedError } from '../db/module-write-guard.js';
 import type { KernelContainer } from './container.js';
+import { databaseErasurePassRuns, type ErasurePassRuns } from './erasure-pass-runs.js';
 import { effectiveState } from './lifecycle/effective-state.js';
 import { rethrowIfModuleDisabled } from './lifecycle/plugin-helpers.js';
 import type { PlatformLogger } from './logging.js';
@@ -202,6 +204,16 @@ export interface ErasurePassRegistryOptions {
   readonly container: KernelContainer;
   /** Defaults to a lease on the container's `redis`, or one process where it has none. */
   readonly lock?: ErasurePassLock;
+  /** Where a run notes how it ended. Defaults to the database, or nowhere where the container has none. */
+  readonly runs?: ErasurePassRuns;
+}
+
+/** How the erasure of one module stands, over all its passes (issue #3966). */
+export interface ErasureStanding {
+  /** The oldest of the passes' last complete runs; `null` while one of them has had none. */
+  readonly completedAt: Date | null;
+  /** When the last run of a pass failed, the latest of several; `null` when none did. */
+  readonly failedAt: Date | null;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -210,6 +222,7 @@ export class ErasurePassRegistry {
   readonly #container: KernelContainer;
   readonly #passes: Registered[] = [];
   #lock: ErasurePassLock | undefined;
+  #runs: ErasurePassRuns | undefined;
   #ownerOf: (name: string) => string | undefined = () => undefined;
   /** `undefined`: a composition built by hand, whose ports are open whole. */
   #grants: ReadonlyMap<string, ErasurePortGrant> | undefined;
@@ -218,6 +231,7 @@ export class ErasurePassRegistry {
   constructor(options: ErasurePassRegistryOptions) {
     this.#container = options.container;
     this.#lock = options.lock;
+    this.#runs = options.runs;
   }
 
   register(moduleId: string, pass: ErasurePass, log: PlatformLogger): ErasurePassHandle {
@@ -288,6 +302,27 @@ export class ErasurePassRegistry {
   /** The modules that registered a pass, each once. */
   moduleIds(): readonly string[] {
     return [...new Set(this.#passes.map((entry) => entry.moduleId))];
+  }
+
+  /**
+   * How the erasure of each module stands. A module none of whose passes has ended a run yet is left out, and a
+   * note of a pass that is no longer registered counts for nothing.
+   */
+  async standings(): Promise<ReadonlyMap<string, ErasureStanding>> {
+    const notes = (await this.#runsOf()?.all()) ?? [];
+    const standings = new Map<string, ErasureStanding>();
+    for (const moduleId of this.moduleIds()) {
+      const passes = this.#passes.filter((entry) => entry.moduleId === moduleId);
+      const own = passes.map(({ pass }) => notes.find((note) => note.moduleId === moduleId && note.passId === pass.id));
+      const completed = own.map((note) => note?.completedAt?.getTime() ?? null);
+      const failed = own.flatMap((note) => (note?.failedAt ? [note.failedAt.getTime()] : []));
+      const standing = {
+        completedAt: completed.includes(null) ? null : new Date(Math.min(...(completed as number[]))),
+        failedAt: failed.length === 0 ? null : new Date(Math.max(...failed)),
+      };
+      if (standing.completedAt !== null || standing.failedAt !== null) standings.set(moduleId, standing);
+    }
+    return standings;
   }
 
   /**
@@ -379,6 +414,7 @@ export class ErasurePassRegistry {
 
   async #run(entry: Registered, now: Date): Promise<ErasurePassOutcome> {
     const { moduleId, pass, log } = entry;
+    const wasPresent = effectiveState.isPresent(moduleId);
 
     let hasWork = true;
     try {
@@ -387,7 +423,10 @@ export class ErasurePassRegistry {
       rethrowIfModuleDisabled(error);
       // A question that cannot be answered counts as yes.
     }
-    if (!hasWork) return 'idle';
+    if (!hasWork) {
+      await this.#note(entry, 'completed');
+      return 'idle';
+    }
 
     let failed = 0;
     let unanswered = 0;
@@ -425,8 +464,12 @@ export class ErasurePassRegistry {
       if (failed > 0 || unanswered > 0) {
         log.warn({ pass: pass.id, failed, unanswered }, 'erasure: the run ended with accounts left; the next one retries them');
       }
+      // Before the lock goes, so that the next run's note comes after this one's.
+      await this.#note(entry, failed > 0 || unanswered > 0 ? 'failed' : 'completed');
       return 'done';
     } catch (error) {
+      // Switched on or off meanwhile, the module has another clock now, which takes the run over.
+      if (effectiveState.isPresent(moduleId) === wasPresent) await this.#note(entry, 'failed');
       rethrowIfModuleDisabled(error);
       this.#logFailure(entry, error);
       return 'failed';
@@ -462,6 +505,22 @@ export class ErasurePassRegistry {
 
   #logFailure({ pass, log }: Registered, error: unknown): void {
     log.warn({ pass: pass.id, error: messageOf(error) }, 'erasure: the run failed; the next one retries');
+  }
+
+  /** For the modules screen only: a note that cannot be written is logged, and the run stays what it was. */
+  async #note({ moduleId, pass, log }: Registered, ending: 'completed' | 'failed'): Promise<void> {
+    try {
+      await outsideGuard(async () => this.#runsOf()?.note(moduleId, pass.id, ending));
+    } catch (error) {
+      log.warn({ pass: pass.id, error: messageOf(error) }, 'erasure: how the run ended could not be noted');
+    }
+  }
+
+  #runsOf(): ErasurePassRuns | undefined {
+    if (this.#runs === undefined && this.#container.hasRegistration('emFactory')) {
+      this.#runs = databaseErasurePassRuns(() => (this.#container.cradle['emFactory'] as () => EntityManager)());
+    }
+    return this.#runs;
   }
 
   #lockOf(): ErasurePassLock {

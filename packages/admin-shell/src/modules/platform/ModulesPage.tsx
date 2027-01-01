@@ -5,7 +5,7 @@ import type {
   ModulePresence,
   RecentActivityModuleVisibility,
 } from '@endora-commerce/contracts';
-import { ApiError, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { FilterChip, ListPage, ListToolbar, ListToolbarSearch } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -22,7 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { NAV_SECTION_HEADINGS } from '../../components/AppShell.js';
 import { useAdminRegistry } from '../../lib/module-registry/index.js';
 import { ModuleActivationControl } from './ModuleActivationControl.js';
@@ -387,6 +387,30 @@ function lockedReasonOf(
   return null;
 }
 
+/**
+ * How the erasure of anonymised customers' data stands in a module that keeps some (issue #3966): when it last
+ * ran to the end, and that the last run did not. Nothing for a module the server says nothing of.
+ */
+function ErasureLines({ item, t }: { item: ModuleListItem; t: Translate }): ReactNode {
+  const { language } = useTranslationContext();
+  const { erasureCompletedAt, erasureFailedAt } = item;
+  return (
+    <>
+      {erasureCompletedAt !== undefined && (
+        <div className="text-xs text-muted-foreground">
+          {t('platform.modules.erasure.completed', { date: formatDateTime(erasureCompletedAt, language) })}
+        </div>
+      )}
+      {erasureFailedAt !== undefined && (
+        <div className="flex max-w-md items-start gap-1 text-xs text-destructive">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>{t('platform.modules.erasure.failed', { date: formatDateTime(erasureFailedAt, language) })}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ModuleTableRows({
   row,
   t,
@@ -450,6 +474,7 @@ function ModuleTableRows({
             <div className="pt-0.5">
               <div className="font-medium">{item.name}</div>
               <div className="font-mono text-xs text-muted-foreground">{item.id}</div>
+              <ErasureLines item={item} t={t} />
             </div>
           </div>
         </TableCell>

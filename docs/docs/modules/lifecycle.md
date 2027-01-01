@@ -196,6 +196,13 @@ The enabled set is cached per process and refreshed via Redis pub/sub on the `b2
 
 The run needs a worker process, as every scheduled job does. The log names the accounts that failed; the next run tries them again.
 
+**Platform → Modules shows how the erasure stands**, under the name of each module that keeps personal data, on or off:
+
+- when it last ran to the end. A run that finds nothing to erase counts. A module with several erasures shows the oldest of their times, and none until each has run to the end once;
+- that the last run failed, or left an account behind, and when. The next run to the end takes this away.
+
+Nothing is shown before the first run after an upgrade or an installation. A time that is several days old means that the run does not take place: check the worker process.
+
 **What still waits until the module is switched on again:**
 
 - data a module keeps for a set period, such as old notifications or expired newsletter sign-ups;

@@ -1895,6 +1895,8 @@
   "platform.modules.column.dashboard": "Dashboard",
   "platform.modules.activation.switchLabel": "Use {name} in your business",
   "platform.modules.details.toggle": "Details of {name}",
+  "platform.modules.erasure.completed": "Personal data last erased in full: {date}",
+  "platform.modules.erasure.failed": "The last erasure of personal data failed on {date}. It is tried again every day; the server log says why.",
   "platform.modules.details.dependencies": "Needs:",
   "platform.modules.recentActivity.switchLabel": "Show {name} on the dashboard",
   "platform.modules.recentActivity.columnHelp": "Whether a module's entries appear on the home dashboard's Recent Activity card. The audit trail itself is unchanged.",

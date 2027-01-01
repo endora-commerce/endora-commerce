@@ -95,3 +95,4 @@ export { Migration20261210T155304CoreSettingsReferenceSource } from './20261210T
 export { Migration20261217T194428CoreAuditCallerSource } from './20261217T194428_core_audit_caller_source.js';
 export { Migration20261228T065950CoreAuditCustomerNetworkIndex } from './20261228T065950_core_audit_customer_network_index.js';
 export { Migration20261231T114116CoreSettingGroupCustomName } from './20261231T114116_core_setting_group_custom_name.js';
+export { Migration20270101T132151CoreErasurePassRuns } from './20270101T132151_core_erasure_pass_runs.js';

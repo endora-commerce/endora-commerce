@@ -198,6 +198,13 @@ Zbiór włączonych modułów jest przechowywany w pamięci każdego procesu i o
 
 Przebieg wymaga procesu roboczego, jak każde zadanie cykliczne. Dziennik serwera wymienia konta, których nie udało się obsłużyć; próbuje ich ponownie następny przebieg.
 
+**Ekran Platforma → Moduły pokazuje, jak przebiega usuwanie danych**, pod nazwą każdego modułu, który przechowuje dane osobowe, włączonego lub nie:
+
+- kiedy ostatnio przebieg dotarł do końca. Przebieg, który nie ma czego usuwać, też się liczy. Moduł z kilkoma przebiegami pokazuje najstarszy z ich czasów, a dopóki każdy z nich nie dotrze do końca choć raz, nie pokazuje żadnego;
+- że ostatni przebieg się nie powiódł albo pominął jakieś konto, i kiedy. Informacja znika po następnym pełnym przebiegu.
+
+Przed pierwszym przebiegiem po aktualizacji lub instalacji nic nie jest pokazywane. Czas sprzed kilku dni oznacza, że przebieg się nie odbywa: sprawdź proces roboczy.
+
 **Do ponownego włączenia modułu nadal czekają:**
 
 - dane, które moduł przechowuje przez ustalony czas, na przykład stare powiadomienia lub wygasłe zapisy na newsletter;

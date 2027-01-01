@@ -31,6 +31,7 @@ import {
   type MfaEnrolmentCountPort,
   type ModuleActivationResponse,
   type ModuleDeactivationImpact,
+  type ModuleListItem,
   type ModuleListResponse,
   type ModulePresence,
   type SurfaceFlags,
@@ -48,6 +49,7 @@ import { HttpError } from '../http/error-envelope.js';
 import type { ModuleLifecycleOrchestrator } from './services/orchestrator.js';
 import { effectiveState, toModulePresenceDto } from '../kernel/lifecycle/effective-state.js';
 import { rethrowIfModuleDisabled } from '../kernel/lifecycle/plugin-helpers.js';
+import type { ErasurePassRegistry, ErasureStanding } from '../kernel/erasure-pass.js';
 import {
   activationBlockers,
   makeSetActivationCommand,
@@ -90,6 +92,17 @@ export interface LifecycleAdminDeps {
    * reason in the reader's language. Absent: the manifests' English.
    */
   translate?: ModuleBundleTranslate;
+  /** Issue #3966 — how the erasure of each module that registers a pass stands. */
+  erasures: Pick<ErasurePassRegistry, 'standings'>;
+}
+
+/** The item with how its module's erasure stands; a field that has nothing to say is left out. */
+function withErasure(item: ModuleListItem, standing: ErasureStanding | undefined): ModuleListItem {
+  return {
+    ...item,
+    ...(standing?.completedAt ? { erasureCompletedAt: standing.completedAt.toISOString() } : {}),
+    ...(standing?.failedAt ? { erasureFailedAt: standing.failedAt.toISOString() } : {}),
+  };
 }
 
 export async function registerLifecycleAdminRoutes(
@@ -116,8 +129,11 @@ export async function registerLifecycleAdminRoutes(
         modules = modules.filter((m) => m.flags.includes(query.flag!));
       }
       const language = await request.responseLanguage();
+      const erasures = await deps.erasures.standings();
       return {
-        modules: await Promise.all(modules.map((m) => localizeModuleListItem(m, language, deps.translate))),
+        modules: await Promise.all(
+          modules.map((m) => localizeModuleListItem(withErasure(m, erasures.get(m.id)), language, deps.translate)),
+        ),
       };
     },
   );

@@ -1897,6 +1897,8 @@
   "platform.modules.column.dashboard": "Pulpit",
   "platform.modules.activation.switchLabel": "Używaj modułu {name} w firmie",
   "platform.modules.details.toggle": "Szczegóły: {name}",
+  "platform.modules.erasure.completed": "Ostatnie pełne usuwanie danych osobowych: {date}",
+  "platform.modules.erasure.failed": "Ostatnie usuwanie danych osobowych nie powiodło się ({date}). Próba jest ponawiana codziennie; przyczynę podaje dziennik serwera.",
   "platform.modules.details.dependencies": "Wymaga:",
   "platform.modules.recentActivity.switchLabel": "Pokazuj {name} na pulpicie",
   "platform.modules.recentActivity.columnHelp": "Czy wpisy modułu pojawiają się na karcie „Ostatnia aktywność” na pulpicie. Sam dziennik audytu pozostaje bez zmian.",

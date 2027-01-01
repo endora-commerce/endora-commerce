@@ -13,8 +13,9 @@ import {
   type ErasurePass,
   type ErasurePassDeclaration,
   type ErasurePassHandle,
-  type ErasurePassRegistry,
+  ErasurePassRegistry,
 } from './erasure-pass.js';
+import type { ErasurePassRuns } from './erasure-pass-runs.js';
 import { ModuleDisabledError } from './lifecycle/plugin-helpers.js';
 import { registryCache } from './lifecycle/registry-cache.js';
 import type { ModuleContext } from './module-context.js';
@@ -480,5 +481,120 @@ describe('the lease', () => {
     expect(redis.set.mock.calls[0]!.slice(2)).toEqual(['PX', 60_000, 'NX']);
     redis.eval.mockRejectedValueOnce(new Error('gone'));
     await expect(second!()).resolves.toBeUndefined();
+  });
+});
+
+describe('how a run ended, for the modules screen (#3966)', () => {
+  /** A registry of its own: the store in memory, and one pass of `widgets` for each entry of `passes`. */
+  function noted(passes: Readonly<Record<string, Partial<ErasurePass>>>, store: Partial<ErasurePassRuns> = {}) {
+    const notes = new Map<string, { moduleId: string; passId: string; completedAt: Date | null; failedAt: Date | null }>();
+    let clock = Date.parse('2027-01-01T03:00:00Z');
+    const runs: ErasurePassRuns = {
+      note: async (moduleId, passId, ending) => {
+        const at = new Date((clock += 60_000));
+        const before = notes.get(passId);
+        notes.set(passId, {
+          moduleId,
+          passId,
+          completedAt: ending === 'completed' ? at : (before?.completedAt ?? null),
+          failedAt: ending === 'completed' ? null : at,
+        });
+      },
+      all: async () => [...notes.values()],
+      ...store,
+    };
+    const container = createRootContainer();
+    container.register({
+      customerAccountReadPort: asValue({ findByIds: async (ids: readonly string[]) => ids.map((id) => ({ id, anonymizedAt: new Date() })) }),
+    });
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const registry = new ErasurePassRegistry({ container, runs });
+    const handles = Object.entries(passes).map(([id, over]) => registry.register('widgets', pass({ id, ...over }), log as never));
+    const standing = async () => (await registry.standings()).get('widgets');
+    return { registry, handles, notes, log, standing };
+  }
+  const minute = (n: number): Date => new Date(Date.parse('2027-01-01T03:00:00Z') + n * 60_000);
+
+  it('is noted on both clocks: a complete run moves the time, one account that fails keeps it, the next one clears that', async () => {
+    const erase = vi.fn(async (): Promise<unknown> => undefined);
+    const { registry, handles, standing } = noted({ rows: { erase, accounts: offering('a', 'b') } });
+    expect(await standing()).toBeUndefined();
+    presence();
+    await handles[0]!.runOnce();
+    expect(await standing()).toEqual({ completedAt: minute(1), failedAt: null });
+    presence({ deactivated: ['widgets'] });
+    erase.mockRejectedValueOnce(new Error('locked'));
+    await registry.runWhileOff();
+    expect(await standing()).toEqual({ completedAt: minute(1), failedAt: minute(2) });
+    presence({ disabled: ['widgets'] });
+    await registry.runWhileOff();
+    expect(await standing()).toEqual({ completedAt: minute(3), failedAt: null });
+  });
+
+  it('counts a run with nothing to do as complete, and one that never lists its accounts as failed', async () => {
+    presence();
+    const idle = noted({ rows: { hasWork: async () => false } });
+    expect(await idle.handles[0]!.runOnce()).toBe('idle');
+    expect(await idle.standing()).toEqual({ completedAt: minute(1), failedAt: null });
+    const broken = noted({ rows: { accounts: () => Promise.reject(new Error('no table')) } });
+    expect(await broken.handles[0]!.runOnce()).toBe('failed');
+    expect(await broken.standing()).toEqual({ completedAt: null, failedAt: minute(1) });
+  });
+
+  it('of several passes shows the oldest complete run, none while one has had none, and the failure of any', async () => {
+    presence();
+    const erase = vi.fn(async (): Promise<unknown> => undefined);
+    const { handles, notes, standing } = noted({ rows: {}, files: { erase } });
+    await handles[0]!.runOnce();
+    expect(await standing()).toBeUndefined();
+    await handles[1]!.runOnce();
+    await handles[0]!.runOnce();
+    expect(await standing()).toEqual({ completedAt: minute(2), failedAt: null });
+    erase.mockRejectedValueOnce(new Error('locked'));
+    await handles[1]!.runOnce();
+    expect(await standing()).toEqual({ completedAt: minute(2), failedAt: minute(4) });
+    // A pass an earlier release registered does not hold the time back.
+    notes.set('dropped', { moduleId: 'widgets', passId: 'dropped', completedAt: minute(0), failedAt: minute(0) });
+    expect(await standing()).toEqual({ completedAt: minute(2), failedAt: minute(4) });
+  });
+
+  it('is not noted by a run another process holds, nor by one its module left by a switch', async () => {
+    presence();
+    let go!: () => void;
+    const first = noted({ rows: { erase: () => new Promise<void>((resolve) => (go = resolve)) } });
+    const running = first.handles[0]!.runOnce();
+    await vi.waitFor(() => expect(go).toBeDefined());
+    expect(await first.handles[0]!.runOnce()).toBe('busy');
+    expect(first.notes.size).toBe(0);
+    go();
+    await running;
+    expect(first.notes.size).toBe(1);
+
+    const switched = noted({
+      rows: {
+        erase: async () => {
+          presence({ deactivated: ['widgets'] });
+          throw new ModuleDisabledError('widgets');
+        },
+      },
+    });
+    await expect(switched.handles[0]!.runOnce()).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(switched.notes.size).toBe(0);
+  });
+
+  it('is a failure when a port of a module that is off stops the run', async () => {
+    presence({ deactivated: ['gadgets'] });
+    const { handles, standing } = noted({ rows: { erase: () => Promise.reject(new ModuleDisabledError('gadgets')) } });
+    await expect(handles[0]!.runOnce()).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(await standing()).toEqual({ completedAt: null, failedAt: minute(1) });
+  });
+
+  it('changes nothing for the erasure when it cannot be written, and names no account', async () => {
+    presence();
+    const erase = vi.fn(async () => undefined);
+    const { handles, log } = noted({ rows: { erase } }, { note: () => Promise.reject(new Error('read-only database')) });
+    expect(await handles[0]!.runOnce()).toBe('done');
+    expect(erase).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls).toEqual([[{ pass: 'rows', error: 'read-only database' }, 'erasure: how the run ended could not be noted']]);
   });
 });

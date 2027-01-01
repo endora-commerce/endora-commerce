@@ -1157,6 +1157,7 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'kernel/merge/record-merge.entity.ts': ['RecordMerge'],
   'kernel/merge/record-merge-step.entity.ts': ['RecordMergeStep'],
   'kernel/merge/record-merge-lock.entity.ts': ['RecordMergeLock'],
+  'kernel/erasure-pass-run.entity.ts': ['ErasurePassRunRecord'],
   // Feature 132. The derivation and its refusal sit beside the two above for the
   // same reason: a root calls them once, before the first module registers, and a
   // module never does — it reads the result through `effectiveState`, which is on
