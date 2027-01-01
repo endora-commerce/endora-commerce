@@ -917,7 +917,6 @@ export class PriceBookService {
       dryRun: boolean;
       expectedVersion?: number | null;
       scope?: PriceBookScope;
-      language?: string | null;
       /**
        * Spec 202 (T102, FR-094) — the acting administrator's product visibility; absent for an
        * internal caller (the system's). For a restricted caller a `replace` keeps the rows of

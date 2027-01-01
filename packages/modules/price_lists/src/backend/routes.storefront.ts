@@ -4,6 +4,7 @@ import type { PriceListService } from './services/price-list-service.js';
 import type { PricingServiceContract } from './services/pricing-service.interface.js';
 import {
   requestScopeLanguage,
+  resolvedPriceQuerySchema,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
   type CatalogProductRecord,
@@ -197,11 +198,9 @@ export async function registerStorefrontPricingRoutes(
     },
   );
 
-  app.get<{
-    Params: { id: string };
-    Querystring: { quantity?: string; currency?: string; variantId?: string };
-  }>(
+  app.get<{ Params: { id: string } }>(
     '/api/v1/storefront/products/:id/resolved-price',
+    { config: { request: { query: resolvedPriceQuerySchema } } },
     async (request, reply) => {
       const viewer = await pricingViewerOf(request, organizationDetails);
       // Before the read, as `catalog`'s public routes do: this response's price
@@ -227,9 +226,8 @@ export async function registerStorefrontPricingRoutes(
 
       const channel = getResolvedChannel(request);
 
-      const quantity = Math.max(1, Number(request.query.quantity ?? '1') || 1);
-      const currency = request.query.currency?.toUpperCase();
-      const variantId = request.query.variantId ?? null;
+      const { quantity = 1, variantId = null, ...query } = resolvedPriceQuerySchema.parse(request.query);
+      const currency = query.currency?.toUpperCase();
 
       // D-287 P0 — the customer's own group (feature 040 R6) overrides the
       // organisation's here exactly as on the catalogue listing: the engine

@@ -41,6 +41,13 @@ export const lenientInteger = ({ min, max, unreadable = Number.NaN, zero }: Leni
     max === undefined ? z.number().int().min(min) : z.number().int().min(min).max(max),
   );
 
+/** A quantity, as a number may be written: whatever is none, or is below 1, counts as 1. */
+export const lenientQuantity = () =>
+  lenient(
+    (value) => (value === undefined ? undefined : Math.min(Math.max(Number(value) || 1, 1), Number.MAX_VALUE)),
+    z.number().min(1),
+  );
+
 /** A switch: on for exactly the `on` texts, and off for every other value. */
 export const lenientSwitch = (...on: readonly string[]) =>
   lenient((value) => on.includes(value as string), z.boolean());
@@ -59,6 +66,10 @@ function canonicalId(value: unknown): unknown {
 /** One id. An empty value is none; what is no id is refused. */
 export const lenientId = () => lenient((value) => (value === '' ? undefined : canonicalId(value)), z.guid());
 
+/** One id, where no list is narrowed by it: a repeated field is none, and an empty value is refused too. */
+export const lenientSingleId = () =>
+  lenient((value) => (Array.isArray(value) ? undefined : canonicalId(value)), z.guid());
+
 /** One id, or several as a repeated field: the rows of any of them. */
 export const lenientIds = () =>
   lenient(
@@ -73,3 +84,9 @@ export const openChoice = <const T extends readonly [string, ...string[]]>(value
 /** One of the known `values`; anything else is no value at all. */
 export const lenientChoice = <const T extends readonly [string, ...string[]]>(values: T) =>
   lenient((value) => (values.includes(value as string) ? value : undefined), z.enum(values));
+
+/** The language labels are written in; a repeated field is no choice. The route decides what an unknown one means. */
+export const lenientLanguage = () =>
+  lenient((value) => (typeof value === 'string' ? value : undefined), z.string()).describe(
+    'The language of the labels, such as `pl` or `pl-PL`. Left out, it is the language of the administrator.',
+  );

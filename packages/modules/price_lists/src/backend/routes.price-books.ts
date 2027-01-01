@@ -10,11 +10,15 @@ import {
   priceBookDuplicateSchema,
   priceBookLinesQuerySchema,
   priceBookProductLinesQuerySchema,
+  priceBookHistoryLinesQuerySchema,
   priceBookHistoryQuerySchema,
+  priceBookLabelsQuerySchema,
   priceBookListQuerySchema,
   priceBookPatchRequestSchema,
   priceBookResolveRequestSchema,
   priceBookRowsQuerySchema,
+  priceBookRowsWriteSchema,
+  priceWriteQuerySchema,
   showListPriceWriteSchema,
   SHOW_LIST_PRICE_SETTING_CODE,
   type Actor,
@@ -105,15 +109,15 @@ const NO_LABELS: PriceBookRowLabels = {
 };
 
 /**
- * The language display labels are picked in: `?lang=`, else the operator's own language
+ * The language display labels are picked in: `?lang=` (one that names no language picks the
+ * default label), else the operator's own language
  * (`request.responseLanguage()` — the admin's stored preference, which the admin SPA renders in
  * and the error envelope translates into). Issue #1011: this used to be the first tag of the
  * browser's `Accept-Language`, which the SPA does not set, so the labels could disagree with
  * the screen around them.
  */
-async function labelLanguage(request: FastifyRequest): Promise<string | null> {
-  const query = (request.query as { lang?: unknown } | undefined)?.lang;
-  if (typeof query === 'string') return /^[a-z]{2}(-[A-Za-z]{2})?$/.test(query) ? query : null;
+async function labelLanguage(request: FastifyRequest, lang: string | undefined): Promise<string | null> {
+  if (lang !== undefined) return /^[a-z]{2}(-[A-Za-z]{2})?$/.test(lang) ? lang : null;
   return request.responseLanguage();
 }
 
@@ -248,13 +252,13 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     return { data: await books.basePrices(productId, await currentPriceBookScope()) };
   });
 
-  app.put<{ Params: { productId: string }; Querystring: { dryRun?: string } }>(`${base}/base-prices/:productId`, { preHandler: writeGate, config: { request: { body: basePricesWriteSchema } } }, async (request) => {
+  app.put<{ Params: { productId: string } }>(`${base}/base-prices/:productId`, { preHandler: writeGate, config: { request: { body: basePricesWriteSchema, query: priceWriteQuerySchema } } }, async (request) => {
     if (!isUuidShape(request.params.productId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
     // Base books are everyone's prices: a representative reads them and does not write them.
     if (!(await currentPriceBookScope()).all) throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Base prices are read-only for you.');
     const body = parseOr400(basePricesWriteSchema, request.body);
     // Feature 180 (FR-021): `?dryRun=true` applies every rule of the write and writes nothing.
-    const dryRun = request.query.dryRun === 'true' || request.query.dryRun === '1';
+    const { dryRun } = parseOr400(priceWriteQuerySchema, request.query);
     if (dryRun) {
       await books.setBasePrices(request.params.productId, body, { dryRun: true });
       return { data: { valid: true as const } } satisfies BasePricesDryRunResponse;
@@ -312,8 +316,9 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     },
   }));
 
-  app.get(`${base}/targets/attributes`, { preHandler: readGate }, async (request) => {
-    const language = await labelLanguage(request);
+  app.get(`${base}/targets/attributes`, { preHandler: readGate, config: { request: { query: priceBookLabelsQuerySchema } } }, async (request) => {
+    const { lang } = parseOr400(priceBookLabelsQuerySchema, request.query);
+    const language = await labelLanguage(request, lang);
     const views = await deps.catalogAttributeRead.listByFlag('isPriceRule');
     return {
       data: {
@@ -379,8 +384,9 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   // ---- Explanation (FR-020, FR-038) ----------------------------------------------
 
-  app.post(`${base}/resolve`, { preHandler: readGate, config: { request: { body: priceBookResolveRequestSchema } } }, async (request) => {
+  app.post(`${base}/resolve`, { preHandler: readGate, config: { request: { body: priceBookResolveRequestSchema, query: priceBookLabelsQuerySchema } } }, async (request) => {
     const body = parseOr400(priceBookResolveRequestSchema, request.body);
+    const { lang } = parseOr400(priceBookLabelsQuerySchema, request.query);
     const buyer = await authorizeBuyer(request, {
       organizationId: body.buyer.organizationId ?? null,
       customerAccountId: body.buyer.customerAccountId ?? null,
@@ -420,7 +426,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     );
     const labelsOf = await deps.reads.rowLabels(
       shown.flatMap((candidates) => candidates.map((c) => c.rowId)),
-      await labelLanguage(request),
+      await labelLanguage(request, lang),
     );
     const data: PriceBookResolvedLine[] = answers.map((answer, index) => ({
       key: answer.key,
@@ -512,27 +518,27 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   // ---- Rows ------------------------------------------------------------------------
 
-  app.get<{ Params: { id: string } }>(`${base}/:id/rows`, { preHandler: readGate }, async (request) => {
+  app.get<{ Params: { id: string } }>(`${base}/:id/rows`, { preHandler: readGate, config: { request: { query: priceBookRowsQuerySchema } } }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const query = parseOr400(priceBookRowsQuerySchema, request.query);
     return deps.reads.rows(
       request.params.id,
       query,
       await currentPriceBookScope(),
-      await labelLanguage(request),
+      await labelLanguage(request, query.lang),
       await deps.productScopeOf(request),
     );
   });
 
   // 161 G15 — the grid's pages: whole lines, at a cost that does not grow with the book.
-  app.get<{ Params: { id: string } }>(`${base}/:id/lines`, { preHandler: readGate }, async (request) => {
+  app.get<{ Params: { id: string } }>(`${base}/:id/lines`, { preHandler: readGate, config: { request: { query: priceBookLinesQuerySchema } } }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const query = parseOr400(priceBookLinesQuerySchema, request.query);
     return deps.reads.lines(
       request.params.id,
       query,
       await currentPriceBookScope(),
-      await labelLanguage(request),
+      await labelLanguage(request, query.lang),
       await deps.productScopeOf(request),
     );
   });
@@ -562,7 +568,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   app.get<{ Params: { id: string; productId: string } }>(
     `${base}/:id/price-history/products/:productId`,
-    { preHandler: readGate },
+    { preHandler: readGate, config: { request: { query: priceBookHistoryLinesQuerySchema } } },
     async (request) => {
       if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
       const scope = await currentPriceBookScope();
@@ -571,20 +577,20 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
         await deps.reads.header(request.params.id, scope);
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
       }
-      const query = parseOr400(priceBookHistoryQuerySchema, request.query);
+      const query = parseOr400(priceBookHistoryLinesQuerySchema, request.query);
       // Spec 202 (T053, FR-084) — a product hidden from the caller has, to them, no history: the
       // answer a product with none gets, after the book is read through its scope.
       if (await deps.productHiddenFrom(await deps.productScopeOf(request), request.params.productId)) {
         await deps.reads.header(request.params.id, scope);
         return { data: [], pagination: { cursor: null, hasMore: false, limit: query.limit } };
       }
-      return deps.history.productLines(request.params.id, request.params.productId, query, scope, await labelLanguage(request));
+      return deps.history.productLines(request.params.id, request.params.productId, query, scope, await labelLanguage(request, query.lang));
     },
   );
 
   app.get<{ Params: { id: string; changeId: string } }>(
     `${base}/:id/price-history/:changeId/lines`,
-    { preHandler: readGate },
+    { preHandler: readGate, config: { request: { query: priceBookHistoryLinesQuerySchema } } },
     async (request) => {
       if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
       const scope = await currentPriceBookScope();
@@ -592,36 +598,34 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
         await deps.reads.header(request.params.id, scope);
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price change not found.');
       }
-      const query = parseOr400(priceBookHistoryQuerySchema, request.query);
+      const query = parseOr400(priceBookHistoryLinesQuerySchema, request.query);
       return deps.history.lines(
         request.params.id,
         request.params.changeId,
         query,
         scope,
         await deps.productPredicateOf(request, '"l"."product_id"'),
-        await labelLanguage(request),
+        await labelLanguage(request, query.lang),
       );
     },
   );
 
-  app.put<{ Params: { id: string }; Querystring: { dryRun?: string } }>(
+  app.put<{ Params: { id: string } }>(
     `${base}/:id/rows`,
-    { preHandler: writeGate },
+    { preHandler: writeGate, config: { request: { body: priceBookRowsWriteSchema, query: priceWriteQuerySchema } } },
     async (request) => {
       const id = request.params.id;
       if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
       const scope = await currentPriceBookScope();
       await deps.reads.header(id, scope);
-      const dryRun = request.query.dryRun === 'true' || request.query.dryRun === '1';
-      const raw = (request.body ?? {}) as { expectedVersion?: unknown };
-      const bodyVersion = typeof raw.expectedVersion === 'number' ? raw.expectedVersion : undefined;
+      const { dryRun = false } = parseOr400(priceWriteQuerySchema, request.query);
+      const body = parseOr400(priceBookRowsWriteSchema, request.body);
       // A preview may be asked without a version; a write may not (G5).
-      const expectedVersion = dryRun && bodyVersion === undefined && !request.headers['if-match'] ? null : expectedVersionOf(request, bodyVersion);
-      const result = await books.writeRows(id, request.body, {
+      const expectedVersion = dryRun && body.expectedVersion === undefined && !request.headers['if-match'] ? null : expectedVersionOf(request, body.expectedVersion);
+      const result = await books.writeRows(id, body, {
         dryRun,
         expectedVersion,
         scope,
-        language: await labelLanguage(request),
         productScope: await deps.productScopeOf(request),
       });
       if (dryRun) return { data: result };
