@@ -158,16 +158,9 @@ export const manifest = defineModuleManifest({
    * protects one write, so each code has one reason and a `details.code` would
    * add nothing.
    */
-  errorCodes: [
-    { code: 'PAYMENT_METHOD_IN_USE' },
-    { code: 'PAYMENT_METHOD_USAGE_UNKNOWN' },
-    // Issue #3976 — raised here for the status list and a payment-method save, and by
-    // `delivery_methods` for its own status list and a delivery-method save; one code,
-    // declared once (P4) — two declarations would be a collision that routes to neither.
-    // The sentence routes here with this module switched off too: translation routing
-    // reads every registered manifest and ignores activation (`error-translation.ts`).
-    { code: 'ORDER_STATUSES_UNAVAILABLE', tokens: ['change_status'] },
-  ],
+  // `ORDER_STATUSES_UNAVAILABLE` (issue #3976), raised here and by `delivery_methods`,
+  // is declared by `_i18n`: either method module may be installed without the other.
+  errorCodes: [{ code: 'PAYMENT_METHOD_IN_USE' }, { code: 'PAYMENT_METHOD_USAGE_UNKNOWN' }],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   // Feature 076 (D-83 item 8) — a standing Principle XVI gap, closed here

@@ -2223,12 +2223,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'The code names the method, not the absent module.',
   },
   ORDER_STATUSES_UNAVAILABLE: {
-    to: 'payment_methods',
+    to: '_i18n',
     reason:
       'Minted by issue #3976 for the order-status list the payment and delivery method forms ' +
       'read, and for a method save that changes a status, while `orders` cannot answer which ' +
-      'statuses the shop has. Declared by `payment_methods`, which registers its list; ' +
-      '`delivery_methods` raises it for its own list and its own save.',
+      'statuses the shop has. `payment_methods` and `delivery_methods` each raise it for their ' +
+      'own list and save, and either may be installed without the other, so it sits in the ' +
+      'platform block: its sentence has to reach an operator whichever of the two is there.',
   },
 
   // The shared PIM connector layer, minted together with the UnoPim connector by
@@ -5016,6 +5017,15 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'a customer\'s behalf. The noun is that session, which no one module owns: `organizations` ' +
       'and `customers` raise it for the password and `mfa` for two-step verification, linked ' +
       'identities and an organization\'s two-step requirement — D-122\'s identical-claimants proof.',
+  },
+  ORDER_STATUSES_UNAVAILABLE: {
+    tier: 'T3',
+    reason:
+      'The order statuses a method may name cannot be read (issue #3976). Two identical ' +
+      'claimants — `payment_methods` and `delivery_methods` raise it about their own methods, ' +
+      'and either may be installed without the other — and the noun, the shop\'s order ' +
+      'statuses, is `orders`\', the module whose absence the code reports, so it cannot carry ' +
+      'the sentence either. D-122\'s identical-claimants proof.',
   },
   LINE_QUANTITY_EXCEEDED: {
     tier: 'T3',
