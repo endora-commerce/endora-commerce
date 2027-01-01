@@ -7,6 +7,8 @@ import { formatMoney } from '@endora-commerce/admin-kit/lib';
 import type { PromotionStatsGroupBy, PromotionUsageStats } from '@endora-commerce/contracts';
 import { promotionsClient } from '../api/promotions-client.js';
 
+const GROUP_BY: readonly PromotionStatsGroupBy[] = ['customer', 'customerGroup', 'organization', 'salesChannel'];
+
 /**
  * Feature 045 (US7) — promotion usage statistics: totals + a breakdown chart
  * by the chosen dimension, rendered with the shared ECharts wrapper.
@@ -14,6 +16,7 @@ import { promotionsClient } from '../api/promotions-client.js';
 export const PromotionStatsPage = (): ReactNode => {
   const { language } = useTranslationContext();
   const t = useTranslation('core');
+  const tp = useTranslation('promotions');
   const { id } = useParams<{ id: string }>();
   const [groupBy, setGroupBy] = useState<PromotionStatsGroupBy>('organization');
   const [data, setData] = useState<PromotionUsageStats | null>(null);
@@ -69,10 +72,11 @@ export const PromotionStatsPage = (): ReactNode => {
               value={groupBy}
               onChange={(e) => setGroupBy(e.target.value as PromotionStatsGroupBy)}
             >
-              <option value="customer">customer</option>
-              <option value="customerGroup">customer group</option>
-              <option value="organization">organization</option>
-              <option value="salesChannel">sales channel</option>
+              {GROUP_BY.map((value) => (
+                <option key={value} value={value}>
+                  {tp(`stats.groupBy.${value}`)}
+                </option>
+              ))}
             </Select>
           </div>
           <EChart option={option} className="h-80 w-full" />
