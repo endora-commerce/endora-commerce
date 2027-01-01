@@ -62,7 +62,7 @@ export interface SettledItemFacts {
     readonly lastCountWrite: Date | null;
     readonly runCompletedAt: Date | null;
   } | null;
-  /** What the counted row holds now, less what this batch took off it already. */
+  /** What the counted row holds now: the batch's own consumes lower the row as it goes, so what they took is off already. */
   readonly countedOnHand: number;
   readonly asOf: Date;
 }
@@ -157,7 +157,6 @@ export async function applySentBatch(
 
   // 5. Each stored item, in allocation order: written only as found now.
   const at = new Date();
-  const taken = new Map<string, number>();
   const applied: SentStockSettlementApplied[] = [];
   for (const item of [...input.plan].sort((a, b) => compareIds(a.allocationId, b.allocationId))) {
     const key = item.allocationId.toLowerCase();
@@ -165,7 +164,6 @@ export async function applySentBatch(
     const found = nowById.get(key);
     const facts = detail.get(key);
     const counted = found?.countedLevelId ? levelById.get(found.countedLevelId.toLowerCase()) : undefined;
-    const countedKey = counted?.id.toLowerCase() ?? '';
     const state = decideSettledItem({
       stored: item,
       open: allocation !== undefined && allocation.releasedAt == null,
@@ -178,7 +176,7 @@ export async function applySentBatch(
             runCompletedAt: facts?.runCompletedAt ?? null,
           }
         : null,
-      countedOnHand: (counted?.onHand ?? 0) - (taken.get(countedKey) ?? 0),
+      countedOnHand: counted?.onHand ?? 0,
       asOf: input.asOf,
     });
     applied.push({ allocationId: item.allocationId, state, outcome: found?.outcome ?? null, reason: found?.reason ?? null, units: item.units });
@@ -189,7 +187,6 @@ export async function applySentBatch(
       const left = consumeFromLevel({ onHand: counted?.onHand ?? 0, reserved: reservedOn?.reserved ?? 0 }, item.units);
       if (counted) counted.onHand = left.onHand;
       if (reservedOn) reservedOn.reserved = left.reserved;
-      taken.set(countedKey, (taken.get(countedKey) ?? 0) + item.units);
     } else if (reservedOn) {
       reservedOn.reserved = Math.max(0, reservedOn.reserved - item.units);
     }
