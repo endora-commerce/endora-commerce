@@ -84,6 +84,8 @@ export interface AdminActionsModuleDeps {
   presence: ModulePresenceProbe;
   /** `specs/209-quote-led-crm/` T057 — the flags an action's `whenSetting` is judged against. */
   surfaceFlags?: SurfaceFlagsReadPort;
+  /** Issue #3964 — whether the requesting administrator sees every customer; see the service's deps. */
+  seesEveryCustomer?: () => boolean;
 }
 
 export interface AdminActionsModuleHandle {
@@ -123,6 +125,7 @@ export function adminActionsModule(deps: AdminActionsModuleDeps): AdminActionsMo
     permissionService: deps.permissionService,
     ...(deps.presence ? { presence: deps.presence } : {}),
     ...(deps.surfaceFlags ? { surfaceFlags: deps.surfaceFlags } : {}),
+    ...(deps.seesEveryCustomer ? { seesEveryCustomer: deps.seesEveryCustomer } : {}),
     log,
   });
 

@@ -45,7 +45,7 @@ export const manifest = defineModuleManifest({
 
 Each entry MUST carry a stable `id`, a translatable `labelKey`, an `icon` from the closed
 allowlist, and a `targetRoute`. Optional fields are `descriptionKey`, `requiredPermission`,
-`entryApiRoute`, `keywords` (up to 10), `keywordsKey`, and `weight` (default 100).
+`entryApiRoute`, `keywords` (up to 10), `keywordsKey`, `weight` (default 100), and `audience`.
 
 `keywords` are English and match in every admin language. Search words in another language
 do not go into the manifest: `keywordsKey` names an entry in the module's own bundles —
@@ -101,6 +101,14 @@ method follows the target: `GET`, or the write verbs for a `/new` form. If no re
 answers the declared path, the check reports it rather than falling back to the guess.
 Nothing reads the field at runtime. Declare it only where the guess picks the wrong route.
 
+`audience: 'all-customers'` offers the action only to an administrator who sees every customer,
+and leaves it out for one whose customer reach is restricted, such as a sales representative
+limited to their assigned customers. It is the one value; the palette reads the reach on every
+request, and leaves the action out when the reach cannot be read. **It hides an entry and
+protects nothing: the route behind `targetRoute` has to refuse such an administrator on its
+own.** A host that does not know a value, because the module is newer than the host, leaves
+that action out and boots the module with its other actions.
+
 Within-module `id` uniqueness is enforced by the manifest's Zod schema — installing a
 manifest with two actions sharing an id fails the install with a clear, indexed error.
 
@@ -120,7 +128,8 @@ operator's language flip and on-mount fetch.
 2. The palette renders two groups: **Navigate** (static jump targets) and **Actions**.
 3. The Actions group shows every action whose owning module is installed AND whose
    `requiredPermission` (if any) the operator's role grants — for a list, any one of its
-   codes. The wildcard `*` permission held by `platform_admin` satisfies every action.
+   codes. The wildcard `*` permission held by `platform_admin` satisfies every action. An
+   action with `audience: 'all-customers'` is shown only to an operator who sees every customer.
 4. Typing in the search box filters across **both** groups by case-insensitive,
    diacritic-insensitive substring match against the row's label, description, and
    keywords. Polish operators can type `latwy` to match `łatwy`, English operators can
@@ -168,6 +177,7 @@ longer reads it behind the platform's back.
 | `required_permission` | `varchar(64) NULL` | Permission code, any notation. |
 | `keywords` | `jsonb` | Array of strings. |
 | `keywords_key` | `varchar(255) NULL` | i18n key of the per-language search words, resolved at read time. |
+| `audience` | `varchar(32) NULL` | `all-customers`, or `NULL` for an action offered by permission alone; any other value hides the action. |
 | `weight` | `integer` | Sort key (default 100). |
 | `version` | `bigint` | Per-row sequence; bumped on every UPSERT. |
 | `installed_at`, `updated_at` | `timestamptz` | Row metadata. |

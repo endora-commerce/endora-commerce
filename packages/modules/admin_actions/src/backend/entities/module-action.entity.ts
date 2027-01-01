@@ -26,6 +26,7 @@ export class ModuleAction {
     | 'descriptionKey'
     | 'keywordsKey'
     | 'whenSetting'
+    | 'audience'
     | 'requiredPermissions'
     | 'keywords'
     | 'weight'
@@ -76,6 +77,15 @@ export class ModuleAction {
    */
   @Property({ type: 'json', columnType: 'jsonb', nullable: true })
   whenSetting: { code: string; equals: boolean } | null = null;
+
+  /**
+   * Issue #3964 — the manifest action's `audience`: `'all-customers'` for an action offered only
+   * to an administrator who sees every customer, `null` for one offered by permission alone. Kept
+   * as text, not a database enum, so a value a newer release writes reads as unknown (the action
+   * is hidden) rather than failing the read. Judged per request against the reach.
+   */
+  @Property({ type: 'string', length: 32, nullable: true })
+  audience: string | null = null;
 
   @Property({ type: 'integer' })
   weight: number = 100;

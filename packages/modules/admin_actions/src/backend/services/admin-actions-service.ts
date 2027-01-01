@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   AdminActionView,
+  ModuleActionAudience,
   AdminI18nTranslatePort,
   KnownIconName,
   PermissionReadPort,
@@ -12,7 +13,12 @@ import type {
   TranslationLanguage,
   TranslationsChangedEventPayload,
 } from '@endora-commerce/contracts';
-import { LANGUAGE_FALLBACK, parseBundleKeywords, surfaceConditionHolds } from '@endora-commerce/contracts';
+import {
+  LANGUAGE_FALLBACK,
+  ModuleActionAudienceSchema,
+  parseBundleKeywords,
+  surfaceConditionHolds,
+} from '@endora-commerce/contracts';
 import { inProcessCaches } from '@endora-commerce/platform/kernel';
 
 /**
@@ -102,6 +108,8 @@ interface ModuleActionRow {
   version: string | number;
   /** T057 — `{ code, equals }` or `null`; absent on a row read before the column existed. */
   when_setting?: SurfaceSettingCondition | string | null;
+  /** Issue #3964 — `'all-customers'` or `null`; any other value hides the action. */
+  audience?: string | null;
 }
 
 export interface AdminActionsServiceDeps {
@@ -148,6 +156,15 @@ export interface AdminActionsServiceDeps {
    * the flag existed, one conditioned on `equals: true` is hidden — as the admin judges them.
    */
   surfaceFlags?: SurfaceFlagsReadPort;
+  /**
+   * Issue #3964 — whether the requesting administrator sees every customer (their customer reach
+   * is not restricted), read on every request that serves an action with an `audience`, never
+   * cached: an administrator's reach moves without their permissions moving. The composition
+   * answers it from the request's tenant scope, as the routes such an action leads to do.
+   * Omitted, or a read that throws ⇒ the reach is unknown, and every action with an audience is
+   * left out; the actions without one are served as before.
+   */
+  seesEveryCustomer?: () => boolean;
   /** The clock the cache's time to live is read against; `Date.now` by default. */
   now?: () => number;
 }
@@ -211,7 +228,12 @@ export interface ListVisibleResult {
  * `AdminActionView` — and is judged on every read against the flags of that moment.
  */
 interface CachedSnapshot {
-  entries: { view: AdminActionView; whenSetting: SurfaceSettingCondition | null }[];
+  entries: {
+    view: AdminActionView;
+    whenSetting: SurfaceSettingCondition | null;
+    /** Issue #3964 — `'all-customers'`, `null`, or `'unknown'` for a stored value this host does not know. */
+    audience: ModuleActionAudience | 'unknown' | null;
+  }[];
   registryVersion: number;
 }
 
@@ -231,6 +253,7 @@ export class AdminActionsService {
   private readonly permissionService: Pick<PermissionReadPort, 'listPermissions'>;
   private readonly presence: ModulePresenceProbe;
   private readonly surfaceFlags: SurfaceFlagsReadPort | undefined;
+  private readonly seesEveryCustomer: (() => boolean) | undefined;
   private readonly log: { info(msg: string): void; warn(msg: string): void };
   private readonly cache = new Map<string, CachedPalette>();
   /**
@@ -259,6 +282,7 @@ export class AdminActionsService {
     };
     this.cachedPresenceVersion = this.presence.version();
     this.surfaceFlags = deps.surfaceFlags;
+    this.seesEveryCustomer = deps.seesEveryCustomer;
     this.log = deps.log ?? { info: () => {}, warn: (m) => console.warn(m) };
 
     // D-174 — this process's palette snapshot, announced to the platform so its
@@ -331,7 +355,9 @@ export class AdminActionsService {
    * action filter is the admin's `hasAnyPermission()` over the action's codes:
    * `*` in the operator's role grants everything; otherwise at least one of the
    * action's `requiredPermission` codes (if any) must be in the role's array, and
-   * a stored gate that cannot be read hides the action (issue #3451).
+   * a stored gate that cannot be read hides the action (issue #3451). An action
+   * with an `audience` is then judged per request against the administrator's
+   * customer reach (issue #3964).
    */
   async listVisibleForOperator(args: {
     language: TranslationLanguage;
@@ -366,7 +392,7 @@ export class AdminActionsService {
     const rows = await this.em().execute<ModuleActionRow[]>(
       `select "a"."module_id", "a"."action_id", "a"."label_key", "a"."description_key", "a"."icon",
               "a"."target_route", "a"."required_permissions", "a"."keywords", "a"."keywords_key",
-              "a"."weight", "a"."version", "a"."when_setting"
+              "a"."weight", "a"."version", "a"."when_setting", "a"."audience"
          from "module_actions" as "a"`,
     );
 
@@ -429,6 +455,7 @@ export class AdminActionsService {
           weight: row.weight,
         },
         whenSetting: parseCondition(row.when_setting),
+        audience: parseAudience(row.audience),
       });
     }
 
@@ -451,7 +478,8 @@ export class AdminActionsService {
    * the surface flags read now. The flags are read only when some action is conditioned, and a
    * read that fails is logged with its full error and treated as "no flag": each flag is judged by
    * its declared default (`false`), which serves the `equals: false` actions and hides the
-   * `equals: true` ones.
+   * `equals: true` ones. Issue #3964 — then drop every action with an `audience` the
+   * administrator's customer reach, read now, does not meet ({@link readReach}).
    */
   private async judgeSurfaceConditions(snapshot: CachedSnapshot): Promise<ListVisibleResult> {
     const conditioned = snapshot.entries.some((entry) => entry.whenSetting !== null);
@@ -467,12 +495,33 @@ export class AdminActionsService {
         );
       }
     }
+    const everyCustomer = snapshot.entries.some((entry) => entry.audience !== null) ? this.readReach() : false;
     return {
       actions: snapshot.entries
         .filter((entry) => surfaceConditionHolds(entry.whenSetting, flags))
+        .filter((entry) => entry.audience === null || (entry.audience === 'all-customers' && everyCustomer))
         .map((entry) => entry.view),
       registryVersion: snapshot.registryVersion,
     };
+  }
+
+  /**
+   * Issue #3964 — whether the requesting administrator sees every customer. Unwired, or a read
+   * that throws, answers `false`, logged with the full error: an action for administrators who see
+   * every customer is never offered on a reach this service could not read.
+   */
+  private readReach(): boolean {
+    if (this.seesEveryCustomer === undefined) return false;
+    try {
+      return this.seesEveryCustomer() === true;
+    } catch (err) {
+      this.log.warn(
+        `[admin_actions] the administrator's customer reach could not be read; every action for administrators who see every customer is left out: ${
+          err instanceof Error ? (err.stack ?? err.message) : String(err)
+        }`,
+      );
+      return false;
+    }
   }
 
   /**
@@ -540,6 +589,18 @@ function parseCondition(value: ModuleActionRow['when_setting']): SurfaceSettingC
     return { code: (parsed as { code: string }).code, equals: (parsed as { equals: boolean }).equals };
   }
   return { code: '', equals: true };
+}
+
+/**
+ * Issue #3964 — a stored `audience`: `null` (or absent, on a row read before the column existed)
+ * for an action offered by permission alone, a value of {@link ModuleActionAudienceSchema}, or
+ * `'unknown'` for anything else — a value written by a newer release — which no administrator
+ * is offered.
+ */
+function parseAudience(value: unknown): ModuleActionAudience | 'unknown' | null {
+  if (value == null) return null;
+  const known = ModuleActionAudienceSchema.safeParse(value);
+  return known.success ? known.data : 'unknown';
 }
 
 /**
