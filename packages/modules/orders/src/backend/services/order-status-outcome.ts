@@ -37,7 +37,9 @@ import type { OrderTransitionService } from './order-transition-service.js';
  * cached per process and nothing invalidates it across processes, so a status
  * or an edge the cached graph lacks is looked for once more
  * (`OrderStatusGraphService.reloadGraph`) before `unknown_status` or
- * `not_permitted` is answered.
+ * `not_permitted` is answered — unless the order is terminal or has already
+ * moved past the status asked (`OrderStatusGraph.hasMovedPast`, which counts a
+ * terminal status as moved past), a refusal that leaves no note.
  *
  * **One refusal leaves a note** (issue #3976): an `unknown_status` or
  * `not_permitted` asked by a payment or a shipment (`caller.source`) writes the
@@ -83,9 +85,13 @@ export async function applyStatusAsOutcome(
 
   // The cached graph may predate a status or an edge another process added
   // (issue #3976): read it again, once, before refusing — a refusal here writes
-  // a note that stays on the order.
+  // a note that stays on the order. Not for an order that is terminal or already
+  // further on than `to`: that refusal writes no note, and a provider repeating
+  // its callback would otherwise read the graph on every round.
   let graph = await deps.graph().loadGraph();
-  if (!graph.has(to) || !graph.canTransition(from, to)) graph = await deps.graph().reloadGraph();
+  if ((!graph.has(to) || !graph.canTransition(from, to)) && !graph.hasMovedPast(from, to)) {
+    graph = await deps.graph().reloadGraph();
+  }
   if (!graph.has(to)) {
     await noteRefusal(deps, graph, input, 'unknown_status', from);
     return { applied: false, reason: 'unknown_status', from, detail: `"${to}" is not a configured order status.` };
