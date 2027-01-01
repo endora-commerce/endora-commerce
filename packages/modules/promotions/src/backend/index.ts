@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { promotionTimeZoneResponseSchema, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor } from '@endora-commerce/contracts';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
 import type {
   CatalogCategoryReadPort,
@@ -19,6 +20,7 @@ import type {
   RequireAdminFactory,
   SalesChannelMembershipPort,
   SalesChannelResolutionPort,
+  SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -116,6 +118,8 @@ export interface PromotionsCradle {
   readonly organizationReadPort: OrganizationReadPort;
   /** The Rule Builder's picker sources; a composition may contribute its own. */
   readonly promotionRuleTargets: PromotionRuleTargetPorts;
+  /** The time zone of the default sales channel, which promotion dates are written in (issue #3990). */
+  readonly settingsReadPort: SettingsReadPort;
   readonly promotionService: PromotionService;
   readonly promotionCouponService: CouponService;
   readonly promotionRuleStore: PromotionRuleStore;
@@ -158,6 +162,7 @@ export function registerModule(ctx: ModuleContext): void {
             customerGroups: lazyPort<CustomerGroupReadPort>(ctx, 'customerGroupReadPort'),
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+            products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             paymentMethods: () =>
               effectiveState.isPresent('payment_methods')
                 ? lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort')
@@ -294,6 +299,14 @@ export function registerModule(ctx: ModuleContext): void {
         'catalogPromoAttributePort',
       ),
       ruleTargets: promotionRuleTargets,
+      timeZone: async () =>
+        salesChannelTimeZoneFor(
+          (id) =>
+            ctx
+              .cradle<PromotionsCradle>()
+              .settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, promotionTimeZoneResponseSchema.shape.data.shape.timeZone),
+          (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getSystemDefault()).id,
+        ),
     });
   });
 

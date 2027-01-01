@@ -100,6 +100,101 @@ describe('Promotions CRUD (feature 045)', () => {
     expect(tooLarge.statusCode).toBe(400);
   });
 
+  // Issue #3990 — every promotion stands in exactly one status, and the filter agrees with the row.
+  it('says where each promotion stands, and filters the list by it', async () => {
+    const [past, future] = ['2020-01-01T00:00:00.000Z', '2999-01-01T00:00:00.000Z'];
+    const rows = {
+      scheduled: [{ validFrom: future }],
+      active: [{}, { validFrom: past }, { validUntil: future }, { validFrom: past, validUntil: future }],
+      ended: [{ validUntil: past }],
+      off: [{ isActive: false }, { isActive: false, validUntil: past }, { isActive: false, validFrom: future }],
+    };
+    const expected: Record<string, string[]> = {};
+    for (const [status, payloads] of Object.entries(rows)) {
+      expected[status] = [];
+      for (const [n, payload] of payloads.entries()) {
+        const name = `${status} ${n}`;
+        expected[status].push(name);
+        const res = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/promotions',
+          cookies: adminCookie,
+          payload: { name, action: { type: 'percentage_off_cart', percent: 10 }, ...payload },
+        });
+        expect(res.statusCode, res.body).toBe(201);
+        expect((res.json() as { data: { status: string } }).data.status, name).toBe(status);
+      }
+    }
+    for (const [status, names] of Object.entries(expected)) {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/promotions?page=1&pageSize=20&status=${status}`,
+        cookies: adminCookie,
+      });
+      const body = res.json() as { data: Array<{ name: string; status: string }>; meta: { total: number } };
+      expect(body.data.map((row) => row.name)).toEqual(names);
+      expect(body.data.every((row) => row.status === status)).toBe(true);
+      expect(body.meta.total).toBe(names.length);
+    }
+    const unknown = await h.app.inject({ method: 'GET', url: '/api/v1/admin/promotions?status=gone', cookies: adminCookie });
+    expect(unknown.statusCode).toBe(400);
+  });
+
+  // Issue #3990 — a minimum could be set and never removed.
+  it('a field left out keeps the stored value, and null clears it', async () => {
+    const limits = {
+      minCartSubtotal: 100,
+      validFrom: '2026-07-01T00:00:00.000Z',
+      validUntil: '2026-08-01T00:00:00.000Z',
+      organizationId: '00000000-0000-4000-8000-0000000000a1',
+      customerGroupId: '00000000-0000-4000-8000-0000000000a2',
+      productId: '00000000-0000-4000-8000-0000000000a3',
+      categoryId: '00000000-0000-4000-8000-0000000000a4',
+      criteria: [{ type: 'product', productIds: ['00000000-0000-4000-8000-0000000000a5'] }],
+    };
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/promotions',
+      cookies: adminCookie,
+      payload: { name: 'Limited', action: { type: 'percentage_off_cart', percent: 10 }, ...limits },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const { id } = (created.json() as { data: { id: string } }).data;
+    const put = async (payload: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/promotions/${id}`,
+        cookies: adminCookie,
+        payload: { name: 'Limited', ...payload },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: Record<string, unknown> }).data;
+    };
+    expect(await put({})).toMatchObject(limits);
+    const cleared = { ...Object.fromEntries(Object.keys(limits).map((key) => [key, null])), criteria: [] };
+    expect(await put(cleared)).toMatchObject(cleared);
+  });
+
+  it('refuses an end that is not after the start, also against the stored date', async () => {
+    const write = (method: 'POST' | 'PUT', url: string, payload: Record<string, unknown>) =>
+      h.app.inject({ method, url, cookies: adminCookie, payload: { name: 'Dated', ...payload } });
+    const action = { type: 'percentage_off_cart', percent: 10 };
+    const validFrom = '2026-07-01T00:00:00.000Z';
+    const refused = await write('POST', '/api/v1/admin/promotions', { action, validFrom, validUntil: validFrom });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.body).toContain('ends_before_start');
+
+    const created = await write('POST', '/api/v1/admin/promotions', { action, validFrom });
+    const url = `/api/v1/admin/promotions/${(created.json() as { data: { id: string } }).data.id}`;
+    expect((await write('PUT', url, { validUntil: '2026-06-01T00:00:00.000Z' })).statusCode).toBe(400);
+    expect((await write('PUT', url, { validUntil: '2026-07-01T00:01:00.000Z' })).statusCode).toBe(200);
+
+    // A promotion stored with its dates the wrong way round can still be renamed.
+    await h.em().getConnection().execute(`update promotions set valid_until = '2026-01-01T00:00:00Z' where id = ?`, [url.split('/').at(-1)]);
+    const untouched = { validFrom, validUntil: '2026-01-01T00:00:00.000Z' };
+    expect((await write('PUT', url, { name: 'Renamed', ...untouched })).statusCode).toBe(200);
+  });
+
   it('a legacy kind/value promotion is the published shape too', async () => {
     const res = await h.app.inject({
       method: 'POST',

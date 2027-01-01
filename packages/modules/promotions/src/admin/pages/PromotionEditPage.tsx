@@ -15,8 +15,11 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import type { PromotionAction, PromotionActionType, PromotionRule } from '@endora-commerce/contracts';
 import { promotionsClient, promotionRulesClient, type Coupon } from '../api/promotions-client.js';
 import { ACTION_TYPES, effectValue } from '../lib/effect-value.js';
+import { usePromotionTimeZone } from '../lib/use-promotion-time-zone.js';
 import { useRuleFields } from '../lib/use-rule-fields.js';
 import { CouponGeneratorForm } from '../components/CouponGeneratorForm.js';
+import { hasOlderLimits, PromotionRestrictions, type RestrictionsDraft } from '../components/PromotionRestrictions.js';
+import { endsBeforeStart, ValidityFields, type RefusedDate } from '../components/ValidityFields.js';
 import type { PromotionRuleRecord } from '@endora-commerce/contracts';
 
 /** Deep-copy a rule definition so the promotion owns an independent snapshot. */
@@ -50,13 +53,16 @@ function defaultAction(type: PromotionActionType): PromotionAction {
 }
 
 /** What the form holds — and, once read or saved, what the stored promotion holds. */
-interface PromotionDraft {
+interface PromotionDraft extends RestrictionsDraft {
   name: string;
   description: string;
   code: string;
   isActive: boolean;
   priority: number;
   stopFurther: boolean;
+  /** Instants, as stored. */
+  validFrom: string | null;
+  validUntil: string | null;
   /**
    * `null` while the stored discount is one this form cannot edit: the older `kind` and `value`,
    * or an action type another module registered. An action would replace it, so only the operator
@@ -76,6 +82,14 @@ const NEW_DRAFT: PromotionDraft = {
   isActive: true,
   priority: 0,
   stopFurther: false,
+  validFrom: null,
+  validUntil: null,
+  minCart: '',
+  organizationId: null,
+  customerGroupId: null,
+  productId: null,
+  categoryId: null,
+  criteria: [],
   action: defaultAction('percentage_off_cart'),
   rule: { kind: 'all' },
   usageGlobal: '',
@@ -116,6 +130,8 @@ export const PromotionEditPage = (): ReactNode => {
   const [rulesAttempt, setRulesAttempt] = useState(0);
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const ruleFields = useRuleFields(draft.rule);
+  const zone = usePromotionTimeZone();
+  const [refusedDate, setRefusedDate] = useState<RefusedDate | null>(null);
   /** Issue #3808 — a condition holds values that must not be saved. */
   const ruleInvalid = useRef(false);
   const { containerRef, refuse } = useFocusFirstInvalid<HTMLFormElement>();
@@ -147,6 +163,14 @@ export const PromotionEditPage = (): ReactNode => {
       isActive: p.isActive,
       priority: p.priority,
       stopFurther: p.stopFurther,
+      validFrom: p.validFrom,
+      validUntil: p.validUntil,
+      minCart: p.minCartSubtotal === null ? '' : String(p.minCartSubtotal),
+      organizationId: p.organizationId,
+      customerGroupId: p.customerGroupId,
+      productId: p.productId,
+      categoryId: p.categoryId,
+      criteria: p.criteria,
       action: p.action && ACTION_TYPES.includes(p.action.type) ? p.action : null,
       rule: p.rule ?? { kind: 'all' },
       usageGlobal: p.usageLimitGlobal != null ? String(p.usageLimitGlobal) : '',
@@ -188,11 +212,10 @@ export const PromotionEditPage = (): ReactNode => {
     const kind = tp(`list.kind.${stored.kind}`);
     return stored.kind === 'free_delivery' ? kind : `${kind}: ${effectValue(stored, language)}`;
   })();
-  /** Limits only the older discount reads (`matchingLines`); an action knows only the rule. */
-  const oldLimits =
-    stored != null &&
-    !stored.action &&
-    (stored.productId !== null || stored.categoryId !== null || stored.criteria.length > 0);
+  /** Limits only the older discount reads (`matchingLines`); an action knows only the rule, and free delivery neither. */
+  const ignoredBy =
+    draft.action !== null || stored?.action ? 'action' : stored?.kind === 'free_delivery' ? 'freeDelivery' : null;
+  const oldLimits = stored != null && !stored.action && stored.kind !== 'free_delivery' && hasOlderLimits(draft);
   const keptDiscountText = (discount: string): string => {
     if (draft.action) {
       return [
@@ -221,6 +244,23 @@ export const PromotionEditPage = (): ReactNode => {
       refuse();
       return false;
     }
+    // Half a date reads as an empty field; saved as one, it would take the stored date away.
+    const half = [...(containerRef.current?.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]') ?? [])].find(
+      (input) => input.validity.badInput,
+    );
+    const changed = (field: keyof PromotionDraft): boolean => !isDraftEqual(draft[field], saved[field]);
+    const late = endsBeforeStart(draft.validFrom, draft.validUntil) && (changed('validFrom') || changed('validUntil'));
+    const date: RefusedDate | null = half
+      ? { field: half.name as RefusedDate['field'], problem: 'unfinished' }
+      : late
+        ? { field: 'validUntil', problem: 'endsBeforeStart' }
+        : null;
+    setRefusedDate(date);
+    if (date) {
+      setError(tp(`edit.validity.${date.problem}`));
+      refuse();
+      return false;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -235,6 +275,15 @@ export const PromotionEditPage = (): ReactNode => {
         // linked saved rule keeps its link, and one that could not be read never becomes "every cart".
         ...(isNew || ownRule || !isDraftEqual(draft.rule, saved.rule) ? { rule: draft.rule } : {}),
         code: draft.code.trim() === '' ? null : draft.code,
+        // Only what the operator changed: a limit whose record is gone stays as it is stored.
+        ...(changed('validFrom') ? { validFrom: draft.validFrom } : {}),
+        ...(changed('validUntil') ? { validUntil: draft.validUntil } : {}),
+        ...(changed('minCart') ? { minCartSubtotal: draft.minCart.trim() === '' ? null : Number(draft.minCart) } : {}),
+        ...(changed('organizationId') ? { organizationId: draft.organizationId } : {}),
+        ...(changed('customerGroupId') ? { customerGroupId: draft.customerGroupId } : {}),
+        ...(changed('productId') ? { productId: draft.productId } : {}),
+        ...(changed('categoryId') ? { categoryId: draft.categoryId } : {}),
+        ...(changed('criteria') ? { criteria: draft.criteria } : {}),
         usageLimitGlobal: intOrNull(draft.usageGlobal),
         usageLimitPerOrganization: intOrNull(draft.usagePerOrg),
         usageLimitPerCustomer: intOrNull(draft.usagePerCustomer),
@@ -249,7 +298,7 @@ export const PromotionEditPage = (): ReactNode => {
     } finally {
       setSaving(false);
     }
-  }, [draft, saved, ownRule, isNew, id, t, refuse]);
+  }, [draft, saved, ownRule, isNew, id, t, tp, refuse, containerRef]);
 
   const guard = useUnsavedChangesGuard({
     dirty,
@@ -315,7 +364,7 @@ export const PromotionEditPage = (): ReactNode => {
           <AlertDescription>{tp('readOnly.promotion')}</AlertDescription>
         </Alert>
       )}
-      {/* Issue #1546 (SALES-23) — one card of four sections, all committed by the one Save
+      {/* Issue #1546 (SALES-23) — one card of sections, all committed by the one Save
           (Common Region); the Save ends the form and stays in view while it scrolls (Fitts). */}
       <form ref={containerRef} onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
         <fieldset disabled={!canWrite} className="min-w-0">
@@ -357,6 +406,19 @@ export const PromotionEditPage = (): ReactNode => {
                     {t('promotions.field.stopFurther')}
                   </label>
                 </div>
+              </EditorSection>
+
+              <EditorSection title={tp('edit.validity.title')}>
+                <ValidityFields
+                  validFrom={draft.validFrom}
+                  validUntil={draft.validUntil}
+                  onChange={(change) => {
+                    setRefusedDate(null);
+                    patch(change);
+                  }}
+                  zone={zone}
+                  refused={refusedDate}
+                />
               </EditorSection>
 
               <EditorSection title={t('promotions.edit.action')} contentClassName="flex flex-col gap-3">
@@ -443,6 +505,20 @@ export const PromotionEditPage = (): ReactNode => {
                     />
                   </>
                 )}
+              </EditorSection>
+
+              <EditorSection
+                title={tp('edit.restrictions.title')}
+                description={tp('edit.restrictions.description')}
+                contentClassName="flex flex-col gap-4"
+              >
+                <PromotionRestrictions
+                  value={draft}
+                  stored={stored ?? null}
+                  onChange={patch}
+                  ignoredBy={ignoredBy}
+                  disabled={!canWrite}
+                />
               </EditorSection>
 
               <EditorSection title={t('promotions.edit.limits')} contentClassName="grid gap-4 md:grid-cols-3">

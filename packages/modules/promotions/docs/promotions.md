@@ -51,6 +51,24 @@ and surfaces the result in the cart and on the placed order.
   promotion still apply then, but its limits to a product, a category or other
   criteria do not: an action reads only the rule, and the older discount never
   reads the rule.
+- **Dates** — a start and an end, each with a time, in the time zone of the
+  default sales channel; the form and the list name that zone. A promotion is not
+  tied to one channel, so its dates are not either. It applies from its exact
+  start up to and including its exact end, and stops right after it: for a whole
+  last day, enter 00:00 of the next day. An end that is not later than the start
+  is refused.
+- **Status** — the list shows where each promotion stands, and can be filtered by
+  it: *Off* when it is switched off, whatever its dates; otherwise *Scheduled*
+  before its start, *Ended* after its end and *Active* in between.
+- **Restrictions** — beside the rule, a promotion may ask for a minimum cart value
+  (the goods with VAT, before discounts and without delivery, in the currency of
+  the cart), for one organization and for one customer group. Every promotion
+  reads these three, and the form sets and removes them. A limit to a product or a
+  category and the other criteria of an older promotion are listed by name and can
+  only be removed; the form says when the chosen action, or free delivery, ignores
+  them. New conditions of that kind belong in the rule. A record that was deleted,
+  or that the administrator has no access to, is shown as unavailable, and saving
+  keeps it.
 - **Linked saved rule** — a promotion created through the API may link a saved
   rule (`ruleId`). The form shows that rule, and the promotion keeps the link
   until you change the rule in the form. When the rule cannot be loaded, the
@@ -169,9 +187,12 @@ meant for, `null` for everybody; the caller compares them with its buyer.
 | --- | --- |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotions[/:id]` | Promotion CRUD |
 | `GET /api/v1/admin/promotions?page=&pageSize=` | One page of promotions by name, with `meta: { page, pageSize, total }`; without `pageSize` the whole list (issue #1664) |
+| `GET /api/v1/admin/promotions?status=` | Only the promotions that are `scheduled`, `active`, `ended` or `off` now; every promotion in an answer carries its `status` |
+| `GET /api/v1/admin/promotions/time-zone` | The time zone the panel writes promotion dates in: the default sales channel's |
 | `GET /api/v1/admin/promotions/action-types` | Action catalogue for the editor |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Promo-eligible attributes |
 | `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor. `organizations` answers the first 200 by name; `?search=` finds others by a part of the name, and `?ids=` (at most 100, comma-separated) names the ones a rule holds. The payment or delivery method picker is empty while the module that owns it is off. |
+| `GET /api/v1/admin/promotions/rule-targets/products?ids=` | The names of up to 100 products; a deleted one is left out |
 | `POST /api/v1/admin/promotions/preview` | Apply against a `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Single-coupon management |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Activate or deactivate many coupons at once |
@@ -180,6 +201,9 @@ meant for, `null` for everybody; the caller compares them with its buyer.
 | `GET /api/v1/admin/promotions/:id/stats` | Usage statistics |
 | `GET /api/v1/admin/promotions/coupons/:couponId/stats` | Usage statistics of one coupon |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotion-rules[/:id]` | Named-rule library |
+
+In `PUT /api/v1/admin/promotions/:id` a field left out keeps its stored value, and
+`null` clears it, `minCartSubtotal` included.
 
 ## Hookable actions
 

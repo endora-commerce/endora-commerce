@@ -4,9 +4,11 @@ import type {
   Promotion,
   PromotionAction,
   PromotionCouponDto,
+  PromotionCriterion,
   PromotionRule,
   PromotionRuleRecord,
   PromotionStatsGroupBy,
+  PromotionTimeZoneResponse,
   PromotionUsageStats,
 } from '@endora-commerce/contracts';
 
@@ -26,6 +28,11 @@ export interface UpsertPromotionPayload {
   minCartSubtotal?: number | null;
   validFrom?: string | null;
   validUntil?: string | null;
+  organizationId?: string | null;
+  customerGroupId?: string | null;
+  categoryId?: string | null;
+  productId?: string | null;
+  criteria?: PromotionCriterion[];
   usageLimitGlobal?: number | null;
   usageLimitPerOrganization?: number | null;
   usageLimitPerCustomer?: number | null;
@@ -63,6 +70,9 @@ export const promotionsClient = {
   update: (id: string, payload: UpsertPromotionPayload): Promise<Promotion> =>
     apiClient.put<{ data: Promotion }>(`/api/v1/admin/promotions/${id}`, payload).then((r) => r.data),
   remove: (id: string): Promise<void> => apiClient.delete<void>(`/api/v1/admin/promotions/${id}`),
+  /** The zone promotion dates are written in. */
+  timeZone: (): Promise<string> =>
+    apiClient.get<PromotionTimeZoneResponse>('/api/v1/admin/promotions/time-zone').then((r) => r.data.timeZone),
   actionTypes: (): Promise<Array<{ type: string; labelKey: string }>> =>
     apiClient
       .get<{ data: { items: Array<{ type: string; labelKey: string }> } }>(
@@ -88,6 +98,13 @@ export const promotionsClient = {
       )
       .then((r) => r.data.items);
   },
+  /** The live products among `ids`. */
+  ruleTargetProducts: (ids: readonly string[]): Promise<Array<{ id: string; sku: string; name: string }>> =>
+    apiClient
+      .get<{ data: { items: Array<{ id: string; sku: string; name: string }> } }>(
+        `/api/v1/admin/promotions/rule-targets/products?${new URLSearchParams({ ids: ids.join(',') }).toString()}`,
+      )
+      .then((r) => r.data.items),
   listCoupons: (id: string): Promise<Coupon[]> =>
     apiClient.get<{ data: Coupon[] }>(`/api/v1/admin/promotions/${id}/coupons`).then((r) => r.data),
   bulkSetCouponActive: (

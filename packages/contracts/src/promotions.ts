@@ -259,6 +259,13 @@ export const promotionKindSchema = z.enum([
 ]);
 export type PromotionKind = z.infer<typeof promotionKindSchema>;
 
+/**
+ * Where a promotion stands now: `off` when it is switched off, whatever its dates; else `scheduled`
+ * before its start, `ended` after its end and `active` between them, both moments included.
+ */
+export const promotionStatusSchema = z.enum(['scheduled', 'active', 'ended', 'off']);
+export type PromotionStatus = z.infer<typeof promotionStatusSchema>;
+
 export const promotionSchema = z.object({
   id: uuidSchema,
   code: z.string().nullable(),
@@ -283,6 +290,8 @@ export const promotionSchema = z.object({
    */
   criteria: z.array(promotionCriterionSchema).default([]),
   isActive: z.boolean(),
+  /** As of the answer (issue #3990). */
+  status: promotionStatusSchema,
   // --- Feature 045 — engine fields -----------------------------------------
   description: z.string().nullable().default(null),
   priority: z.number().int().default(0),
@@ -304,11 +313,13 @@ export type Promotion = z.infer<typeof promotionSchema>;
 /**
  * `GET /api/v1/admin/promotions?page=&pageSize=` — the paging the admin list
  * asks for (issue #1664). A caller that names no `pageSize` keeps the whole
- * list on one page, as the endpoint answered before.
+ * list on one page, as the endpoint answered before. `status` keeps the promotions that stand
+ * there now (issue #3990).
  */
 export const adminPromotionListQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(200).optional(),
+  status: promotionStatusSchema.optional(),
 });
 export type AdminPromotionListQuery = z.infer<typeof adminPromotionListQuerySchema>;
 
@@ -327,6 +338,13 @@ export const promotionListResponseSchema = z.object({
   }),
 });
 export type PromotionListResponse = z.infer<typeof promotionListResponseSchema>;
+
+/**
+ * `GET /api/v1/admin/promotions/time-zone` — the zone the admin writes a promotion's dates in: the
+ * default sales channel's, because a promotion is not tied to one channel (issue #3990).
+ */
+export const promotionTimeZoneResponseSchema = z.object({ data: z.object({ timeZone: z.string() }) });
+export type PromotionTimeZoneResponse = z.infer<typeof promotionTimeZoneResponseSchema>;
 
 /**
  * `PUT /api/v1/admin/promotions/:id`. What the body leaves out stays as stored, the discount

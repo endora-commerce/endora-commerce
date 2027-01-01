@@ -46,6 +46,25 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   organizacja, grupa klientów i kod promocji, ale nie działa ograniczenie do
   produktu, kategorii ani innych kryteriów: akcja czyta tylko regułę, a starszy
   rabat nigdy jej nie czyta.
+- **Daty** — początek i koniec, oba z godziną, w strefie czasowej domyślnego kanału
+  sprzedaży; formularz i lista podają jej nazwę. Promocja nie jest przypisana do
+  jednego kanału, więc jej daty też nie. Działa dokładnie od chwili początku do
+  chwili końca włącznie, a zaraz po niej przestaje: aby objąć cały ostatni dzień,
+  wpisz 00:00 następnego dnia. Koniec, który nie jest późniejszy niż początek,
+  zostaje odrzucony.
+- **Status** — lista pokazuje, na jakim etapie jest każda promocja, i można ją
+  według tego filtrować: *Wyłączona*, gdy jest wyłączona, niezależnie od dat;
+  w pozostałych przypadkach *Zaplanowana* przed początkiem, *Zakończona* po końcu
+  i *Aktywna* pomiędzy nimi.
+- **Ograniczenia** — poza regułą promocja może wymagać minimalnej wartości koszyka
+  (towary z VAT, przed rabatami i bez dostawy, w walucie koszyka), jednej
+  organizacji i jednej grupy klientów. Te trzy ograniczenia czyta każda promocja,
+  a formularz pozwala je ustawić i usunąć. Ograniczenie do produktu lub kategorii
+  oraz inne kryteria starszej promocji są wymienione z nazwy i można je tylko
+  usunąć; formularz informuje, gdy pomija je wybrana akcja albo darmowa dostawa.
+  Nowe warunki tego rodzaju dodaje się do reguły. Rekord usunięty albo taki, do
+  którego administrator nie ma dostępu, jest pokazany jako niedostępny, a zapis go
+  zachowuje.
 - **Powiązana zapisana reguła** — promocja utworzona przez API może wskazywać
   zapisaną regułę (`ruleId`). Formularz pokazuje tę regułę, a promocja zachowuje
   powiązanie, dopóki nie zmienisz reguły w formularzu. Gdy reguły nie da się
@@ -160,9 +179,12 @@ z kupującym porównuje je wywołujący.
 | --- | --- |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotions[/:id]` | Zarządzanie promocjami |
 | `GET /api/v1/admin/promotions?page=&pageSize=` | Jedna strona promocji według nazwy, z `meta: { page, pageSize, total }`; bez `pageSize` cała lista (issue #1664) |
+| `GET /api/v1/admin/promotions?status=` | Tylko promocje, które są teraz `scheduled`, `active`, `ended` albo `off`; każda promocja w odpowiedzi ma pole `status` |
+| `GET /api/v1/admin/promotions/time-zone` | Strefa czasowa, w której panel zapisuje daty promocji: strefa domyślnego kanału sprzedaży |
 | `GET /api/v1/admin/promotions/action-types` | Katalog akcji dla edytora |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Atrybuty, których można używać w promocjach |
 | `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | Pozostałe listy wyboru edytora reguł. `organizations` zwraca pierwsze 200 według nazwy; `?search=` znajduje inne po części nazwy, a `?ids=` (najwyżej 100, rozdzielone przecinkami) podaje nazwy tych, które są w regule. Lista metod płatności lub dostawy jest pusta, gdy moduł, do którego należą, jest wyłączony. |
+| `GET /api/v1/admin/promotions/rule-targets/products?ids=` | Nazwy najwyżej 100 produktów; usunięty produkt jest pomijany |
 | `POST /api/v1/admin/promotions/preview` | Podgląd zastosowania dla `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Zarządzanie pojedynczymi kuponami |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Aktywowanie lub dezaktywowanie wielu kuponów naraz |
@@ -171,6 +193,9 @@ z kupującym porównuje je wywołujący.
 | `GET /api/v1/admin/promotions/:id/stats` | Statystyki wykorzystania |
 | `GET /api/v1/admin/promotions/coupons/:couponId/stats` | Statystyki wykorzystania jednego kuponu |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotion-rules[/:id]` | Biblioteka nazwanych reguł |
+
+W `PUT /api/v1/admin/promotions/:id` pominięte pole zachowuje zapisaną wartość,
+a `null` ją usuwa, także w `minCartSubtotal`.
 
 ## Akcje dostępne dla hooków
 

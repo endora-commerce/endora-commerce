@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   compareDecimals,
@@ -12,6 +13,7 @@ import {
   type PromotionApplication,
   type PromotionCriterion,
   type PromotionRule,
+  type PromotionStatus,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { lineGrossExact, linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
@@ -45,6 +47,7 @@ import { makeCreatePromotionCommand, type PromotionInputValidator } from '../com
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
 import { makeDeletePromotionCommand, PromotionToDeleteMissingError } from '../commands/delete-promotion.command.js';
 import type { UpsertPromotionInput } from './promotion-data.js';
+import { promotionStatusWhere } from './promotion-status.js';
 import { assertRuleValues } from './rule-values-refusal.js';
 
 export type { UpsertPromotionInput } from './promotion-data.js';
@@ -218,12 +221,17 @@ export class PromotionService {
   /**
    * One page of promotions by name, and the total across every page (issue
    * #1664). `id` breaks a name tie, or a page boundary could repeat a row and
-   * skip another. No `limit` reads the whole list.
+   * skip another. No `limit` reads the whole list. `status` keeps the ones that stand there at `now`.
    */
-  async listPage(page: { offset: number; limit?: number }): Promise<{ rows: Promotion[]; total: number }> {
+  async listPage(page: {
+    offset: number;
+    limit?: number;
+    status?: PromotionStatus | undefined;
+    now?: Date;
+  }): Promise<{ rows: Promotion[]; total: number }> {
     const [rows, total] = await this.emFactory().findAndCount(
       Promotion,
-      {},
+      page.status === undefined ? {} : promotionStatusWhere(page.status, page.now ?? new Date()),
       {
         orderBy: { name: 'asc', id: 'asc' },
         offset: page.offset,
@@ -279,8 +287,13 @@ export class PromotionService {
     existing: Promotion | null,
   ): Promise<void> {
     if (input.criteria) {
-      await this.validateCriteria(input.criteria);
+      // A criterion already stored, sent back unchanged, is not refused: removing another one must not
+      // fail because an attribute has since been taken out of promotion rules.
+      await this.validateCriteria(
+        input.criteria.filter((criterion) => !existing?.criteria.some((stored) => isDeepStrictEqual(stored, criterion))),
+      );
     }
+    assertEndAfterStart(input, existing);
     assertRuleValues(input.rule, existing?.ruleDefinition);
     if (input.action && !this.actionRegistry.has(input.action.type)) {
       throw new HttpError(
@@ -899,4 +912,17 @@ function buildRuleContext(
     isPromoEligibleAttribute: (key) => attributeLookup.get(key)?.isPromoRule ?? false,
     onSkip,
   };
+}
+
+/** Refuses dates that end a promotion before it starts; dates already stored, sent back unchanged, are not refused. */
+function assertEndAfterStart(input: UpsertPromotionInput, existing: Promotion | null): void {
+  const timeOf = (sent: string | null | undefined, stored: Date | null | undefined): number | null =>
+    sent === undefined ? (stored?.getTime() ?? null) : sent === null ? null : new Date(sent).getTime();
+  const from = timeOf(input.validFrom, existing?.validFrom);
+  const until = timeOf(input.validUntil, existing?.validUntil);
+  if (from === null || until === null || until > from) return;
+  if (existing && from === existing.validFrom?.getTime() && until === existing.validUntil?.getTime()) return;
+  throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'The end of a promotion must be later than its start.', [
+    { path: 'validUntil', issue: 'ends_before_start' },
+  ]);
 }

@@ -14,8 +14,10 @@ import {
   type PromotionRuleDetailResponse,
   type PromotionRuleListResponse,
   type PromotionRuleRecord,
+  type PromotionTimeZoneResponse,
 } from '@endora-commerce/contracts';
 import type { PromotionService, UpsertPromotionInput } from './services/promotion-service.js';
+import { promotionStatusAt } from './services/promotion-status.js';
 import type { CouponService } from './services/coupon-service.js';
 import type { PromotionRuleStore } from './services/promotion-rule-store.js';
 import type { PromotionStatsService, StatsQuery } from './services/promotion-stats-service.js';
@@ -39,6 +41,8 @@ export interface PromotionRuleTargetPorts {
   categories?: () => Promise<
     Array<{ id: string; slug: string; name: string; parentCategoryId: string | null }>
   >;
+  /** The live products `ids` names — the older product limits a promotion holds; nothing without `ids`. */
+  products?: (query?: RuleTargetLookupQuery) => Promise<Array<{ id: string; sku: string; name: string }>>;
   paymentMethods?: () => Promise<Array<{ id: string; code: string; name: string }>>;
   deliveryMethods?: () => Promise<Array<{ id: string; code: string; name: string }>>;
 }
@@ -88,6 +92,8 @@ export interface PromotionRoutesDeps {
    * (issue #164 again — the outer `?.` guarded nothing).
    */
   ruleTargets: PromotionRuleTargetPorts;
+  /** The zone promotion dates are written in: the default sales channel's. */
+  timeZone: () => Promise<string>;
 }
 
 export async function registerPromotionRoutes(
@@ -102,6 +108,7 @@ export async function registerPromotionRoutes(
     requireAdmin,
     catalogPromoAttributes,
     ruleTargets,
+    timeZone,
   } = deps;
 
   const parseStatsQuery = (q: Record<string, unknown>): StatsQuery => {
@@ -120,13 +127,14 @@ export async function registerPromotionRoutes(
     // Issue #1664 — an offset page for the list screen's pager; a caller that
     // names no `pageSize` keeps the whole list, as before.
     const query = adminPromotionListQuerySchema.parse(request.query ?? {});
+    const now = new Date();
     const { rows, total } = await promotionService.listPage(
       query.pageSize === undefined
-        ? { offset: 0 }
-        : { offset: (query.page - 1) * query.pageSize, limit: query.pageSize },
+        ? { offset: 0, status: query.status, now }
+        : { offset: (query.page - 1) * query.pageSize, limit: query.pageSize, status: query.status, now },
     );
     return {
-      data: rows.map(serialize),
+      data: rows.map((row) => serialize(row, now)),
       meta:
         query.pageSize === undefined
           ? { page: 1, pageSize: Math.max(total, 1), total }
@@ -141,6 +149,12 @@ export async function registerPromotionRoutes(
       const row = await promotionService.getById(request.params.id);
       return { data: serialize(row) };
     },
+  );
+
+  app.get(
+    '/api/v1/admin/promotions/time-zone',
+    { preHandler: readGate },
+    async (): Promise<PromotionTimeZoneResponse> => ({ data: { timeZone: await timeZone() } }),
   );
 
   // Feature 045 — action catalogue introspection for the admin action picker.
@@ -330,6 +344,9 @@ export async function registerPromotionRoutes(
   app.get('/api/v1/admin/promotions/rule-targets/categories', { preHandler: readGate }, async () => ({
     data: { items: (await ruleTargets.categories?.()) ?? [] },
   }));
+  app.get('/api/v1/admin/promotions/rule-targets/products', { preHandler: readGate, config: { request: { query: ruleTargetLookupQuerySchema } } }, async (request) => ({
+    data: { items: (await ruleTargets.products?.(ruleTargetLookupQuerySchema.parse(request.query))) ?? [] },
+  }));
   app.get('/api/v1/admin/promotions/rule-targets/payment-methods', { preHandler: readGate }, async () => ({
     data: { items: (await ruleTargets.paymentMethods?.()) ?? [] },
   }));
@@ -437,7 +454,7 @@ function serializeCoupon(c: PromotionCoupon): PromotionCouponDto {
 }
 
 /** The published `promotionSchema` (issue #599). */
-function serialize(row: Promotion): PromotionView {
+function serialize(row: Promotion, now: Date = new Date()): PromotionView {
   const action: PromotionAction | null = row.actionType
     ? ({ type: row.actionType, ...row.actionConfig } as PromotionAction)
     : null;
@@ -457,6 +474,7 @@ function serialize(row: Promotion): PromotionView {
     productId: row.productId ?? null,
     criteria: row.criteria ?? [],
     isActive: row.isActive,
+    status: promotionStatusAt(row, now),
     description: row.description ?? null,
     priority: row.priority,
     stopFurther: row.stopFurther,

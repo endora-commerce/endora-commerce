@@ -54,6 +54,11 @@ const OLDER = {
   kind: 'amount_off',
   value: 12.5,
   currency: 'PLN',
+  validFrom: null,
+  validUntil: null,
+  minCartSubtotal: null,
+  organizationId: null,
+  customerGroupId: null,
   productId: null,
   categoryId: null,
   criteria: [] as unknown[],
@@ -77,6 +82,7 @@ async function open(promotion: typeof OLDER | typeof LINKED, rules: () => Promis
   getSpy.mockImplementation((path: string) => {
     if (path === `/api/v1/admin/promotions/${ID}`) return Promise.resolve({ data: promotion });
     if (path === '/api/v1/admin/promotion-rules') return rules();
+    if (path.includes('/rule-targets/')) return Promise.resolve({ data: { items: [] } });
     return Promise.resolve({ data: [] });
   });
   putSpy.mockResolvedValue({ data: promotion });

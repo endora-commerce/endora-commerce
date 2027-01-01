@@ -60,6 +60,8 @@ export const manifest = defineModuleManifest({
     'dictionaries',
     'orders',
     'organizations',
+    // Issue #3990 — `settingsReadPort`, for the time zone promotion dates are written in.
+    'settings',
   ],
   // Issue #3112 — two of the Rule Builder's pickers. `customer_accounts`, the owner of the customer
   // groups the third one lists, is reached through `orders`.

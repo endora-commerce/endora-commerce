@@ -13,12 +13,16 @@ describe('createRuleTargets', () => {
     { id: 'k1', slug: 'chairs', name: { pl: 'Krzesła' }, parentCategoryId: null },
     { id: 'k2', slug: 'nameless', name: {}, parentCategoryId: 'k1' },
   ]);
+  const findProducts = vi.fn(async (ids: readonly string[]) =>
+    ids.map((id) => ({ id, sku: 'CH-1', name: 'Oak chair', deletedAt: id === DELETED ? new Date() : null, extra: 1 })),
+  );
   const sources = (over: Partial<Record<keyof RuleTargetSources, unknown>> = {}) =>
     ({
       salesChannels: { listAll: async () => [{ id: 'c1', code: 'default', name: { en: 'Shop' }, extra: 1 }] },
       customerGroups: { listAll: async () => [{ id: 'g1', code: 'vip', name: 'VIP', extra: 1 }] },
       organizations: { searchByName, findByIds },
       categories: { listAll },
+      products: { findByIds: findProducts },
       paymentMethods: () => ({ listActive: async () => [{ id: 'p1', code: 'cod', name: { en: 'Cash' } }] }),
       deliveryMethods: () => ({ listActive: async () => [{ id: 'd1', code: 'dpd', name: { en: 'Courier' } }] }),
       ...over,
@@ -58,6 +62,15 @@ describe('createRuleTargets', () => {
     );
     expect(named).toEqual([{ id: LIVE, name: 'Org 1', taxId: null }]);
     expect(findByIds).toHaveBeenLastCalledWith([LIVE, DELETED]);
+  });
+
+  it('names the live products among the ids it is given, and none without ids', async () => {
+    const targets = createRuleTargets(sources());
+    expect(await targets.products!({ ids: [LIVE!, DELETED!, 'typed by hand'] })).toEqual([
+      { id: LIVE, sku: 'CH-1', name: 'Oak chair' },
+    ]);
+    expect(findProducts).toHaveBeenLastCalledWith([LIVE, DELETED]);
+    expect(await targets.products!()).toEqual([]);
   });
 
   it('answers an empty picker while the module that owns the methods is off', async () => {
