@@ -25,11 +25,13 @@ usunąć jej kanały sprzedaży, a `payment_methods:read` — aby zobaczyć kana
 żadnych uprawnień na ekranach kanałów sprzedaży.
 
 Jedynym wyjątkiem jest `GET /api/v1/admin/order-statuses` i jest to warunek „jedno z”, a nie
-poszerzenie uprawnień: trasa jest zarejestrowana w tym module, ale korzystają z niej dwa edytory —
-ekran tego modułu i `delivery_methods` — więc akceptuje kod odczytu któregokolwiek z tych modułów.
-Drugim kodem było `catalog:read`, dopóki `delivery_methods` korzystało z uprawnień katalogu; po
-wprowadzeniu przez tamten moduł własnej pary kodów stało się nim `delivery_methods:read`, więc samo
-uprawnienie do katalogu nie daje już dostępu do wspólnej listy.
+poszerzenie uprawnień: trasa jest zarejestrowana w tym module i akceptuje kod odczytu tego modułu
+albo `delivery_methods`, bo korzystał z niej także ekran metod dostawy. Drugim kodem było
+`catalog:read`, dopóki `delivery_methods` korzystało z uprawnień katalogu; po wprowadzeniu przez
+tamten moduł własnej pary kodów stało się nim `delivery_methods:read`, więc samo uprawnienie do
+katalogu nie daje dostępu do tej listy. Ekran metod dostawy pobiera teraz własną
+`GET /api/v1/admin/delivery-methods/order-statuses`, więc ma statusy także przy wyłączonym tym
+module; ta trasa zachowuje swój warunek dla klientów API.
 
 | Metoda i ścieżka | Kto | Uprawnienie | Przeznaczenie |
 | --- | --- | --- | --- |
@@ -38,7 +40,7 @@ uprawnienie do katalogu nie daje już dostępu do wspólnej listy.
 | `GET /api/v1/admin/payment-methods/adapters` | administrator | `payment_methods:read` | Zarejestrowane klucze adapterów, do listy wyboru w panelu |
 | `GET /api/v1/admin/payment-methods/currencies` | administrator | `payment_methods:read` | Kody aktywnych walut do wyboru dla dopłaty, w formacie `{ data: [{ code }] }`; bez dodatkowego uprawnienia do walut |
 | `GET /api/v1/admin/payment-methods/sales-channels` | administrator | `payment_methods:read` | Kanały sprzedaży, do których można przypisać metodę — `{ id, code, name, active }` dla każdego kanału, także nieaktywnych |
-| `GET /api/v1/admin/order-statuses` | administrator | `payment_methods:read` **albo** `delivery_methods:read` | Statusy zamówienia skonfigurowane w sklepie, do list wyboru `statusOn*`, tutaj i na ekranie metod dostawy: `{ data: [{ code, name, defaultName, isTerminal }] }` w kolejności cyklu życia, a `name` zawiera każdy język, w którym sklep nazwał status. `503 ORDER_STATUSES_UNAVAILABLE`, gdy nie można ich odczytać |
+| `GET /api/v1/admin/order-statuses` | administrator | `payment_methods:read` **albo** `delivery_methods:read` | Statusy zamówienia skonfigurowane w sklepie, do list wyboru `statusOn*`: `{ data: [{ code, name, defaultName, isTerminal }] }` w kolejności cyklu życia, a `name` zawiera każdy język, w którym sklep nazwał status. `503 ORDER_STATUSES_UNAVAILABLE`, gdy nie można ich odczytać |
 | `PUT /api/v1/admin/payment-methods/:code` | administrator | `payment_methods:write` | Utworzenie lub aktualizacja według kodu; dodatnie `additionalPrice` wymaga `currency` w tym samym żądaniu. `adapter` domyślnie przyjmuje wartość `kind`, a `statusOn*` jest sprawdzane względem statusów zamówienia skonfigurowanych w sklepie — zobacz [Statusy zamówienia](#order-statuses) |
 | `PATCH /api/v1/admin/payment-methods/:id/status` | administrator | `payment_methods:write` | Wyłącznie dostępność — jedyna zmiana, do której odsyłają cztery ekrany bramek płatności |
 | `DELETE /api/v1/admin/payment-methods/:id` | administrator | `payment_methods:write` | Usunięcie — zablokowane odpowiedzią `409 PAYMENT_METHOD_IN_USE` (`details`: `paymentMethodId`, `paymentMethodCode`, `paymentCount`), gdy metoda jest używana przez płatność `Payment`, oraz odpowiedzią `409 PAYMENT_METHOD_USAGE_UNKNOWN` (`details`: `paymentMethodId`, `module: "payments"`), gdy moduł `payments` jest wyłączony; zamiast tego ustaw `inactive`. Do zgłoszenia #635 obie były odpowiedzią `409 VALIDATION_FAILED` |
@@ -60,12 +62,28 @@ statusy dodane przez sklep. Formularz mówi to jednym zdaniem: stan magazynowy, 
 termin na odstąpienie od umowy zależą od statusów wysłania, zakończenia i anulowania, więc własny
 status ich nie uruchamia.
 
-- **Zapis jest sprawdzany względem tej listy.** Status, którego sklep nie ma, zostaje odrzucony
-  odpowiedzią `422 VALIDATION_FAILED`, a `details` wskazuje pole (`statusOnPending`,
-  `statusOnSuccess` lub `statusOnFailure`).
-- **Usunięty status pozostaje widoczny.** Metoda, która zapisała status usunięty później przez
-  sklep, pokazuje na tej liście *Usunięty status (`code`)* z ostrzeżeniem pod polem, a lista metod
-  oznacza ją etykietą *Używa usuniętego statusu zamówienia*. Wybierz inny status i zapisz.
+- **Zapis sprawdza względem tej listy to, co zmienia.** Status wysłany i różny od zapisanego oraz
+  każdy status, z którym powstaje nowa metoda — także domyślne `new` / `paid` / `on_hold` — musi
+  być statusem sklepu; w przeciwnym razie zapis zostaje odrzucony odpowiedzią
+  `422 VALIDATION_FAILED`, `details` wskazuje pole (`statusOnPending`, `statusOnSuccess` lub
+  `statusOnFailure`), a odrzucony status domyślny jest nazwany domyślnym. Komunikat jest w języku
+  czytającego.
+- **Usunięty status pozostaje widoczny i niczego więcej nie blokuje.** Metoda, która zapisała
+  status usunięty później przez sklep, pokazuje na tej liście *Usunięty status (`code`)* z
+  ostrzeżeniem pod polem, a lista metod oznacza ją etykietą *Używa usuniętego statusu zamówienia*.
+  Zapis, który odsyła ten status bez zmian albo nie wysyła żadnego, nie jest z jego powodu
+  odrzucany — zmiana nazwy czy wyłączenie metody przechodzi — ale płatność nie przeniesie
+  zamówienia do tego statusu, dopóki nie wybierzesz innego.
+- **Status oczekiwania na płatność nie może być końcowy.** Status końcowy (*Anulowane*,
+  *Zakończone* lub własny status sklepu, z którego nie wychodzi żadne przejście) ustawiany na nowo
+  jako `statusOnPending` zostaje odrzucony odpowiedzią `422 VALIDATION_FAILED`: zamówienie złożone
+  z tą metodą zaczęłoby się w nim i pominęło to, co dzieje się po drodze. Metoda, która już go ma,
+  zachowuje go, z ostrzeżeniem pod listą wyboru i oznaczeniem *Oczekująca płatność kończy
+  zamówienie* na liście.
+- **Metoda zainstalowana przez adapter zachowuje statusy wskazane przez adapter.** Krok instalacji
+  modułu płatności zapisuje swoją metodę bez tego sprawdzenia — przy instalacji nie ma kogo zapytać
+  o statusy sklepu — i nigdy nie zamienia statusu na inny; status, którego sklep nie ma, lista
+  oznacza jak wyżej.
 - **Płatność, która nie może przenieść zamówienia, zostawia notatkę.** Gdy zostanie zarejestrowana
   płatność, a zamówienia nie da się przenieść do statusu wskazanego przez metodę — bo status już
   nie istnieje albo cykl życia zamówienia nie prowadzi do niego z bieżącego statusu — zamówienie
@@ -75,8 +93,8 @@ status ich nie uruchamia.
   wysyłany żaden e-mail.
 - **Gdy statusów nie można odczytać**, `GET /api/v1/admin/order-statuses` odpowiada
   `503 ORDER_STATUSES_UNAVAILABLE`, listy wyboru są wyłączone i pokazują zapisane kody bez zmian,
-  a zapis, który nie zmienia żadnego statusu, nadal przechodzi. Zapis zmieniający status zostaje
-  odrzucony tym samym kodem z `details.code: "change_status"`.
+  a zapis, który nie zmienia żadnego statusu, nadal przechodzi. Zapis wysyłający zmieniony status
+  zostaje odrzucony tym samym kodem z `details.code: "change_status"`.
 
 ## Konfiguracja dopłaty {#surcharge-configuration}
 

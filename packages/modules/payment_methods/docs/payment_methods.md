@@ -27,12 +27,14 @@ nor `sales_channels:write` is required — by decision, not by omission — and
 holding the `payment_methods` codes grants nothing on the sales-channel screens.
 
 `GET /api/v1/admin/order-statuses` is the one exception, and it is an any-of
-rather than a widening: the route is registered here but read by two editors —
-this module's screen and the `delivery_methods` one — so it accepts either
-module's read code. The second member was `catalog:read` while
-`delivery_methods` still borrowed the catalogue's authority; it became
-`delivery_methods:read` when that module minted its own pair, so no catalogue
-holder reaches the shared list any more.
+rather than a widening: the route is registered here and accepts either this
+module's or the `delivery_methods` read code, because the delivery-method screen
+read it too. The second member was `catalog:read` while `delivery_methods` still
+borrowed the catalogue's authority; it became `delivery_methods:read` when that
+module minted its own pair, so no catalogue holder reaches the list. The
+delivery-method screen now reads its own
+`GET /api/v1/admin/delivery-methods/order-statuses`, so it keeps its statuses
+with this module switched off; this route keeps its gate for API clients.
 
 | Verb + Path | Audience | Gate | Purpose |
 | --- | --- | --- | --- |
@@ -41,7 +43,7 @@ holder reaches the shared list any more.
 | `GET /api/v1/admin/payment-methods/adapters` | admin | `payment_methods:read` | Registered adapter keys, for the admin adapter picker |
 | `GET /api/v1/admin/payment-methods/currencies` | admin | `payment_methods:read` | Active currency codes for the surcharge picker, as `{ data: [{ code }] }`; no separate currency permission is required |
 | `GET /api/v1/admin/payment-methods/sales-channels` | admin | `payment_methods:read` | The sales channels a method may be assigned to — `{ id, code, name, active }` for every channel, inactive ones included |
-| `GET /api/v1/admin/order-statuses` | admin | `payment_methods:read` **or** `delivery_methods:read` | The shop's order statuses for the `statusOn*` selectors, here and on the delivery-method screen: `{ data: [{ code, name, defaultName, isTerminal }] }` in lifecycle order, `name` holding every language the shop named the status in. `503 ORDER_STATUSES_UNAVAILABLE` while they cannot be read |
+| `GET /api/v1/admin/order-statuses` | admin | `payment_methods:read` **or** `delivery_methods:read` | The shop's order statuses for the `statusOn*` selectors: `{ data: [{ code, name, defaultName, isTerminal }] }` in lifecycle order, `name` holding every language the shop named the status in. `503 ORDER_STATUSES_UNAVAILABLE` while they cannot be read |
 | `PUT /api/v1/admin/payment-methods/:code` | admin | `payment_methods:write` | Upsert by code; a positive `additionalPrice` requires `currency` in the same request. `adapter` defaults to `kind`; `statusOn*` is validated against the shop's order statuses — see [Order statuses](#order-statuses) |
 | `PATCH /api/v1/admin/payment-methods/:id/status` | admin | `payment_methods:write` | Availability alone — the one write the four gateway screens link to |
 | `DELETE /api/v1/admin/payment-methods/:id` | admin | `payment_methods:write` | Delete — blocked with `409 PAYMENT_METHOD_IN_USE` (`details`: `paymentMethodId`, `paymentMethodCode`, `paymentCount`) when a `Payment` references the method, and with `409 PAYMENT_METHOD_USAGE_UNKNOWN` (`details`: `paymentMethodId`, `module: "payments"`) while the `payments` module is off; set it `inactive` instead. Both were `409 VALIDATION_FAILED` until issue #635 |
@@ -64,12 +66,28 @@ status the shop added included. The form says it in one sentence: stock, credit 
 withdrawal period follow the sent, completed and cancelled statuses, so a status of your own
 does not trigger them.
 
-- **A save is checked against that list.** A status the shop does not have is refused with
-  `422 VALIDATION_FAILED`, and `details` names the field (`statusOnPending`,
-  `statusOnSuccess` or `statusOnFailure`).
-- **A deleted status stays visible.** A method that stores a status the shop has since
-  deleted shows *Deleted status (`code`)* in that picker, with a warning under it, and the
-  list of methods marks it *Uses a deleted order status*. Choose another status and save.
+- **A save checks what it changes against that list.** A status sent that differs from the
+  stored one, and every status a new method is created with — the defaults `new` / `paid` /
+  `on_hold` included — must be one the shop has; otherwise the save is refused with
+  `422 VALIDATION_FAILED`, `details` names the field (`statusOnPending`, `statusOnSuccess`
+  or `statusOnFailure`), and a refused default is named as the default. The sentence is in
+  the reader's language.
+- **A deleted status stays visible and blocks nothing else.** A method that stores a status
+  the shop has since deleted shows *Deleted status (`code`)* in that picker, with a warning
+  under it, and the list of methods marks it *Uses a deleted order status*. A save that
+  sends that status back unchanged, or sends none, is not refused for it — a rename or a
+  deactivation goes through — but a payment cannot move an order there until you choose
+  another status.
+- **The pending status cannot be a final one.** A terminal status (*Cancelled*,
+  *Completed*, or one of the shop's own that no transition leaves) newly set as
+  `statusOnPending` is refused with `422 VALIDATION_FAILED`: an order placed with the method
+  would start in it and skip what the way there does. A method that already stores one keeps
+  it, with a warning under the picker and the mark *Pending payment ends the order* in the
+  list.
+- **A method an adapter installs keeps the statuses the adapter names.** A payment module's
+  install step writes its method without this check — there is nothing to ask the shop's
+  statuses of at install — and never swaps a status for another; one the shop does not have
+  is marked in the list as above.
 - **A payment that cannot move its order leaves a note.** When a payment is recorded and
   the order cannot be moved to the status the method names — the status no longer exists,
   or the order's lifecycle does not lead there from where the order is — the order stays
@@ -78,8 +96,8 @@ does not trigger them.
   already past that status. Buyers never see it, and no e-mail is sent about it.
 - **While the statuses cannot be read**, `GET /api/v1/admin/order-statuses` answers
   `503 ORDER_STATUSES_UNAVAILABLE`, the pickers are disabled and show the stored codes as
-  they are, and a save that keeps every status unchanged still goes through. A save that
-  changes one is refused with the same code and `details.code: "change_status"`.
+  they are, and a save that changes no status still goes through. A save that sends a
+  changed one is refused with the same code and `details.code: "change_status"`.
 
 ## Surcharge configuration {#surcharge-configuration}
 

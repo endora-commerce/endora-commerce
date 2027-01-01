@@ -40,15 +40,17 @@ usunąć jej kanały sprzedaży, a `delivery_methods:read` — aby zobaczyć kan
 | `GET /api/v1/delivery-methods` | anonimowy | — | Metody dostępne w checkoucie storefrontu (aktywne ∩ kanał sprzedaży ∩ lista dozwolonych organizacji ∩ zarejestrowany adapter ∩ `validateUseOnStorefront`) |
 | `GET /api/v1/admin/delivery-methods` | administrator | `delivery_methods:read` | Pełna lista z adapterem, przypisaniem statusów, kanałami sprzedaży, kluczem szablonu oraz polem `availability` — czy checkout może zaoferować metodę i który moduł o tym decyduje |
 | `GET /api/v1/admin/delivery-methods/adapters` | administrator | `delivery_methods:read` | Adaptery, do których można przypisać metodę: `{ key, ownerModule }` dla każdego zarejestrowanego adaptera, którego moduł jest włączony |
+| `GET /api/v1/admin/delivery-methods/order-statuses` | administrator | `delivery_methods:read` | Statusy zamówienia skonfigurowane w sklepie, do list wyboru `statusOn*`: `{ data: [{ code, name, defaultName, isTerminal }] }` w kolejności cyklu życia, a `name` zawiera każdy język, w którym sklep nazwał status. `503 ORDER_STATUSES_UNAVAILABLE`, gdy nie można ich odczytać |
 | `GET /api/v1/admin/delivery-methods/sales-channels` | administrator | `delivery_methods:read` | Kanały sprzedaży, do których można przypisać metodę — `{ id, code, name, active }` dla każdego kanału, także nieaktywnych |
 | `PUT /api/v1/admin/delivery-methods/:code` | administrator | `delivery_methods:write` | Utworzenie lub aktualizacja według kodu (nazwa, koszt/`price`, `adapter`, status, `statusOnSuccess`/`statusOnFailure`, kanały sprzedaży) |
 | `DELETE /api/v1/admin/delivery-methods/:id` | administrator | `delivery_methods:write` | Trwałe usunięcie (chronione: odrzucane z `409 DELIVERY_METHOD_IN_USE`, gdy metoda jest używana przez przesyłkę `Shipment` — zamiast tego ustaw status `inactive` — oraz z `409 DELIVERY_METHOD_USAGE_UNKNOWN`, gdy moduł `shipments` jest wyłączony) |
 
-Listy wyboru statusów w panelu pobierają opcje z `GET /api/v1/admin/order-statuses` (trasa
-administracyjna modułu metod płatności; statusy skonfigurowane w module zamówień — zobacz
-[Statusy zamówienia](#order-statuses)). Ta trasa wymaga
-`payment_methods:read` **albo** `delivery_methods:read` — wystarczy jedno z uprawnień obu
-edytorów, które z niej korzystają, więc kod otwierający ten ekran otwiera też jego listy statusów.
+Listy wyboru statusów w panelu pobierają opcje z własnej trasy tego modułu,
+`GET /api/v1/admin/delivery-methods/order-statuses` (statusy skonfigurowane w module zamówień —
+zobacz [Statusy zamówienia](#order-statuses)), wymagającej tego samego `delivery_methods:read`,
+które otwiera ten ekran. Wcześniej pobierały je z `GET /api/v1/admin/order-statuses` modułu metod
+płatności, więc wyłączenie tamtego modułu zostawiało ten formularz bez statusów; tamta trasa
+pozostaje i wymaga `payment_methods:read` **albo** `delivery_methods:read`.
 
 ## Kanały sprzedaży
 
@@ -157,13 +159,20 @@ statusy dodane przez sklep — a lista metod tak samo nazywa statusy każdej met
 jednym zdaniem: stan magazynowy, kredyt kupiecki i termin na odstąpienie od umowy zależą od
 statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia.
 
-- **Zapis jest sprawdzany względem tej listy.** Status, którego sklep nie ma, zostaje odrzucony
-  odpowiedzią `422 VALIDATION_FAILED`, a `details` wskazuje pole (`statusOnSuccess` lub
-  `statusOnFailure`). Nowa metoda bez wybranych statusów dostaje `shipment_sent` / `processing`
-  i zostaje odrzucona w ten sam sposób, jeśli sklep usunął któryś z nich.
-- **Usunięty status pozostaje widoczny.** Metoda, która zapisała status usunięty później przez
-  sklep, pokazuje na tej liście *Usunięty status (`code`)* z ostrzeżeniem pod polem, a lista metod
-  oznacza ją etykietą *Używa usuniętego statusu zamówienia*. Wybierz inny status i zapisz.
+- **Zapis sprawdza względem tej listy to, co zmienia.** Status wysłany i różny od zapisanego musi
+  być statusem sklepu; w przeciwnym razie zapis zostaje odrzucony odpowiedzią
+  `422 VALIDATION_FAILED`, a `details` wskazuje pole (`statusOnSuccess` lub `statusOnFailure`).
+  Nowa metoda bez wybranych statusów dostaje `shipment_sent` / `processing` i zostaje odrzucona w
+  ten sam sposób — z komunikatem nazywającym status domyślny — jeśli sklep usunął któryś z nich.
+  Komunikat jest w języku czytającego.
+- **Usunięty status pozostaje widoczny i niczego więcej nie blokuje.** Metoda, która zapisała
+  status usunięty później przez sklep, pokazuje na tej liście *Usunięty status (`code`)* z
+  ostrzeżeniem pod polem, a lista metod oznacza ją etykietą *Używa usuniętego statusu zamówienia*.
+  Zapis, który odsyła ten status bez zmian albo nie wysyła żadnego, nie jest z jego powodu
+  odrzucany, ale przesyłka nie przeniesie zamówienia do tego statusu, dopóki nie wybierzesz innego.
+- **Metoda zainstalowana przez adapter zachowuje statusy wskazane przez adapter.** Krok instalacji
+  modułu przewoźnika zapisuje swoją metodę bez tego sprawdzenia i nigdy nie zamienia statusu na
+  inny; status, którego sklep nie ma, lista oznacza jak wyżej.
 - **Przesyłka, która nie może przenieść zamówienia, zostawia notatkę.** Gdy zostanie zarejestrowana
   przesyłka, a zamówienia nie da się przenieść do statusu wskazanego przez metodę — bo status już
   nie istnieje albo cykl życia zamówienia nie prowadzi do niego z bieżącego statusu — zamówienie
@@ -171,9 +180,10 @@ statusów wysłania, zakończenia i anulowania, więc własny status ich nie uru
   Notatka powstaje raz dla danego zamówienia, statusu metody i statusu wyjściowego; nie powstaje,
   gdy zamówienie jest już dalej niż ten status. Kupujący nigdy jej nie widzi i nie jest o niej
   wysyłany żaden e-mail.
-- **Gdy statusów nie można odczytać**, listy wyboru są wyłączone i pokazują zapisane kody bez
-  zmian, a zapis, który nie zmienia żadnego statusu, nadal przechodzi. Zapis zmieniający status
-  zostaje odrzucony odpowiedzią `503 ORDER_STATUSES_UNAVAILABLE` z `details.code: "change_status"`.
+- **Gdy statusów nie można odczytać**, lista statusów odpowiada `503 ORDER_STATUSES_UNAVAILABLE`,
+  listy wyboru są wyłączone i pokazują zapisane kody bez zmian, a zapis, który nie zmienia żadnego
+  statusu, nadal przechodzi. Zapis wysyłający zmieniony status zostaje odrzucony tym samym kodem z
+  `details.code: "change_status"`.
 
 ## Wybór adaptera
 
