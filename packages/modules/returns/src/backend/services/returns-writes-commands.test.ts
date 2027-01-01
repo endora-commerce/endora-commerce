@@ -196,7 +196,7 @@ function harness(extra: Array<[unknown, Row[]]> = []) {
   const methods = new ReturnDeliveryMethodService({
     emFactory: em,
     graphService: graph,
-    resolveDefaultCostBearer: async () => 'customer',
+    resolveReturnCostSetting: async () => 'unstated',
     ...({ auditLog: handPort, commandBus: { run } } as object),
   } as never);
   const shipments = new ReturnShipmentService({
@@ -346,6 +346,24 @@ describe('a return delivery method write is a Command (#2474)', () => {
       },
     ]);
     expect(rc).toMatchObject({ returnDeliveryMethodId: method.id, appliedReturnCost: '470470.47', returnCostBearer: 'shop' });
+  });
+
+  it('keeps the bearer a case stated at filing when a method is chosen (#3896)', async () => {
+    const method = Object.assign(new ReturnDeliveryMethod(), {
+      deliveryMethodId: randomUUID(),
+      returnCost: '12.00',
+      currency: 'PLN',
+      isActive: true,
+    }) as unknown as Row;
+    // Inside the free window, which alone would make it the shop's: the case told the customer otherwise.
+    const rc = storedCase({ statusCode: 'authorized', kind: 'return', consumerWithdrawal: true, statedCostBearer: 'customer' });
+    const h = harness([
+      [ReturnDeliveryMethod, [method]],
+      [ReturnCase, [rc]],
+    ]);
+    const chosen = await asAdmin(() => h.methods.selectForCase(rc.id as string, CUSTOMER, method.id as string));
+    expect(chosen.returnCostBearer).toBe('customer');
+    expect(rc).toMatchObject({ returnCostBearer: 'customer', statedCostBearer: 'customer' });
   });
 
   it('records nothing when the method is not offered', async () => {
