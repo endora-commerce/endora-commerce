@@ -23,7 +23,7 @@ import {
   productPath,
   scopeLanguageOf,
 } from '@endora-commerce/contracts';
-import { messageLanguageOf, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { localized } from '../../document/texts.js';
@@ -175,18 +175,6 @@ export class QuoteDocumentDataBuilder {
   ): Promise<string> {
     const channel = salesChannelId ? await this.deps.salesChannels.getById(salesChannelId) : null;
     return accountMessageLanguage(channel ?? (await this.deps.salesChannels.getSystemDefault()), requesterLanguage);
-  }
-
-  /**
-   * The languages the built-in layout prints for a quote of this channel (issue #2520): those it is
-   * delivered in, then the channel's own that are switched on as translation languages.
-   */
-  async builtInLanguages(salesChannelId: string | null | undefined, delivered: readonly string[]): Promise<string[]> {
-    const channel =
-      (salesChannelId ? await this.deps.salesChannels.getById(salesChannelId) : null) ??
-      (await this.deps.salesChannels.getSystemDefault());
-    const worded = (channel?.languages ?? []).filter((tag) => messageLanguageOf(tag) === tag.split('-')[0]?.toLowerCase());
-    return [...new Set([...delivered, ...worded])];
   }
 
   async build(input: {

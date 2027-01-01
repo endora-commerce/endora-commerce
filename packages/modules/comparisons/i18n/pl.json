@@ -133,6 +133,5 @@
   "documentLayout.attributeColumnLabel": "Atrybut",
   "documentLayout.availableText": "Dostępny",
   "documentLayout.unavailableText": "Niedostępny",
-  "documentLayout.hiddenNoteText": "Liczba produktów z tego porównania niedostępnych dla Ciebie: {count}.",
-  "documentLayout.shareLabel": "Zobacz to porównanie online:"
+  "documentLayout.hiddenNoteText": "Liczba produktów z tego porównania niedostępnych dla Ciebie: {count}."
 }

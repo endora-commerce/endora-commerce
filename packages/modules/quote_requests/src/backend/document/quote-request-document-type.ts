@@ -10,10 +10,10 @@ import { quoteHeaderBlock } from './blocks/header.js';
 import { quoteNotesBlock } from './blocks/notes.js';
 import { quotePartiesBlock } from './blocks/parties.js';
 import { formatQuoteDate, quoteTextsOf, type QuoteDocumentPrepared } from './blocks/types.js';
-import { quoteRequestBuiltInLayout, quoteRequestBuiltInLayoutIn } from './built-in-layout.js';
+import { QUOTE_LAYOUT_TEXTS, quoteRequestBuiltInLayout, quoteRequestBuiltInLayoutIn } from './built-in-layout.js';
 import { createQuoteLinesCollection, quoteSummary } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
-import { quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
+import { hasQuoteDocumentTextsIn, quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 
 /**
  * The *Quote request* document type (`specs/153-quote-request-pdf-template/`,
@@ -97,6 +97,7 @@ export function createQuoteRequestDocumentType(
     },
     defaultContent: quoteRequestBuiltInLayout,
     async builtInContentIn(language, { salesChannelId }) {
+      if (!(await hasQuoteDocumentTextsIn(deps.translate, language, QUOTE_LAYOUT_TEXTS, salesChannelId))) return null;
       return quoteRequestBuiltInLayoutIn(language, await quoteDocumentTextsIn(deps.translate, language, { channel: salesChannelId }));
     },
     pageDefaults: {

@@ -126,7 +126,7 @@ export class QuoteRequestDocumentService {
       rememberedTemplateId: remembered,
       rememberedTemplateMissing: remembered !== null && !choices.templates.some((t) => t.id === remembered),
       effectiveDefaultId: choices.effectiveDefaultId,
-      builtInLanguages: await this.deps.builder.builtInLanguages(quote.salesChannelId, choices.builtInLanguages),
+      builtInLanguages: [...choices.builtInLanguages],
       suggestedLanguage,
       requesterEmail: requester?.email ?? null,
     };

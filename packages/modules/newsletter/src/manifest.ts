@@ -119,7 +119,9 @@ export const manifest = defineModuleManifest({
   // module's own consent definitions now, not a seeded CMS block, so a CMS switched off leaves the
   // newsletter — and the consents registration and the account page offer — on. `newsletter.Signup`
   // is declared here without it, as `forms` declares `forms.Form`.
+  // `_i18n` owns `adminI18nService`, which words the default footer (issue #2520).
   dependencies: [
+    '_i18n',
     'audit_logs',
     'auth',
     'credentials',

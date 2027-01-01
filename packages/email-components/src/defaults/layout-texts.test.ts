@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import coreEn from '../../../modules/_i18n/i18n/en.json' with { type: 'json' };
 import corePl from '../../../modules/_i18n/i18n/pl.json' with { type: 'json' };
 
+import { renderDirectives } from '../directives/directive-engine.js';
 import type { PuckDataTree } from '../schema/envelope.js';
 import { renderEmailHtml } from '../render/render-email-html.js';
 import { renderEmailText } from '../render/render-email-text.js';
@@ -68,6 +69,48 @@ describe('the default footer', () => {
       expect(out).toContain('Unsubscribe');
       expect(out).not.toContain(ENGLISH);
     }
+  });
+
+  /** #2520 — these texts are set on the Translations screen, and the directives run over them afterwards. */
+  describe('keeps the unsubscribe link whatever the texts hold', () => {
+    const url = 'https://shop.example/u?t=a';
+    const sent = (layoutTexts: EmailLayoutTexts): string[] => {
+      const [html, text] = both(defaultFooterTree(), 'en-US', layoutTexts);
+      return [renderDirectives(html!, { unsubscribeUrl: url }, { escape: true }), renderDirectives(text!, { unsubscribeUrl: url })];
+    };
+    const texts = ['{{if x}}', '{{for a in b}}', '{{/if}}', '{{else}}', '{{{if x}}', '{{i{{if x}}f x}}', '{{if x', '{{var x', '{{'];
+
+    it.each(
+      texts.flatMap((text) => [
+        ['footerReason', text],
+        ['footerUnsubscribe', text],
+      ]),
+    )('%s: %j', (field, text) => {
+      for (const out of sent({ [field!]: `Before ${text} after` })) {
+        expect(out).toContain(url);
+        expect(out).toContain('Before');
+        expect(out).toContain('after');
+      }
+    });
+
+    it.each(
+      ['<!--', '<a href="', '<style>', '<a href="https://x.example">'].flatMap((text) => [
+        ['footerReason', text],
+        ['footerUnsubscribe', text],
+      ]),
+    )('%s: %j', (field, text) => {
+      for (const out of sent({ [field!]: `Before ${text} after` })) {
+        expect(out).toContain(url);
+        expect(out).toContain('Before');
+        expect(out).toContain('after');
+      }
+      expect(sent({ [field!]: `Before ${text} after` })[1]).toContain(`Before ${text} after`);
+    });
+
+    it('a variable in them is still filled in', () => {
+      const [, text] = both(defaultFooterTree(), 'en-US', { footerReason: 'From {{var branding.shopName}}.' });
+      expect(renderDirectives(text!, { unsubscribeUrl: url, branding: { shopName: 'Acme' } })).toContain('From Acme.');
+    });
   });
 
   it.each([`${ENGLISH}\nAcme Ltd`, ENGLISH, 'Acme Ltd'])('stays as an operator wrote it: %j', (text) => {

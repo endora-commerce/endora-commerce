@@ -1726,7 +1726,7 @@ template **remembered** for this quote is preselected, else the default of the
 quote's channel, else the default for all channels; when none exists only the
 **built-in layout** is offered. The built-in layout is offered in English, in
 Polish and in every other language of the quote's sales channel that is switched
-on for translation; its words are this module's texts on the Translations
+on for translation and has all its texts; its words are this module's texts on the Translations
 screen, as set for that sales channel. Choosing a different template and exporting or
 sending remembers it for the quote — for every representative — and the
 change is recorded in the audit log; keeping the preselected default remembers

@@ -22,9 +22,9 @@ import {
   type DocumentTypeRegistration,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { CollectionCatalogue, DocumentTypeRegistry } from '../registry/document-type-registry.js';
-import { builtInContentFor } from '../services/built-in-content.js';
+import { builtInContentFor, builtInContentOfChannel } from '../services/built-in-content.js';
 import type { BlockDeclarations } from '../services/block-declarations.js';
 import type { LayoutCandidate, TemplateResolver } from '../services/template-resolver.js';
 import { CORE_BLOCK_RENDERERS } from './core-blocks.js';
@@ -61,6 +61,8 @@ export interface DocumentRendererDeps {
   readonly resolver: TemplateResolver;
   readonly declarations: BlockDeclarations;
   readonly assets: AssetBytesReader;
+  /** The sales channels' languages, for the list of those the built-in layout prints in (issue #2520). */
+  readonly salesChannels: Pick<SalesChannelResolutionPort, 'listAll'>;
   /**
    * This module's bundle, for the Line items table's own texts in the
    * document's language (issue #2582). Absent: the built-in English/Polish table.
@@ -177,7 +179,7 @@ export class DocumentRenderer implements DocumentRenderPort {
     return this.deps.resolver.listChoices({
       documentType: input.documentType,
       salesChannelId: input.salesChannelId,
-      builtIn: registration.defaultContent(),
+      builtIn: await builtInContentOfChannel(registration, this.deps.salesChannels, input.salesChannelId),
     });
   }
 
@@ -258,6 +260,7 @@ export class DocumentRenderer implements DocumentRenderPort {
           placedBlocks: placed ? new Set(placed.map((node) => node.type)) : null,
           preview,
           language,
+          salesChannelId: input.salesChannelId,
         })
       : undefined;
 

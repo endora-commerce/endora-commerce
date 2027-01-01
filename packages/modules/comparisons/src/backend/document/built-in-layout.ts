@@ -26,7 +26,6 @@ interface LayoutTexts {
   readonly availableText: string;
   readonly unavailableText: string;
   readonly hiddenNoteText: string;
-  readonly shareLabel: string;
 }
 
 export const BUILT_IN_TEXTS: Readonly<Record<'en-US' | 'pl-PL', LayoutTexts>> = {
@@ -42,7 +41,6 @@ export const BUILT_IN_TEXTS: Readonly<Record<'en-US' | 'pl-PL', LayoutTexts>> = 
     availableText: 'Available',
     unavailableText: 'Unavailable',
     hiddenNoteText: '{{hiddenCount}} product(s) of this comparison are not available to you.',
-    shareLabel: 'View this comparison online:',
   },
   'pl-PL': {
     title: 'Porównanie produktów',
@@ -56,7 +54,6 @@ export const BUILT_IN_TEXTS: Readonly<Record<'en-US' | 'pl-PL', LayoutTexts>> = 
     availableText: 'Dostępny',
     unavailableText: 'Niedostępny',
     hiddenNoteText: 'Liczba produktów z tego porównania niedostępnych dla Ciebie: {{hiddenCount}}.',
-    shareLabel: 'Zobacz to porównanie online:',
   },
 };
 
@@ -114,6 +111,27 @@ export function comparisonBuiltInLayout(): DocumentTemplateContent {
 /** The map's texts of a language: Polish for a Polish tag, else English. */
 function builtInLayoutTexts(language: string): LayoutTexts {
   return BUILT_IN_TEXTS[language.split('-')[0]?.toLowerCase() === 'pl' ? 'pl-PL' : 'en-US'];
+}
+
+/**
+ * Whether this module has every label of the layout in `language`, shipped or overridden. One that is
+ * missing leaves the document in the delivered English, its dates and numbers included: labels in two
+ * languages on one document are worse than a document in English. English and Polish are delivered.
+ */
+export async function hasLayoutTextsIn(
+  translate: SampleTranslate | undefined,
+  language: string,
+  salesChannelId: string | null,
+): Promise<boolean> {
+  const bundleLanguage = messageLanguageOf(language);
+  if (bundleLanguage === 'en' || bundleLanguage === 'pl') return true;
+  if (!translate) return false;
+  const keys = [...Object.keys(BUILT_IN_TEXTS['en-US']).map((field) => `documentLayout.${field}`), 'pdf.price.net', 'pdf.price.gross'];
+  for (const key of keys) {
+    const text = await translate(key, bundleLanguage, undefined, { channel: salesChannelId, englishFallback: false });
+    if (!text.trim() || text === key || text === `comparisons.${key}`) return false;
+  }
+  return true;
 }
 
 /** The layout's texts in `language` from this module's bundle; the map's for a key it cannot give. */

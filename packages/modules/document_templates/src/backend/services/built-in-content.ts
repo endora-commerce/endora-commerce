@@ -1,5 +1,15 @@
-import type { DocumentTemplateContent, DocumentTypeRegistration } from '@endora-commerce/contracts';
-import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import {
+  DOCUMENT_TEMPLATE_LIMITS,
+  ITEMS_TABLE_BLOCK_NAME,
+  documentTemplateTreeSchema,
+  itemsTablePropsSchema,
+  type DocumentTemplateContent,
+  type DocumentTypeRegistration,
+} from '@endora-commerce/contracts';
+import { messageLanguageOf, rethrowIfModuleDisabled, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the registry holds types of different data shapes.
+type AnyRegistration = DocumentTypeRegistration<any, any>;
 
 /**
  * A document type's built-in layout with its wording from the type's bundle (issue #2520): every
@@ -7,12 +17,11 @@ import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/pla
  * printed without a template.
  *
  * `defaultContent()` is the base and the last answer: for a type without `builtInContentIn`, for a
- * language that is not switched on, and for a bundle that cannot be read. A switched-off owner is
- * not absorbed. Stored templates never come through here: their labels print as they were typed.
+ * language that is not switched on or lacks some of the labels, for a wording too long for a layout,
+ * and for a bundle that cannot be read. A switched-off owner is not absorbed. Stored templates never come through here: their labels print as they were typed.
  */
 export async function builtInContentFor(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the registry holds types of different data shapes.
-  registration: DocumentTypeRegistration<any, any>,
+  registration: AnyRegistration,
   languages: readonly string[],
   salesChannelId: string | null,
 ): Promise<DocumentTemplateContent> {
@@ -20,15 +29,43 @@ export async function builtInContentFor(
   if (!registration.builtInContentIn) return content;
   const worded: Record<string, DocumentTemplateContent['languages'][string]> = {};
   for (const language of languages) {
+    if (new Set([...Object.keys(content.languages), ...Object.keys(worded), language]).size > DOCUMENT_TEMPLATE_LIMITS.maxLanguages) break;
     if (registration.languages && !registration.languages.includes(language)) continue;
     if (messageLanguageOf(language) !== language.split('-')[0]?.toLowerCase()) continue;
     try {
-      const tree = (await registration.builtInContentIn(language, { salesChannelId })).languages[language];
-      if (tree) worded[language] = tree;
+      const tree = (await registration.builtInContentIn(language, { salesChannelId }))?.languages[language];
+      if (tree && withinLimits(tree)) worded[language] = tree;
     } catch (error) {
       rethrowIfModuleDisabled(error);
       // The layout's own wording is the answer to an unreadable bundle.
     }
   }
   return { ...content, languages: { ...content.languages, ...worded } };
+}
+
+/** What a template is held to on a save, so one started from this layout can be saved as it is. */
+function withinLimits(tree: DocumentTemplateContent['languages'][string]): boolean {
+  return (
+    documentTemplateTreeSchema.safeParse(tree).success &&
+    tree.content.every((node) => node.type !== ITEMS_TABLE_BLOCK_NAME || itemsTablePropsSchema.safeParse(node.props).success)
+  );
+}
+
+/**
+ * The built-in layout in every language it has for a sales channel (issue #2520): those it is
+ * delivered in, then the channel's own. `null` stands for all channels and takes the languages of
+ * every active one.
+ */
+export async function builtInContentOfChannel(
+  registration: AnyRegistration,
+  salesChannels: Pick<SalesChannelResolutionPort, 'listAll'>,
+  salesChannelId: string | null,
+): Promise<DocumentTemplateContent> {
+  const delivered = Object.keys(registration.defaultContent().languages);
+  if (!registration.builtInContentIn) return builtInContentFor(registration, delivered, salesChannelId);
+  const channels = (await salesChannels.listAll()).filter((channel) =>
+    salesChannelId === null ? channel.active : channel.id === salesChannelId,
+  );
+  const languages = new Set([...delivered, ...channels.flatMap((channel) => channel.languages)]);
+  return builtInContentFor(registration, [...languages], salesChannelId);
 }

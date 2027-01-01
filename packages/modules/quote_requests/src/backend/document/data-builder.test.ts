@@ -601,18 +601,3 @@ describe('QuoteDocumentDataBuilder', () => {
     }
   });
 });
-
-/** Issue #2520 — the quote dialog offers the built-in layout in the channel's enabled languages. */
-describe('QuoteDocumentDataBuilder — the built-in layout’s languages', () => {
-  it('are the delivered ones, then the channel’s that are switched on', async () => {
-    const unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
-    try {
-      const channel = { ...CHANNEL, languages: ['pl-PL', 'de-DE', 'fr-FR'] };
-      const salesChannels = { getById: async () => channel, getSystemDefault: async () => DEFAULT_CHANNEL };
-      const builder = new QuoteDocumentDataBuilder(deps({ salesChannels: salesChannels as never }));
-      expect(await builder.builtInLanguages('ch-a', ['en-US', 'pl-PL'])).toEqual(['en-US', 'pl-PL', 'de-DE']);
-    } finally {
-      unregister();
-    }
-  });
-});

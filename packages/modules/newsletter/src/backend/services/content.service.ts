@@ -14,7 +14,7 @@ import {
 import type { EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import { memoisedCatalogLinks } from './catalog-links-memo.js';
-import type { NewsletterFooterTexts } from './footer-texts.js';
+import { footerTextsOfMailing, type MailingFooterTexts, type NewsletterFooterTexts } from './footer-texts.js';
 
 /**
  * Newsletter content rendering (feature 048, research R2/R4). Reuses the shared
@@ -41,6 +41,8 @@ export interface RenderInput {
   content: ContentTree;
   embeds?: EmailEmbeds;
   accentColor?: string;
+  /** The mailing this message is one of: all of them have the same footer texts. Absent for a message of its own. */
+  mailingId?: string;
   /** The language of the campaign or automation: the document declares it, and the line below is in it. */
   language?: string;
   /** The channel whose shop the product and category links open; `null` or absent, the default channel's. */
@@ -159,29 +161,41 @@ export function renderNewsletterEmail(
 
 export class NewsletterContentService {
   readonly #mailingLinks: EmailCatalogLinkResolver | undefined;
+  readonly #mailingFooterTexts: MailingFooterTexts | undefined;
 
   constructor(private readonly rendering: NewsletterBlockRendering = {}) {
     this.#mailingLinks = rendering.catalogLinks && memoisedCatalogLinks(rendering.catalogLinks);
+    this.#mailingFooterTexts = rendering.footerTexts && footerTextsOfMailing(rendering.footerTexts);
   }
 
   /** Render a campaign/automation email for one recipient of a mailing; its links are looked up once for all of them. */
   render(input: RenderInput): Promise<RenderedNewsletterEmail> {
-    return this.#render(input, this.#mailingLinks);
+    const { mailingId } = input;
+    const ofMailing = this.#mailingFooterTexts;
+    const footerTexts: NewsletterFooterTexts | undefined =
+      mailingId !== undefined && ofMailing
+        ? (language, salesChannelId) => ofMailing(mailingId, language, salesChannelId)
+        : this.rendering.footerTexts;
+    return this.#render(input, this.#mailingLinks, footerTexts);
   }
 
   /** Render one e-mail for the operator, with its links as they are now. */
   renderPreview(input: RenderInput): Promise<RenderedNewsletterEmail> {
-    return this.#render(input, this.rendering.catalogLinks);
+    return this.#render(input, this.rendering.catalogLinks, this.rendering.footerTexts);
   }
 
   /** A failed link lookup rejects: the job is retried, and nobody gets a newsletter without its links. */
-  async #render(input: RenderInput, links: EmailCatalogLinkResolver | undefined): Promise<RenderedNewsletterEmail> {
+  async #render(
+    input: RenderInput,
+    links: EmailCatalogLinkResolver | undefined,
+    footerTexts: NewsletterFooterTexts | undefined,
+  ): Promise<RenderedNewsletterEmail> {
     const parts = await resolveCatalogLinks(
       { content: input.content, embeds: input.embeds ?? EMPTY_EMBEDS },
       { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
       links,
     );
-    const layoutTexts = await this.rendering.footerTexts?.(input.language, input.salesChannelId ?? null);
+    const layoutTexts = await footerTexts?.(input.language, input.salesChannelId ?? null);
     return renderNewsletterEmail({ ...input, ...parts, ...(layoutTexts ? { layoutTexts } : {}) }, this.rendering);
   }
 }

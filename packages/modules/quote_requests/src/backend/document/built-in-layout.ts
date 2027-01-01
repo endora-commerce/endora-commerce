@@ -123,6 +123,21 @@ function treeFor(texts: QuoteDocumentTexts) {
   };
 }
 
+/**
+ * Every text the layout below prints, by its path in {@link QuoteDocumentTexts}. A language that lacks
+ * one of them leaves the quote in the delivered English, its dates and numbers included: labels in two
+ * languages on one offer are worse than an offer in English (issue #2520).
+ */
+export const QUOTE_LAYOUT_TEXTS: readonly string[] = [
+  ...['productName', 'variant', 'sku', 'packagingUnit', 'quantity', 'listUnitPrice', 'discountPercent', 'unitPrice'],
+  ...['vatRate', 'lineNet', 'lineGross', 'lineDescription'],
+].map((field) => `fields.${field}`).concat(
+  ['discountTotal', 'netTotal', 'vatTotal', 'grossTotal'].map((total) => `totals.${total}`),
+  Object.keys(QUOTE_DOCUMENT_TEXTS['en-US'].header).map((label) => `header.${label}`),
+  Object.keys(QUOTE_DOCUMENT_TEXTS['en-US'].parties).map((label) => `parties.${label}`),
+  ['notes', 'details', 'emptyLines', 'netPricesNote'],
+);
+
 /** A fresh envelope per call: callers may mutate what they get. */
 export function quoteRequestBuiltInLayout(): DocumentTemplateContent {
   return {

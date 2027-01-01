@@ -133,6 +133,5 @@
   "documentLayout.attributeColumnLabel": "Attribute",
   "documentLayout.availableText": "Available",
   "documentLayout.unavailableText": "Unavailable",
-  "documentLayout.hiddenNoteText": "{count} product(s) of this comparison are not available to you.",
-  "documentLayout.shareLabel": "View this comparison online:"
+  "documentLayout.hiddenNoteText": "{count} product(s) of this comparison are not available to you."
 }

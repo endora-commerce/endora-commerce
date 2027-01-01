@@ -5,7 +5,7 @@ import { imageDataUri, pickOrientation } from '../services/comparison-pdf-shared
 import { comparisonHeaderBlock } from './blocks/header.js';
 import { comparisonShareLinkBlock } from './blocks/share-link.js';
 import { comparisonTableBlock } from './blocks/table.js';
-import { comparisonBuiltInLayout, comparisonBuiltInLayoutIn, layoutTextsIn } from './built-in-layout.js';
+import { comparisonBuiltInLayout, comparisonBuiltInLayoutIn, hasLayoutTextsIn, layoutTextsIn } from './built-in-layout.js';
 import { sampleComparisonDataIn, type SampleTranslate } from './sample-comparison.js';
 import type { ComparisonPrepared } from './types.js';
 
@@ -34,8 +34,8 @@ export function createComparisonDocumentType(
   } = {},
 ): DocumentTypeRegistration<ComparisonDocumentData, ComparisonPrepared> {
   const newFetcher = options.fetcher ?? (() => new AssetByteFetcher());
-  const priceWord = async (kind: 'net' | 'gross', language: string): Promise<string> =>
-    options.translate ? options.translate(`pdf.price.${kind}`, messageLanguageOf(language)) : kind;
+  const priceWord = async (kind: 'net' | 'gross', language: string, channel: string | null): Promise<string> =>
+    options.translate ? options.translate(`pdf.price.${kind}`, messageLanguageOf(language), undefined, { channel }) : kind;
   return {
     code: COMPARISON_DOCUMENT_TYPE,
     moduleId: 'comparisons',
@@ -60,12 +60,16 @@ export function createComparisonDocumentType(
     }),
     defaultContent: comparisonBuiltInLayout,
     async builtInContentIn(language, { salesChannelId }) {
+      if (!(await hasLayoutTextsIn(options.translate, language, salesChannelId))) return null;
       return comparisonBuiltInLayoutIn(language, await layoutTextsIn(options.translate, language, { channel: salesChannelId }));
     },
     suggestOrientation: (data) => pickOrientation(data.view.products.length),
-    async prepareRender(data, { placedBlocks, language }) {
+    async prepareRender(data, { placedBlocks, language, salesChannelId }) {
       const images = new Map<string, string>();
-      const priceWords = { net: await priceWord('net', language), gross: await priceWord('gross', language) };
+      const priceWords = {
+        net: await priceWord('net', language, salesChannelId ?? null),
+        gross: await priceWord('gross', language, salesChannelId ?? null),
+      };
       if (placedBlocks !== null && !placedBlocks.has('comparisons.ComparisonTable')) return { images, priceWords };
       const fetcher = newFetcher();
       await Promise.all(

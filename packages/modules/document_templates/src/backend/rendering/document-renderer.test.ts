@@ -38,6 +38,7 @@ function setup(opts: {
   present?: Set<string>;
   blocks?: DocumentBlockRenderer<Data, { stamp: string }>[];
   manifests?: { manifest: ModuleManifest }[];
+  channels?: { id: string; active: boolean; languages: string[] }[];
 }) {
   const present = opts.present ?? new Set(['acme', 'ksef', 'document_templates']);
   const isPresent = (id: string): boolean => present.has(id);
@@ -95,6 +96,7 @@ function setup(opts: {
     resolver,
     declarations: new BlockDeclarations(() => manifests, isPresent),
     assets,
+    salesChannels: { listAll: async () => (opts.channels ?? []) as never },
     now: () => new Date(opts.now ?? '2026-10-17T10:00:00.000Z'),
     log,
   });
@@ -158,7 +160,7 @@ describe('DocumentRenderer — palette and presence', () => {
     expect(prepareRender).toHaveBeenCalledTimes(1);
     expect(prepareRender).toHaveBeenCalledWith(
       { title: 'Real' },
-      { placedBlocks: new Set(['acme.Body', 'ksef.Stamp']), preview: false, language: 'en-US' },
+      { placedBlocks: new Set(['acme.Body', 'ksef.Stamp']), preview: false, language: 'en-US', salesChannelId: A },
     );
   });
 
@@ -196,7 +198,7 @@ describe('DocumentRenderer — fall-through', () => {
     });
     const built = await renderer.buildDefinition(input());
     expect(texts(built.definition)).toEqual(['code Real B']);
-    expect(prepareRender).toHaveBeenCalledWith({ title: 'Real' }, { placedBlocks: null, preview: false, language: 'en-US' });
+    expect(prepareRender).toHaveBeenCalledWith({ title: 'Real' }, { placedBlocks: null, preview: false, language: 'en-US', salesChannelId: A });
   });
 
   it('refuses an empty document for a type with no code layout', async () => {
@@ -413,6 +415,7 @@ describe('DocumentRenderer — a type declaring a line collection (153)', () => 
       resolver: new TemplateResolver({ findDefaults: async () => [], findById: async () => null, findApplicable: async () => [] }),
       declarations: new BlockDeclarations(() => [], isPresent),
       assets: { openAssetBytes: vi.fn() },
+      salesChannels: { listAll: async () => [] },
       now: () => new Date('2026-10-17T10:00:00.000Z'),
       log,
       ...(over.translator ? { translator: over.translator } : {}),
@@ -663,6 +666,39 @@ describe('DocumentRenderer — the built-in layout in the document’s language'
     const built = await failing(new Error('down')).renderer.buildDefinition(input());
     expect(texts(built.definition)).toEqual(['built-in tree|Real|-|calm']);
     await expect(failing(new ModuleDisabledError('acme')).renderer.buildDefinition(input())).rejects.toBeInstanceOf(ModuleDisabledError);
+  });
+
+  it('prints the delivered layout for a language the bundle lacks labels in', async () => {
+    const registration = { builtInContentIn: async () => null } as never;
+    const built = await setup({ registration }).renderer.buildDefinition(input({ language: 'de-DE' }));
+    expect(texts(built.definition)).toEqual(['built-in tree|Real|-|calm']);
+    expect(built.language).toBe('en-US');
+  });
+
+  it('prints the delivered layout when a wording is longer than a layout may hold', async () => {
+    const { builtInContentIn } = worded();
+    const registration = {
+      builtInContentIn: async (language: string, options: { salesChannelId: string | null }) => {
+        const content = await builtInContentIn(language, options);
+        content.languages[language]!.content[0]!.props['text'] = 'x'.repeat(5_001);
+        return content;
+      },
+    } as never;
+    const built = await setup({ registration }).renderer.buildDefinition(input({ language: 'de-DE' }));
+    expect(texts(built.definition)).toEqual(['built-in tree|Real|-|calm']);
+  });
+
+  it('lists the languages it prints in for a sales channel: the delivered ones, then the channel’s it is worded in', async () => {
+    const channels = [
+      { id: A, active: true, languages: ['pl-PL', 'de-DE', 'fr-FR'] },
+      { id: 'other', active: true, languages: ['de-AT'] },
+      { id: 'off', active: false, languages: ['de-CH'] },
+    ];
+    const { renderer } = setup({ registration: worded().registration, channels });
+    const listed = async (salesChannelId: string | null) =>
+      (await renderer.listChoices({ documentType: 'acme.note', salesChannelId })).builtInLanguages;
+    expect(await listed(A)).toEqual(['en-US', 'pl-PL', 'de-DE']);
+    expect(await listed(null)).toEqual(['en-US', 'pl-PL', 'de-DE', 'de-AT']);
   });
 
   it('leaves the labels of a stored template as they were typed', async () => {

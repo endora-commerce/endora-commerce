@@ -1653,7 +1653,7 @@ dokumentów**, które dotyczą kanału sprzedaży oferty — szablony dla wszyst
 kanału, nigdy innego. Zaznaczony jest szablon **zapamiętany** dla tej oferty, a w jego braku szablon
 domyślny kanału oferty, potem szablon domyślny dla wszystkich kanałów; gdy żadnego nie ma, oferowany
 jest tylko **układ wbudowany**. Układ wbudowany jest dostępny po angielsku, po polsku i w każdym
-innym języku kanału sprzedaży oferty włączonym do tłumaczeń, a jego słowa to teksty tego modułu na
+innym języku kanału sprzedaży oferty włączonym do tłumaczeń, który ma wszystkie jego teksty, a jego słowa to teksty tego modułu na
 ekranie Tłumaczenia, w brzmieniu ustawionym dla tego kanału. Wybranie innego szablonu i wyeksportowanie lub wysłanie PDF
 zapamiętuje go dla oferty — dla każdego handlowca — a zmiana jest zapisywana w dzienniku audytu;
 pozostawienie zaznaczonego szablonu domyślnego niczego nie zapamiętuje, więc późniejsza zmiana

@@ -35,16 +35,24 @@ export interface EmailLayoutTexts {
   shopName?: string;
 }
 
+/**
+ * A resolved text is words that go into a template: the directives are run over it afterwards, and an
+ * unclosed `{{if}}` would take everything after it along, the unsubscribe link included, as an
+ * unclosed tag or comment would. Only a whole `{{var …}}` keeps its meaning.
+ */
+function asWords(text: string): string {
+  return text.replace(/</g, '&lt;').replace(/\{(?=\{)(?!\{\s*var\b[^{}]*\}\})/g, '{ ');
+}
+
 /** A footer's text in `language` when it is the untouched default, else as it is. */
 export function footerTextFor(text: string, language: string, texts: EmailLayoutTexts): string {
   if (text !== DEFAULT_FOOTER_TEXT && text !== FORMER_DEFAULT_FOOTER_TEXT) return text;
   const polish = isPolishLocale(language);
-  const reason =
+  const reason = asWords(
     texts.footerReason ??
-    (polish
-      ? 'To automatyczna wiadomość z naszego sklepu.'
-      : 'This is an automatic message from our store.');
-  const unsubscribe = texts.footerUnsubscribe ?? (polish ? 'Wypisz się' : 'Unsubscribe');
+      (polish ? 'To automatyczna wiadomość z naszego sklepu.' : 'This is an automatic message from our store.'),
+  );
+  const unsubscribe = asWords(texts.footerUnsubscribe ?? (polish ? 'Wypisz się' : 'Unsubscribe'));
   return `${reason}\n<a href="{{var unsubscribeUrl}}">${unsubscribe}</a>`;
 }
 

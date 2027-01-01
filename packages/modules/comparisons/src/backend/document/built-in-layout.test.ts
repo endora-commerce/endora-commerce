@@ -5,6 +5,7 @@ import en from '../../../i18n/en.json' with { type: 'json' };
 import pl from '../../../i18n/pl.json' with { type: 'json' };
 import { BUILT_IN_TEXTS, layoutTextsIn } from './built-in-layout.js';
 import { createComparisonDocumentType } from './comparison-document-type.js';
+import { sampleComparisonData } from './sample-comparison.js';
 
 /** Issue #2520 — the built-in layout's labels come from this module's bundle, at the document's channel. */
 
@@ -13,17 +14,25 @@ const BUNDLES: Record<string, Record<string, string>> = { en, pl };
 /** The bundles as `_i18n` reads them: a language, then English, then the placeholder. */
 function bundleTranslate(overrides: Record<string, string> = {}) {
   return vi.fn(
-    async (key: string, language: string, params?: Record<string, string | number>, options?: { channel?: string | null }) => {
+    async (key: string, language: string, params?: Record<string, string | number>, options?: { channel?: string | null; englishFallback?: boolean }) => {
       const text =
         overrides[`${options?.channel ?? ''}:${language}:${key}`] ??
         overrides[`:${language}:${key}`] ??
         BUNDLES[language]?.[key] ??
-        BUNDLES['en']![key] ??
+        (options?.englishFallback === false ? undefined : BUNDLES['en']![key]) ??
         `comparisons.${key}`;
       return text.replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? `{${name}}`));
     },
   );
 }
+
+/** Every label of the document in German, as an operator sets them on the Translations screen. */
+const GERMAN = Object.fromEntries(
+  [...Object.keys(BUILT_IN_TEXTS['en-US']).map((field) => `documentLayout.${field}`), 'pdf.price.net', 'pdf.price.gross'].map((key) => [
+    `:de:${key}`,
+    `DE ${key}`,
+  ]),
+);
 
 const shape = (value: unknown): unknown =>
   Array.isArray(value)
@@ -42,7 +51,7 @@ describe('the comparison PDF’s built-in layout, worded by the bundle', () => {
   it.each(['en-US', 'pl-PL'] as const)('is the layout delivered so far, to the letter (%s)', async (language) => {
     const type = createComparisonDocumentType({ translate: bundleTranslate() });
     const content = await type.builtInContentIn!(language, { salesChannelId: null });
-    expect(content.languages[language]).toEqual(type.defaultContent().languages[language]);
+    expect(content!.languages[language]).toEqual(type.defaultContent().languages[language]);
     expect(await layoutTextsIn(bundleTranslate(), language)).toEqual(BUILT_IN_TEXTS[language]);
   });
 
@@ -53,14 +62,32 @@ describe('the comparison PDF’s built-in layout, worded by the bundle', () => {
     expect(await at('ch-b')).toContain('"Porównanie produktów"');
   });
 
-  it('gives a German layout of the same structure, English where the bundle has no German', async () => {
-    const type = createComparisonDocumentType({ translate: bundleTranslate({ ':de:documentLayout.title': 'Produktvergleich' }) });
+  it('gives a German layout of the same structure once every label has German', async () => {
+    const type = createComparisonDocumentType({ translate: bundleTranslate(GERMAN) });
     const content = documentTemplateContentSchema.parse(await type.builtInContentIn!('de-DE', { salesChannelId: null }));
     expect(Object.keys(content.languages)).toEqual(['de-DE']);
     const text = JSON.stringify(content);
-    expect(text).toContain('"Produktvergleich"');
-    expect(text).toContain('"All attributes"');
+    for (const field of Object.keys(BUILT_IN_TEXTS['en-US'])) expect(text).toContain(`"DE documentLayout.${field}"`);
     expect(shape(content.languages['de-DE'])).toEqual(shape(type.defaultContent().languages['en-US']));
+  });
+
+  it.each(['documentLayout.hiddenNoteText', 'pdf.price.net'])('has no German layout while %s has no German', async (key) => {
+    const { [`:de:${key}`]: _missing, ...others } = GERMAN;
+    const type = createComparisonDocumentType({ translate: bundleTranslate(others) });
+    expect(await type.builtInContentIn!('de-DE', { salesChannelId: null })).toBeNull();
+  });
+
+  it('the words beside a price take the wording of the document’s sales channel too', async () => {
+    const type = createComparisonDocumentType({ translate: bundleTranslate({ 'ch-a:pl:pdf.price.net': 'bez VAT' }) });
+    const at = async (salesChannelId: string) =>
+      (await type.prepareRender!(sampleComparisonData('pl-PL'), {
+        placedBlocks: new Set(),
+        preview: false,
+        language: 'pl-PL',
+        salesChannelId,
+      })).priceWords.net;
+    expect(await at('ch-a')).toBe('bez VAT');
+    expect(await at('ch-b')).toBe('netto');
   });
 
   it('keeps the placeholder the table fills in', async () => {

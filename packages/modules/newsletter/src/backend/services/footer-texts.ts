@@ -33,3 +33,40 @@ export function newsletterFooterTexts(i18n: Pick<AdminI18nTranslatePort, 'transl
     return texts;
   };
 }
+
+export type MailingFooterTexts = (
+  mailingId: string,
+  language: string | undefined,
+  salesChannelId: string | null,
+) => Promise<EmailLayoutTexts>;
+
+const MAX_MAILINGS = 100;
+const IDLE_MS = 24 * 60 * 60_000;
+
+/**
+ * The footer's texts of one mailing, read at its first message and kept for the others, so a wording
+ * changed while it goes out does not give one mailing two footers. Held in this process until a day
+ * passes without a message of it; a read that failed is not kept.
+ */
+export function footerTextsOfMailing(
+  resolve: NewsletterFooterTexts,
+  now: () => number = Date.now,
+): MailingFooterTexts {
+  const entries = new Map<string, { used: number; readonly texts: Promise<EmailLayoutTexts> }>();
+  return (mailingId, language, salesChannelId) => {
+    const key = JSON.stringify([mailingId, language, salesChannelId]);
+    const held = entries.get(key);
+    entries.delete(key);
+    const entry = held && now() - held.used < IDLE_MS ? held : { used: 0, texts: resolve(language, salesChannelId) };
+    entry.used = now();
+    // Put back last, so the one dropped is the one unused for longest.
+    entries.set(key, entry);
+    if (entries.size > MAX_MAILINGS) entries.delete(entries.keys().next().value!);
+    if (entry !== held) {
+      entry.texts.catch(() => {
+        if (entries.get(key) === entry) entries.delete(key);
+      });
+    }
+    return entry.texts;
+  };
+}
