@@ -122,8 +122,9 @@ export class OrderStockSettlementApplyService {
       }
     } else if (first.lastError) {
       // Issue #3964 — this run carries on after a failed batch: the failure is no longer what the
-      // screen shows. Cleared here, by the run, so that a start whose job was never queued keeps it.
-      await this.deps.commandBus.run(makeClearStockSettlementErrorCommand(settlementId));
+      // screen shows. Cleared here, by the run, so that a start whose job was never queued keeps it;
+      // and only while it is the failure read, so that one a run still alive recorded since is kept.
+      await this.deps.commandBus.run(makeClearStockSettlementErrorCommand(settlementId, first.lastError));
     }
 
     const sentCodes = await this.deps.stockSettings.sentStatusCodes();

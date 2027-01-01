@@ -945,6 +945,30 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect((await settlement(id)).last_error).toBeNull();
   });
 
+  it('clears only the failure it read: one recorded after the read survives the clearing (issue #3964)', async () => {
+    await sentOrder((await stocked(10)).productId, 2);
+    await sentOrder((await stocked(10)).productId, 2);
+    const id = await prepare();
+    await inScope(() => applyOf(1).begin(id));
+    await f.sql(`update "order_stock_settlements" set "last_error" = 'the failure read' where "id" = ?`, [id]);
+
+    // A run still alive records a failure of its own after this run read the settlement, and before it clears.
+    const commandBus = busAround(async (call) => {
+      if (call === 1) await f.sql(`update "order_stock_settlements" set "last_error" = 'a newer failure' where "id" = ?`, [id]);
+    });
+    let atFirstBatch: string | null | undefined;
+    await inScope(() =>
+      applyOf(1, {
+        commandBus,
+        port: portAround(async (call, settle) => {
+          if (call === 1) atFirstBatch = (await settlement(id)).last_error;
+          return settle();
+        }),
+      }).apply(id),
+    );
+    expect(atFirstBatch).toBe('a newer failure');
+  });
+
   /** When the settlement's last step was recorded, as the database holds it. */
   const progressAt = async (id: string): Promise<Date | null> =>
     (await f.sql<{ at: string | null }>(`select "last_progress_at"::text as "at" from "order_stock_settlements" where "id" = ?`, [id])).map((r) => (r.at === null ? null : new Date(r.at)))[0]!;

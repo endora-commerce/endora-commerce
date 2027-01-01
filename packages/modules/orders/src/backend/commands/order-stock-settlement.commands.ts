@@ -623,19 +623,16 @@ export function makeRecordStockSettlementErrorCommand(settlementId: string, mess
  * Issue #3964 — a new run of a failed apply has started: the failure it recorded is cleared before its
  * first batch, so that the screen stops showing it. Run by the queued run itself, never by the start
  * that queues it: a job that was never queued leaves the failure on the screen. A new failure is
- * recorded again. Only for a settlement still `applying` with a failure recorded.
+ * recorded again. Only for a settlement still `applying` whose failure is still `read`, the one the
+ * run read: a failure another run recorded since is kept, as one conditional update.
  */
-export function makeClearStockSettlementErrorCommand(settlementId: string): Command<void> {
+export function makeClearStockSettlementErrorCommand(settlementId: string, read: string): Command<void> {
   return {
     action: STOCK_SETTLEMENT_APPLY_ACTION,
     objectType: STOCK_SETTLEMENT_OBJECT_TYPE,
     objectId: settlementId,
     run: async ({ em }) => {
-      const settlement = await lockSettlement(em, settlementId);
-      if (settlement && settlement.status === 'applying' && settlement.lastError) {
-        settlement.lastError = null;
-        await em.flush();
-      }
+      await em.nativeUpdate(OrderStockSettlement, { id: settlementId, status: 'applying', lastError: read }, { lastError: null });
       return { result: undefined, skipAudit: true };
     },
   };
