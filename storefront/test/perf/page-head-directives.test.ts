@@ -41,6 +41,9 @@ vi.mock('../../lib/server-context', () => ({
     ctx: { locale: 'pl-PL', salesChannelCode: 'web' },
     locale: 'pl-PL',
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },
+    // The channel's URL languages, which `withoutRedirectedAlternates` reads. None: the alternates
+    // are left as the page wrote them, the same for both kinds of page, and no redirect map is read.
+    urlState: { languages: [], aliases: [], current: 'pl-PL' },
   }),
 }));
 vi.mock('next/headers', () => ({
