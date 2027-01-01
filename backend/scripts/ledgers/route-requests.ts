@@ -117,18 +117,6 @@ export const ROUTE_REQUEST_LEDGER: RouteRequestLedger = {
     'GET /api/v1/cart/upsells: query',
     'GET /api/v1/cart: query',
   ],
-  'packages/modules/catalog/src/backend/routes.admin.ts': [
-    'GET /api/v1/admin/catalog/attributes/:idOrKey/scope-change-preview: query',
-    'GET /api/v1/admin/catalog/attributes/by-flag: query',
-    'GET /api/v1/admin/catalog/bulk-operations: query',
-    'GET /api/v1/admin/catalog/products/:id/links: query',
-    'GET /api/v1/admin/catalog/products/:id: query',
-    'GET /api/v1/admin/catalog/products: query',
-    'PATCH /api/v1/admin/catalog/attributes/:attributeId/options/:optionId: body',
-    'POST /api/v1/admin/catalog/attributes/:attributeId/options: body',
-    'POST /api/v1/admin/catalog/products/:id/attribute-set-preview: body',
-    'POST /api/v1/admin/catalog/products/:productId/gallery: query',
-  ],
   'packages/modules/catalog/src/backend/routes.public.ts': [
     'GET /api/v1/catalog/categories/:id/content: query',
     'GET /api/v1/catalog/categories: query',

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ZodError } from 'zod';
+import { ZodError, type z } from 'zod';
 import {
   SCOPED_VALUES_BODY_LIMIT,
   SCOPED_VALUES_COPY_BODY_LIMIT,
@@ -14,7 +14,6 @@ import {
   bulkUpdateProductsRequestSchema,
   type ScopeWarning,
   resolveProductIdsRequestSchema,
-  adminProductListFiltersSchema,
   adminProductAttributeFiltersSchema,
   type AdminProductAttributeFilters,
   createAttributeRequestSchema,
@@ -32,7 +31,17 @@ import {
   setGalleryItemVariantsRequestSchema,
   bulkCreateLinksRequestSchema,
   reorderLinksRequestSchema,
+  adminProductDetailQuerySchema,
   adminProductLinkKindSchema,
+  adminProductLinkListQuerySchema,
+  adminProductListQuerySchema,
+  attributesByFlagQuerySchema,
+  attributeScopeChangeQuerySchema,
+  attributeSetPreviewRequestSchema,
+  bulkOperationListQuerySchema,
+  createGalleryItemQuerySchema,
+  lenientCreateAttributeOptionRequestSchema,
+  lenientPatchAttributeOptionRequestSchema,
   createGroupedItemRequestSchema,
   updateGroupedItemRequestSchema,
   createBundleSlotRequestSchema,
@@ -52,8 +61,6 @@ import {
   createProductSavedViewRequestSchema,
   updateProductSavedViewRequestSchema,
   ERROR_CODES,
-  productArchivedModeSchema,
-  productStatusSchema,
   ExtensionsQuerySchema,
   type AttributeOption,
   type AttributeOptionListResponse,
@@ -64,7 +71,6 @@ import { savedViewActor } from './saved-view-actor.js';
 import type { CatalogAdminService } from './services/catalog-admin.service.js';
 import type { CatalogBulkUpdateService } from './services/catalog-bulk-update.service.js';
 import type { BulkOperationService } from './services/bulk-operation.service.js';
-import type { BulkOperationStatus } from './entities/bulk-operation.entity.js';
 import { dbToApiAttributeType } from './services/catalog-admin.service.js';
 import type { CategoryAdminService } from './services/category-admin.service.js';
 import type { ProductContentService } from './services/product-content.service.js';
@@ -152,17 +158,6 @@ const noStore = async (_request: FastifyRequest, reply: FastifyReply): Promise<v
  * always fast.
  */
 const BULK_ASYNC_THRESHOLD = 50;
-
-const BULK_OPERATION_STATUSES: readonly BulkOperationStatus[] = [
-  'pending',
-  'running',
-  'completed',
-  'failed',
-];
-
-function isBulkOperationStatus(value: string): value is BulkOperationStatus {
-  return (BULK_OPERATION_STATUSES as readonly string[]).includes(value);
-}
 
 export interface CatalogAdminDeps {
   adminService: CatalogAdminService;
@@ -518,32 +513,20 @@ export async function registerCatalogAdminRoutes(
     const bulkOperationService = deps.bulkOperationService;
     app.get(
       '/api/v1/admin/catalog/bulk-operations',
-      { preHandler: requireAdmin('catalog:read') },
+      { preHandler: requireAdmin('catalog:read'), config: { request: { query: bulkOperationListQuerySchema } } },
       async (request) => {
-        const q = request.query as {
-          status?: string | string[];
-          limit?: string;
-          offset?: string;
-        };
-        const rawStatuses = q.status
-          ? Array.isArray(q.status)
-            ? q.status
-            : [q.status]
-          : [];
-        const status = rawStatuses.filter(isBulkOperationStatus);
-        const limit = q.limit ? Number.parseInt(q.limit, 10) : 25;
-        const offset = q.offset ? Number.parseInt(q.offset, 10) : 0;
+        const { status = [], limit = 25, offset = 0 } = bulkOperationListQuerySchema.parse(request.query ?? {});
         const res = await bulkOperationService.list(await requestVisibility.scopeOf(request), {
-          ...(status.length ? { status } : {}),
-          limit: Number.isFinite(limit) ? limit : 25,
-          offset: Number.isFinite(offset) ? offset : 0,
+          status,
+          limit,
+          offset,
         });
         return {
           data: res.items,
           pagination: {
             total: res.total,
-            limit: Number.isFinite(limit) ? limit : 25,
-            offset: Number.isFinite(offset) ? offset : 0,
+            limit,
+            offset,
           },
         };
       },
@@ -642,85 +625,28 @@ export async function registerCatalogAdminRoutes(
   app.get(
     '/api/v1/admin/catalog/products',
     // Spec 202 (FR-036, TM-14) — never cached, whatever the visibility module's state.
-    { onRequest: noStore, preHandler: requireAdmin('catalog:read') },
+    {
+      onRequest: noStore,
+      preHandler: requireAdmin('catalog:read'),
+      config: { request: { query: adminProductListQuerySchema } },
+    },
     async (request) => {
-      const q = (request.query ?? {}) as Record<string, string | undefined>;
-      // Feature 163 (FR-112, FR-113, R30.4) — the status is `active` | `inactive`;
-      // anything else, `draft` and the old `archived` filter included, is refused
-      // rather than ignored or mapped. Archived products are their own axis:
-      // `archived=exclude|include|only` (default `exclude`), with the legacy
-      // `includeArchived=1|true` meaning `include`; `archived` wins.
-      const statusRaw = q['status'];
-      let status: 'active' | 'inactive' | undefined;
-      if (statusRaw !== undefined && statusRaw !== '') {
-        const parsed = productStatusSchema.safeParse(statusRaw);
-        if (!parsed.success) {
-          throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Unknown product status "${statusRaw}".`, {
-            field: 'status',
-          });
-        }
-        status = parsed.data;
-      }
-      const archivedRaw = q['archived'];
-      let archived: 'exclude' | 'include' | 'only' =
-        q['includeArchived'] === '1' || q['includeArchived'] === 'true' ? 'include' : 'exclude';
-      if (archivedRaw !== undefined && archivedRaw !== '') {
-        const parsed = productArchivedModeSchema.safeParse(archivedRaw);
-        if (!parsed.success) {
-          throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Unknown archived mode "${archivedRaw}".`, {
-            field: 'archived',
-          });
-        }
-        archived = parsed.data;
-      }
-      const typeRaw = q['type'];
-      const type =
-        typeRaw === 'simple' ||
-        typeRaw === 'configurable' ||
-        typeRaw === 'grouped' ||
-        typeRaw === 'bundle' ||
-        typeRaw === 'virtual'
-          ? typeRaw
-          : undefined;
-      const search = q['q']?.trim();
-      const categorySlug = q['categorySlug']?.trim();
-      // Issue #1624 — category, channel and stock, the same filters `resolve-ids`
-      // takes, so "select all matching" selects what this page lists. An empty
-      // parameter is no filter; a malformed one is refused, never ignored.
-      const narrowing: Record<string, string | string[]> = {};
-      for (const key of ['categoryId', 'salesChannelId', 'stock'] as const) {
-        const value = q[key]?.trim();
-        if (value) narrowing[key] = value;
-      }
-      // Issue #3088 — `slugs=a,b`: the products a document names, by a key they have or had.
-      const slugs = q['slugs']?.trim();
-      if (slugs) narrowing['slugs'] = slugs.split(',').map((slug) => slug.trim());
-      const filters = adminProductListFiltersSchema.safeParse(narrowing);
-      if (!filters.success) {
-        const field = String(filters.error.issues[0]?.path[0] ?? 'query');
-        throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Invalid product list filter "${field}".`, {
-          field,
-        });
-      }
-      const attributeFilters = parseAdminAttributeFilters(request.query);
+      // Feature 163 (FR-112, FR-113, R30.4) — a status or an archived mode nobody knows is refused rather
+      // than ignored or mapped; so is a malformed filter (issue #1624). `archived` wins over the older
+      // `includeArchived`.
+      const query = parseProductListQuery(adminProductListQuerySchema, request.query ?? {});
+      const { status, type, q, categorySlug, categoryId, salesChannelId, stock, slugs, page, pageSize } = query;
+      const narrowing = { status, type, q, categorySlug, categoryId, salesChannelId, stock, slugs, page, pageSize };
+      const attributeFilters = parseAdminAttributeFilters(query);
       const scope = await requestVisibility.scopeOf(request);
       const listVisibility = adminProductListVisibility(scope);
       const result = await adminService.listProducts(scope, {
         ...(attributeFilters ? { attributeFilters } : {}),
-        archived,
-        ...(status ? { status } : {}),
-        ...(type ? { type } : {}),
-        ...(search ? { q: search } : {}),
-        ...(categorySlug ? { categorySlug } : {}),
-        ...(filters.data.categoryId ? { categoryId: filters.data.categoryId } : {}),
-        ...(filters.data.salesChannelId ? { salesChannelId: filters.data.salesChannelId } : {}),
-        ...(filters.data.stock ? { stock: filters.data.stock } : {}),
-        ...(filters.data.slugs ? { slugs: filters.data.slugs } : {}),
-        ...(q['page'] ? { page: Number.parseInt(q['page'], 10) } : {}),
-        ...(q['pageSize'] ? { pageSize: Number.parseInt(q['pageSize'], 10) } : {}),
+        archived: query.archived ?? (query.includeArchived ? 'include' : 'exclude'),
+        ...narrowing,
       });
       // Only with `slugs`: the caller matches each stored slug to a row (`productHasSlug`).
-      const formerSlugs = filters.data.slugs ? await adminService.formerSlugs(result.items.map((item) => item.id)) : null;
+      const formerSlugs = slugs ? await adminService.formerSlugs(result.items.map((item) => item.id)) : null;
       return {
         // Spec 202 T085a (FR-043) — `noFixedPrice: true` on a row only for a restricted caller (SC-003).
         data: await requestVisibility.withNoFixedPrice(
@@ -777,34 +703,30 @@ export async function registerCatalogAdminRoutes(
     },
   );
 
-  app.get<{
-    Params: { id: string };
-    Querystring: {
-      channelId?: string;
-      languageCode?: string;
-      includeOverridesMap?: string | boolean;
-      extensions?: string;
-    };
-  }>(
+  app.get<{ Params: { id: string } }>(
     '/api/v1/admin/catalog/products/:id',
     // Spec 202 (FR-043) — the detail carries a per-administrator `noFixedPrice`: never cached, as
     // the list. The hidden-product guard (an app-level `preHandler`) answers before this handler.
-    { onRequest: noStore, preHandler: requireAdmin('catalog:read') },
+    {
+      onRequest: noStore,
+      preHandler: requireAdmin('catalog:read'),
+      config: { request: { query: adminProductDetailQuerySchema } },
+    },
     async (request) => {
       // `specs/193-admin-form-extensions/` D-300.1 — parsed first: a malformed list is refused
       // before anything is read.
-      const { extensions: requested } = ExtensionsQuerySchema.parse({ extensions: request.query.extensions });
+      const {
+        extensions: requested,
+        channelId: channelIdRaw,
+        languageCode: languageCodeRaw,
+        includeOverridesMap,
+      } = adminProductDetailQuerySchema.parse(request.query ?? {});
       const product = await adminService.getProductById(request.params.id);
       const categoryIds = await adminService.getProductCategoryIds(request.params.id);
       // Spec 202 T085a (FR-043) — `noFixedPrice: true` only for a restricted caller (SC-003).
       const detail = { ...serializeAdminProduct(product), categoryIds };
       const [marked = detail] = await requestVisibility.withNoFixedPrice(request, [detail]);
       const base = await withExtensions(marked, requestedExtensions(requested));
-      const channelIdRaw = request.query.channelId;
-      const languageCodeRaw = request.query.languageCode;
-      const includeOverridesMap =
-        request.query.includeOverridesMap === true ||
-        request.query.includeOverridesMap === 'true';
 
       // Feature 022 — attach resolved + overrides blocks when the caller
       // asked for a specific (channel, language) context, or for the
@@ -998,11 +920,11 @@ export async function registerCatalogAdminRoutes(
     const previewSvc = deps.attributeScopePreviewService;
     app.get<{ Params: { idOrKey: string } }>(
       '/api/v1/admin/catalog/attributes/:idOrKey/scope-change-preview',
-      { preHandler: requireAdmin('catalog:read') },
+      { preHandler: requireAdmin('catalog:read'), config: { request: { query: attributeScopeChangeQuerySchema } } },
       async (request) => ({
         data: await previewSvc.preview(
           request.params.idOrKey,
-          (request.query ?? {}) as Record<string, unknown>,
+          attributeScopeChangeQuerySchema.safeParse(request.query ?? {}),
           await productClauseOf(request),
         ),
       }),
@@ -1146,34 +1068,21 @@ export async function registerCatalogAdminRoutes(
 
   // Feature 012 — read by flag for picker consumers (Promotion Rule editor,
   // Compare-page column picker, etc.). Single boolean filter.
-  app.get<{ Querystring: { flag?: string } }>(
+  app.get(
     '/api/v1/admin/catalog/attributes/by-flag',
-    { preHandler: requireAdmin('catalog:read') },
+    { preHandler: requireAdmin('catalog:read'), config: { request: { query: attributesByFlagQuerySchema } } },
     async (request, reply) => {
-      const flag = request.query.flag;
-      const allowed = [
-        'isSearchable',
-        'isFilterable',
-        'isComparable',
-        'isVariantAxis',
-        'isPromoRule',
-        'isPriceRule',
-        'isVisibleOnProductPage',
-        'isRequired',
-        'isMassEditable',
-      ] as const;
-      if (!flag || !(allowed as readonly string[]).includes(flag)) {
+      const query = attributesByFlagQuerySchema.safeParse(request.query ?? {});
+      if (!query.success) {
         reply.status(400);
         return {
           error: {
             code: 'VALIDATION_FAILED',
-            message: `flag must be one of ${allowed.join(', ')}`,
+            message: `flag must be one of ${attributesByFlagQuerySchema.shape.flag.options.join(', ')}`,
           },
         };
       }
-      const rows = await adminService.listAttributesByFlag(
-        flag as (typeof allowed)[number],
-      );
+      const rows = await adminService.listAttributesByFlag(query.data.flag);
       return {
         data: {
           items: rows.map((r) => ({
@@ -1236,18 +1145,14 @@ export async function registerCatalogAdminRoutes(
   );
 
   // Feature 012 / US2 — preview a Set swap on a Product. Pure read.
-  app.post<{
-    Params: { id: string };
-    Body: { targetSetId: string | null };
-  }>(
+  app.post<{ Params: { id: string } }>(
     '/api/v1/admin/catalog/products/:id/attribute-set-preview',
-    { preHandler: requireAdmin('catalog:write') },
+    { preHandler: requireAdmin('catalog:write'), config: { request: { body: attributeSetPreviewRequestSchema } } },
     async (request) => {
-      const body = (request.body ?? { targetSetId: null }) as { targetSetId: string | null };
-      const preview = await adminService.previewAttributeSetSwap(
-        request.params.id,
-        body.targetSetId ?? null,
-      );
+      const body = attributeSetPreviewRequestSchema.safeParse(request.body ?? {});
+      const preview = await adminService.previewAttributeSetSwap(request.params.id, body.data?.targetSetId ?? null);
+      // Refused only now: an unknown product is a 404, whatever the body holds.
+      if (!body.success) throw body.error;
       return { data: preview };
     },
   );
@@ -1280,44 +1185,26 @@ export async function registerCatalogAdminRoutes(
     },
   );
 
-  app.post<{
-    Params: { attributeId: string };
-    Body: {
-      value: string;
-      label?: Record<string, string>;
-      labelDefault: string;
-      isDefault?: boolean;
-      sortOrder?: number;
-    };
-  }>(
+  app.post<{ Params: { attributeId: string } }>(
     '/api/v1/admin/catalog/attributes/:attributeId/options',
-    { preHandler: requireAdmin('catalog:write') },
+    { preHandler: requireAdmin('catalog:write'), config: { request: { body: lenientCreateAttributeOptionRequestSchema } } },
     async (request, reply): Promise<{ data: AttributeOption }> => {
-      const row = await adminService.addAttributeOption(
-        request.params.attributeId,
-        request.body,
-      );
+      // The attribute first: an unknown one is a 404, whatever the body holds. So with the option below.
+      await adminService.getAttributeByIdOrKey(request.params.attributeId);
+      const body = lenientCreateAttributeOptionRequestSchema.parse(request.body);
+      const row = await adminService.addAttributeOption(request.params.attributeId, body);
       reply.status(201);
       return { data: serializeOption(row) };
     },
   );
 
-  app.patch<{
-    Params: { attributeId: string; optionId: string };
-    Body: {
-      label?: Record<string, string>;
-      labelDefault?: string;
-      isDefault?: boolean;
-      sortOrder?: number;
-    };
-  }>(
+  app.patch<{ Params: { attributeId: string; optionId: string } }>(
     '/api/v1/admin/catalog/attributes/:attributeId/options/:optionId',
-    { preHandler: requireAdmin('catalog:write') },
+    { preHandler: requireAdmin('catalog:write'), config: { request: { body: lenientPatchAttributeOptionRequestSchema } } },
     async (request): Promise<{ data: AttributeOption }> => {
-      const row = await adminService.patchAttributeOption(
-        request.params.optionId,
-        request.body,
-      );
+      await adminService.getAttributeByOptionId(request.params.optionId);
+      const body = lenientPatchAttributeOptionRequestSchema.parse(request.body);
+      const row = await adminService.patchAttributeOption(request.params.optionId, body);
       return { data: serializeOption(row) };
     },
   );
@@ -1602,16 +1489,18 @@ export async function registerCatalogAdminRoutes(
       },
     );
 
-    app.post<{ Params: { productId: string }; Querystring: { replace?: string } }>(
+    app.post<{ Params: { productId: string } }>(
       '/api/v1/admin/catalog/products/:productId/gallery',
       {
         preHandler: requireAdmin('catalog:write'),
         schema: { body: createGalleryItemRequestSchema },
+        config: { request: { query: createGalleryItemQuerySchema } },
       },
       async (request, reply) => {
         const body = createGalleryItemRequestSchema.parse(request.body);
+        const { replace = false } = createGalleryItemQuerySchema.parse(request.query ?? {});
         const item = await gallery.create(request.params.productId, body, {
-          replaceConflictingLabels: request.query.replace === 'true',
+          replaceConflictingLabels: replace,
         });
         reply.status(201);
         return { data: item };
@@ -1929,14 +1818,12 @@ export async function registerCatalogAdminRoutes(
   if (deps.productLinkService) {
     const links = deps.productLinkService;
 
-    app.get<{ Params: { id: string }; Querystring: { kind?: string } }>(
+    app.get<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/products/:id/links',
-      { preHandler: requireAdmin('catalog:read') },
+      { preHandler: requireAdmin('catalog:read'), config: { request: { query: adminProductLinkListQuerySchema } } },
       async (request) => {
         // Spec 208 (R-5) — the admin surface reads every stored kind, `accessory` included.
-        const kind = request.query.kind
-          ? adminProductLinkKindSchema.parse(request.query.kind)
-          : undefined;
+        const { kind } = adminProductLinkListQuerySchema.parse(request.query ?? {});
         // Spec 202 — a missing product lists no links; a hidden one answers the same.
         if (await requestVisibility.isProductHidden(request, request.params.id)) return { data: [] };
         const rows = await links.listForAdminEditor(request.params.id, kind, hiddenFor(request));
@@ -2269,6 +2156,18 @@ function serializeAdminCategory(c: Category) {
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };
+}
+
+/** The query of the admin product list; the refusal names the first field that is wrong. */
+function parseProductListQuery(schema: typeof adminProductListQuerySchema, query: unknown): z.infer<typeof adminProductListQuerySchema> {
+  const parsed = schema.safeParse(query);
+  if (parsed.success) return parsed.data;
+  const [issue] = parsed.error.issues;
+  const field = String(issue?.path[0] ?? 'query');
+  const unknownChoice = issue && (field === 'status' || field === 'archived');
+  throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, unknownChoice ? issue.message : `Invalid product list filter "${field}".`, {
+    field,
+  });
 }
 
 /**

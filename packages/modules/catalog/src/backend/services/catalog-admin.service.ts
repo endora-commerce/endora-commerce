@@ -102,25 +102,25 @@ export interface AdminProductListQuery {
    * Feature 163 (FR-113, R30.4) — which archived products are listed, on
    * `archived_at` and independently of the status. Default `exclude`.
    */
-  archived?: ProductArchivedMode;
-  status?: ProductStatus;
-  type?: 'simple' | 'configurable' | 'grouped' | 'bundle' | 'virtual';
-  q?: string;
+  archived?: ProductArchivedMode | undefined;
+  status?: ProductStatus | undefined;
+  type?: 'simple' | 'configurable' | 'grouped' | 'bundle' | 'virtual' | undefined;
+  q?: string | undefined;
   /** Legacy: restrict to products in this category (by slug) or any descendant. */
-  categorySlug?: string;
+  categorySlug?: string | undefined;
   /** Issue #1624 — restrict to products in this category or any descendant. */
-  categoryId?: string;
+  categoryId?: string | undefined;
   /** Issue #1624 — restrict to products bound to this sales channel. */
-  salesChannelId?: string;
+  salesChannelId?: string | undefined;
   /** Issue #1624 — the Inventory list's *Low stock* / *Out of stock*. */
-  stock?: ProductStockFilter;
+  stock?: ProductStockFilter | undefined;
   /**
    * Spec 208 (R-8) — `filter[attr.<key>]`, product- and variant-level (`admin-list-attribute-filter.ts`).
    * It narrows the page, its total and `resolveProductIds`; the tab badges ignore it, as every other filter.
    */
-  attributeFilters?: AdminProductAttributeFilters;
+  attributeFilters?: AdminProductAttributeFilters | undefined;
   /** Issue #3088 — exactly the products these stored slugs mean: by the Global key, or by one they had before. */
-  slugs?: readonly string[];
+  slugs?: readonly string[] | undefined;
 }
 
 /** Spec 208 (S8) — the bound of the list and total statements while an attribute filter is asked. */
@@ -2168,7 +2168,7 @@ export class CatalogAdminService {
    */
   async listProducts(
     scope: AdminProductReadScope,
-    options: AdminProductListQuery & { page?: number; pageSize?: number } = {},
+    options: AdminProductListQuery & { page?: number | undefined; pageSize?: number | undefined } = {},
   ): Promise<{
     items: Product[];
     page: number;
@@ -2733,7 +2733,7 @@ export class CatalogAdminService {
   }
 
   /** Feature 061 — resolve the attribute whose option list contains `optionId`. */
-  async #attributeByOptionId(optionId: string): Promise<CatalogAttributeView> {
+  async getAttributeByOptionId(optionId: string): Promise<CatalogAttributeView> {
     const all = await this.#requireAttributeRead().listAll();
     const attr = all.find((v) => v.options.some((o) => o.id === optionId));
     if (!attr) {
@@ -2747,10 +2747,10 @@ export class CatalogAdminService {
     attributeIdOrKey: string,
     input: {
       value: string;
-      label?: Record<string, string>;
+      label?: Record<string, string> | undefined;
       labelDefault: string;
-      isDefault?: boolean;
-      sortOrder?: number;
+      isDefault?: boolean | undefined;
+      sortOrder?: number | undefined;
     },
     caller?: CallerOptions,
   ): Promise<AttributeOptionResult> {
@@ -2771,14 +2771,14 @@ export class CatalogAdminService {
   async patchAttributeOption(
     optionId: string,
     input: {
-      label?: Record<string, string>;
-      labelDefault?: string;
-      isDefault?: boolean;
-      sortOrder?: number;
+      label?: Record<string, string> | undefined;
+      labelDefault?: string | undefined;
+      isDefault?: boolean | undefined;
+      sortOrder?: number | undefined;
     },
     caller?: CallerOptions,
   ): Promise<AttributeOptionResult> {
-    const attr = await this.#attributeByOptionId(optionId);
+    const attr = await this.getAttributeByOptionId(optionId);
     const result = await this.#runCommand(
       updateAttributeOptionCommand(
         this.#attributeCommandDeps(),
@@ -2798,7 +2798,7 @@ export class CatalogAdminService {
    * no count.
    */
   async removeAttributeOption(scope: AdminProductReadScope, optionId: string, caller?: CallerOptions): Promise<void> {
-    const attr = await this.#attributeByOptionId(optionId);
+    const attr = await this.getAttributeByOptionId(optionId);
     await this.#runCommand(
       deleteAttributeOptionCommand(
         this.#attributeCommandDeps(),

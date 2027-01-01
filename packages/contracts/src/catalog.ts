@@ -15,6 +15,7 @@ import {
   type CustomFieldAdminAccess,
 } from './custom-fields.js';
 import type { BulkImportReport } from './import-export.js';
+import { ExtensionsQuerySchema } from './schema-extensions.js';
 import type { AttributeScope } from './product-value-resolver.js';
 import type { AdminProductVisibilityScope } from './product-visibility.js';
 import { ORDER_MINIMUM_MAX } from './order-minimums.js';
@@ -26,6 +27,7 @@ import {
   type CategoryUrlKeyWrite,
   type CategoryUrlKeyWriteOutcome,
 } from './category-url-keys.js';
+import { canonicalId, lenient, lenientChoice, lenientChoices, lenientInteger, lenientSwitch, lenientText, lenientTrimmed } from './lenient-query.js';
 import type { FieldPath, ScopeLevel } from './product-scope-model.js';
 import type { SeoColumnFamily } from './seo.js';
 import type { ProductScopeStatus, ProductScopedWriteCell, ProductScopedWriteInput, ProductScopedWriteResult } from './product-scopes.js';
@@ -206,6 +208,81 @@ export const patchAttributeOptionRequestSchema = z
   })
   .strict();
 export type PatchAttributeOptionRequest = z.infer<typeof patchAttributeOptionRequestSchema>;
+
+/*
+ * What the two routes that write one option read. They took the body as it came until they had a schema,
+ * so they go on taking what the two schemas above refuse; issue #3987 decides when they become those.
+ */
+const optionLabelsAsSent = z.any().meta({
+  type: 'object',
+  additionalProperties: { type: 'string' },
+  description: 'The label by language, such as `pl-PL`.',
+});
+const optionDefaultLabel = z
+  .string()
+  .refine((label) => [...label].length <= 200, 'At most 200 characters.')
+  .meta({ maxLength: 200 });
+/** A sort order is stored as an integer: a fraction is rounded, and a whole number may come as text. */
+const optionSortOrder = z
+  .preprocess((value) => {
+    if (typeof value === 'number') return Math.sign(value) * Math.round(Math.abs(value));
+    return typeof value === 'string' && value.trim() !== '' && Number.isInteger(Number(value)) ? Number(value) : value;
+  }, z.number().int().min(-2_147_483_648).max(2_147_483_647));
+
+/** Body of `POST /api/v1/admin/catalog/attributes/:attributeId/options`. */
+export const lenientCreateAttributeOptionRequestSchema = z.object({
+  value: z.string().describe('1 to 200 lower-case letters, digits, `_` and `-`. It cannot be changed later.'),
+  label: optionLabelsAsSent.optional(),
+  labelDefault: optionDefaultLabel,
+  isDefault: lenient((value) => (value === undefined ? undefined : Boolean(value)), z.boolean()),
+  sortOrder: z.preprocess((value) => value ?? undefined, optionSortOrder.optional()).optional(),
+});
+
+/** Body of `PATCH /api/v1/admin/catalog/attributes/:attributeId/options/:optionId`. */
+export const lenientPatchAttributeOptionRequestSchema = z.preprocess(
+  (body) => (Array.isArray(body) ? {} : body),
+  z.object({
+    label: optionLabelsAsSent.refine((label) => label !== null, 'The labels are an object.').optional(),
+    labelDefault: optionDefaultLabel.optional(),
+    isDefault: lenient((value) => (value === 0 ? false : value), z.boolean()),
+    sortOrder: optionSortOrder.optional(),
+  }),
+);
+
+/** The query of `GET /api/v1/admin/catalog/attributes/by-flag`. */
+export const attributesByFlagQuerySchema = z.object({
+  flag: z.enum([
+    'isSearchable',
+    'isFilterable',
+    'isComparable',
+    'isVariantAxis',
+    'isPromoRule',
+    'isPriceRule',
+    'isVisibleOnProductPage',
+    'isRequired',
+    'isMassEditable',
+  ]),
+});
+export type AttributesByFlagQuery = z.infer<typeof attributesByFlagQuerySchema>;
+
+/** The query of `GET …/attributes/:idOrKey/scope-change-preview`; what is left out stays as the attribute has it. */
+export const attributeScopeChangeQuerySchema = z.object({
+  scopable: z.enum(['true', 'false'], { error: '"scopable" must be "true" or "false".' }).optional(),
+  valueType: z.enum(attributeValueTypeSchema.options, { error: '"valueType" is not an attribute value type.' }).optional(),
+});
+export type AttributeScopeChangeQuery = z.infer<typeof attributeScopeChangeQuerySchema>;
+
+/** Body of `POST /api/v1/admin/catalog/products/:id/attribute-set-preview`: without a set, the product leaves its own. */
+export const attributeSetPreviewRequestSchema = z.preprocess(
+  (body) => (Array.isArray(body) ? {} : body),
+  z.object({
+    targetSetId: lenient(
+      (value) => canonicalId(Array.isArray(value) && value.length === 1 ? value[0] : value || null),
+      z.guid().nullable(),
+    ),
+  }),
+);
+export type AttributeSetPreviewRequest = z.infer<typeof attributeSetPreviewRequestSchema>;
 
 // --- Assets (linked from catalog) -------------------------------------------
 
@@ -458,6 +535,14 @@ export const productDetailQuerySchema = z.object({
   formerSlug: z.enum(['accept']).optional(),
 });
 export type ProductDetailQuery = z.infer<typeof productDetailQuerySchema>;
+
+/** The query of `GET /api/v1/admin/catalog/products/:id`. */
+export const adminProductDetailQuerySchema = ExtensionsQuerySchema.extend({
+  channelId: lenientText().describe('The sales channel whose values the answer resolves, in `resolved`.'),
+  languageCode: lenientText().describe('The language whose values the answer resolves, in `resolved`.'),
+  includeOverridesMap: lenientSwitch('true').describe('Adds every value the product overrides, in `overrides`.'),
+});
+export type AdminProductDetailQuery = z.infer<typeof adminProductDetailQuerySchema>;
 
 const productLinkSummarySchemaInline = z.object({
   id: uuidSchema,
@@ -1116,6 +1201,39 @@ export const adminProductListFiltersSchema = z.object({
 });
 export type AdminProductListFilters = z.infer<typeof adminProductListFiltersSchema>;
 
+/**
+ * The query of `GET /api/v1/admin/catalog/products`. It keeps the fields it does not name, for the
+ * `filter[attr.<key>]` ones have no name a schema could state.
+ */
+export const adminProductListQuerySchema = z.looseObject({
+  status: lenient(
+    (value) => (value === '' ? undefined : value),
+    z.enum(productStatusSchema.options, { error: ({ input }) => `Unknown product status "${String(input)}".` }),
+  ),
+  archived: lenient(
+    (value) => (value === '' ? undefined : value),
+    z.enum(productArchivedModeSchema.options, { error: ({ input }) => `Unknown archived mode "${String(input)}".` }),
+  ).describe('Left out, archived products are left out, unless `includeArchived` asks for them.'),
+  includeArchived: lenientSwitch('1', 'true').describe('The older way to ask for `archived=include`.'),
+  type: lenientChoice(productTypeSchema.options),
+  q: lenientTrimmed(z.string()).describe('A search text.'),
+  categorySlug: lenientTrimmed(z.string()),
+  categoryId: lenientTrimmed(uuidSchema).describe(
+    'The products of one category. By the values of an attribute, the field is `filter[attr.<key>]=<value>`; ' +
+      'repeated, it finds the products with any of the values.',
+  ),
+  salesChannelId: lenientTrimmed(uuidSchema),
+  stock: lenientTrimmed(productStockFilterSchema),
+  slugs: lenientTrimmed(
+    z
+      .string()
+      .transform((slugs) => slugs.split(',').map((slug) => slug.trim()))
+      .pipe(z.array(z.string().min(1).max(160)).min(1).max(ADMIN_PRODUCT_SLUGS_MAX)),
+  ).describe(`At most ${ADMIN_PRODUCT_SLUGS_MAX} slugs, separated by commas.`),
+  page: lenientInteger({ min: 0, unreadable: 0 }),
+  pageSize: lenientInteger({ min: 1, max: 500 }),
+});
+
 export const resolveProductIdsRequestSchema = z.object({
   status: productStatusSchema.optional(),
   type: productTypeSchema.optional(),
@@ -1303,6 +1421,14 @@ export const bulkOperationStatusSchema = z.enum([
   'failed',
 ]);
 export type BulkOperationStatus = z.infer<typeof bulkOperationStatusSchema>;
+
+/** The query of `GET /api/v1/admin/catalog/bulk-operations`. */
+export const bulkOperationListQuerySchema = z.object({
+  status: lenientChoices(bulkOperationStatusSchema.options),
+  limit: lenientInteger({ min: 1, max: 100, unreadable: 25 }),
+  offset: lenientInteger({ min: 0, unreadable: 0 }),
+});
+export type BulkOperationListQuery = z.infer<typeof bulkOperationListQuerySchema>;
 
 /**
  * One timestamped lifecycle event in a bulk operation's log trail, surfaced
@@ -2318,6 +2444,12 @@ export const createGalleryItemRequestSchema = z
   .strict();
 export type CreateGalleryItemRequest = z.infer<typeof createGalleryItemRequestSchema>;
 
+/** The query of `POST /api/v1/admin/catalog/products/:productId/gallery`. */
+export const createGalleryItemQuerySchema = z.object({
+  replace: lenientSwitch('true').describe('Takes a label away from the picture that has it, where only one may.'),
+});
+export type CreateGalleryItemQuery = z.infer<typeof createGalleryItemQuerySchema>;
+
 /**
  * Feature 174 (`contracts/scoped-values-api.md` §6) — a collection operation only: the item's
  * position. Its roles (`galleryRole:<label>`), alt text and hidden flag are scoped fields, written
@@ -2523,6 +2655,12 @@ export type ProductLinkKind = z.infer<typeof productLinkKindSchema>;
  * Use this one in admin HTTP schemas only.
  */
 export const adminProductLinkKindSchema = z.enum(['related', 'up_sell', 'cross_sell', 'accessory']);
+
+/** The query of `GET /api/v1/admin/catalog/products/:id/links`. */
+export const adminProductLinkListQuerySchema = z.object({
+  kind: lenient((value) => (value === '' ? undefined : value), adminProductLinkKindSchema),
+});
+export type AdminProductLinkListQuery = z.infer<typeof adminProductLinkListQuerySchema>;
 export type AdminProductLinkKind = z.infer<typeof adminProductLinkKindSchema>;
 
 export const productLinkSchema = z.object({

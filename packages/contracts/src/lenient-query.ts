@@ -8,7 +8,7 @@ import { z } from 'zod';
  */
 
 /** `inner` is what the document shows; `read` brings what the route took before into that form. */
-const lenient = <T extends z.ZodType>(read: (value: unknown) => unknown, inner: T) =>
+export const lenient = <T extends z.ZodType>(read: (value: unknown) => unknown, inner: T) =>
   z.preprocess(read, inner.optional()).optional();
 
 /** `2`, `2abc` and a repeated `2&5` are 2; an unreadable value is `unreadable`, and `NaN` is refused. */
@@ -55,8 +55,12 @@ export const lenientSwitch = (...on: readonly string[]) =>
 /** A text; a repeated field is its values, joined. */
 export const lenientText = () => lenient((value) => (Array.isArray(value) ? value.join(', ') : value), z.string());
 
+/** A text without the blanks around it; an empty one is no value, and a repeated field is refused. */
+export const lenientTrimmed = <T extends z.ZodType>(inner: T) =>
+  lenient((value) => (typeof value === 'string' ? value.trim() || undefined : value), inner);
+
 /** An id as PostgreSQL reads one: with or without its hyphens, in braces, in either case. */
-function canonicalId(value: unknown): unknown {
+export function canonicalId(value: unknown): unknown {
   if (typeof value !== 'string') return value;
   const digits = (/^\{(.*)\}$/.exec(value)?.[1] ?? value).toLowerCase();
   if (!/^[0-9a-f]{4}(-?[0-9a-f]{4}){7}$/.test(digits)) return value;
@@ -78,11 +82,15 @@ export const lenientIds = () =>
   );
 
 /** One of the known `values`; any other text is kept, and finds nothing. Repeated: the rows of any of them. */
-export const openChoice = <const T extends readonly [string, ...string[]]>(values: T) =>
+export const openChoice = <const T extends readonly string[]>(values: T) =>
   lenient((value) => (value === '' ? undefined : value), z.union([z.enum(values), z.string(), z.array(z.string())]));
 
+/** Those of the known `values` that are named, once or repeated. */
+export const lenientChoices = <const T extends readonly string[]>(values: T) =>
+  lenient((value) => (value === undefined ? undefined : [value].flat().filter((one) => values.includes(one as string))), z.array(z.enum(values)));
+
 /** One of the known `values`; anything else is no value at all. */
-export const lenientChoice = <const T extends readonly [string, ...string[]]>(values: T) =>
+export const lenientChoice = <const T extends readonly string[]>(values: T) =>
   lenient((value) => (values.includes(value as string) ? value : undefined), z.enum(values));
 
 /** The language labels are written in; a repeated field is no choice. The route decides what an unknown one means. */
