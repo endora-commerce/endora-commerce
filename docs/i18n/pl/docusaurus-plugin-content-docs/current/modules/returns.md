@@ -1383,7 +1383,7 @@ ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do t
 nigdy wcześniej. Termin ustawowy i okres karencji wylicza `domain/withdrawal-period.ts`,
 z których korzysta opisana niżej funkcja odstąpienia od umowy.
 
-## Odstąpienie konsumenta od umowy
+## Odstąpienie konsumenta od umowy {#consumer-withdrawal}
 
 Konsument, który kupuje na odległość, może odstąpić od umowy w ustawowym terminie bez podawania
 przyczyny i otrzymuje wtedy zwrot tym samym sposobem płatności, chyba że wyraźnie zgodzi się na inny
