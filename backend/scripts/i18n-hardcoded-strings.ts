@@ -1361,12 +1361,6 @@ export const HARDCODED_STRINGS_BASELINE: Readonly<Record<string, number>> = {
   // a `placeholder`) is gone: issue #1537 derives the placeholder from the
   // conversion ID through the contract's `conversionRuleUrnFor`, so the field
   // shows the value that is sent, and no literal is left to translate.
-  // Feature 091, Phase 4, the plan's batch 7 — the same four counts under the
-  // same four files, **re-keyed rather than re-baselined**. The ratchet is
-  // two-way and keyed by path, so moving a directory strands the old key as a
-  // stale entry and reports the new one as a regression; both halves fired here
-  // and both are the move, not a change to a single string.
-  'packages/modules/promotions/src/admin/pages/PromotionStatsPage.tsx': 2,
   // Feature 091, Phase 4, the plan's batch 8 — five files, 30 findings, the
   // same counts under new keys. `delivery_methods`' list screen and four of
   // `returns`' five screens moved into their modules' packages; the ratchet is
