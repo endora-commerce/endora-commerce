@@ -60,8 +60,8 @@ vi.mock('../../../../packages/modules/delivery_methods/src/admin/api/delivery-me
   deliveryMethodsClient: {
     list: (...args: unknown[]) => list(...args),
     orderStatuses: vi.fn(async () => [
-      { code: 'shipment_sent', label: 'Shipment sent' },
-      { code: 'processing', label: 'Processing' },
+      { code: 'shipment_sent', name: { en: 'Shipment sent' }, defaultName: 'Shipment sent', isTerminal: false },
+      { code: 'processing', name: { en: 'Processing' }, defaultName: 'Processing', isTerminal: false },
     ]),
     adapters: vi.fn(async () => [{ key: 'manual_courier', ownerModule: 'delivery_methods' }]),
     upsert: (...args: unknown[]) => upsert(...args),

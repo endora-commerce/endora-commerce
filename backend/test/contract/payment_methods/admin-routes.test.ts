@@ -9,8 +9,10 @@ import {
 /**
  * T014 / T017a (US1) — adapter-aware payment-method admin CRUD.
  *   - PUT accepts adapter / additionalPrice / statusOn*; GET returns full config.
- *   - unregistered adapter and unknown statusOn* are rejected (400).
- *   - GET /admin/order-statuses exposes the OrderStatusRegistry options.
+ *   - an unregistered adapter is rejected (400); an unknown statusOn* with a
+ *     422 field error (issue #3976).
+ *   - GET /admin/order-statuses answers the shop's configured statuses, named
+ *     the way the shop names them, in lifecycle order (issue #3976).
  */
 describe('Admin payment-methods (adapter-aware)', () => {
   let h: BackendServerHandle;
@@ -207,25 +209,73 @@ describe('Admin payment-methods (adapter-aware)', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('rejects an unknown order-status reference (400)', async () => {
+  it('rejects an unknown order-status reference with a 422 field error (#3976)', async () => {
     const res = await h.app.inject({
       method: 'PUT',
       url: `/api/v1/admin/payment-methods/bad2_${Date.now()}`,
       ...admin,
       payload: { name: { default: 'X' }, kind: 'bank_transfer', statusOnSuccess: 'totally_bogus' },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode, res.body).toBe(422);
+    const error = (res.json() as { error: { code: string; details: Array<{ path: string }> } }).error;
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.details.map((d) => d.path)).toEqual(['statusOnSuccess']);
   });
 
-  it('exposes order-status options for the admin selectors', async () => {
+  it('answers the configured statuses with their names, in lifecycle order (#3976)', async () => {
     const res = await h.app.inject({
       method: 'GET',
       url: '/api/v1/admin/order-statuses',
       ...admin,
     });
     expect(res.statusCode).toBe(200);
-    const codes = (res.json() as { data: Array<{ code: string }> }).data.map((o) => o.code);
+    const data = (res.json() as { data: Array<Record<string, unknown>> }).data;
+    const codes = data.map((o) => o.code);
     expect(codes).toContain('new');
     expect(codes).toContain('paid');
+    expect(codes.indexOf('new')).toBeLessThan(codes.indexOf('paid'));
+    expect(data.find((o) => o.code === 'new')).toEqual({
+      code: 'new',
+      name: { en: 'New', pl: 'Nowy' },
+      defaultName: 'New',
+      isTerminal: false,
+    });
+    expect(data.find((o) => o.code === 'completed')?.isTerminal).toBe(true);
+    expect(data.every((o) => !('label' in o))).toBe(true);
+  });
+
+  it('offers and accepts a status the shop added, and refuses it once deleted (#3976)', async () => {
+    const status = `shop_${Date.now()}`;
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/orders/statuses',
+      ...admin,
+      payload: { code: status, name: { en: 'Awaiting transfer', pl: 'Czeka na przelew' }, defaultName: 'Awaiting transfer', weight: 15 },
+    });
+    expect(created.statusCode, created.body).toBeLessThan(300);
+
+    const listed = await h.app.inject({ method: 'GET', url: '/api/v1/admin/order-statuses', ...admin });
+    expect((listed.json() as { data: Array<{ code: string }> }).data.map((o) => o.code)).toContain(status);
+
+    const code = `shop_status_${Date.now()}`;
+    const saved = await h.app.inject({
+      method: 'PUT',
+      url: `/api/v1/admin/payment-methods/${code}`,
+      ...admin,
+      payload: { name: { default: 'X' }, kind: 'bank_transfer', statusOnPending: status },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((saved.json() as { data: { statusOnPending: string } }).data.statusOnPending).toBe(status);
+
+    const removed = await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/orders/statuses/${status}`, ...admin });
+    expect(removed.statusCode, removed.body).toBeLessThan(300);
+    const refused = await h.app.inject({
+      method: 'PUT',
+      url: `/api/v1/admin/payment-methods/${code}`,
+      ...admin,
+      payload: { name: { default: 'X' }, kind: 'bank_transfer', statusOnPending: status },
+    });
+    expect(refused.statusCode, refused.body).toBe(422);
+    await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/payment-methods/${(saved.json() as { data: { id: string } }).data.id}`, ...admin });
   });
 });

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { orderStatusName } from './status-name.js';
+import { orderStatusName } from './order-status-name.js';
+import { orderStatusName as fromBarrel } from './index.js';
 
 /**
  * Issue #1809 — an order status's name is stored per language
  * (`order_statuses.name`, seeded `{ en: 'New', pl: 'Nowy' }`), and every admin
  * screen read the English entry whatever the admin's language was.
+ *
+ * Issue #3976 — it moved here from `orders`' admin, because the payment-method
+ * and delivery-method forms name the same statuses and `projects` named them
+ * with a copy of its own.
  */
 describe('orderStatusName', () => {
   const seeded = { code: 'new', name: { en: 'New', pl: 'Nowy' }, defaultName: 'New' };
@@ -28,5 +33,11 @@ describe('orderStatusName', () => {
 
   it('skips an empty entry rather than rendering a blank badge', () => {
     expect(orderStatusName({ code: 'new', name: { pl: '', en: 'New' } }, 'pl')).toBe('New');
+  });
+});
+
+describe('orderStatusName — published by the barrel (#3976)', () => {
+  it('is the same function every module imports', () => {
+    expect(fromBarrel).toBe(orderStatusName);
   });
 });
