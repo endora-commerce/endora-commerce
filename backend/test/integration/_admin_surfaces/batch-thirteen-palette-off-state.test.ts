@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contributions as priceListsAdmin } from '@endora-commerce/mod-price-lists/admin';
 import { contributions as quickOrderAdmin } from '@endora-commerce/mod-quick-order/admin';
 import { contributions as inventoryAdmin } from '@endora-commerce/mod-inventory/admin';
+import { contributions as ordersAdmin } from '@endora-commerce/mod-orders/admin';
 import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { ACTION_PERMISSION_DISAGREEMENTS } from '../../../scripts/check-action-route-permissions.js';
@@ -72,7 +73,17 @@ interface Subject {
   readonly axis: OffStateAxis;
   /** The module's own `./admin` contributions, for the route/action pairing. */
   readonly admin: AdminContributions;
+  /**
+   * Another module's `./admin` contributions whose screen one of this module's actions opens, so
+   * that the entry goes with this module rather than with the screen's owner. `inventory` offers
+   * `orders`' stock settlement screen (issue #3997), as `carts` offers an organization's tab.
+   */
+  readonly targets?: readonly { readonly module: string; readonly admin: AdminContributions }[];
 }
+
+/** Every route a subject's actions may open: its own, then the ones it declares it opens. */
+const routesOf = (subject: Subject) =>
+  [subject.admin, ...(subject.targets ?? []).map((target) => target.admin)].flatMap((admin) => admin.routes ?? []);
 
 const SUBJECTS: readonly Subject[] = [
   {
@@ -100,9 +111,12 @@ const SUBJECTS: readonly Subject[] = [
       'open-low-stock',
       'open-stock-notifications',
       'open-warehouses',
+      // Issue #3997 — the screen is `orders`', the entry `inventory`'s, so that it goes while off.
+      'stock-settlement',
     ],
     axis: 'deactivated',
     admin: inventoryAdmin,
+    targets: [{ module: 'orders', admin: ordersAdmin }],
   },
 ];
 
@@ -147,7 +161,7 @@ describe('batch 13 contributes no palette action while off (Constitution XVII it
   );
 
   it.each(SUBJECTS)(
-    '$module’s every action targets a route its own admin layer declares',
+    '$module’s every action targets a route its own admin layer, or one it names, declares',
     (subject) => {
       // The pairing `check:action-route-permissions` cannot make. It
       // reconstructs an **API** path from the SPA route, so it can say the code
@@ -160,9 +174,7 @@ describe('batch 13 contributes no palette action while off (Constitution XVII it
       const actions = manifest?.actions ?? [];
       expect(actions.map((action) => action.id).sort()).toEqual([...subject.actions]);
       for (const action of actions) {
-        const target = (subject.admin.routes ?? []).find(
-          (route) => route.path === action.targetRoute,
-        );
+        const target = routesOf(subject).find((route) => route.path === action.targetRoute);
         expect(target, `${action.id} targets ${action.targetRoute}`).toBeDefined();
       }
     },
@@ -190,9 +202,7 @@ describe('batch 13 contributes no palette action while off (Constitution XVII it
       )?.manifest;
       for (const action of manifest?.actions ?? []) {
         if (`${subject.module}:${action.id}` in ACTION_PERMISSION_DISAGREEMENTS) continue;
-        const target = (subject.admin.routes ?? []).find(
-          (route) => route.path === action.targetRoute,
-        );
+        const target = routesOf(subject).find((route) => route.path === action.targetRoute);
         expect(target?.requiredPermission, action.id).toBe(action.requiredPermission);
       }
     },
@@ -251,16 +261,26 @@ describe('batch 13 contributes no palette action while off (Constitution XVII it
     expect(action?.requiredPermission).toBe('inventory:read');
   });
 
-  it('none of the three advertises a route it does not own', () => {
+  it('none of the three advertises a route it does not own, or one of a module it depends on', () => {
     // A palette row pointing into another module's surface is an advertisement
     // whose withdrawal nobody controls. Every action of every subject has to
     // land on a path that module's own `./admin` layer declares — which for
     // `quick_order` is the sharp case, its one route sitting under `/orders/`.
+    //
+    // The one opening: a screen of a module the subject declares in its
+    // `dependencies`, which is present whenever the subject is, so the row goes
+    // with the subject and never outlives its screen. `inventory`'s
+    // `stock-settlement` opens `orders`' screen so that the entry goes while
+    // `inventory` is off (issue #3997).
     for (const subject of SUBJECTS) {
       const manifest = REGISTERED_MANIFESTS.find(
         (entry) => entry.manifest.id === subject.module,
       )?.manifest;
-      const routes = new Set((subject.admin.routes ?? []).map((route) => route.path));
+      const dependencies = new Set<string>(manifest?.dependencies ?? []);
+      for (const target of subject.targets ?? []) {
+        expect(dependencies.has(target.module), `${subject.module} depends on ${target.module}`).toBe(true);
+      }
+      const routes = new Set(routesOf(subject).map((route) => route.path));
       for (const action of manifest?.actions ?? []) {
         expect(routes.has(action.targetRoute), `${subject.module}: ${action.targetRoute}`).toBe(
           true,

@@ -1020,20 +1020,8 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.orderStatusConfig.keywords',
       weight: 225,
     },
-    // Issue #3898 (Principle XVI) — the stock settlement screen has no sidebar row, so the
-    // palette is how it is found besides its two links. `inventory:write`, the code its routes
-    // enforce.
-    {
-      id: 'stock-settlement',
-      labelKey: 'actions.stockSettlement.label',
-      descriptionKey: 'actions.stockSettlement.description',
-      icon: 'Boxes',
-      targetRoute: '/orders/stock-settlement',
-      requiredPermission: 'inventory:write',
-      keywords: ['stock', 'settle', 'sent', 'reserved', 'upgrade'],
-      keywordsKey: 'actions.stockSettlement.keywords',
-      weight: 226,
-    },
+    // The stock settlement screen (`/orders/stock-settlement`) is offered by `inventory`'s
+    // `stock-settlement` action, so that the entry goes with `inventory` (issue #3997).
   ],
   /**
    * The eight order blocks the e-mail Page Builder offers, and the Order

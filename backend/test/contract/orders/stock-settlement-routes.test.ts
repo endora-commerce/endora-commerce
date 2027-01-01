@@ -413,6 +413,20 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(jobs).toEqual([{ kind: 'preview' }]);
   });
 
+  it('offers the palette entry while inventory is on, and none while it is off (issue #3997)', async () => {
+    const paletteIds = async (): Promise<string[]> => {
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/admin-actions?language=en', cookies: SUPER });
+      expect(res.statusCode, 'the palette registry must answer').toBe(200);
+      return (res.json() as { data: { data: { actionId: string }[] } }).data.data.map((action) => action.actionId);
+    };
+    // The positive control first: a registry answering nothing would pass the off case alone.
+    expect(await paletteIds()).toContain('stock-settlement');
+    await withModuleOff('inventory', 'deactivated', async () => {
+      expect(await paletteIds()).not.toContain('stock-settlement');
+    });
+    expect(await paletteIds()).toContain('stock-settlement');
+  });
+
   it('says so when no queue runs, and opens nothing', async () => {
     await twoOrders();
     queueRuns = false;

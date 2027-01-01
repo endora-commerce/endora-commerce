@@ -118,7 +118,7 @@ export const contributions: AdminContributions = {
     },
     {
       // Issue #3898 — settling the stock of orders sent before the 0.118.0 upgrade. Not in the
-      // sidebar: the palette (`stock-settlement`), the inventory tab's "Sent, not yet taken off"
+      // sidebar: the palette (`inventory`'s `stock-settlement`, issue #3997), the inventory tab's "Sent, not yet taken off"
       // figure and the notice on `orders.stock.consume_on_sent` lead here. Every route behind it is
       // gated by `inventory:write`, which this module co-declares, so the screen opens on it too.
       path: `${ROUTE_PATH}/stock-settlement`,
