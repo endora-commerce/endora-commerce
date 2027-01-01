@@ -1,3 +1,4 @@
+import { withVariablesOnly } from '../directives/variables-only.js';
 import { isPolishLocale } from '../render/order-labels.js';
 
 /**
@@ -35,13 +36,9 @@ export interface EmailLayoutTexts {
   shopName?: string;
 }
 
-/**
- * A resolved text is words that go into a template: the directives are run over it afterwards, and an
- * unclosed `{{if}}` would take everything after it along, the unsubscribe link included, as an
- * unclosed tag or comment would. Only a whole `{{var …}}` keeps its meaning.
- */
+/** A resolved text as words of a template: no directive but a variable, and no tag or comment. */
 function asWords(text: string): string {
-  return text.replace(/</g, '&lt;').replace(/\{(?=\{)(?!\{\s*var\b[^{}]*\}\})/g, '{ ');
+  return withVariablesOnly(text.replace(/</g, '&lt;'));
 }
 
 /** A footer's text in `language` when it is the untouched default, else as it is. */

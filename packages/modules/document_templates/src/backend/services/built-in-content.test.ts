@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ITEMS_TABLE_LIMITS, type DocumentTypeRegistration } from '@endora-commerce/contracts';
-import { registerTranslationLanguageProvider, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, registerTranslationLanguageProvider, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { DocumentTypeRegistry } from '../registry/document-type-registry.js';
 import { BlockDeclarations } from './block-declarations.js';
-import { builtInContentFor } from './built-in-content.js';
+import { builtInContentFor, builtInContentOfChannel } from './built-in-content.js';
 import { DocumentTemplateService } from './document-template-service.js';
 
 /** Issue #2520 — a template started from the built-in layout has the languages that layout prints in. */
@@ -95,6 +95,14 @@ describe('the built-in layout’s languages', () => {
     expect(Object.keys((await start(null)).languages)).toEqual(['en-US', 'pl-PL', 'de-DE']);
     const detail = await service().service.getType('acme.note');
     expect(Object.keys(detail.builtInContent.languages)).toEqual(['en-US', 'pl-PL', 'de-DE']);
+  });
+
+  it('an unreadable list of channels leaves the delivered languages; a switched-off module is not absorbed', async () => {
+    const at = (error: Error) => builtInContentOfChannel(registration(), { listAll: () => Promise.reject(error) }, SHOP);
+    const content = await at(new Error('down'));
+    expect(Object.keys(content.languages)).toEqual(['en-US']);
+    expect(textOf(content, 'en-US')).toBe(`en-US at ${SHOP}`);
+    await expect(at(new ModuleDisabledError('sales_channels'))).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 
   it('a label longer than the Line items table takes leaves the delivered layout', async () => {

@@ -13,6 +13,7 @@ import {
 } from '@endora-commerce/email-components/defaults/newsletter-footer';
 import type { EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { memoisedCatalogLinks } from './catalog-links-memo.js';
 import { footerTextsOfMailing, type MailingFooterTexts, type NewsletterFooterTexts } from './footer-texts.js';
 
@@ -195,7 +196,11 @@ export class NewsletterContentService {
       { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
       links,
     );
-    const layoutTexts = await footerTexts?.(input.language, input.salesChannelId ?? null);
+    // An unreadable bundle leaves the built-in footer on this one e-mail: a mailing goes out with it.
+    const layoutTexts = await footerTexts?.(input.language, input.salesChannelId ?? null).catch((error: unknown) => {
+      rethrowIfModuleDisabled(error);
+      return undefined;
+    });
     return renderNewsletterEmail({ ...input, ...parts, ...(layoutTexts ? { layoutTexts } : {}) }, this.rendering);
   }
 }

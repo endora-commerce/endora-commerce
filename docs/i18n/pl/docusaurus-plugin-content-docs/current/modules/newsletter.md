@@ -179,7 +179,7 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   z takim linkiem, w języku kampanii lub automatyzacji. Jego słowa i słowa domyślnej stopki to teksty
   `core`: `emailComponents.newsletterFooter.reason` i `emailComponents.defaultFooter.unsubscribe`.
   Zmienisz je na ekranie Tłumaczenia, w razie potrzeby dla jednego kanału sprzedaży. Kampania bez kanału
-  sprzedaży używa brzmienia dla wszystkich kanałów, a każdy e-mail jednej kampanii ma te same słowa,
+  sprzedaży używa brzmienia dla wszystkich kanałów, a każdy e-mail jednej kampanii ma z reguły te same słowa,
   także gdy zmienisz je w trakcie wysyłki. Język
   nieprzetłumaczony lub niewłączony uzupełnia angielski. Widać je w podglądzie, w brzmieniu ustawionym
   dla wszystkich kanałów. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go

@@ -1,6 +1,7 @@
 // Pure email-HTML renderer (feature 047 + email builder expansion).
 // Table-based, inline-styled HTML. Directive markers left intact for the engine.
 
+import { withVariablesOnly } from '../directives/variables-only.js';
 import {
   DEFAULT_LOGO_ALT,
   footerTextFor,
@@ -472,10 +473,10 @@ function renderOrderSummary(
   const showTotals = p.showTotals === true;
   const builtIn = orderSummaryColumnLabels(language);
   const col = {
-    sku: supplied?.sku ?? builtIn.sku,
-    item: supplied?.item ?? builtIn.item,
-    qty: supplied?.qty ?? builtIn.qty,
-    price: supplied?.price ?? builtIn.price,
+    sku: withVariablesOnly(supplied?.sku ?? builtIn.sku),
+    item: withVariablesOnly(supplied?.item ?? builtIn.item),
+    qty: withVariablesOnly(supplied?.qty ?? builtIn.qty),
+    price: withVariablesOnly(supplied?.price ?? builtIn.price),
   };
 
   const headers: string[] = [];

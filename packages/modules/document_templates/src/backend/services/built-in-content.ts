@@ -63,9 +63,11 @@ export async function builtInContentOfChannel(
 ): Promise<DocumentTemplateContent> {
   const delivered = Object.keys(registration.defaultContent().languages);
   if (!registration.builtInContentIn) return builtInContentFor(registration, delivered, salesChannelId);
-  const channels = (await salesChannels.listAll()).filter((channel) =>
-    salesChannelId === null ? channel.active : channel.id === salesChannelId,
-  );
+  const all = await salesChannels.listAll().catch((error: unknown) => {
+    rethrowIfModuleDisabled(error);
+    return []; // A document is printed in its delivered languages rather than not at all.
+  });
+  const channels = all.filter((channel) => (salesChannelId === null ? channel.active : channel.id === salesChannelId));
   const languages = new Set([...delivered, ...channels.flatMap((channel) => channel.languages)]);
   return builtInContentFor(registration, [...languages], salesChannelId);
 }

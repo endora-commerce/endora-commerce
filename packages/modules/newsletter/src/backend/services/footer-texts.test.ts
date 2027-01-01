@@ -92,10 +92,11 @@ describe('the default footer of a newsletter e-mail', () => {
   });
 
   it('an unreadable or empty text leaves the built-in one; a switched-off module is not absorbed', async () => {
-    const failing = (error: Error) => newsletterFooterTexts({ translate: async () => Promise.reject(error) });
-    expect(await failing(new Error('down'))('pl-PL', null)).toEqual({});
+    const failing = (error: Error) =>
+      new NewsletterContentService({ footerTexts: newsletterFooterTexts({ translate: async () => Promise.reject(error) }) });
+    expect(await failing(new Error('down')).render(message('pl-PL'))).toEqual(renderNewsletterEmail(message('pl-PL')));
     expect(await newsletterFooterTexts(i18n({ [`:pl:${REASON}`]: ' ', [`:pl:${UNSUBSCRIBE}`]: '' }) as never)('pl-PL', null)).toEqual({});
-    await expect(failing(new ModuleDisabledError('_i18n'))('pl-PL', null)).rejects.toBeInstanceOf(ModuleDisabledError);
+    await expect(failing(new ModuleDisabledError('_i18n')).render(message('pl-PL'))).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 
   it.each([REASON, UNSUBSCRIBE])('keeps the link when the wording of %s opens a directive', async (key) => {
@@ -122,6 +123,23 @@ describe('the default footer of a newsletter e-mail', () => {
     expect(await of('m2')).toContain('Druga.');
     expect(await of()).toContain('Druga.');
     expect((await service.renderPreview({ ...message('pl-PL'), mailingId: 'm1' })).text).toContain('Druga.');
+  });
+});
+
+describe('a mailing whose footer could not be read once', () => {
+  it('has the built-in one on that e-mail only', async () => {
+    let down = true;
+    const port = { translate: async () => (down ? Promise.reject(new Error('down')) : 'Własne brzmienie') };
+    const unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+    try {
+      const service = new NewsletterContentService({ footerTexts: newsletterFooterTexts(port) });
+      const next = async () => (await service.render({ ...message('pl-PL'), mailingId: 'm1' })).text;
+      expect(await next()).toContain('zapisano ten adres do naszego newslettera');
+      down = false;
+      expect(await next()).toContain('Własne brzmienie');
+    } finally {
+      unregister();
+    }
   });
 });
 
