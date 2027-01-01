@@ -368,7 +368,7 @@ wtedy, gdy moduł **Klienci**, w którym konta się usuwa i przywraca, jest wył
 jest usuwane, opisuje dokumentacja modułu *Klienci*.
 
 Liczbę dni określa ustawienie `customers.deletion_retention_days` (domyślnie 365) w grupie *Usunięte konta
-klientów*. Liczy się wartość dla wszystkich kanałów, a gdy jej nie ma, wartość kanału domyślnego. Gdy
+klientów*. Liczy się wartość domyślnego kanału sprzedaży, a gdy nie ma on własnej, wartość dla wszystkich kanałów. Gdy
 ustawienia nie da się odczytać, nic nie jest anonimizowane, a następny przebieg próbuje ponownie.
 
 Harmonogram działa w kolejce `customer_accounts.anonymization-sweep`. Przy pierwszym uruchomieniu worker usuwa
@@ -380,7 +380,7 @@ Część zapisów zostaje po anonimizacji, bo sklep może musieć się z nich ro
 klient wpisał w zamówieniu. Ustawienie `customer_accounts.kept_data_retention_years` (*Okres przechowywania
 danych*, grupa *Usunięte konta klientów*) mówi, przez ile pełnych lat są przechowywane, licząc od
 końca roku, w którym sprawa się zakończyła. Przyjmuje pełne lata od 1 do 10, domyślnie 6. Jak przy okresie
-przywracania, liczy się wartość dla wszystkich kanałów, a w jej braku wartość kanału domyślnego.
+przywracania, liczy się wartość domyślnego kanału sprzedaży, a gdy nie ma on własnej, wartość dla wszystkich kanałów.
 
 Korzysta z niego moduł *Zamówienia* dla tych notatek (zobacz jego przewodnik) oraz opisane niżej archiwum
 dowodów zgód na e-maile, dla kont i subskrybentów newslettera. Zmiana okresu nie przesuwa daty usunięcia

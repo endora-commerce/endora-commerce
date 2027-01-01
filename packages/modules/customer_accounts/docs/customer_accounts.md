@@ -378,7 +378,7 @@ goes on while **Customers**, which offers the deletion and the restore, is off. 
 order, is described in the guide of *Customers*.
 
 The setting `customers.deletion_retention_days` (default 365) says how many days, in the group *Deleted
-customer accounts*. The value for all channels, or else the one of the default channel, counts. When the
+customer accounts*. The value of the default sales channel counts, or, when it has none of its own, the one for all channels. When the
 setting cannot be read, nothing is anonymized and the next run tries again.
 
 The schedule runs on the queue `customer_accounts.anonymization-sweep`. At its first start a worker removes the
@@ -390,7 +390,7 @@ Some records stay after an anonymization because the shop may have to answer for
 customer typed on an order. The setting `customer_accounts.kept_data_retention_years` (*Retention of kept data*,
 group *Deleted customer accounts*) says for how many full years they are kept, counted from the end of the year
 in which the matter ended. It takes whole years from 1 to 10 and is 6 by default. Like the restore period, the
-value for all channels, or else the one of the default channel, counts.
+value of the default sales channel counts, or, when it has none of its own, the one for all channels.
 
 *Orders* reads it for these notes (see its guide), and the archive of *Proofs of e-mail consents* below for the
 proofs of accounts and newsletter subscribers. Changing it does not move the deletion date of a proof that is
