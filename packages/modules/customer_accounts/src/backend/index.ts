@@ -358,6 +358,8 @@ export function registerModule(ctx: ModuleContext): void {
   const anonymization = ctx.erasureGrant('customer_account.anonymized');
   // Issue #3020 — the address in the proof of a consent, under the key of the secret settings. Read per use:
   // a key that is set and cannot be used refuses there, and does not keep the platform from starting.
+  // Issue #3938 — the setting, read per use.
+  const proofRetentionYears = (): Promise<number> => lazyPort<KeptDataRetentionPort>(ctx, 'keptDataRetentionPort').years();
   const proofAddressCodec = (): ConsentProofAddressCodec | null =>
     ConsentProofAddressCodec.from(
       process.env['SETTINGS_SECRET_ENCRYPTION_KEY'],
@@ -402,6 +404,7 @@ export function registerModule(ctx: ModuleContext): void {
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
           anonymization,
           proofAddressCodec,
+          proofRetentionYears,
           historyRedaction,
           buyerSelfServiceGrants,
           buyerSelfServiceCallChecks,
@@ -1011,6 +1014,7 @@ export function registerModule(ctx: ModuleContext): void {
             links: consentWithdrawalLinks,
             translate: (moduleId, key, language) => messages.translate(moduleId, key, language),
             proofAddressCodec,
+            proofRetentionYears,
           }),
       )
       .singleton(),
@@ -1049,7 +1053,7 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<ConsentProofArchivePort>(
     'consentProofArchivePort',
-    ctx.asFunction(() => createConsentProofArchivePort(proofAddressCodec)).singleton(),
+    ctx.asFunction(() => createConsentProofArchivePort(proofAddressCodec, proofRetentionYears)).singleton(),
   );
   ctx.onBoot(() => {
     lazyPort<SecretReencryptionRegistryPort>(ctx, 'secretReencryptionRegistry').register(

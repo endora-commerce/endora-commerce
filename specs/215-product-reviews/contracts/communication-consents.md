@@ -261,8 +261,8 @@ withdraw Command under one named `withSystemScope` reason.
 `customer_accounts`' own anonymisation Command (`customer-account-anonymize.command.ts`) moves the account's
 consents to the proof archive in the same write as it scrubs its other personal fields, and ends one that is
 still active with `anonymized` (`consent-proofs.md` §2; issue #3020). There is nobody left to e-mail, and the
-shop may still have to show that the customer had agreed. The proof is deleted six years after the end of the
-year (§6 there). Otherwise rows are kept as the proof of consent and of its withdrawal.
+shop may still have to show that the customer had agreed. The proof is deleted after the shop's period, six
+years by default, from the end of the year (§6 there). Otherwise rows are kept as the proof of consent and of its withdrawal.
 
 ## 7. Storefront (application code; always rendered — the owner cannot be off)
 

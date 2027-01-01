@@ -451,7 +451,8 @@ tego konta.
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Codzienne sprawdzenie usuwa subskrybentów
 kont, których anonimizację pominął, i kont, które już nie istnieją. Gdy newsletter jest wyłączony,
-raz dziennie robi to platforma; wygasłe zapisy czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
+raz dziennie robi to platforma i zachowuje dowody ich zgód; wygasłe zapisy oraz e-mail, który informuje adres o
+usunięciu, czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.
 
@@ -476,7 +477,8 @@ e-mailowych* w module Konta klientów).
   był, kiedy i jak się skończyła (wypisanie, usunięcie subskrybenta albo anonimizacja konta), kiedy
   wysłano ostatni e-mail newslettera, oraz adres, zaszyfrowany. Nic więcej o subskrybencie nie zostaje:
   ani tagi, ani pola niestandardowe.
-- **Jak długo:** sześć lat od końca roku kalendarzowego, w którym zgoda się skończyła albo, jeśli
+- **Jak długo:** przez okres ustawiony w sklepie, *Okres przechowywania danych* w ustawieniach
+  kont klientów (domyślnie 6 lat), od końca roku kalendarzowego, w którym zgoda się skończyła albo, jeśli
   później, wysłano ostatni e-mail. Potem dowód usuwa się sam.
 - **Kto go widzi:** tylko pracownicy z uprawnieniem `communication_consent_proofs:read`, przez
   wyszukiwanie z podaniem powodu na ekranie *Dowody zgód e-mailowych*, a każde wyszukiwanie trafia do

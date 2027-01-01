@@ -713,7 +713,7 @@ export async function registerCustomersAdminRoutes(
       const data = await deps.communicationConsents.history(request.params.id, await request.responseLanguage());
       // Issue #3755 — and how their proof is kept once the account is deleted, which the delete dialog names.
       const proofKeeping = await deps.communicationConsents.proofKeeping();
-      return reply.header('Cache-Control', 'private, no-store').send({ data, proofKeeping });
+      return reply.header('Cache-Control', 'private, no-store').send({ data, ...(proofKeeping ? { proofKeeping } : {}) });
     },
   );
 

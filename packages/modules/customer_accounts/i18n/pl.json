@@ -53,7 +53,7 @@
   "settingLabels.customer_accounts.consent_privacy_policy_url.name": "Adres polityki prywatności",
   "settingLabels.customer_accounts.consent_privacy_policy_url.description": "Pełny adres internetowy, widoczny pod każdą zgodą. Dopóki jest pusty, sklep nie pyta o zgodę i nic nie wysyła.",
   "settingLabels.customers.deletion_retention_days.name": "Okno przywracania usuniętego klienta (dni)",
-  "settingLabels.customers.deletion_retention_days.description": "Dni na przywrócenie usuniętego konta. Potem jest anonimizowane, a dowód zgód na e-maile zostaje na sześć lat. Domyślnie 365.",
+  "settingLabels.customers.deletion_retention_days.description": "Dni na przywrócenie usuniętego konta. Potem jest anonimizowane, a dowód zgód na e-maile zostaje. Domyślnie 365.",
   "settingLabels.customer_accounts.kept_data_retention_years.name": "Okres przechowywania danych (lata)",
   "settingLabels.customer_accounts.kept_data_retention_years.description": "Pełne lata, od 1 do 10, przez które zostają dane zachowane po anonimizacji konta. Domyślnie 6.",
   "settingRefusals.keptDataRetentionYears": "Okres przechowywania danych musi być pełną liczbą lat od {min} do {max}.",

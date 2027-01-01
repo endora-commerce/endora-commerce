@@ -382,8 +382,9 @@ danych*, grupa *Usunięte konta klientów*) mówi, przez ile pełnych lat są pr
 końca roku, w którym sprawa się zakończyła. Przyjmuje pełne lata od 1 do 10, domyślnie 6. Jak przy okresie
 przywracania, liczy się wartość dla wszystkich kanałów, a w jej braku wartość kanału domyślnego.
 
-Na razie korzysta z niego tylko moduł *Zamówienia* (zobacz jego przewodnik). Dowody zgód zachowują własne sześć
-lat. Kod odczytuje je przez `keptDataRetentionPort.years()`, który zgłasza błąd, gdy nie ma użytecznej wartości:
+Korzysta z niego moduł *Zamówienia* dla tych notatek (zobacz jego przewodnik) oraz opisane niżej archiwum
+dowodów zgód na e-maile, dla kont i subskrybentów newslettera. Zmiana okresu nie przesuwa daty usunięcia
+dowodu, który już jest w archiwum. Kod odczytuje je przez `keptDataRetentionPort.years()`, który zgłasza błąd, gdy nie ma użytecznej wartości:
 wtedy nie usuwaj niczego.
 
 ## Preferowany język
@@ -548,10 +549,13 @@ jako *nie zapisano*.
   wstrzymuje anonimizację konta ze zgodami do czasu poprawienia. Po zmianie klucza uruchom
   `settings reencrypt-secrets`, zgodnie ze stroną *Klucze szyfrowania i ponowne szyfrowanie* w przewodniku operacyjnym: polecenie obejmuje też te adresy. Adresu,
   którego klucz przepadł, nie da się już odczytać.
-- **Dowód jest przechowywany przez sześć lat** od końca roku kalendarzowego, w którym zgoda się skończyła albo,
+- **Dowód jest przechowywany przez okres ustawiony w sklepie**, *Okres przechowywania danych* (domyślnie 6 lat,
+  zobacz [wyżej](#kept-data-retention)), od końca roku kalendarzowego, w którym zgoda się skończyła albo,
   jeśli to później, wysłano na jej podstawie ostatni e-mail. Potem usuwa go codzienne zadanie. Zgoda, która
   skończyła się w ostatnich godzinach roku, może być przechowywana o rok dłużej, bo w każdej strefie czasowej
   rok kończy się w innym momencie. Zadanie działa niezależnie od tego, czy moduł `customers` jest włączony.
+  Datę ustala się przy zapisie dowodu, według okresu, który wtedy obowiązuje. Gdy ustawienia nie da się
+  odczytać, nic nie jest archiwizowane ani anonimizowane, a następny przebieg próbuje ponownie.
 - **Dowód to nadal dane osobowe.** Dopóki dowody nie zostaną usunięte, zanonimizowanego klienta, który zgodził
   się na e-maile, można na ich podstawie zidentyfikować. Uwzględnij to w rejestrze czynności przetwarzania i w
   polityce prywatności.

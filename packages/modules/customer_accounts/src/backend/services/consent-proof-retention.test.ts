@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS } from '@endora-commerce/contracts';
-import { consentProofDeleteAfter, consentProofRetentionYears } from './consent-proof-retention.js';
+import { consentProofDeleteAfter, consentProofKeeping } from './consent-proof-retention.js';
 
 /** Issue #3020, owner's decision A: six years from the end of the year the consent ended or was last used in. */
 describe('consentProofDeleteAfter', () => {
   const at = (endedAt: string, lastEmailAt: string | null = null) =>
-    consentProofDeleteAfter(new Date(endedAt), lastEmailAt === null ? null : new Date(lastEmailAt)).toISOString();
+    consentProofDeleteAfter(new Date(endedAt), lastEmailAt === null ? null : new Date(lastEmailAt), 6).toISOString();
 
   it.each([
     ['any day of the year', '2026-03-05T12:00:00Z', '2033-01-01T12:00:00.000Z'],
@@ -28,11 +27,13 @@ describe('consentProofDeleteAfter', () => {
   });
 });
 
-/** Issue #3755 — the period the account page and the delete dialog name is the one the dates are counted with. */
-describe('consentProofRetentionYears', () => {
-  it('is the contract’s period, and the one a deletion date is counted with', () => {
-    expect(consentProofRetentionYears()).toBe(COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS);
-    const deleteAfter = consentProofDeleteAfter(new Date('2026-03-05T12:00:00Z'), null);
-    expect(deleteAfter.getUTCFullYear()).toBe(2026 + consentProofRetentionYears() + 1);
+describe('the period of the shop (#3938)', () => {
+  it('dates a proof by the years it is given', () => {
+    expect(consentProofDeleteAfter(new Date('2026-03-05T12:00:00Z'), null, 1).toISOString()).toBe('2028-01-01T12:00:00.000Z');
+  });
+
+  it('is what the account page and the delete dialog name, and nothing is said while it cannot be read', async () => {
+    expect(await consentProofKeeping(() => null, async () => 3)).toEqual({ years: 3, addressKept: false });
+    expect(await consentProofKeeping(() => null, () => Promise.reject(new Error('unreadable')))).toBeNull();
   });
 });

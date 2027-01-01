@@ -223,7 +223,8 @@ jest zapisywany po usunięciu, przez własną trasę modułu, a gdy usunięcie z
 wcale. `DELETE /api/v1/admin/customers/:id` nic o tych wyborach nie wie, więc integracja, która go wywołuje,
 usuwa konto i nie zmienia żadnego zapisu na newsletter.
 
-Zgody klienta na e-maile są po anonimizacji przechowywane jako dowód, przez sześć lat od końca roku, w którym się
+Zgody klienta na e-maile są po anonimizacji przechowywane jako dowód, przez okres ustawiony w sklepie
+(*Okres przechowywania danych*, domyślnie 6 lat) od końca roku, w którym się
 skończyły lub ostatnio z nich korzystano. Gdy skonfigurowano klucz szyfrowania, dowód zawiera zaszyfrowany adres
 e-mail klienta, więc to nadal dane osobowe: zob. *Zgody na e-maile* w module `customer_accounts`. Okno usuwania
 mówi o tym przy kliencie, który wyraził jakąkolwiek zgodę, podając okres i to, czy adres jest przechowywany,

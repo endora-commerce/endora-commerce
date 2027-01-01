@@ -512,7 +512,8 @@ whose address another account has verified since is in the `owned` of that accou
 The newsletter hears an anonymisation as it happens. A daily check deletes the
 subscribers of accounts whose anonymisation it missed, and of accounts that no
 longer exist. While the newsletter is switched off, the platform does the same
-once a day; expired sign-ups wait until it is on again. **The first daily check after
+once a day, and keeps the proofs of their consents; expired sign-ups, and the e-mail
+that tells an address about its deletion, wait until it is on again. **The first daily check after
 upgrading to this version also deletes the subscribers of accounts anonymised
 before it** — they kept their addresses until now. That cannot be undone, and is
 what the GDPR asks for.
@@ -539,7 +540,8 @@ customer accounts (see *Proofs of e-mail consents* in the Customer accounts modu
   subscriber deleted, or account anonymised), when the last newsletter e-mail went out,
   and the address, encrypted. Nothing else about the subscriber is kept: no tags, no
   custom fields.
-- **For how long:** six years after the end of the calendar year in which the consent
+- **For how long:** the shop's period, *Retention of kept data* among the customer account
+  settings (6 years by default), after the end of the calendar year in which the consent
   ended or, if later, the last e-mail was sent. The proof is then deleted by itself.
 - **Who can see it:** only staff holding `communication_consent_proofs:read`, by a search
   on the *Proofs of e-mail consents* screen with a reason, and every search is in the

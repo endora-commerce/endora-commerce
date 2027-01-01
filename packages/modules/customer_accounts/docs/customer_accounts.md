@@ -392,8 +392,9 @@ group *Deleted customer accounts*) says for how many full years they are kept, c
 in which the matter ended. It takes whole years from 1 to 10 and is 6 by default. Like the restore period, the
 value for all channels, or else the one of the default channel, counts.
 
-Only *Orders* reads it so far (see its guide). The proofs of consents keep their own six years. Code reads it
-through `keptDataRetentionPort.years()`, which fails when there is no usable value: then delete nothing.
+*Orders* reads it for these notes (see its guide), and the archive of *Proofs of e-mail consents* below for the
+proofs of accounts and newsletter subscribers. Changing it does not move the deletion date of a proof that is
+in the archive already. Code reads it through `keptDataRetentionPort.years()`, which fails when there is no usable value: then delete nothing.
 
 ## Preferred language
 
@@ -558,10 +559,12 @@ screen shows those as *not recorded*.
   anonymisation of an account with consents back until it is corrected. When you change the key, run
   `settings reencrypt-secrets`, as *Encryption keys and re-encryption* in the operations guide describes: it covers these addresses too. An address
   whose key is lost cannot be read again.
-- **A proof is kept for six years** after the end of the calendar year in which the consent ended or, if later,
+- **A proof is kept for the shop's period**, *Retention of kept data* (6 years by default, see
+  [above](#kept-data-retention)), after the end of the calendar year in which the consent ended or, if later,
   its last e-mail was sent. A daily job then deletes it. A consent that ended in the last hours of a year may be
   kept for a year longer, because the year ends at a different moment in each time zone. The job runs whether
-  or not `customers` is on.
+  or not `customers` is on. The date is set when the proof is archived, by the period in force then. When the
+  setting cannot be read, nothing is archived or anonymised, and the next run tries again.
 - **A proof is still personal data.** Until its proofs are deleted, an anonymised customer who had agreed to
   e-mails can be identified from them. Say so in your record of processing activities and your privacy policy.
 - **Accounts anonymised and newsletter subscribers deleted before proofs were kept have none.** Their consents

@@ -4,6 +4,7 @@ import {
   ANONYMIZED_EMAIL_RECIPIENT,
   subscriberDeletionProofSchema,
   type EmailDeliveryRecorder,
+  type KeptDataRetentionPort,
   type TemplateEmailPort,
   type TemplateEmailSendInput,
 } from '@endora-commerce/contracts';
@@ -12,6 +13,8 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { makeDeleteSubscriberCommand } from '../../../../packages/modules/newsletter/dist/backend/commands/delete-subscriber.command.js';
 import type { SubscriberErasureArchive } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber-consent-proofs.js';
 
@@ -248,6 +251,39 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
     });
     await expectAddressGone(first, noticesTo(first).map((notice) => notice.messageId));
     await expectAddressGone(second, noticesTo(second).map((notice) => notice.messageId));
+  });
+
+  it('dates a proof, and tells its address, by the period of the shop; an unreadable one deletes nothing (#3938)', async () => {
+    const retention = h.container.resolve<KeptDataRetentionPort>('keptDataRetentionPort');
+    const years = vi.spyOn(retention, 'years');
+    const ended = new Date('2026-06-01T10:00:00Z');
+    const { id, consents } = await subscriber({ email: address('period'), consents: [{ withdrawnAt: ended }] });
+
+    years.mockRejectedValue(new Error('unreadable'));
+    expect((await operatorDelete(id)).statusCode).toBe(500);
+    expect(await exists(id)).toBe(true);
+    expect(await proofs(consents)).toEqual([]);
+
+    years.mockResolvedValue(2);
+    expect((await operatorDelete(id)).statusCode).toBeLessThan(300);
+    const [proof] = await proofs(consents);
+    expect(new Date(proof!['delete_after'] as string).toISOString()).toBe('2029-01-01T12:00:00.000Z');
+  });
+
+  it('with the newsletter off the daily job keeps the proofs, and the notice waits until it is on (#3915)', async () => {
+    const email = address('while-off');
+    const { id, consents } = await subscriber({ email, owner: randomUUID() });
+
+    await withModuleOff('newsletter', 'deactivated', () => runErasuresWhileOff(h));
+
+    expect(await exists(id)).toBe(false);
+    expect((await proofs(consents)).map((proof) => proof['ending'])).toEqual(['anonymized']);
+    expect(noticesTo(email)).toEqual([]);
+    expect(await queued(email)).toHaveLength(1);
+
+    await sql(`update newsletter_erasure_notices set created_at = now() - interval '2 hours' where email = ?`, [email]);
+    await (h.container.resolve('newsletterErasureNotices') as { reconcile(): Promise<unknown> }).reconcile();
+    expect(noticesTo(email)).toHaveLength(1);
   });
 
   it('a delete that rolls back leaves no proof, no notice and the subscriber', async () => {

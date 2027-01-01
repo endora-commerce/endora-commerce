@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
-  COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS,
+  DEFAULT_KEPT_DATA_RETENTION_YEARS,
   adminCustomerCommunicationConsentsResponseSchema,
   myCommunicationConsentsResponseSchema,
   type CommunicationConsentPort,
@@ -156,16 +156,16 @@ describe('the communication-consent register over HTTP', () => {
 
       it('for the archive’s period, with the address under a key', async () => {
         vi.stubEnv(KEY, randomBytes(32).toString('base64'));
-        expect(consentsOf(await list()).proofKeeping).toEqual({ years: COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS, addressKept: true });
+        expect(consentsOf(await list()).proofKeeping).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: true });
       });
 
       it('without the address when no key is configured, or the one configured cannot be used', async () => {
         vi.stubEnv(KEY, '');
-        expect(consentsOf(await list()).proofKeeping).toEqual({ years: COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS, addressKept: false });
+        expect(consentsOf(await list()).proofKeeping).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: false });
         vi.stubEnv(KEY, 'not-a-key');
         const res = await list();
         expect(res.statusCode, res.body).toBe(200);
-        expect(consentsOf(res).proofKeeping).toEqual({ years: COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS, addressKept: false });
+        expect(consentsOf(res).proofKeeping).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: false });
       });
     });
 
@@ -450,10 +450,10 @@ describe('the communication-consent register over HTTP', () => {
       vi.stubEnv(KEY, randomBytes(32).toString('base64'));
       try {
         const kept = adminCustomerCommunicationConsentsResponseSchema.parse((await read()).json()).proofKeeping;
-        expect(kept).toEqual({ years: COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS, addressKept: true });
+        expect(kept).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: true });
         vi.stubEnv(KEY, '');
         const unkept = adminCustomerCommunicationConsentsResponseSchema.parse((await read()).json()).proofKeeping;
-        expect(unkept).toEqual({ years: COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS, addressKept: false });
+        expect(unkept).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: false });
       } finally {
         vi.unstubAllEnvs();
       }

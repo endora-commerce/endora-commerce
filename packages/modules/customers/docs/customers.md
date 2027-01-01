@@ -240,8 +240,8 @@ written after the deletion, through the module's own route, and not at all if th
 `DELETE /api/v1/admin/customers/:id` knows nothing of these choices, so an integration that calls it deletes the
 account and changes no subscription.
 
-The customer's consents to e-mails are kept after anonymization as proof, for six years after the end of the
-year they ended or were last used in. The proof holds the customer's e-mail address, encrypted, when an
+The customer's consents to e-mails are kept after anonymization as proof, for the shop's period (*Retention of kept data*, 6
+years by default) after the end of the year they ended or were last used in. The proof holds the customer's e-mail address, encrypted, when an
 encryption key is configured, so it is still personal data: see *Consents to e-mails* in the `customer_accounts`
 module. The delete dialog says so for a customer who gave any consent, with the period and whether the address is
 kept, as `customer_accounts` states them.

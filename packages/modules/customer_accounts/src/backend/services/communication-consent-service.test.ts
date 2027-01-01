@@ -12,7 +12,6 @@ import { CommunicationConsentPurposeRegistry } from './communication-consent-pur
 import { CommunicationConsentService, consentWordingHash } from './communication-consent-service.js';
 import { createConsentWithdrawalLinks, type ConsentLinkSeal } from './consent-withdrawal-links.js';
 import { ConsentProofAddressCodec } from './consent-proof-address-codec.js';
-import { consentProofRetentionYears } from './consent-proof-retention.js';
 
 /**
  * The register's port and its two Commands on the real `CommandBus` over in-memory rows
@@ -134,6 +133,7 @@ function harness() {
     links,
     translate,
     proofAddressCodec: () => codec(),
+    proofRetentionYears: async () => 4,
   });
   const inScope = <T>(work: () => Promise<T>) => withSystemScope('customer_accounts consent test', work);
   const grant = (overrides: Record<string, unknown> = {}) =>
@@ -420,7 +420,7 @@ describe('the communication-consent register', () => {
           { id: h.rows[0]?.id, shopName: 'Shop A', purposeCode: CODE, label: null, grantedAt: h.rows[0]?.grantedAt.toISOString(), source: 'checkout', text: TEXT },
         ],
         offered: false,
-        proofKeeping: { years: consentProofRetentionYears(), addressKept: false },
+        proofKeeping: { years: 4, addressKept: false },
       });
       expect(await h.inScope(() => h.service.activeAmong([ACCOUNT], CODE, CHANNEL))).toEqual(new Set([ACCOUNT]));
       await h.inScope(() => h.service.withdraw(consentOf(), 'account'));
@@ -454,20 +454,20 @@ describe('the communication-consent register', () => {
     it('lasts the years the archive dates its proofs by, and keeps the address only under a key', async () => {
       await h.grant();
       expect((await h.inScope(() => h.service.listOwn(ACCOUNT, 'en-US'))).proofKeeping).toEqual({
-        years: consentProofRetentionYears(),
+        years: 4,
         addressKept: false,
       });
       h.setCodec(() => ConsentProofAddressCodec.from(randomBytes(32).toString('base64'), []));
       expect((await h.inScope(() => h.service.listOwn(ACCOUNT, 'en-US'))).proofKeeping).toEqual({
-        years: consentProofRetentionYears(),
+        years: 4,
         addressKept: true,
       });
-      expect(await h.service.proofKeeping()).toEqual({ years: consentProofRetentionYears(), addressKept: true });
+      expect(await h.service.proofKeeping()).toEqual({ years: 4, addressKept: true });
     });
 
     it('claims no address under a key that cannot be used, and still answers', async () => {
       h.setCodec(() => ConsentProofAddressCodec.from('too-short', []));
-      expect(await h.service.proofKeeping()).toEqual({ years: consentProofRetentionYears(), addressKept: false });
+      expect(await h.service.proofKeeping()).toEqual({ years: 4, addressKept: false });
     });
   });
 
