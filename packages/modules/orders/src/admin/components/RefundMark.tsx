@@ -126,7 +126,7 @@ export function RefundMarkWithdrawal({
     const withdrawn = await confirm({
       title: t(`${said}.title`),
       message: t(`${said}.message`),
-      confirmLabel: t(`${said}.action`),
+      confirmLabel: t(mark.otherPaymentByHand ? 'refundMark.otherPayment.confirm' : 'refundMark.withdraw.action'),
       action: () => apiClient.delete(pathOf(orderId)),
       describeError: (err) => (err instanceof ApiError ? err.envelope.error.message : t('refundMark.withdraw.error')),
     });
@@ -135,7 +135,7 @@ export function RefundMarkWithdrawal({
 
   return (
     <div className="md:col-start-2">
-      <Button type="button" variant="outline" size="sm" onClick={(): void => void withdraw()}>
+      <Button type="button" variant="outline" size="sm" className="h-auto min-h-11 max-w-full whitespace-normal py-1.5 text-left sm:min-h-8" onClick={(): void => void withdraw()}>
         {t(`${said}.action`)}
       </Button>
       <p className="mt-1 text-xs text-muted-foreground">{t(`${said}.hint`)}</p>

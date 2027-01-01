@@ -121,6 +121,7 @@ const ORDERS_BUNDLE = passthroughBundle('orders', [
   'refundMark.otherPayment.action',
   'refundMark.otherPayment.title',
   'refundMark.otherPayment.message',
+  'refundMark.otherPayment.confirm',
 ]);
 
 const MARK = {
@@ -362,7 +363,7 @@ describe('OrderDetail — the payment-status control (085 FR-024, #1470)', () =>
     const dialog = await screen.findByRole('dialog', { name: 'refundMark.otherPayment.title' });
     expect(within(dialog).getByText('refundMark.otherPayment.message')).toBeInTheDocument();
     expect(deleteSpy).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'refundMark.otherPayment.action' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'refundMark.otherPayment.confirm' }));
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/refund-mark'));
   });
 

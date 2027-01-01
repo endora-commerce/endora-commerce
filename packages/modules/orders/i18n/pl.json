@@ -271,6 +271,7 @@
   "refundMark.otherPayment.hint": "Płatność z bramki zwrócono. Zamówienie oznaczono też ręcznie jako opłacone.",
   "refundMark.otherPayment.title": "Oznaczyć zamówienie jako opłacone?",
   "refundMark.otherPayment.message": "Potwierdzasz, że druga wpłata klienta nadal jest u Ciebie. Zamówienie stanie się opłacone, a po zdjęciu wstrzymania będzie można je wysłać. Żadne pieniądze nie są przesyłane. Zmiana zostanie zapisana w historii zamówienia.",
+  "refundMark.otherPayment.confirm": "Oznacz jako opłacone",
   "refundMark.loading": "Wczytuję kwoty…",
   "refundMark.loadFailed": "Nie udało się wczytać kwot. Zanim potwierdzisz, sprawdź, co zostało zwrócone.",
   "refundMark.figure.received": "Otrzymano od klienta",

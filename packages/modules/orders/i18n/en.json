@@ -267,6 +267,7 @@
   "refundMark.otherPayment.hint": "The gateway’s payment went back. The order was also marked as paid by hand.",
   "refundMark.otherPayment.title": "Mark the order as paid?",
   "refundMark.otherPayment.message": "You confirm that the customer’s other payment is still here. The order becomes paid, and once it is no longer on hold it can be sent. No money is moved. The change is recorded in the order’s history.",
+  "refundMark.otherPayment.confirm": "Mark as paid",
   "refundMark.loading": "Loading the figures…",
   "refundMark.loadFailed": "The figures could not be loaded. Check what was refunded before you confirm.",
   "refundMark.figure.received": "Received from the customer",
