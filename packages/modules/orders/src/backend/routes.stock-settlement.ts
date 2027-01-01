@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ERROR_CODES,
+  isUuidShape,
   StockSettlementConfirmBodySchema,
   StockSettlementIdParamsSchema,
   StockSettlementItemsQuerySchema,
@@ -34,7 +35,9 @@ import type { StockSettlementJobData } from './workers/stock-settlement-worker.j
  *
  * **Off.** Every route answers 503 `MODULE_DISABLED` while `inventory` is off; a start, a confirm and
  * an apply answer 409 `STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF` while the switch is off. A start asked
- * where no queue runs answers 503 `STOCK_SETTLEMENT_QUEUE_UNAVAILABLE` and opens nothing.
+ * where no queue runs answers 503 `STOCK_SETTLEMENT_QUEUE_UNAVAILABLE` and opens nothing. A route
+ * naming a settlement answers an unknown one with its 404 first, whatever the switch or the queue,
+ * and an apply refuses a settlement in a state no apply starts from before it asks for the queue.
  */
 export interface StockSettlementQueue {
   available(): boolean;
@@ -92,6 +95,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     }
   };
   const settlementOf = async (id: string): Promise<StockSettlement> => {
+    if (!isUuidShape(id)) throw notFound();
     const settlement = await deps.reads().byId(id);
     if (!settlement) throw notFound();
     return settlement;
@@ -146,6 +150,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
       settlementReachable();
       const { id } = StockSettlementIdParamsSchema.parse(request.params);
       const { itemIds } = StockSettlementConfirmBodySchema.parse(request.body);
+      await settlementOf(id);
       const confirmed = await deps.previews().confirm(id, itemIds);
       if ('refused' in confirmed) throw refusalError(confirmed);
       return { data: { confirmed: confirmed.confirmed, settlement: await settlementOf(id) } };
@@ -158,6 +163,11 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     async (request, reply) => {
       settlementReachable();
       const { id } = StockSettlementIdParamsSchema.parse(request.params);
+      // What is asked of the settlement comes first: an unknown one is its 404, and one that no
+      // apply could start is refused for its state. Only a settlement that could be applied cares
+      // whether a queue runs. The start re-checks the state under the settlement's lock.
+      const { status } = await settlementOf(id);
+      if (status !== 'previewed' && status !== 'applying') throw refusalError({ refused: 'not_previewed', settlementId: id, status });
       const queue = deps.queue();
       if (!queue.available()) {
         throw new HttpError(503, ERROR_CODES.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE, 'No queue runs in this deployment.');
