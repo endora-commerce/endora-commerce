@@ -113,7 +113,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     return { data: await deps.reads().current() };
   });
 
-  app.post('/api/v1/admin/orders/stock-settlement', { preHandler: gate }, async (request, reply) => {
+  app.post('/api/v1/admin/orders/stock-settlement', { preHandler: gate, config: { request: { body: StockSettlementPrepareBodySchema } } }, async (request, reply) => {
     settlementReachable();
     const queue = deps.queue();
     if (!queue.available()) {
