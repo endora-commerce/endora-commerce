@@ -127,9 +127,10 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
       action: 'newsletter_subscriber.erase_for_account',
       service: 'newsletterErasureService',
       pass(accountId) {
+        type Handed = Parameters<NewsletterErasureService['eraseInPass']>[1];
         return h.container.resolve<NewsletterErasureService>('newsletterErasureService').eraseInPass(accountId, {
-          links: h.container.resolve('newsletterAccountLinkService'),
-          proofs: h.container.resolve('newsletterSubscriberErasureArchive'),
+          links: h.container.resolve<Handed['links']>('newsletterAccountLinkService'),
+          proofs: h.container.resolve<Handed['proofs']>('newsletterSubscriberErasureArchive'),
           sendsNotices: false,
         });
       },
