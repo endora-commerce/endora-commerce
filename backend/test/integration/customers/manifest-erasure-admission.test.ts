@@ -6,6 +6,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { deleteForms, insertFormEntry, publishEntriesForm, type PublishedForm } from '../../helpers/seed-forms.js';
+import type { NewsletterErasureService } from '../../../../packages/modules/newsletter/dist/backend/services/erasure.service.js';
 import type { ReturnErasurePorts, ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import { COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL } from '../../../src/apps/example/modules/command_middleware_fixture/manifest.js';
 
@@ -125,6 +126,13 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     {
       action: 'newsletter_subscriber.erase_for_account',
       service: 'newsletterErasureService',
+      pass(accountId) {
+        return h.container.resolve<NewsletterErasureService>('newsletterErasureService').eraseInPass(accountId, {
+          links: h.container.resolve('newsletterAccountLinkService'),
+          proofs: h.container.resolve('newsletterSubscriberErasureArchive'),
+          sendsNotices: false,
+        });
+      },
       async seed(accountId, label) {
         const email = `nl-${label}-${RUN}@manifest-erasure.test`;
         emails.push(email);
