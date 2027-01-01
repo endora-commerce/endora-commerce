@@ -615,16 +615,23 @@ export function registerModule(ctx: ModuleContext): void {
           // the bus's chain, so in a system scope of its own — the handler's
           // ends when it returns — and never rejecting: there is nobody left to
           // hear it, so a failure is logged. Whether this module is still on is
-          // asked by the work itself, before every read.
-          deferAfterCommit: (work) =>
-            enterSystemScope('quote_requests: an order read again after its commit', async () => {
+          // asked by the work itself, before every read. The bus's shutdown
+          // drain waits for it, so the container still resolves.
+          deferAfterCommit: (work) => {
+            const looking = enterSystemScope('quote_requests: an order read again after its commit', async () => {
               await work();
             }).catch((error: unknown) => {
               ctx.log.warn(
                 { error: error instanceof Error ? error.message : String(error) },
                 'quote_requests: an order could not be read again after its commit',
               );
-            }),
+            });
+            ctx.cradle<QuoteRequestsCradle>().eventBus.waitFor(looking, {
+              eventName: 'an order, read again',
+              subscriber: 'quote_requests',
+            });
+            return looking;
+          },
           isStillPresent: () => effectiveState.isPresent('quote_requests'),
           carts: lazyPort<CartWritePort>(ctx, 'cartWritePort'),
           // Feature 146 — the reference price a customer write stores per line

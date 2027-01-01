@@ -14,7 +14,8 @@
  *
  * At shutdown the composition calls {@link EventBus.drain} (issue #2500): the
  * bus stops starting dispatches, waits a bounded time for the ones already
- * running, and only then is the container disposed.
+ * running and for the work their handlers left behind ({@link EventBus.waitFor}),
+ * and only then is the container disposed.
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
@@ -70,7 +71,10 @@ interface Registration {
   active: boolean;
 }
 
-/** One dispatch that has started and not finished, and the handler it is in. */
+/**
+ * One dispatch that has started and not finished, and the handler it is in — or work a handler
+ * left behind ({@link EventBus.waitFor}), under the event and the subscriber that left it.
+ */
 interface InFlightDispatch {
   readonly eventName: string;
   current: string | undefined;
@@ -240,6 +244,34 @@ export class EventBus<Events extends Record<string, EventBase> = Record<string, 
     return { drained: stillRunning.length === 0, stillRunning };
   }
 
+  /**
+   * Makes the shutdown {@link drain} wait for `work` a handler left running after it returned.
+   *
+   * A handler is awaited before the next one is called, so one that has to wait for something
+   * (an order whose commit is still in flight) starts that wait and returns. The drain sees only
+   * handlers, so without this call the container is disposed while the wait goes on, and its next
+   * resolution fails. Call it in the handler, as the work starts.
+   *
+   * The drain's bound holds for the work too, and work still running then is logged and returned
+   * like a handler. Nothing changes for the work itself: it is not cancelled, and a rejection is
+   * still the caller's to handle.
+   */
+  waitFor(work: Promise<unknown>, leftBy: EventHandlerInFlight): void {
+    const tracked: InFlightDispatch = { eventName: leftBy.eventName, current: leftBy.subscriber };
+    this.inFlight.add(tracked);
+    const settled = (): void => this.finished(tracked);
+    work.then(settled, settled);
+  }
+
+  /** Takes `tracked` off the running list, and lets a waiting drain go on once the list is empty. */
+  private finished(tracked: InFlightDispatch): void {
+    this.inFlight.delete(tracked);
+    if (this.inFlight.size > 0 || this.idleWaiters.length === 0) return;
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
   private hasShutDown(): boolean {
     return this.state === 'closed';
   }
@@ -292,12 +324,7 @@ export class EventBus<Events extends Record<string, EventBase> = Record<string, 
         tracked.current = undefined;
       }
     } finally {
-      this.inFlight.delete(tracked);
-      if (this.inFlight.size === 0 && this.idleWaiters.length > 0) {
-        const waiters = this.idleWaiters;
-        this.idleWaiters = [];
-        for (const resolve of waiters) resolve();
-      }
+      this.finished(tracked);
     }
   }
 }
