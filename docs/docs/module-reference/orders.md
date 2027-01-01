@@ -90,7 +90,6 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `new-order` | `/orders/new` | `orders:write` |
 | `open-orders` | `/orders` | `orders:read` |
 | `order-statuses` | `/orders/statuses` | `orders:read` |
-| `stock-settlement` | `/orders/stock-settlement` | `inventory:write` |
 
 ## Settings
 
