@@ -475,6 +475,17 @@ describe('crm — texts after an anonymisation', () => {
 
     // One whose author has no record stays, and a live customer's is not asked about again.
     const unknown = await decline('words of nobody we know');
+    // A quote that is not answered is asked about again, and its reason waits.
+    const [link] = await sql<{ quote: string }>(
+      `select "cause_quote_request_id" as "quote" from "crm_opportunity_status_history" where "opportunity_id" = ? and "cause_trigger" = 'rejected'`,
+      [unknown.opportunityId],
+    );
+    const pointTo = (quoteId: string) =>
+      sql(`update "crm_opportunity_status_history" set "cause_quote_request_id" = ? where "opportunity_id" = ? and "cause_trigger" = 'rejected'`, [quoteId, unknown.opportunityId]);
+    await pointTo(randomUUID());
+    await reconcile();
+    expect(await authors(unknown.opportunityId)).toEqual([{ author: null, checked: false }]);
+    await pointTo(link!.quote);
     await reconcile();
     expect(await authors(unknown.opportunityId)).toEqual([{ author: TEST_CUSTOMER_ID, checked: true }]);
     await sql(`update "crm_opportunity_status_history" set "reason_author_account_id" = ? where "opportunity_id" = ? and "cause_trigger" = 'rejected'`, [
