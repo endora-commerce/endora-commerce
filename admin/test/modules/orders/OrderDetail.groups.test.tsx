@@ -111,7 +111,7 @@ function renderDetail(bundle: Record<string, string> = en): { container: HTMLEle
 }
 
 /** toHaveTextContent collapses whitespace, the currency's no-break space included. */
-const money = (amount: number): string => formatMoney(amount, 'PLN').replace(/\s/g, ' ');
+const money = (amount: number): string => formatMoney(amount, 'PLN', 'en').replace(/\s/g, ' ');
 
 beforeEach(() => {
   getSpy.mockReset();
@@ -151,7 +151,7 @@ describe('OrderDetail — line groups, read-only (T064)', () => {
     expect(within(cells[0]!).getAllByRole('definition').map((value) => value.textContent!.replace(/\s/g, ' '))).toEqual([
       '2',
       money(10),
-      '23.0%',
+      '23%',
     ]);
     expect(cells[1]).toHaveTextContent(money(24.6));
     // Headings, summaries and totals span what is left of the columns.

@@ -116,7 +116,7 @@ describe.each(['en', 'pl'] as const)('Carts list labels (%s) — issue #1368', (
     expect(totalIndex).toBeGreaterThan(-1);
     const [, row] = within(table).getAllByRole('row');
     const totalCell = within(row!).getAllByRole('cell')[totalIndex]!;
-    expect(totalCell).toHaveTextContent(/124,50\s*zł/);
+    expect(totalCell).toHaveTextContent(language === 'pl' ? /124,50\szł/ : /PLN\s124\.50/);
     expect(within(totalCell).getByText(itemCount)).toBeInTheDocument();
   });
 

@@ -130,7 +130,7 @@ describe('RfqDetail current-price probe', () => {
 
     renderRfqDetail(RfqDetail);
     await screen.findByText('Line 0');
-    await waitFor(() => expect(rowsByLine().get(449)?.textContent).toContain('449.37 PLN'), { timeout: 10_000 });
+    await waitFor(() => expect(rowsByLine().get(449)?.textContent).toContain('PLN\u00a0449.37'), { timeout: 10_000 });
 
     const calls = probeCalls(postSpy);
     expect(calls.length).toBeGreaterThanOrEqual(3);
@@ -140,7 +140,7 @@ describe('RfqDetail current-price probe', () => {
     // Every line asked for (StrictMode's first run is aborted, and asks again).
     expect(new Set(probes().map((probe) => probe.productId)).size).toBe(450);
     const rows = rowsByLine();
-    for (let i = 0; i < 450; i += 1) expect(rows.get(i)?.textContent, `line ${i}`).toContain(`${i}.37 PLN`);
+    for (let i = 0; i < 450; i += 1) expect(rows.get(i)?.textContent, `line ${i}`).toContain(`PLN\u00a0${i}.37`);
   }, 30_000);
 
   it('a chunk that fails leaves its lines with no price and every other line with its own', async () => {
@@ -173,7 +173,7 @@ describe('RfqDetail current-price probe', () => {
         for (let i = 0; i < 450; i += 1) {
           const text = rows.get(i)?.textContent ?? '';
           if (failed.has(all[i]!.productId)) expect(text, `line ${i}`).toContain('rfq.detail.reference.none');
-          else expect(text, `line ${i}`).toContain(`${i}.37 PLN`);
+          else expect(text, `line ${i}`).toContain(`PLN\u00a0${i}.37`);
         }
       },
       { timeout: 10_000 },
@@ -181,11 +181,11 @@ describe('RfqDetail current-price probe', () => {
     // No line shows a price that is not its own.
     const rows = rowsByLine();
     for (let i = 0; i < 450; i += 1) {
-      // Cell by cell: a row's text runs its cells together (a quantity of 1 before 0.37 PLN).
+      // Cell by cell: a row's text runs its cells together (a quantity of 1 before PLN 0.37).
       const prices = [...(rows.get(i)?.querySelectorAll('td') ?? [])].flatMap(
-        (cell) => cell.textContent?.match(/^\d+\.37 PLN/) ?? [],
+        (cell) => cell.textContent?.match(/^PLN\s\d+\.37/) ?? [],
       );
-      expect(prices.every((price) => price === `${i}.37 PLN`), `line ${i}: ${prices.join(', ')}`).toBe(true);
+      expect(prices.every((price) => price === `PLN\u00a0${i}.37`), `line ${i}: ${prices.join(', ')}`).toBe(true);
     }
   }, 30_000);
 
@@ -198,11 +198,11 @@ describe('RfqDetail current-price probe', () => {
     );
 
     renderRfqDetail(RfqDetail);
-    await waitFor(() => expect(rowsByLine().get(2)?.textContent).toContain('2.37 PLN'));
+    await waitFor(() => expect(rowsByLine().get(2)?.textContent).toContain('PLN\u00a02.37'));
     const rows = rowsByLine();
-    expect(rows.get(0)?.textContent).toContain('0.37 PLN');
+    expect(rows.get(0)?.textContent).toContain('PLN\u00a00.37');
     expect(rows.get(1)?.textContent).toContain('rfq.detail.reference.none');
-    for (const cell of rows.get(1)?.querySelectorAll('td') ?? []) expect(cell.textContent).not.toMatch(/^\d+\.37 PLN/);
+    for (const cell of rows.get(1)?.querySelectorAll('td') ?? []) expect(cell.textContent).not.toMatch(/^PLN\s\d+\.37/);
   });
 
   it('a refresh with unchanged lines asks nothing again and keeps the prices shown', async () => {
@@ -210,7 +210,7 @@ describe('RfqDetail current-price probe', () => {
     installPost();
 
     renderRfqDetail(RfqDetail);
-    await waitFor(() => expect(screen.getByText('1.37 PLN')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('PLN 1.37')).toBeInTheDocument());
     const before = probes().length;
     const detailsBefore = detailCalls();
 
@@ -219,8 +219,8 @@ describe('RfqDetail current-price probe', () => {
     await answerConfirm(true);
     await waitFor(() => expect(detailCalls()).toBe(detailsBefore + 1));
     await screen.findByText('Line 0');
-    expect(screen.getByText('0.37 PLN')).toBeInTheDocument();
-    expect(screen.getByText('1.37 PLN')).toBeInTheDocument();
+    expect(screen.getByText('PLN 0.37')).toBeInTheDocument();
+    expect(screen.getByText('PLN 1.37')).toBeInTheDocument();
     // Let any effect the refresh scheduled run.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -238,7 +238,7 @@ describe('RfqDetail current-price probe', () => {
     installPost();
 
     renderRfqDetail(RfqDetail);
-    await waitFor(() => expect(screen.getByText('1.37 PLN')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('PLN 1.37')).toBeInTheDocument());
     const before = probes().length;
 
     payload = rfqPayloadWithLines(changed);
@@ -250,7 +250,7 @@ describe('RfqDetail current-price probe', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(probes().slice(before)).toEqual([{ productId: original[1]!.productId, quantity: '7' }]);
-    expect(screen.getByText('0.37 PLN')).toBeInTheDocument();
-    expect(screen.getByText('1.37 PLN')).toBeInTheDocument();
+    expect(screen.getByText('PLN 0.37')).toBeInTheDocument();
+    expect(screen.getByText('PLN 1.37')).toBeInTheDocument();
   });
 });

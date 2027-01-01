@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link } from 'react-router-dom';
 import type { Warehouse } from '@endora-commerce/contracts';
 import { Plus, Warehouse as WarehouseIcon } from 'lucide-react';
-import { ApiError, formatDateTime, cn, useSurfaceVisibility, normalize } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, cn, useSurfaceVisibility, normalize, formatNumber } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   FilterChip,
@@ -161,13 +161,13 @@ export function WarehousesList(): ReactNode {
               id: 'products',
               header: t('warehouses.column.products'),
               className: 'text-right tabular-nums',
-              render: (r) => r.totals?.products?.toLocaleString() ?? '—',
+              render: (r) => (r.totals?.products == null ? '—' : formatNumber(r.totals.products, language)),
             },
             {
               id: 'onHand',
               header: t('warehouses.column.onHand'),
               className: 'text-right tabular-nums',
-              render: (r) => r.totals?.onHand?.toLocaleString() ?? '—',
+              render: (r) => (r.totals?.onHand == null ? '—' : formatNumber(r.totals.onHand, language)),
             },
             {
               id: 'defaultFor',

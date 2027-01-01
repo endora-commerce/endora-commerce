@@ -33,6 +33,7 @@ import {
   useAuth,
   useDetailResource,
   useModulePresence,
+  formatNumber,
 } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, EditorSection, Input, Label, PageHeader, RecordTabs, Section, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, DecimalInput, focusInvalidDecimal } from '@endora-commerce/admin-kit/ui';
 import {
@@ -1440,7 +1441,7 @@ export function RfqDetail(): ReactNode {
                             {vatRows.map((row) => (
                               <tr key={row.rate}>
                                 <th colSpan={lineLabelSpan} className="text-right">
-                                  {t('rfq.detail.taxLabel', { rate: (row.rate * 100).toFixed(0) })}
+                                  {t('rfq.detail.taxLabel', { rate: formatNumber(row.rate * 100, language, 2) })}
                                 </th>
                                 <td className="tabular-nums text-right">
                                   {format.money(row.vat, currency)}

@@ -241,6 +241,68 @@ export interface SentStockSettlementTotal {
 }
 
 /**
+ * A cache key for the batches of one settlement (issue #3898): the history of stock files and imports
+ * is read once per key and refreshed from its head on every later call, so it never hides a write made
+ * after it was read. Any string the caller keeps for one run; the settlement's id is the natural one.
+ */
+export type SentStockSettlementRunKey = string;
+
+/** One stored item a batch of {@link InventoryReservationApplyPort.settleSentBeforeUpgrade} executes. */
+export interface SentStockSettlementPlanItem {
+  readonly allocationId: string;
+  readonly outcome: SentStockSettlementOutcome;
+  readonly reason: SentStockSettlementReason;
+  readonly units: number;
+  readonly countedLevelId: string | null;
+  readonly reservedLevelId: string | null;
+  /**
+   * When the operator confirmed a listed item as a free (`free`, `operator_confirmed`): it is applied
+   * while the rules still list it, on the same rows, and nothing counted the row since this moment.
+   * Without it such an item is never applied.
+   */
+  readonly confirmedAt?: Date | null;
+  /**
+   * The reason the item was listed for, kept when the operator confirmed it. A line listed as
+   * `on_hand_short` is found as a consume under the lock, which is as it was.
+   */
+  readonly listedReason?: SentStockSettlementReason | null;
+}
+
+/** What a batch did with one stored item, and what the rules found for it under the locks. */
+export interface SentStockSettlementApplied {
+  readonly allocationId: string;
+  /**
+   * `done` — applied as stored; `changed_since_preview` — the rules found another outcome or other
+   * rows, a count or a run wrote the row after the preview, or a consume's row holds fewer pieces now;
+   * `skipped` — the allocation is no longer open, or the stored outcome settles nothing.
+   */
+  readonly state: Exclude<SentStockSettlementState, 'pending'>;
+  /** What the rules found under the locks; `null` when the allocation is no longer open. */
+  readonly outcome: SentStockSettlementOutcome | null;
+  readonly reason: SentStockSettlementReason | null;
+  readonly units: number;
+}
+
+/** What {@link InventoryReservationApplyPort.settleSentBeforeUpgrade} answers for one batch. */
+export interface SentStockSettlementApplyAnswer {
+  /** One entry per stored item of the batch, in allocation order. */
+  readonly items: SentStockSettlementApplied[];
+  /** Per order, its allocations still open after the batch, those left to a stock run not counted. */
+  readonly orders: Array<{ readonly orderId: string; readonly openLeft: number }>;
+  /** Per product of the batch, its figures as the locks found them and as the batch left them. */
+  readonly products: SentStockSettlementProduct[];
+}
+
+/**
+ * How many pieces of one product a whole settlement took off on hand — the sum over its batches of
+ * `onHandBefore − onHandAfter` — as {@link InventoryReservationApplyPort.announceSettled} takes it.
+ */
+export interface SentStockSettlementChange {
+  readonly productId: string;
+  readonly onHandTaken: number;
+}
+
+/**
  * Container name: `inventoryReservationApplyPort`. Owner: `inventory`.
  *
  * The stock reservation order placement performs, run on the **caller's**
@@ -521,7 +583,7 @@ export interface InventoryReservationApplyPort {
    */
   classifySentBeforeUpgrade(
     em: EntityManager,
-    input: { orders: readonly SentStockSettlementOrder[] },
+    input: { orders: readonly SentStockSettlementOrder[]; runKey?: SentStockSettlementRunKey },
   ): Promise<{ items: SentStockSettlementItem[] }>;
   /**
    * The totals of a settlement of sent orders (issue #3898) from all of its classified allocations,
@@ -533,4 +595,35 @@ export interface InventoryReservationApplyPort {
     em: EntityManager,
     input: { moves: readonly SentStockSettlementMove[] },
   ): Promise<SentStockSettlementTotal>;
+  /**
+   * Applies one batch of a stored settlement of sent orders (issue #3898), on `em`, which must be in a
+   * transaction that has locked the batch's orders `for update`, by id. Takes the products' stock mode
+   * shared, the allocations `for update` by id and the products' stock rows in the allocations'
+   * warehouses `for update` by (product, variant nulls first, warehouse) — the order every stock writer
+   * takes — then classifies `orders` again and writes only what it finds: an item is applied when its
+   * allocation is still open, the rules give the stored outcome on the same rows, no count write and no
+   * run reached the row after `asOf`, and a consume's row still holds the pieces. A consume takes
+   * `on_hand` and `reserved`, clamped at 0; a free takes `reserved` only; both end the allocation. Emits
+   * nothing: the caller announces once for the whole settlement, with {@link announceSettled} and, for
+   * the products a free made orderable again, {@link announceRelease}.
+   */
+  settleSentBeforeUpgrade(
+    em: EntityManager,
+    input: {
+      orders: readonly SentStockSettlementOrder[];
+      plan: readonly SentStockSettlementPlanItem[];
+      asOf: Date;
+      runKey?: SentStockSettlementRunKey;
+    },
+  ): Promise<SentStockSettlementApplyAnswer>;
+  /**
+   * Tells, once, which products a finished settlement of sent orders took to their low-stock threshold
+   * or below (issue #3898): one digest e-mail with the message id
+   * `inventory.low-stock-digest:<settlementId>`, so a second call sends nothing new. No per-product
+   * event; a product whose on hand did not fall is left out.
+   */
+  announceSettled(
+    em: EntityManager,
+    input: { settlementId: string; changes: readonly SentStockSettlementChange[] },
+  ): Promise<void>;
 }

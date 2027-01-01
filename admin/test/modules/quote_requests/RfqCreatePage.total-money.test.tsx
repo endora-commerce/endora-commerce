@@ -150,7 +150,7 @@ describe('RfqCreatePage — the running total is money (issue #2001)', () => {
     await waitForContact(CUSTOMER.id);
     await addWidget('en');
     await waitFor(() => expect(priceInput('en')).toHaveValue('12345.60'));
-    await waitFor(() => expect(screen.getByText('Total: 12,345.60 EUR')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Total: €12,345.60')).toBeInTheDocument());
   });
 
   it('says the total in Polish conventions with the channel currency', async () => {
@@ -159,7 +159,7 @@ describe('RfqCreatePage — the running total is money (issue #2001)', () => {
     await addWidget('pl');
     await waitFor(() => expect(priceInput('pl')).toHaveValue('12345,60'));
     // `12 345,60` — Polish groups with a no-break space, which the matcher reads as a space.
-    await waitFor(() => expect(screen.getByText('Razem: 12 345,60 EUR')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Razem: 12 345,60 €')).toBeInTheDocument());
   });
 
   it('keeps two places for a sub-cent unit price, rounded once at the line', async () => {
@@ -168,7 +168,7 @@ describe('RfqCreatePage — the running total is money (issue #2001)', () => {
     await waitForContact(CUSTOMER.id);
     await addWidget('pl');
     await waitFor(() => expect(priceInput('pl')).toHaveValue('11,4949'));
-    await waitFor(() => expect(screen.getByText('Razem: 11,49 EUR')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Razem: 11,49 €')).toBeInTheDocument());
   });
 
   it('says the amount alone, localised, while no channel names the currency', async () => {

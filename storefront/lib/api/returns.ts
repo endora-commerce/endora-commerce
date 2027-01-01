@@ -84,6 +84,8 @@ export interface ReturnCaseComment {
 export interface ReturnCaseDetail extends ReturnCaseSummary {
   /** Issue #905 — an open withdrawal from goods that never left the shop. */
   nothingToSendBack?: true;
+  /** Issues #3777, #3896 — where to send the goods back and who pays; absent with nothing to say. */
+  returnShipping?: ContractReturnCaseDetail['returnShipping'];
   /** Issue #905 — `POST /api/v1/returns/:id/cancel` takes the case from this reader now. Absent reads as `false`. */
   customerCancellable?: boolean;
   /** Issue #905 — the case is a consumer's withdrawal from the contract. */

@@ -6,7 +6,7 @@ import type {
   InvoiceDetail as InvoiceDetailData,
   SendInvoiceEmailResult,
 } from '@endora-commerce/contracts';
-import { apiBaseUrl, apiClient, ApiError, cn, formatDate, formatMoney, sendInvoiceEmailMessage, useAuth, useDetailResource } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient, ApiError, cn, formatDate, formatMoney, sendInvoiceEmailMessage, useAuth, useDetailResource, formatPercent } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, PageHeader, Section, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { DetailHeaderActions, RowActionMenuItem } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -120,9 +120,9 @@ export function InvoiceDetail(): ReactNode {
       </Alert>
     );
 
-  const money = (n: number): string => formatMoney(n, invoice.currency);
+  const money = (n: number): string => formatMoney(n, invoice.currency, language);
   // The unit net price carries up to four places (owner ruling of 2026-10-25).
-  const unitMoney = (n: number): string => formatMoney(n, invoice.currency, undefined, { unitPrice: true });
+  const unitMoney = (n: number): string => formatMoney(n, invoice.currency, language, { unitPrice: true });
   // Issue #926 — the discount has a column only where a line carries one.
   const discounted = invoice.lines.some((l) => (l.discountNet ?? 0) > 0);
   const columns = LINE_COLUMNS + (discounted ? 1 : 0);
@@ -310,7 +310,7 @@ export function InvoiceDetail(): ReactNode {
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{l.quantity}</TableCell>
                         <TableCell className="text-right tabular-nums">{unitMoney(l.unitNetPrice)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{percent(l.taxRate)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{formatPercent(l.taxRate, language)}</TableCell>
                         {discounted ? (
                           <TableCell className="text-right tabular-nums">{money(l.discountNet ?? 0)}</TableCell>
                         ) : null}
@@ -329,7 +329,7 @@ export function InvoiceDetail(): ReactNode {
                   {invoice.vatSummary.map((v) => (
                     <tr key={v.taxRate} className="text-muted-foreground">
                       <th scope="row" colSpan={columns - 2} className="text-right font-medium">
-                        {t('invoiceDetail.vatRow', { rate: percent(v.taxRate), amount: money(v.vatAmount) })}
+                        {t('invoiceDetail.vatRow', { rate: formatPercent(v.taxRate, language), amount: money(v.vatAmount) })}
                       </th>
                       <td className="text-right tabular-nums">{money(v.netTotal)}</td>
                       <td className="text-right tabular-nums">{money(v.grossTotal)}</td>
@@ -393,11 +393,6 @@ export function InvoiceDetail(): ReactNode {
 
 /** The lines table's column count without a discount; the footer's labels span all but the last two. */
 const LINE_COLUMNS = 8;
-
-/** A tax rate stored as a fraction (`0.23`), shown as a whole percentage. */
-function percent(rate: number): string {
-  return `${Math.round(rate * 100)}%`;
-}
 
 /** One term of the details description list. */
 function Row({ label, value }: { label: string; value: ReactNode }): ReactNode {

@@ -136,7 +136,7 @@ describe('the inventory list', () => {
     expect(cells[at('inventory.column.reservedNotSent')]).toHaveTextContent('1');
     expect(cells[at('inventory.column.reservedSent')]).toHaveTextContent('2');
     // A backorder: more reserved than on hand, in the danger tone.
-    expect(cells[at('inventory.column.available')]).toHaveTextContent('-1');
+    expect(cells[at('inventory.column.available')]).toHaveTextContent('−1');
     expect(cells[at('inventory.column.available')]!.innerHTML).toContain('text-destructive');
   });
 
