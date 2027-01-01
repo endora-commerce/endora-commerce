@@ -73,13 +73,12 @@ describe('comparisons — the erasure for an anonymised customer', () => {
     return { module, ran, modes, grant: grants.grantOf(ERASURE.action) };
   };
 
-  it('goes on while the module is off: every page, and only accounts that are anonymised or gone', async () => {
+  it('goes on while the module is off: every page, and only accounts that are anonymised', async () => {
     const { module, ran, grant } = setUp();
     module.registryCache.setSwitchedOff(['comparisons']);
     await module.erasurePassRegistry.runWhileOff();
     expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([
       [COMPARISONS_ERASE_FOR_ACCOUNT_ACTION, id(7), grant],
-      [COMPARISONS_ERASE_FOR_ACCOUNT_ACTION, id(501), grant],
     ]);
     module.dispose();
   });

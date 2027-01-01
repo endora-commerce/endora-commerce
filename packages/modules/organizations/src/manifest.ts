@@ -582,7 +582,12 @@ export const manifest = defineModuleManifest({
   // was promised could not be broken.
   demo,
   // Issue #3915 — what an erasure pass of another module may ask, also while this one is off.
-  erasurePorts: { grants: ['organizationDetailsPort', 'personalOrganizationCheckPort'] },
+  erasurePorts: {
+    grants: {
+      organizationDetailsPort: { reads: ['findByIds'] },
+      personalOrganizationCheckPort: { reads: ['isPersonalWithin'] },
+    },
+  },
   activation: {
     nonDeactivatable: true,
     reason:

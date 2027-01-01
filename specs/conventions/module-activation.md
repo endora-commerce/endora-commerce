@@ -225,9 +225,11 @@ permissions or schema. The one thing that still goes is what the next paragraph 
 **The erasure of anonymised customers' data goes on while a module is off** (issue #3915,
 Constitution XVII). A module that is off does not hear `customer_account.anonymized.v1`, and its own
 clocks wait. So a module that keeps customers' personal data registers its erasure as a **pass**,
-`ctx.erasurePass({ id, scopeReason, hasWork, accounts, erase, ports? })`, and gets a handle back:
+`ctx.erasurePass({ id, scopeReason, hasWork, accounts, erase, … })`, and gets a handle back:
 
-- **on**, the module's own clock runs the pass through `handle.runOnce()`;
+- **on**, the module's own clock runs the pass through `handle.runOnce()`, and its subscriber of
+  `customer_account.anonymized.v1` may run it for that account at once, `handle.runFor(id)`, which an
+  erasure through another module's port needs;
 - **off** — switched off by the operator, or disabled by the deployment — `_lifecycle`'s daily job
   runs it. An uninstalled module is left alone, and with every module on the job reads presence from
   memory and ends.
@@ -236,12 +238,16 @@ Both take one lock per pass, so a module switched on during the daily run is not
 The platform asks `hasWork` outside any scope, enters the system scope, asks `accounts` for the
 customer accounts the module still holds data of, a page at a time, and calls `erase` for each one it
 finds anonymised. **The platform decides which accounts those are, not the pass**: an account that is
-live, or deleted and still restorable, is never handed over; one that has no record any more is, but
-only when `customer_accounts` answers so for that very id; an error leaves it for the next run. A
-failure of one account or one pass is logged and the others go on. What the module owes:
+live, or deleted and still restorable, is never handed over. Nor is one that has no record any more,
+unless the pass declares `erasesAccountsWithoutRecord: true`: nothing in the product deletes an
+account's row, so a missing one means an import or a partial restore, and an erasure cannot be undone.
+Declare it only where the rows mean nothing without the account; `customer_accounts` is then asked for
+that very id, and an error leaves it for the next run. A failure of one account or one pass is logged and the others go on. What the module owes:
 
 - `accounts` offers **every** account whose data the module still holds, not only those it was told
-  about, and `erase` is safe to repeat. It erases that account's data and nothing else: a retention
+  about, and `erase` is safe to repeat. It pages in the query, by the account's id or by a cursor of its
+  own (`{ accounts, next }`), because it runs every day: what is done is marked or gone, and is not
+  offered again. It erases that account's data and nothing else: a retention
   period, a guest's record or a stale upload stays with the module's own clock and waits until the
   module is on;
 - it writes through the module's own declared erasure Commands, sends nothing and queues nothing;
@@ -269,16 +275,28 @@ counts as failed. Four things it does not do:
   outside the guard. Never publish an event so that another module deletes something: use a marked port.
 
 **Another module's data goes through a port marked on both sides.** The pass's manifest lists it in
-`erasurePorts: { uses: ['somePort'] }` and names it in the pass's `ports`; the owner's manifest lists
-it in `erasurePorts: { grants: ['somePort'] }`, a port it publishes itself. Either missing, and the
-composition refuses (`ErasurePassCompositionError`). A port that is only read, or that archives, needs
-the marks too. `erase` takes it from its run, `port(name)`, never from the container: it is then open
-also while its owner is off, for that account's erasure and no longer, and `undefined` when the owner
-is not installed (leave that part for a later run). A module whose tables do not name the account
-takes one in `accounts` too, from the page's `port`, open until that page is answered. During the call the owner's tables count instead of
-the pass's. What the owner owes for a port it grants: the method is **free of side effects outside the
-owner's data** (no e-mail, no job, no event to others), and one that erases **checks for itself that
-the account is anonymised**.
+`erasurePorts: { uses: ['somePort'] }` and names it in the pass's `ports`; the owner's manifest
+grants it by method, on a port it publishes itself:
+
+```ts
+erasurePorts: { grants: { orderReadPort: { reads: ['findByIds'] }, somePort: { erases: ['eraseForAccount'] } } }
+```
+
+A mark missing on either side, and the composition refuses (`ErasurePassCompositionError`); a method
+that is not granted is refused when it is called. During a call under `reads` **nobody is the writer**:
+every write is refused, the owner's own, an audit entry's and a subscriber's included. Only during one
+under `erases` do the owner's tables count, instead of the pass's. Grant the methods a pass in this
+repository uses and no others, and never one that reaches further than the account's data: a port that
+installs, uploads or deletes whatever it is told gets a small erasing port beside it.
+
+`erase` takes the port from its run, `port(name)`, never from the container: it is then open also while
+its owner is off, for that account's erasure and no longer, and `undefined` when the owner is not
+installed (leave that part for a later run). A module whose tables do not name the account takes one in
+`accounts` too, from the page's `port`, for reading only. What the owner owes for a method it grants: it
+is **free of side effects outside the owner's data** (no e-mail, no job, no event to others), and one
+that erases **checks for itself that the account is anonymised** and that what it erases is that
+account's or the calling module's. Which module calls is `erasureCaller()` from
+`@endora-commerce/platform/kernel`, set by the platform for the call, and never an argument.
 
 The manifest declares `activation: { settingCode, default, keepsPersonalDataWhileOff: true }` exactly
 when the module registers a pass. The composition refuses a pass without the declaration;

@@ -158,7 +158,7 @@ refused `erasure-is-writer`) and `buyerSelfServiceActions` (189 D-296.14: which 
 buyer-self-service grant). A fourth, `buyerSelfServiceCalls` (189 D-296.15, FR-067), lists the owner
 actions a module claims as a buyer's own write through the owner's port, and the composer seals it
 against the owners' `buyerSelfServiceActions`. `erasurePorts` (issue #3915) lists ports the same way:
-the ones an erasure pass uses, and the ones their owner grants. An overlay or a third-party module writes each in its own manifest, so
+the ones an erasure pass uses, and the methods their owner grants. An overlay or a third-party module writes each in its own manifest, so
 removing the field or narrowing its schema breaks that manifest at composition — they are on the
 *Manifest extension fields* row and `check:release-intent --since` compares them (issue #2243). The
 comparison's list is `OWNED_MANIFEST_FIELDS` in `backend/scripts/lib/contract-surface.ts`; a feature

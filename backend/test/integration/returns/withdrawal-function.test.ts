@@ -615,19 +615,31 @@ describe('905 — the withdrawal function', () => {
     expect(JSON.stringify(entry!.stateAfter)).not.toContain('S905');
   });
 
-  it('erasure forgets the stated address in the e-mail log too, unless it is another account’s', async () => {
+  it('erasure forgets the stated address in the log of the case’s e-mails, unless it is another account’s', async () => {
     const org = await personalOrganization('905 Mail log');
     const placer = await makeMember(h.em().fork(), org, 'member', { label: 'Maillog' });
     const stated = `partner-${placer.id.slice(0, 8)}@example.com`;
     const first = await order({ placer });
     const second = await order({ placer });
-    expect((await withdraw(first.orderId, body({ confirmationEmail: stated.toUpperCase() }), placer)).statusCode).toBe(201);
-    expect((await withdraw(second.orderId, body({ confirmationEmail: colleague.email }), placer)).statusCode).toBe(201);
+    const caseWith = async (orderId: string, confirmationEmail: string) => {
+      const res = await withdraw(orderId, body({ confirmationEmail }), placer);
+      expect(res.statusCode, res.body).toBe(201);
+      return { returnCaseId: (res.json() as { data: { returnCase: { id: string } } }).data.returnCase.id };
+    };
+    const log = [
+      [stated, await caseWith(first.orderId, stated.toUpperCase())],
+      [stated, { customerAccountId: placer.id }],
+      // About something else: whoever has the address now.
+      [stated, { formId: 'contact' }],
+      [stated, null],
+      [colleague.email, await caseWith(second.orderId, colleague.email)],
+    ] as const;
     const em = h.em().fork();
-    for (const recipient of [stated, colleague.email]) {
+    for (const [recipient, context] of log) {
       em.create(EmailDelivery, {
         messageId: `905:${randomUUID()}`,
         recipient,
+        context,
         kind: 'return_withdrawal_acknowledgement',
         status: 'sent',
         subject: 'Order ORD-1',
@@ -635,9 +647,9 @@ describe('905 — the withdrawal function', () => {
     }
     await em.flush();
     const sentTo = (recipient: string) => h.em().fork().count(EmailDelivery, { recipient }, { filters: false });
-    expect(await sentTo(stated)).toBe(1);
+    expect(await sentTo(stated)).toBe(4);
     await eraseCustomer(h, placer.id);
-    expect(await sentTo(stated)).toBe(0);
+    expect(await sentTo(stated)).toBe(2);
     expect(await sentTo(colleague.email)).toBe(1);
   });
 });

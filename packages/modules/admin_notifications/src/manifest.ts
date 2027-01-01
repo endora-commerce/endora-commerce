@@ -22,9 +22,7 @@ export const manifest = defineModuleManifest({
   // which admits the `all_admins` broadcasts (one that names a permission
   // of its own is admitted by that, issue #2909). It depends on nothing, so the
   // edge closes no cycle.
-  // `customer_accounts` since issue #3915: before `adminNotificationErasurePort` rewords an entry it
-  // checks that the account is anonymised.
-  dependencies: ['admin_roles', 'admin_users', 'auth', 'customer_accounts'],
+  dependencies: ['admin_roles', 'admin_users', 'auth'],
   // Issue #884 — the bundle carries the settings group's translated heading.
   i18n: { bundlesDir: 'i18n' },
   settings: {
@@ -44,7 +42,7 @@ export const manifest = defineModuleManifest({
     ],
   },
   // Issue #3915 — what an erasure pass of another module may ask, also while this one is off.
-  erasurePorts: { grants: ['adminNotificationErasurePort'] },
+  erasurePorts: { grants: { adminNotificationErasurePort: { erases: ['rewordForAccountWithin'] } } },
   activation: { settingCode: 'admin_notifications.enabled', default: true },
   // Feature 026 checklist — `routes.admin.ts` has gated the bell on this code
   // since 026 while no manifest declared it, so only a role holding `'*'` could

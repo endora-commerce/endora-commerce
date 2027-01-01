@@ -590,8 +590,7 @@ purchase* marker, and lose the author's name, the link to the account and organi
 to the order. The abuse reports the customer sent, and
 their review requests, are deleted.
 
-This also happens while the module is switched off: the platform then does it once a day. The same goes
-for accounts that no longer exist.
+This also happens while the module is switched off: the platform then does it once a day.
 
 ## How long data is kept {#retention}
 

@@ -32,7 +32,11 @@ describe('the writes of an erasure pass (#3915)', () => {
     on.execute(`update "organizations" set "name" = ? where "id" = ?`, [to, organization]);
 
   /** Runs `erase` as a pass of `forms`; `ports` are published by `organizations`. */
-  async function asPass(erase: (run: ErasurePassRun) => Promise<unknown>, ports: Record<string, object> = {}): Promise<unknown[]> {
+  async function asPass(
+    erase: (run: ErasurePassRun) => Promise<unknown>,
+    ports: Record<string, object> = {},
+    grants?: NonNullable<Parameters<ErasurePassRegistry['seal']>[0]['declarations']>[number]['grants'],
+  ): Promise<unknown[]> {
     log.warn.mockClear();
     const container = h.container.createScope();
     container.register(Object.fromEntries(Object.entries(ports).map(([name, port]) => [name, asValue(port)])));
@@ -45,11 +49,22 @@ describe('the writes of an erasure pass (#3915)', () => {
         ports: Object.keys(ports),
         hasWork: async () => true,
         accounts: async ({ after }) => (after === null ? [randomUUID()] : []),
+        erasesAccountsWithoutRecord: true,
         erase: (_id, run) => erase(run),
       },
       log as never,
     );
-    registry.seal({ ownerOf: (name) => (name in ports ? 'organizations' : undefined) });
+    registry.seal({
+      ownerOf: (name) => (name in ports ? 'organizations' : undefined),
+      ...(grants === undefined
+        ? {}
+        : {
+            declarations: [
+              { moduleId: 'forms', keepsPersonalDataWhileOff: true, uses: Object.keys(ports), grants: {} },
+              { moduleId: 'organizations', keepsPersonalDataWhileOff: false, uses: [], grants },
+            ],
+          }),
+    });
     expect(await pass.runOnce()).toBe('done');
     return log.warn.mock.calls.map(([details]) => details);
   }
@@ -269,6 +284,43 @@ describe('the writes of an erasure pass (#3915)', () => {
     expect(await legalName()).toBe('forgotten');
     expect(await formName()).toBe('after the call');
     expect(warned.slice(0, 2)).toEqual([refusalOf('organizations', 'update'), refusalOf('forms', 'update', 'organizations')]);
+  });
+
+  it('a method granted for reading writes nothing: not its owner, nor a Command or a subscriber it starts', async () => {
+    const bus = h.container.resolve<CommandBus>('commandBus');
+    const events = h.container.resolve<EventBus>('eventBus');
+    const off = events.on('forms.guard_probe' as never, (async () => void (await renameOrganization('subscriber'))) as never, { subscriber: 'organizations' });
+    const attempts: Record<string, () => Promise<unknown>> = {
+      own: () => renameOrganization('owner'),
+      command: () =>
+        bus.run({
+          action: 'organizations.guard_probe',
+          objectType: 'organization',
+          objectId: organization,
+          run: async () => ({ result: null, before: null, after: { probed: true } }),
+        }),
+      subscriber: () => events.run(async () => events.emit('forms.guard_probe' as never, {} as never)),
+    };
+    try {
+      for (const [table, name] of [['organizations', 'own'], ['audit_log_entries', 'command'], ['organizations', 'subscriber']] as const) {
+        const port = { ask: attempts[name]!, name: legalName };
+        const warned = await asPass(
+          async (run) => {
+            const granted = run.port<typeof port>('probePort')!;
+            expect(await granted.name()).toBe('kept');
+            await granted.ask();
+          },
+          { probePort: port },
+          { probePort: { reads: ['ask', 'name'] } },
+        );
+        expect(warned[0]).toMatchObject({ writer: 'organizations', table });
+        expect(warned.at(-1)).toMatchObject({ failed: 1 });
+      }
+    } finally {
+      off();
+    }
+    expect(await legalName()).toBe('kept');
+    expect(await sql(`select 1 from "audit_log_entries" where "action" = 'organizations.guard_probe'`)).toHaveLength(0);
   });
 
   it("leaves another module's subscriber to its own work", async () => {

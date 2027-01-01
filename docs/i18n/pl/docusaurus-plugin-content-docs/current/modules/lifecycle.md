@@ -206,6 +206,7 @@ Przebieg wymaga procesu roboczego, jak każde zadanie cykliczne. Dziennik serwer
 
 **Czego to nie obejmuje:**
 
+- dane konta, które **nie ma żadnego rekordu**, na przykład po imporcie albo po częściowym odtworzeniu bazy. Większość modułów ich nie rusza; te, które usuwały je dotychczas, robią to nadal;
 - moduł **odinstalowany** zachowuje swoje tabele i nic nie usuwa z nich danych osobowych;
 - przy wyłączonym module **Klienci** żadne konto nie jest anonimizowane, więc nie ma nowych danych do usunięcia. Konta, których termin minął, są anonimizowane po ponownym włączeniu tego modułu.
 
@@ -217,7 +218,7 @@ Moduł deklaruje to w swoim manifeście, obok kontrolki aktywacji:
 activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
 ```
 
-Zadeklaruj to, gdy moduł przechowuje dane osobowe klientów i usuwa je po anonimizacji, i zarejestruj to usuwanie przez `ctx.erasurePass`; przebieg bez tej deklaracji zatrzymuje start. Porty innych modułów, których usuwanie potrzebuje, wymienia `erasurePorts`, w obu manifestach. Pole jest opcjonalne i nic nie znaczy w module `nonDeactivatable`, który nigdy nie jest wyłączony; `defineModuleManifest` odrzuca je w takim module. Przewodnik samego modułu podaje nazwę tej sekcji zamiast powtarzać regułę.
+Zadeklaruj to, gdy moduł przechowuje dane osobowe klientów i usuwa je po anonimizacji, i zarejestruj to usuwanie przez `ctx.erasurePass`; przebieg bez tej deklaracji zatrzymuje start. Porty innych modułów, których usuwanie potrzebuje, wymienia `erasurePorts`, w obu manifestach; właściciel podaje w swoim metody, które udostępnia. Pole jest opcjonalne i nic nie znaczy w module `nonDeactivatable`, który nigdy nie jest wyłączony; `defineModuleManifest` odrzuca je w takim module. Przewodnik samego modułu podaje nazwę tej sekcji zamiast powtarzać regułę.
 
 ## Dodawanie nowego modułu krok po kroku
 

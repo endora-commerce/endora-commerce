@@ -11,6 +11,7 @@ import type {
   AssetReadPort,
   AssetsLibraryPort,
   ObjectStoragePort,
+  StoredObjectErasurePort,
   PermissionReadPort,
   ReportingTimeZonePort,
   SettingWriteValidatorRegistryPort,
@@ -33,6 +34,7 @@ import { assetsLibraryModule } from './plugin.js';
 import { reportingTimeZoneOf } from './services/reporting-time-zone.js';
 import { AssetReadService } from './services/asset-read-port.js';
 import { ObjectStorageAdapter } from './services/storage/object-storage-port.js';
+import { StoredObjectErasure } from './services/storage/stored-object-erasure.js';
 import { AssetFolder } from './entities/asset-folder.entity.js';
 import { Asset } from './entities/asset.entity.js';
 import { AssetObjectCleanup } from './entities/asset-object-cleanup.entity.js';
@@ -347,6 +349,17 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({ assetsLibrary }: AssetsLibraryCradle) =>
           new ObjectStorageAdapter(assetsLibrary.handle.adapters),
+      )
+      .singleton(),
+  );
+
+  // Issue #3915 — what an erasure pass of another module gets of the store, marked in `erasurePorts.grants`.
+  ctx.di.providePort<StoredObjectErasurePort>(
+    'storedObjectErasurePort',
+    ctx
+      .asFunction(
+        ({ assetsLibrary }: AssetsLibraryCradle) =>
+          new StoredObjectErasure(new ObjectStorageAdapter(assetsLibrary.handle.adapters)),
       )
       .singleton(),
   );

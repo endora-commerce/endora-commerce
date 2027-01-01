@@ -133,16 +133,25 @@ export interface EmailDeliveryAnonymizationPort {
  *
  * Issue #3915 — what a module's erasure pass asks of `email`: forget an address
  * that an anonymised customer gave the module besides their account's own, for
- * example in a withdrawal statement. The records are cleared as
- * {@link EmailDeliveryAnonymizationPort} clears them.
+ * example in a withdrawal statement. Cleared, as
+ * {@link EmailDeliveryAnonymizationPort} clears them, are the records of mail to
+ * that address that was about one of the caller's records named in `about`, or
+ * names the account itself. Other mail to the address stays.
  *
- * `email` checks for itself and refuses an account that is not anonymised (one
- * without a record counts as anonymised). An address that another live account
- * has stays: its records are that person's, and the answer is 0. No e-mail, no
- * job, no event; idempotent. Run it in the system scope.
+ * `email` checks for itself and refuses an account that is not anonymised, or
+ * has no record. An address that another live account has stays: its records are
+ * that person's, and the answer is 0. No e-mail, no job, no event; idempotent.
+ * Run it in the system scope.
  */
 export interface EmailDeliveryErasurePort {
-  anonymizeForAccount(customerAccountId: string, recipient: string): Promise<number>;
+  anonymizeForAccount(customerAccountId: string, sent: EmailSentAbout): Promise<number>;
+}
+
+/** Mail to one address about certain records of its sender. */
+export interface EmailSentAbout {
+  readonly recipient: string;
+  /** `field` is the one of the message's `meta` that held the record's id, as `returnCaseId`. */
+  readonly about: { readonly field: string; readonly ids: readonly string[] };
 }
 
 // --- ports -------------------------------------------------------------------

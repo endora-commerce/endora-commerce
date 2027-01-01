@@ -1718,7 +1718,7 @@ A consumer can withdraw from the contract on their own, without an operator
   at the customer's request, and the e-mail then says that the shop did.
 - **Personal data.** Erasing a customer's personal data clears the name and the
   e-mail address of the statement, the comment sent with it, and that address in the log
-  of sent e-mails unless another account uses it. The account number of the refund goes
+  of the e-mails about the case unless another account uses it. The account number of the refund goes
   too, unless a transfer can still follow (see *The account of the refund*). The rest is
   kept as the shop's evidence.
 - **`returns.enabled` switched off** takes the function away with the module. A

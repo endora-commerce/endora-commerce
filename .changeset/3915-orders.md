@@ -2,4 +2,4 @@
 '@endora-commerce/mod-orders': minor
 ---
 
-Erasure passes of other modules may use `orderReadPort` (issue #3915).
+Erasure passes of other modules may call `orderReadPort.findByIds` (issue #3915).

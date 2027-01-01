@@ -6,6 +6,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { deleteForms, insertFormEntry, publishEntriesForm, type PublishedForm } from '../../helpers/seed-forms.js';
+import type { ReturnErasurePorts, ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import { COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL } from '../../../src/apps/example/modules/command_middleware_fixture/manifest.js';
 
 /** What each module's composed erasure service offers its two triggers. */
@@ -114,6 +115,8 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
   interface Subject {
     readonly action: string;
     readonly service: string;
+    /** What the pass calls, where that is not the service's `erase`. */
+    pass?(accountId: string): Promise<unknown>;
     seed(accountId: string, label: string): Promise<void>;
     left(accountId: string): Promise<number>;
   }
@@ -155,6 +158,10 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     {
       action: 'return_case.erase_personal_data',
       service: 'returnsErasureService',
+      pass(accountId) {
+        const returns = h.container.resolve<ReturnErasureService>('returnsErasureService');
+        return returns.eraseCases(accountId, (returns as unknown as { deps: { ports(): ReturnErasurePorts } }).deps.ports());
+      },
       async seed(accountId) {
         const [row] = await sql<Array<{ id: string }>>(
           `insert into "return_cases" ("id", "kind", "sales_channel_id", "customer_account_id", "organization_id", "status_code", "currency",
@@ -284,7 +291,7 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
       const accountId = await anonymisedAccount(`pass-${subject.service}`);
       await subject.seed(accountId, 'pass');
 
-      await expect(refusingAll(() => service(subject.service).erase(accountId))).resolves.toBe(1);
+      await expect(refusingAll(() => subject.pass?.(accountId) ?? service(subject.service).erase(accountId))).resolves.toBe(1);
 
       expect(await subject.left(accountId)).toBe(0);
       expect(await auditCount(subject.action, accountId)).toBe(1);

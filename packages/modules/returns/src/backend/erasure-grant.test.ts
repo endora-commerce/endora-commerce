@@ -77,7 +77,7 @@ describe('returns — the erasure grant (189 D-296.13, T102)', () => {
       },
       ports: () => ({
         emailDeliveries: { anonymizeForAccount: async () => 0 },
-        storage: { getForBackend: async () => ({}) as never },
+        files: { deleteOwn: async () => undefined },
         refundReasons: null,
       }),
       erasure: grant,

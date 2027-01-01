@@ -64,7 +64,7 @@ export interface ProductReviewsMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
   readonly isPresent: () => boolean;
   /** `ctx.erasurePass`' handle. The platform runs it while this module is off. */
-  readonly erasure: ErasurePassHandle;
+  readonly erasure: Pick<ErasurePassHandle, 'runOnce'>;
   readonly drift: ProductReviewsMaintenancePass;
   readonly retention: ProductReviewsMaintenancePass;
   readonly reverification: ProductReviewsMaintenancePass & {
