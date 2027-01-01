@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { readChannelSetting, type ChannelSettingReaderDeps } from './channel-setting.js';
+import { deletionRetentionDays, readChannelSetting, type ChannelSettingReaderDeps } from './channel-setting.js';
 
 /**
  * Issue #773 — the B2C registration gate reads its setting for the request's
@@ -50,5 +50,21 @@ describe('readChannelSetting (issue #773)', () => {
     const d = deps('channel-b');
     d.get.mockRejectedValueOnce(new Error('SettingNotRegistered'));
     await expect(readChannelSetting(d, 'x', z.number(), 365, 'request')).resolves.toBe(365);
+  });
+});
+
+describe('deletionRetentionDays (issue #3955)', () => {
+  const channels = { getSystemDefault: async () => ({ id: DEFAULT_ID }) as never };
+  const RETENTION = 'customers.deletion_retention_days';
+
+  it('answers the value of the system-default channel, and the default while the setting is not registered', async () => {
+    const getMany = vi.fn(async () => new Map([[RETENTION, { ok: true, value: 30 }]]) as never);
+    expect(await deletionRetentionDays({ getMany }, channels)).toBe(30);
+    expect(getMany).toHaveBeenCalledWith([RETENTION], DEFAULT_ID);
+    expect(await deletionRetentionDays({ getMany: async () => new Map() }, channels)).toBe(365);
+  });
+
+  it('fails when the setting cannot be read', async () => {
+    await expect(deletionRetentionDays({ getMany: () => Promise.reject(new Error('connection lost')) }, channels)).rejects.toThrow('connection lost');
   });
 });

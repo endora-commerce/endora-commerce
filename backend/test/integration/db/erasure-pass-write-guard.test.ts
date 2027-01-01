@@ -280,6 +280,7 @@ describe('the writes of an erasure pass (#3915)', () => {
         await run.port<typeof port>('guardPort')!.reach();
       },
       { guardPort: port },
+      { guardPort: { erases: ['forget', 'reach'] } },
     );
     expect(await legalName()).toBe('forgotten');
     expect(await formName()).toBe('after the call');

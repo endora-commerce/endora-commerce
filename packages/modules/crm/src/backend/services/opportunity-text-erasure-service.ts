@@ -288,6 +288,9 @@ export class OpportunityTextErasureService {
   /**
    * Notes who gave each reason not asked about yet; a sentence the trigger wrote itself has no author.
    * Who declined is on the quote, so each is asked once, and a day without a decline asks nothing.
+   * A quote that is not answered says nothing about its author: its reason is asked about again by the next
+   * run. It stays as long as the quote does not come back, since nobody can say then whose words it is;
+   * nothing in the product deletes a quote that was declined.
    */
   async #findAuthors(ports: OpportunityTextErasurePorts): Promise<void> {
     const { quoteRequests } = ports;
@@ -305,10 +308,11 @@ export class OpportunityTextErasureService {
       sentences ??= (await this.#words(ports)).triggerSentences;
       const typed = page.filter((row) => !sentences!.has(row.reason));
       const quotes = typed.length === 0 ? [] : await quoteRequests.findByIds([...new Set(typed.map((row) => row.quote_id))]);
-      const canceledBy = new Map(quotes.map((quote) => [quote.id, quote.canceledByCustomerAccountId ?? null]));
+      const canceledBy = new Map(quotes.map((quote): [string, string | null] => [quote.id, quote.canceledByCustomerAccountId ?? null]));
       const byAuthor = new Map<string | null, string[]>();
       for (const row of page) {
-        const author = sentences.has(row.reason) ? null : (canceledBy.get(row.quote_id) ?? null);
+        const author = sentences.has(row.reason) ? null : canceledBy.get(row.quote_id);
+        if (author === undefined) continue;
         byAuthor.set(author, [...(byAuthor.get(author) ?? []), row.id]);
       }
       const em = this.deps.emFactory();
