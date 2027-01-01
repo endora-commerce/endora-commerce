@@ -36,7 +36,8 @@ type Translate = ReturnType<typeof useTranslation>;
 
 /**
  * A line's state. A line that was never to be written — listed and not confirmed, or left to the ERP —
- * ends `skipped` as an item whose order moved on does, but it still holds its reservation.
+ * ends `skipped`, as an item that is no longer open does, and the stored state does not tell whether it
+ * still holds its reservation. So it says only that the settlement left it as it was.
  */
 function stateLabel(t: Translate, item: StockSettlementItem): string {
   const kept = item.state === 'skipped' && (item.outcome === 'listed' || item.outcome === 'left_to_run');

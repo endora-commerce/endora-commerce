@@ -369,7 +369,7 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(screen.queryByText(fill('stockSettlement.description'))).toBeNull();
   });
 
-  it('reads the lines again once the apply ends, and says which still hold their reservation', async () => {
+  it('reads the lines again once the apply ends, and says which the settlement left as they were', async () => {
     const applied = {
       done: { consume: count(1, 2), free: count(1, 4) },
       changedSincePreview: count(0, 0),
@@ -386,12 +386,13 @@ describe('the stock settlement screen (issue #3898)', () => {
       const query = new URLSearchParams(path.split('?')[1]);
       asked.push(query);
       // As the server answers: nothing is pending any more.
-      return Promise.resolve(page(query.get('state') === 'pending' ? [] : [kept, item(LISTED_B, { productName: 'Drill', state: 'skipped' })]));
+      return Promise.resolve(page(query.get('state') === 'pending' ? [] : [kept, item(LISTED_B, { productName: 'Drill', state: 'skipped' }), item('00000000-0000-4000-8000-00000000c003', { productName: 'Plane', outcome: 'left_to_run', reason: 'left_to_stock_run', state: 'skipped' })]));
     });
     renderPage();
     await userEvent.click(await screen.findByRole('tab', { name: new RegExp(fill('stockSettlement.tab.listed')) }));
     const saw = (await screen.findByText('Saw')).closest('tr')!;
     expect(within(saw).getByText(fill('stockSettlement.state.kept'))).toBeInTheDocument();
+    expect(within(screen.getByText('Plane').closest('tr')!).getByText(fill('stockSettlement.state.kept'))).toBeInTheDocument();
     // A line that was to be written, and whose order moved on, says what it always said.
     expect(within(screen.getByText('Drill').closest('tr')!).getByText(fill('stockSettlement.state.skipped'))).toBeInTheDocument();
     expect(asked.at(-1)!.get('outcome')).toBe('listed');
