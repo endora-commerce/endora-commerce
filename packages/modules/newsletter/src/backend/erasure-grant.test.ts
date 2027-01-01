@@ -76,7 +76,7 @@ describe('newsletter — the erasure grant (189 D-296.13, #2189)', () => {
       links: { releaseHeldByAnother: async () => new Set() },
       erasure: grant,
       proofs: PROOFS,
-      notices: { dispatch: async (ids) => void dispatched.push(...ids) },
+      notices: { dispatch: async (ids) => void dispatched.push(...ids), queue: async () => undefined },
     });
     await expect(service.eraseForAccount(ACCOUNT_ID)).resolves.toBe(1);
     expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([[ERASURE.action, ACCOUNT_ID, grant]]);
