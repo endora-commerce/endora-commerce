@@ -116,13 +116,14 @@ describe.runIf(shouldRun)('220 T055 — what an active canonical override adds t
       serverDistDir: cacheDir,
       requestHeaders: {},
       maxMemoryCacheSize: 50 * 1024 * 1024,
-      getPrerenderManifest: () => ({
+      previewProps: { previewModeId: 'bench', previewModeSigningKey: '', previewModeEncryptionKey: '' },
+      prerenderManifest: {
         version: 4,
         routes: {},
         dynamicRoutes: {},
         notFoundRoutes: [],
         preview: { previewModeId: 'bench', previewModeSigningKey: '', previewModeEncryptionKey: '' },
-      }),
+      },
     });
     const backend = async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
       backendReads += 1;

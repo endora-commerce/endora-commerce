@@ -58,12 +58,13 @@ RUN pnpm install --frozen-lockfile --filter storefront... --filter @endora-comme
 
 COPY packages/ packages/
 COPY storefront/ storefront/
-# `next build` runs ESLint, and `storefront/eslint.config.js` extends the
-# repository-root one — which is outside this image's build context without
-# this line. It failed non-fatally (`⨯ ESLint: Cannot find module
-# '/app/eslint.config.js'`) so the build carried on and the lint step silently
-# checked nothing. Same shape as `backend/Dockerfile`'s missing `scripts/`:
-# a Dockerfile copying a subset while a build step needs a repo-root file.
+# `next build` no longer runs ESLint (Next 16); lint runs in CI as `pnpm -r run
+# lint`. `storefront/eslint.config.js` extends the repository-root one, which is
+# outside this image's build context without this line, so it stays for a
+# `pnpm --filter storefront run lint` inside the image. Under Next 15 its absence
+# failed non-fatally (`⨯ ESLint: Cannot find module '/app/eslint.config.js'`) and
+# the build's lint step silently checked nothing — the same shape as
+# `backend/Dockerfile`'s missing `scripts/`.
 COPY eslint.config.js eslint.config.js
 # **No `COPY scripts/ scripts/` here, and that is a measurement rather than an omission.**
 # A workspace package whose build runs a repository-root script — `tsc && node

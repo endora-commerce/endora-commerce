@@ -7,8 +7,8 @@
     "node": ">=22.22.2"
   },
   "scripts": {
-    "dev": "pnpm run themes:generate && pnpm run blocks:generate && node --env-file-if-exists=.env --env-file-if-exists=.env.local node_modules/next/dist/bin/next dev",
-    "build": "pnpm run themes:generate && pnpm run blocks:generate && next build && pnpm run check:themes",
+    "dev": "pnpm run themes:generate && pnpm run blocks:generate && node --env-file-if-exists=.env --env-file-if-exists=.env.local node_modules/next/dist/bin/next dev --webpack",
+    "build": "pnpm run themes:generate && pnpm run blocks:generate && next build --webpack && pnpm run check:themes",
     "themes:generate": "node scripts/generate-themes.mjs",
     "blocks:generate": "node scripts/generate-blocks.mjs",
     "check:themes": "node scripts/check-themes.mjs",
@@ -34,7 +34,7 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "leaflet": "^1.9.4",
-    "next": "^15.5.31",
+    "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
