@@ -104,6 +104,38 @@ export function customerDeletionCutoff(retentionDays: number, now: Date): Date {
   return new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
 }
 
+/**
+ * The setting that says for how many years data kept after an account is anonymized stays (issue #3938). Another
+ * module reads it through {@link KeptDataRetentionPort}, never by this code.
+ */
+export const KEPT_DATA_RETENTION_YEARS_SETTING = 'customer_accounts.kept_data_retention_years';
+export const DEFAULT_KEPT_DATA_RETENTION_YEARS = 6;
+/** What can be saved: whole years, both ends included. */
+export const KEPT_DATA_RETENTION_YEARS_BOUNDS = { min: 1, max: 10 } as const;
+
+/**
+ * From when data kept after an anonymization may be deleted: `years` full years after the end of the calendar
+ * year of `endedAt`. The year is read where the calendar is furthest ahead (UTC+14) and its end where it is
+ * furthest behind (UTC−12), so nothing is deleted early in any time zone; what ended in the last 14 hours of a
+ * year by UTC is therefore kept a year longer.
+ */
+export function keptDataDeleteAfter(endedAt: Date, years: number): Date {
+  const year = new Date(endedAt.getTime() + 14 * 3_600_000).getUTCFullYear();
+  return new Date(Date.UTC(year + years + 1, 0, 1, 12));
+}
+
+/**
+ * Container name: `keptDataRetentionPort`. Owner: `customer_accounts`. The one period for data a module keeps
+ * after a customer's account is anonymized, so that no module sets one of its own.
+ */
+export interface KeptDataRetentionPort {
+  /**
+   * Whole years, counted from the end of the calendar year in which the matter ended. **Throws** when the
+   * setting cannot be read: the caller then deletes nothing, because a deletion cannot be undone.
+   */
+  years(): Promise<number>;
+}
+
 /** `customer_account.deleted` or `customer_account.remove_member` committed: the account is soft-deleted. */
 export const CUSTOMER_ACCOUNT_DELETED_EVENT = 'customer_account.deleted.v1';
 

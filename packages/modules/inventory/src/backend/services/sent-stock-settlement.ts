@@ -326,14 +326,32 @@ export async function classifySentBatch(
   em: EntityManager,
   audit: CountWriteAudit,
   orders: readonly SentStockSettlementOrder[],
+  cache?: CountWriteCache,
 ): Promise<SentStockSettlementItem[]> {
+  return (await classifyInDetail(em, audit, orders, cache)).items;
+}
+
+/** What an apply checks besides the outcome: the latest count write on the row, and the warehouse's last run. */
+export interface ClassifiedDetail {
+  readonly lastCountWrite: Date | null;
+  readonly runCompletedAt: Date | null;
+}
+
+/** {@link classifySentBatch}, with what the rules read for each item, by lower-case allocation id. */
+export async function classifyInDetail(
+  em: EntityManager,
+  audit: CountWriteAudit,
+  orders: readonly SentStockSettlementOrder[],
+  cache?: CountWriteCache,
+): Promise<{ items: SentStockSettlementItem[]; detail: Map<string, ClassifiedDetail> }> {
+  const nothing = { items: [], detail: new Map<string, ClassifiedDetail>() };
   const lineByItem = new Map<string, { order: SentStockSettlementOrder; productId: string; variantId: string | null; orderItemId: string }>();
   for (const order of orders) {
     for (const item of order.items) {
       lineByItem.set(item.orderItemId.toLowerCase(), { order, productId: item.productId, variantId: item.variantId, orderItemId: item.orderItemId });
     }
   }
-  if (lineByItem.size === 0) return [];
+  if (lineByItem.size === 0) return nothing;
 
   const allocations = (await em.execute(
     `select a."id", a."order_item_id", a."warehouse_id", a."stock_level_id", a."quantity"
@@ -346,7 +364,7 @@ export async function classifySentBatch(
     const line = lineByItem.get(allocation.order_item_id.toLowerCase());
     return line ? [{ allocation, line }] : [];
   });
-  if (open.length === 0) return [];
+  if (open.length === 0) return nothing;
 
   const productIds = [...new Set(open.map(({ line }) => line.productId.toLowerCase()))];
   const warehouseIds = [...new Set(open.map(({ allocation }) => allocation.warehouse_id.toLowerCase()))];
@@ -361,7 +379,7 @@ export async function classifySentBatch(
     open.map(({ allocation }) => allocation.warehouse_id),
   );
   const since = earliestOf(open.map(({ line }) => line.order.sentWindow.from))!;
-  const history = await readCountHistory(em, audit, productIds, warehouseIds, since);
+  const history = await readCountHistory(em, audit, productIds, warehouseIds, since, cache);
 
   // The two rows of an allocation, as `consumeForOrderItems` takes them: `reserved` off the row it
   // was reserved on, else its line's own; `on_hand` off the row the product's stock mode counts.
@@ -395,7 +413,13 @@ export async function classifySentBatch(
     auditFloor: history.auditFloor,
   });
 
-  return facts.map((fact, index) => ({
+  const detail = new Map(
+    facts.map((fact) => [
+      fact.allocationId.toLowerCase(),
+      { lastCountWrite: fact.lastCountWrite, runCompletedAt: history.runs.get(fact.warehouseId.toLowerCase())?.completedAt ?? null },
+    ]),
+  );
+  const items: SentStockSettlementItem[] = facts.map((fact, index) => ({
     allocationId: fact.allocationId,
     orderId: fact.orderId,
     orderItemId: fact.orderItemId,
@@ -409,6 +433,7 @@ export async function classifySentBatch(
     countedLevelId: placed[index]!.counted?.id ?? null,
     reservedLevelId: placed[index]!.reservedOn?.id ?? null,
   }));
+  return { items, detail };
 }
 
 /**
@@ -457,6 +482,103 @@ const IDS_PER_AUDIT_READ = 500;
 /** Entries read per page of one action, newest first: the most the audit log answers at once. */
 const ENTRIES_PER_AUDIT_PAGE = 500;
 
+/** One stock file or import as the cache keeps it: when, its position in the log, and what it reached. */
+interface FileWrite {
+  readonly at: Date;
+  readonly position: { readonly actedAt: Date; readonly id: string };
+  /** Lower-case warehouse ids; `null` for an import of an older version, which may have written every one. */
+  readonly warehouses: ReadonlyArray<string | null>;
+}
+
+/** What the cache holds of one action's entries. */
+interface FileHistory {
+  readonly writes: FileWrite[];
+  readonly ids: Set<string>;
+  /** The newest entry read. */
+  newest: { actedAt: Date; id: string } | null;
+  /** The oldest entry read, where a read further back carries on. */
+  oldest: { actedAt: Date; id: string } | null;
+  /** Everything from this instant on has been read; `null` when the log was read to its start. */
+  coveredFrom: Date | null;
+}
+
+/**
+ * How far behind the newest entry read a refresh reads again. An entry is stamped when its
+ * transaction writes it and is seen when that transaction commits, so one that commits after a newer
+ * one was read is up to this much older than it, and still read.
+ */
+const COMMIT_OVERLAP_MS = 5 * 60_000;
+
+/**
+ * The stock files and imports of the audit log, kept across the batches of one run (issue #3898):
+ * they are not addressed by product, so without it every batch would read them all again.
+ *
+ * **It never hides a write made after it was filled.** Every read refreshes it from the head of the
+ * log, newest first, down to {@link COMMIT_OVERLAP_MS} behind the newest entry it holds, so a file
+ * written during the run — also under the apply's locks — is seen by the next batch. A batch that asks
+ * from further back than it holds reads on from where it stopped. Hand counts, splits and shares are
+ * addressed by product and read per batch, never kept.
+ */
+export class CountWriteCache {
+  readonly #histories = new Map<string, FileHistory>();
+
+  /** The writes of `action` from `since` on, after reading what is new and, if need be, what is older. */
+  async writesOf(
+    audit: CountWriteAudit,
+    action: string,
+    warehousesOf: (stateAfter: Record<string, unknown> | null) => Array<string | null>,
+    since: Date,
+  ): Promise<readonly FileWrite[]> {
+    let history = this.#histories.get(action);
+    const take = (entry: { id: string; actedAt: Date; stateAfter?: Record<string, unknown> | null }): void => {
+      if (history!.ids.has(entry.id)) return;
+      history!.ids.add(entry.id);
+      const at = new Date(entry.actedAt);
+      history!.writes.push({
+        at,
+        position: { actedAt: entry.actedAt, id: entry.id },
+        warehouses: warehousesOf((entry.stateAfter ?? null) as Record<string, unknown> | null).map((id) => (id === null ? null : id.toLowerCase())),
+      });
+      if (history!.newest === null || at > new Date(history!.newest.actedAt)) history!.newest = { actedAt: entry.actedAt, id: entry.id };
+    };
+    /** Reads newest first from `after` until an entry before `until`, or the start of the log; answers whether it reached the start. */
+    const read = async (after: { actedAt: Date; id: string } | undefined, until: Date): Promise<boolean> => {
+      for (;;) {
+        const page = await audit.query({ action, limit: ENTRIES_PER_AUDIT_PAGE, ...(after ? { after } : {}) });
+        for (const entry of page) take(entry);
+        const last = page[page.length - 1];
+        if (last !== undefined) {
+          const position = { actedAt: last.actedAt, id: last.id };
+          if (history!.oldest === null || new Date(last.actedAt) < new Date(history!.oldest.actedAt)) history!.oldest = position;
+        }
+        if (last === undefined || page.length < ENTRIES_PER_AUDIT_PAGE) return true;
+        if (new Date(last.actedAt) < until) return false;
+        after = { actedAt: last.actedAt, id: last.id };
+      }
+    };
+
+    if (!history) {
+      history = { writes: [], ids: new Set(), newest: null, oldest: null, coveredFrom: since };
+      this.#histories.set(action, history);
+      if (await read(undefined, since)) history.coveredFrom = null;
+    } else {
+      // What is new: from the head down to a little behind the newest entry held.
+      const newest = history.newest;
+      // Holding none, that is down to where it has read from.
+      await read(
+        undefined,
+        newest !== null ? new Date(new Date(newest.actedAt).getTime() - COMMIT_OVERLAP_MS) : (history.coveredFrom ?? new Date(-8.64e15)),
+      );
+      // What is older than held, when this batch asks from before it.
+      if (history.coveredFrom !== null && since < history.coveredFrom) {
+        const reachedStart = history.oldest === null ? await read(undefined, since) : await read(history.oldest, since);
+        history.coveredFrom = reachedStart ? null : since;
+      }
+    }
+    return history.writes.filter((write) => write.at >= since);
+  }
+}
+
 /**
  * The latest count write of each product in each warehouse, as the audit log records it: a hand
  * count (`stock_level.adjust`, object `<product>:<warehouse>`, so every row of the product there), a
@@ -467,13 +589,15 @@ const ENTRIES_PER_AUDIT_PAGE = 500;
  * The log is the kernel's, so it is asked through its port, outside the caller's transaction: what
  * it holds is committed, and a preview takes no lock. Files and imports are not addressed by product,
  * so they are read newest first and only back to `since` — a write before the earliest moment any of
- * the orders could have been sent changes no classification.
+ * the orders could have been sent changes no classification — and, given a {@link CountWriteCache},
+ * once per run.
  */
 export async function readCountWrites(
   audit: CountWriteAudit,
   productIds: readonly string[],
   warehouseIds: readonly string[],
   since: Date,
+  cache: CountWriteCache = new CountWriteCache(),
 ): Promise<{ lastWrite(productId: string, warehouseId: string): Date | null }> {
   const latest = new Map<string, Date>();
   const note = (key: string, at: Date): void => {
@@ -504,20 +628,11 @@ export async function readCountWrites(
     },
   };
   for (const [action, warehousesOf] of Object.entries(filesOf)) {
-    let after: { actedAt: Date; id: string } | undefined;
-    for (;;) {
-      const page = await audit.query({ action, limit: ENTRIES_PER_AUDIT_PAGE, ...(after ? { after } : {}) });
-      for (const entry of page) {
-        const at = new Date(entry.actedAt);
-        if (at < since) continue;
-        for (const warehouseId of warehousesOf((entry.stateAfter ?? null) as Record<string, unknown> | null)) {
-          if (warehouseId === null) note('file:*', at);
-          else if (wanted.has(warehouseId.toLowerCase())) note(`file:${warehouseId.toLowerCase()}`, at);
-        }
+    for (const write of await cache.writesOf(audit, action, warehousesOf, since)) {
+      for (const warehouseId of write.warehouses) {
+        if (warehouseId === null) note('file:*', write.at);
+        else if (wanted.has(warehouseId)) note(`file:${warehouseId}`, write.at);
       }
-      const last = page[page.length - 1];
-      if (last === undefined || page.length < ENTRIES_PER_AUDIT_PAGE || new Date(last.actedAt) < since) break;
-      after = { actedAt: last.actedAt, id: last.id };
     }
   }
 
@@ -544,8 +659,9 @@ async function readCountHistory(
   productIds: readonly string[],
   warehouseIds: readonly string[],
   since: Date,
+  cache?: CountWriteCache,
 ): Promise<CountHistory> {
-  const writes = await readCountWrites(audit, productIds, warehouseIds, since);
+  const writes = await readCountWrites(audit, productIds, warehouseIds, since, cache);
   const runs = (await em.execute(
     `select distinct on (s."warehouse_id") lower(s."warehouse_id"::text) as "warehouse", s."snapshot_at", s."completed_at"
        from "stock_syncs" s

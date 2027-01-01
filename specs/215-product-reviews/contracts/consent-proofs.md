@@ -168,8 +168,9 @@ A proof that fails stays due and is retried on the next tick, and the tick throw
 calendar furthest ahead (UTC+14) and the end on the one furthest behind (UTC−12), so **no time zone sees the
 proof deleted early**. The cost is that a proof closed in the last 14 h (UTC) of a year is kept one year longer,
 and deletion comes at most about 1.5 days late. No setting and no shop time zone is involved, and the platform
-has none for this purpose (`analytics.reporting_time_zone` is for reports). Six years is a constant,
-`COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS`.
+has none for this purpose (`analytics.reporting_time_zone` is for reports). Since issue
+#3938 the six years are the default of the setting `customer_accounts.kept_data_retention_years`, read when the
+proof is archived: with `n` years `delete_after = Y+n+1-01-01T12:00:00Z`.
 
 ## 7. Re-encryption: `settings reencrypt-secrets` covers contributed stores
 
@@ -214,7 +215,7 @@ has none for this purpose (`analytics.reporting_time_zone` is for reports). Six 
 ## 9. Text and documentation
 
 - **Dialog** (static text, because the key state is a deployment fact and the dialog has no route for it): the proof
-  of the customer's e-mail consents is kept for six years after the end of the year of its withdrawal or last
+  of the customer's e-mail consents is kept for the shop's period (§6) after the end of the year of its withdrawal or last
   e-mail. The address is kept encrypted when an encryption key is configured, and otherwise not kept at all.
   Nothing is ever sent from it. The setting's description says the same in one line.
 - **Docs, en with the pl cache under `docs/i18n/pl/`**: `customer_accounts/docs/customer_accounts.md`

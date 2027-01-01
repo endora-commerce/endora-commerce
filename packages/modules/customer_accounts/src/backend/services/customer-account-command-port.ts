@@ -22,6 +22,7 @@ import { assertCallerSource, withCallerOptions, type BuyerSelfServiceGrant, type
 import { HttpError } from '@endora-commerce/platform/http';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import type { ConsentProofAddressCodec } from './consent-proof-address-codec.js';
+import type { ConsentProofRetentionYears } from './consent-proof-retention.js';
 import { makeAnonymizeCustomerAccountCommand } from '../commands/customer-account-anonymize.command.js';
 import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-account-change-role.command.js';
 import { prepareCustomerAccountCreate } from '../commands/customer-account-create.command.js';
@@ -110,6 +111,8 @@ export interface CustomerAccountCommandServiceDeps {
   readonly anonymization?: ErasureGrant;
   /** Issue #3020 — encrypts the address kept with the proofs of an anonymised account's consents. */
   readonly proofAddressCodec?: (() => ConsentProofAddressCodec | null) | undefined;
+  /** Issue #3938 — for how many years those proofs are kept. An account with consents is refused without it. */
+  readonly proofRetentionYears?: ConsentProofRetentionYears | undefined;
   /**
    * Issue #3585 — the erasure grant of `customer_account.history_redaction_recorded`,
    * declared in the manifest's `erasureActions`. The version write carries it;
@@ -414,6 +417,7 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
         customerAccountId: id,
         erasure: this.deps.anonymization,
         proofAddressCodec: this.deps.proofAddressCodec,
+        proofRetentionYears: this.deps.proofRetentionYears,
       }),
       caller,
     );

@@ -201,7 +201,7 @@ export interface CustomersAdminDeps {
     readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
   };
   /** `customer_accounts`' register of consents to e-mails (issue #2986). */
-  communicationConsents: Pick<CommunicationConsentPort, 'history'>;
+  communicationConsents: Pick<CommunicationConsentPort, 'history' | 'proofKeeping'>;
   vatValidator: VatValidator;
   /**
    * `admin_users`' published impersonation seam. The "view as this customer"
@@ -711,7 +711,9 @@ export async function registerCustomersAdminRoutes(
     async (request, reply) => {
       await resolveModerationActor(request);
       const data = await deps.communicationConsents.history(request.params.id, await request.responseLanguage());
-      return reply.header('Cache-Control', 'private, no-store').send({ data });
+      // Issue #3755 — and how their proof is kept once the account is deleted, which the delete dialog names.
+      const proofKeeping = await deps.communicationConsents.proofKeeping();
+      return reply.header('Cache-Control', 'private, no-store').send({ data, ...(proofKeeping ? { proofKeeping } : {}) });
     },
   );
 

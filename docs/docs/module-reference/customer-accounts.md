@@ -63,6 +63,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | --- | --- | --- |
 | `customer_accounts.consent_privacy_policy_url` | Privacy policy address | `string` |
 | `customer_accounts.consent_sender_name` | Legal name of the sender | `string` |
+| `customer_accounts.kept_data_retention_years` | Retention of kept data (years) | `number` |
 | `customers.deletion_retention_days` | Customer deletion retention window (days) | `number` |
 
 ## Translations

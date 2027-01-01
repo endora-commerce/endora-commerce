@@ -79,6 +79,8 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `inventory:write` | Manage stock and warehouses | — |
+| `order_customer_notes:read` | Read anonymized customers' order notes | `orders:read` |
 | `orders:read` | View orders | `customers:read` |
 | `orders:write` | Edit orders / change status | `customers:read`, `catalog:read` |
 
@@ -89,6 +91,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `new-order` | `/orders/new` | `orders:write` |
 | `open-orders` | `/orders` | `orders:read` |
 | `order-statuses` | `/orders/statuses` | `orders:read` |
+| `stock-settlement` | `/orders/stock-settlement` | `inventory:write` |
 
 ## Settings
 
@@ -112,5 +115,5 @@ Run these in the root of an instance. In a checkout of the Endora Commerce repos
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run cli orders stock-settlement` | Prepare and print the preview of settling the stock of orders sent before their pieces were taken off; --abandon closes it. |
+| `pnpm run cli orders stock-settlement` | Prepare and print the preview of settling the stock of orders sent before their pieces were taken off; --apply with --settlement applies it; --abandon closes it. |
 | `pnpm run cli orders transition-effects-repair` | List cancelled or paid orders still holding stock or credit; with --apply, release it. |

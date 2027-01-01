@@ -420,7 +420,8 @@ także gdy link pochodził z e-maila jednego kanału. Zgody z jednego tylko kana
 Usunięcie subskrybenta usuwa razem z nim jego rekordy zgód; adres zostaje na liście blokad, więc nie
 dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do niego subskrybenci są
 usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent, który nie
-należy do żadnego konta, nie jest ruszany, nawet z tym samym adresem.
+należy do żadnego konta, nie jest ruszany, nawet z tym samym adresem. Zanim rekordy znikną, każdy z nich
+zostaje zachowany jako dowód: zobacz [Dowód zgody po usunięciu](#consent-proof-after-deletion).
 
 Subskrybent należy do konta dopiero wtedy, gdy klient zweryfikował adres (zobacz
 [Konto klienta](#customer-account)). **Zanim zanonimizujesz klienta, który tego nie zrobił, wyszukaj jego
@@ -450,7 +451,8 @@ tego konta.
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Codzienne sprawdzenie usuwa subskrybentów
 kont, których anonimizację pominął, i kont, które już nie istnieją. Gdy newsletter jest wyłączony,
-raz dziennie robi to platforma; wygasłe zapisy czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
+raz dziennie robi to platforma i zachowuje dowody ich zgód; wygasłe zapisy oraz e-mail, który informuje adres o
+usunięciu, czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.
 
@@ -462,6 +464,55 @@ zostają wtedy, dopóki reguła ich nie przepuści.
 
 Po scaleniu organizacji przeniesiony subskrybent zachowuje swoje rekordy zgód bez zmian: rekord
 należy do subskrybenta, nie do organizacji.
+
+### Dowód zgody po usunięciu {#consent-proof-after-deletion}
+
+Za każdym razem, gdy subskrybent zostaje usunięty — przez operatora albo dlatego, że zanonimizowano
+konto klienta, do którego należał — każdy jego rekord zgody zostaje zachowany jako dowód w archiwum zgód
+e-mailowych, tym samym, które przechowuje zgody zanonimizowanych kont klientów (zobacz *Dowody zgód
+e-mailowych* w module Konta klientów).
+
+- **Co jest zachowywane:** kod i typ zgody, treść w brzmieniu, w jakim była pokazana, kiedy jej
+  udzielono, gdzie (źródło i kanał sprzedaży), w jakim języku, kiedy potwierdzono podwójny opt-in, jeśli
+  był, kiedy i jak się skończyła (wypisanie, usunięcie subskrybenta albo anonimizacja konta), kiedy
+  wysłano ostatni e-mail newslettera, oraz adres, zaszyfrowany. Nic więcej o subskrybencie nie zostaje:
+  ani tagi, ani pola niestandardowe.
+- **Jak długo:** przez okres ustawiony w sklepie, *Okres przechowywania danych* w ustawieniach
+  kont klientów (domyślnie 6 lat), od końca roku kalendarzowego, w którym zgoda się skończyła albo, jeśli
+  później, wysłano ostatni e-mail. Potem dowód usuwa się sam.
+- **Kto go widzi:** tylko pracownicy z uprawnieniem `communication_consent_proofs:read`, przez
+  wyszukiwanie z podaniem powodu na ekranie *Dowody zgód e-mailowych*, a każde wyszukiwanie trafia do
+  dziennika audytu. Z dowodu nigdy nic nie jest wysyłane.
+- **Bez klucza:** adres jest szyfrowany kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Gdy klucz nie jest
+  ustawiony albo nie da się go użyć, żaden dowód subskrybenta nie zostaje zachowany: subskrybent i tak
+  jest usuwany, a wpis w dzienniku audytu podaje, ilu zgód nie zachowano i dlaczego.
+- **Okno usuwania mówi to wcześniej**, dla usuwanego subskrybenta: że dowód zostanie zachowany, a na
+  adres trafi jeden e-mail; że dowód zostanie zachowany, a e-mail nie zostanie wysłany (zapis, którego
+  nikt nie potwierdził, albo adres, z którego e-maile trwale wracają); że dowodu nie zachowano z braku
+  klucza i e-mail nie zostanie wysłany; albo że subskrybent nie ma żadnych zapisów zgód, więc nic nie
+  zostanie zachowane i e-mail nie zostanie wysłany.
+- **Adres dostaje jedną wiadomość.** Po usunięciu na adres trafia jeden e-mail, *Usunięcie subskrybenta
+  newslettera*: adresu nie ma już na liście, kolejne e-maile marketingowe nie przyjdą, a zapis zgody
+  jest przechowywany w osobnym archiwum do daty zapisanej w archiwum, z wglądem tylko dla upoważnionych
+  pracowników. Wychodzi z kanału sprzedaży subskrybenta, w jego języku. Jest wysyłany, choć adres jest na
+  liście blokad newslettera, ale nie na adres, z którego e-maile trwale wracają, nie dla zapisu, którego
+  nikt nie potwierdził, i nie wtedy, gdy nie zachowano dowodu. Adres, którego subskrybent zostaje usunięty
+  dwa razy naraz — przez operatora w trakcie codziennego sprawdzenia — dostaje go raz, i nigdy nie jest
+  wysyłany dwukrotnie: wiadomość, której wysyłkę przerwano, nie zostaje wysłana ponownie. Gdy na adres
+  czeka już wiadomość, nowa nie jest dodawana; ta, która czeka, podaje późniejszą datę. Treść zmienisz w
+  *E-mailach transakcyjnych*; wyłączyć go nie można.
+- **Wiadomość nie zostawia adresu.** Czeka w kolejce wiadomości newslettera tylko do wysłania albo do
+  rezygnacji z wysyłki; potem znika stamtąd, a jej wpisy w dzienniku dostarczeń e-maili nie zachowują
+  adresu, tematu ani treści błędu.
+
+Usunięcie przez operatora subskrybenta, którego konto klienta nadal istnieje, zachowuje dowód tylko zgód
+subskrybenta; własne zgody konta zostają na koncie.
+
+**Wymień archiwum w polityce prywatności.** Napisz, że zapis zgody na newsletter jest przechowywany po
+wypisaniu lub usunięciu, jak długo i w jakim celu — miejscem na to jest polityka, nie ten przewodnik.
+
+**Aktualizacja:** subskrybenci usunięci przed tą wersją nie mają dowodu. Ich rekordy zgód zostały usunięte
+razem z nimi i nie da się ich odtworzyć.
 
 ## Wysyłka
 
@@ -775,7 +826,10 @@ utrwalone podaje potwierdzenie. Powiązanie subskrybenta z kontem klienta to
 albo wypisanie, którego klient dokonuje na subskrybencie jeszcze niepowiązanym z jego kontem, ma
 znacznik `byAddressHolder`. Usunięcie subskrybentów zanonimizowanego konta
 klienta to jeden wpis, `newsletter_subscriber.erase_for_account`, zapisany przy koncie, z liczbą
-usuniętych subskrybentów i rekordów. Adres jest przy subskrybencie, powód przy subskrybencie i
+usuniętych subskrybentów i rekordów. Ten wpis i wpis `newsletter_subscriber.delete` podają, co
+odpowiedziało archiwum zgód e-mailowych: ile zgód zachowano (`archived`), ile było już zachowanych
+(`alreadyArchived`), ilu nie zachowano (`notArchived`), dlaczego (`reason`: `no_encryption_key` albo
+`encryption_key_unusable`) i ile wiadomości ustawiono w kolejce (`notices`). Adres jest przy subskrybencie, powód przy subskrybencie i
 jego blokadzie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały zapisane.
 
 Wpisy są zapisywane pod poniższymi akcjami. Wpisy zapisane przed zgłoszeniem

@@ -49,6 +49,8 @@ const MODULES = join(REPO_ROOT, 'packages', 'modules');
 /** Module → the file and method that hold its probe. */
 const PROBES = [
   { module: 'orders', file: 'services/order-transition-effect-service.ts', method: 'hasSweepWork' },
+  // Issue #3938 — the notes of anonymised customers.
+  { module: 'orders', file: 'services/kept-customer-note-service.ts', method: 'hasWork' },
   { module: 'crm', file: 'services/event-reminder-service.ts', method: 'hasSweepWork' },
   // `specs/209-quote-led-crm/` — quote-led mode's sweep: retry, retention, seed, reconcile.
   { module: 'crm', file: 'services/quote-led-sweep-probe.ts', method: 'hasWork' },

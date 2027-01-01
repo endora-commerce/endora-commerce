@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
-import type { MyCommunicationConsent } from '@endora-commerce/contracts';
+import type { CommunicationConsentProofKeeping, MyCommunicationConsent } from '@endora-commerce/contracts';
 import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { FocusOnFragment } from '../../../../components/account/FocusOnFragment';
 import { FocusOnMount } from '../../../../components/account/FocusOnMount';
@@ -70,6 +70,11 @@ export default async function CommunicationConsentsPage({
       ) : (
         <>
           <p className="mt-2 text-fg-soft">{t('communicationConsents.list.intro')}</p>
+          {list.proofKeeping ? (
+            <p data-testid="consent-proof-notice" className="mt-2 text-[13px] text-fg-soft">
+              {proofKeepingNotice(list.proofKeeping, t)}
+            </p>
+          ) : null}
           <ul className="mt-4 grid list-none gap-3 p-0">
             {list.consents.map((consent) => (
               <ConsentRow key={consent.id} consent={consent} locale={locale} timeZone={timeZone} t={t} />
@@ -114,6 +119,18 @@ function ConsentRow({
       </form>
     </li>
   );
+}
+
+/**
+ * What is kept of the consents once the account is deleted (issue #3755), for the period and with the address
+ * the backend states. An older backend states neither, and then the page says nothing.
+ */
+function proofKeepingNotice(keeping: CommunicationConsentProofKeeping, t: ReturnType<typeof tForLocale>): string {
+  return [
+    t(keeping.addressKept ? 'communicationConsents.list.proofKept.address' : 'communicationConsents.list.proofKept.noAddress'),
+    t.plural('communicationConsents.list.proofKept.period', keeping.years),
+    t('communicationConsents.list.proofKept.access'),
+  ].join(' ');
 }
 
 /** Names the button after its consent, and after the shop, since one consent can be given in each. */

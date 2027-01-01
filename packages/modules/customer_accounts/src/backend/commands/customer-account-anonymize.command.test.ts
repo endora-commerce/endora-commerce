@@ -71,6 +71,7 @@ function harness(
     storedValues?: number;
     consents?: CustomerCommunicationConsent[];
     proofAddressCodec?: () => ConsentProofAddressCodec | null;
+    proofRetentionYears?: () => Promise<number>;
   } = {},
 ) {
   const proofs: CustomerCommunicationConsentProof[] = [];
@@ -163,6 +164,7 @@ function harness(
     sessions: { destroyAllForCustomer: unwired },
     afterCommit: unwired,
     proofAddressCodec: options.proofAddressCodec,
+    proofRetentionYears: options.proofRetentionYears ?? (async () => 6),
     ...(options.withoutGrant ? {} : { anonymization: grants.grantOf(ERASURE.action) }),
     announceAnonymized: async (payload: CustomerAccountAnonymizedEventV1) => {
       steps.push('emit');
@@ -316,6 +318,17 @@ describe('customer_account.anonymized — the proofs of the consents (#3020)', (
     expect(steps).not.toContain('commit');
     expect(proofs).toEqual([]);
     expect(emitted).toEqual([]);
+  });
+
+  it('dates the proofs by the period of the shop, and changes nothing while it cannot be read (#3938)', async () => {
+    const short = harness({ consents: consents(), proofRetentionYears: async () => 2 });
+    await short.service.anonymize(ACCOUNT_ID);
+    expect(short.proofs[1]!.deleteAfter).toEqual(new Date('2028-01-01T12:00:00Z'));
+
+    const unreadable = harness({ consents: consents(), proofRetentionYears: () => Promise.reject(new Error('unreadable')) });
+    await expect(unreadable.service.anonymize(ACCOUNT_ID)).rejects.toThrow('unreadable');
+    expect(unreadable.steps).not.toContain('commit');
+    expect(unreadable.proofs).toEqual([]);
   });
 
   it('asks for no key when the account has no consents, so one that cannot be used holds nothing up', async () => {

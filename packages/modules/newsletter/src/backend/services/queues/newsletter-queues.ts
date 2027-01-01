@@ -6,6 +6,7 @@ import type { SendRecordOutcome } from '../campaign-dispatch.service.js';
 import type { CampaignPlanJobs } from '../campaign.service.js';
 import type { SendRecordTaken } from '../send-record-claim.js';
 import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type ConfirmationEmailJob } from '../confirmation-email.js';
+import { ErasureNoticeNotSentError } from '../erasure-notice.service.js';
 
 /**
  * BullMQ queues for newsletter dispatch (feature 048, Principle X). Durable,
@@ -23,8 +24,11 @@ import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type Conf
  *    which queues the steps whose job was lost (issue #3185).
  *  - `newsletter.confirmation` — one job per confirmation e-mail of a sign-up
  *    (issue #3155); it carries ids, no address and no link.
+ *  - `newsletter.erasure-notice` — one job per notice an erasure queued (issue
+ *    #3755); it carries the notice's id, never the address.
  */
 export const CONFIRMATION_QUEUE = 'newsletter.confirmation';
+export const ERASURE_NOTICE_QUEUE = 'newsletter.erasure-notice';
 export const CAMPAIGN_PLAN_QUEUE = 'newsletter.campaign.plan';
 export const SEND_QUEUE = 'newsletter.send';
 export const AUTOMATION_STEP_QUEUE = 'newsletter.automation.step';
@@ -71,6 +75,31 @@ const CONFIRMATION_JOB_OPTIONS = {
   removeOnComplete: { age: 60 * 60, count: 1_000 },
   removeOnFail: { age: 24 * 60 * 60, count: 5_000 },
 };
+
+/** One notice an erasure queued; its row holds the rest. */
+export interface ErasureNoticeJobData {
+  readonly noticeId: string;
+}
+
+/**
+ * Tried for about half an hour, as a confirmation is. A job leaves Redis when it is done or has failed: its
+ * row is what the daily pass reads, and the row is gone by then.
+ */
+const ERASURE_NOTICE_JOB_OPTIONS = {
+  attempts: 8,
+  backoff: { type: 'exponential' as const, delay: 15_000 },
+  removeOnComplete: true,
+  removeOnFail: true,
+};
+
+export function createErasureNoticeQueue(redis: Redis, o?: Partial<QueueOptions>): Queue<ErasureNoticeJobData> {
+  return makeQueue<ErasureNoticeJobData>(ERASURE_NOTICE_QUEUE, redis, { defaultJobOptions: ERASURE_NOTICE_JOB_OPTIONS, ...o });
+}
+
+/** Queues one notice; at most one job stands for it, so the daily pass queues a lost one only. */
+export async function queueErasureNotice(queue: Queue<ErasureNoticeJobData>, noticeId: string): Promise<void> {
+  await queue.add('send', { noticeId }, { jobId: `erasure-notice-${noticeId}` });
+}
 
 export function createConfirmationQueue(redis: Redis, o?: Partial<QueueOptions>): Queue<ConfirmationEmailJob> {
   return makeQueue<ConfirmationEmailJob>(CONFIRMATION_QUEUE, redis, { defaultJobOptions: CONFIRMATION_JOB_OPTIONS, ...o });
@@ -287,4 +316,35 @@ export function createConfirmationWorker(
     concurrency: 4,
     ...overrides,
   });
+}
+
+/**
+ * The erasure notices (issue #3755). One the mail server refused for good is not tried again; one that was
+ * tried for the last time is given up, which is when its address leaves the row and the delivery log.
+ */
+export function createErasureNoticeWorker(
+  redis: Redis,
+  notices: { deliver(noticeId: string): Promise<unknown>; giveUp(noticeId: string): Promise<void> },
+  /**
+   * Per-second throughput cap, the send worker's: one erasure pass may queue thousands, and a provider that
+   * asks to slow down must not use up their attempts.
+   */
+  ratePerSecond: number,
+  overrides?: Partial<WorkerOptions>,
+): Worker<ErasureNoticeJobData> {
+  const worker = new Worker<ErasureNoticeJobData>(ERASURE_NOTICE_QUEUE, (job) => enterSystemScope('newsletter erasure-notice', async () => {
+    try {
+      await notices.deliver(job.data.noticeId);
+    } catch (err) {
+      if (err instanceof ErasureNoticeNotSentError && err.permanent) throw new UnrecoverableError(err.message);
+      throw err;
+    }
+  }), {
+    connection: redis,
+    concurrency: 4,
+    limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
+    ...overrides,
+  });
+  afterLastAttempt(worker, 'newsletter erasure-notice', ({ noticeId }) => notices.giveUp(noticeId));
+  return worker;
 }

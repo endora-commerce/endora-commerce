@@ -1409,13 +1409,16 @@ page describes both.
 Two settings of the **Returns** group say how the goods travel back. Both can be set for the whole
 shop and, on a sales channel, for that channel alone.
 
-- **Return address** (`returns.return_address`) — where customers send the goods back: a name, an
-  optional company, a street, a postal code, a city, a two-letter country code (`PL`, `DE`) and an
-  optional telephone. It is a JSON value, for example
-  `{"name": "Returns desk", "street": "Magazynowa 1", "postalCode": "00-001", "city": "Warszawa", "countryCode": "PL"}`.
-  A value with a field missing or wrong is refused when it is saved, and the message names the
-  field. Empty, no address is shown anywhere. The address is read each time it is shown, so a
-  change reaches every open case.
+- **Return address** (`returns.return_address`) — where customers send the goods back. It is a
+  form of its own on the Settings screen: **Recipient name**, **Company**, **Street and number**,
+  **Postal code**, **City**, **Country** (picked from the list) and **Telephone**. Company and
+  telephone are optional; the fields marked * are needed. Saved with a field missing or wrong,
+  the address is refused, the field says what is wrong, and the cursor moves to the first such
+  field. **Clear address** empties the form; saved empty, no address is shown anywhere. Pick a
+  sales channel under *Editing for* to give that channel an address of its own. The address is
+  read each time it is shown, so a change reaches every open case. A stored value the form cannot
+  show whole, such as one written through the API with a field the address does not have, is
+  shown as JSON text instead, so that nothing is overwritten unseen.
 - **Who pays for sending the goods back** (`returns.return_shipping_cost_bearer`) — *Not stated*
   (the default), *The customer* or *The shop*. For a consumer's withdrawal this setting decides.
   For an ordinary return, a return filed inside the free-return window is the shop's to pay, and

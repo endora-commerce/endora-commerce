@@ -29,6 +29,8 @@ import { NewsletterAudienceResolver } from './services/audience-resolver.js';
 import { NewsletterCampaignDispatchService } from './services/campaign-dispatch.service.js';
 import { NewsletterCampaignService } from './services/campaign.service.js';
 import { NewsletterSubscriberAdminService } from './services/subscriber-admin.service.js';
+import type { NewsletterErasureNotices } from './services/erasure-notice.service.js';
+import type { SubscriberErasureArchive } from './services/subscriber-consent-proofs.js';
 import { NewsletterTagService } from './services/tag.service.js';
 import { NewsletterCustomFieldService } from './services/custom-field.service.js';
 import { NewsletterAutomationService } from './services/automation.service.js';
@@ -57,6 +59,7 @@ import {
   createAutomationResumeWorker,
   createConfirmationQueue,
   createConfirmationWorker,
+  createErasureNoticeWorker,
 } from './services/queues/newsletter-queues.js';
 import type { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterSelfService } from './services/self.service.js';
@@ -159,6 +162,16 @@ export interface NewsletterModuleOptions {
    */
   registerWorker: (worker: Worker, options?: { logger?: PlatformLogger }) => void;
   /**
+   * Issue #3755 — where a deleted subscriber's consents go (the archive of e-mail consents), the notices of
+   * the erased addresses, and whether a proof would be kept now. The notices' worker is built with the
+   * others below.
+   */
+  erasure: {
+    readonly proofs: SubscriberErasureArchive;
+    readonly notices: NewsletterErasureNotices;
+    readonly proofKept: () => boolean;
+  };
+  /**
    * Feature 058 — resolves the `newsletter.email_credentials` reference into a
    * usable SMTP transport. Injected as a narrow port (Principle I); when absent
    * the registry uses the legacy `newsletter.smtp.*` settings.
@@ -205,7 +218,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
 
   const links = newsletterLinkBuilder(options.publicBaseUrl);
 
-  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus, options.accountLinks);
+  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus, options.accountLinks, options.erasure);
   const tags = new NewsletterTagService(options.emFactory, options.commandBus);
   const customFields = new NewsletterCustomFieldService(options.emFactory, options.commandBus);
   const tracking = new NewsletterTrackingService(options.emFactory);
@@ -381,6 +394,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         await scheduleAutomationRepair(automationResumeQueue);
       }
       options.registerWorker(createConfirmationWorker(options.redis, confirmationEmail), { logger: app.log });
+      options.registerWorker(createErasureNoticeWorker(options.redis, options.erasure.notices, rate), { logger: app.log });
     }
 
     // Encapsulated, not gated. `backend.ts` registers this through `ctx.routes`,

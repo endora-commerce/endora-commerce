@@ -3,6 +3,8 @@ import {
   CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   CUSTOMER_DELETION_RETENTION_DAYS_SETTING,
   DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS,
+  DEFAULT_KEPT_DATA_RETENTION_YEARS,
+  KEPT_DATA_RETENTION_YEARS_SETTING,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
@@ -34,6 +36,8 @@ export const CUSTOMER_ACCOUNTS_SETTING_CODES = {
   CONSENT_PRIVACY_POLICY_URL: 'customer_accounts.consent_privacy_policy_url',
   /** How long a deleted account can be restored. Its code dates from when `customers` owned it (issue #3955). */
   DELETION_RETENTION_DAYS: CUSTOMER_DELETION_RETENTION_DAYS_SETTING,
+  /** How long data kept after an anonymization stays, in every module that keeps some (issue #3938). */
+  KEPT_DATA_RETENTION_YEARS: KEPT_DATA_RETENTION_YEARS_SETTING,
 } as const;
 
 /**
@@ -74,6 +78,14 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'customer_accounts_deletion',
       valueType: 'number',
       defaultValue: DEFAULT_CUSTOMER_DELETION_RETENTION_DAYS,
+    },
+    {
+      code: CUSTOMER_ACCOUNTS_SETTING_CODES.KEPT_DATA_RETENTION_YEARS,
+      name: 'Retention of kept data (years)',
+      description: 'Full years, 1 to 10, for which data kept after an account is anonymized stays. Default 6.',
+      groupCode: 'customer_accounts_deletion',
+      valueType: 'number',
+      defaultValue: DEFAULT_KEPT_DATA_RETENTION_YEARS,
     },
   ],
 });
@@ -354,7 +366,10 @@ export const manifest = defineModuleManifest({
   erasureActions: ['customer_account.history_redaction_recorded', 'communication_consent_proof.expired'],
   // Issue #3915 — what the erasure passes of other modules may ask: whose an address is, and whose an Organization.
   erasurePorts: {
-    grants: { customerAccountReadPort: { reads: ['findById', 'findVerifiedByEmails', 'listFullyAnonymizedOrganizations'] } },
+    grants: {
+      consentProofArchivePort: { erases: ['archive'] },
+      customerAccountReadPort: { reads: ['findById', 'findVerifiedByEmails', 'listFullyAnonymizedOrganizations'] },
+    },
   },
   // No `ruleCheckActions` since D-300.96 (issue #2023): the two registrations
   // write the account through their child `customer_account.create`, a

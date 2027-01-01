@@ -5,6 +5,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import type { ConsentProofAddressCodec } from '../services/consent-proof-address-codec.js';
 import { archiveConsents } from '../services/consent-proof-archive.js';
+import type { ConsentProofRetentionYears } from '../services/consent-proof-retention.js';
 import { deleteAccountValueChanges } from '../services/customer-account-value-store.js';
 
 /** The name a scrubbed account's first and last name are replaced with. */
@@ -80,6 +81,8 @@ export function makeAnonymizeCustomerAccountCommand(input: {
    * then stays due.
    */
   readonly proofAddressCodec?: (() => ConsentProofAddressCodec | null) | undefined;
+  /** Issue #3938 — for how many years those proofs are kept. An account with consents is refused without it. */
+  readonly proofRetentionYears?: ConsentProofRetentionYears | undefined;
 }): Command<AnonymizeOutcome> {
   return {
     action: 'customer_account.anonymized',
@@ -137,6 +140,10 @@ export function makeAnonymizeCustomerAccountCommand(input: {
         em,
         { id: row.id, address, anonymizedAt: row.anonymizedAt },
         () => input.proofAddressCodec?.() ?? null,
+        async () => {
+          if (!input.proofRetentionYears) throw new Error('How long the proofs of consents are kept is not known.');
+          return input.proofRetentionYears();
+        },
       );
       return {
         result: { account: row, transitioned: true },

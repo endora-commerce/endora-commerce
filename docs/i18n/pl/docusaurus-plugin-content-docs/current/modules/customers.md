@@ -223,9 +223,12 @@ jest zapisywany po usunięciu, przez własną trasę modułu, a gdy usunięcie z
 wcale. `DELETE /api/v1/admin/customers/:id` nic o tych wyborach nie wie, więc integracja, która go wywołuje,
 usuwa konto i nie zmienia żadnego zapisu na newsletter.
 
-Zgody klienta na e-maile są po anonimizacji przechowywane jako dowód, przez sześć lat od końca roku, w którym się
-skończyły lub ostatnio z nich korzystano. Dowód zawiera zaszyfrowany adres e-mail klienta, więc to nadal dane
-osobowe: zob. *Zgody na e-maile* w module `customer_accounts`.
+Zgody klienta na e-maile są po anonimizacji przechowywane jako dowód, przez okres ustawiony w sklepie
+(*Okres przechowywania danych*, domyślnie 6 lat) od końca roku, w którym się
+skończyły lub ostatnio z nich korzystano. Gdy skonfigurowano klucz szyfrowania, dowód zawiera zaszyfrowany adres
+e-mail klienta, więc to nadal dane osobowe: zob. *Zgody na e-maile* w module `customer_accounts`. Okno usuwania
+mówi o tym przy kliencie, który wyraził jakąkolwiek zgodę, podając okres i to, czy adres jest przechowywany,
+tak jak podaje je `customer_accounts`.
 
 Usuwane są też uzasadnienia, które operatorzy zapisali o kliencie: powód zablokowania konta, a w
 przypadku klienta indywidualnego także powody zablokowania i odrzucenia jego organizacji
@@ -350,7 +353,7 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | `GET /api/v1/admin/customers/:id/addresses` | administrator | Tylko do odczytu: `{ organization }` — książka organizacji klienta |
 | `POST /api/v1/admin/customers/:id/vat-validate` | administrator | Walidacja numeru NIP/VAT |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | administrator | Panele historii tylko do odczytu |
-| `GET /api/v1/admin/customers/:id/communication-consents` | administrator | Tylko do odczytu: zgody klienta na e-maile, także wycofane (`customers:read`) |
+| `GET /api/v1/admin/customers/:id/communication-consents` | administrator | Tylko do odczytu: zgody klienta na e-maile, także wycofane, oraz `proofKeeping`: przez ile lat ich dowód jest przechowywany po usunięciu i czy z adresem (`customers:read`) |
 | `GET /api/v1/admin/customers/:id/history` | administrator (`customers:read`) | Historia zmian klienta, od najnowszych (`?limit&cursor`), z wartościami (zob. *Historia zmian*). `404` poza zasięgiem przedstawiciela handlowego, tak samo jak dla klienta, który nie istnieje |
 | `GET /api/v1/admin/customers/online` | administrator | Klienci obecnie online |
 

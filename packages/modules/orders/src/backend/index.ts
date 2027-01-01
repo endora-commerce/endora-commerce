@@ -25,6 +25,7 @@ import type {
   EmailDefaultsRegistryPort,
   InventoryFulfilmentPlanningPort,
   InventoryStockReadPort,
+  PermissionReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
@@ -54,11 +55,13 @@ import type {
   TaxServicePort,
   ProductDisplayModePort,
   SalesChannelAttributionRegistryPort,
+  SettingNoticeRegistryPort,
   SettingWriteValidatorRegistryPort,
   ShippingEmailRendererPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { createProductTypeRateReader, ERROR_CODES, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor, storefrontPagePathFor } from '@endora-commerce/contracts';
+import type { CustomerAccountAnonymizedEventV1, KeptDataRetentionPort } from '@endora-commerce/contracts';
+import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, createProductTypeRateReader, ERROR_CODES, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor, storefrontPagePathFor } from '@endora-commerce/contracts';
 import { createMinOrderValueValidator } from './services/min-order-value-write-validator.js';
 /**
  * Two owners' own published interfaces, each on that owner's `./ports` subpath
@@ -132,16 +135,23 @@ import { createOrderTransitionEffectHandlers } from './services/order-transition
 import { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderTransitionEffectRepairService } from './services/order-transition-effect-repair-service.js';
 import { OrderStockSettlementPreviewService } from './services/order-stock-settlement-preview-service.js';
+import { OrderStockSettlementApplyService } from './services/order-stock-settlement-apply-service.js';
 import { OrderStockSettlement } from './entities/order-stock-settlement.entity.js';
 import { OrderStockSettlementItem } from './entities/order-stock-settlement-item.entity.js';
+import { OrderStockSettlementProduct } from './entities/order-stock-settlement-product.entity.js';
 import { OrderPaymentSettlementEffectsService } from './services/order-payment-settlement-effects-port.js';
 import type { OrderPaymentSettlementEffectsPort } from '../ports/index.js';
 import { startTransitionEffectSweep } from './workers/transition-effect-sweep-worker.js';
+import { StockSettlementQueueProducer, startStockSettlementWorker } from './workers/stock-settlement-worker.js';
+import { registerStockSettlementRoutes, type StockSettlementQueue } from './routes.stock-settlement.js';
+import { OrderStockSettlementReadService } from './services/order-stock-settlement-read-service.js';
+import { createStockSettlementNotice } from './services/stock-settlement-notice.js';
+import { settlementUpperBound } from './services/stock-settlement-orders.js';
 import { ORDER_CONFIRMATION_DEFAULT } from './email-templates/order-confirmation.default.js';
 import { ADMIN_CREATED_ORDER_DEFAULT, ORDER_COMMENT_DEFAULT, REORDER_CREATED_DEFAULT } from './email-templates/secondary-defaults.js';
 import { ordersPromptTools } from './prompt-tools.js';
 import { createOrderAdminSearchProvider } from './admin-search-provider.js';
-import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
+import { orgConstraintFor, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { createOrderLineVisibility } from './services/admin-product-visibility.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
@@ -156,6 +166,11 @@ import { OrderItem } from './entities/order-item.entity.js';
 import { OrderItemGroup } from './entities/order-item-group.entity.js';
 import { OrderListSavedView } from './entities/order-list-saved-view.entity.js';
 import { OrderPlacementIntent } from './entities/order-placement-intent.entity.js';
+import { OrderKeptCustomerNote } from './entities/order-kept-customer-note.entity.js';
+import { PUT_AWAY_CUSTOMER_NOTE_ACTION } from './commands/kept-customer-note.commands.js';
+import { KeptCustomerNoteService } from './services/kept-customer-note-service.js';
+import { KEPT_CUSTOMER_NOTE_SCOPE_REASON, startKeptCustomerNotes } from './workers/kept-customer-note-worker.js';
+import { registerKeptCustomerNoteRoutes } from './routes.kept-customer-note.js';
 import { OrderStatusTransition } from './entities/order-status-transition.entity.js';
 import { OrderTransitionEffect } from './entities/order-transition-effect.entity.js';
 import { OrderExternalReference } from './entities/order-external-reference.entity.js';
@@ -212,6 +227,8 @@ import { ORDER_MERGE_PARTICIPATION_KEY, OrderMergeParticipant } from './merge/or
 
 /** What `orders` resolves from the container, and the names it owns. */
 export interface OrdersCradle {
+  /** Issue #3938 — the notes of anonymized customers. */
+  readonly keptCustomerNoteService: KeptCustomerNoteService;
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
   readonly commandBus: CommandBus;
@@ -304,6 +321,9 @@ export interface OrdersCradle {
   readonly orderStockSettings: OrderStockSettings;
   readonly orderTransitionEffectRepairService: OrderTransitionEffectRepairService;
   readonly orderStockSettlementPreviewService: OrderStockSettlementPreviewService;
+  readonly orderStockSettlementApplyService: OrderStockSettlementApplyService;
+  readonly orderStockSettlementReadService: OrderStockSettlementReadService;
+  readonly orderStockSettlementQueue: StockSettlementQueue;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
    * one module-agnostic answer, `false` in the test kit.
@@ -612,6 +632,42 @@ export function registerModule(ctx: ModuleContext): void {
         });
       })
       .singleton(),
+    // Issue #3898, part 2 — applying that preview, by the command's `--apply` and the
+    // `orders.stock_settlement` worker; gated on `inventory` the same way.
+    orderStockSettlementApplyService: ctx
+      .asFunction(({ emFactory, commandBus, auditLogService, orderStockSettings }: OrdersCradle) => {
+        const reservationApply = lazyPort<InventoryReservationApplyPort>(ctx, 'inventoryReservationApplyPort');
+        return new OrderStockSettlementApplyService({
+          emFactory,
+          commandBus,
+          history: auditLogService,
+          stockSettings: orderStockSettings,
+          isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+          reservationApply: () => reservationApply,
+        });
+      })
+      .singleton(),
+    // Issue #3898, part 3 — the screen's reads, naming products through `catalog`'s port and
+    // warehouses through `inventory`'s; and the producer its starts queue their work on.
+    orderStockSettlementReadService: ctx
+      .asFunction(({ emFactory }: OrdersCradle) => {
+        const settlementCatalog = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
+        const settlementWarehouses = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        return new OrderStockSettlementReadService({
+          emFactory,
+          productNames: async (productIds) => {
+            if (productIds.length === 0) return new Map();
+            const found = await settlementCatalog.findByIds(productIds);
+            return new Map(found.map((product) => [product.id.toLowerCase(), { name: product.name, sku: product.sku }]));
+          },
+          warehouseNames: async () =>
+            new Map((await settlementWarehouses.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
+        });
+      })
+      .singleton(),
+    orderStockSettlementQueue: ctx
+      .asFunction(({ moduleQueueRedis }: OrdersCradle) => new StockSettlementQueueProducer(moduleQueueRedis))
+      .singleton(),
   });
 
   /**
@@ -670,6 +726,31 @@ export function registerModule(ctx: ModuleContext): void {
 
   // Issues #2904, #3757 — both `degrades-without`: with either off, the figures
   // leave out what only it knows.
+  /**
+   * Issue #3938 — the notes of anonymized customers. The grant is the kernel's, closed over here and never
+   * registered in the container: the bus runs the erasure only with it. The module cannot be switched off, so
+   * its own clock is enough and it registers no `ctx.erasurePass`.
+   */
+  const noteErasure = ctx.erasureGrant(PUT_AWAY_CUSTOMER_NOTE_ACTION);
+  ctx.di.register({
+    keptCustomerNoteService: ctx
+      .asFunction(
+        ({ emFactory }: OrdersCradle) =>
+          new KeptCustomerNoteService({
+            emFactory,
+            commandBus: () => cradle().commandBus,
+            accounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            retention: lazyPort<KeptDataRetentionPort>(ctx, 'keptDataRetentionPort'),
+            erasure: noteErasure,
+          }),
+      )
+      .singleton(),
+  });
+  const keptCustomerNotes = (): KeptCustomerNoteService => cradle().keptCustomerNoteService;
+  ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
+    const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
+    await withSystemScope(KEPT_CUSTOMER_NOTE_SCOPE_REASON, () => keptCustomerNotes().putAwayForAccount(customerAccountId));
+  });
   const refundMarkFacts: OrderRefundMarkFacts = {
     payments: () => (effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null),
     returns: () =>
@@ -700,6 +781,7 @@ export function registerModule(ctx: ModuleContext): void {
             stockSettings: orderStockSettings,
             inventoryPresent: () => effectiveState.isPresent('inventory'),
             refundMarkFacts,
+            keptCustomerNotes: keptCustomerNotes(),
             channelTimeZone: (salesChannelId) =>
               salesChannelTimeZoneFor((id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId),
             log: ctx.log,
@@ -1319,6 +1401,38 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await cradle().orders(app);
 
+    await registerKeptCustomerNoteRoutes(app, {
+      emFactory: cradle().emFactory,
+      notes: keptCustomerNotes,
+      requireAdmin: cradle().requireAdmin,
+    });
+    await startKeptCustomerNotes({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      notes: keptCustomerNotes,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+    // Issue #3898, part 3 — the stock settlement screen's routes. Resolved per request, so the
+    // services and the queue are the container's at the moment of the call.
+    const settlementPermissions = lazyPort<PermissionReadPort>(ctx, 'permissionService');
+    await registerStockSettlementRoutes(app, {
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+      previews: () => cradle().orderStockSettlementPreviewService,
+      applies: () => cradle().orderStockSettlementApplyService,
+      reads: () => cradle().orderStockSettlementReadService,
+      queue: () => cradle().orderStockSettlementQueue,
+      permissionsOf: (adminUserId) => settlementPermissions.listPermissions(adminUserId),
+    });
+    app.addHook('onClose', async () => {
+      const queue = cradle().orderStockSettlementQueue;
+      if (queue instanceof StockSettlementQueueProducer) await queue.close();
+    });
+
     await registerCheckoutDraftRoutes(app, {
       store: cradle().checkoutDraftStore,
       requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
@@ -1345,6 +1459,17 @@ export function registerModule(ctx: ModuleContext): void {
       onClose: (close) => {
         app.addHook('onClose', close);
       },
+    });
+
+    // Issue #3898 — the consumer that applies a stock settlement started from the screen; attached
+    // here for the same reasons as the sweep above.
+    startStockSettlementWorker({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      settlements: cradle().orderStockSettlementApplyService,
+      previews: cradle().orderStockSettlementPreviewService,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });
   });
 
@@ -1451,6 +1576,36 @@ export function registerModule(ctx: ModuleContext): void {
     validators.register(createSentStatusValidator());
   });
 
+  /**
+   * Issue #3898, part 3 — beside `orders.stock.consume_on_sent`, the notice that leads to the stock
+   * settlement screen while orders sent before the 0.118.0 upgrade wait for one.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
+      createStockSettlementNotice({
+        isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+        seesEveryCustomer: () => orgConstraintFor().kind === 'all',
+        sentBeforeUpgrade: async () => {
+          const em = cradle().emFactory();
+          const codes = [...(await cradle().orderStockSettings.sentStatusCodes())];
+          if (codes.length === 0) return false;
+          const upperBound = await settlementUpperBound(em, new Date());
+          const [row] = await em.execute<Array<{ found: boolean }>>(
+            `select exists(select 1 from "orders" where "placed_at" < ? and "status" in (select jsonb_array_elements_text(?::jsonb))) as "found"`,
+            [upperBound, JSON.stringify(codes)],
+          );
+          return row?.found === true;
+        },
+        settled: async () => {
+          const [row] = await cradle()
+            .emFactory()
+            .execute<Array<{ found: boolean }>>(`select exists(select 1 from "order_stock_settlements" where "status" = 'finished') as "found"`);
+          return row?.found === true;
+        },
+      }),
+    );
+  });
+
   ctx.onBoot(() => {
     const registry = cradle().promptActionToolRegistry;
     for (const tool of ordersPromptTools({
@@ -1508,6 +1663,7 @@ export const entities = [
   OrderComment,
   OrderItem,
   OrderItemGroup,
+  OrderKeptCustomerNote,
   OrderListSavedView,
   OrderOverpaymentReturn,
   OrderPlacementIntent,
@@ -1517,5 +1673,6 @@ export const entities = [
   OrderStatus,
   OrderStockSettlement,
   OrderStockSettlementItem,
+  OrderStockSettlementProduct,
   Order,
 ];

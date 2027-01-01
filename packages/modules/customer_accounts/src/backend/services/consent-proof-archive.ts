@@ -10,7 +10,7 @@ import type { ConsentProofArchivePort } from '../../ports/index.js';
 import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
 import { CustomerCommunicationConsentProof } from '../entities/customer-communication-consent-proof.entity.js';
 import type { ConsentProofAddressCodec } from './consent-proof-address-codec.js';
-import { consentProofDeleteAfter } from './consent-proof-retention.js';
+import { consentProofDeleteAfter, type ConsentProofRetentionYears } from './consent-proof-retention.js';
 
 /**
  * Moves an account's consents to the proof archive, on the transaction of its anonymisation
@@ -23,6 +23,7 @@ export async function archiveConsents(
   em: EntityManager,
   account: { readonly id: string; readonly address: string; readonly anonymizedAt: Date },
   addressCodec: () => ConsentProofAddressCodec | null,
+  retentionYears: ConsentProofRetentionYears,
 ): Promise<{ readonly count: number; readonly addressKept: boolean }> {
   // command-coverage-ignore: runs inside the anonymisation Command, on its transaction, which writes the one
   // audit entry; it has no other caller.
@@ -32,6 +33,7 @@ export async function archiveConsents(
     { orderBy: { id: 'asc' }, lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
   );
   if (consents.length === 0) return { count: 0, addressKept: false };
+  const years = await retentionYears();
   const codec = addressCodec();
   for (const consent of consents) {
     const endedAt = consent.withdrawnAt ?? account.anonymizedAt;
@@ -54,7 +56,7 @@ export async function archiveConsents(
         lastEmailAt: consent.lastEmailAt ?? null,
         addressEnvelope: codec?.seal(account.address, consent.id) ?? null,
         archivedAt: account.anonymizedAt,
-        deleteAfter: consentProofDeleteAfter(endedAt, consent.lastEmailAt ?? null),
+        deleteAfter: consentProofDeleteAfter(endedAt, consent.lastEmailAt ?? null, years),
       }),
     );
   }
@@ -73,6 +75,7 @@ const NOTHING = { archived: 0, alreadyArchived: 0, proofs: [], latestDeleteAfter
 
 export function createConsentProofArchivePort(
   addressCodec: () => ConsentProofAddressCodec | null,
+  retentionYears: ConsentProofRetentionYears,
 ): ConsentProofArchivePort {
   /** The codec, or why there is none. A key that cannot be used is a reason here, not an error. */
   const codecOrReason = ():
@@ -115,6 +118,7 @@ export function createConsentProofArchivePort(
         }
       }
       if (kept.length === 0) return { ...NOTHING, notArchived, reason };
+      const years = await retentionYears();
       const archivedAt = new Date();
       const rows = kept.map((record) => ({
         id: record.proofId,
@@ -139,7 +143,7 @@ export function createConsentProofArchivePort(
         // Sealed as the search compares it, as the anonymisation seals an account's.
         addressEnvelope: codec?.seal(normalizeEmailAddress(record.address), record.proofId) ?? null,
         archivedAt,
-        deleteAfter: consentProofDeleteAfter(record.endedAt, record.lastEmailAt),
+        deleteAfter: consentProofDeleteAfter(record.endedAt, record.lastEmailAt, years),
       }));
       const inserted = await em
         .createQueryBuilder(CustomerCommunicationConsentProof)

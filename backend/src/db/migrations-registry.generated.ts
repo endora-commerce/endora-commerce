@@ -374,6 +374,7 @@ import { Migration20261227T012515NewsletterCampaignSendClaim } from '@endora-com
 import { Migration20261227T150000NewsletterConsentChannelAndLanguage } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261227T210000NewsletterCampaignAudienceFilters } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261228T051417NewsletterAutomationRunSubscriberIdx } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261231T175109NewsletterErasureNotices } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -411,6 +412,7 @@ import { Migration20261227T200000OrdersBuyerAtPlacement } from '@endora-commerce
 import { Migration20261229T120000OrdersOverpaymentReturns } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261229T214530OrdersStockConsumeEffect } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261231T113117OrdersStockSettlements } from '@endora-commerce/mod-orders/migrations';
+import { Migration20270101T090000OrdersKeptCustomerNotes } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -995,6 +997,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20261227T150000NewsletterConsentChannelAndLanguage),
   migration('newsletter', Migration20261227T210000NewsletterCampaignAudienceFilters),
   migration('newsletter', Migration20261228T051417NewsletterAutomationRunSubscriberIdx),
+  migration('newsletter', Migration20261231T175109NewsletterErasureNotices),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),
@@ -1032,6 +1035,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261229T120000OrdersOverpaymentReturns),
   migration('orders', Migration20261229T214530OrdersStockConsumeEffect),
   migration('orders', Migration20261231T113117OrdersStockSettlements),
+  migration('orders', Migration20270101T090000OrdersKeptCustomerNotes),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),

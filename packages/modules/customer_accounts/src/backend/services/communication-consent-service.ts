@@ -10,6 +10,7 @@ import {
   type CommunicationConsentGrantInput,
   type CommunicationConsentKey,
   type CommunicationConsentPort,
+  type CommunicationConsentProofKeeping,
   type CommunicationConsentPurpose,
   type CommunicationConsentRecord,
   type CommunicationConsentScope,
@@ -30,6 +31,8 @@ import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
 import type { CommunicationConsentPurposeRegistry } from './communication-consent-purpose-registry.js';
 import type { CommunicationConsentSender, CommunicationConsentSenders } from './communication-consent-sender.js';
+import type { ConsentProofAddressCodec } from './consent-proof-address-codec.js';
+import { consentProofKeeping, type ConsentProofRetentionYears } from './consent-proof-retention.js';
 import type { ConsentWithdrawalLinks } from './consent-withdrawal-links.js';
 
 /**
@@ -63,6 +66,10 @@ export interface CommunicationConsentServiceDeps {
   readonly links: ConsentWithdrawalLinks;
   /** A message of another module's bundle, in the reader's language. */
   readonly translate: (moduleId: string, key: string, language: string) => Promise<string>;
+  /** The proof archive's key, read per use: whether a proof keeps the address (issue #3755). */
+  readonly proofAddressCodec: () => ConsentProofAddressCodec | null;
+  /** For how many years a proof is kept (issue #3938). */
+  readonly proofRetentionYears: ConsentProofRetentionYears;
 }
 
 interface OfferedWording extends CommunicationConsentWording {
@@ -199,7 +206,12 @@ export class CommunicationConsentService implements CommunicationConsentPort {
         text: row.text,
       })),
     );
-    return { consents, offered: this.deps.purposes.offered() };
+    const proofKeeping = await this.proofKeeping();
+    return { consents, offered: this.deps.purposes.offered(), ...(proofKeeping ? { proofKeeping } : {}) };
+  }
+
+  proofKeeping(): Promise<CommunicationConsentProofKeeping | null> {
+    return consentProofKeeping(this.deps.proofAddressCodec, this.deps.proofRetentionYears);
   }
 
   async history(customerAccountId: string, language: string): Promise<readonly CommunicationConsentRecord[]> {

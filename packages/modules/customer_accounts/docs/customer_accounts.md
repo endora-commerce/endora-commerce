@@ -384,6 +384,18 @@ setting cannot be read, nothing is anonymized and the next run tries again.
 The schedule runs on the queue `customer_accounts.anonymization-sweep`. At its first start a worker removes the
 queue of releases before 0.119.0, `customers.anonymization.sweep`, with its schedule.
 
+## Retention of kept data {#kept-data-retention}
+
+Some records stay after an anonymization because the shop may have to answer for them, for example the note a
+customer typed on an order. The setting `customer_accounts.kept_data_retention_years` (*Retention of kept data*,
+group *Deleted customer accounts*) says for how many full years they are kept, counted from the end of the year
+in which the matter ended. It takes whole years from 1 to 10 and is 6 by default. Like the restore period, the
+value for all channels, or else the one of the default channel, counts.
+
+*Orders* reads it for these notes (see its guide), and the archive of *Proofs of e-mail consents* below for the
+proofs of accounts and newsletter subscribers. Changing it does not move the deletion date of a proof that is
+in the archive already. Code reads it through `keptDataRetentionPort.years()`, which fails when there is no usable value: then delete nothing.
+
 ## Preferred language
 
 Every account can record the language its owner reads, as
@@ -523,7 +535,7 @@ from one of them stops the link for everyone.
 
 | Verb + Path | Purpose |
 | --- | --- |
-| `GET /api/v1/me/communication-consents` | The signed-in customer's consents that are not withdrawn, each with its `id` and the name of its shop, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off |
+| `GET /api/v1/me/communication-consents` | The signed-in customer's consents that are not withdrawn, each with its `id` and the name of its shop, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off. `proofKeeping` is `{ years, addressKept }`: for how many years a proof would be kept and whether with the address, as in [Proofs of e-mail consents](#consent-proofs) |
 | `DELETE /api/v1/me/communication-consents/:consentId` | Withdraw one, `204`; the same when it has ended already. `404` for an unknown id and for another customer's |
 | `POST /api/v1/communication-consents/withdraw` | Withdraw by the link's `token`, no sign-in, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` for a link that no longer works |
 | `POST /api/v1/communication-consents/withdraw/check` | What the route above would answer; writes nothing |
@@ -547,14 +559,34 @@ screen shows those as *not recorded*.
   anonymisation of an account with consents back until it is corrected. When you change the key, run
   `settings reencrypt-secrets`, as *Encryption keys and re-encryption* in the operations guide describes: it covers these addresses too. An address
   whose key is lost cannot be read again.
-- **A proof is kept for six years** after the end of the calendar year in which the consent ended or, if later,
+- **A proof is kept for the shop's period**, *Retention of kept data* (6 years by default, see
+  [above](#kept-data-retention)), after the end of the calendar year in which the consent ended or, if later,
   its last e-mail was sent. A daily job then deletes it. A consent that ended in the last hours of a year may be
   kept for a year longer, because the year ends at a different moment in each time zone. The job runs whether
-  or not `customers` is on.
+  or not `customers` is on. The date is set when the proof is archived, by the period in force then. When the
+  setting cannot be read, nothing is archived or anonymised, and the next run tries again.
 - **A proof is still personal data.** Until its proofs are deleted, an anonymised customer who had agreed to
   e-mails can be identified from them. Say so in your record of processing activities and your privacy policy.
 - **Accounts anonymised and newsletter subscribers deleted before proofs were kept have none.** Their consents
   were deleted.
+
+**Where the customer and the operator read this.** Nothing is sent when an account is deleted, so both are told
+beforehand, in the words of the two points above: how long the proof is kept, counted from the end of the year,
+and whether it keeps the address, which it does only under a usable key.
+
+- The customer reads it under the introduction of **E-mail consents** in their account, while they have at
+  least one consent.
+- The operator reads it in the confirmation of **Delete** on the customer's page, when the customer has given
+  at least one consent, withdrawn ones included.
+- Both take the period and whether the address is kept from the backend's answer, the field `proofKeeping` of
+  `GET /api/v1/me/communication-consents` above and of the customer's consents in `customers`, and say nothing
+  about the proof where it is absent.
+
+**Upgrading a storefront of your own.** Shops keep their own copy of the storefront, so the paragraph reaches
+yours only when you copy it: the paragraph after the introduction and the function `proofKeepingNotice` in
+`app/(account)/account/communication-consents/page.tsx`, and the keys `communicationConsents.list.proofKept.*`
+in `lib/i18n/messages/communication-consents.ts`, in English and Polish. The period is a plural group, so
+keep its four forms.
 
 **To find a proof**, open **Proofs of e-mail consents** from the command palette (⌘K or Ctrl+K). It is not in
 the sidebar. Search by the e-mail address, which finds both kinds of proof, or by the number of the order the

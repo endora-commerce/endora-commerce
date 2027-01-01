@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { AdminCustomerCommunicationConsentsResponse, CommunicationConsentProofKeeping } from '@endora-commerce/contracts';
 import { ConfirmWithChoicesDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 
@@ -27,13 +28,23 @@ export function DeleteCustomerDialog({
   onDeleted,
 }: DeleteCustomerDialogProps): ReactNode {
   const t = useTranslation('customers');
+  const { tPlural } = useTranslationContext();
+  const keeping = useConsentProofKeeping(customerId);
+  const message = t('detail.confirm.delete.message', { name, email });
   return (
     <ConfirmWithChoicesDialog
       recordId={customerId}
       hostModule="customers"
       question={{
         title: t('detail.confirm.delete.title', { name }),
-        message: t('detail.confirm.delete.message', { name, email }),
+        message:
+          keeping === null
+            ? message
+            : `${message} ${tPlural(
+                'customers',
+                keeping.addressKept ? 'detail.confirm.delete.consentProof.address' : 'detail.confirm.delete.consentProof.noAddress',
+                keeping.years,
+              )}`,
         confirmLabel: t('detail.confirm.delete.action'),
         confirmAnywayLabel: t('detail.confirm.delete.anyway'),
       }}
@@ -57,4 +68,29 @@ export function DeleteCustomerDialog({
       onDone={onDeleted}
     />
   );
+}
+
+/**
+ * Issue #3755 — how the record of the customer's e-mail consents is kept after the deletion, as
+ * `customer_accounts` states it through this module's own route. `null` for a customer who never gave a
+ * consent, from a backend that states nothing, and while or where it cannot be read: the dialog then names
+ * no period rather than a wrong one.
+ */
+function useConsentProofKeeping(customerId: string): CommunicationConsentProofKeeping | null {
+  const [keeping, setKeeping] = useState<CommunicationConsentProofKeeping | null>(null);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve()
+      .then(() =>
+        apiClient.get<AdminCustomerCommunicationConsentsResponse>(`/api/v1/admin/customers/${customerId}/communication-consents`),
+      )
+      .then((answer) => {
+        if (live) setKeeping(answer.data.length > 0 ? (answer.proofKeeping ?? null) : null);
+      })
+      .catch(() => undefined);
+    return (): void => {
+      live = false;
+    };
+  }, [customerId]);
+  return keeping;
 }

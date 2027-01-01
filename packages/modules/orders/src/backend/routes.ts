@@ -85,6 +85,7 @@ import type { OrderCommentService } from './services/order-comment-service.js';
 import type { OrderComment } from './entities/order-comment.entity.js';
 import type { OrderComment as OrderCommentView } from '@endora-commerce/contracts';
 import type { OrderReorderService } from './services/order-reorder-service.js';
+import type { KeptCustomerNoteService } from './services/kept-customer-note-service.js';
 import type { OrderAmountDueService } from './services/order-amount-due-service.js';
 import type { OrderOverpaymentReturnService } from './services/order-overpayment-return-service.js';
 import type { OrderRefundMarkService } from './services/order-refund-mark-service.js';
@@ -125,6 +126,8 @@ export interface OrdersDeps {
   orderRefundMarkService: OrderRefundMarkService;
   /** Issue #3757 — what settled returns left to pay. */
   orderAmountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>;
+  /** Issue #3938 — whether a customer's note of the order was put away. */
+  keptCustomerNotes: Pick<KeptCustomerNoteService, 'of'>;
   /** Issue #3765 — what an operator gave back of a payment above the lowered amount. */
   orderOverpaymentReturns: Pick<OrderOverpaymentReturnService, 'record' | 'withdraw'>;
   /** Issue #3841 — which statuses count as sent, and whether sent pieces leave the stock. */
@@ -1334,6 +1337,8 @@ export async function registerOrderRoutes(
         // org-scoped too, so a scoped admin reads only their own.
         externalReferences: (await listExternalReferenceRows(em, order.id)).map(toAdminExternalReference),
       };
+      const keptCustomerNote = await deps.keptCustomerNotes.of(order);
+      if (keptCustomerNote) data.keptCustomerNote = keptCustomerNote;
       return { data };
     },
   );

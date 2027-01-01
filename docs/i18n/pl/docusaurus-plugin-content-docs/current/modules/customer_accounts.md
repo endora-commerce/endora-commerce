@@ -374,6 +374,19 @@ ustawienia nie da się odczytać, nic nie jest anonimizowane, a następny przebi
 Harmonogram działa w kolejce `customer_accounts.anonymization-sweep`. Przy pierwszym uruchomieniu worker usuwa
 kolejkę wydań sprzed 0.119.0, `customers.anonymization.sweep`, razem z jej harmonogramem.
 
+## Okres przechowywania danych {#kept-data-retention}
+
+Część zapisów zostaje po anonimizacji, bo sklep może musieć się z nich rozliczyć, na przykład notatka, którą
+klient wpisał w zamówieniu. Ustawienie `customer_accounts.kept_data_retention_years` (*Okres przechowywania
+danych*, grupa *Usunięte konta klientów*) mówi, przez ile pełnych lat są przechowywane, licząc od
+końca roku, w którym sprawa się zakończyła. Przyjmuje pełne lata od 1 do 10, domyślnie 6. Jak przy okresie
+przywracania, liczy się wartość dla wszystkich kanałów, a w jej braku wartość kanału domyślnego.
+
+Korzysta z niego moduł *Zamówienia* dla tych notatek (zobacz jego przewodnik) oraz opisane niżej archiwum
+dowodów zgód na e-maile, dla kont i subskrybentów newslettera. Zmiana okresu nie przesuwa daty usunięcia
+dowodu, który już jest w archiwum. Kod odczytuje je przez `keptDataRetentionPort.years()`, który zgłasza błąd, gdy nie ma użytecznej wartości:
+wtedy nie usuwaj niczego.
+
 ## Preferowany język
 
 Każde konto może zapisać język, w którym czyta jego właściciel, jako
@@ -512,7 +525,7 @@ od jednego z nich blokuje link wszystkim.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
-| `GET /api/v1/me/communication-consents` | Niewycofane zgody zalogowanego klienta, każda z `id` i nazwą sklepu, oraz informacja, czy włączony jest moduł, który o zgodę prosi (`offered`). `label` ma wartość `null`, gdy moduł danej zgody jest wyłączony |
+| `GET /api/v1/me/communication-consents` | Niewycofane zgody zalogowanego klienta, każda z `id` i nazwą sklepu, oraz informacja, czy włączony jest moduł, który o zgodę prosi (`offered`). `label` ma wartość `null`, gdy moduł danej zgody jest wyłączony. `proofKeeping` to `{ years, addressKept }`: przez ile lat dowód byłby przechowywany i czy z adresem, jak w części [Dowody zgód na e-maile](#consent-proofs) |
 | `DELETE /api/v1/me/communication-consents/:consentId` | Wycofanie jednej zgody, `204`; tak samo, gdy już się skończyła. `404` dla nieznanego identyfikatora i dla zgody innego klienta |
 | `POST /api/v1/communication-consents/withdraw` | Wycofanie za pomocą `token` z linku, bez logowania, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` dla linku, który już nie działa |
 | `POST /api/v1/communication-consents/withdraw/check` | Odpowiedź, której udzieliłaby trasa powyżej; niczego nie zapisuje |
@@ -536,15 +549,35 @@ jako *nie zapisano*.
   wstrzymuje anonimizację konta ze zgodami do czasu poprawienia. Po zmianie klucza uruchom
   `settings reencrypt-secrets`, zgodnie ze stroną *Klucze szyfrowania i ponowne szyfrowanie* w przewodniku operacyjnym: polecenie obejmuje też te adresy. Adresu,
   którego klucz przepadł, nie da się już odczytać.
-- **Dowód jest przechowywany przez sześć lat** od końca roku kalendarzowego, w którym zgoda się skończyła albo,
+- **Dowód jest przechowywany przez okres ustawiony w sklepie**, *Okres przechowywania danych* (domyślnie 6 lat,
+  zobacz [wyżej](#kept-data-retention)), od końca roku kalendarzowego, w którym zgoda się skończyła albo,
   jeśli to później, wysłano na jej podstawie ostatni e-mail. Potem usuwa go codzienne zadanie. Zgoda, która
   skończyła się w ostatnich godzinach roku, może być przechowywana o rok dłużej, bo w każdej strefie czasowej
   rok kończy się w innym momencie. Zadanie działa niezależnie od tego, czy moduł `customers` jest włączony.
+  Datę ustala się przy zapisie dowodu, według okresu, który wtedy obowiązuje. Gdy ustawienia nie da się
+  odczytać, nic nie jest archiwizowane ani anonimizowane, a następny przebieg próbuje ponownie.
 - **Dowód to nadal dane osobowe.** Dopóki dowody nie zostaną usunięte, zanonimizowanego klienta, który zgodził
   się na e-maile, można na ich podstawie zidentyfikować. Uwzględnij to w rejestrze czynności przetwarzania i w
   polityce prywatności.
 - **Konta zanonimizowane i subskrybenci newslettera usunięci, zanim zaczęto przechowywać dowody, nie mają
   ich.** Ich zgody zostały usunięte.
+
+**Gdzie czytają o tym klient i operator.** Przy usunięciu konta nic nie jest wysyłane, dlatego obaj dowiadują
+się o tym wcześniej, słowami dwóch punktów powyżej: jak długo dowód jest przechowywany, licząc od końca roku, i
+czy zawiera adres, co ma miejsce tylko przy działającym kluczu.
+
+- Klient czyta to pod wstępem strony **Zgody na e-maile** na swoim koncie, gdy ma co najmniej jedną zgodę.
+- Operator czyta to w potwierdzeniu **Usuń** na stronie klienta, gdy klient wyraził co najmniej jedną zgodę,
+  także wycofaną.
+- Okres i to, czy adres jest przechowywany, oba miejsca biorą z odpowiedzi backendu, z pola `proofKeeping`
+  w `GET /api/v1/me/communication-consents` powyżej i w zgodach klienta w module `customers`; gdy go brak, nie
+  mówią o dowodzie nic.
+
+**Aktualizacja własnego storefrontu.** Sklep ma własną kopię storefrontu, więc akapit trafi do niego dopiero po
+skopiowaniu: akapit po wstępie i funkcja `proofKeepingNotice` w
+`app/(account)/account/communication-consents/page.tsx` oraz klucze `communicationConsents.list.proofKept.*`
+w `lib/i18n/messages/communication-consents.ts`, po angielsku i po polsku. Okres jest grupą form liczby
+mnogiej, więc zachowaj wszystkie cztery formy.
 
 **Aby znaleźć dowód**, otwórz **Dowody zgód na e-maile** z palety poleceń (⌘K lub Ctrl+K). Nie ma ich w menu
 bocznym. Szukaj po adresie e-mail, co znajduje oba rodzaje dowodów, albo po numerze zamówienia, przy którym

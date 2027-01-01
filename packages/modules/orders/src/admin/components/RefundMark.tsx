@@ -3,7 +3,7 @@ import { orderRefundMarkSchema, type OrderRefundMark } from '@endora-commerce/co
 import { ApiError, apiClient, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button } from '@endora-commerce/admin-kit/ui';
 import type { useConfirmDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
 /**
  * The *refunded* mark an operator sets by hand (issue #2904): the figures it is
@@ -59,6 +59,7 @@ function LoadFailed({ message, retry }: { message: string; retry: () => void }):
 
 /** What the order received and gave back, inside the confirm step of the mark. */
 export function RefundMarkFigures({ orderId }: { orderId: string }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('orders');
   const { mark, failed, retry } = useRefundMark(orderId);
   if (failed) return <LoadFailed message={t('refundMark.loadFailed')} retry={retry} />;
@@ -86,7 +87,7 @@ export function RefundMarkFigures({ orderId }: { orderId: string }): ReactNode {
         {rows.map((row) => (
           <div key={row.key} className={row.strong ? 'flex justify-between gap-4 font-medium' : 'flex justify-between gap-4'}>
             <dt>{t(`refundMark.figure.${row.key}`)}</dt>
-            <dd className="tabular-nums">{formatMoney(Number(row.amount), mark.currency)}</dd>
+            <dd className="tabular-nums">{formatMoney(Number(row.amount), mark.currency, language)}</dd>
           </div>
         ))}
       </dl>

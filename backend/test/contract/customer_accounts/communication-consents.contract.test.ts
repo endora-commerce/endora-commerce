@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  DEFAULT_KEPT_DATA_RETENTION_YEARS,
   adminCustomerCommunicationConsentsResponseSchema,
   myCommunicationConsentsResponseSchema,
   type CommunicationConsentPort,
@@ -42,6 +43,7 @@ const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const OTHER = { b2b_session: 'stub-customer-session-other-org' };
 /** The storefront server, as the trusted-proxy configuration names it. */
 const STOREFRONT_PEER = '10.215.0.1';
+const KEY = 'SETTINGS_SECRET_ENCRYPTION_KEY';
 
 interface ConsentRow extends Record<string, unknown> {
   id: string;
@@ -144,6 +146,27 @@ describe('the communication-consent register over HTTP', () => {
         { id: (await rowsOf())[0]!.id, shopName: expect.any(String) as string, purposeCode: PURPOSE, label: 'Newsletter', grantedAt: expect.any(String) as string, source: 'account', text: TEXT },
       ]);
       expect(consentsOf(await list(OTHER)).consents).toEqual([]);
+    });
+
+    /** Issue #3755 — the account page says how the proof of the consents is kept after a deletion. */
+    describe('is told how the proof of the consents is kept', () => {
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
+      it('for the archive’s period, with the address under a key', async () => {
+        vi.stubEnv(KEY, randomBytes(32).toString('base64'));
+        expect(consentsOf(await list()).proofKeeping).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: true });
+      });
+
+      it('without the address when no key is configured, or the one configured cannot be used', async () => {
+        vi.stubEnv(KEY, '');
+        expect(consentsOf(await list()).proofKeeping).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: false });
+        vi.stubEnv(KEY, 'not-a-key');
+        const res = await list();
+        expect(res.statusCode, res.body).toBe(200);
+        expect(consentsOf(res).proofKeeping).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: false });
+      });
     });
 
     it('withdraws their own, once; another customer’s id is not found, and neither is an unknown one', async () => {
@@ -420,6 +443,19 @@ describe('the communication-consent register over HTTP', () => {
           privacyPolicyUrl: TEST_CONSENT_SENDER.privacyPolicyUrl,
           lastEmailAt: null,
         });
+      }
+    });
+
+    it('is told how their proof is kept after a deletion, with the address only under a key (issue #3755)', async () => {
+      vi.stubEnv(KEY, randomBytes(32).toString('base64'));
+      try {
+        const kept = adminCustomerCommunicationConsentsResponseSchema.parse((await read()).json()).proofKeeping;
+        expect(kept).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: true });
+        vi.stubEnv(KEY, '');
+        const unkept = adminCustomerCommunicationConsentsResponseSchema.parse((await read()).json()).proofKeeping;
+        expect(unkept).toEqual({ years: DEFAULT_KEPT_DATA_RETENTION_YEARS, addressKept: false });
+      } finally {
+        vi.unstubAllEnvs();
       }
     });
 

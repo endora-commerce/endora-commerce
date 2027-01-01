@@ -75,6 +75,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { createBusinessIdGenerator } from './services/business-id-generator.js';
 import { registerOrderRoutes } from './routes.js';
+import type { KeptCustomerNoteService } from './services/kept-customer-note-service.js';
 import { OrderAmountDueService } from './services/order-amount-due-service.js';
 import { OrderOverpaymentReturnService } from './services/order-overpayment-return-service.js';
 import { OrderRefundMarkService, type OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
@@ -399,6 +400,7 @@ export interface OrdersModuleOptions {
   inventoryPresent?: () => boolean;
   /** Issue #2904 — what the *refunded* mark is judged against, from `payments` and `returns`. */
   refundMarkFacts: OrderRefundMarkFacts;
+  keptCustomerNotes: Pick<KeptCustomerNoteService, 'of'>;
   /** The zone a sales channel reads its dates in (issue #3765). */
   channelTimeZone: (salesChannelId: string) => Promise<string>;
   /** The module's logger; the transition engine warns through it. */
@@ -728,6 +730,7 @@ export function commerceModule(options: OrdersModuleOptions) {
         amountDue: orderAmountDue,
       }),
       orderAmountDue,
+      keptCustomerNotes: options.keptCustomerNotes,
       ...(options.stockSettings ? { orderStockSettings: options.stockSettings } : {}),
       ...(options.inventoryPresent ? { inventoryPresent: options.inventoryPresent } : {}),
       orderOverpaymentReturns: new OrderOverpaymentReturnService({

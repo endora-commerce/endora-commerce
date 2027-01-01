@@ -155,6 +155,8 @@ describe('the committed platform’s transitive tenancy chains', () => {
         'OrderComment',
         'OrderItem',
         'OrderItemGroup',
+        // Issue #3938 — the note of an anonymised customer, kept apart from its order.
+        'OrderKeptCustomerNote',
         'OrderOverpaymentReturn',
         'QuoteRequestAccountPolicy',
         'QuoteRequestCustomerErasure',
@@ -182,6 +184,7 @@ describe('the committed platform’s transitive tenancy chains', () => {
       ['QuoteRequestSeparator', 'QuoteRequest', 'quoteRequestId'],
       ['OrderItemGroup', 'Order', 'orderId'],
       ['OrderComment', 'Order', 'orderId'],
+      ['OrderKeptCustomerNote', 'Order', 'orderId'],
       ['OrderOverpaymentReturn', 'Order', 'orderId'],
       ['QuoteRequestItem', 'QuoteRequest', 'quoteRequestId'],
       ['OrderItem', 'Order', 'orderId'],

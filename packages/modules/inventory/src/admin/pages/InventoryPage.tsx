@@ -11,7 +11,7 @@ import type {
   InventoryLandingKpis,
   StockLevelRow,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient, usePageSizePreference, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, usePageSizePreference, useSurfaceVisibility, formatNumber } from '@endora-commerce/admin-kit/lib';
 import {
   FilterChip,
   ListPage,
@@ -21,7 +21,7 @@ import {
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
 import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { cn } from '@endora-commerce/admin-kit/lib';
 import { productInventoryHref, stockDisplayBandLabels, stockDisplayBandTone } from '../lib/labels.js';
 import { LastStockSync } from '../components/LastStockSync.js';
@@ -50,6 +50,7 @@ interface KpiResponse {
  * the rows on screen (`busy`) — the skeleton is for the first load.
  */
 export function InventoryPage(): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('core');
   /**
    * The screen's own gate (2026-08-29), on the codes its routes now enforce.
@@ -187,8 +188,8 @@ export function InventoryPage(): ReactNode {
           <>
             {/* Issue #1492 (CAT-17): kit cards and Tailwind spacing. */}
             <dl className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat label={t('inventory.stat.tracked')} value={(kpis?.totalProductsTracked ?? 0).toLocaleString()} />
-              <Stat label={t('inventory.stat.totalOnHand')} value={(kpis?.totalOnHand ?? 0).toLocaleString()} />
+              <Stat label={t('inventory.stat.tracked')} value={formatNumber(kpis?.totalProductsTracked ?? 0, language)} />
+              <Stat label={t('inventory.stat.totalOnHand')} value={formatNumber(kpis?.totalOnHand ?? 0, language)} />
               <Stat label={t('inventory.stat.outOfStock')} value={String(kpis?.outOfStockCount ?? 0)} tone="danger" />
               <Stat label={t('inventory.stat.lowStock')} value={String(kpis?.lowStockCount ?? 0)} tone="warn" />
             </dl>
@@ -202,7 +203,7 @@ export function InventoryPage(): ReactNode {
                     {kpis.perWarehouseTotals.map((row) => (
                       <div key={row.warehouseId}>
                         <dt className="text-xs uppercase text-muted-foreground">{row.warehouseCode}</dt>
-                        <dd className="text-xl font-semibold tabular-nums">{row.onHand.toLocaleString()}</dd>
+                        <dd className="text-xl font-semibold tabular-nums">{formatNumber(row.onHand, language)}</dd>
                       </div>
                     ))}
                   </dl>
@@ -297,27 +298,27 @@ export function InventoryPage(): ReactNode {
               id: 'onHand',
               header: t('inventory.column.cumulativeOnHand'),
               className: 'text-right font-semibold tabular-nums',
-              render: (r) => r.cumulativeOnHand.toLocaleString(),
+              render: (r) => formatNumber(r.cumulativeOnHand, language),
             },
             // Issue #3841 — an order's pieces stay reserved, and on hand, after it is sent.
             {
               id: 'reservedNotSent',
               header: t('inventory.column.reservedNotSent'),
               className: 'text-right tabular-nums',
-              render: (r) => r.cumulativeReservedNotSent.toLocaleString(),
+              render: (r) => formatNumber(r.cumulativeReservedNotSent, language),
             },
             {
               id: 'reservedSent',
               header: t('inventory.column.reservedSent'),
               className: 'text-right tabular-nums',
-              render: (r) => r.cumulativeReservedSent.toLocaleString(),
+              render: (r) => formatNumber(r.cumulativeReservedSent, language),
             },
             {
               id: 'available',
               header: t('inventory.column.available'),
               className: 'text-right tabular-nums',
               render: (r) => (
-                <span className={r.cumulativeAvailable < 0 ? 'text-destructive' : undefined}>{r.cumulativeAvailable.toLocaleString()}</span>
+                <span className={r.cumulativeAvailable < 0 ? 'text-destructive' : undefined}>{formatNumber(r.cumulativeAvailable, language)}</span>
               ),
             },
             {
@@ -328,7 +329,7 @@ export function InventoryPage(): ReactNode {
                 <div className="flex flex-wrap gap-2">
                   {r.perWarehouse.map((w) => (
                     <span key={w.warehouseId} className="b2b-badge" title={w.warehouseId}>
-                      {w.warehouseCode}: {w.onHand.toLocaleString()}
+                      {w.warehouseCode}: {formatNumber(w.onHand, language)}
                     </span>
                   ))}
                 </div>

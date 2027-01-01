@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { EChart } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { formatMoney } from '@endora-commerce/admin-kit/lib';
 import type { PromotionStatsGroupBy, PromotionUsageStats } from '@endora-commerce/contracts';
 import { promotionsClient } from '../api/promotions-client.js';
@@ -12,6 +12,7 @@ import { promotionsClient } from '../api/promotions-client.js';
  * by the chosen dimension, rendered with the shared ECharts wrapper.
  */
 export const PromotionStatsPage = (): ReactNode => {
+  const { language } = useTranslationContext();
   const t = useTranslation('core');
   const { id } = useParams<{ id: string }>();
   const [groupBy, setGroupBy] = useState<PromotionStatsGroupBy>('organization');
@@ -51,7 +52,7 @@ export const PromotionStatsPage = (): ReactNode => {
             <CardTitle>{t('promotionStats.totalDiscount')}</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tabular-nums">
-            {formatMoney(data?.totalDiscount ?? 0, data?.currency ?? 'PLN')}
+            {formatMoney(data?.totalDiscount ?? 0, data?.currency ?? 'PLN', language)}
           </CardContent>
         </Card>
       </div>

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { CommandBus } from '@endora-commerce/platform/commands';
@@ -10,6 +11,7 @@ import { CustomerCommunicationConsent } from '../entities/customer-communication
 import { CommunicationConsentPurposeRegistry } from './communication-consent-purpose-registry.js';
 import { CommunicationConsentService, consentWordingHash } from './communication-consent-service.js';
 import { createConsentWithdrawalLinks, type ConsentLinkSeal } from './consent-withdrawal-links.js';
+import { ConsentProofAddressCodec } from './consent-proof-address-codec.js';
 
 /**
  * The register's port and its two Commands on the real `CommandBus` over in-memory rows
@@ -100,6 +102,7 @@ function harness() {
   const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: () => undefined };
   let present = true;
   let text = TEXT;
+  let codec: () => ConsentProofAddressCodec | null = () => null;
   const resolveText = vi.fn(async (_shown: CommunicationConsentTextScope) => text);
   const translate = vi.fn(async (_moduleId: string, key: string, _language: string) =>
     key === 'communicationConsents.notice' ? 'SENTINEL-NOTICE The controller is {company}' : 'Review requests',
@@ -129,6 +132,8 @@ function harness() {
     },
     links,
     translate,
+    proofAddressCodec: () => codec(),
+    proofRetentionYears: async () => 4,
   });
   const inScope = <T>(work: () => Promise<T>) => withSystemScope('customer_accounts consent test', work);
   const grant = (overrides: Record<string, unknown> = {}) =>
@@ -161,6 +166,9 @@ function harness() {
     },
     setText: (value: string) => {
       text = value;
+    },
+    setCodec: (value: () => ConsentProofAddressCodec | null) => {
+      codec = value;
     },
   };
 }
@@ -412,6 +420,7 @@ describe('the communication-consent register', () => {
           { id: h.rows[0]?.id, shopName: 'Shop A', purposeCode: CODE, label: null, grantedAt: h.rows[0]?.grantedAt.toISOString(), source: 'checkout', text: TEXT },
         ],
         offered: false,
+        proofKeeping: { years: 4, addressKept: false },
       });
       expect(await h.inScope(() => h.service.activeAmong([ACCOUNT], CODE, CHANNEL))).toEqual(new Set([ACCOUNT]));
       await h.inScope(() => h.service.withdraw(consentOf(), 'account'));
@@ -438,6 +447,28 @@ describe('the communication-consent register', () => {
     expect(mine.offered).toBe(true);
     expect(h.translate).toHaveBeenCalledWith('product_reviews', 'consentPurpose.reviewRequests.label', 'pl');
     expect((await h.inScope(() => h.service.listOwn(OTHER_ACCOUNT, 'pl-PL'))).consents).toEqual([]);
+  });
+
+  /** Issue #3755 — what the account page and the delete dialog say about the proof kept after a deletion. */
+  describe('how the proof of the consents is kept', () => {
+    it('lasts the years the archive dates its proofs by, and keeps the address only under a key', async () => {
+      await h.grant();
+      expect((await h.inScope(() => h.service.listOwn(ACCOUNT, 'en-US'))).proofKeeping).toEqual({
+        years: 4,
+        addressKept: false,
+      });
+      h.setCodec(() => ConsentProofAddressCodec.from(randomBytes(32).toString('base64'), []));
+      expect((await h.inScope(() => h.service.listOwn(ACCOUNT, 'en-US'))).proofKeeping).toEqual({
+        years: 4,
+        addressKept: true,
+      });
+      expect(await h.service.proofKeeping()).toEqual({ years: 4, addressKept: true });
+    });
+
+    it('claims no address under a key that cannot be used, and still answers', async () => {
+      h.setCodec(() => ConsentProofAddressCodec.from('too-short', []));
+      expect(await h.service.proofKeeping()).toEqual({ years: 4, addressKept: false });
+    });
   });
 
   it('gives an administrator the whole proof, withdrawn consents included, whether the module is on or off', async () => {
