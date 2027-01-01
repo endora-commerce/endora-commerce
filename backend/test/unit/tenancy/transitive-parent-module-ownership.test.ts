@@ -162,5 +162,6 @@ describe('a transitive tenancy chain is well-founded in every composition', () =
     });
 
     expect(unfounded).toEqual([]);
-  });
+    // It imports the backend of every module: some 20 s on a quiet machine, over the default 30 s on a busy one.
+  }, 120_000);
 });
