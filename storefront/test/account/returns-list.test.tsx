@@ -87,6 +87,18 @@ describe('the customer’s returns list (180 T113)', () => {
     expect(visibleText(await html())).toMatch(/Nic nie wypłacamy: dług na limicie kredytowym jest niższy o 75,88/);
   });
 
+  it('names each value of a case with its column, for the blocks of a phone', async () => {
+    const out = await html();
+    const [head, body] = out.split('</thead>') as [string, string];
+    const headings = [...head.matchAll(/<th [^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    expect(headings).toHaveLength(6);
+    const rows = body.split('<tr role="row"').slice(1);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect([...row.matchAll(/<td role="cell" data-label="([^"]*)"/g)].map((m) => m[1])).toEqual(headings);
+    }
+  });
+
   it('speaks Polish', async () => {
     locale = 'pl-PL';
     const text = visibleText(await html());

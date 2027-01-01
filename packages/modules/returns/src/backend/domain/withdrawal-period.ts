@@ -129,17 +129,31 @@ function addDays(d: CalendarDay, days: number): CalendarDay {
 /** The first instant of `day` (`YYYY-MM-DD`) in `timeZone`. */
 export function startOfDay(day: string, timeZone: string): Date {
   const [year, month, date] = day.split('-').map(Number) as [number, number, number];
-  return new Date(endOfDay(addDays({ year, month, day: date }, -1), timeZone).getTime() + 1);
+  return dayStart({ year, month, day: date }, timeZone);
 }
 
-/** The last millisecond of `d` in `timeZone`: one before the next day's midnight there. */
+/** The last millisecond of `d` in `timeZone`: one before the next day starts there. */
 function endOfDay(d: CalendarDay, timeZone: string): Date {
-  const next = addDays(d, 1);
-  const wallClock = Date.UTC(next.year, next.month - 1, next.day);
-  // The offset at the wall-clock time read as UTC is right except across a
-  // change between the two; asking again at the first answer settles it.
-  const first = wallClock - offsetMinutes(timeZone, new Date(wallClock)) * 60_000;
-  return new Date(wallClock - offsetMinutes(timeZone, new Date(first)) * 60_000 - 1);
+  return new Date(dayStart(addDays(d, 1), timeZone).getTime() - 1);
+}
+
+/**
+ * The first instant of `d` in `timeZone`: its midnight or, where the clock changes at midnight and
+ * skips it, the first moment the day has (America/Santiago in September, #3802).
+ */
+function dayStart(d: CalendarDay, timeZone: string): Date {
+  const wallClock = Date.UTC(d.year, d.month - 1, d.day);
+  // The offset at the wall-clock time read as UTC is right except across a change between the
+  // two; asking again at the first answer settles it. Across the change one of the two answers
+  // may lie in the day before.
+  const instantAt = (offsetOf: number) => wallClock - offsetMinutes(timeZone, new Date(offsetOf)) * 60_000;
+  const first = instantAt(wallClock);
+  const second = instantAt(first);
+  const inTheDay = [first, second].filter((instant) => {
+    const day = calendarDay(new Date(instant), timeZone);
+    return Date.UTC(day.year, day.month - 1, day.day) === wallClock;
+  });
+  return new Date(inTheDay.length > 0 ? Math.min(...inTheDay) : Math.max(first, second));
 }
 
 /** How far `timeZone` is ahead of UTC at `at`, in minutes. */

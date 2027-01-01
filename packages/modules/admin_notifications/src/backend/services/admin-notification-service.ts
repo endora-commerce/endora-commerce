@@ -10,6 +10,7 @@ import {
   isUuidShape,
   type MarkAdminNotificationsReadBySubjectInput,
   type RemoveAdminNotificationsBySubjectInput,
+  type RewordAdminNotificationsBySubjectInput,
 } from '@endora-commerce/contracts';
 
 export interface RecordNotificationInput {
@@ -505,6 +506,33 @@ export class AdminNotificationService {
       params,
     );
     return removed.length;
+  }
+
+  /**
+   * Put another sentence in place of what the entries of one kind say about a subject (issue
+   * #3914), on the **caller's** EntityManager and transaction. Archived ones too: archiving keeps
+   * the row and its text. An entry that names no writing module is taken as well, because older
+   * entries and some writers do not name one; `kind` says whose it is.
+   */
+  async rewordBySubjectWithin(em: EntityManager, input: RewordAdminNotificationsBySubjectInput): Promise<number> {
+    // command-coverage-ignore: admin notification bookkeeping on the caller's
+    // unit of work — the caller's Command is what commits it.
+    const titleMessage = JSON.stringify(normalizeMessage('titleMessage', input.titleMessage));
+    const sourceModuleId = requireSourceModuleId('rewordBySubjectWithin', input.sourceModuleId);
+    const reworded = await em.execute<Array<{ id: string }>>(
+      `
+      update "admin_notifications"
+         set "title" = ?, "title_message" = ?::jsonb, "body" = null, "body_message" = null
+       where "subject_type" = ?
+         and "subject_id" = ?
+         and "kind" = ?
+         and ("source_module_id" = ? or "source_module_id" is null)
+         and ("title" <> ? or "title_message" is distinct from ?::jsonb or "body" is not null)
+      returning "id";
+    `,
+      [input.title, titleMessage, input.subjectType, input.subjectId, input.kind, sourceModuleId, input.title, titleMessage],
+    );
+    return reworded.length;
   }
 
   /**

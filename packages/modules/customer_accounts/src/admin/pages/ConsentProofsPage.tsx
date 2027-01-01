@@ -21,7 +21,13 @@ import {
 import { useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { consentProofsClient } from '../api/consent-proofs-client.js';
-import { proofEndingLabels, proofReasonLabels, proofSourceLabels } from '../lib/labels.js';
+import {
+  proofEndingLabels,
+  proofKindLabels,
+  proofReasonLabels,
+  proofSourceLabels,
+  proofTypeLabels,
+} from '../lib/labels.js';
 
 type SearchBy = 'address' | 'order';
 
@@ -29,8 +35,8 @@ const messageOf = (error: unknown, fallback: string): string =>
   error instanceof ApiError ? error.envelope.error.message : fallback;
 
 /**
- * The proofs of anonymised customers' consents to e-mails (issue #3020): one search with a reason, and no
- * list. What was typed stays in this component, and never reaches the address bar or the browser's storage.
+ * The proofs of consents to e-mails of anonymised customers (issue #3020) and erased newsletter subscribers
+ * (issue #3755): one search with a reason, and no list. What was typed stays in this component, and never reaches the address bar or the browser's storage.
  */
 export function ConsentProofsPage(): ReactNode {
   const t = useTranslation('customer_accounts');
@@ -232,18 +238,31 @@ function Proof({ proof }: { proof: CommunicationConsentProof }): ReactNode {
   const t = useTranslation('customer_accounts');
   const { language } = useTranslationContext();
   const facts: [string, string][] = [
+    [t('proofs.field.kind'), proofKindLabels.label(t, proof.kind)],
+    ...(proof.consentType ? [[t('proofs.field.type'), proofTypeLabels.label(t, proof.consentType)] as [string, string]] : []),
     [
       t('proofs.field.given'),
       `${formatDateTime(proof.grantedAt, language)}, ${proofSourceLabels.label(t, proof.source)}`,
     ],
+    ...(proof.kind === 'newsletter'
+      ? [
+          [
+            t('proofs.field.confirmed'),
+            proof.confirmedAt ? formatDateTime(proof.confirmedAt, language) : t('proofs.field.notConfirmed'),
+          ] as [string, string],
+        ]
+      : []),
     [t('proofs.field.ended'), `${formatDateTime(proof.endedAt, language)}, ${proofEndingLabels.label(t, proof.ending)}`],
     [
       t('proofs.field.lastEmail'),
       proof.lastEmailAt ? formatDateTime(proof.lastEmailAt, language) : t('proofs.field.noEmail'),
     ],
-    [t('proofs.field.shop'), proof.shopName ?? t('proofs.field.shopGone')],
+    [
+      t('proofs.field.shop'),
+      proof.shopName ?? t(proof.salesChannelId === null ? 'proofs.field.notRecorded' : 'proofs.field.shopGone'),
+    ],
     [t('proofs.field.language'), proof.language],
-    ...(proof.senderName ? [[t('proofs.field.sender'), proof.senderName] as [string, string]] : []),
+    [t('proofs.field.sender'), proof.senderName || t('proofs.field.notRecorded')],
     [
       t('proofs.field.address'),
       t(proof.addressKept ? 'proofs.field.addressEncrypted' : 'proofs.field.addressNotKept'),
@@ -262,16 +281,32 @@ function Proof({ proof }: { proof: CommunicationConsentProof }): ReactNode {
         ))}
       </dl>
       <Shown title={t('proofs.field.text')} language={proof.language} text={proof.text} />
+      {/* Ruling 3 of issue #3755: what was not recorded says so, rather than being left out. An empty text comes
+          from a consent given before the register kept it, so it was not recorded either. */}
       {proof.notice ? (
         <Shown title={t('proofs.field.notice')} language={proof.language} text={proof.notice} />
-      ) : null}
+      ) : (
+        <NotRecorded title={t('proofs.field.notice')} />
+      )}
       {proof.privacyPolicyUrl ? (
         <div className="space-y-1">
           <p className="text-muted-foreground">{t('proofs.field.privacyPolicy')}</p>
           <p className="break-all">{proof.privacyPolicyUrl}</p>
         </div>
-      ) : null}
+      ) : (
+        <NotRecorded title={t('proofs.field.privacyPolicy')} />
+      )}
     </li>
+  );
+}
+
+function NotRecorded({ title }: { title: string }): ReactNode {
+  const t = useTranslation('customer_accounts');
+  return (
+    <div className="space-y-1">
+      <p className="text-muted-foreground">{title}</p>
+      <p>{t('proofs.field.notRecorded')}</p>
+    </div>
   );
 }
 

@@ -131,6 +131,17 @@ przenoszenia zgłasza je w raporcie pominiętych.
 - **Przenoszenie wyłącznie do zapytania ofertowego** — przeniesienie już zwraca identyfikator
   zapytania; storefront może przekierować kupującego do szkicu, aby przed wysłaniem dodał notatkę.
 
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta usuwane są jego listy zakupowe, także domyślna, razem z nazwami,
+pozycjami i notatkami. Codzienny przebieg (kolejka `shopping_lists.customer-erasure`) robi to samo
+dla kont zanonimizowanych wcześniej i dla kont, które już nie istnieją. Historia audytu dostaje jeden
+wpis na konto, z samą liczbą list.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego listy zostają do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Listy zakupowe przechodzą do organizacji, która zostaje. Przeniesiona lista domyślna przestaje

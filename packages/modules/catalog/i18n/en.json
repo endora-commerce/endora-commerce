@@ -2003,5 +2003,6 @@
   "assetReferences.productDownload": "Product \"{name}\" — virtual download",
   "assetReferences.productContent": "Product \"{name}\" — content \"{attribute}\"",
   "assetReferences.categoryMainImage": "Category \"{name}\" — main image",
-  "assetReferences.categoryContent": "Category \"{name}\" — page content"
+  "assetReferences.categoryContent": "Category \"{name}\" — page content",
+  "inventoryTab.sentSettleLink": "{count} sent, not yet taken off: settle the orders sent before the upgrade"
 }

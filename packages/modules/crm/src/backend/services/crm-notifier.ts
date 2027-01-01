@@ -1,4 +1,5 @@
-import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind, RecordAdminNotificationInput } from '@endora-commerce/contracts';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { OpportunityLinkTargetOf, OpportunityQuoteTarget } from './opportunity-link-target.js';
 
@@ -134,6 +135,11 @@ export const crmNotificationText = {
           title: `${digest.count} opportunities have stalled`,
           titleMessage: message('stalledDigest', { count: String(digest.count) }),
         },
+  /** What a reminder says once the Event's name was removed (issue #3914). */
+  eventReminderErased: (number: string): CrmNotificationText => ({
+    title: `Reminder of an event — opportunity ${number}`,
+    titleMessage: message('eventReminderErased', { number }),
+  }),
   eventReminder: (event: { name: string; when: string; number: string; allDay: boolean }): CrmNotificationText => {
     const { name, when, number } = event;
     return event.allDay
@@ -194,8 +200,33 @@ const DOCUMENT_PAGES: Readonly<Record<OpportunityDocumentKind, { readonly module
   quote_request: { module: 'quote_requests', path: (id) => `/quote-requests/${id}` },
 };
 
+/** Takes an Event's name out of the reminders the bell keeps, on the caller's transaction (issue #3914). */
+export interface CrmReminderNames {
+  /** With the bell off its entries cannot be reached: a later pass does them. */
+  isPresent(): boolean;
+  eraseWithin(em: EntityManager, opportunity: { readonly id: string; readonly number: string }): Promise<number>;
+}
+
+export function createCrmReminderNames(
+  adminNotifications: AdminNotificationRecordPort<EntityManager>,
+  isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
+): CrmReminderNames {
+  return {
+    isPresent: () => isPresent('admin_notifications'),
+    eraseWithin: (em, opportunity) =>
+      adminNotifications.rewordBySubjectWithin(em, {
+        subjectType: 'crm_opportunity',
+        subjectId: opportunity.id,
+        kind: 'crm.opportunity.event_reminder',
+        sourceModuleId: 'crm',
+        ...crmNotificationText.eventReminderErased(opportunity.number),
+      }),
+  };
+}
+
 export interface CrmNotifier {
-  notify(notification: CrmNotification): Promise<CrmNotificationOutcome>;
+  /** With `em` an entry about an Opportunity is written on the caller's transaction, and commits with it. */
+  notify(notification: CrmNotification, em?: EntityManager): Promise<CrmNotificationOutcome>;
 }
 
 /**
@@ -256,14 +287,14 @@ export function bellTitle(sentence: string): string {
  * port through the value.
  */
 export function createCrmNotifier(
-  adminNotifications: AdminNotificationRecordPort,
+  adminNotifications: AdminNotificationRecordPort<EntityManager>,
   /** Whether a module is present — the platform's effective state; a test's own. */
   isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
   /** `specs/209-quote-led-crm/` R-13 — where a link leads for the entry's recipient; absent, the CRM's page. */
   linkTarget: OpportunityLinkTargetOf = async () => null,
 ): CrmNotifier {
   return {
-    async notify(notification: CrmNotification): Promise<CrmNotificationOutcome> {
+    async notify(notification: CrmNotification, em?: EntityManager): Promise<CrmNotificationOutcome> {
       if (!isPresent('admin_notifications')) return 'not-present';
       const text = {
         title: bellTitle(notification.title),
@@ -296,7 +327,7 @@ export function createCrmNotifier(
         });
         return 'recorded';
       }
-      await adminNotifications.record({
+      const entry: RecordAdminNotificationInput = {
         audience: 'admin_user',
         targetAdminUserId: notification.targetAdminUserId,
         kind: notification.kind,
@@ -308,7 +339,9 @@ export function createCrmNotifier(
           notification.eventId ? { eventId: notification.eventId } : {},
           await linkTarget(notification.opportunityId, notification.targetAdminUserId),
         ),
-      });
+      };
+      if (em) adminNotifications.recordWithin(em, entry);
+      else await adminNotifications.record(entry);
       return 'recorded';
     },
   };

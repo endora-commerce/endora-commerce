@@ -351,7 +351,10 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
       ) : null}
       {entry.delivery ? (
         <div className="mt-1 space-y-0.5 text-muted-foreground">
-          <p className="break-words">{t('pdfSent.recipients', { recipients: entry.delivery.recipients.join(', ') })}</p>
+          {/* None once the contact's account was anonymised (issue #3914). */}
+          {entry.delivery.recipients.length > 0 ? (
+            <p className="break-words">{t('pdfSent.recipients', { recipients: entry.delivery.recipients.join(', ') })}</p>
+          ) : null}
           <p>
             {entry.delivery.templateName !== null
               ? t('pdfSent.template', { name: entry.delivery.templateName })

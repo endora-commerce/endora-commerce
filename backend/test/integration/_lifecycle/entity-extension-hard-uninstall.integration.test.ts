@@ -177,6 +177,7 @@ describe('the side-table verifier over a package that is uninstalled (issue #198
       `${ORDER_NOTES}:violation:table-missing`,
       `${ORG_REFS}:violation:table-missing`,
       'quote_request_account_policies:verified',
+      'quote_request_customer_erasures:verified',
       'quote_request_org_policies:verified',
     ]);
   });
