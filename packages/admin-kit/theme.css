@@ -1485,16 +1485,25 @@ body,
   /* Issue #3882 — the current screen's name has to be readable. A phone shows
      it with its nearest parent only, and that one only where it is a link; the
      name takes a second line before it is cut. Issue #4008 — the link back keeps
-     its own width, up to 45 % of the bar, and is cut only past that; the name
-     gives way first, since the page heading repeats it in full. */
+     its own width, up to 45 % of the trail and never more than its half, and is
+     cut only past that; the name gives way first, since the page heading
+     repeats it in full. Neither is cut below eight characters of text (the last
+     crumb's extra 16px are its chevron and gap), or below half the trail where
+     a touch bar leaves less room than that: (W/2 - 10px) + 4px gap +
+     (W/2 + 6px) fill it exactly, so nothing runs under the buttons. */
   .b2b-topbar__crumbs .crumb:nth-last-child(n + 3),
   .b2b-topbar__crumbs .crumb:not(:last-child):not(:has(.crumb-link)),
   .b2b-topbar__crumbs .crumb:nth-last-child(2):not(:has(.crumb-link)) + .crumb .crumb-sep,
   .b2b-topbar__crumbs .crumb:nth-last-child(2) .crumb-sep { display: none; }
   .b2b-topbar__crumbs .crumb-sep { flex-shrink: 0; }
   .b2b-topbar__crumbs, .b2b-topbar__crumbs .crumb { gap: 4px; }
-  .b2b-topbar__crumbs .crumb { min-width: 24px; flex-shrink: 0; max-width: 45%; white-space: nowrap; }
-  .b2b-topbar__crumbs .crumb:last-child { flex: 1 1 0; min-width: 0; max-width: none; white-space: normal; }
+  .b2b-topbar__crumbs .crumb { min-width: min(8ch, calc(50% - 10px)); flex-shrink: 0; max-width: min(45%, calc(50% - 10px)); white-space: nowrap; }
+  .b2b-topbar__crumbs .crumb:last-child {
+    flex: 1 1 0;
+    min-width: min(calc(8ch + 16px), calc(50% + 6px));
+    max-width: none;
+    white-space: normal;
+  }
   .b2b-topbar__crumbs :is(.crumb-link, .crumb-cur) {
     min-width: 0;
     overflow: hidden;

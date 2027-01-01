@@ -54,15 +54,27 @@ describe('the breadcrumb on a phone (issue #4008)', () => {
   it('keeps the link back at its own width, up to a share of the bar, and cuts it only past that', () => {
     const parent = { ...declarations(block, '.b2b-topbar__crumbs .crumb'), ...declarations(block, '.b2b-topbar__crumbs .crumb:not(:last-child)') };
     expect(parent['flex-shrink']).toBe('0');
-    expect(parent['max-width']).toMatch(/^\d+%$/);
-    expect(Number.parseInt(parent['max-width']!, 10)).toBeLessThanOrEqual(50);
+    // 45 % of the trail, and never more than the half that leaves the current name its own minimum.
+    expect(parent['max-width']).toBe('min(45%, calc(50% - 10px))');
     expect(parent['white-space']).toBe('nowrap');
+  });
+
+  // Follow-up on #4008 — neither crumb is ever cut down to a letter or two: eight characters of text
+  // each, or an even half of the trail where a touch bar leaves less room (measured at 390 px in
+  // Chromium: 118 px for the trail, where two 8ch crumbs ran 17 px under the search button).
+  it('keeps eight characters of each crumb, or half the trail where there is not room for both', () => {
+    const parent = { ...declarations(block, '.b2b-topbar__crumbs .crumb'), ...declarations(block, '.b2b-topbar__crumbs .crumb:not(:last-child)') };
+    const current = { ...declarations(block, '.b2b-topbar__crumbs .crumb'), ...declarations(block, '.b2b-topbar__crumbs .crumb:last-child') };
+    // The last crumb also holds its chevron (12px) and the gap after it (4px); the trail's gap is 4px.
+    expect(parent['min-width']).toBe('min(8ch, calc(50% - 10px))');
+    expect(current['min-width']).toBe('min(calc(8ch + 16px), calc(50% + 6px))');
+    expect(declarations(block, '.b2b-topbar__crumbs .crumb-sep')['flex-shrink']).toBe('0');
+    expect(declarations(block, '.b2b-topbar__crumbs, .b2b-topbar__crumbs .crumb'.split(', ')[1]!)['gap']).toBe('4px');
   });
 
   it('lets the current screen name give way first, on two lines before it is cut', () => {
     const current = declarations(block, '.b2b-topbar__crumbs .crumb:last-child');
     expect(current['flex']).toBe('1 1 0');
-    expect(current['min-width']).toBe('0');
     expect(current['white-space']).toBe('normal');
     const name = declarations(block, '.b2b-topbar__crumbs .crumb:last-child :is(.crumb-link, .crumb-cur)');
     expect(name['-webkit-line-clamp']).toBe('2');
