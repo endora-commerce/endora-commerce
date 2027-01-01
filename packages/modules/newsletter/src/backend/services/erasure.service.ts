@@ -64,9 +64,9 @@ export class NewsletterErasureService {
     return rows[0]?.any === true;
   }
 
-  /** One account's subscribers, in the scope the caller is in. Answers how many went. */
-  async erase(customerAccountId: string): Promise<number> {
-    const keep = await this.deps.links.releaseHeldByAnother(customerAccountId);
+  /** One account's subscribers, in the scope the caller is in; the pass brings `links` of its own. Answers how many went. */
+  async erase(customerAccountId: string, links = this.deps.links): Promise<number> {
+    const keep = await links.releaseHeldByAnother(customerAccountId);
     const result = await this.deps.commandBus.run(
       makeEraseSubscribersForAccountCommand({ customerAccountId, keep, erasure: this.deps.erasure }),
     );

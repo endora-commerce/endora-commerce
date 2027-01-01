@@ -279,18 +279,23 @@ export class PaymentRefundLedger implements RefundLedger {
     };
   }
 
-  /** `ofSubject` answers which of the refunds' orders the erasure is about; without it, all of them. */
-  async eraseStatementReasons(
-    idempotencyKeys: readonly string[],
-    ofSubject?: (orderIds: readonly string[]) => Promise<ReadonlySet<string>>,
-  ): Promise<number> {
+  /** The next page of the keys that still have a stated reason (issue #3915), in the order of the `C` collation. */
+  async listStated({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
+    const rows = await this.emFactory().execute<Array<{ key: string }>>(
+      `select "idempotency_key" as "key" from "payment_refund_records"
+        where "result" -> 'providerDetails' -> 'statement' ->> 'reason' is not null
+          and "idempotency_key" collate "C" > ?
+        order by "idempotency_key" collate "C" limit ?`,
+      [after ?? '', limit],
+    );
+    return rows.map((row) => row.key);
+  }
+
+  async eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number> {
     if (idempotencyKeys.length === 0) return 0;
     const rows = await this.emFactory().find(PaymentRefundRecord, { idempotencyKey: { $in: [...idempotencyKeys] } });
-    const stated = rows.filter((row) => statementOf(row)?.reason != null);
-    if (stated.length === 0) return 0;
-    const subject = await ofSubject?.([...new Set(stated.map((row) => row.orderId))]);
     let erased = 0;
-    for (const found of stated.filter((row) => subject?.has(row.orderId) ?? true)) {
+    for (const found of rows.filter((row) => statementOf(row)?.reason != null)) {
       if (await this.commandBus().run(this.#eraseReasonCommand(found))) erased += 1;
     }
     return erased;

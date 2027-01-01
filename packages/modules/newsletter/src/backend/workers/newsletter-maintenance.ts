@@ -50,7 +50,7 @@ export interface NewsletterMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
   readonly isPresent: () => boolean;
   /** `ctx.erasurePass`' handle: it asks presence, takes the pass's lock and logs what fails. */
-  readonly erasure: ErasurePassHandle;
+  readonly erasure: Pick<ErasurePassHandle, 'runOnce'>;
   readonly cleanup: NewsletterMaintenancePass;
   readonly links: {
     /** One bounded run from the subscriber after `after`; `next` is where the rest begins. */

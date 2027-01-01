@@ -2340,12 +2340,17 @@ export interface SettlementChildCommand<TResult> {
  * keys ({@link PaymentRefundPort.stateMade}). The outcome, who stated it, when,
  * and the provider's reference stay.
  *
- * `payments` checks for itself and refuses an account that is not anonymised
- * (one without a record counts as anonymised). A key of a refund for an order
- * that neither this account nor its Organization placed is left alone. No e-mail, no job, no event. Answers how many
- * were cleared; a repeat clears none. Run it in the system scope.
+ * `payments` checks for itself and refuses an account that is not anonymised.
+ * It takes one without a record, because a reason can be stated after the case
+ * was erased. That the keys are of this account's cases is the caller's to say:
+ * a case may be about a colleague's order, and an account can change its
+ * Organization, so the order does not tell. No e-mail, no job, no event. Run it
+ * in the system scope.
  */
 export interface PaymentStatementReasonErasurePort {
+  /** The next page of the keys that still have a stated reason, in the database's order, after `after`. */
+  listStated(page: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]>;
+  /** Answers how many reasons were cleared; a repeat clears none. */
   eraseForAccount(customerAccountId: string, idempotencyKeys: readonly string[]): Promise<number>;
 }
 

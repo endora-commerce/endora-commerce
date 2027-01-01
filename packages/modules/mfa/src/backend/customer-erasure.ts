@@ -30,6 +30,7 @@ export function registerCustomerErasure(
   const pass = ctx.erasurePass({
     id: 'customer-erasure',
     scopeReason: CUSTOMER_ERASURE_SCOPE_REASON,
+    erasesAccountsWithoutRecord: true,
     hasWork: () => cradle().mfaCustomerErasure.hasWork(),
     accounts: (page) => cradle().mfaCustomerErasure.accounts(page),
     erase: (customerAccountId) => cradle().mfaCustomerErasure.erase(customerAccountId),
