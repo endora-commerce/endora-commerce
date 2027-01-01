@@ -567,7 +567,7 @@ function CouponsSection({ promotionId, canWrite }: { promotionId: string; canWri
         ) : null}
         {canWrite ? (
           <>
-          <div className="flex items-end gap-2">
+          <div className="flex flex-wrap items-end gap-2">
             <div className="flex flex-col gap-1">
               <Label htmlFor="couponCode">{t('promotions.coupons.code')}</Label>
               <Input id="couponCode" value={code} onChange={(e) => setCode(e.target.value)} className="w-64" />
