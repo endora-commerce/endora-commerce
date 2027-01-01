@@ -5,7 +5,6 @@ import { isOrderOverForPayment, isRestPayableOnline, type RestPayableOnlineInput
 const payable: RestPayableOnlineInput = {
   paymentStatus: 'awaiting_payment',
   orderOver: false,
-  hasPayer: false,
   methodKind: 'gateway',
   due: 120,
   takesAmountDue: true,
@@ -22,7 +21,6 @@ describe('isRestPayableOnline', () => {
     ['an order on a credit limit', { paymentStatus: 'deferred' }],
     ['a refunded order', { paymentStatus: 'refunded' }],
     ['an order that is over', { orderOver: true }],
-    ['an order somebody else pays', { hasPayer: true }],
     ['a transfer', { methodKind: 'bank_transfer' }],
     ['nothing left to pay', { due: 0 }],
     ['an adapter that does not declare it', { takesAmountDue: undefined }],

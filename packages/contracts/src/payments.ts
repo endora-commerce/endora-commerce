@@ -314,8 +314,6 @@ export interface RestPayableOnlineInput {
   readonly paymentStatus: string;
   /** See {@link isOrderOverForPayment}. */
   readonly orderOver: boolean;
-  /** Another organization than the buyer's pays for the order. */
-  readonly hasPayer: boolean;
   readonly methodKind: string | null | undefined;
   readonly due: number;
   /** `PaymentAdapter.takesAmountDue` of the order's method, `undefined` without an adapter. */
@@ -341,7 +339,6 @@ export function isRestPayableOnline(input: RestPayableOnlineInput): boolean {
   return (
     (input.paymentStatus === 'awaiting_payment' || input.paymentStatus === 'failed') &&
     !input.orderOver &&
-    !input.hasPayer &&
     input.methodKind === 'gateway' &&
     input.due > 0 &&
     input.takesAmountDue === true &&

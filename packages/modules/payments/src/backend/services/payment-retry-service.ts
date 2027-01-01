@@ -304,7 +304,6 @@ export class PaymentRetryService {
     const payable = isRestPayableOnline({
       paymentStatus: order.paymentStatus,
       orderOver: isOrderOverForPayment(order.status, (await this.deps.orderRead.isTerminal(order.id)) === true),
-      hasPayer: order.payerOrganizationId != null,
       methodKind: kind,
       due,
       takesAmountDue: adapter ? this.deps.paymentAdapterRegistry().get(adapter)?.takesAmountDue : undefined,

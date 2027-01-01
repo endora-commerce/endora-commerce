@@ -20,7 +20,6 @@ export class OrderRestPayable {
     return isRestPayableOnline({
       paymentStatus: order.paymentStatus,
       orderOver: isOrderOverForPayment(order.status, await this.deps.isTerminal(order.status)),
-      hasPayer: order.payerOrganizationId != null,
       methodKind: kind,
       due: amountDue.due,
       takesAmountDue: adapter ? this.deps.adapters()?.get(adapter)?.takesAmountDue : undefined,

@@ -70,7 +70,6 @@ offered. It needs all of this:
   the order;
 - the order is not cancelled or closed in another way. *Completed* is no obstacle, because
   goods are returned only then;
-- no other organization pays for the order;
 - the gateway's adapter declares `takesAmountDue` (see [Payment
   methods](payment_methods.md#taking-the-rest));
 - the provider reported no money for the order that was not booked. Check such a

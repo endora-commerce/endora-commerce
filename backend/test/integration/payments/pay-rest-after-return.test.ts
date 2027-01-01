@@ -218,15 +218,23 @@ describe('paying online what a return left to pay (#3886)', () => {
     expect((await attempts(orderId)).map((a) => a.status)).toEqual(['awaiting_payment']);
   });
 
-  it.each([
-    ['is cancelled', { status: 'cancelled' }, 'PAYMENT_ORDER_CLOSED'],
-    ['another organization pays for', { payerOrganizationId: randomUUID() }, 'PAYMENT_AMOUNT_LOWERED'],
-  ])('is refused, and not offered, for an order that %s', async (_, to, code) => {
+  it('is refused, and not offered, for a cancelled order', async () => {
     const { orderId } = await order();
-    await change(orderId, to);
+    await change(orderId, { status: 'cancelled' });
     expect((await seen(orderId)).restPayableOnline).toBe(false);
-    expect(await refusal(await retry(orderId))).toBe(code);
+    expect(await refusal(await retry(orderId))).toBe('PAYMENT_ORDER_CLOSED');
     expect(asked).toEqual([]);
+  });
+
+  it('is paid by the person who placed the order when another organization pays for it, as before the return', async () => {
+    const whole = await order({ returned: 0 });
+    await change(whole.orderId, { status: 'on_hold', payerOrganizationId: randomUUID() });
+    expect(await paid(whole.orderId)).toMatchObject({ opened: true });
+    const rest = await order();
+    await change(rest.orderId, { payerOrganizationId: randomUUID() });
+    expect((await seen(rest.orderId)).restPayableOnline).toBe(true);
+    expect(await paid(rest.orderId)).toMatchObject({ opened: true });
+    expect(asked.map((a) => a.amount)).toEqual([300, 200]);
   });
 
   it('opens the operator\'s attempt for the same amount, and never ends one by itself', async () => {

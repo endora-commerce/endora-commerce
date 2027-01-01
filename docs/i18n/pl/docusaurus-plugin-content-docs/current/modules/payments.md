@@ -66,7 +66,6 @@ Potrzebne są wszystkie te warunki:
 - zamówienie *oczekuje na płatność* albo płatność się *nie powiodła*, a złożyło je konto, które pyta;
 - zamówienie nie jest anulowane ani zamknięte w inny sposób. Status *Zakończone* nie przeszkadza, bo
   towar zwraca się dopiero wtedy;
-- za zamówienie nie płaci inna organizacja;
 - adapter bramki deklaruje `takesAmountDue` (zob. [Metody
   płatności](payment_methods.md#taking-the-rest));
 - dostawca nie zgłosił dla zamówienia pieniędzy, których nie zaksięgowano. Taką wpłatę najpierw
