@@ -5519,6 +5519,15 @@
         }
       }
     },
+    "/api/v1/admin/newsletter/subscribers/{id}/deletion-proof": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/newsletter/subscribers/{id}/unsubscribe": {
       "post": {
         "responses": {
