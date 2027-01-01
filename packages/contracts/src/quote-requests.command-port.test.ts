@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
+import type { HandoverJournal, HandoverMoveResult } from './record-handovers.js';
 import type {
   AdminApproveQuoteRequest,
   AdminCreateQuoteRequest,
@@ -14,14 +15,14 @@ import type {
 /**
  * Issue #1824 (`specs/186-aggregate-ports/` T063,
  * `contracts/quote-request-command-port.md`) — the QuoteRequest aggregate's
- * write port: seven methods, each taking the admin route's input and
+ * write port: eight methods (`reassign` since `specs/228-bulk-owner-reassignment/`), each taking the admin route's input and
  * {@link AggregateCommandOptions} last. No method is optional
  * (`check:port-shape`), and the buyer's own transitions are not on it.
  */
 describe('QuoteRequestCommandPort', () => {
-  it('publishes exactly the seven operator-side operations', () => {
+  it('publishes exactly the eight operator-side operations', () => {
     expectTypeOf<keyof QuoteRequestCommandPort>().toEqualTypeOf<
-      'create' | 'update' | 'setCustomFieldValues' | 'assign' | 'approve' | 'cancel' | 'sendDocument'
+      'create' | 'update' | 'setCustomFieldValues' | 'assign' | 'reassign' | 'approve' | 'cancel' | 'sendDocument'
     >();
   });
 
@@ -38,6 +39,27 @@ describe('QuoteRequestCommandPort', () => {
     expectTypeOf<QuoteRequestCommandPort['assign']>().toEqualTypeOf<
       (id: string, input: { adminUserId: string | null }, options?: AggregateCommandOptions) => Promise<QuoteRequestRecord>
     >();
+    expectTypeOf<QuoteRequestCommandPort['reassign']>().toEqualTypeOf<
+      <EM = unknown>(
+        id: string,
+        input: {
+          toAdminUserId: string;
+          operationId: string;
+          expectedAdminUserId: string | null;
+          orUnassigned?: boolean;
+          requireOpen?: boolean;
+          journal?: HandoverJournal<EM>;
+        },
+        options?: AggregateCommandOptions,
+      ) => Promise<HandoverMoveResult>
+    >();
+    // `specs/228-bulk-owner-reassignment/` `contracts/ports-and-events.md` — a caller's journal is typed
+    // on its own EntityManager, as a consumer writes `HandoverJournal<EntityManager>`.
+    type CallerEm = { readonly transactional: true };
+    const journal: HandoverJournal<CallerEm> = async () => {};
+    const call = (port: QuoteRequestCommandPort) =>
+      port.reassign('id', { toAdminUserId: 'to', operationId: 'op', expectedAdminUserId: null, journal });
+    expectTypeOf(call).returns.toEqualTypeOf<Promise<HandoverMoveResult>>();
     expectTypeOf<QuoteRequestCommandPort['approve']>().toEqualTypeOf<
       (id: string, input: AdminApproveQuoteRequest, options?: AggregateCommandOptions) => Promise<QuoteRequestRecord>
     >();

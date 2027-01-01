@@ -455,3 +455,6 @@ export * from './product-reviews.js';
 // (`specs/215-product-reviews/contracts/communication-consents.md`).
 export * from './communication-consents.js';
 export * from './control-characters.js';
+// The shared terms of a change of the responsible person: reasons, outcomes, the selection requests
+// and answer, and who is told (`specs/228-bulk-owner-reassignment/`).
+export * from './record-handovers.js';
