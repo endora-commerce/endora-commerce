@@ -95,6 +95,7 @@ import { CustomerGroupReadService } from './services/customer-group-read-port.js
 import { CustomerGroupService } from './services/customer-group-service.js';
 import { CustomerRollupScopeService } from './services/customer-rollup-scope.js';
 import { deletionRetentionDaysReader } from './services/deletion-retention.js';
+import { createKeptDataRetentionPort, createKeptDataRetentionValidator } from './services/kept-data-retention.js';
 import { PasswordResetService } from './services/password-reset-service.js';
 import { CommunicationConsentPurposeRegistry } from './services/communication-consent-purpose-registry.js';
 import { CommunicationConsentSenders, createConsentSenderSettingValidator } from './services/communication-consent-sender.js';
@@ -115,7 +116,7 @@ import { AnonymizationSweepWorker, startAnonymizationSweep } from './workers/ano
 import { startConsentProofExpiry } from './workers/consent-proof-expiry-worker.js';
 import { registerCommunicationConsentRoutes } from './routes.communication-consents.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
-import type { MembershipPort } from '@endora-commerce/contracts';
+import type { KeptDataRetentionPort, MembershipPort } from '@endora-commerce/contracts';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
 import { createMembershipPort } from './services/membership-port.js';
 import { organizationFactsOver } from './commands/customer-account-role-rules.js';
@@ -980,8 +981,22 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // A contribution, so no presence probe: the registry asks for the contributor's presence at each write.
   ctx.onBoot(() => {
-    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createConsentSenderSettingValidator());
+    const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
+    validators.register(createConsentSenderSettingValidator());
+    validators.register(createKeptDataRetentionValidator());
   });
+  // Issue #3938 — how long any module keeps data of an anonymized account.
+  ctx.di.providePort<KeptDataRetentionPort>(
+    'keptDataRetentionPort',
+    ctx
+      .asFunction(() =>
+        createKeptDataRetentionPort(
+          lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        ),
+      )
+      .singleton(),
+  );
   const messages = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
   ctx.di.providePort(
     'communicationConsentPort',

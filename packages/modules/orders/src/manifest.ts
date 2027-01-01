@@ -883,7 +883,12 @@ export const manifest = defineModuleManifest({
       label: 'Edit orders / change status',
       requires: ['customers:read', 'catalog:read'],
     },
+    // Issue #3938 — in no seeded role: each reading is recorded, and a role is given it deliberately.
+    { code: 'order_customer_notes:read', label: "Read anonymized customers' order notes", requires: ['orders:read'] },
   ],
+  // Issue #3938 — takes the note of an anonymized customer off the order. It is part of that customer's
+  // erasure, so it passes a catch-all `admit`; no field set carries it.
+  erasureActions: ['order.customer_note.put_away'],
   // Feature 047 — transactional emails owned by this module. Default subject +
   // content are registered at runtime via the EmailDefaultsRegistry.
   transactionalEmails: [

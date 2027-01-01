@@ -16,6 +16,7 @@ import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkelet
 import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog, useViewportTier } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
+import { KeptCustomerNote } from '../components/KeptCustomerNote.js';
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
 import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
@@ -126,6 +127,8 @@ interface OrderDetail extends OrderAmounts {
   /** Issue #3765 — money a provider reported for an unpaid order that matched no amount due. */
   unmatchedPayments?: UnmatchedPayment[];
   customerNote: string | null;
+  /** Issue #3938 — the note was put away with the anonymisation of the customer's account. */
+  keptCustomerNote?: { putAwayAt: string };
   placedAt: string;
   /**
    * Releases this order still owes (`specs/142-order-transition-atomicity/`).
@@ -921,6 +924,11 @@ export function OrderDetail(): ReactNode {
                 {order.customerNote ? (
                   <Section title={t('orderDetail.sections.buyerNote')}>
                     <p className="text-sm">{order.customerNote}</p>
+                  </Section>
+                ) : null}
+                {order.keptCustomerNote ? (
+                  <Section title={t('orderDetail.sections.buyerNote')}>
+                    <KeptCustomerNote key={order.id} orderId={order.id} putAwayAt={order.keptCustomerNote.putAwayAt} />
                   </Section>
                 ) : null}
 

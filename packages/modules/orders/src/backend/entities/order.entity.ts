@@ -22,6 +22,12 @@ export interface OrderPayerSnapshot {
 }
 
 /**
+ * Whose text an order's `customerNote` is (issue #3938). `unknown` is the upgrade's alone: an older order that
+ * may have come through the external API, with no record left to tell. Its note stays where it is.
+ */
+export type OrderCustomerNoteSource = 'customer' | 'partner' | 'unknown';
+
+/**
  * Order — data-model.md § Domain 4.
  *
  * Addresses, delivery method, and payment method are captured as embedded
@@ -51,6 +57,7 @@ export class Order {
     | 'placedOnBehalfByAdminUserId'
     | 'sourceQuoteRequestId'
     | 'customerNote'
+    | 'customerNoteSource'
     | 'promotionCode'
     | 'discountTotal'
     | 'deliveryPointSnapshot'
@@ -253,8 +260,19 @@ export class Order {
   @Property({ type: 'string', length: 64, nullable: true })
   promotionCode?: string | null;
 
+  /**
+   * What the customer typed for the shop, or the reference a partner sent through the external API:
+   * `customerNoteSource` says which. `null` once a customer's note was put away ({@link OrderKeptCustomerNote}).
+   */
   @Property({ type: 'text', nullable: true })
   customerNote?: string | null;
+
+  /**
+   * Issue #3938 — whose text `customerNote` is. Only a customer's is put away when their account is
+   * anonymized. Without a note it says nothing.
+   */
+  @Property({ type: 'string', length: 16, default: 'customer' })
+  customerNoteSource: OrderCustomerNoteSource = 'customer';
 
   /**
    * Feature 068 — optional adapter-specific shipping envelope from place-order

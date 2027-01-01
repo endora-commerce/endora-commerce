@@ -3292,7 +3292,10 @@ export class OrderService {
           ...(appliedPromotionCode ? { promotionCode: appliedPromotionCode } : {}),
           total: money.total,
           currency,
-          ...(req.customerNote ? { customerNote: req.customerNote } : {}),
+          // Issue #3938 — what the external API puts there is the partner's own reference.
+          ...(req.customerNote
+            ? { customerNote: req.customerNote, customerNoteSource: origin === 'api_key' ? ('partner' as const) : ('customer' as const) }
+            : {}),
           ...(req.shippingAdapterData
             ? { shippingAdapterData: req.shippingAdapterData }
             : {}),

@@ -315,5 +315,18 @@
   "proformaOnOrder.missing.company_data": "the seller's company data",
   "proformaOnOrder.missing.bank_account": "the seller's bank account",
   "detail.shipments.statusHelp": "A shipment's status is the carrier's answer, not the order's status: sending or completing the order does not change it. A delivery method with no carrier behind it never answers, so its shipment stays pending.",
-  "settingRefusals.sentStatus": "A cancelled order is not a sent one: choose the status in which the goods leave the warehouse."
+  "settingRefusals.sentStatus": "A cancelled order is not a sent one: choose the status in which the goods leave the warehouse.",
+  "adminRoles.permission.order_customer_notes:read": "Read anonymized customers' order notes",
+  "keptNote.putAway": "The customer's account was anonymized, and the note was hidden on {date}.",
+  "keptNote.recorded": "Each reading is recorded in the audit log.",
+  "keptNote.noPermission": "Your role cannot read it.",
+  "keptNote.reason.label": "Reason",
+  "keptNote.reason.choose": "Choose a reason",
+  "keptNote.reason.required": "Choose a reason.",
+  "keptNote.reason.customerRequest": "Customer's request",
+  "keptNote.reason.complaint": "Complaint",
+  "keptNote.reason.authorityRequest": "Request of an authority",
+  "keptNote.reason.legalClaim": "Legal claim",
+  "keptNote.show": "Show the note",
+  "keptNote.error": "The note could not be read. Try again."
 }

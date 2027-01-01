@@ -1339,6 +1339,33 @@ moment those orders were judged by before, so no existing order changes on
 upgrade; for an order edited after it was completed, it is the last edit rather
 than the completion, an approximation nothing recorded can improve.
 
+## The note of an anonymized customer {#kept-customer-notes}
+
+What a customer typed for the shop at checkout is personal data. When their account is anonymized, the note of
+each of their **completed** orders is taken off the order: the order screen, lists, search, exports, the API and
+the ports find none (`customerNote` is `null`). It is kept apart, in `order_kept_customer_notes`, for the years
+of the setting *Retention of kept data* (see the guide of *Customer accounts*), counted from the end of the year
+in which the order was completed. A note whose years are over already is deleted instead.
+
+| Order | Its note |
+| --- | --- |
+| of an account that exists, or was deleted and can still be restored | stays |
+| still in progress | stays until the order is completed |
+| placed through the external API: the partner's own reference | stays |
+
+It happens when the account is anonymized, and once a day (queue `orders.kept-customer-notes`) for orders
+completed later. If the setting cannot be read, no note is moved or deleted and the next run tries again.
+
+**To read such a note,** open the order, choose a reason under *Note from buyer* and select *Show the note*. This
+needs the permission `order_customer_notes:read`, which no built-in role has except *Administrator*. Every
+reading is recorded in the audit log as `order.customer_note.read`, with the reason and without the text. One
+person can read ten notes a minute. In the API it is `POST /api/v1/admin/orders/:id/kept-customer-note/read` with
+`{ "reason": "customer_request" | "complaint" | "authority_request" | "legal_claim" }`.
+
+`orders.customer_note_source` says whose text a note is: `customer`, `partner` or `unknown`. An order placed
+before 0.119.0 is `unknown` when it may have come through the external API and no record is left to tell; its
+note stays where it is.
+
 ## Settings
 
 `orders.min_order_value` (number, gates Checkout + admin create; an amount, so

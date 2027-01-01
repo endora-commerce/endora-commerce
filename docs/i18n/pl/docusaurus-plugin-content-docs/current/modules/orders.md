@@ -1253,6 +1253,36 @@ więc aktualizacja nie zmienia żadnego istniejącego zamówienia; dla zamówien
 realizacji jest to ostatnia edycja zamiast realizacji — przybliżenie, którego nic zapisanego nie
 pozwala poprawić.
 
+## Uwagi zanonimizowanego klienta {#kept-customer-notes}
+
+To, co klient wpisał dla sklepu przy składaniu zamówienia, to dane osobowe. Po anonimizacji jego konta notatka
+każdego **zrealizowanego** zamówienia znika z zamówienia: nie ma jej na ekranie zamówienia, na listach, w
+wyszukiwarce, eksportach, API ani portach (`customerNote` ma wartość `null`). Jest przechowywana osobno, w
+`order_kept_customer_notes`, przez liczbę lat z ustawienia *Okres przechowywania danych* (zobacz
+przewodnik *Konta klientów*), liczoną od końca roku, w którym zamówienie zrealizowano. Notatka, której okres już
+minął, jest od razu usuwana.
+
+| Zamówienie | Jego notatka |
+| --- | --- |
+| konta, które istnieje albo zostało usunięte i można je jeszcze przywrócić | zostaje |
+| w toku | zostaje do realizacji zamówienia |
+| złożone przez zewnętrzne API: własny numer partnera | zostaje |
+
+Dzieje się to przy anonimizacji konta oraz raz dziennie (kolejka `orders.kept-customer-notes`) dla zamówień
+zrealizowanych później. Gdy ustawienia nie da się odczytać, żadna notatka nie jest przenoszona ani usuwana, a
+następny przebieg próbuje ponownie.
+
+**Aby odczytać taką notatkę,** otwórz zamówienie, w sekcji *Notatka od kupującego* wybierz powód i kliknij *Pokaż
+notatkę*. Potrzebne jest uprawnienie `order_customer_notes:read`, którego nie ma żadna wbudowana rola poza
+*Administratorem*. Każdy odczyt trafia do dziennika audytu jako `order.customer_note.read`, z powodem i bez
+treści. Jedna osoba może odczytać dziesięć notatek na minutę. W API służy do tego
+`POST /api/v1/admin/orders/:id/kept-customer-note/read` z
+`{ "reason": "customer_request" | "complaint" | "authority_request" | "legal_claim" }`.
+
+`orders.customer_note_source` mówi, czyj jest tekst: `customer` (klienta), `partner` (partnera) albo `unknown`
+(nieznany). Zamówienie złożone przed wersją 0.119.0 ma wartość `unknown`, gdy mogło przyjść przez zewnętrzne API,
+a nie został żaden zapis, który by to rozstrzygał; jego notatka zostaje na miejscu.
+
 ## Ustawienia
 
 `orders.min_order_value` (liczba; dotyczy checkoutu i tworzenia zamówień w panelu; to kwota, więc

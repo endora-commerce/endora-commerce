@@ -555,8 +555,36 @@ export const adminOrderDetailSchema = orderSchema.extend({
    * from a server older than the field parses as empty.
    */
   externalReferences: z.array(adminOrderExternalReferenceSchema).default([]),
+  /**
+   * Issue #3938 — the order has a customer's note, put away because the customer's account was anonymized:
+   * `customerNote` is `null`, and the text is read on its own ({@link keptCustomerNoteReadBodySchema}).
+   * Absent when there is none.
+   */
+  keptCustomerNote: z.object({ putAwayAt: isoDateTimeSchema }).optional(),
 });
 export type AdminOrderDetail = z.infer<typeof adminOrderDetailSchema>;
+
+/** The values of {@link KeptCustomerNoteReadReason}. */
+export const keptCustomerNoteReadReasonSchema = z.enum([
+  'customer_request',
+  'complaint',
+  'authority_request',
+  'legal_claim',
+]);
+/**
+ * Why a note put away is read. A closed set, because the audit log keeps it and a typed reason could carry
+ * what the note says.
+ *
+ * @extensible unknown values: show the code as it is.
+ */
+export type KeptCustomerNoteReadReason = z.infer<typeof keptCustomerNoteReadReasonSchema>;
+
+/** `POST /api/v1/admin/orders/:id/kept-customer-note/read`. Each reading is recorded in the audit log. */
+export const keptCustomerNoteReadBodySchema = z.object({ reason: keptCustomerNoteReadReasonSchema }).strict();
+export const keptCustomerNoteReadResponseSchema = z.object({
+  data: z.object({ customerNote: z.string() }),
+});
+export type KeptCustomerNoteReadResponse = z.infer<typeof keptCustomerNoteReadResponseSchema>;
 
 /**
  * What a status-changing order route answers when the change **committed** but

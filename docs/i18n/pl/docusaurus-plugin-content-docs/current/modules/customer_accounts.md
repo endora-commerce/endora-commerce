@@ -374,6 +374,18 @@ ustawienia nie da się odczytać, nic nie jest anonimizowane, a następny przebi
 Harmonogram działa w kolejce `customer_accounts.anonymization-sweep`. Przy pierwszym uruchomieniu worker usuwa
 kolejkę wydań sprzed 0.119.0, `customers.anonymization.sweep`, razem z jej harmonogramem.
 
+## Okres przechowywania danych {#kept-data-retention}
+
+Część zapisów zostaje po anonimizacji, bo sklep może musieć się z nich rozliczyć, na przykład notatka, którą
+klient wpisał w zamówieniu. Ustawienie `customer_accounts.kept_data_retention_years` (*Okres przechowywania
+danych*, grupa *Usunięte konta klientów*) mówi, przez ile pełnych lat są przechowywane, licząc od
+końca roku, w którym sprawa się zakończyła. Przyjmuje pełne lata od 1 do 10, domyślnie 6. Jak przy okresie
+przywracania, liczy się wartość dla wszystkich kanałów, a w jej braku wartość kanału domyślnego.
+
+Na razie korzysta z niego tylko moduł *Zamówienia* (zobacz jego przewodnik). Dowody zgód zachowują własne sześć
+lat. Kod odczytuje je przez `keptDataRetentionPort.years()`, który zgłasza błąd, gdy nie ma użytecznej wartości:
+wtedy nie usuwaj niczego.
+
 ## Preferowany język
 
 Każde konto może zapisać język, w którym czyta jego właściciel, jako

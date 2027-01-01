@@ -384,6 +384,17 @@ setting cannot be read, nothing is anonymized and the next run tries again.
 The schedule runs on the queue `customer_accounts.anonymization-sweep`. At its first start a worker removes the
 queue of releases before 0.119.0, `customers.anonymization.sweep`, with its schedule.
 
+## Retention of kept data {#kept-data-retention}
+
+Some records stay after an anonymization because the shop may have to answer for them, for example the note a
+customer typed on an order. The setting `customer_accounts.kept_data_retention_years` (*Retention of kept data*,
+group *Deleted customer accounts*) says for how many full years they are kept, counted from the end of the year
+in which the matter ended. It takes whole years from 1 to 10 and is 6 by default. Like the restore period, the
+value for all channels, or else the one of the default channel, counts.
+
+Only *Orders* reads it so far (see its guide). The proofs of consents keep their own six years. Code reads it
+through `keptDataRetentionPort.years()`, which fails when there is no usable value: then delete nothing.
+
 ## Preferred language
 
 Every account can record the language its owner reads, as

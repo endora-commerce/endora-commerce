@@ -319,5 +319,18 @@
   "proformaOnOrder.missing.company_data": "dane firmy sprzedawcy",
   "proformaOnOrder.missing.bank_account": "konto bankowe sprzedawcy",
   "detail.shipments.statusHelp": "Status przesyłki to odpowiedź przewoźnika, a nie status zamówienia: wysłanie ani zakończenie zamówienia go nie zmienia. Metoda dostawy bez przewoźnika nigdy nie odpowiada, dlatego jej przesyłka pozostaje w stanie oczekuje.",
-  "settingRefusals.sentStatus": "Anulowane zamówienie nie jest wysłane: wybierz status, w którym towar opuszcza magazyn."
+  "settingRefusals.sentStatus": "Anulowane zamówienie nie jest wysłane: wybierz status, w którym towar opuszcza magazyn.",
+  "adminRoles.permission.order_customer_notes:read": "Odczyt uwag do zamówień zanonimizowanych klientów",
+  "keptNote.putAway": "Konto klienta zostało zanonimizowane, a notatka ukryta {date}.",
+  "keptNote.recorded": "Każdy odczyt jest zapisywany w dzienniku audytu.",
+  "keptNote.noPermission": "Twoja rola nie pozwala jej odczytać.",
+  "keptNote.reason.label": "Powód",
+  "keptNote.reason.choose": "Wybierz powód",
+  "keptNote.reason.required": "Wybierz powód.",
+  "keptNote.reason.customerRequest": "Wniosek klienta",
+  "keptNote.reason.complaint": "Skarga",
+  "keptNote.reason.authorityRequest": "Żądanie urzędu",
+  "keptNote.reason.legalClaim": "Roszczenie prawne",
+  "keptNote.show": "Pokaż notatkę",
+  "keptNote.error": "Nie udało się odczytać notatki. Spróbuj ponownie."
 }

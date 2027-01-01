@@ -58,7 +58,8 @@ import type {
   ShippingEmailRendererPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { createProductTypeRateReader, ERROR_CODES, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor, storefrontPagePathFor } from '@endora-commerce/contracts';
+import type { CustomerAccountAnonymizedEventV1, KeptDataRetentionPort } from '@endora-commerce/contracts';
+import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, createProductTypeRateReader, ERROR_CODES, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor, storefrontPagePathFor } from '@endora-commerce/contracts';
 import { createMinOrderValueValidator } from './services/min-order-value-write-validator.js';
 /**
  * Two owners' own published interfaces, each on that owner's `./ports` subpath
@@ -141,7 +142,7 @@ import { ORDER_CONFIRMATION_DEFAULT } from './email-templates/order-confirmation
 import { ADMIN_CREATED_ORDER_DEFAULT, ORDER_COMMENT_DEFAULT, REORDER_CREATED_DEFAULT } from './email-templates/secondary-defaults.js';
 import { ordersPromptTools } from './prompt-tools.js';
 import { createOrderAdminSearchProvider } from './admin-search-provider.js';
-import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
+import { orgConstraintFor, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { createOrderLineVisibility } from './services/admin-product-visibility.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
@@ -156,6 +157,11 @@ import { OrderItem } from './entities/order-item.entity.js';
 import { OrderItemGroup } from './entities/order-item-group.entity.js';
 import { OrderListSavedView } from './entities/order-list-saved-view.entity.js';
 import { OrderPlacementIntent } from './entities/order-placement-intent.entity.js';
+import { OrderKeptCustomerNote } from './entities/order-kept-customer-note.entity.js';
+import { PUT_AWAY_CUSTOMER_NOTE_ACTION } from './commands/kept-customer-note.commands.js';
+import { KeptCustomerNoteService } from './services/kept-customer-note-service.js';
+import { KEPT_CUSTOMER_NOTE_SCOPE_REASON, startKeptCustomerNotes } from './workers/kept-customer-note-worker.js';
+import { registerKeptCustomerNoteRoutes } from './routes.kept-customer-note.js';
 import { OrderStatusTransition } from './entities/order-status-transition.entity.js';
 import { OrderTransitionEffect } from './entities/order-transition-effect.entity.js';
 import { OrderExternalReference } from './entities/order-external-reference.entity.js';
@@ -212,6 +218,8 @@ import { ORDER_MERGE_PARTICIPATION_KEY, OrderMergeParticipant } from './merge/or
 
 /** What `orders` resolves from the container, and the names it owns. */
 export interface OrdersCradle {
+  /** Issue #3938 — the notes of anonymized customers. */
+  readonly keptCustomerNoteService: KeptCustomerNoteService;
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
   readonly commandBus: CommandBus;
@@ -670,6 +678,31 @@ export function registerModule(ctx: ModuleContext): void {
 
   // Issues #2904, #3757 — both `degrades-without`: with either off, the figures
   // leave out what only it knows.
+  /**
+   * Issue #3938 — the notes of anonymized customers. The grant is the kernel's, closed over here and never
+   * registered in the container: the bus runs the erasure only with it. The module cannot be switched off, so
+   * its own clock is enough and it registers no `ctx.erasurePass`.
+   */
+  const noteErasure = ctx.erasureGrant(PUT_AWAY_CUSTOMER_NOTE_ACTION);
+  ctx.di.register({
+    keptCustomerNoteService: ctx
+      .asFunction(
+        ({ emFactory }: OrdersCradle) =>
+          new KeptCustomerNoteService({
+            emFactory,
+            commandBus: () => cradle().commandBus,
+            accounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            retention: lazyPort<KeptDataRetentionPort>(ctx, 'keptDataRetentionPort'),
+            erasure: noteErasure,
+          }),
+      )
+      .singleton(),
+  });
+  const keptCustomerNotes = (): KeptCustomerNoteService => cradle().keptCustomerNoteService;
+  ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
+    const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
+    await withSystemScope(KEPT_CUSTOMER_NOTE_SCOPE_REASON, () => keptCustomerNotes().putAwayForAccount(customerAccountId));
+  });
   const refundMarkFacts: OrderRefundMarkFacts = {
     payments: () => (effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null),
     returns: () =>
@@ -700,6 +733,7 @@ export function registerModule(ctx: ModuleContext): void {
             stockSettings: orderStockSettings,
             inventoryPresent: () => effectiveState.isPresent('inventory'),
             refundMarkFacts,
+            keptCustomerNotes: keptCustomerNotes(),
             channelTimeZone: (salesChannelId) =>
               salesChannelTimeZoneFor((id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId),
             log: ctx.log,
@@ -1319,6 +1353,22 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await cradle().orders(app);
 
+    await registerKeptCustomerNoteRoutes(app, {
+      emFactory: cradle().emFactory,
+      notes: keptCustomerNotes,
+      requireAdmin: cradle().requireAdmin,
+    });
+    await startKeptCustomerNotes({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      notes: keptCustomerNotes,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+
     await registerCheckoutDraftRoutes(app, {
       store: cradle().checkoutDraftStore,
       requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
@@ -1508,6 +1558,7 @@ export const entities = [
   OrderComment,
   OrderItem,
   OrderItemGroup,
+  OrderKeptCustomerNote,
   OrderListSavedView,
   OrderOverpaymentReturn,
   OrderPlacementIntent,
