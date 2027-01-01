@@ -149,7 +149,8 @@ const SUBJECTS: readonly Subject[] = [
   {
     module: 'orders',
     // `new-order` arrived with issue #516: the create form is a sidebar entry.
-    actions: ['new-order', 'open-orders', 'order-statuses'],
+    // `stock-settlement` arrived with #3898: the screen has no sidebar entry.
+    actions: ['new-order', 'open-orders', 'order-statuses', 'stock-settlement'],
     axis: 'platform-unavailable',
     admin: ordersAdmin,
   },
