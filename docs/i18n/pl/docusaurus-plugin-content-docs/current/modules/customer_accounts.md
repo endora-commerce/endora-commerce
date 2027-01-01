@@ -365,7 +365,7 @@ cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, n
 Konto usunięte w panelu albo przez samego klienta można przywrócić przez ustaloną liczbę dni. Potem ten moduł
 trwale je anonimizuje, raz dziennie w procesie workera. Modułu nie można wyłączyć, więc dzieje się to także
 wtedy, gdy moduł **Klienci**, w którym konta się usuwa i przywraca, jest wyłączony. Co i w jakiej kolejności
-jest usuwane, opisuje dokumentacja modułu [Klienci](./customers.md#usuwanie-i-anonimizacja).
+jest usuwane, opisuje dokumentacja modułu *Klienci*.
 
 Liczbę dni określa ustawienie `customers.deletion_retention_days` (domyślnie 365) w grupie *Usunięte konta
 klientów*. Liczy się wartość dla wszystkich kanałów, a gdy jej nie ma, wartość kanału domyślnego. Gdy

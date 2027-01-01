@@ -375,7 +375,7 @@ moves. The sweep's work list, `listDueForAnonymization` and
 An account deleted in the admin, or by the customer, can be restored for a number of days. After that this
 module anonymizes it for good, once a day in the worker process. The module cannot be switched off, so this
 goes on while **Customers**, which offers the deletion and the restore, is off. What is erased, and in which
-order, is described in the guide of [Customers](./customers.md#deletion--anonymization).
+order, is described in the guide of *Customers*.
 
 The setting `customers.deletion_retention_days` (default 365) says how many days, in the group *Deleted
 customer accounts*. The value for all channels, or else the one of the default channel, counts. When the

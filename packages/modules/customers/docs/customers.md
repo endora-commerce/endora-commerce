@@ -205,7 +205,7 @@ Deletion is a soft-disable: login is denied, the account is hidden, and sessions
 are revoked, while orders, quote requests, and audit history are retained.
 Within a configurable retention window (`customers.deletion_retention_days`,
 default 365) an authorized actor can restore the account. After the window the
-anonymization sweep of [Customer accounts](./customer_accounts.md#anonymization-of-deleted-accounts)
+anonymization sweep of *Customer accounts*
 irreversibly scrubs personal data, and restore is no longer possible: from the moment the window elapses,
 restore answers `409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, even if the sweep has
 not reached the account yet. The account loses its e-mail, name, password and

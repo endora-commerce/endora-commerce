@@ -191,7 +191,7 @@ i skutek akcji; odmowa jest pokazywana w oknie potwierdzenia.
 Usunięcie to miękkie wyłączenie konta: logowanie jest odrzucane, konto ukryte, sesje unieważnione, a
 zamówienia, zapytania ofertowe i historia audytu zachowane. W konfigurowalnym okresie
 (`customers.deletion_retention_days`, domyślnie 365 dni) uprawniona osoba może przywrócić konto. Po
-jego upływie zadanie anonimizacji [Kont klientów](./customer_accounts.md#anonymization-of-deleted-accounts) nieodwracalnie usuwa dane osobowe i
+jego upływie zadanie anonimizacji modułu *Konta klientów* nieodwracalnie usuwa dane osobowe i
 przywrócenie nie jest już możliwe: od chwili upływu okresu przywrócenie kończy się odpowiedzią
 `409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, nawet jeśli zadanie nie dotarło jeszcze do tego konta. Konto
 traci adres e-mail, imię i nazwisko, hasło oraz wszystkie wartości pól niestandardowych. W
