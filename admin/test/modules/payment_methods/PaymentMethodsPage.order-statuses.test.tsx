@@ -33,6 +33,7 @@ const STATUSES = [
   { code: 'awaiting_transfer', name: { en: 'Awaiting transfer', pl: 'Czeka na przelew' }, defaultName: 'Awaiting transfer', isTerminal: false },
   { code: 'paid', name: { en: 'Paid', pl: 'Zapłacone' }, defaultName: 'Paid', isTerminal: false },
   { code: 'on_hold', name: { en: 'On Hold', pl: 'Wstrzymane' }, defaultName: 'On Hold', isTerminal: false },
+  { code: 'cancelled', name: { en: 'Cancelled', pl: 'Anulowane' }, defaultName: 'Cancelled', isTerminal: true },
 ];
 
 function row(code: string, over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -170,5 +171,49 @@ describe('payment methods — order statuses by their names (#3976)', () => {
       'legacy',
       expect.objectContaining({ statusOnPending: 'new', statusOnSuccess: 'shipment_ready', statusOnFailure: 'on_hold' }),
     );
+  });
+
+  it('says a deleted stored status blocks nothing else, so the method can still be saved (review of #3976)', async () => {
+    await mount('en');
+    const dialog = await openEdit('legacy');
+    const warning = within(dialog).getByText(/"shipment_ready" has been deleted/);
+    expect(warning.textContent).not.toMatch(/cannot be saved/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(upsert).toHaveBeenCalledWith('legacy', expect.objectContaining({ statusOnSuccess: 'shipment_ready' }));
+  });
+});
+
+describe('payment methods — a terminal status as the pending one (review of #3976)', () => {
+  beforeEach(() => {
+    list.mockResolvedValue([row('transfer'), row('ends', { statusOnPending: 'cancelled' })]);
+  });
+
+  it('warns under the pending picker of a method storing a terminal pending status, in both languages', async () => {
+    await mount('en');
+    let dialog = await openEdit('ends');
+    expect(within(dialog).getByText(/"Cancelled" is a final status/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    dialog = await openEdit('transfer');
+    expect(within(dialog).queryByText(/is a final status/)).toBeNull();
+  });
+
+  it('warns in Polish too', async () => {
+    await mount('pl');
+    const dialog = await openEdit('ends');
+    expect(within(dialog).getByText(/„Anulowane” jest statusem końcowym/)).toBeInTheDocument();
+  });
+
+  it('warns as soon as a terminal status is chosen as the pending one', async () => {
+    await mount('en');
+    const dialog = await openEdit('transfer');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Order status — awaiting payment'), 'cancelled');
+    expect(within(dialog).getByText(/"Cancelled" is a final status/)).toBeInTheDocument();
+  });
+
+  it('marks such a method in the list, and no other', async () => {
+    await mount('en');
+    await waitFor(() => expect(screen.getByText('ends')).toBeInTheDocument());
+    expect(within(rowOf('ends')).getByText('Pending payment ends the order')).toBeInTheDocument();
+    expect(within(rowOf('transfer')).queryByText('Pending payment ends the order')).toBeNull();
   });
 });

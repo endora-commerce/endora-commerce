@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { OrderStatusDefinitionRecord } from '@endora-commerce/contracts';
+import { localizableMessageRef } from '@endora-commerce/platform/http';
 import { registerPaymentMethodsAdminRoutes, type PaymentMethodsAdminDeps } from './routes.js';
 
 /**
@@ -123,19 +125,96 @@ describe('PUT /api/v1/admin/payment-methods/:code — the order statuses it name
     expect(r.written()).toMatchObject({ statusOnPending: 'awaiting_transfer', statusOnSuccess: 'paid' });
   });
 
-  it('refuses a deleted or unknown status with a 422 field error naming the field', async () => {
+  it('refuses a deleted or unknown status it is sent, with a 422 field error naming the field', async () => {
     const r = await rig(STATUSES);
-    const error = await refusal(r.put({ ...BODY, statusOnPending: 'new', statusOnSuccess: 'shipment_ready' }));
+    const error = await refusal(r.put({ ...BODY, statusOnPending: 'new', statusOnSuccess: 'shipment_dispatched' }));
     expect(error).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
     expect(error['details']).toEqual([expect.objectContaining({ path: 'statusOnSuccess' })]);
+    expect(localizableMessageRef(error)).toMatchObject({
+      moduleId: 'payment_methods',
+      key: 'orderStatusRefusals.unknown',
+      params: { code: 'shipment_dispatched' },
+    });
     expect(r.written()).toBeNull();
   });
 
-  it('refuses a new method whose defaulted status the shop deleted', async () => {
+  it('refuses a new method whose defaulted status the shop deleted, naming the default', async () => {
     const r = await rig(STATUSES.filter((s) => s.code !== 'paid'), null);
     const error = await refusal(r.put(BODY));
     expect(error).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
     expect(error['details']).toEqual([expect.objectContaining({ path: 'statusOnSuccess' })]);
+    expect(String(error['message'])).toMatch(/default/);
+    expect(String(error['message'])).toContain('"paid"');
+    expect(localizableMessageRef(error)).toMatchObject({
+      moduleId: 'payment_methods',
+      key: 'orderStatusRefusals.unknownDefault',
+      params: { code: 'paid' },
+    });
+  });
+
+  describe('a stored status the shop deleted refuses only what changes (review of #3976)', () => {
+    it('does not block a rename that sends no status', async () => {
+      const r = await rig(STATUSES);
+      await r.put({ ...BODY, name: { en: 'Renamed' } });
+      expect(r.written()).toMatchObject({ name: { en: 'Renamed' }, statusOnSuccess: 'shipment_ready' });
+    });
+
+    it('does not block a save that sends the stored status back unchanged', async () => {
+      const r = await rig(STATUSES);
+      await r.put({ ...BODY, name: { en: 'Renamed' }, statusOnPending: 'new', statusOnSuccess: 'shipment_ready', statusOnFailure: 'on_hold' });
+      expect(r.written()).toMatchObject({ name: { en: 'Renamed' }, statusOnSuccess: 'shipment_ready' });
+    });
+
+    it('lets another status be changed beside it', async () => {
+      const r = await rig(STATUSES);
+      await r.put({ ...BODY, statusOnPending: 'awaiting_transfer', statusOnSuccess: 'shipment_ready' });
+      expect(r.written()).toMatchObject({ statusOnPending: 'awaiting_transfer', statusOnSuccess: 'shipment_ready' });
+    });
+  });
+
+  describe('a terminal status as the pending one (review of #3976)', () => {
+    it('refuses a terminal pending status newly set, with a localized sentence', async () => {
+      const r = await rig(STATUSES);
+      const error = await refusal(r.put({ ...BODY, statusOnPending: 'cancelled' }));
+      expect(error).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
+      expect(error['details']).toEqual([expect.objectContaining({ path: 'statusOnPending' })]);
+      expect(localizableMessageRef(error)).toMatchObject({
+        moduleId: 'payment_methods',
+        key: 'orderStatusRefusals.terminalPending',
+        params: { code: 'cancelled' },
+      });
+      expect(r.written()).toBeNull();
+    });
+
+    it('refuses a new method whose default pending status the shop made terminal', async () => {
+      const terminalNew = STATUSES.map((s) => (s.code === 'new' ? { ...s, isTerminal: true } : s));
+      const r = await rig(terminalNew, null);
+      const error = await refusal(r.put(BODY));
+      expect(error).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
+      expect(error['details']).toEqual([expect.objectContaining({ path: 'statusOnPending' })]);
+      expect(localizableMessageRef(error)).toMatchObject({ key: 'orderStatusRefusals.terminalPending' });
+    });
+
+    it('does not block an unrelated change to a method whose stored pending status is terminal', async () => {
+      const r = await rig(STATUSES, { ...STORED, statusOnSuccess: 'paid', statusOnPending: 'cancelled' });
+      await r.put({ ...BODY, name: { en: 'Renamed' }, statusOnPending: 'cancelled' });
+      expect(r.written()).toMatchObject({ name: { en: 'Renamed' }, statusOnPending: 'cancelled' });
+    });
+
+    it('accepts a terminal status as the success or failure one', async () => {
+      const r = await rig(STATUSES);
+      await r.put({ ...BODY, statusOnSuccess: 'paid', statusOnFailure: 'cancelled' });
+      expect(r.written()).toMatchObject({ statusOnFailure: 'cancelled' });
+    });
+  });
+
+  it('carries every refusal sentence in English and Polish', () => {
+    for (const language of ['en', 'pl']) {
+      const bundle = JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+      for (const key of ['unknown', 'unknownDefault', 'terminalPending', 'several']) {
+        expect(bundle[`orderStatusRefusals.${key}`], `${language}: orderStatusRefusals.${key}`).toBeTruthy();
+      }
+    }
   });
 
   describe('while the statuses cannot be read', () => {

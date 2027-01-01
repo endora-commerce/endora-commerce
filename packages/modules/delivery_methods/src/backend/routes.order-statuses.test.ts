@@ -1,14 +1,19 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { OrderStatusDefinitionRecord } from '@endora-commerce/contracts';
+import { localizableMessageRef } from '@endora-commerce/platform/http';
 import { registerDeliveryMethodsAdminRoutes, type DeliveryMethodsAdminDeps } from './routes.js';
 
 /**
  * Issue #3976 — the order statuses a delivery method names are the shop's own,
  * read from `orders` (`OrderReadPort.listStatusDefinitions`), not the seeded
  * enum this module used to carry a copy of. The twin of
- * `payment_methods/src/backend/routes.order-statuses.test.ts`, whose module
- * also serves the status list both forms read.
+ * `payment_methods/src/backend/routes.order-statuses.test.ts`.
+ *
+ * The delivery form's status list is this module's own route (review of
+ * #3976): it used to be `payment_methods`' `GET /api/v1/admin/order-statuses`,
+ * so switching `payment_methods` off left the delivery form with no statuses.
  */
 const STATUSES: OrderStatusDefinitionRecord[] = [
   { code: 'new', name: { en: 'New', pl: 'Nowy' }, defaultName: 'New', isTerminal: false },
@@ -34,12 +39,19 @@ const STORED = {
 interface Rig {
   put(body: Record<string, unknown>): Promise<unknown>;
   written: () => Record<string, unknown> | null;
+  /** The handler registered for `GET <path>`, or `undefined`. */
+  get(path: string): ((request: unknown) => Promise<unknown>) | undefined;
+  /** The permission codes the `GET <path>` gate was built from. */
+  gateOf(path: string): unknown;
 }
 
 async function rig(statuses: OrderStatusDefinitionRecord[] | null, existing: typeof STORED | null = STORED): Promise<Rig> {
   let put: ((request: unknown) => Promise<unknown>) | undefined;
+  const gets = new Map<string, { gate: unknown; handler: (request: unknown) => Promise<unknown> }>();
   const app = {
-    get: () => undefined,
+    get: (path: string, opts: { preHandler?: unknown }, h: (request: unknown) => Promise<unknown>) => {
+      gets.set(path, { gate: opts.preHandler, handler: h });
+    },
     delete: () => undefined,
     put: (_path: string, _opts: unknown, h: (request: unknown) => Promise<unknown>) => {
       put = h;
@@ -61,7 +73,7 @@ async function rig(statuses: OrderStatusDefinitionRecord[] | null, existing: typ
   };
   const deps = {
     emFactory: () => em,
-    requireAdmin: () => async () => undefined,
+    requireAdmin: (code: string) => ({ requireAdmin: code }),
     commandBus: {
       run: async (command: { run: (ctx: { em: typeof em }) => Promise<{ result: unknown }> }) =>
         (await command.run({ em })).result,
@@ -76,6 +88,8 @@ async function rig(statuses: OrderStatusDefinitionRecord[] | null, existing: typ
   return {
     put: (body) => registered({ params: { code: 'courier' }, body, log: { error: () => undefined } }),
     written: () => written,
+    get: (path) => gets.get(path)?.handler,
+    gateOf: (path) => gets.get(path)?.gate,
   };
 }
 
@@ -90,6 +104,28 @@ async function refusal(promise: Promise<unknown>): Promise<Record<string, unknow
 
 const BODY = { name: { en: 'Courier' }, cost: 0, currency: 'PLN', adapter: 'manual_courier' };
 
+const LIST = '/api/v1/admin/delivery-methods/order-statuses';
+
+describe('GET /api/v1/admin/delivery-methods/order-statuses — the form\'s own status list (#3976)', () => {
+  it('is registered by this module, gated on its own read code', async () => {
+    const r = await rig(STATUSES);
+    expect(r.get(LIST)).toBeDefined();
+    expect(r.gateOf(LIST)).toEqual({ requireAdmin: 'delivery_methods:read' });
+  });
+
+  it('answers every configured status, in lifecycle order, with its names and terminality', async () => {
+    const r = await rig(STATUSES);
+    expect(await r.get(LIST)!({})).toEqual({
+      data: STATUSES.map(({ code, name, defaultName, isTerminal }) => ({ code, name, defaultName, isTerminal })),
+    });
+  });
+
+  it('answers 503 ORDER_STATUSES_UNAVAILABLE while the statuses cannot be read', async () => {
+    const r = await rig(null);
+    expect(await refusal(r.get(LIST)!({}))).toMatchObject({ statusCode: 503, code: 'ORDER_STATUSES_UNAVAILABLE' });
+  });
+});
+
 describe('PUT /api/v1/admin/delivery-methods/:code — the order statuses it names (#3976)', () => {
   it('accepts a status the shop added', async () => {
     const r = await rig(STATUSES);
@@ -97,19 +133,60 @@ describe('PUT /api/v1/admin/delivery-methods/:code — the order statuses it nam
     expect(r.written()).toMatchObject({ statusOnSuccess: 'handed_to_carrier' });
   });
 
-  it('refuses a deleted or unknown status with a 422 field error naming the field', async () => {
+  it('refuses a deleted or unknown status it is sent, with a 422 field error naming the field', async () => {
     const r = await rig(STATUSES);
-    const error = await refusal(r.put({ ...BODY, statusOnSuccess: 'shipment_ready', statusOnFailure: 'processing' }));
+    const error = await refusal(r.put({ ...BODY, statusOnSuccess: 'shipment_dispatched', statusOnFailure: 'processing' }));
     expect(error).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
     expect(error['details']).toEqual([expect.objectContaining({ path: 'statusOnSuccess' })]);
+    expect(localizableMessageRef(error)).toMatchObject({
+      moduleId: 'delivery_methods',
+      key: 'orderStatusRefusals.unknown',
+      params: { code: 'shipment_dispatched' },
+    });
     expect(r.written()).toBeNull();
   });
 
-  it('refuses a new method whose defaulted status the shop deleted', async () => {
+  it('refuses a new method whose defaulted status the shop deleted, naming the default', async () => {
     const r = await rig(STATUSES.filter((s) => s.code !== 'shipment_sent'), null);
     const error = await refusal(r.put(BODY));
     expect(error).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
     expect(error['details']).toEqual([expect.objectContaining({ path: 'statusOnSuccess' })]);
+    expect(String(error['message'])).toMatch(/default/);
+    expect(String(error['message'])).toContain('"shipment_sent"');
+    expect(localizableMessageRef(error)).toMatchObject({
+      moduleId: 'delivery_methods',
+      key: 'orderStatusRefusals.unknownDefault',
+      params: { code: 'shipment_sent' },
+    });
+  });
+
+  describe('a stored status the shop deleted refuses only what changes (review of #3976)', () => {
+    it('does not block a rename that sends no status', async () => {
+      const r = await rig(STATUSES);
+      await r.put({ ...BODY, name: { en: 'Renamed' } });
+      expect(r.written()).toMatchObject({ name: { en: 'Renamed' }, statusOnSuccess: 'shipment_ready' });
+    });
+
+    it('does not block a save that sends the stored status back unchanged', async () => {
+      const r = await rig(STATUSES);
+      await r.put({ ...BODY, name: { en: 'Renamed' }, statusOnSuccess: 'shipment_ready', statusOnFailure: 'processing' });
+      expect(r.written()).toMatchObject({ name: { en: 'Renamed' }, statusOnSuccess: 'shipment_ready' });
+    });
+
+    it('lets another status be changed beside it', async () => {
+      const r = await rig(STATUSES);
+      await r.put({ ...BODY, statusOnSuccess: 'shipment_ready', statusOnFailure: 'handed_to_carrier' });
+      expect(r.written()).toMatchObject({ statusOnSuccess: 'shipment_ready', statusOnFailure: 'handed_to_carrier' });
+    });
+  });
+
+  it('carries every refusal sentence in English and Polish', () => {
+    for (const language of ['en', 'pl']) {
+      const bundle = JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+      for (const key of ['unknown', 'unknownDefault', 'several']) {
+        expect(bundle[`orderStatusRefusals.${key}`], `${language}: orderStatusRefusals.${key}`).toBeTruthy();
+      }
+    }
   });
 
   describe('while the statuses cannot be read', () => {

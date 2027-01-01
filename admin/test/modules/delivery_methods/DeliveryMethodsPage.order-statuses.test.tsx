@@ -173,4 +173,13 @@ describe('delivery methods — order statuses by their names (#3976)', () => {
       expect.objectContaining({ statusOnSuccess: 'shipment_ready', statusOnFailure: 'processing' }),
     );
   });
+
+  it('says a deleted stored status blocks nothing else, so the method can still be saved (review of #3976)', async () => {
+    await mount('en');
+    const dialog = await openEdit('legacy');
+    const warning = within(dialog).getByText(/"shipment_ready" has been deleted/);
+    expect(warning.textContent).not.toMatch(/cannot be saved/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(upsert).toHaveBeenCalledWith('legacy', expect.objectContaining({ statusOnSuccess: 'shipment_ready' }));
+  });
 });

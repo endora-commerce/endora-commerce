@@ -22,7 +22,7 @@ function deps(transactional: () => Promise<unknown>, warn = vi.fn()): OrderStatu
   return {
     emFactory: () => ({ findOne: async () => order, transactional }) as never,
     transitions: () => ({ apply: vi.fn() }) as never,
-    graph: () => ({ loadGraph: async () => buildDefaultGraph() }),
+    graph: () => ({ loadGraph: async () => buildDefaultGraph(), reloadGraph: async () => buildDefaultGraph() }),
     log: { warn },
   };
 }
