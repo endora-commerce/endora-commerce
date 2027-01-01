@@ -44,7 +44,7 @@ Dziewięć kluczy w grupie `inventory`:
 | `inventory.global_threshold_high` | number | `100` | Łączny stan, od którego produkt ma „wysoki stan” |
 | `inventory.global_threshold_medium` | number | `20` | Od którego ma „średni stan” |
 | `inventory.global_threshold_low` | number | `1` | Od którego ma „niski stan”; poniżej jest niedostępny |
-| `inventory.low_stock_alert_recipient_email` | string | `''` | Gdy puste, używana jest zmienna środowiskowa `INVENTORY_LOW_STOCK_RECIPIENT` |
+| `inventory.low_stock_alert_recipient_email` | string | `''` | Dla wszystkich kanałów liczy się wartość domyślnego kanału sprzedaży. Gdy puste, używana jest zmienna środowiskowa `INVENTORY_LOW_STOCK_RECIPIENT` |
 | `inventory.allow_negative_stock` | boolean | `false` | Globalna zgoda na zamówienia poniżej stanu, dla kanału sprzedaży: dopóki jest `false`, żaden produkt nie przyjmuje zamówienia poniżej dostępnego stanu, niezależnie od flagi `backorderEnabled` |
 
 ## API publiczne
