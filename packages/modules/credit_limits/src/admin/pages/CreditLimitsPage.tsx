@@ -139,7 +139,6 @@ export function CreditLimitsPage(): ReactNode {
         ) : (
           <code className="font-mono text-xs">{r.organizationId.slice(0, 8)}</code>
         ),
-      meta: (r) => formatMoney(r.availableAmount, r.currency, language),
     },
     {
       id: 'granted',
@@ -149,7 +148,6 @@ export function CreditLimitsPage(): ReactNode {
     {
       id: 'available',
       header: t('creditLimits.column.available'),
-      hideOnMobile: true,
       render: (r) => <span className="tabular-nums">{formatMoney(r.availableAmount, r.currency, language)}</span>,
     },
     {

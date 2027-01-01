@@ -329,7 +329,7 @@
   "actions.stockSettlement.keywords": "stan, rozlicz, wysłane, rezerwacja, aktualizacja, magazyn",
   "stockSettlement.title": "Stany zamówień wysłanych przed aktualizacją",
   "stockSettlement.description": "Zamówienia wysłane przed 0.118.0 wciąż trzymają sztuki w rezerwacji.",
-  "stockSettlement.descriptionFinished": "Zamówienia wysłane przed aktualizacją zostały rozliczone.",
+  "stockSettlement.descriptionFinished": "Rozliczenie zamówień wysłanych przed aktualizacją jest zakończone.",
   "stockSettlement.help": "Przed 0.118.0 wysłanie nie zdejmowało niczego ze stanu. Podgląd decyduje dla każdego zamówienia: zdjąć sztuki ze stanu, zwolnić rezerwację, zostawić to synchronizacji z ERP albo zostawić do Twojej decyzji. Nic nie jest zapisywane przed wykonaniem.",
   "stockSettlement.loading": "Wczytywanie rozliczenia stanów",
   "stockSettlement.loadError": "Nie udało się wczytać rozliczenia stanów.",

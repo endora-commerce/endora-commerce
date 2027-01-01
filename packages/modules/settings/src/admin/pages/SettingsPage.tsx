@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { StickyFormActions, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import type {
   SalesChannelListResponse,
@@ -578,7 +578,8 @@ export function SettingsPage(): ReactNode {
         )}
       </div>
 
-      <div className={cn('space-y-4', totalDirtyCount > 0 && 'pb-24')}>
+      {/* Below 1024 px the save bar is fixed to the bottom of the screen: room for it under the last group. */}
+      <div className={cn('space-y-4', totalDirtyCount > 0 && 'max-lg:pb-36')}>
         {loading && (
           <p className="text-sm text-muted-foreground">{t('state.loading')}</p>
         )}
@@ -711,33 +712,25 @@ export function SettingsPage(): ReactNode {
       </div>
 
       {totalDirtyCount > 0 && (
-        <div
-          role="region"
-          aria-label={tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6 lg:px-8"
-        >
-          <span className="mr-auto text-sm text-muted-foreground">
-            {channelContext !== null
-              ? `${t('context.channelOverride', { code: channelContext })} · ${tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}`
-              : tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={discardAll}
-            disabled={saving}
-          >
-            {t('actions.discard')}
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => void saveAll()}
-            disabled={saving}
-          >
-            {saving
-              ? t('actions.saveAll') + '…'
-              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
-          </Button>
+        // `contents`: the landmark has no box of its own, so the bar still sticks within the page.
+        <div role="region" aria-label={tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)} className="contents">
+          <StickyFormActions
+            desktop="sticky"
+            dirtyCount={totalDirtyCount}
+            {...(channelContext !== null ? { note: t('context.channelOverride', { code: channelContext }) } : {})}
+            secondary={
+              <Button variant="outline" size="sm" onClick={discardAll} disabled={saving}>
+                {t('actions.discard')}
+              </Button>
+            }
+            primary={
+              <Button size="sm" onClick={() => void saveAll()} disabled={saving}>
+                {saving
+                  ? t('actions.saveAll') + '…'
+                  : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
+              </Button>
+            }
+          />
         </div>
       )}
       {confirmDialog}
