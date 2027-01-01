@@ -732,7 +732,8 @@ export class ReturnSettlementService {
    * Issue #3859 — what {@link settle} would come to for `input`, worked out by the same steps, with
    * nothing written, sent or locked. What is only missing is listed beside the figures; what is wrong is
    * refused as the settlement refuses it. The documents are not checked: that is the settlement's, once
-   * nothing is missing.
+   * nothing is missing. One exception (issue #4006): a debit note for damages names the seller data it
+   * lacks, since nothing else in the settlement's form says so.
    */
   async preview(id: string, input: SettlementRequest): Promise<SettlementPreview> {
     const missing: SettlementMissing[] = [];
@@ -764,7 +765,26 @@ export class ReturnSettlementService {
             refundStatedNotMade: unconfirmed !== null,
             asStated: { refundNotMade: unconfirmed !== null, takenBack: anew },
           });
+    await this.#sellerDataOfNote(rc, items, plan, onMissing);
     return { ...(await this.#figures(rc, context, plan, input, { takenBack: anew })), missing };
+  }
+
+  /**
+   * Issue #4006 — whether the debit note `plan` would issue lacks the seller's company data. Asked as the
+   * settlement asks it, before any money moves; any other refusal of the note is left to the settlement.
+   */
+  async #sellerDataOfNote(rc: ReturnCase, items: readonly ReturnCaseItem[], plan: SettlementPlan, onMissing: OnMissing): Promise<void> {
+    const debitNotes = this.#debitNotes();
+    const note = debitNotes ? this.#documents(rc, items, plan).debitNote : null;
+    if (!debitNotes || !note) return;
+    try {
+      await debitNotes.validateForReturn(note);
+    } catch (err) {
+      rethrowIfModuleDisabled(err);
+      if (err instanceof HttpError && err.code === ERROR_CODES.INVOICE_SELLER_DATA_MISSING) {
+        onMissing({ code: 'seller_data' }, () => err);
+      }
+    }
   }
 
   /** Issue #3859 — where the money of `plan` goes, as {@link #carryOut} would send it. */

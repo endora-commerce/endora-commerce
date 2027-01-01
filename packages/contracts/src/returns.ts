@@ -2112,6 +2112,11 @@ export const settlementMissingCodeSchema = z.enum([
   'nothing_done_earlier',
   /** A `settled_outside` case says nothing of how it was settled (`resolutionNote`). */
   'resolution_note',
+  /**
+   * Issue #4006 — the settlement would issue a debit note for damages, and the seller's company data
+   * it needs is not filled in; the settlement refuses it as `INVOICE_SELLER_DATA_MISSING`.
+   */
+  'seller_data',
 ]);
 /**
  * What a settlement still lacks.

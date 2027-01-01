@@ -128,6 +128,17 @@ describe('ReturnDetail — the sum of a settlement (#3859)', () => {
     expect(screen.getByText('Choose how the money is paid out.')).toBeInTheDocument();
   });
 
+  // Issue #4006 — a debit note for damages needs the seller's company data; the sum says it is missing.
+  it('says that the seller data a debit note needs is missing', async () => {
+    answers((_path, body) => Promise.resolve({ data: { ...previewAnswer(body), missing: [{ code: 'seller_data' }] } }));
+    render();
+    const region = await sum();
+    await summed();
+    expect([...region.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      "the seller's VAT number (NIP) and company data in the invoice settings, which the debit note needs",
+    ]);
+  });
+
   it('keeps no earlier sum while an answer is on its way, and settles nothing then', async () => {
     let release: (() => void) | undefined;
     answers((_path, body) => {
