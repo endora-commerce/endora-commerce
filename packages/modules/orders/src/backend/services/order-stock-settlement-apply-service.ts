@@ -3,6 +3,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import {
   makeApplyStockSettlementBatchCommand,
+  makeClearStockSettlementErrorCommand,
   makeFinishStockSettlementApplyCommand,
   makeRecordStockSettlementErrorCommand,
   makeAnnounceStockSettlementCommand,
@@ -99,6 +100,9 @@ export class OrderStockSettlementApplyService {
     if (first.status === 'previewed') {
       const started = await this.deps.commandBus.run(makeStartStockSettlementApplyCommand(settlementId));
       if ('recorded' in started && started.status !== 'applying') return { refused: 'not_previewed', settlementId, status: started.status };
+    } else if (first.lastError) {
+      // Issue #3964 — a new run of a failed apply: its earlier failure is no longer what the screen shows.
+      await this.deps.commandBus.run(makeClearStockSettlementErrorCommand(settlementId));
     }
     return { settlementId, status: 'applying' };
   }

@@ -20,6 +20,17 @@ export interface OrderStockSettlementTotals {
   readonly products: readonly SentStockSettlementProduct[];
   /** What the apply wrote, once it started (issue #3898, part 2). */
   readonly applied?: OrderStockSettlementApplied;
+  /**
+   * The reasons among the items, with their counts (issue #3964): counted when the preview finishes
+   * and again after a confirmation, so that a read counts nothing.
+   */
+  readonly reasons?: readonly StockSettlementReasonCount[];
+}
+
+/** One reason among a settlement's items, and how many allocations it covers. */
+export interface StockSettlementReasonCount {
+  readonly reason: string;
+  readonly allocations: number;
 }
 
 /** Allocations and pieces. */
@@ -81,6 +92,11 @@ export class OrderStockSettlement {
     | 'finishedAt'
     | 'digestSentAt'
     | 'lastError'
+    | 'itemsTotal'
+    | 'itemsDone'
+    | 'itemsChanged'
+    | 'itemsSkipped'
+    | 'lastProgressAt'
     | 'createdAt'
     | 'updatedAt';
 
@@ -117,6 +133,36 @@ export class OrderStockSettlement {
   /** The last failure's message, truncated. Never a stack. */
   @Property({ type: 'text', nullable: true })
   lastError?: string | null = null;
+
+  /*
+   * Issue #3964 — the progress, kept on the row by the batches so that the screen, which reads the
+   * settlement every few seconds while it moves, counts no items. Every item starts `pending`; a
+   * preview batch adds what it records to `items_total`, and an apply batch adds what it took out of
+   * `pending` to the count of its new state. Pending is what is left.
+   */
+
+  /** The items the preview recorded. */
+  @Property({ type: 'integer', default: 0 })
+  itemsTotal: number = 0;
+
+  /** The items an apply batch left `done`. */
+  @Property({ type: 'integer', default: 0 })
+  itemsDone: number = 0;
+
+  /** The items an apply batch left `changed_since_preview`. */
+  @Property({ type: 'integer', default: 0 })
+  itemsChanged: number = 0;
+
+  /** The items an apply batch left `skipped`. */
+  @Property({ type: 'integer', default: 0 })
+  itemsSkipped: number = 0;
+
+  /**
+   * When a step last moved: a preview batch recorded (even with no line), the preview finished, the
+   * apply started, an apply batch committed, or the apply finished. A failure is not a step.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  lastProgressAt?: Date | null = null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();

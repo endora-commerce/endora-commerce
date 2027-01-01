@@ -642,7 +642,7 @@ export function registerModule(ctx: ModuleContext): void {
     // Issue #3898, part 3 — the screen's reads, naming products through `catalog`'s port and
     // warehouses through `inventory`'s; and the producer its starts queue their work on.
     orderStockSettlementReadService: ctx
-      .asFunction(({ emFactory }: OrdersCradle) => {
+      .asFunction(({ emFactory, orderStockSettings }: OrdersCradle) => {
         const settlementCatalog = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
         const settlementWarehouses = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
         return new OrderStockSettlementReadService({
@@ -654,6 +654,8 @@ export function registerModule(ctx: ModuleContext): void {
           },
           warehouseNames: async () =>
             new Map((await settlementWarehouses.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
+          // Issue #3964 — the screen says the switch is off rather than waiting for a move that cannot come.
+          consumeOnSent: () => orderStockSettings.consumeOnSent(),
         });
       })
       .singleton(),

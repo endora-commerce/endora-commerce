@@ -7,7 +7,7 @@ import type {
   StockSettlementProductChange,
 } from '@endora-commerce/contracts';
 import type { SentStockSettlementProduct } from '@endora-commerce/mod-inventory/ports';
-import { appliedOfSettlement } from '../commands/order-stock-settlement.commands.js';
+import { reasonsOfSettlement } from '../commands/order-stock-settlement.commands.js';
 import {
   OPEN_STOCK_SETTLEMENT_STATUSES,
   OrderStockSettlement,
@@ -22,6 +22,11 @@ import {
  *
  * The names are other modules': the products' through `catalog`'s port, the warehouses' through
  * `inventory`'s. An item's order is named only for a reader who may read orders.
+ *
+ * **A settlement is read from its own row** (issue #3964): the screen reads it every few seconds while
+ * it is prepared or applied, so its progress is the one the batches keep on the row, its reasons are
+ * the ones counted at the preview's finish and after a confirmation, and what the apply wrote is the
+ * one counted at its finish. Reading it counts no items.
  */
 export interface OrderStockSettlementReadDeps {
   readonly emFactory: () => EntityManager;
@@ -29,6 +34,8 @@ export interface OrderStockSettlementReadDeps {
   readonly productNames: (productIds: readonly string[]) => Promise<ReadonlyMap<string, { name: string; sku: string }>>;
   /** Name per warehouse id, lower case. */
   readonly warehouseNames: () => Promise<ReadonlyMap<string, string>>;
+  /** Issue #3964 — whether `orders.stock.consume_on_sent` is on, for the screen to say why nothing moves. */
+  readonly consumeOnSent: () => Promise<boolean>;
 }
 
 interface ItemRow {
@@ -131,23 +138,11 @@ export class OrderStockSettlementReadService {
   }
 
   private async describe(em: EntityManager, settlement: OrderStockSettlement): Promise<StockSettlement> {
-    const byState = await em.execute<Array<{ state: string; allocations: number }>>(
-      `select "state", count(*)::int as "allocations" from "order_stock_settlement_items" where "settlement_id" = ? group by "state"`,
-      [settlement.id],
-    );
-    const reasons = await em.execute<Array<{ reason: string; allocations: number }>>(
-      `select "reason", count(*)::int as "allocations" from "order_stock_settlement_items" where "settlement_id" = ?
-        group by "reason" order by "reason"`,
-      [settlement.id],
-    );
-    const countOf = (state: string): number => Number(byState.find((row) => row.state === state)?.allocations ?? 0);
     const totals = settlement.status === 'previewing' ? null : ((settlement.totals ?? null) as OrderStockSettlementTotals | null);
-    const applied: OrderStockSettlementApplied | null =
-      settlement.status === 'finished'
-        ? (totals?.applied ?? null)
-        : settlement.status === 'applying'
-          ? await appliedOfSettlement(em, settlement.id)
-          : null;
+    // Counted once, at the finish; nothing is counted while the apply runs.
+    const applied: OrderStockSettlementApplied | null = settlement.status === 'finished' ? (totals?.applied ?? null) : null;
+    // A preview finished before 0.119.0 kept no reasons: counted here, once per read, for it alone.
+    const reasons = settlement.status === 'previewing' ? [] : (totals?.reasons ?? (totals ? await reasonsOfSettlement(em, settlement.id) : []));
     const productIds = [
       ...new Set([...(totals?.products ?? []).map((p) => p.productId.toLowerCase()), ...Object.keys(applied?.products ?? {})]),
     ];
@@ -156,6 +151,10 @@ export class OrderStockSettlementReadService {
       const found = names.get(productId.toLowerCase());
       return { name: found?.name ?? null, sku: found?.sku ?? null };
     };
+    const items = settlement.itemsTotal ?? 0;
+    const done = settlement.itemsDone ?? 0;
+    const changedSincePreview = settlement.itemsChanged ?? 0;
+    const skipped = settlement.itemsSkipped ?? 0;
     return {
       id: settlement.id,
       status: settlement.status,
@@ -163,6 +162,8 @@ export class OrderStockSettlementReadService {
       startedAt: iso(settlement.startedAt),
       finishedAt: iso(settlement.finishedAt),
       digestSentAt: iso(settlement.digestSentAt),
+      lastProgressAt: iso(settlement.lastProgressAt),
+      consumeOnSent: await this.deps.consumeOnSent(),
       lastError: settlement.lastError ?? null,
       totals: totals
         ? {
@@ -173,13 +174,7 @@ export class OrderStockSettlementReadService {
           }
         : null,
       applied: applied ? appliedOut(applied, named) : null,
-      progress: {
-        items: byState.reduce((sum, row) => sum + Number(row.allocations), 0),
-        pending: countOf('pending'),
-        done: countOf('done'),
-        changedSincePreview: countOf('changed_since_preview'),
-        skipped: countOf('skipped'),
-      },
+      progress: { items, pending: Math.max(items - done - changedSincePreview - skipped, 0), done, changedSincePreview, skipped },
       reasons: reasons.map((row) => ({ reason: row.reason, allocations: Number(row.allocations) })),
     };
   }

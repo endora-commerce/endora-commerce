@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StockSettlement, StockSettlementItem } from '@endora-commerce/contracts';
@@ -60,6 +60,8 @@ function settlement(overrides: Partial<StockSettlement> = {}): StockSettlement {
     startedAt: null,
     finishedAt: null,
     digestSentAt: null,
+    lastProgressAt: '2026-12-31T10:00:00.000Z',
+    consumeOnSent: true,
     lastError: null,
     totals: {
       orders: 3,
@@ -301,11 +303,19 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
   });
 
-  it('offers no retry while inventory is off', async () => {
-    getSpy.mockRejectedValue(refusal(503, 'MODULE_DISABLED', 'inventory is off'));
+  it('offers no retry while inventory is off, and names the module rather than its id (issue #3964)', async () => {
+    getSpy.mockRejectedValue(refusal(503, 'MODULE_DISABLED', 'The "inventory" module is off, so this action was refused.'));
     renderPage();
-    expect(await screen.findByText('inventory is off')).toBeInTheDocument();
+    expect(await screen.findByText(fill('stockSettlement.inventoryOff'))).toBeInTheDocument();
+    expect(screen.queryByText(/"inventory"/)).toBeNull();
     expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+  });
+
+  it('names the module in Polish too when inventory is off', async () => {
+    getSpy.mockRejectedValue(refusal(503, 'MODULE_DISABLED', 'Moduł "inventory" jest wyłączony.'));
+    renderPage('pl');
+    expect(await screen.findByText(fill('stockSettlement.inventoryOff', {}, pl as Record<string, string>))).toBeInTheDocument();
+    expect(screen.queryByText(/"inventory"/)).toBeNull();
   });
 
   it('offers a new preview under More while a preview is shown', async () => {
@@ -408,6 +418,116 @@ describe('the stock settlement screen (issue #3898)', () => {
     await waitFor(() => expect(lines()).toBe(1));
     current = settlement({ status: 'finished', finishedAt: '2026-12-31T11:00:00.000Z' });
     await waitFor(() => expect(lines()).toBe(2), { timeout: 4000 });
+  });
+
+  describe('when nothing moves (issue #3964)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const wait = async (ms: number): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+    const stalledTitle = () => screen.queryByText(fill('stockSettlement.stalled.title'));
+
+    it('says after about 20 s of an apply that did not move that nothing was written, once, and offers to continue', async () => {
+      current = settlement({ status: 'applying', lastProgressAt: '2026-12-31T10:00:00.000Z', progress: { items: 4, pending: 3, done: 1, changedSincePreview: 0, skipped: 0 } });
+      postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'applying' } });
+      renderPage();
+      await screen.findByRole('progressbar', { name: fill('stockSettlement.applying.title') });
+      await wait(15_000);
+      expect(stalledTitle()).toBeNull();
+      expect(screen.queryByRole('button', { name: fill('stockSettlement.action.continue') })).toBeNull();
+      await wait(6_000);
+      expect(stalledTitle()).toBeInTheDocument();
+      expect(screen.getByText(fill('stockSettlement.stalled.body'))).toBeInTheDocument();
+      // It names no cause the screen does not know: no error, no module, no queue by name.
+      expect(screen.queryByText(fill('stockSettlement.lastError.title'))).toBeNull();
+      const announced = screen.getByText(fill('stockSettlement.announce.stalled'));
+      expect(announced.closest('[role="status"]')).not.toBeNull();
+      // The notice itself is no live region, and the polls that follow announce nothing again.
+      expect(stalledTitle()!.closest('[aria-live]')).toBeNull();
+      await wait(10_000);
+      expect(screen.getByText(fill('stockSettlement.announce.stalled'))).toBe(announced);
+
+      await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continue') }), { advanceTimers: vi.advanceTimersByTime } as never);
+      await waitFor(() => expect(postSpy).toHaveBeenCalledWith(`${BASE}/${ID}/apply`));
+      // A new run: the wait starts again.
+      await waitFor(() => expect(stalledTitle()).toBeNull());
+    });
+
+    it('offers to continue preparing a preview that did not move', async () => {
+      current = settlement({ status: 'previewing', totals: null, lastProgressAt: '2026-12-31T10:00:00.000Z', progress: { items: 7, pending: 7, done: 0, changedSincePreview: 0, skipped: 0 } });
+      postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'previewing' } });
+      renderPage();
+      await screen.findByText(fill('stockSettlement.preparing.count', { count: 7 }));
+      await wait(21_000);
+      expect(stalledTitle()).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continuePreparing') }), { advanceTimers: vi.advanceTimersByTime } as never);
+      await waitFor(() => expect(postSpy).toHaveBeenCalledWith(BASE));
+    });
+
+    it('waits again whenever the settlement moves, even by a step that recorded no line', async () => {
+      current = settlement({ status: 'previewing', totals: null, lastProgressAt: '2026-12-31T10:00:00.000Z', progress: { items: 7, pending: 7, done: 0, changedSincePreview: 0, skipped: 0 } });
+      renderPage();
+      await screen.findByText(fill('stockSettlement.preparing.count', { count: 7 }));
+      for (let n = 0; n < 15; n += 1) await wait(1_000);
+      // A batch that recorded no line: only its moment moved.
+      current = settlement({ status: 'previewing', totals: null, lastProgressAt: '2026-12-31T10:00:15.000Z', progress: { items: 7, pending: 7, done: 0, changedSincePreview: 0, skipped: 0 } });
+      let seconds = 0;
+      while (seconds < 40 && stalledTitle() === null) {
+        await wait(1_000);
+        seconds += 1;
+      }
+      // Seen by the next read, within a poll, then about 20 s of standing still again.
+      expect(seconds).toBeGreaterThanOrEqual(20);
+      expect(seconds).toBeLessThanOrEqual(20 + 3);
+      expect(stalledTitle()).toBeInTheDocument();
+    });
+
+    it('says the switch is off instead, at once, with no button to continue', async () => {
+      current = settlement({ status: 'applying', consumeOnSent: false, progress: { items: 4, pending: 3, done: 1, changedSincePreview: 0, skipped: 0 } });
+      renderPage();
+      expect(await screen.findByText(fill('stockSettlement.switchedOff.title'))).toBeInTheDocument();
+      expect(screen.getByText(fill('stockSettlement.switchedOff.body'))).toBeInTheDocument();
+      await wait(21_000);
+      expect(stalledTitle()).toBeNull();
+      expect(screen.queryByRole('button', { name: fill('stockSettlement.action.continue') })).toBeNull();
+    });
+
+    it('offers one Continue applying after a failed batch, with no second notice', async () => {
+      current = settlement({ status: 'applying', lastError: 'deadlock detected', progress: { items: 4, pending: 3, done: 1, changedSincePreview: 0, skipped: 0 } });
+      renderPage();
+      await screen.findByText(fill('stockSettlement.lastError.title'));
+      await wait(21_000);
+      expect(stalledTitle()).toBeNull();
+      expect(screen.getAllByRole('button', { name: fill('stockSettlement.action.continue') })).toHaveLength(1);
+    });
+  });
+
+  it('stops showing the earlier failure once Continue applying starts a new run (issue #3964)', async () => {
+    current = settlement({ status: 'applying', lastError: 'deadlock detected', progress: { items: 4, pending: 3, done: 1, changedSincePreview: 0, skipped: 0 } });
+    postSpy.mockImplementation(async () => {
+      // As the server answers a start: the earlier failure is cleared.
+      current = settlement({ status: 'applying', lastError: null, progress: { items: 4, pending: 3, done: 1, changedSincePreview: 0, skipped: 0 } });
+      return { data: { settlementId: ID, status: 'applying' } };
+    });
+    renderPage();
+    await screen.findByText(fill('stockSettlement.lastError.title'));
+    await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continue') }));
+    await waitFor(() => expect(screen.queryByText(fill('stockSettlement.lastError.title'))).toBeNull());
+  });
+
+  it('does not say the listed lines were left while the settlement is still applying (issue #3964)', async () => {
+    current = settlement({ status: 'applying', progress: { items: 4, pending: 3, done: 1, changedSincePreview: 0, skipped: 0 } });
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: new RegExp(fill('stockSettlement.tab.listed')) }));
+    expect(await screen.findByText(fill('stockSettlement.listed.descriptionApplying'))).toBeInTheDocument();
+    expect(screen.queryByText(fill('stockSettlement.listed.descriptionClosed'))).toBeNull();
   });
 
   it('ships every string of the screen in Polish too, with the same placeholders', () => {

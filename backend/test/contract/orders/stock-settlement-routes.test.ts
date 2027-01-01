@@ -375,8 +375,21 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
       expect(res.statusCode, route.url).toBe(409);
       expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF);
     }
-    expect((await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER })).statusCode).toBe(200);
+    const read = await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER });
+    expect(read.statusCode).toBe(200);
+    // Issue #3964 — the screen is told why nothing moves, rather than left to wait.
+    expect(StockSettlementResponseSchema.parse(read.json()).data.consumeOnSent).toBe(false);
     expect(jobs).toEqual([{ kind: 'preview' }]);
+  });
+
+  it('says the switch is on, and when a step of the settlement last moved (issue #3964)', async () => {
+    await twoOrders();
+    const before = Date.now();
+    const id = await prepare();
+    const read = StockSettlementResponseSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER })).json()).data;
+    expect(read.consumeOnSent).toBe(true);
+    expect(read.lastProgressAt).not.toBeNull();
+    expect(Date.parse(read.lastProgressAt!)).toBeGreaterThanOrEqual(before - 1000);
   });
 
   it('refuses every route while inventory is off', async () => {

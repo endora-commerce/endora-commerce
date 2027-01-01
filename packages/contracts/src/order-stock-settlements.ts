@@ -99,6 +99,19 @@ export const StockSettlementSchema = z.object({
   startedAt: z.iso.datetime().nullable(),
   finishedAt: z.iso.datetime().nullable(),
   digestSentAt: z.iso.datetime().nullable(),
+  /**
+   * Issue #3964 — when a step of the settlement last moved: a batch of its preview recorded (even one
+   * that recorded no line), its preview finished, its apply started, a batch of it applied, or it
+   * finished. `null` for a settlement written before 0.119.0 that has not moved since. The screen
+   * says that nothing has been written for a while when this and the progress stand still.
+   */
+  lastProgressAt: z.iso.datetime().nullable(),
+  /**
+   * Issue #3964 — whether `orders.stock.consume_on_sent` is on. While it is off nothing is written:
+   * a preview is not built, an apply pauses before its next batch, and the screen says so instead of
+   * offering to carry on. Optional: an older server does not send it.
+   */
+  consumeOnSent: z.boolean().optional(),
   /** Why the last apply batch failed; it rolled back, and applying again carries on. */
   lastError: z.string().nullable(),
   /** The preview's totals; `null` while it is being prepared. */
@@ -111,8 +124,15 @@ export const StockSettlementSchema = z.object({
       products: z.array(StockSettlementProductSchema),
     })
     .nullable(),
+  /**
+   * What the apply wrote, counted once, at its finish (issue #3964): `null` until the settlement is
+   * `finished`, so that reading it while it is applied counts nothing.
+   */
   applied: StockSettlementAppliedSchema.nullable(),
-  /** The items so far, per state: while previewing, those recorded; while applying, how far it got. */
+  /**
+   * The items so far, per state: while previewing, those recorded; while applying, how far it got.
+   * Kept on the settlement by each batch (issue #3964), so a read counts no items.
+   */
   progress: z.object({
     items: z.number().int().nonnegative(),
     pending: z.number().int().nonnegative(),
@@ -120,7 +140,10 @@ export const StockSettlementSchema = z.object({
     changedSincePreview: z.number().int().nonnegative(),
     skipped: z.number().int().nonnegative(),
   }),
-  /** The reasons among the items, with their counts, for the filter. */
+  /**
+   * The reasons among the items, with their counts, for the filter. Counted when the preview
+   * finishes and again after a confirmation (issue #3964); empty while the preview is prepared.
+   */
   reasons: z.array(z.object({ reason: StockSettlementReasonSchema, allocations: z.number().int().nonnegative() })),
 });
 export type StockSettlement = z.infer<typeof StockSettlementSchema>;

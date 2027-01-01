@@ -183,7 +183,14 @@ export function SettlementItems({
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
-          {t(canConfirm ? 'stockSettlement.listed.description' : 'stockSettlement.listed.descriptionClosed')}
+          {t(
+            canConfirm
+              ? 'stockSettlement.listed.description'
+              : // Issue #3964 — "left as they were" only once the run has ended; while it runs, it leaves them.
+                settlement.status === 'applying'
+                ? 'stockSettlement.listed.descriptionApplying'
+                : 'stockSettlement.listed.descriptionClosed',
+          )}
         </p>
       )}
 
