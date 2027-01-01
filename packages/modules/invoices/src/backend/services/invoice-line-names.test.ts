@@ -121,11 +121,14 @@ async function issuedLines(
   prose: ConstructorParameters<typeof InvoiceService>[10],
   returnRefunds?: ConstructorParameters<typeof InvoiceService>[9],
   kind: 'invoice' | 'proforma' = 'invoice',
+  channel: string | null = order.salesChannelId,
+  languages?: ConstructorParameters<typeof InvoiceService>[12],
+  includeSecondary = false,
 ) {
   const { emFactory, lines } = recordingEm();
   const service = new InvoiceService(
     emFactory,
-    readPort,
+    { ...readPort, findById: async () => ({ ...order, salesChannelId: channel }) as unknown as OrderRecord },
     { next: async () => 'FV 1/2026' } as unknown as ConstructorParameters<typeof InvoiceService>[2],
     {
       resolve: async () => ({
@@ -145,9 +148,11 @@ async function issuedLines(
     undefined,
     returnRefunds,
     prose,
+    undefined,
+    languages,
   );
   await withSystemScope('invoices line-name unit test', () => service.issue('ord-1', kind));
-  return lines.map((line) => [line['name'], line['unit']]);
+  return lines.map((line) => [line['name'], line['unit'], ...(includeSecondary ? [line['secondaryName']] : [])]);
 }
 
 describe('invoices — the names of the lines beside the products', () => {
@@ -178,6 +183,30 @@ describe('invoices — the names of the lines beside the products', () => {
           : bundleTranslate(key, language),
     });
     expect(lines).toContainEqual(['Channel delivery', 'svc']);
+  });
+
+  it.each(['ch-1', null] as const)('scopes ordinary invoice lines in both document languages to channel %s (#2444)', async (channel) => {
+    const asked: Array<{ language: string; channel: string | null | undefined }> = [];
+    const lines = await issuedLines(
+      {
+        translate: async (key, language, _params, options?: TranslateOptions) => {
+          asked.push({ language, channel: options?.channel });
+          return key === 'lines.delivery'
+            ? `${options?.channel ?? 'instance'} ${language} delivery`
+            : bundleTranslate(key, language);
+        },
+      },
+      undefined,
+      'invoice',
+      channel,
+      { forOrder: async () => ({ primary: 'pl-PL', secondary: 'en-US' }) },
+      true,
+    );
+    const expected = channel ?? 'instance';
+    expect(lines.some(([name, , secondaryName]) => name === `${expected} pl delivery` && secondaryName === `${expected} en delivery`)).toBe(true);
+    expect(asked.some((call) => call.language === 'pl' && call.channel === channel)).toBe(true);
+    expect(asked.some((call) => call.language === 'en' && call.channel === channel)).toBe(true);
+    expect(asked.every((call) => call.channel === channel)).toBe(true);
   });
 
   it('names them in Polish, as every issued invoice did, on a Polish invoice', async () => {
