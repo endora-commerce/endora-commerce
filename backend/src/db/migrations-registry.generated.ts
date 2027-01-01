@@ -488,6 +488,7 @@ import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from '@endora
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261228T144000ProductFeedsEarlyRun } from '@endora-commerce/mod-product-feeds/migrations';
+import { Migration20270101T132707ProductFeedsNextRunAtDropped } from '@endora-commerce/mod-product-feeds/migrations';
 
 // ── product_reviews ─────────────────────────────────────────────────────────
 import { Migration20261222T144536ProductReviewsInit } from '@endora-commerce/mod-product-reviews/migrations';
@@ -1108,6 +1109,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_feeds', Migration20261023T234605ProductFeedsPriceListFkDropped),
   migration('product_feeds', Migration20261025T145041ProductFeedsGoogleTemplatePackFields),
   migration('product_feeds', Migration20261228T144000ProductFeedsEarlyRun),
+  migration('product_feeds', Migration20270101T132707ProductFeedsNextRunAtDropped),
 
   // ── product_reviews ─────────────────────────────────────────────────────────
   migration('product_reviews', Migration20261222T144536ProductReviewsInit),
