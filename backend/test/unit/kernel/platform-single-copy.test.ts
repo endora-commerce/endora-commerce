@@ -524,10 +524,10 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `withoutCustomFields`; the other names are types and carry no identity. Measured, not computed.
     // **146 -> 148 is the same event, on `./kernel`:** issue #3627 — a second module keeps the values
     // of a change, so the barrel published `changedRecordValues` and `recordedNamesOnly`. Measured,
+    // not computed.
     // **148 -> 149 is the same event, on `./kernel`:** issue #3915 — the owner of a port asks whose erasure
     // pass calls it, so the barrel published `erasureCaller`; `ErasureCaller` is a type and carries no
     // identity. Measured, not computed.
-    // not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
