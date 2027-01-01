@@ -68,5 +68,14 @@
   "errors.PROMOTION_ATTRIBUTE_NOT_ELIGIBLE": "The attribute {attributeKey} is not usable in promotion rules. Turn that on for the attribute in the catalogue, or choose another attribute.",
   "settingLabels.promotions.enabled.name": "Promotions enabled",
   "module.name": "Promotions",
-  "module.description": "Promotion rules engine: rule builder, actions, coupons, limits, statistics."
+  "module.description": "Promotion rules engine: rule builder, actions, coupons, limits, statistics.",
+  "edit.keptDiscount.kept": "This promotion gives its discount in an older way: {discount}. Saving keeps it. To change it, choose an action type.",
+  "edit.keptDiscount.limited": "It covers only the products, categories or other criteria the promotion is limited to.",
+  "edit.keptDiscount.ruleUnused": "The rule below counts only once an action type is chosen.",
+  "edit.keptDiscount.replaced": "When you save, this action replaces the stored discount ({discount}).",
+  "edit.keptDiscount.limitsLost": "The limit to chosen products, categories or other criteria then no longer applies. Add those conditions to the rule below.",
+  "edit.contributed.option": "Action from another module ({type})",
+  "edit.contributed.kept": "This action comes from another module, and its settings cannot be edited here. Saving keeps it.",
+  "edit.linkedRule.notLoaded": "This promotion uses a saved rule that could not be loaded. Saving keeps that rule.",
+  "edit.linkedRule.loading": "Loading the saved rule this promotion uses…"
 }

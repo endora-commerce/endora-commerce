@@ -11,25 +11,13 @@ import {
   useConfirmDialog,
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { PromotionAction, PromotionActionType, PromotionRule } from '@endora-commerce/contracts';
 import { promotionsClient, promotionRulesClient, type Coupon } from '../api/promotions-client.js';
+import { ACTION_TYPES, effectValue } from '../lib/effect-value.js';
 import { useRuleFields } from '../lib/use-rule-fields.js';
 import { CouponGeneratorForm } from '../components/CouponGeneratorForm.js';
 import type { PromotionRuleRecord } from '@endora-commerce/contracts';
-
-const ACTION_TYPES: PromotionActionType[] = [
-  'free_delivery',
-  'percentage_off_cart',
-  'amount_off_cart',
-  'buy_x_get_y_free',
-  'spend_x_percent_off',
-  'spend_x_amount_off',
-  'every_nth_product_percent_off',
-  'buy_x_units_y_free',
-  'buy_x_units_percent_off',
-  'buy_x_units_amount_off',
-];
 
 /** Deep-copy a rule definition so the promotion owns an independent snapshot. */
 function cloneRule(rule: PromotionRule): PromotionRule {
@@ -69,7 +57,12 @@ interface PromotionDraft {
   isActive: boolean;
   priority: number;
   stopFurther: boolean;
-  action: PromotionAction;
+  /**
+   * `null` while the stored discount is one this form cannot edit: the older `kind` and `value`,
+   * or an action type another module registered. An action would replace it, so only the operator
+   * chooses one, and a save without one leaves the stored discount alone.
+   */
+  action: PromotionAction | null;
   rule: PromotionRule;
   usageGlobal: string;
   usagePerOrg: string;
@@ -103,6 +96,7 @@ export function isEmptyPromotionRule(rule: PromotionRule): boolean {
 export const PromotionEditPage = (): ReactNode => {
   const t = useTranslation('core');
   const tp = useTranslation('promotions');
+  const { language } = useTranslationContext();
   const { hasPermission } = useAuth();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
@@ -117,6 +111,9 @@ export const PromotionEditPage = (): ReactNode => {
   const [savedRules, setSavedRules] = useState<PromotionRuleRecord[]>([]);
   // Legacy promotions that linked a saved rule by id: resolved into an
   // independent snapshot once `savedRules` has loaded.
+  /** Whether the saved rules have answered, well or badly, and how often they were asked for. */
+  const [rulesRead, setRulesRead] = useState(false);
+  const [rulesAttempt, setRulesAttempt] = useState(0);
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const ruleFields = useRuleFields(draft.rule);
   /** Issue #3808 — a condition holds values that must not be saved. */
@@ -127,8 +124,13 @@ export const PromotionEditPage = (): ReactNode => {
   const { confirm, confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
-    void promotionRulesClient.list().then(setSavedRules).catch(() => setSavedRules([]));
-  }, []);
+    setRulesRead(false);
+    void promotionRulesClient
+      .list()
+      .then(setSavedRules)
+      .catch(() => setSavedRules([]))
+      .finally(() => setRulesRead(true));
+  }, [rulesAttempt]);
 
   // Issue #1447 (DS-14, SALES-06) — the stored promotion is read once into the
   // form. Until it arrives a skeleton stands in for the form; a read that fails
@@ -145,7 +147,7 @@ export const PromotionEditPage = (): ReactNode => {
       isActive: p.isActive,
       priority: p.priority,
       stopFurther: p.stopFurther,
-      action: p.action ?? NEW_DRAFT.action,
+      action: p.action && ACTION_TYPES.includes(p.action.type) ? p.action : null,
       rule: p.rule ?? { kind: 'all' },
       usageGlobal: p.usageLimitGlobal != null ? String(p.usageLimitGlobal) : '',
       usagePerOrg: p.usageLimitPerOrganization != null ? String(p.usageLimitPerOrganization) : '',
@@ -172,6 +174,40 @@ export const PromotionEditPage = (): ReactNode => {
 
   const dirty = !isDraftEqual(draft, saved);
 
+  const stored = resource.data;
+  const ownRule = stored?.rule != null;
+  /** The stored discount the form cannot edit, in words; `null` when it can. */
+  const keptDiscount = ((): string | null => {
+    if (!stored) return null;
+    if (stored.action) {
+      return ACTION_TYPES.includes(stored.action.type)
+        ? null
+        : tp('edit.contributed.option', { type: stored.action.type });
+    }
+    if (!stored.kind) return null;
+    const kind = tp(`list.kind.${stored.kind}`);
+    return stored.kind === 'free_delivery' ? kind : `${kind}: ${effectValue(stored, language)}`;
+  })();
+  /** Limits only the older discount reads (`matchingLines`); an action knows only the rule. */
+  const oldLimits =
+    stored != null &&
+    !stored.action &&
+    (stored.productId !== null || stored.categoryId !== null || stored.criteria.length > 0);
+  const keptDiscountText = (discount: string): string => {
+    if (draft.action) {
+      return [
+        tp('edit.keptDiscount.replaced', { discount }),
+        ...(oldLimits ? [tp('edit.keptDiscount.limitsLost')] : []),
+      ].join(' ');
+    }
+    if (stored?.action) return tp('edit.contributed.kept');
+    return [
+      tp('edit.keptDiscount.kept', { discount }),
+      ...(oldLimits ? [tp('edit.keptDiscount.limited')] : []),
+      tp('edit.keptDiscount.ruleUnused'),
+    ].join(' ');
+  };
+
   const intOrNull = (s: string): number | null => {
     const n = Number(s);
     return s.trim() === '' || !Number.isFinite(n) ? null : Math.trunc(n);
@@ -194,8 +230,10 @@ export const PromotionEditPage = (): ReactNode => {
         isActive: draft.isActive,
         priority: draft.priority,
         stopFurther: draft.stopFurther,
-        action: draft.action,
-        rule: draft.rule,
+        ...(draft.action ? { action: draft.action } : {}),
+        // A promotion without a rule of its own sends one only when the operator changed it: a
+        // linked saved rule keeps its link, and one that could not be read never becomes "every cart".
+        ...(isNew || ownRule || !isDraftEqual(draft.rule, saved.rule) ? { rule: draft.rule } : {}),
         code: draft.code.trim() === '' ? null : draft.code,
         usageLimitGlobal: intOrNull(draft.usageGlobal),
         usageLimitPerOrganization: intOrNull(draft.usagePerOrg),
@@ -211,7 +249,7 @@ export const PromotionEditPage = (): ReactNode => {
     } finally {
       setSaving(false);
     }
-  }, [draft, isNew, id, t, refuse]);
+  }, [draft, saved, ownRule, isNew, id, t, refuse]);
 
   const guard = useUnsavedChangesGuard({
     dirty,
@@ -327,9 +365,12 @@ export const PromotionEditPage = (): ReactNode => {
                   <Select
                     id="actionType"
                     className="w-72"
-                    value={draft.action.type}
-                    onChange={(e) => patch({ action: defaultAction(e.target.value as PromotionActionType) })}
+                    value={draft.action?.type ?? ''}
+                    onChange={(e) =>
+                      patch({ action: e.target.value === '' ? null : defaultAction(e.target.value as PromotionActionType) })
+                    }
                   >
+                    {keptDiscount !== null ? <option value="">{keptDiscount}</option> : null}
                     {ACTION_TYPES.map((tpe) => (
                       <option key={tpe} value={tpe}>
                         {t(`action.${tpe}`)}
@@ -337,47 +378,71 @@ export const PromotionEditPage = (): ReactNode => {
                     ))}
                   </Select>
                 </div>
-                <ActionConfigEditor action={draft.action} onChange={(action) => patch({ action })} />
+                {draft.action ? (
+                  <ActionConfigEditor action={draft.action} onChange={(action) => patch({ action })} />
+                ) : null}
+                {keptDiscount !== null ? (
+                  <Alert variant={draft.action ? 'warning' : 'default'}>
+                    <AlertDescription>{keptDiscountText(keptDiscount)}</AlertDescription>
+                  </Alert>
+                ) : null}
               </EditorSection>
 
               <EditorSection title={t('promotions.edit.rule')} contentClassName="flex flex-col gap-3">
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="ruleCopyFrom">{t('promotions.edit.ruleCopyFrom')}</Label>
-                  <Select
-                    id="ruleCopyFrom"
-                    className="w-72"
-                    value=""
-                    disabled={savedRules.length === 0}
-                    aria-describedby="ruleCopyHint"
-                    onChange={(e) => void copySavedRule(e.target.value)}
-                  >
-                    <option value="">—</option>
-                    {savedRules.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <p id="ruleCopyHint" className="text-xs text-muted-foreground">
-                    {t('promotions.edit.ruleCopyHint')}
-                  </p>
-                </div>
-                <RuleBuilder
-                  value={draft.rule}
-                  onChange={(rule) => patch({ rule })}
-                  onInvalidChange={(invalid) => {
-                    ruleInvalid.current = invalid;
-                  }}
-                  {...ruleFields}
-                  // This screen has option sets too (payment and delivery methods),
-                  // so it gets the same value picker — and its copy translated
-                  // rather than the component's English fallback.
-                  labels={{
-                    valuesPlaceholder: t('ruleBuilder.values.placeholder'),
-                    valuesLabel: t('ruleBuilder.values.label'),
-                    valuesSearchPlaceholder: t('ruleBuilder.values.search'),
-                  }}
-                />
+                {pendingRuleId !== null ? (
+                  rulesRead ? (
+                    <Alert variant="warning">
+                      <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                        {tp('edit.linkedRule.notLoaded')}
+                        <Button type="button" variant="outline" size="sm" onClick={() => setRulesAttempt((n) => n + 1)}>
+                          {t('common.action.retry')}
+                        </Button>
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">{tp('edit.linkedRule.loading')}</p>
+                  )
+                ) : (
+                  <>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="ruleCopyFrom">{t('promotions.edit.ruleCopyFrom')}</Label>
+                      <Select
+                        id="ruleCopyFrom"
+                        className="w-72"
+                        value=""
+                        disabled={savedRules.length === 0}
+                        aria-describedby="ruleCopyHint"
+                        onChange={(e) => void copySavedRule(e.target.value)}
+                      >
+                        <option value="">—</option>
+                        {savedRules.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </Select>
+                      <p id="ruleCopyHint" className="text-xs text-muted-foreground">
+                        {t('promotions.edit.ruleCopyHint')}
+                      </p>
+                    </div>
+                    <RuleBuilder
+                      value={draft.rule}
+                      onChange={(rule) => patch({ rule })}
+                      onInvalidChange={(invalid) => {
+                        ruleInvalid.current = invalid;
+                      }}
+                      {...ruleFields}
+                      // This screen has option sets too (payment and delivery methods),
+                      // so it gets the same value picker — and its copy translated
+                      // rather than the component's English fallback.
+                      labels={{
+                        valuesPlaceholder: t('ruleBuilder.values.placeholder'),
+                        valuesLabel: t('ruleBuilder.values.label'),
+                        valuesSearchPlaceholder: t('ruleBuilder.values.search'),
+                      }}
+                    />
+                  </>
+                )}
               </EditorSection>
 
               <EditorSection title={t('promotions.edit.limits')} contentClassName="grid gap-4 md:grid-cols-3">
