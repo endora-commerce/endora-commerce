@@ -3,6 +3,7 @@ import {
   bulkCouponActiveRequestSchema,
   cartSnapshotSchema,
   generateCouponsRequestSchema,
+  updatePromotionRequestSchema,
   upsertPromotionRequestSchema,
   upsertPromotionRuleRequestSchema,
   type Promotion as PromotionView,
@@ -214,9 +215,9 @@ export async function registerPromotionRoutes(
 
   app.put<{ Params: { id: string } }>(
     '/api/v1/admin/promotions/:id',
-    { preHandler: writeGate, schema: { body: upsertPromotionRequestSchema } },
+    { preHandler: writeGate, schema: { body: updatePromotionRequestSchema } },
     async (request): Promise<{ data: PromotionView }> => {
-      const body = upsertPromotionRequestSchema.parse(request.body);
+      const body = updatePromotionRequestSchema.parse(request.body);
       const row = await promotionService.updateById(request.params.id, toUpsertInput(body));
       return { data: serialize(row) };
     },

@@ -46,7 +46,7 @@ Nine keys under the `inventory` group:
 | `inventory.global_threshold_high` | number | `100` | Cumulative on-hand at-or-above which a product is "high stock" |
 | `inventory.global_threshold_medium` | number | `20` | At-or-above for "medium" |
 | `inventory.global_threshold_low` | number | `1` | At-or-above for "low"; below is out-of-stock |
-| `inventory.low_stock_alert_recipient_email` | string | `''` | Empty falls back to env `INVENTORY_LOW_STOCK_RECIPIENT` |
+| `inventory.low_stock_alert_recipient_email` | string | `''` | The default sales channel's value counts for every channel. Empty falls back to env `INVENTORY_LOW_STOCK_RECIPIENT` |
 | `inventory.allow_negative_stock` | boolean | `false` | The global backorder gate, per sales channel: while `false`, no product accepts an order below its available stock whatever its `backorderEnabled` flag |
 
 ## Public surface
