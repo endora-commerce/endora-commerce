@@ -1,10 +1,14 @@
 import { emailHtmlToPlainText, sanitizeEmailHtml } from '@endora-commerce/email-components/render/sanitize-email-html';
 import {
   FORM_ADDRESS_PARTS,
+  renderHtml,
+  renderPlain,
   resolveTexts,
   type AnswerValue,
   type FormDefinition,
   type FormField,
+  type MessageNodes,
+  type MessageValues,
 } from '@endora-commerce/contracts';
 
 /**
@@ -27,7 +31,17 @@ import {
  */
 
 /** A sentence of the module bundle (`mail.*`), already bound to the language of the e-mail. */
-export type MailTranslate = (key: string, params?: Record<string, string | number>) => Promise<string>;
+export type MailTranslate = (key: string) => Promise<MessageNodes>;
+
+interface Sentence {
+  readonly text: string;
+  readonly html: string;
+}
+
+async function sentence(translate: MailTranslate, key: string, values?: MessageValues): Promise<Sentence> {
+  const nodes = await translate(key);
+  return { text: renderPlain(nodes, values), html: renderHtml(nodes, values) };
+}
 
 export interface ComposedMail {
   readonly subject: string;
@@ -47,7 +61,7 @@ export interface NotificationSource {
 
 interface AnswerRow {
   readonly label: string;
-  readonly value: string;
+  readonly value: Sentence;
   /** A multi-line answer is written under its label rather than beside it. */
   readonly multiline: boolean;
 }
@@ -73,7 +87,7 @@ function isAnswered(field: FormField): field is Extract<FormField, { key: string
 /** The answers the e-mail lists, in the version's order, in one language. */
 async function answerRows(source: NotificationSource, language: string, translate: MailTranslate): Promise<AnswerRow[]> {
   const text = resolveTexts(source.definition, language, source.versionDefaultLanguage);
-  const [yes, no] = await Promise.all([translate('mail.yes'), translate('mail.no')]);
+  const [yes, no] = await Promise.all([sentence(translate, 'mail.yes'), sentence(translate, 'mail.no')]);
   const rows: AnswerRow[] = [];
   for (const section of source.definition.sections) {
     for (const field of section.fields) {
@@ -87,7 +101,7 @@ async function answerRows(source: NotificationSource, language: string, translat
         return (match ? text(`fields.${field.id}.options.${match.id}`) : undefined) ?? value;
       };
       let value: string;
-      if (typeof answer === 'boolean') value = answer ? yes : no;
+      if (typeof answer === 'boolean') value = (answer ? yes : no).text;
       else if (typeof answer === 'number') value = String(answer);
       else if (typeof answer === 'string') value = option(answer);
       else if (Array.isArray(answer)) value = answer.map(option).join(', ');
@@ -97,14 +111,18 @@ async function answerRows(source: NotificationSource, language: string, translat
         value = [street, line2, [postalCode, city].filter(Boolean).join(' '), country].filter(Boolean).join(', ');
       }
       if (value === '') continue;
-      rows.push({ label, value, multiline: field.type === 'textarea' || value.includes('\n') });
+      rows.push({
+        label,
+        value: typeof answer === 'boolean' ? (answer ? yes : no) : { text: value, html: escapeHtml(value) },
+        multiline: field.type === 'textarea' || value.includes('\n'),
+      });
     }
   }
   return rows;
 }
 
 function rowsText(rows: readonly AnswerRow[]): string[] {
-  return rows.map((row) => (row.multiline ? `${row.label}:\n${row.value}` : `${row.label}: ${row.value}`));
+  return rows.map((row) => (row.multiline ? `${row.label}:\n${row.value.text}` : `${row.label}: ${row.value.text}`));
 }
 
 const CELL = 'padding:4px 12px 4px 0;vertical-align:top;';
@@ -115,7 +133,7 @@ function rowsHtml(rows: readonly AnswerRow[]): string {
     .map(
       (row) =>
         `<tr><th scope="row" style="${CELL}text-align:left;font-weight:600;">${escapeHtml(row.label)}</th>` +
-        `<td style="${CELL}white-space:pre-wrap;">${escapeHtml(row.value)}</td></tr>`,
+        `<td style="${CELL}white-space:pre-wrap;">${row.value.html}</td></tr>`,
     )
     .join('')}</table>`;
 }
@@ -133,26 +151,26 @@ export async function composeShopNotification(
   input: NotificationSource & { readonly language: string; readonly translate: MailTranslate; readonly hasReplyTo: boolean },
 ): Promise<ComposedMail> {
   const { translate } = input;
-  const subject = await translate('mail.notification.subject', { form: input.formName });
-  const heading = await translate('mail.notification.heading', { form: input.formName });
+  const subject = (await sentence(translate, 'mail.notification.subject', { form: input.formName })).text;
+  const heading = await sentence(translate, 'mail.notification.heading', { form: input.formName });
   const rows = await answerRows(input, input.language, translate);
-  const page = input.pageUrl ? { label: await translate('mail.notification.page'), value: input.pageUrl } : null;
-  const replyHint = input.hasReplyTo ? await translate('mail.notification.replyHint') : null;
-  const empty = rows.length === 0 ? await translate('mail.notification.noAnswers') : null;
+  const page = input.pageUrl ? { label: await sentence(translate, 'mail.notification.page'), value: input.pageUrl } : null;
+  const replyHint = input.hasReplyTo ? await sentence(translate, 'mail.notification.replyHint') : null;
+  const empty = rows.length === 0 ? await sentence(translate, 'mail.notification.noAnswers') : null;
 
   const text = [
-    heading,
+    heading.text,
     '',
-    ...(empty ? [empty] : rowsText(rows)),
-    ...(page ? ['', `${page.label}: ${page.value}`] : []),
-    ...(replyHint ? ['', replyHint] : []),
+    ...(empty ? [empty.text] : rowsText(rows)),
+    ...(page ? ['', `${page.label.text}: ${page.value}`] : []),
+    ...(replyHint ? ['', replyHint.text] : []),
   ].join('\n');
 
   const html = wrap([
-    `<p style="margin:0 0 16px;font-size:16px;"><strong>${escapeHtml(heading)}</strong></p>`,
-    empty ? `<p style="margin:0 0 16px;">${escapeHtml(empty)}</p>` : rowsHtml(rows),
-    page ? `<p style="margin:0 0 8px;">${escapeHtml(page.label)}: ${escapeHtml(page.value)}</p>` : '',
-    replyHint ? `<p style="margin:16px 0 0;color:#5b6773;">${escapeHtml(replyHint)}</p>` : '',
+    `<p style="margin:0 0 16px;font-size:16px;"><strong>${heading.html}</strong></p>`,
+    empty ? `<p style="margin:0 0 16px;">${empty.html}</p>` : rowsHtml(rows),
+    page ? `<p style="margin:0 0 8px;">${page.label.html}: ${escapeHtml(page.value)}</p>` : '',
+    replyHint ? `<p style="margin:16px 0 0;color:#5b6773;">${replyHint.html}</p>` : '',
   ]);
   return { subject, text, html };
 }
@@ -164,30 +182,30 @@ export async function composeConfirmation(
   const { translate } = input;
   const text = resolveTexts(input.definition, input.language, input.versionDefaultLanguage);
   const formTitle = text('form.title') ?? input.formName;
-  const subject = text('email.confirmation.subject')?.trim() || (await translate('mail.confirmation.subject', { form: formTitle }));
+  const subject = text('email.confirmation.subject')?.trim() || (await sentence(translate, 'mail.confirmation.subject', { form: formTitle })).text;
   const operatorBody = text('email.confirmation.body');
   const bodyHtml = operatorBody ? sanitizeEmailHtml(operatorBody) : '';
   const bodyText = operatorBody ? emailHtmlToPlainText(operatorBody) : '';
   const body =
     bodyHtml !== ''
       ? { html: bodyHtml, text: bodyText }
-      : await translate('mail.confirmation.body', { form: formTitle }).then((sentence) => ({
-          html: `<p style="margin:0 0 16px;">${escapeHtml(sentence)}</p>`,
-          text: sentence,
+      : await sentence(translate, 'mail.confirmation.body', { form: formTitle }).then((body) => ({
+          html: `<p style="margin:0 0 16px;">${body.html}</p>`,
+          text: body.text,
         }));
 
   const summary = input.definition.behaviour.confirmationEmail.includeSummary
-    ? { heading: await translate('mail.confirmation.summary'), rows: await answerRows(input, input.language, translate) }
+    ? { heading: await sentence(translate, 'mail.confirmation.summary'), rows: await answerRows(input, input.language, translate) }
     : null;
 
   const plain = [
     body.text,
-    ...(summary && summary.rows.length > 0 ? ['', `${summary.heading}:`, ...rowsText(summary.rows)] : []),
+    ...(summary && summary.rows.length > 0 ? ['', `${summary.heading.text}:`, ...rowsText(summary.rows)] : []),
   ].join('\n');
   const html = wrap([
     body.html,
     summary && summary.rows.length > 0
-      ? `<p style="margin:16px 0 4px;font-weight:600;">${escapeHtml(summary.heading)}</p>${rowsHtml(summary.rows)}`
+      ? `<p style="margin:16px 0 4px;font-weight:600;">${summary.heading.html}</p>${rowsHtml(summary.rows)}`
       : '',
   ]);
   return { subject, text: plain, html };

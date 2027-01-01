@@ -5,6 +5,7 @@ import type {
   EmailMailerPort,
   FormDefinition,
   FormEntryStatus,
+  MessageNodes,
 } from '@endora-commerce/contracts';
 import type { CommandContext } from '@endora-commerce/platform/commands';
 import { messageLanguageOf, ModuleDisabledError } from '@endora-commerce/platform/kernel';
@@ -101,9 +102,8 @@ export interface NotificationDispatchDeps {
   readonly translate: (
     language: string,
     key: string,
-    params: Record<string, string | number> | undefined,
     salesChannelId: string | null,
-  ) => Promise<string>;
+  ) => Promise<MessageNodes>;
 }
 
 export const SHOP_NOTIFICATION_KIND = 'forms.entry_notification';
@@ -169,7 +169,7 @@ export class NotificationDispatch {
         language: job.shopLanguage,
         // Addressed to the shop's recipients: instance wording, as every message to
         // administrators (spec 206, FR-008).
-        translate: (key, params) => this.deps.translate(job.shopLanguage, key, params, null),
+        translate: (key) => this.deps.translate(job.shopLanguage, key, null),
         hasReplyTo: replyTo !== undefined,
       });
       for (const to of recipients) {
@@ -207,7 +207,7 @@ export class NotificationDispatch {
             language: entry.language,
             // Addressed to the submitter, a reader on the entry's channel: that
             // channel's wording (spec 206, FR-008 c).
-            translate: (key, params) => this.deps.translate(entry.language, key, params, entry.salesChannelId),
+            translate: (key) => this.deps.translate(entry.language, key, entry.salesChannelId),
           });
           await this.deps.mailer.send({
             messageId: `forms-${entry.id}-confirmation`,
@@ -281,8 +281,8 @@ export function createNotificationStore(emFactory: () => Em, now: () => Date = (
  * when that is an enabled translation language, else English (issue #2457).
  */
 export function bundleTranslate(
-  i18n: Pick<AdminI18nTranslatePort, 'translate'>,
+  i18n: Pick<AdminI18nTranslatePort, 'translateRich'>,
 ): NotificationDispatchDeps['translate'] {
-  return (language, key, params, salesChannelId) =>
-    i18n.translate('forms', key, messageLanguageOf(language), params, { channel: salesChannelId });
+  return (language, key, salesChannelId) =>
+    i18n.translateRich('forms', key, messageLanguageOf(language), { channel: salesChannelId });
 }
