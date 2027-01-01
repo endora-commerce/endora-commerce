@@ -60,9 +60,6 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
     bystander(): Promise<() => Promise<number>>;
   }
 
-  /** The daily job, with the module off. */
-  const offRun = (module: string): Promise<void> => withModuleOff(module, 'deactivated', () => runErasuresWhileOff(h));
-
   const request = (owner: string | null, email: string) =>
     sql(
       `insert into availability_notifications (id, customer_account_id, organization_id, product_id, email, status, requested_at)
@@ -179,7 +176,7 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
       expect(await sweep()).toBeGreaterThanOrEqual(1);
       expect(await subject.left(doomed)).toBe(0);
 
-      await offRun(subject.module);
+      await withModuleOff(subject.module, 'deactivated', () => runErasuresWhileOff(h));
       expect(await subject.left(live)).toBe(before);
       expect(await subject.left(restorable)).toBe(before);
       expect(await bystander()).toBe(1);

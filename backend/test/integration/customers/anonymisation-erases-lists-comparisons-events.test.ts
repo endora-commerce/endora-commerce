@@ -61,9 +61,6 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     bystander(): Promise<() => Promise<number>>;
   }
 
-  /** The daily job, with the module off. */
-  const offRun = (module: string): Promise<void> => withModuleOff(module, 'deactivated', () => runErasuresWhileOff(h));
-
   const list = (owner: string) =>
     sql(
       `with l as (insert into shopping_lists (id, organization_id, customer_account_id, name, is_default, created_at, updated_at)
@@ -156,7 +153,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
       expect(await sweep()).toBeGreaterThanOrEqual(1);
       expect(await subject.left(doomed)).toBe(0);
 
-      await offRun(subject.module);
+      await withModuleOff(subject.module, 'deactivated', () => runErasuresWhileOff(h));
       expect(await subject.left(live)).toBe(before);
       expect(await subject.left(restorable)).toBe(before);
       expect(await bystander()).toBe(1);
@@ -194,7 +191,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     await event(busy, session, 1001);
     await sql('update customer_accounts set anonymized_at = now() where id = ?', [busy]);
     const before = await count('analytics_events', []);
-    await offRun('analytics');
+    await withModuleOff('analytics', 'deactivated', () => runErasuresWhileOff(h));
     expect(await count('analytics_events', [])).toBe(before);
     expect(await count('analytics_events where customer_account_id = ? or session_id = ?', [busy, session])).toBe(0);
     const audit = await sql<{ state_after: { clearedEvents: number } }>(
