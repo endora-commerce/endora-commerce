@@ -2,6 +2,7 @@ import { isUuidShape } from '@endora-commerce/contracts';
 import type { ReturnableLine, ReturnableResponse } from '../api/returns';
 import { tForLocale } from '../i18n/messages';
 import { can, type OrganizationPermissionSession } from '../organization-permissions';
+import { RETURN_ATTACHMENT_TYPES, type ReturnAttachmentType } from './attachments';
 
 /**
  * Feature 155 (FR-018, FR-020, FR-021) — the storefront's reading of an order's returnability
@@ -270,7 +271,7 @@ export function answersOf(form: FormData): Record<string, string> {
   for (const [name, value] of form.entries()) {
     // Files and upload ids travel as `uploads`, not as answers.
     if (typeof value !== 'string' || name === 'submissionKey' || name.includes('files_')) continue;
-    if (name.endsWith('uploadId') || name.endsWith('keepUpload')) continue;
+    if (name.endsWith('uploadId') || name.endsWith('keepUpload') || UPLOAD_DETAIL.test(name)) continue;
     if (name in out) continue;
     out[name] = value;
   }
@@ -373,6 +374,27 @@ export function offPlatformBodyOf(form: FormData): { body: Record<string, unknow
     errors,
     slots,
   };
+}
+
+/** `[lines.N.]uploadName.<id>` / `[lines.N.]uploadType.<id>`: what the field posts beside an upload id (issue #4010). */
+const UPLOAD_DETAIL = /(?:^|\.)upload(?:Name|Type)\./;
+/** A file name is shown back as posted, up to this length. */
+const UPLOAD_NAME_LIMIT = 255;
+
+/**
+ * Issue #4010 — an upload posted by id, with the name and type the field posted beside it, so a refused
+ * attempt shows it back by its name under the field it was attached to. A type the form does not have
+ * is another document; a line's photo is a photo whatever was posted.
+ */
+export function postedUploadOf(form: FormData, uploadId: string, line?: number): ReturnsAttemptUpload {
+  const prefix = line === undefined ? '' : `lines.${line}.`;
+  const name = text(form, `${prefix}uploadName.${uploadId}`).slice(0, UPLOAD_NAME_LIMIT);
+  if (line !== undefined) return { uploadId, filename: name, type: 'photo', line };
+  const posted = text(form, `${prefix}uploadType.${uploadId}`);
+  const type: ReturnAttachmentType = (RETURN_ATTACHMENT_TYPES as readonly string[]).includes(posted)
+    ? (posted as ReturnAttachmentType)
+    : 'other';
+  return { uploadId, filename: name, type };
 }
 
 /** The upload ids posted for one line slot: uploaded by the JS field, or kept from a refused attempt. */
