@@ -328,7 +328,11 @@ export const promotionListResponseSchema = z.object({
 });
 export type PromotionListResponse = z.infer<typeof promotionListResponseSchema>;
 
-export const upsertPromotionRequestSchema = z
+/**
+ * `PUT /api/v1/admin/promotions/:id`. What the body leaves out stays as stored, the discount
+ * included: a body with neither `action` nor `kind` keeps the one the promotion has.
+ */
+export const updatePromotionRequestSchema = z
   .object({
     code: z.string().min(1).max(64).nullable().optional(),
     name: z.string().min(1).max(160),
@@ -362,15 +366,6 @@ export const upsertPromotionRequestSchema = z
     // `value` is money only for `amount_off` (a percentage otherwise): two places at most (issue #417).
     if (value.kind === 'amount_off' && value.value !== undefined && !hasAtMostTwoDecimals(value.value)) {
       addAmountPrecisionIssue(ctx, ['value']);
-    }
-    // A promotion is driven by EITHER a feature-045 `action` OR the legacy
-    // `kind` + `value` pair — exactly one source must be present.
-    if (!value.action && !value.kind) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'a promotion requires either an action or a legacy kind',
-        path: ['action'],
-      });
     }
     if (value.kind && value.value === undefined) {
       ctx.addIssue({
@@ -420,6 +415,19 @@ export const upsertPromotionRequestSchema = z
       });
     }
   });
+
+/** `POST /api/v1/admin/promotions` — a new promotion, so its discount has to be named. */
+export const upsertPromotionRequestSchema = updatePromotionRequestSchema.superRefine((value, ctx) => {
+  // A promotion is driven by EITHER a feature-045 `action` OR the legacy
+  // `kind` + `value` pair — exactly one source must be present.
+  if (!value.action && !value.kind) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'a promotion requires either an action or a legacy kind',
+      path: ['action'],
+    });
+  }
+});
 
 // --- Statistics (US7) ------------------------------------------------------
 

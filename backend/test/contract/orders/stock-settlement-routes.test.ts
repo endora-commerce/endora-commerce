@@ -223,6 +223,30 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(both.data.every((item) => item.order !== null && typeof item.order.id === 'string')).toBe(true);
   });
 
+  it('names the variant of a line, and answers the line of a variant the catalogue no longer has without one', async () => {
+    const warehouseId = await f.warehouse();
+    const product = await f.product(2);
+    const [kept, gone] = product.variants as [string, string];
+    await f.setOnHand(product.id, null, warehouseId, 20);
+    const orderId = await f.place(product.id, [
+      { variantId: kept, quantity: 2 },
+      { variantId: gone, quantity: 1 },
+    ]);
+    made.push(orderId);
+    await f.sql(`update "orders" set "status" = 'shipment_sent', "sent_at" = null where "id" = ?`, [orderId]);
+    // A variant deleted on its own leaves no row; one deleted with its product keeps its SKU.
+    await f.sql(`delete from "product_variants" where "id" = ?`, [gone]);
+    const id = await prepare();
+    const answer = StockSettlementItemsResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: `${BASE}/${id}/items?limit=200`, cookies: SUPER })).json(),
+    );
+    const mine = answer.data.filter((line) => line.productId === product.id);
+    expect(mine).toHaveLength(2);
+    expect(mine.find((line) => line.variantId === kept)?.variantSku).toBe(`${product.sku}-V0`);
+    expect(mine.find((line) => line.variantId === gone)?.variantSku).toBeNull();
+    expect(answer.data.filter((line) => line.variantId === null).every((line) => line.variantSku === null)).toBe(true);
+  });
+
   it('gates every route by inventory:write', async () => {
     await twoOrders();
     const id = await prepare();

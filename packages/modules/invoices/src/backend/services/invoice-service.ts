@@ -314,13 +314,13 @@ export class InvoiceService {
     // Issue #2556 — the languages are decided here and stored: a reprint, and a
     // correction, read them from the invoice.
     const languages = (await this.languages?.forOrder(order)) ?? languagePair(INVOICE_RENDER_LANGUAGE, null);
-    const texts = await documentTexts(this.lineProse, languages);
+    const texts = await documentTexts(this.lineProse, languages, order.salesChannelId ?? null);
     const { prose, own, itemName, itemUnit } = texts;
     /** One of this module's sentences about a product, in both languages. */
     const about = async (key: 'lines.retainedOnReturn' | 'lines.priceReductionUnreferenced', item: OrderItemRecord): Promise<NamePair> => {
       const product = itemName(item);
       const fill = async (language: TranslationLanguage, name: string): Promise<string> =>
-        (await invoicesProse(this.lineProse.translate, key, language, { product: name })).slice(0, 512);
+        (await invoicesProse(this.lineProse.translate, key, language, { product: name }, { channel: order.salesChannelId ?? null })).slice(0, 512);
       const primary = await fill(prose.primary, product.primary);
       if (prose.secondary === null) return { primary, secondary: null };
       return { primary, secondary: secondText(primary, await fill(prose.secondary, product.secondary ?? product.primary)) };
@@ -485,7 +485,7 @@ export class InvoiceService {
     }
     const paidTotal = position.paid;
     const paymentMethod = paymentMethodName(order, languages);
-    const issuedLabels = await labelsAtIssue(this.lineProse.translate, prose);
+    const issuedLabels = await labelsAtIssue(this.lineProse.translate, prose, undefined, { channel: order.salesChannelId ?? null });
     const saleDate =
       opts.saleDate ??
       (kind === 'invoice' ? await this.#dayDue(em, orderId, order.salesChannelId) : null) ??

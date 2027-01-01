@@ -1,4 +1,4 @@
-import type { TranslationLanguage } from '@endora-commerce/contracts';
+import type { TranslateOptions, TranslationLanguage } from '@endora-commerce/contracts';
 
 /**
  * The prose this module's backend composes for a reader whose language it
@@ -113,6 +113,7 @@ export type InvoicesTranslate = (
   key: string,
   language: TranslationLanguage,
   params?: ProseParams,
+  options?: TranslateOptions,
 ) => Promise<string>;
 
 /** One sentence of this module's prose in `language`, English when the bundle cannot answer. */
@@ -121,10 +122,11 @@ export async function invoicesProse(
   key: InvoicesProseKey,
   language: TranslationLanguage,
   params?: ProseParams,
+  options?: TranslateOptions,
 ): Promise<string> {
   if (translate) {
     try {
-      const text = await translate(key, language, params);
+      const text = await translate(key, language, params, options);
       if (text !== `invoices.${key}`) return text;
     } catch {
       // The English tier below is the answer to an unreachable bundle.
@@ -138,11 +140,12 @@ export async function invoicesProseTable<K extends InvoicesProseKey>(
   translate: InvoicesTranslate | undefined,
   keys: readonly K[],
   language: TranslationLanguage,
+  options?: TranslateOptions,
 ): Promise<Record<K, string>> {
   // One at a time: every lookup is a read of `_i18n`'s bundle table, and a
   // table of them at once would take that many pool connections together.
   const table = {} as Record<K, string>;
-  for (const key of keys) table[key] = await invoicesProse(translate, key, language);
+  for (const key of keys) table[key] = await invoicesProse(translate, key, language, undefined, options);
   return table;
 }
 

@@ -19,13 +19,13 @@ afterEach(() => {
 
 async function languageAskedFor(tag: string): Promise<string> {
   let asked = '';
-  const i18n: Pick<AdminI18nTranslatePort, 'translate'> = {
-    translate: async (_moduleId, key, language) => {
+  const i18n: Pick<AdminI18nTranslatePort, 'translateRich'> = {
+    translateRich: async (_moduleId, key, language) => {
       asked = language;
-      return key;
+      return [{ kind: 'text', text: key }];
     },
   };
-  await bundleTranslate(i18n)(tag, 'email.confirmation.subject', undefined, null);
+  await bundleTranslate(i18n)(tag, 'email.confirmation.subject', null);
   return asked;
 }
 
