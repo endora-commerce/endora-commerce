@@ -263,3 +263,79 @@ describe('TranslationSnapshotStore — a full drop announces scope all', () => {
     expect(events).toEqual([{ scope: 'all' }]);
   });
 });
+
+/**
+ * Issue #3957 — the shared subscriber connection still delivers while a composition is being
+ * disposed, and the EventBus the store announces on is then gone. The announcement threw, the
+ * handler's own `catch` announced again, and the process was left with an unhandled rejection.
+ */
+describe('TranslationSnapshotStore — closed with its container', () => {
+  async function disposedStore(): Promise<{
+    receive: (event: 'message' | 'ready', ...args: unknown[]) => void;
+    store: TranslationSnapshotStore;
+    announced: () => number;
+    rejections: unknown[];
+    stop: () => void;
+  }> {
+    let disposed = false;
+    let calls = 0;
+    const store = new TranslationSnapshotStore({
+      em: () => ({ execute: async () => [] }) as unknown as EntityManager,
+      emit: () => {
+        calls += 1;
+        if (disposed) throw new Error("Could not resolve 'eventBus'. Container has been disposed.");
+      },
+    });
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const subscriber = {
+      status: 'ready',
+      on: (event: string, listener: (...args: unknown[]) => void) => {
+        listeners.set(event, listener);
+        return subscriber;
+      },
+      once: () => subscriber,
+      subscribe: async () => 1,
+    };
+    await store.start(subscriber as never);
+    disposed = true;
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => void rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    return {
+      receive: (event, ...args) => listeners.get(event)!(...args),
+      store,
+      announced: () => calls,
+      rejections,
+      stop: () => void process.off('unhandledRejection', onRejection),
+    };
+  }
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+  const RESET = JSON.stringify({ reset: true, origin: 'another process' });
+
+  it('ignores a message and a reconnect that arrive afterwards', async () => {
+    const { receive, store, announced, rejections, stop } = await disposedStore();
+    try {
+      store.close();
+      receive('message', TRANSLATIONS_CHANGED_CHANNEL, RESET);
+      store.handleMessage('not json');
+      receive('ready');
+      await settle();
+      expect(announced()).toBe(0);
+      expect(rejections).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  it('leaves no rejection when it is closed while a message is being handled', async () => {
+    const { receive, store, rejections, stop } = await disposedStore();
+    try {
+      receive('message', TRANSLATIONS_CHANGED_CHANNEL, RESET);
+      store.close();
+      await settle();
+      expect(rejections).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+});
