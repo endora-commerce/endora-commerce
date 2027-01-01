@@ -45,9 +45,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
 
   const sweep = (): Promise<number> =>
     withSystemScope('rows erasure test: run the customers retention sweep', () =>
-      (h.container.resolve('customers') as { handle(): { anonymizationSweepWorker: { sweep(): Promise<number> } } })
-        .handle()
-        .anonymizationSweepWorker.sweep(),
+      h.container.resolve<{ sweep(): Promise<number> }>('anonymizationSweepWorker').sweep(),
     );
 
   interface Subject {

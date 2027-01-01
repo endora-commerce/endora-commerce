@@ -86,6 +86,18 @@ export function registerModule(ctx: ModuleContext): void {
   // rather than delivering every message to the log.
   assertProductionMailTransport();
 
+  // Issue #928 — the anonymisation's step over the records of sent e-mails. A published port since issue #3955:
+  // `customer_accounts` acknowledges the edge, and an acknowledged edge needs a gate to answer for it.
+  ctx.di.providePort<EmailDeliveryAnonymizationPort>(
+    'emailDeliveryAnonymizationPort',
+    ctx
+      .asFunction(
+        ({ emFactory, auditLogService }: EmailCradle): EmailDeliveryAnonymizationPort =>
+          new EmailDeliveryAnonymizationService(emFactory, auditLogService),
+      )
+      .singleton(),
+  );
+
   ctx.di.register({
     emailSmtpUrl: ctx.asFunction((): string | null => resolveSmtpUrlFromEnv()).singleton(),
 
@@ -111,20 +123,14 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
-    // Issue #928 — and a plain registration for the same reason: `email` is
-    // non-deactivatable, so a gate over the anonymisation step could never close.
-    emailDeliveryAnonymizationPort: ctx
-      .asFunction(
-        ({ emFactory, auditLogService }: EmailCradle): EmailDeliveryAnonymizationPort =>
-          new EmailDeliveryAnonymizationService(emFactory, auditLogService),
-      )
-      .singleton(),
-
     // Issue #3915 — what other modules' erasure passes may ask, marked in `erasurePorts.grants`.
     emailDeliveryErasurePort: ctx
       .asFunction(
-        ({ emailDeliveryAnonymizationPort }: EmailCradle): EmailDeliveryErasurePort =>
-          new EmailDeliveryErasure(lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'), emailDeliveryAnonymizationPort),
+        (): EmailDeliveryErasurePort =>
+          new EmailDeliveryErasure(
+            lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
+          ),
       )
       .singleton(),
 

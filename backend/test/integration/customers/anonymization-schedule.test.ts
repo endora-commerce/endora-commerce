@@ -19,16 +19,17 @@ import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { defineModuleWorker } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import {
-  CUSTOMERS_SETTING_CODES,
-  manifest as customersManifest,
-} from '../../../../packages/modules/customers/src/manifest.js';
+  CUSTOMER_ACCOUNTS_SETTING_CODES,
+  manifest as customerAccountsManifest,
+} from '../../../../packages/modules/customer_accounts/src/manifest.js';
 import {
   ANONYMIZATION_SWEEP_QUEUE,
   ANONYMIZATION_SWEEP_SCHEDULER_ID,
+  FORMER_ANONYMIZATION_SWEEP_QUEUE,
   ensureAnonymizationSweepSchedule,
   startAnonymizationSweep,
   type AnonymizationSweepWorker,
-} from '../../../../packages/modules/customers/src/backend/workers/anonymization-sweep-worker.js';
+} from '../../../../packages/modules/customer_accounts/src/backend/workers/anonymization-sweep-worker.js';
 
 const DAY_MS = 86_400_000;
 const RETENTION_DAYS = 30;
@@ -49,14 +50,16 @@ const RETENTION_DAYS = 30;
  * due only if the tick reads the setting — at the default of 365 it would not
  * be — and one deleted 29 days ago is inside the window and stays as it is.
  *
+ * It is `customer_accounts`' since issue #3955: switching `customers` off, on either axis, delays nothing.
+ *
  * The shared test server composes no consumer (`processRunsWorkers` is false
  * there), so this file is where the two halves meet; that the module's
  * composition makes this same call is held by
- * `packages/modules/customers/src/backend/anonymization-sweep-is-scheduled.test.ts`.
+ * `packages/modules/customer_accounts/src/backend/anonymization-sweep-is-scheduled.test.ts`.
  * The queue lives under a key prefix of this run's own, because the Redis is
  * shared with every other run on the machine.
  */
-describe('customers — the anonymization sweep runs on its schedule (#677)', () => {
+describe('customer_accounts — the anonymization sweep runs on its schedule (#677)', () => {
   let h: BackendServerHandle;
   let redis: Redis;
   let queue: Queue;
@@ -221,9 +224,9 @@ describe('customers — the anonymization sweep runs on its schedule (#677)', ()
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    await new ManifestReconciler(h.em()).apply([customersManifest.settings!]);
+    await new ManifestReconciler(h.em()).apply([customerAccountsManifest.settings!]);
     await h.settings.adminService.setValueForAllChannels(
-      CUSTOMERS_SETTING_CODES.DELETION_RETENTION_DAYS,
+      CUSTOMER_ACCOUNTS_SETTING_CODES.DELETION_RETENTION_DAYS,
       RETENTION_DAYS,
       null,
       { actorAdminUserId: null },
@@ -262,7 +265,7 @@ describe('customers — the anonymization sweep runs on its schedule (#677)', ()
           .execute(`delete from "customer_accounts" where "id" = any(?::uuid[])`, [`{${accounts.join(',')}}`]);
       }
       await h.settings.adminService.setValueForAllChannels(
-        CUSTOMERS_SETTING_CODES.DELETION_RETENTION_DAYS,
+        CUSTOMER_ACCOUNTS_SETTING_CODES.DELETION_RETENTION_DAYS,
         365,
         null,
         { actorAdminUserId: null },
@@ -276,19 +279,21 @@ describe('customers — the anonymization sweep runs on its schedule (#677)', ()
     const inside = await deletedAccount('inside', RETENTION_DAYS - 1);
     const insideBefore = await stateOf(inside);
 
+    // What a release before #3955 left in Redis: `customers`' queue with its daily schedule and a waiting job.
+    const former = new Queue(FORMER_ANONYMIZATION_SWEEP_QUEUE, { connection: redis, prefix });
+    closers.push(() => former.close());
+    await former.upsertJobScheduler(FORMER_ANONYMIZATION_SWEEP_QUEUE, { every: DAY_MS }, { name: 'sweep', data: {} });
+    await former.add('sweep', {});
+
     const started = await startAnonymizationSweep({
       processRunsWorkers: true,
       moduleQueueRedis: redis,
       queuePrefix: prefix,
       // The sweep worker the composed module built, as its composition hands it over.
-      sweeper: (
-        h.container.cradle as unknown as {
-          customers: { handle(): { anonymizationSweepWorker: AnonymizationSweepWorker } };
-        }
-      ).customers.handle().anonymizationSweepWorker,
+      sweeper: h.container.resolve<AnonymizationSweepWorker>('anonymizationSweepWorker'),
       log: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined } as never,
       attach: (built) => {
-        worker = defineModuleWorker('customers', built);
+        worker = defineModuleWorker('customer_accounts', built);
         built.on('completed', (job) => {
           completed.push(job.id ?? '');
         });
@@ -301,6 +306,9 @@ describe('customers — the anonymization sweep runs on its schedule (#677)', ()
     expect((await queue.getJobSchedulers()).map((scheduler) => scheduler.key)).toEqual([
       ANONYMIZATION_SWEEP_SCHEDULER_ID,
     ]);
+    // It is the only one: the former queue is gone, its schedule and its jobs with it.
+    expect(await former.getJobSchedulers()).toEqual([]);
+    expect(await former.getJobCountByTypes('waiting', 'delayed', 'active')).toBe(0);
     // And its first job anonymises the account past the window.
     expect(await until(() => isAnonymized(due), 60_000)).toBe(true);
     expect((await stateOf(due)).email).toBe(`deleted+${due}@anonymized.invalid`);
@@ -320,7 +328,7 @@ describe('customers — the anonymization sweep runs on its schedule (#677)', ()
   }, 60_000);
 
   it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
-    'with customers %s no tick runs, and the account is anonymised and an earlier scrub finished once the module is back',
+    'with customers %s the tick runs all the same: the account is anonymised, one inside the window is not, and an earlier scrub is finished',
     async (axis) => {
       const due = await deletedAccount(`off-${axis}`, RETENTION_DAYS + 1);
       // Issue #920 — `carts`' step of the cascade waits with the rest of it.
@@ -338,51 +346,42 @@ describe('customers — the anonymization sweep runs on its schedule (#677)', ()
         stateAfter: { email: dueEmail },
         ipAddress: '203.0.113.9',
       });
+      const inside = await deletedAccount(`off-inside-${axis}`, RETENTION_DAYS - 1);
+      const insideBefore = await stateOf(inside);
       await withModuleOff('customers', axis, async () => {
+        // The window stays the operator's while `customers` is off: 30 days, read and changed as with it on.
+        const written = await h.app.inject({
+          method: 'PUT',
+          url: `/api/v1/admin/settings/${encodeURIComponent(CUSTOMER_ACCOUNTS_SETTING_CODES.DELETION_RETENTION_DAYS)}/value`,
+          cookies: { b2b_session: 'stub-admin-session' },
+          payload: { scope: 'all', value: RETENTION_DAYS },
+        });
+        expect(written.statusCode, written.body).toBeLessThan(300);
         const job = await queue.add('sweep', {});
-        // Long enough for a running consumer to have taken it many times over.
-        await new Promise((resolve) => setTimeout(resolve, 3_000));
-        expect(completed).not.toContain(job.id);
-        expect(await isAnonymized(due)).toBe(false);
-        expect(announced).not.toContain(due);
-        expect(await cartReasonOf(cart)).toEqual({ status: 'rejected', rejectedReason: `Operator note about ${due}` });
-        expect(await deliveryOf(mail)).toEqual({
-          recipient: dueEmail,
-          subject: `Rejected: note about ${due}`,
-          context: { reason: `Rejected: note about ${due}` },
-        });
-        // Issue #923 — nor is an earlier scrub finished: the residue stays,
-        // and nothing is recorded.
-        expect(await organizationResidue(residual.organizationId)).toEqual({
-          legalName: `Sweep off-${axis} Handel`,
-          blockedReason: ORG_BLOCK_REASON,
-        });
-        expect(await organizationAuditRows(residual.organizationId)).toEqual([]);
-        // Nor is any history erased while the module is off.
-        expect(await historyOf(due)).toEqual([{ email: dueEmail, ip: '203.0.113.9' }]);
-        expect(await redactionMarkers(due)).toEqual([]);
+        expect(await until(async () => completed.includes(job.id ?? ''), 60_000)).toBe(true);
+        expect(await until(() => isAnonymized(due), 60_000)).toBe(true);
+        expect(await until(announcedFor(due), 10_000)).toBe(true);
+        // The composed `customer_accounts` reached `carts` through its port: the reason is gone, the status kept.
+        expect(await cartReasonOf(cart)).toEqual({ status: 'rejected', rejectedReason: null });
+        // And `email` through its own: the record keeps no trace of the address, the subject or the envelope.
+        expect(await deliveryOf(mail)).toEqual({ recipient: ANONYMIZED_EMAIL_RECIPIENT, subject: null, context: null });
+        // And the earlier scrub is finished in the same tick, with one audit row
+        // and no second announcement.
+        expect(await until(() => isFinished(residual.organizationId), 60_000)).toBe(true);
+        expect(await organizationAuditRows(residual.organizationId)).toHaveLength(1);
+        expect(announced).not.toContain(residual.accountId);
+        // Issue #844 — and the history of both subjects is erased, with one marker
+        // each. Waited for: the organisation is finished at step 1 of the cascade,
+        // and the marker is written at step 3.
+        const marked = async (id: string) => (await redactionMarkers(id)).length > 0;
+        expect(await until(() => marked(due), 60_000)).toBe(true);
+        expect(await until(() => marked(residual.accountId), 60_000)).toBe(true);
+        expect(await historyOf(due)).toEqual([{ email: AUDIT_ERASED_MARKER, ip: AUDIT_ERASED_MARKER }]);
+        expect(await redactionMarkers(due)).toHaveLength(1);
+        expect(await redactionMarkers(residual.accountId)).toHaveLength(1);
+        expect(announced.filter((id) => id === due)).toHaveLength(1);
+        expect(await stateOf(inside)).toEqual(insideBefore);
       });
-      // Back on: the tick that waited runs, and the account is anonymised.
-      expect(await until(() => isAnonymized(due), 60_000)).toBe(true);
-      expect(await until(announcedFor(due), 10_000)).toBe(true);
-      // The composed `customers` reached `carts` through its port: the reason is gone, the status kept.
-      expect(await cartReasonOf(cart)).toEqual({ status: 'rejected', rejectedReason: null });
-      // And `email` through its own: the record keeps no trace of the address, the subject or the envelope.
-      expect(await deliveryOf(mail)).toEqual({ recipient: ANONYMIZED_EMAIL_RECIPIENT, subject: null, context: null });
-      // And the earlier scrub is finished in the same tick, with one audit row
-      // and no second announcement.
-      expect(await until(() => isFinished(residual.organizationId), 60_000)).toBe(true);
-      expect(await organizationAuditRows(residual.organizationId)).toHaveLength(1);
-      expect(announced).not.toContain(residual.accountId);
-      // Issue #844 — and the history of both subjects is erased, with one marker
-      // each. Waited for: the organisation is finished at step 1 of the cascade,
-      // and the marker is written at step 3.
-      const marked = async (id: string) => (await redactionMarkers(id)).length > 0;
-      expect(await until(() => marked(due), 60_000)).toBe(true);
-      expect(await until(() => marked(residual.accountId), 60_000)).toBe(true);
-      expect(await historyOf(due)).toEqual([{ email: AUDIT_ERASED_MARKER, ip: AUDIT_ERASED_MARKER }]);
-      expect(await redactionMarkers(due)).toHaveLength(1);
-      expect(await redactionMarkers(residual.accountId)).toHaveLength(1);
     },
     120_000,
   );

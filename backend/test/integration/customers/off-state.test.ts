@@ -31,8 +31,9 @@ import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
  *    rows an operator believes they withdrew the capability for.
  *    `GET /api/v1/me/customer` is the signed-in buyer's own account screen,
  *    which reads rather than writes;
- *  * **non-editable configuration** — the deletion retention window, an
- *    ordinary setting. `customers.enabled` is deliberately *not* the code
+ *  * **non-editable configuration** — the "online" threshold, an ordinary
+ *    setting of this module. The deletion retention window is `customer_accounts`' since issue #3955 and
+ *    stays editable (`anonymization-schedule.test.ts`). `customers.enabled` is deliberately *not* the code
  *    written here: it is the module's activation control, the single exception
  *    item 6 names, and a test that wrote it while off would be driving the one
  *    switch that has to keep working;
@@ -84,7 +85,7 @@ describe('customers off-state (Constitution XVII)', () => {
       ],
       adminPresence: { cookies: admin },
       settingWrite: {
-        code: CUSTOMERS_SETTING_CODES.DELETION_RETENTION_DAYS,
+        code: CUSTOMERS_SETTING_CODES.PRESENCE_FRESHNESS_MINUTES,
         value: 45,
         cookies: admin,
       },

@@ -207,8 +207,9 @@ Przebieg wymaga procesu roboczego, jak każde zadanie cykliczne. Dziennik serwer
 **Czego to nie obejmuje:**
 
 - dane konta, które **nie ma żadnego rekordu**, na przykład po imporcie albo po częściowym odtworzeniu bazy. Większość modułów ich nie rusza; te, które usuwały je dotychczas, robią to nadal;
-- moduł **odinstalowany** zachowuje swoje tabele i nic nie usuwa z nich danych osobowych;
-- przy wyłączonym module **Klienci** żadne konto nie jest anonimizowane, więc nie ma nowych danych do usunięcia. Konta, których termin minął, są anonimizowane po ponownym włączeniu tego modułu.
+- moduł **odinstalowany** zachowuje swoje tabele i nic nie usuwa z nich danych osobowych.
+
+Usunięte konto klienta jest anonimizowane w terminie także przy wyłączonym module **Klienci**.
 
 Gdy wyłączasz moduł, który przechowuje dane osobowe, potwierdzenie na ekranie **Platforma → Moduły** mówi, co działa dalej, a co czeka.
 

@@ -64,7 +64,7 @@ już usunięty (`-` w polach odbiorcy, ulicy, miejscowości i kodu pocztowego; b
 domyślny; kraj zostaje), miękko go usuwa (usunięty adres zachowuje datę usunięcia) i zapisuje jeden
 wpis audytu `address.anonymized` na adres, bez autora. Wpis odnotowuje tylko rodzaj adresu, to, czy
 adres był już usunięty, i chwilę wyczyszczenia. Adres już wyczyszczony jest pomijany, więc ponowne
-wywołanie niczego nie zmienia. Wywołuje ją zadanie anonimizacji modułu `customers`, gdy anonimizuje
+wywołanie niczego nie zmienia. Wywołuje ją zadanie anonimizacji modułu `customer_accounts`, gdy anonimizuje
 organizację osobistą klienta indywidualnego. Zamówienia zachowują własne kopie adresów.
 
 `addressReadPort.listIdsForOrganization(organizationId, { includeDeleted })` zwraca identyfikatory

@@ -766,7 +766,7 @@ Zasady przechowywania:
   potrzebują pełnej historii, aby uzasadniać decyzje o akceptacji i odtwarzać przebieg sporów z
   kupującymi. Do tabeli można tylko dopisywać — usługi nigdy nie wykonują na jej wierszach `UPDATE`
   ani `DELETE`, z jednym wyjątkiem opisanym niżej.
-- **Anonimizacja usuwa uzasadnienia i tylko je.** Gdy okresowe zadanie anonimizacji z modułu klientów
+- **Anonimizacja usuwa uzasadnienia i tylko je.** Gdy okresowe zadanie anonimizacji z modułu kont klientów
   anonimizuje konto klienta, uzasadnienie, które operator albo osoba akceptująca podali, odrzucając
   każdy z koszyków tego konta, zostaje wyczyszczone: w samym koszyku i w każdym wpisie jego historii.
   Koszyk zachowuje status, czas odrzucenia i to, kto go odrzucił; historia zachowuje wszystkie wpisy,

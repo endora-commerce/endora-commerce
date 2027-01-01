@@ -14,16 +14,16 @@ import {
  * oversight (block/unblock, impersonation, detail view, customer groups,
  * password reset, soft-delete + restore, online presence).
  *
- * Three platform-wide settings are registered here and seeded by the
- * module-lifecycle ManifestReconciler on boot.
+ * Two platform-wide settings are registered here and seeded by the
+ * module-lifecycle ManifestReconciler on boot. How long a deleted account can
+ * be restored is `customer_accounts`' setting (issue #3955): the anonymization
+ * that follows goes on while this module is off.
  */
 
 export const CUSTOMERS_SETTING_CODES = {
   /** Gate standalone (org-less) registration (FR-001/FR-004). */
   ALLOW_REGISTRATION_WITHOUT_ORGANIZATION:
     'customers.allow_registration_without_organization',
-  /** Restore window (days) before permanent anonymization (FR-041). */
-  DELETION_RETENTION_DAYS: 'customers.deletion_retention_days',
   /** "Online" threshold (minutes) for the admin presence view. */
   PRESENCE_FRESHNESS_MINUTES: 'customers.presence_freshness_minutes',
 } as const;
@@ -40,15 +40,6 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'customers',
       valueType: 'boolean',
       defaultValue: false,
-    },
-    {
-      code: CUSTOMERS_SETTING_CODES.DELETION_RETENTION_DAYS,
-      name: 'Customer deletion retention window (days)',
-      description:
-        'Number of days a deleted Customer account can be restored before its personal data is permanently anonymized. The proof of the customer\'s e-mail consents is kept for six more years. Default 365 (1 year).',
-      groupCode: 'customers',
-      valueType: 'number',
-      defaultValue: 365,
     },
     {
       code: CUSTOMERS_SETTING_CODES.PRESENCE_FRESHNESS_MINUTES,
@@ -108,9 +99,7 @@ export const manifest = defineModuleManifest({
   //
   // Feature 075's Phase-C cut adds `addresses`: the admin address card lists
   // the buyer's **organisation's** addresses, and this module used to query
-  // that module's table itself. It reads `addressReadPort` now — and, since
-  // `specs/173-b2c-address-book-merge/`, writes through `addressServicePort`:
-  // the retention sweep anonymizes a personal Organization's book. Binding,
+  // that module's table itself. It reads `addressReadPort` now. Binding,
   // and unremarkably so — `addresses` is non-deactivatable, so the edge has no
   // absent state to declare a degrade for.
   //

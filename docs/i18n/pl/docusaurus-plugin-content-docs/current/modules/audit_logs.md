@@ -131,7 +131,7 @@ polecenie CLI `audit_logs read` i każdy eksport pokazują zapisany `"[erased]"`
 Ten zapis należy do właściciela tabeli. To `AuditRedactionPort` platformy, zarejestrowany jako
 `auditRedactionService` obok `auditLogService`
 (`packages/platform/src/kernel/ports/audit-redaction.ts`), a jego jedynym wywołującym jest proces
-retencji modułu klientów.
+retencji modułu kont klientów (`customer_accounts`).
 
 ## Encje
 

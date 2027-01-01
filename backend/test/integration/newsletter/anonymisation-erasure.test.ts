@@ -11,7 +11,7 @@ import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/d
 const YEAR = 365 * 24 * 60 * 60 * 1000;
 
 interface SweepHandle {
-  handle(): { anonymizationSweepWorker: { sweep(now?: Date): Promise<number> } };
+  sweep(now?: Date): Promise<number>;
 }
 
 /**
@@ -36,7 +36,7 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
 
   const sweep = (): Promise<number> =>
     withSystemScope('newsletter anonymisation test: run the customers retention sweep', () =>
-      (h.container.resolve('customers') as SweepHandle).handle().anonymizationSweepWorker.sweep(new Date()),
+      (h.container.resolve('anonymizationSweepWorker') as SweepHandle).sweep(new Date()),
     );
 
   /** The platform's daily job, with the newsletter off (issue #3915). */

@@ -62,7 +62,6 @@ _None._
 | Code | Name | Type |
 | --- | --- | --- |
 | `customers.allow_registration_without_organization` | Allow registration without organization | `boolean` |
-| `customers.deletion_retention_days` | Customer deletion retention window (days) | `number` |
 | `customers.presence_freshness_minutes` | Online customers freshness (minutes) | `number` |
 
 ## Translations

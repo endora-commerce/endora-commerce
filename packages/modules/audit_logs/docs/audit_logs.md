@@ -139,7 +139,7 @@ raw JSON, the `audit_logs read` CLI and any export show the stored `"[erased]"`.
 The writer of the table owns this write. It is the platform's
 `AuditRedactionPort`, registered as `auditRedactionService` beside
 `auditLogService` (`packages/platform/src/kernel/ports/audit-redaction.ts`),
-and the customers retention sweep is its one caller.
+and `customer_accounts`' retention sweep is its one caller.
 
 ## Entities
 

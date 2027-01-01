@@ -191,7 +191,7 @@ i skutek akcji; odmowa jest pokazywana w oknie potwierdzenia.
 Usunięcie to miękkie wyłączenie konta: logowanie jest odrzucane, konto ukryte, sesje unieważnione, a
 zamówienia, zapytania ofertowe i historia audytu zachowane. W konfigurowalnym okresie
 (`customers.deletion_retention_days`, domyślnie 365 dni) uprawniona osoba może przywrócić konto. Po
-jego upływie zadanie anonimizacji (`AnonymizationSweepWorker`) nieodwracalnie usuwa dane osobowe i
+jego upływie zadanie anonimizacji modułu *Konta klientów* nieodwracalnie usuwa dane osobowe i
 przywrócenie nie jest już możliwe: od chwili upływu okresu przywrócenie kończy się odpowiedzią
 `409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, nawet jeśli zadanie nie dotarło jeszcze do tego konta. Konto
 traci adres e-mail, imię i nazwisko, hasło oraz wszystkie wartości pól niestandardowych. W
@@ -271,10 +271,9 @@ przez system, bez żadnych innych danych. Adres jest porównywany bez względu n
 Zapisy e-maili wysłanych do konta zanonimizowanego przed tym wydaniem nie są objęte, bo adres
 takiego konta jest już usunięty.
 
-Zadanie uruchamia się raz dziennie w procesie workera i tylko wtedy, gdy moduł jest włączony, więc
-konto zostaje zanonimizowane najpóźniej dzień po upływie okresu. Gdy moduł jest wyłączony, zadanie
-się nie uruchamia; konta, którym okres upłynął w tym czasie, anonimizuje pierwszy przebieg po
-ponownym włączeniu modułu. Przebieg najpierw sprawdza, czy jakieś konto czeka na anonimizację albo czy
+Zadanie uruchamia się raz dziennie w procesie workera, więc konto zostaje zanonimizowane najpóźniej
+dzień po upływie okresu. **Działa także przy wyłączonym tym module:** należy do `customer_accounts`,
+którego nie można wyłączyć. Razem z tym modułem przestaje działać usuwanie i przywracanie kont. Przebieg najpierw sprawdza, czy jakieś konto czeka na anonimizację albo czy
 jakaś wcześniejsza anonimizacja pozostała do dokończenia; jeśli nie, nic nie robi i nie zapisuje
 wpisu audytu. Gdy tego nie da się sprawdzić, przebieg i tak się odbywa. Dwa nakładające się przebiegi anonimizują konto
 tylko raz.
@@ -360,8 +359,11 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | Kod | Typ | Wartość domyślna | Przeznaczenie |
 | --- | --- | --- | --- |
 | `customers.allow_registration_without_organization` | boolean | `false` | Włącza samodzielną rejestrację w danym kanale sprzedaży |
-| `customers.deletion_retention_days` | number | `365` | Okres, w którym można przywrócić konto przed trwałą anonimizacją |
 | `customers.presence_freshness_minutes` | number | `10` | Próg uznania klienta za „online” |
+
+Okres, w którym można przywrócić usunięte konto, `customers.deletion_retention_days`, jest
+ustawieniem modułu `customer_accounts`, w grupie *Usunięte konta klientów*. Można je odczytać i zmienić
+także przy wyłączonym tym module.
 
 ## Schemat
 

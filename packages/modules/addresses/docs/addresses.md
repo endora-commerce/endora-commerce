@@ -69,7 +69,7 @@ kept), soft-deletes it (a deleted address keeps its deletion date) and writes on
 `address.anonymized` audit entry per address, with no actor. The entry records
 only the kind, whether the address was already deleted and when it was blanked.
 An address already blanked is skipped, so a second call changes nothing.
-`customers`' retention sweep calls it when it scrubs an individual's personal
+`customer_accounts`' retention sweep calls it when it scrubs an individual's personal
 organization. Orders keep their own address snapshots.
 
 `addressReadPort.listIdsForOrganization(organizationId, { includeDeleted })`

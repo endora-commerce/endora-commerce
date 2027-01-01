@@ -30,8 +30,7 @@ import { PersonalOrganizationService } from '../../../../packages/modules/organi
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
 import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
-import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
-import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
+import { CustomerAnonymizationService } from '../../../../packages/modules/customer_accounts/src/backend/services/customer-anonymization-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
 import { transactionBoundCommandBus } from '../../helpers/sales-channels-service.js';
 
@@ -58,7 +57,7 @@ describe('Anonymization sweep — address rows the customer deleted (issue #927)
   let personalOrgs: PersonalOrganizationService;
   let addresses: AddressServicePort;
   let accountWrites: CustomerAccountCommandPort;
-  let svc: CustomerDeletionService;
+  let svc: CustomerAnonymizationService;
   /** `customer_account.anonymized.v1`, as `customer_accounts` announces it. */
   let anonymizedEvents: string[];
 
@@ -135,13 +134,11 @@ describe('Anonymization sweep — address rows the customer deleted (issue #927)
         anonymizedEvents.push(event.customerAccountId);
       },
     });
-    svc = new CustomerDeletionService(
+    svc = new CustomerAnonymizationService(
       accounts,
       accountWrites,
       personalOrganizationPortOver(personalOrgs),
-      new CustomerAuthorityService({ canSeeOrganization: async () => true }),
       addresses,
-      async () => 365,
       // Issue #920 — `carts`' step; this file seeds no cart.
       { anonymizeForCustomerAccount: async () => 0 },
       // Issue #928 — `email`'s step; this file seeds no delivery record.

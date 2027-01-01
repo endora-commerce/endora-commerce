@@ -8,7 +8,7 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { Order, Organization, Refund, ReturnCase, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
 
 interface SweepHandle {
-  handle(): { anonymizationSweepWorker: { sweep(now?: Date): Promise<number> } };
+  sweep(now?: Date): Promise<number>;
 }
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
@@ -238,7 +238,7 @@ describe('905 — the refund account number of an erased account', () => {
       .getConnection()
       .execute(`update "customer_accounts" set "deleted_at" = ? where "id" = ?`, [new Date(Date.now() - 3 * 365 * DAY_MS), placer.id]);
     await withSystemScope('test: run the customers retention sweep', () =>
-      (h.container.resolve('customers') as SweepHandle).handle().anonymizationSweepWorker.sweep(new Date()),
+      (h.container.resolve('anonymizationSweepWorker') as SweepHandle).sweep(new Date()),
     );
     await vi.waitFor(async () => expect((await stored(id)).personalDataErasedAt).toBeInstanceOf(Date), { timeout: 10_000 });
     expect(await numberOf(id)).toBe(IBAN);

@@ -821,7 +821,7 @@ Retention policy:
   admin rely on a complete history to defend approval decisions and
   reproduce buyer disputes. The table is append-only — services never
   `UPDATE` or `DELETE` rows, with the one exception below.
-- **Anonymisation erases the reasons, and only them.** When the customers
+- **Anonymisation erases the reasons, and only them.** When the `customer_accounts`
   module's retention sweep anonymises a customer account, the reason an
   operator or an approver gave for rejecting each of that account's carts is
   set to empty: on the cart itself and on every entry of its history. The

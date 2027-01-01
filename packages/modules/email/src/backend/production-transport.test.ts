@@ -29,6 +29,7 @@ function register(): Record<string, unknown> {
   const ctx = {
     module: { id: 'email', version: '1.0.0' },
     di: {
+      providePort: () => undefined,
       register: (entries: Record<string, unknown>) => Object.assign(registered, entries),
     },
     asFunction: (factory: unknown) => ({ singleton: () => factory }),
