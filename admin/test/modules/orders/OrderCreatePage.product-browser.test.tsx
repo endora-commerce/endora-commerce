@@ -324,7 +324,7 @@ const previewBodies = (): PreviewBody[] =>
     .map(([, body]) => body as PreviewBody);
 
 /** As the screen formats it, with the non-breaking space Testing Library's matcher normalises away. */
-const money = (amount: number): string => formatMoney(amount, 'PLN').replace(/\s+/g, ' ');
+const money = (amount: number): string => formatMoney(amount, 'PLN', 'en').replace(/\s+/g, ' ');
 
 /** The **Total** row of the order summary, as shown — `null` while there is no summary. */
 function summaryTotal(): string | null {

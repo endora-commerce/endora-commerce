@@ -7,7 +7,7 @@ import {
   type StockSettlementItem,
   type StockSettlementOutcome,
 } from '@endora-commerce/contracts';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatNumber } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -25,7 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { stockSettlementApi } from './api.js';
 
 const OUTCOMES: readonly StockSettlementOutcome[] = ['consume', 'free', 'left_to_run', 'listed'];
@@ -63,6 +63,7 @@ export function SettlementItems({
   onConfirmed: (next: StockSettlement, confirmed: number) => void;
 }): ReactNode {
   const t = useTranslation('orders');
+  const { language } = useTranslationContext();
   const core = useTranslation('core');
   const idBase = useId();
   const [outcome, setOutcome] = useState<StockSettlementOutcome | ''>('');
@@ -174,7 +175,7 @@ export function SettlementItems({
       )}
 
       <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-        {items !== null && !loading ? t('stockSettlement.filter.count', { count: total }) : ''}
+        {items !== null && !loading ? t('stockSettlement.filter.count', { count: formatNumber(total, language) }) : ''}
       </p>
 
       {confirmable && (items?.length ?? 0) > 0 ? (
@@ -290,7 +291,7 @@ export function SettlementItems({
                       )}
                     </TableCell>
                     <TableCell>{item.warehouseName ?? '—'}</TableCell>
-                    <TableCell className="text-right tabular-nums">{item.units}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatNumber(item.units, language)}</TableCell>
                     {mode === 'all' ? (
                       <TableCell>
                         <Badge variant="outline">{t(`stockSettlement.outcome.${item.outcome}`)}</Badge>

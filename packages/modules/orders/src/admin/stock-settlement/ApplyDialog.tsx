@@ -2,7 +2,8 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { Button, Checkbox, Label } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { formatNumber } from '@endora-commerce/admin-kit/lib';
 
 /**
  * Issue #3898, part 3 — the question before applying: how many pieces on hand loses, how many
@@ -29,6 +30,7 @@ export function ApplyDialog({
   onCancel: () => void;
 }): ReactNode {
   const t = useTranslation('orders');
+  const { language } = useTranslationContext();
   const [acknowledged, setAcknowledged] = useState(false);
   const checkboxId = useId();
   const messageId = useId();
@@ -67,7 +69,11 @@ export function ApplyDialog({
     >
       <div className="space-y-3 text-sm">
         <div id={messageId} className="space-y-2">
-          <p>{t('stockSettlement.apply.message', { consume, reserved, products })}</p>
+          <p>{t('stockSettlement.apply.message', {
+            consume: formatNumber(consume, language),
+            reserved: formatNumber(reserved, language),
+            products: formatNumber(products, language),
+          })}</p>
           <p>{t('stockSettlement.apply.recheck')}</p>
           <p className="font-medium">{t('stockSettlement.apply.irreversible')}</p>
         </div>

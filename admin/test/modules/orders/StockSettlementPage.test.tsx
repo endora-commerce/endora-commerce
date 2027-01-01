@@ -188,6 +188,14 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(within(orderable!).queryByText('Hammer')).toBeNull();
   });
 
+  it('writes its figures in the language of the panel', async () => {
+    const shown = settlement();
+    const totals = shown.totals!;
+    current = settlement({ totals: { ...totals, byOutcome: { ...totals.byOutcome, free: count(1, 12345) } } });
+    renderPage('pl');
+    expect(await screen.findByText('12 345')).toBeInTheDocument();
+  });
+
   it('filters the lines by outcome and by reason, and says when none match', async () => {
     renderPage();
     await screen.findByText(fill('stockSettlement.returns'));

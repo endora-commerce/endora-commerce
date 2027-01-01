@@ -88,7 +88,7 @@ const BUNDLE = {
 
 const QUICK_SEARCH = 'orderCreate.items.quickSearch';
 // toHaveTextContent collapses whitespace, the currency's no-break space included.
-const money = (amount: number): string => formatMoney(amount, 'PLN').replace(/\s/g, ' ');
+const money = (amount: number): string => formatMoney(amount, 'PLN', 'en').replace(/\s/g, ' ');
 
 beforeEach(() => {
   getSpy.mockReset();

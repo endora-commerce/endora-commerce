@@ -67,7 +67,6 @@ const OTHER_KEYS = [
   'rfq.detail.history.order',
   'rfq.detail.history.relatedRequest',
   'rfq.detail.history.lineWithVariant',
-  'rfq.detail.history.money',
   'rfq.detail.history.actor.system',
   'rfq.detail.history.actor.unknownUser',
   'rfq.detail.history.actor.withDetail',

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { statusBadgeStyle, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EditorSection } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { moneyLabel } from '../lib/labels.js';
 import { useQuoteOpportunity } from '../zones/use-quote-opportunity.js';
 import { AssigneeName } from './AssigneeName.js';
@@ -31,6 +31,7 @@ export function QuoteLedOpportunityPanel(props: {
   classic: ReactNode;
 }): ReactNode {
   const { quoteRequestId, quoteRequestVersion, classic } = props;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
@@ -82,7 +83,7 @@ export function QuoteLedOpportunityPanel(props: {
             </div>
             <div>
               <dt className="text-muted-foreground">{t('orderPanel.field.value')}</dt>
-              <dd className="tabular-nums">{moneyLabel(state.opportunity.value, state.opportunity.currency)}</dd>
+              <dd className="tabular-nums">{moneyLabel(state.opportunity.value, state.opportunity.currency, language)}</dd>
             </div>
             {state.opportunity.payerOrganization ? (
               <div>

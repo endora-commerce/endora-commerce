@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { PackageCheck } from 'lucide-react';
 import type { StockSettlement, StockSettlementOutcome } from '@endora-commerce/contracts';
-import { ApiError, formatDateTime, useDetailResource } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, formatNumber, useDetailResource } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, DetailHeaderActions, RowActionMenuItem, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -225,7 +225,7 @@ export function StockSettlementPage(): ReactNode {
           <CardContent className="space-y-3 py-6">
             <h2 className="text-sm font-medium">{t('stockSettlement.preparing.title')}</h2>
             <progress className="h-2 w-full" aria-label={t('stockSettlement.preparing.title')} />
-            <p className="text-sm text-muted-foreground">{t('stockSettlement.preparing.count', { count: settlement.progress.items })}</p>
+            <p className="text-sm text-muted-foreground">{t('stockSettlement.preparing.count', { count: formatNumber(settlement.progress.items, language) })}</p>
           </CardContent>
         </Card>
       ) : (
@@ -282,7 +282,7 @@ export function StockSettlementPage(): ReactNode {
                   canConfirm={settlement.status === 'previewed'}
                   onConfirmed={(next, confirmed): void => {
                     setOverride(next);
-                    status.show(t('stockSettlement.listed.confirmed', { count: confirmed }));
+                    status.show(t('stockSettlement.listed.confirmed', { count: formatNumber(confirmed, language) }));
                   }}
                 />
               </TabPanel>
@@ -367,15 +367,22 @@ function Header({ actions, finished = false }: { actions?: ReactNode; finished?:
   );
 }
 
+/** The figures of `stockSettlement.card.count`, in the panel's language. */
+function lineFigures(of: { allocations: number; units: number }, language: string): { allocations: string; units: string } {
+  return { allocations: formatNumber(of.allocations, language), units: formatNumber(of.units, language) };
+}
+
 /** The totals per outcome, one card each, its meaning behind a tip. */
 function OutcomeCards({ settlement }: { settlement: StockSettlement }): ReactNode {
   const t = useTranslation('orders');
+  const { language } = useTranslationContext();
   const idBase = useId();
   const totals = settlement.totals;
   if (!totals) return null;
+  const orderFigures = { orders: formatNumber(totals.orders, language), allocations: formatNumber(totals.allocations, language) };
   return (
-    <section aria-label={t('stockSettlement.card.orders', { orders: totals.orders, allocations: totals.allocations })} className="space-y-2">
-      <p className="text-sm text-muted-foreground">{t('stockSettlement.card.orders', { orders: totals.orders, allocations: totals.allocations })}</p>
+    <section aria-label={t('stockSettlement.card.orders', orderFigures)} className="space-y-2">
+      <p className="text-sm text-muted-foreground">{t('stockSettlement.card.orders', orderFigures)}</p>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {OUTCOMES.map((outcome) => (
           <li key={outcome}>
@@ -387,9 +394,9 @@ function OutcomeCards({ settlement }: { settlement: StockSettlement }): ReactNod
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-2xl font-semibold tabular-nums">{totals.byOutcome[outcome].units}</p>
+                <p className="text-2xl font-semibold tabular-nums">{formatNumber(totals.byOutcome[outcome].units, language)}</p>
                 <p className="text-xs text-muted-foreground">
-                  {t('stockSettlement.card.count', { allocations: totals.byOutcome[outcome].allocations, units: totals.byOutcome[outcome].units })}
+                  {t('stockSettlement.card.count', lineFigures(totals.byOutcome[outcome], language))}
                 </p>
               </CardContent>
             </Card>
@@ -403,6 +410,7 @@ function OutcomeCards({ settlement }: { settlement: StockSettlement }): ReactNod
 /** The products a free makes orderable again, with *can be ordered* before and after. */
 function Orderable({ settlement }: { settlement: StockSettlement }): ReactNode {
   const t = useTranslation('orders');
+  const { language } = useTranslationContext();
   const rising = (settlement.totals?.products ?? []).filter((product) => product.orderableAfter > product.orderableBefore);
   return (
     <Card>
@@ -429,10 +437,10 @@ function Orderable({ settlement }: { settlement: StockSettlement }): ReactNode {
                       </span>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {t('stockSettlement.change', { before: product.orderableBefore, after: product.orderableAfter })}
+                      {t('stockSettlement.change', { before: formatNumber(product.orderableBefore, language), after: formatNumber(product.orderableAfter, language) })}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {t('stockSettlement.change', { before: product.onHandBefore, after: product.onHandAfter })}
+                      {t('stockSettlement.change', { before: formatNumber(product.onHandBefore, language), after: formatNumber(product.onHandAfter, language) })}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -447,13 +455,14 @@ function Orderable({ settlement }: { settlement: StockSettlement }): ReactNode {
 
 function Applying({ settlement }: { settlement: StockSettlement }): ReactNode {
   const t = useTranslation('orders');
+  const { language } = useTranslationContext();
   const progress = applyProgress(settlement);
   return (
     <Card>
       <CardContent className="space-y-3 py-6">
         <h2 className="text-sm font-medium">{t('stockSettlement.applying.title')}</h2>
         <progress className="h-2 w-full" max={Math.max(progress.total, 1)} value={progress.done} aria-label={t('stockSettlement.applying.title')} />
-        <p className="text-sm text-muted-foreground">{t('stockSettlement.applying.count', { done: progress.done, total: progress.total })}</p>
+        <p className="text-sm text-muted-foreground">{t('stockSettlement.applying.count', { done: formatNumber(progress.done, language), total: formatNumber(progress.total, language) })}</p>
         {settlement.lastError !== null ? (
           <Alert variant="warning">
             <AlertTitle>{t('stockSettlement.lastError.title')}</AlertTitle>
@@ -474,7 +483,8 @@ function Result({ settlement, language }: { settlement: StockSettlement; languag
   const t = useTranslation('orders');
   const applied = settlement.applied;
   if (!applied) return null;
-  const done = applied.done.consume.units + applied.done.free.units;
+  const { consume, free } = applied.done;
+  const done = { allocations: consume.allocations + free.allocations, units: consume.units + free.units };
   return (
     <Card>
       <CardHeader>
@@ -491,19 +501,19 @@ function Result({ settlement, language }: { settlement: StockSettlement; languag
           <div className="space-y-1">
             <dt className="text-xs text-muted-foreground">{t('stockSettlement.result.done')}</dt>
             <dd className="tabular-nums">
-              {t('stockSettlement.card.count', { allocations: applied.done.consume.allocations + applied.done.free.allocations, units: done })}
+              {t('stockSettlement.card.count', lineFigures(done, language))}
             </dd>
           </div>
           <div className="space-y-1">
             <dt className="text-xs text-muted-foreground">{t('stockSettlement.result.changed')}</dt>
             <dd className="tabular-nums">
-              {t('stockSettlement.card.count', { allocations: applied.changedSincePreview.allocations, units: applied.changedSincePreview.units })}
+              {t('stockSettlement.card.count', lineFigures(applied.changedSincePreview, language))}
             </dd>
           </div>
           <div className="space-y-1">
             <dt className="text-xs text-muted-foreground">{t('stockSettlement.result.skipped')}</dt>
             <dd className="tabular-nums">
-              {t('stockSettlement.card.count', { allocations: applied.skipped.allocations, units: applied.skipped.units })}
+              {t('stockSettlement.card.count', lineFigures(applied.skipped, language))}
             </dd>
           </div>
         </dl>
@@ -519,9 +529,9 @@ function Result({ settlement, language }: { settlement: StockSettlement; languag
                 <li key={product.productId} className="flex flex-wrap items-center justify-between gap-3 py-2">
                   <span>{product.name ?? t('stockSettlement.unknownProduct')}</span>
                   <span className="flex flex-wrap gap-3 tabular-nums text-muted-foreground">
-                    {product.onHandTaken > 0 ? <span>{t('stockSettlement.result.onHandTaken', { count: product.onHandTaken })}</span> : null}
-                    {product.reservedFreed > 0 ? <span>{t('stockSettlement.result.reservedFreed', { count: product.reservedFreed })}</span> : null}
-                    {product.orderableAdded > 0 ? <span>{t('stockSettlement.result.orderableAdded', { count: product.orderableAdded })}</span> : null}
+                    {product.onHandTaken > 0 ? <span>{t('stockSettlement.result.onHandTaken', { count: formatNumber(product.onHandTaken, language) })}</span> : null}
+                    {product.reservedFreed > 0 ? <span>{t('stockSettlement.result.reservedFreed', { count: formatNumber(product.reservedFreed, language) })}</span> : null}
+                    {product.orderableAdded > 0 ? <span>{t('stockSettlement.result.orderableAdded', { count: formatNumber(product.orderableAdded, language) })}</span> : null}
                   </span>
                 </li>
               ))}
