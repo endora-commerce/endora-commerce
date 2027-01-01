@@ -117,5 +117,10 @@ export const contributions: AdminContributions = {
       weight: 200,
       requiredPermission: RETURNS_READ,
     }),
+    // Issue #3777 — the return address as a form on the Settings screen, in place of its JSON text.
+    // The Settings page gates the screen and its one Save; no permission of this module is asked.
+    zoneComponent('settings.setting.editor', () => import('./zones/ReturnAddressInput.js'), {
+      match: { settingCode: 'returns.return_address' },
+    }),
   ],
 };

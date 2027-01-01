@@ -1,7 +1,7 @@
 import { useId, type ReactNode, type Ref } from 'react';
 import { ApiError, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Button } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { SettlementMissingCode } from '@endora-commerce/contracts';
 import type { SettlementPreviewState } from './useSettlementPreview.js';
 
@@ -29,11 +29,12 @@ export function SettlementSum({
   refusal: (error: unknown) => string;
   focusRef: Ref<HTMLElement>;
 }): ReactNode {
+  const { language } = useTranslationContext();
   const tr = useTranslation('returns');
   const headingId = useId();
   if (preview.status === 'none') return null;
   const { figures, status, error } = preview;
-  const money = (amount: number): string => formatMoney(amount, figures!.currency);
+  const money = (amount: number): string => formatMoney(amount, figures!.currency, language);
   const missing = [...new Set((figures?.missing ?? []).map(({ code }) => code))].filter((code) => code in MISSING);
   return (
     <section

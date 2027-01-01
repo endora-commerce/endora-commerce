@@ -132,7 +132,7 @@ describe('CartsList', () => {
     });
     // PLN renders in its pl-PL currency style ("124,50 zł"); the space before
     // the symbol is a non-breaking space, so match tolerantly.
-    expect(screen.getByText(/124,50\s*zł/)).toBeInTheDocument();
+    expect(screen.getByText(/PLN\s124\.50/)).toBeInTheDocument();
     // The status label appears twice (filter option + status badge), and it is
     // the catalogue's label, never the raw code (issue #1368).
     expect(screen.getAllByText('carts.status.active').length).toBeGreaterThan(0);

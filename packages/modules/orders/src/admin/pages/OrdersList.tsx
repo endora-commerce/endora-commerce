@@ -707,7 +707,7 @@ export function OrdersList(): ReactNode {
       header: t('orders.column.total'),
       render: (o) => (
         <span className="tabular-nums">
-          {formatMoney(o.total, o.currency)}
+          {formatMoney(o.total, o.currency, language)}
         </span>
       ),
     },

@@ -39,7 +39,7 @@ export function RefundPayoutCard({
   const [busy, setBusy] = useState(false);
   const status = useInlineStatus();
   const { confirm, confirmDialog } = useConfirmDialog();
-  const amount = formatMoney(payout.amount, currency);
+  const amount = formatMoney(payout.amount, currency, language);
   const { paidOutAt, by } = payout;
 
   const record = async (): Promise<void> => {

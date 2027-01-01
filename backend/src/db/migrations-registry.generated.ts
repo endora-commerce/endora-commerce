@@ -595,6 +595,8 @@ import { Migration20261229T111505ReturnsRefundAccountClearFailureNotified } from
 import { Migration20261229T131500ReturnsNothingOwed } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261231T022006ReturnsLatePaymentDifference } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261231T120000ReturnsStatedCostBearer } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261231T120500ReturnsRetireCostBearerOutsideWindow } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -1213,6 +1215,8 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261229T131500ReturnsNothingOwed),
   migration('returns', Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim),
   migration('returns', Migration20261231T022006ReturnsLatePaymentDifference),
+  migration('returns', Migration20261231T120000ReturnsStatedCostBearer),
+  migration('returns', Migration20261231T120500ReturnsRetireCostBearerOutsideWindow),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

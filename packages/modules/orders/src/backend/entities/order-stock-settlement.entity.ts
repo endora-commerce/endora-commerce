@@ -18,6 +18,44 @@ export interface OrderStockSettlementTotals {
   readonly byOutcome: Readonly<Record<SentStockSettlementOutcome, { readonly allocations: number; readonly units: number }>>;
   /** Per product: what counts on hand, what is reserved and what can be ordered, before and after. */
   readonly products: readonly SentStockSettlementProduct[];
+  /** What the apply wrote, once it started (issue #3898, part 2). */
+  readonly applied?: OrderStockSettlementApplied;
+}
+
+/** Allocations and pieces. */
+export interface StockSettlementCount {
+  readonly allocations: number;
+  readonly units: number;
+}
+
+/** One product's change by the apply, summed over its batches. */
+export interface StockSettlementProductChange {
+  readonly productId: string;
+  /** Pieces taken off on hand. */
+  readonly onHandTaken: number;
+  /** Pieces no longer reserved. */
+  readonly reservedFreed: number;
+  /** How much more can be ordered. */
+  readonly orderableAdded: number;
+}
+
+/**
+ * What the apply of a settlement wrote, as found under the locks — never what the preview stored. Each
+ * batch adds its own; the finish adds how it differs from the preview.
+ */
+export interface OrderStockSettlementApplied {
+  /** Applied as stored, per outcome. */
+  readonly done: Readonly<Record<'consume' | 'free', StockSettlementCount>>;
+  /** Left as they are: the rules found another outcome, a count or a run wrote the row, or the order moved on. */
+  readonly changedSincePreview: StockSettlementCount;
+  /** Left as they are: the allocation was no longer open — released by a cancel, or taken by a live consume. */
+  readonly skipped: StockSettlementCount;
+  /** Per product, by lower-case product id. */
+  readonly products: Readonly<Record<string, StockSettlementProductChange>>;
+  /** At the finish: what was done less what the preview stored, per outcome it writes. */
+  readonly deltaByOutcome?: Readonly<Record<'consume' | 'free', StockSettlementCount>>;
+  /** At the finish: whether anything was written otherwise than the preview said. */
+  readonly differsFromPreview?: boolean;
 }
 
 /**

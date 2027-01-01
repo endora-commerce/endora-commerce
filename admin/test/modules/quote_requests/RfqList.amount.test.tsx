@@ -133,15 +133,15 @@ describe.each(['en', 'pl'] as const)('RfqList — the amount and its agreement m
     const total = (n: number) => within(rowOf(n)).getAllByRole('cell')[8]!;
 
     // Issue #2604 — in the admin language's conventions, not Polish for everyone.
-    const decimal = language === 'en' ? '.' : ',';
-    expect(total(1)).toHaveTextContent(new RegExp(`^33\\${decimal}50\\sPLN$`));
+    const money = (whole: number, part: string): string => (language === 'en' ? `PLN\\s${whole}\\.${part}` : `${whole},${part}\\szł`);
+    expect(total(1)).toHaveTextContent(new RegExp(`^${money(33, '50')}$`));
     expect(within(rowOf(1)).queryByText(partial)).toBeNull();
     expect(within(rowOf(1)).queryByText(notYet)).toBeNull();
 
-    expect(total(2)).toHaveTextContent(new RegExp(`^35\\${decimal}00\\sPLN`));
+    expect(total(2)).toHaveTextContent(new RegExp(`^${money(35, '00')}`));
     expect(within(rowOf(2)).getByText(partial)).toBeInTheDocument();
 
-    expect(total(3)).toHaveTextContent(new RegExp(`^39\\${decimal}00\\sPLN`));
+    expect(total(3)).toHaveTextContent(new RegExp(`^${money(39, '00')}`));
     expect(within(rowOf(3)).getByText(notYet)).toBeInTheDocument();
 
     expect(total(4)).toHaveTextContent(/^—$/);

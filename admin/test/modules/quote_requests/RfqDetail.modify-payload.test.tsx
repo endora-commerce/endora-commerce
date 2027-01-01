@@ -79,18 +79,18 @@ describe('RfqDetail Modify — reference, proposal, live difference, payload', (
   it('shows reference, "per base unit", proposal, and a difference that follows the typed price (US1 #2, T6)', async () => {
     const input = await openModify({ packagingUnitName: 'Box' }, 'reject');
     const line = modifyLine(input);
-    expect(line).toHaveTextContent('120.00 PLN');
+    expect(line).toHaveTextContent('PLN 120.00');
     expect(line).toHaveTextContent('rfq.detail.reference.perBaseUnit');
     expect(line).toHaveTextContent('rfq.detail.reference.atRequest');
-    expect(line).toHaveTextContent('100.00 PLN');
+    expect(line).toHaveTextContent('PLN 100.00');
     // The input opens on the proposal: −20.00 against 120.00. Since issue #1542 (SALES-16)
     // the difference is its percentage, in the reference's cell.
     expect(input.value).toBe('100.00');
-    expect(line).toHaveTextContent('−16.67 %');
+    expect(line).toHaveTextContent('−16.67%');
 
     await userEvent.clear(input);
     await userEvent.type(input, '108');
-    expect(line).toHaveTextContent('−10.00 %');
+    expect(line).toHaveTextContent('−10%');
 
     await userEvent.clear(input);
     expect(line).not.toHaveTextContent('%');
@@ -118,9 +118,9 @@ describe('RfqDetail Modify — reference, proposal, live difference, payload', (
     })) as HTMLInputElement;
     const line = modifyLine(input);
     expect(input.value).toBe('100,00');
-    expect(line).toHaveTextContent('120,00 PLN');
-    expect(line).toHaveTextContent('−16,67 %');
-    expect(line).toHaveTextContent('200,00 PLN');
+    expect(line).toHaveTextContent('120,00 zł');
+    expect(line).toHaveTextContent('−16,67%');
+    expect(line).toHaveTextContent('200,00 zł');
   });
 
   it('names every line group — a stored line by its product, a new one generically (review fix N7)', async () => {

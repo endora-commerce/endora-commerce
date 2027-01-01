@@ -7,4 +7,4 @@
  * beside their settlements although they cascade from them today: a cascade is a property of
  * today's foreign keys, not a guarantee, and the reset should not depend on it.
  */
-export const volatileTables: readonly string[] = ['order_stock_settlements', 'order_stock_settlement_items'];
+export const volatileTables: readonly string[] = ['order_stock_settlements', 'order_stock_settlement_items', 'order_stock_settlement_products'];

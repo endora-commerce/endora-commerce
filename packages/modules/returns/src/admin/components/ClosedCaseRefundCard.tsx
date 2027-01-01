@@ -62,8 +62,8 @@ export function ClosedCaseRefundCard({
   }, [caseId, revision]);
 
   if (!refund) return null;
-  const amount = formatMoney(refund.amount, refund.currency);
-  const reported = formatMoney(refund.reported, refund.currency);
+  const amount = formatMoney(refund.amount, refund.currency, language);
+  const reported = formatMoney(refund.reported, refund.currency, language);
   const { statement } = refund;
   const late = refund.reportedAfterStatement === true;
   return (
@@ -78,8 +78,8 @@ export function ClosedCaseRefundCard({
               <AlertDescription className="space-y-1">
                 <p>
                   {tr('detail.closedRefund.excess', {
-                    refunded: formatMoney(refund.excess.refunded, refund.currency),
-                    accounted: formatMoney(refund.excess.accounted, refund.currency),
+                    refunded: formatMoney(refund.excess.refunded, refund.currency, language),
+                    accounted: formatMoney(refund.excess.accounted, refund.currency, language),
                   })}
                 </p>
                 {orderId && (
@@ -182,6 +182,7 @@ export function StatementForm({
   onReread: (refund: ClosedCaseRefund | null, message: string) => void;
   onStated: (refund: ClosedCaseRefund) => void;
 }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('core');
   const tr = useTranslation('returns');
   const id = useId();
@@ -245,8 +246,8 @@ export function StatementForm({
         <label className="flex items-center gap-2 text-sm" htmlFor={`${id}-reported`}>
           <Checkbox id={`${id}-reported`} checked={reportedSeen} onChange={(e) => setSeen(e.target.checked ? refund.reported : null)} />
           {tr('detail.closedRefund.reportedConfirm', {
-            amount: formatMoney(refund.amount, refund.currency),
-            reported: formatMoney(refund.reported, refund.currency),
+            amount: formatMoney(refund.amount, refund.currency, language),
+            reported: formatMoney(refund.reported, refund.currency, language),
           })}
         </label>
       )}

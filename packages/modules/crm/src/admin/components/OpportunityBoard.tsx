@@ -15,7 +15,7 @@ import {
   type KanbanCardRenderState,
 } from '@endora-commerce/admin-kit/components';
 import { Button } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { BoardCardFields } from './BoardCardFields.js';
 import { StallBadge } from './StallBadge.js';
 import { OverdueBadge } from './OverdueBadge.js';
@@ -105,6 +105,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
     onQuoteStageRefused,
     onShowMore,
   } = props;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   /**
    * `specs/209-quote-led-crm/` FR-045 — why a quote's card may not be moved to `status` by hand, or
@@ -262,7 +263,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
               ) : null}
               {column.valueTotals.map((total) => (
                 <p key={total.currency} className="text-xs font-medium tabular-nums">
-                  {moneyLabel(total.total, total.currency)}
+                  {moneyLabel(total.total, total.currency, language)}
                 </p>
               ))}
             </>

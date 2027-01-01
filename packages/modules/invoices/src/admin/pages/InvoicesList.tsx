@@ -254,7 +254,7 @@ export function InvoicesList(): ReactNode {
     {
       id: 'total',
       header: t('invoices.columns.total'),
-      render: (i) => <span className="tabular-nums">{formatMoney(i.total, i.currency)}</span>,
+      render: (i) => <span className="tabular-nums">{formatMoney(i.total, i.currency, language)}</span>,
     },
     {
       id: 'status',

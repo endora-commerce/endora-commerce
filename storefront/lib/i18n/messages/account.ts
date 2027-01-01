@@ -793,6 +793,10 @@ export const account = defineMessages({
     'returns.case.alreadyReceived':
       'We already had your {kind} {reference}, so we didn’t file it a second time. Below is what you sent the first time. If you changed something since, add it in a comment.',
     'returns.case.nothingToSendBack': 'You have nothing to send back, unless the goods have reached you or still do.',
+    // Issues #3777, #3896 — how the goods travel back. Neutral wording: no legal advice.
+    'returns.shipping.sendTo': 'Send the goods back to:',
+    'returns.shipping.costByShop': 'The shop pays for sending the goods back.',
+    'returns.shipping.costByCustomer': 'You pay for sending the goods back.',
     'returns.case.confirmationOnItsWay': 'A confirmation is on its way to {email}.',
     'returns.case.viewAll': 'View your returns and complaints',
     'returns.case.kind.complaint': 'complaint',
@@ -1893,6 +1897,9 @@ export const account = defineMessages({
     'returns.case.alreadyReceived':
       'Zgłoszenie ({kind}) {reference} już mamy, więc nie zapisaliśmy go drugi raz. Poniżej widać to, co przyszło za pierwszym razem. Jeśli od tamtej pory coś zmieniono w formularzu, dopisz to w komentarzu.',
     'returns.case.nothingToSendBack': 'Nie musisz nic odsyłać, chyba że towar już do Ciebie dotarł lub jeszcze dotrze.',
+    'returns.shipping.sendTo': 'Odeślij towar na adres:',
+    'returns.shipping.costByShop': 'Koszt odesłania towaru pokrywa sklep.',
+    'returns.shipping.costByCustomer': 'Koszt odesłania towaru pokrywasz Ty.',
     'returns.case.confirmationOnItsWay': 'Potwierdzenie wysłaliśmy na adres {email}.',
     'returns.case.viewAll': 'Zobacz swoje zwroty i reklamacje',
     'returns.case.kind.complaint': 'reklamacja',

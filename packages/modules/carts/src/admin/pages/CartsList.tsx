@@ -226,7 +226,7 @@ export default function CartsList(): ReactNode {
             // headline, so on this column it rendered nowhere.
             render: (c) => (
               <>
-                <span className="tabular-nums">{formatMoney(c.total.amount, c.total.currency)}</span>
+                <span className="tabular-nums">{formatMoney(c.total.amount, c.total.currency, language)}</span>
                 <span className="block text-xs text-muted-foreground tabular-nums">
                   {t('carts.itemCount', { count: c.itemCount })}
                 </span>
