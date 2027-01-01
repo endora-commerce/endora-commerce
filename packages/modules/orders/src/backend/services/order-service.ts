@@ -631,6 +631,20 @@ interface VouchedPayer {
   readonly billing: AddressRecord | null;
 }
 
+/**
+ * Issue #3976 — a placement's payment method with the statuses a new order takes from it,
+ * read before the placement Command runs; `error` is a read that failed, raised in the write.
+ */
+type PaymentMethodForPlacement =
+  | { readonly method: null }
+  | {
+      readonly method: PaymentMethodRecord;
+      readonly pending: Order['status'];
+      /** Where an order with nothing to pay stands; `undefined` when the lifecycle has no way there. */
+      readonly settled: Order['status'] | undefined;
+    }
+  | { readonly error: unknown };
+
 export function billingCompanyData(
   org: Pick<OrganizationRecord, 'isPersonal' | 'legalName' | 'name' | 'taxId'>,
   req: Pick<PlaceOrderRequest, 'billingCompanyName' | 'billingTaxId'>,
@@ -1329,16 +1343,35 @@ export class OrderService {
 
   /**
    * Issue #3575 — where an order with nothing to pay stands when it is placed: the method's
-   * success status, if the lifecycle leads there from the pending one, as for a payment.
+   * success status, if the lifecycle leads there from the pending one, as for a payment;
+   * `undefined` when it does not, and the order keeps its pending status.
    */
-  private async settledStatus(pending: Order['status'], success: string): Promise<Order['status']> {
+  private async settledStatus(pending: Order['status'], success: string): Promise<Order['status'] | undefined> {
     if (success === pending || !this.statusGraph) return pending;
     if ((await this.statusGraph()).canTransition(pending, success)) return success;
-    this.log?.warn(
-      { from: pending, to: success },
-      'orders: an order with nothing to pay keeps its pending status; the lifecycle has no way to the success status',
-    );
-    return pending;
+    return undefined;
+  }
+
+  /**
+   * Issue #3976 — the active payment method a placement names, with the statuses
+   * a new order takes from it: the pending one, and the one an order with nothing
+   * to pay is settled in. They depend on the method alone, so the statuses of the
+   * payment method are resolved before the order is written, and the placement
+   * uses this very method rather than reading it a second time.
+   *
+   * Settled rather than thrown: a failed read is raised where the placement
+   * checks the method, so the refusal path behind the placement Command still
+   * sees it (a working basket is discarded, as for any refusal).
+   */
+  private async paymentMethodForPlacement(id: string): Promise<PaymentMethodForPlacement> {
+    try {
+      const method = await this.activePaymentMethod(id);
+      if (!method) return { method: null };
+      const pending = (await this.resolvePendingStatus(method.statusOnPending)) ?? ORDER_STATUS_INITIAL;
+      return { method, pending, settled: await this.settledStatus(pending, method.statusOnSuccess) };
+    } catch (error) {
+      return { error };
+    }
   }
 
   /** The refusals of `CreditLimitPort.reserve` that say who may pay on credit, without a reservation. */
@@ -2475,6 +2508,8 @@ export class OrderService {
     // after it — so they see the usage rows, and a refusal removes them too —
     // and the refusal path below cleans up after a hook's refusal as after any
     // other.
+    // Issue #3976 — the statuses of the payment method are resolved before the order is written.
+    const paymentChoice = await this.paymentMethodForPlacement(req.paymentMethodId);
     const placeCommand = withCallerOptions(makeOrderPlaceCommand({
       origin,
       orderId,
@@ -2810,8 +2845,9 @@ export class OrderService {
 
         const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
         if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
-        const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
-        if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
+        if ('error' in paymentChoice) throw paymentChoice.error;
+        if (paymentChoice.method === null) throw paymentMethodNotActive(req.paymentMethodId);
+        const { method: paymentMethod, pending: pendingStatus, settled: settledStatus } = paymentChoice;
         // Feature 034 (US4/FR-015) — re-validate the selected method's adapter at
         // submit using the surface-appropriate validator. Admin (impersonated)
         // submissions use validateUseOnAdmin; customer submissions use
@@ -3166,10 +3202,13 @@ export class OrderService {
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
         const nothingToPay = compareDecimals(money.total, 0) === 0;
-        const pendingStatus = (await this.resolvePendingStatus(paymentMethod.statusOnPending)) ?? ORDER_STATUS_INITIAL;
-        const placedStatus = nothingToPay
-          ? await this.settledStatus(pendingStatus, paymentMethod.statusOnSuccess)
-          : pendingStatus;
+        if (nothingToPay && settledStatus === undefined) {
+          this.log?.warn(
+            { from: pendingStatus, to: paymentMethod.statusOnSuccess },
+            'orders: an order with nothing to pay keeps its pending status; the lifecycle has no way to the success status',
+          );
+        }
+        const placedStatus = nothingToPay ? (settledStatus ?? pendingStatus) : pendingStatus;
 
         // Sales channel — resolved once above (request channel preferred, the
         // system default otherwise) so the stamped channel matches the one used
