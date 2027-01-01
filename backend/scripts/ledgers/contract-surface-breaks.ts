@@ -158,7 +158,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'frozen-contract-changed',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -169,7 +169,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -180,7 +180,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -191,7 +191,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -202,7 +202,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'frozen-contract-changed',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -213,7 +213,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -224,7 +224,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -235,7 +235,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
       'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
@@ -246,7 +246,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
     base: 'v0.117.0',
     finding: 'contract-changed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-118-0-order-status-registry',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
       'Issue #3976: an automatic status move that could not be made leaves an internal order note, a second ' +
       '`OrderCommentSystemNote` kind, so the comment `addComment` returns can carry it. Under D-307 ' +

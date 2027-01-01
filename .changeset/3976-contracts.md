@@ -2,7 +2,7 @@
 "@endora-commerce/contracts": minor
 ---
 
-**Breaking.** Issue #3976, owner's ruling D-307 — see *`OrderStatusRegistry` is removed; `OrderReadPort` lists the statuses* in the 0.118.0 upgrade notes.
+**Breaking.** Issue #3976, owner's ruling D-307 — see *`OrderStatusRegistry` is removed; `OrderReadPort` lists the statuses* in the 0.119.0 upgrade notes.
 
 - `OrderStatusRegistry` is removed, with the `paymentOrderStatusRegistry` and `shippingOrderStatusRegistry` container names. Resolve `orderReadPort` and call `listStatusDefinitions()` instead.
 - `OrderReadPort.listStatusDefinitions(): Promise<OrderStatusDefinitionRecord[]>` is a new required method: the configured order statuses in lifecycle order. An implementation or a full test double of `OrderReadPort` must add it, and every `OrderStatusDefinitionRecord` it builds gains `isTerminal: boolean`.
