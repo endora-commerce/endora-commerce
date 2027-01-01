@@ -409,4 +409,58 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     const open = await f.sql<{ id: string }>(`select "id" from "order_stock_settlements" where "status" in ('previewing', 'previewed', 'applying')`);
     expect(open).toEqual([]);
   });
+
+  it('answers an unknown settlement with its 404 on every id route, even with no queue running', async () => {
+    queueRuns = false;
+    const unknown = randomUUID();
+    const routes: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+      { method: 'GET', url: `${BASE}/${unknown}` },
+      { method: 'GET', url: `${BASE}/${unknown}/items` },
+      { method: 'POST', url: `${BASE}/${unknown}/confirm`, payload: { itemIds: [randomUUID()] } },
+      { method: 'POST', url: `${BASE}/${unknown}/apply` },
+      { method: 'POST', url: `${BASE}/${unknown}/abandon` },
+    ];
+    for (const route of routes) {
+      const res = await h.app.inject({ ...route, cookies: SUPER } as never);
+      expect(res.statusCode, `${route.method} ${route.url}: ${res.body}`).toBe(404);
+      expect(res.json().error.code).toBe(ERROR_CODES.NOT_FOUND);
+    }
+    // A value that is not a uuid names no settlement either: the same 404, never a 400 (issue #781).
+    for (const route of routes) {
+      const res = await h.app.inject({ ...route, url: route.url.replace(unknown, '1c0785cf'), cookies: SUPER } as never);
+      expect(res.statusCode, `${route.method} ${route.url} malformed: ${res.body}`).toBe(404);
+      expect(res.json().error.code).toBe(ERROR_CODES.NOT_FOUND);
+    }
+    // Still 404 while the switch is off: there is nothing to refuse.
+    await setSetting('orders.stock.consume_on_sent', false);
+    for (const route of routes.filter((r) => r.method === 'POST')) {
+      const res = await h.app.inject({ ...route, cookies: SUPER } as never);
+      expect(res.statusCode, `${route.method} ${route.url}: ${res.body}`).toBe(404);
+    }
+    expect(jobs).toEqual([]);
+  });
+
+  it('refuses to apply a settlement that cannot be applied for its state, before it asks for the queue', async () => {
+    await twoOrders();
+    const id = await prepare();
+    const abandoned = await h.app.inject({ method: 'POST', url: `${BASE}/${id}/abandon`, cookies: SUPER });
+    expect(abandoned.statusCode, abandoned.body).toBe(200);
+    queueRuns = false;
+    const res = await h.app.inject({ method: 'POST', url: `${BASE}/${id}/apply`, cookies: SUPER });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_NOT_PREVIEWED);
+    const [row] = await f.sql<{ status: string }>(`select "status" from "order_stock_settlements" where "id" = ?`, [id]);
+    expect(row!.status).toBe('abandoned');
+  });
+
+  it('still says so when no queue runs for a settlement that could be applied, and leaves it previewed', async () => {
+    await twoOrders();
+    const id = await prepare();
+    queueRuns = false;
+    const res = await h.app.inject({ method: 'POST', url: `${BASE}/${id}/apply`, cookies: SUPER });
+    expect(res.statusCode, res.body).toBe(503);
+    expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE);
+    const [row] = await f.sql<{ status: string }>(`select "status" from "order_stock_settlements" where "id" = ?`, [id]);
+    expect(row!.status).toBe('previewed');
+  });
 });

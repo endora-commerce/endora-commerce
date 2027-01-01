@@ -165,7 +165,12 @@ export const StockSettlementItemsResponseSchema = collectionEnvelope(StockSettle
   total: z.number().int().nonnegative(),
 });
 
-export const StockSettlementIdParamsSchema = z.object({ id: z.uuid() });
+/**
+ * A settlement's path id. A plain string, not a uuid schema: a value of any other shape names no
+ * settlement, so the route answers it with the same `404 NOT_FOUND` as a well-formed id that names
+ * nothing, before any database read (issue #781), and never `400`.
+ */
+export const StockSettlementIdParamsSchema = z.object({ id: z.string() });
 
 /**
  * "On hand is now the shelf count: free the reservation", for listed items of a `previewed`
