@@ -80,6 +80,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `inventory:write` | Manage stock and warehouses | — |
+| `order_customer_notes:read` | Read anonymized customers' order notes | `orders:read` |
 | `orders:read` | View orders | `customers:read` |
 | `orders:write` | Edit orders / change status | `customers:read`, `catalog:read` |
 
