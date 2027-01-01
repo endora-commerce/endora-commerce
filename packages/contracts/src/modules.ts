@@ -1239,6 +1239,23 @@ export function guardSeamReplacementFor(name: GuardSeamRegistration): string {
   return GUARD_SEAM_REPLACEMENTS[name];
 }
 
+/** What an erasure pass of another module may call on one port (`erasurePorts.grants`, issue #3915). */
+export const erasurePortGrantSchema = z
+  .object({
+    /** Methods that write nothing. */
+    reads: z.array(z.string().min(1)).min(1).readonly().optional(),
+    /** Methods that erase this module's own data of an anonymised account. */
+    erases: z.array(z.string().min(1)).min(1).readonly().optional(),
+  })
+  .strict()
+  .superRefine(({ reads = [], erases = [] }, ctx) => {
+    if (reads.length + erases.length === 0) ctx.addIssue({ code: 'custom', message: 'a grant names at least one method' });
+    for (const method of reads) {
+      if (erases.includes(method)) ctx.addIssue({ code: 'custom', message: `'${method}' is listed in both \`reads\` and \`erases\`` });
+    }
+  });
+export type ErasurePortGrant = z.infer<typeof erasurePortGrantSchema>;
+
 export const ModuleManifestSchema = z.object({
   id: z.string().regex(moduleIdRe),
   name: z.string().min(1).max(120),
@@ -1538,17 +1555,19 @@ export const ModuleManifestSchema = z.object({
   erasureActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
    * The ports of an erasure pass (issue #3915), marked on both sides. `uses`:
-   * ports of other modules this module's own passes may name. `grants`: ports
-   * this module publishes and opens to the passes of others, also while it is
-   * off; a method reached that way changes nothing but this module's data, sends
-   * nothing and checks for itself that the account is anonymised before it
-   * erases. A pass naming a port without both marks, and a grant of a port the
-   * module does not publish, are refused at composition. Absent means none.
+   * ports of other modules this module's own passes may name. `grants`: the
+   * methods of its ports this module opens to the passes of others, also while it
+   * is off, and what each is. During a method under `reads` nobody writes: every
+   * write is refused. One under `erases` changes nothing but this module's data,
+   * sends nothing and checks for itself that the account is anonymised. A method
+   * in neither list is refused. A pass naming a port without both marks, and a
+   * grant of a port the module does not publish, are refused at composition.
+   * Absent means none.
    */
   erasurePorts: z
     .object({
       uses: z.array(z.string().min(1)).readonly().optional(),
-      grants: z.array(z.string().min(1)).readonly().optional(),
+      grants: z.record(z.string().min(1), erasurePortGrantSchema).optional(),
     })
     .strict()
     .optional(),
