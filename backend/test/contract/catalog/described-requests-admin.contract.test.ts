@@ -25,16 +25,16 @@ describe('the catalogue routes of the admin API answer what they answered withou
   let attribute: string;
   let values = 0;
 
-  const call = (url: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', payload?: object | undefined) =>
+  const call = (url: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', payload?: object) =>
     h.app.inject({ url: `${CATALOG}${url}`, method, cookies: ADMIN, ...(payload === undefined ? {} : { payload }) });
-  const answer = async (url: string, ...rest: ['POST' | 'PATCH', (object | undefined)?] | []) => {
-    const res = await call(url, ...rest);
-    expect([200, 201], `${url} ${JSON.stringify(rest)} ${res.body}`).toContain(res.statusCode);
+  const answer = async (url: string, method?: 'POST' | 'PATCH', payload?: object) => {
+    const res = await call(url, method, payload);
+    expect([200, 201], `${url} ${JSON.stringify([method, payload])} ${res.body}`).toContain(res.statusCode);
     return res.json<{ data: Record<string, unknown> }>();
   };
-  const refusal = async (url: string, ...rest: ['POST' | 'PATCH', (object | undefined)?] | []) => {
-    const res = await call(url, ...rest);
-    expect(res.statusCode, `${url} ${JSON.stringify(rest)} ${res.body}`).toBe(400);
+  const refusal = async (url: string, method?: 'POST' | 'PATCH', payload?: object) => {
+    const res = await call(url, method, payload);
+    expect(res.statusCode, `${url} ${JSON.stringify([method, payload])} ${res.body}`).toBe(400);
     return res.json<{ error: Refusal }>().error;
   };
   const sameAs = async (path: string, base: string, queries: string[]) => {
