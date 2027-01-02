@@ -217,8 +217,9 @@ describe('returns — settlement (US5)', () => {
         // gated port in the platform: what reached the admin was "Module
         // Disabled.", and the remedy — switch the owning gateway back on — was named
         // nowhere on the response. It is now in both places a client can use.
+        // The sentence names the module as the Modules screen does (issue #3998), the details by its id.
         expect(res.error?.message).toBe(
-          `The "${FIXTURE_MODULE}" module is off, so this action was refused. ` +
+          'The "Payment gateway fixture" module is off, so this action was refused. ' +
             'Check its state on the Modules screen.',
         );
         expect(res.error?.details).toEqual({ module: FIXTURE_MODULE });
