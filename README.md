@@ -285,7 +285,7 @@ safe defaults for the Docker stack. The variables you are most likely to set:
 | `DEFAULT_SALES_CHANNEL_CODE`, `SALES_CHANNEL_HOST_MAP` | backend | Which sales channel is the default, and which request host maps to which channel (`shop-a.example=channel-a,…`). |
 | `PWA_VAPID_SUBJECT` | backend | The `mailto:` contact sent with Web Push messages. |
 | `BACKEND_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL` | storefront | **Required.** The storefront refuses to build or start without them rather than pointing every visitor at `localhost`. |
-| `NEXT_PUBLIC_BUILD_ID` / `VITE_BUILD_ID` | storefront / admin | Set per deployment so the service-worker cache is invalidated on a new release. |
+| `NEXT_PUBLIC_BUILD_ID` / `VITE_BUILD_ID` | storefront / admin | A label per deployment for the service-worker cache. Optional for the storefront, which uses Next's build id without one; set `VITE_BUILD_ID` so the admin's cache is invalidated on a new release. |
 | `VITE_API_BASE_URL` | admin | Where the admin reaches the API. |
 
 A module's own settings — payment and delivery methods, storage adapters, analytics, feeds —

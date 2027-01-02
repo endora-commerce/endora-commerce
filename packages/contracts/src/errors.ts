@@ -22,6 +22,9 @@ export const ERROR_CODES = {
   // (`40001`) at the HTTP error boundary: a retryable 409, not an
   // unclassified 500. Lock order stays the primary fix; this is the safety net.
   TRANSACTION_CONFLICT: 'TRANSACTION_CONFLICT',
+  // 503 — no database connection came free in time, or the database did not
+  // answer, at the HTTP error boundary. Carries `Retry-After`.
+  DATABASE_BUSY: 'DATABASE_BUSY',
   // Issue #417 — a typed money amount with more than two decimal places
   // (`money-input.ts`). Refused, never rounded.
   AMOUNT_PRECISION_EXCEEDED: 'AMOUNT_PRECISION_EXCEEDED',
@@ -1821,6 +1824,10 @@ export const ERROR_CODES = {
    * marking it failed (token `mark_failed`); `details.orderId`, `paymentId`, `status`.
    */
   PAYMENT_ALREADY_PAID: 'PAYMENT_ALREADY_PAID',
+  /** 409 — the attempt already has a result, so an operator cannot close it (issue #3807; `details.orderId`, `paymentId`, `status`). */
+  PAYMENT_ATTEMPT_ENDED: 'PAYMENT_ATTEMPT_ENDED',
+  /** 409 — the attempt is of a method without a gateway, so there is nothing to close (issue #3807; `details.orderId`, `paymentId`). */
+  PAYMENT_ATTEMPT_NOT_AT_GATEWAY: 'PAYMENT_ATTEMPT_NOT_AT_GATEWAY',
   /** 409 — the payment was refunded, so it cannot be retried (`details.orderId`, `paymentId`, `status`). */
   PAYMENT_REFUNDED: 'PAYMENT_REFUNDED',
   /** 409 — the order is settled out of band, so there is nothing to retry (`details.orderId`, `paymentId`). */

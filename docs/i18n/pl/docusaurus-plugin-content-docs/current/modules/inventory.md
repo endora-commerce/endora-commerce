@@ -305,7 +305,7 @@ Sztuki zamówienia są rezerwowane przy jego złożeniu. **Gdy zamówienie zosta
 
 ### Rozliczenie zamówień wysłanych przed aktualizacją {#settling-sent-before-upgrade}
 
-Zamówienia wysłane przed 0.118.0 wciąż trzymają sztuki w rezerwacji, a *Na stanie* wciąż je liczy. Ekran **Stany zamówień wysłanych przed aktualizacją** (`/orders/stock-settlement`) rozlicza je raz. Nie ma go w menu bocznym: znajduje go paleta poleceń (*Rozlicz stany zamówień wysłanych przed aktualizacją*), prowadzi do niego liczba *Wysłane, jeszcze nie zdjęte ze stanu* w zakładce *Magazyn* produktu, a także komunikat przy **Zdejmuj wysłane sztuki ze stanu**, dopóki takie zamówienia czekają. Wymaga uprawnienia **Zarządzanie stanami i magazynami** (`inventory:write`); numery zamówień widzą tylko role, które mogą też czytać zamówienia. Rozliczenie obejmuje zamówienia wszystkich klientów, więc administrator, który widzi tylko część klientów (przedstawiciel handlowy), dostaje odmowę i nie prowadzi go tam zakładka *Magazyn* ani komunikat. Działa tylko wtedy, gdy ten przełącznik jest włączony, a *Magazyn* jest włączony. Nic nie jest rozliczane samo.
+Zamówienia wysłane przed 0.118.0 wciąż trzymają sztuki w rezerwacji, a *Na stanie* wciąż je liczy. Ekran **Stany zamówień wysłanych przed aktualizacją** (`/orders/stock-settlement`) rozlicza je raz. Nie ma go w menu bocznym: znajduje go paleta poleceń (*Rozlicz stany zamówień wysłanych przed aktualizacją*), prowadzi do niego liczba *Wysłane, jeszcze nie zdjęte ze stanu* w zakładce *Magazyn* produktu, a także komunikat przy **Zdejmuj wysłane sztuki ze stanu**, dopóki takie zamówienia czekają. Wymaga uprawnienia **Zarządzanie stanami i magazynami** (`inventory:write`); numery zamówień widzą tylko role, które mogą też czytać zamówienia. Rozliczenie obejmuje zamówienia wszystkich klientów, więc administrator, który widzi tylko część klientów (przedstawiciel handlowy), dostaje odmowę i nie prowadzi go tam zakładka *Magazyn* ani komunikat. Działa tylko wtedy, gdy ten przełącznik jest włączony, a *Magazyn* jest włączony. Nic nie jest rozliczane samo. Daty na ekranie są podane w strefie czasowej domyślnego kanału sprzedaży, ustawianej na stronie tego kanału, a przy każdej godzinie widnieje nazwa strefy.
 
 **Przygotuj podgląd.** Przygotowanie nie zmienia stanów. Dla każdego wysłanego zamówienia, które wciąż trzyma sztuki, podgląd wyznacza jeden wynik na pozycję, na podstawie historii stanu od wysłania:
 
@@ -450,8 +450,12 @@ Klient zapisuje się przez `POST /api/v1/catalog/products/:id/notify-when-availa
 klienci; używany jest adres e-mail ich konta) albo przez
 `POST /api/v1/storefront/inventory/notify-when-available` (anonimowo lub po zalogowaniu; adres e-mail
 w treści żądania). Zapis jest
-odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis jest
-idempotentny i zwraca istniejący wiersz.
+odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis
+niczego nie zmienia we wcześniejszym.
+
+Obie trasy odpowiadają `202` z produktem, wariantem (albo `null`) i kodem kanału sprzedaży żądania
+(`productId`, `variantId`, `salesChannelCode`). Odpowiedź jest taka sama niezależnie od tego, czy
+adres był już zapisany.
 
 Zapis jest przyjmowany, gdy zamówienie nie może objąć ani jednej sztuki produktu: według tych samych sztuk i w
 tych samych magazynach, co odpowiedź o stanie dla sklepu w tym kanale i dla tej organizacji. Każdy produkt,

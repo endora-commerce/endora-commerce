@@ -199,7 +199,7 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  * `ModuleManifestSchema` on `master`: an entry derives only when the field exists.
  * `erasureActions` is a field a later feature added under that row
  * (`specs/189-command-middleware/` D-296.13); a base release without it reads it as
- * an addition. Two more per-action listings join it under that row (issue #2243),
+ * an addition. More listings join it under that row (issue #2243),
  * each written by an overlay or a third-party module in its own manifest and read by
  * the platform as composition input, so removing one or narrowing its schema breaks
  * that manifest at composition:
@@ -211,7 +211,9 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  * - `buyerSelfServiceCalls` (`specs/189-command-middleware/` D-296.15, FR-067, #2249)
  *   lists the owner actions a module may claim as a buyer's own write through the
  *   owner's port; the composer seals it before the first module registers and
- *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists.
+ *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists;
+ * - `erasurePorts` (issue #3915) marks the ports an erasure pass uses and the ones its
+ *   owner grants; the composer refuses a pass whose port lacks either mark.
  *
  * Four more are the form declarations of `specs/193-admin-form-extensions/` (issue
  * #2305), which any module writes in its own manifest and the form seal reads
@@ -228,6 +230,7 @@ export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   'ruleCheckActions',
   'buyerSelfServiceActions',
   'buyerSelfServiceCalls',
+  'erasurePorts',
   // Issue #2574 — the audit object types whose entries keep their network
   // details in a request that identifies nobody; a module lists its own.
   'keepNetworkDetailsObjectTypes',

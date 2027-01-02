@@ -256,7 +256,7 @@ An order's pieces are reserved when it is placed. **When the order is sent, they
 
 ### Settling the orders sent before the upgrade {#settling-sent-before-upgrade}
 
-Orders sent before 0.118.0 still hold their pieces as reserved, and *On hand* still counts them. The screen **Stock of orders sent before the upgrade** (`/orders/stock-settlement`) settles them once. It is not in the sidebar: the command palette finds it (*Settle stock of orders sent before the upgrade*), the *Sent, not yet taken off* figure in a product's *Inventory* tab links to it, and so does the notice beside **Take sent pieces off the stock** while such orders wait. It needs the **Manage stock and warehouses** permission (`inventory:write`); order numbers are shown only to roles that may also read orders. A settlement covers the orders of every customer, so an administrator who sees only some customers (a sales representative) is refused, and is not led there from the inventory tab or the notice. It works only while that switch is on and *Inventory* is on. Nothing is settled by itself.
+Orders sent before 0.118.0 still hold their pieces as reserved, and *On hand* still counts them. The screen **Stock of orders sent before the upgrade** (`/orders/stock-settlement`) settles them once. It is not in the sidebar: the command palette finds it (*Settle stock of orders sent before the upgrade*), the *Sent, not yet taken off* figure in a product's *Inventory* tab links to it, and so does the notice beside **Take sent pieces off the stock** while such orders wait. It needs the **Manage stock and warehouses** permission (`inventory:write`); order numbers are shown only to roles that may also read orders. A settlement covers the orders of every customer, so an administrator who sees only some customers (a sales representative) is refused, and is not led there from the inventory tab or the notice. It works only while that switch is on and *Inventory* is on. Nothing is settled by itself. Its dates are in the time zone of the default sales channel, set on that channel's page, and each time names its zone.
 
 **Prepare a preview.** Preparing writes no stock. For each sent order that still holds pieces, the preview decides one outcome per line, from the stock history since the order was sent:
 
@@ -411,7 +411,9 @@ and response shapes.
 
 ## Notify-when-available
 
-The customer subscribes through either `POST /api/v1/catalog/products/:id/notify-when-available` (signed-in customers; their account's e-mail address is used) or `POST /api/v1/storefront/inventory/notify-when-available` (anonymous or signed-in; the e-mail address is supplied in the body). Subscription is refused with `PRODUCT_UNMANAGED_STOCK` when the product has opted out of stock tracking, and idempotent re-subscribes return the existing row.
+The customer subscribes through either `POST /api/v1/catalog/products/:id/notify-when-available` (signed-in customers; their account's e-mail address is used) or `POST /api/v1/storefront/inventory/notify-when-available` (anonymous or signed-in; the e-mail address is supplied in the body). Subscription is refused with `PRODUCT_UNMANAGED_STOCK` when the product has opted out of stock tracking, and asking again leaves the earlier request as it is.
+
+Both routes answer `202` with the product, the variant (or `null`) and the code of the sales channel of the request (`productId`, `variantId`, `salesChannelCode`). The answer is the same whether or not the address had asked before.
 
 A request is accepted while an order can take none of the product: by the same pieces, in the same warehouses, as the shop's stock answer for that channel and Organization. So every product whose page offers *Notify me* accepts one.
 

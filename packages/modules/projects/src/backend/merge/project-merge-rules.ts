@@ -40,7 +40,7 @@ export function projectMergeRefusals(
   loser: MergeableProject | null,
   ids: { readonly survivorId: string; readonly loserId: string },
 ): RecordMergeNotice[] {
-  if (ids.survivorId === ids.loserId) return [{ code: ERROR_CODES.RECORD_MERGE_SAME_RECORD }];
+  if (ids.survivorId.toLowerCase() === ids.loserId.toLowerCase()) return [{ code: ERROR_CODES.RECORD_MERGE_SAME_RECORD }];
   const unavailable = (record: 'survivor' | 'loser', reason: string): RecordMergeNotice => ({
     code: ERROR_CODES.RECORD_MERGE_RECORD_UNAVAILABLE,
     details: { record, reason },
