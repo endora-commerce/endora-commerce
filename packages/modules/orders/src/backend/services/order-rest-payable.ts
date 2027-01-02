@@ -8,7 +8,7 @@ export class OrderRestPayable {
     private readonly deps: {
       readonly payments: OrderRefundMarkFacts['payments'];
       readonly adapters: () => PaymentAdapterRegistryPort | null;
-      readonly isTerminal: (status: string) => Promise<boolean>;
+      readonly statusDefinition: (code: string) => Promise<{ readonly code: string } | null>;
     },
   ) {}
 
@@ -19,7 +19,7 @@ export class OrderRestPayable {
     const { kind, adapter } = order.paymentMethodSnapshot;
     return isRestPayableOnline({
       paymentStatus: order.paymentStatus,
-      orderOver: isOrderOverForPayment(order.status, await this.deps.isTerminal(order.status)),
+      orderOver: isOrderOverForPayment(await this.deps.statusDefinition(order.status)),
       methodKind: kind,
       due: amountDue.due,
       takesAmountDue: adapter ? this.deps.adapters()?.get(adapter)?.takesAmountDue : undefined,

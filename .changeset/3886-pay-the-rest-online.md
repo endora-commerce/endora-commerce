@@ -5,7 +5,7 @@
 "@endora-commerce/mod-payment-methods": minor
 ---
 
-After a return of an unpaid order, the buyer can pay what is left online (issue #3886). The button names the amount. An open payment of another amount is closed when the buyer starts the new one, and a payment made on its page is still recorded. The operator's retry takes the same amount.
+After a return of an unpaid order, the buyer can pay what is left online (issue #3886). The button names the amount. An open payment of another amount is closed when the buyer starts the new one, and a payment made on its page is still recorded. The operator's retry takes the same amount. The rest can be paid in every order status but *Cancelled*, a final status of your own included.
 
 A payment gateway has to declare it: `PaymentAdapter` has the new optional `takesAmountDue: true`, which says that the buyer is charged exactly the `amount` the adapter is given, and that the adapter reports the payment with its `paymentId`. Without it nothing changes, and the shop asks the customer to contact you. The *Payment methods* page has a short test for it.
 

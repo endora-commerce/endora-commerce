@@ -31,10 +31,9 @@ describe('isRestPayableOnline', () => {
 });
 
 describe('isOrderOverForPayment', () => {
-  it('is a terminal status, except the completed one', () => {
-    expect(isOrderOverForPayment('cancelled', true)).toBe(true);
-    expect(isOrderOverForPayment('written_off', true)).toBe(true);
-    expect(isOrderOverForPayment('completed', true)).toBe(false);
-    expect(isOrderOverForPayment('on_hold', false)).toBe(false);
+  it('is a cancelled order, or one whose status has no definition', () => {
+    expect(isOrderOverForPayment({ code: 'cancelled' })).toBe(true);
+    expect(isOrderOverForPayment(null)).toBe(true);
+    for (const code of ['completed', 'collected', 'on_hold']) expect(isOrderOverForPayment({ code })).toBe(false);
   });
 });

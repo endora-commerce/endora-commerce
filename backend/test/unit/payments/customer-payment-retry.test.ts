@@ -135,6 +135,7 @@ function build(over: {
     orderRead: {
       findById: async () => ('order' in over ? over.order : orderRecord()) ?? null,
       isTerminal: async () => ('terminal' in over ? (over.terminal ?? null) : false),
+      findStatusDefinition: async (code: string) => ({ code, name: {}, defaultName: code }),
     } as unknown as OrderReadPort,
     orderAmountDue: { findByOrderId: async () => over.amountDue ?? null },
     customerAccountRead: buyerRead,

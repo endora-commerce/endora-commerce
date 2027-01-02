@@ -166,10 +166,12 @@ export class PaymentRetryService {
     // the order was deleted between the two reads, and the attempt this would
     // open is the one that then answers.
     // What a return left to pay is the exception (issue #3886): goods come back after the order is
-    // completed, and that status decided nothing about the money.
+    // done, and only the cancellation decided about the money.
     const lowered = await this.deps.orderAmountDue.findByOrderId(order.id);
-    const terminal = (await this.deps.orderRead.isTerminal(order.id)) === true;
-    if (lowered ? isOrderOverForPayment(order.status, terminal) : terminal) {
+    const over = lowered
+      ? isOrderOverForPayment(await this.deps.orderRead.findStatusDefinition(order.status))
+      : (await this.deps.orderRead.isTerminal(order.id)) === true;
+    if (over) {
       // A second code rather than the money term's, because the two terms are
       // orthogonal and so are the buyer's answers to them: `PAYMENT_NOT_DUE`
       // says there is nothing to pay, this says the order is over and the
@@ -314,7 +316,7 @@ export class PaymentRetryService {
     const { adapter, kind } = order.paymentMethodSnapshot;
     const payable = isRestPayableOnline({
       paymentStatus: order.paymentStatus,
-      orderOver: isOrderOverForPayment(order.status, (await this.deps.orderRead.isTerminal(order.id)) === true),
+      orderOver: isOrderOverForPayment(await this.deps.orderRead.findStatusDefinition(order.status)),
       methodKind: kind,
       due,
       takesAmountDue: adapter ? this.deps.paymentAdapterRegistry().get(adapter)?.takesAmountDue : undefined,

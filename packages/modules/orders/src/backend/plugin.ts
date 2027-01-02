@@ -732,7 +732,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       orderRestPayable: new OrderRestPayable({
         payments: options.refundMarkFacts.payments,
         adapters: options.paymentAdapterRegistry,
-        isTerminal: async (status) => (await orderStatusGraphService.loadGraph()).isTerminal(status),
+        statusDefinition: async (code) => (await orderStatusGraphService.loadGraph()).get(code) ?? null,
       }),
       ...(options.stockSettings ? { orderStockSettings: options.stockSettings } : {}),
       ...(options.inventoryPresent ? { inventoryPresent: options.inventoryPresent } : {}),

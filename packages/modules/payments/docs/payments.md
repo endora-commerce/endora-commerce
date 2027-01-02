@@ -68,8 +68,8 @@ offered. It needs all of this:
 
 - the order's payment is *awaiting payment* or *failed*, and the account that asks placed
   the order;
-- the order is not cancelled or closed in another way. *Completed* is no obstacle, because
-  goods are returned only then;
+- the order is not cancelled. Every other status is no obstacle, *Completed* and a final status
+  you added included, because goods are returned only then;
 - the gateway's adapter declares `takesAmountDue` (see [Payment
   methods](payment_methods.md#taking-the-rest));
 - the provider reported no money for the order that was not booked. Check such a

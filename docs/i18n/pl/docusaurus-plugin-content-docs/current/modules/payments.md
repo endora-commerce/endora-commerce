@@ -64,8 +64,8 @@ kwotę, u kupującego i u operatora. Sklep pokazuje ją na przycisku (*Zapłać 
 Potrzebne są wszystkie te warunki:
 
 - zamówienie *oczekuje na płatność* albo płatność się *nie powiodła*, a złożyło je konto, które pyta;
-- zamówienie nie jest anulowane ani zamknięte w inny sposób. Status *Zakończone* nie przeszkadza, bo
-  towar zwraca się dopiero wtedy;
+- zamówienie nie jest anulowane. Żaden inny status nie przeszkadza, także *Zakończone* i dodany przez Ciebie
+  status końcowy, bo towar zwraca się dopiero wtedy;
 - adapter bramki deklaruje `takesAmountDue` (zob. [Metody
   płatności](payment_methods.md#taking-the-rest));
 - dostawca nie zgłosił dla zamówienia pieniędzy, których nie zaksięgowano. Taką wpłatę najpierw

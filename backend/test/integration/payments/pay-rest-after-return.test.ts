@@ -283,6 +283,25 @@ describe('paying online what a return left to pay (#3886)', () => {
     expect((await attempts(orderId)).map((a) => a.status)).toEqual(['awaiting_payment']);
   });
 
+  it('is taken in a final status of the shop’s own, which it leaves as it is', async () => {
+    const code = `collected_${randomUUID().slice(0, 8)}`;
+    const created = await admin('POST', '/api/v1/admin/orders/statuses', { code, name: { en: 'Collected' }, defaultName: 'Collected', isTerminal: true });
+    expect(created.statusCode, created.body).toBe(201);
+    const { orderId } = await order();
+    await change(orderId, { status: code });
+    expect(await seen(orderId)).toMatchObject({ restPayableOnline: true, amountDue: { due: 200 } });
+    const { paymentId } = await paid(orderId);
+    await report(paymentId, 200);
+    expect(await seen(orderId, admin)).toMatchObject({ paymentStatus: 'paid', status: code });
+  });
+
+  it('is refused, and not offered, in a status that has no definition', async () => {
+    const { orderId } = await order();
+    await change(orderId, { status: 'no_such_status' });
+    expect((await seen(orderId)).restPayableOnline).toBe(false);
+    expect(await refusal(await retry(orderId))).toBe('PAYMENT_ORDER_CLOSED');
+  });
+
   it('is refused, and not offered, for a cancelled order', async () => {
     const { orderId } = await order();
     await change(orderId, { status: 'cancelled' });

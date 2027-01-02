@@ -331,12 +331,13 @@ export interface RestPayableOnlineInput {
 }
 
 /**
- * Whether an order takes no payment of its rest any more: it is at a terminal status other than
- * *completed*. Goods are returned after the order is completed, so that is where a return leaves
- * something to pay; any other terminal status is somebody's decision that nothing is paid.
+ * Whether an order takes no payment of its rest any more: it is cancelled, which alone releases the
+ * stock and the credit, or its status has no definition (`OrderReadPort.findStatusDefinition`). Every
+ * other status leaves it owed, a final one of the shop's own as well as *completed*: goods come back
+ * after an order is done.
  */
-export function isOrderOverForPayment(status: string, terminal: boolean): boolean {
-  return terminal && status !== 'completed';
+export function isOrderOverForPayment(definition: { readonly code: string } | null): boolean {
+  return definition === null || definition.code === 'cancelled';
 }
 
 /**
