@@ -95,7 +95,7 @@
   "edit.validity.title": "Daty",
   "edit.validity.from": "Początek ({timeZone})",
   "edit.validity.until": "Koniec ({timeZone})",
-  "edit.validity.help": "To strefa czasowa domyślnego kanału sprzedaży, także dla promocji z innego kanału. Puste pole oznacza brak początku albo końca. Dokładnie o godzinie końca promocja jeszcze działa, a zaraz po niej przestaje: aby objąć cały ostatni dzień, wpisz północ (00:00) na początku następnego dnia.",
+  "edit.validity.help": "To strefa czasowa domyślnego kanału sprzedaży, także dla promocji z innego kanału. Puste pole oznacza brak początku albo końca. Dokładnie o godzinie końca promocja jeszcze działa: aby objąć cały ostatni dzień, wpisz północ (00:00) na początku następnego dnia.",
   "edit.validity.endsBeforeStart": "Koniec musi być późniejszy niż początek.",
   "edit.validity.unfinished": "Wpisz całą datę i godzinę albo wyczyść pole.",
   "edit.validity.loading": "Wczytywanie strefy czasowej dat…",

@@ -95,7 +95,7 @@
   "edit.validity.title": "Dates",
   "edit.validity.from": "Start ({timeZone})",
   "edit.validity.until": "End ({timeZone})",
-  "edit.validity.help": "This is the time zone of the default sales channel, also for a promotion of another channel. Leave a field empty for no start or no end. The promotion still applies at the exact end time and stops right after it: for a whole last day, enter midnight (00:00) at the start of the next day.",
+  "edit.validity.help": "This is the time zone of the default sales channel, also for a promotion of another channel. Leave a field empty for no start or no end. The promotion still applies at the exact end time: for a whole last day, enter midnight (00:00) at the start of the next day.",
   "edit.validity.endsBeforeStart": "The end must be later than the start.",
   "edit.validity.unfinished": "Enter the whole date and time, or clear the field.",
   "edit.validity.loading": "Loading the time zone of the dates…",
