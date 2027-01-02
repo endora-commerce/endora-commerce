@@ -410,5 +410,8 @@ docker compose --env-file .env -f compose.prod.yml run --rm backend \
   address may make a minute, 1000 when it is empty. All pages the storefront
   renders count as one client. `.env.prod.example` says how to pick a value, and
   `compose.prod.yml` forwards it to the backend.
+- **Database connections**: `DATABASE_POOL_MAX` is how many PostgreSQL connections
+  one backend process may open, 10 when it is empty. Multiplied by the number of
+  backend processes it has to stay below PostgreSQL's `max_connections`.
 - **Single environment**: this setup targets one test/staging host. For
   staging+prod, parameterise domains/volumes per environment (or use a second VPS).

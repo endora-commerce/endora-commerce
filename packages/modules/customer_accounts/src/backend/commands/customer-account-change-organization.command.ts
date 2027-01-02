@@ -209,7 +209,8 @@ export function makeChangeOrganizationCommand(
       let roleId: string | null = null;
       let toOrganizationIsPersonal = true;
       if (!detach) {
-        const move = input!;
+        // Compared below with the account's own Organization, whose id has one spelling.
+        const move = { ...input!, organizationId: input!.organizationId.toLowerCase() };
         const target = await facts.organization(move.organizationId, 'none');
         if (target === null || target.deletedAt || target.mergedIntoOrganizationId) throw notFound('Organization not found.');
         toOrganizationId = move.organizationId;

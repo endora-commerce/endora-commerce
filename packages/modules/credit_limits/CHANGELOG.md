@@ -1,5 +1,405 @@
 # @endora-commerce/mod-credit-limits
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/platform@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- 2d89efd: Issue #2903: three new read ports answer what an unfinished return settlement did before it stopped. Nothing resolves them yet; the settlement that does follows. No existing port changes.
+
+  - `paymentRefundRecordReadPort` (`payments`): the gateway refund asked for under an idempotency key, with its amount and state. `pending` means that the gateway's answer is unknown. No record does not mean no refund: an offline order's refund is recorded by the return only.
+  - `creditTopupReadPort` (`credit_limits`): the credit a return case's settlement gave, whichever Organization received it.
+  - `issuedCorrectionReadPort` (`invoices`): the corrective invoice issued under an idempotency key, with the units and the gross amount it credits on each line.
+
+- c9c67e8: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort` or `creditTopupPort`: they gain the required `stateNotMadeCommand` and `restoreDebtFromReturnCommand`. Code that only calls the port changes nothing.
+
+  A started settlement whose refund nothing confirms can be taken back, and what the provider reports afterwards is not lost (issue #3342).
+
+  - `POST /api/v1/admin/returns/:id/refund-statement` with `outcome: 'not_made'` also takes an open return whose settlement was started and not finished. The statement, the debt given back and the decision that goes are one transaction; the return stays open and can be settled, rejected or cancelled. `closedCaseRefundSchema` adds `open`.
+  - A refund the provider reports after the statement that none was made is unconfirmed again and shown on the return page, on one settled another way too: `reportedAfterStatement` on `closedCaseRefundSchema` and `PaymentRefundRecordView`. It counts against the payment. A settlement as a refund that states nothing about it is refused with `RETURN_REFUND_STATEMENT_REFUSED` (`reported_after_statement`), and no gateway is asked.
+  - The return page warns when the provider reports more refunded on a payment than the platform's refunds explain, as after a refund paid twice: `excess` on both, and the outcome `settled`.
+  - `paymentRefundPort.stateNotMadeCommand` and `creditTopupPort.restoreDebtFromReturnCommand` answer a Command (`SettlementChildCommand`) for `returns` to run as a child of its own. What to write in a replaced port: the write that `stateNotMade` or `restoreDebtFromReturn` does, as a Command on the transaction it is given; `stateNotMadeCommand` answers `null` when no refund is recorded under the key, and also takes a refund already known not to have been made: it keeps the statement and answers `true`. A decorator forwards the call with all its arguments, `statement` included: without it nothing records who stated it and why. A replaced `paymentRefundRecordReadPort` that leaves out the optional `reportedAfterStatement` and `excess` compiles, and the return page then gives neither warning.
+  - The documentation says to finish started settlements before uninstalling `payments`, `invoices` or `credit_limits`, and never to use `--hard` while one is started.
+
+- **Breaking.** A return of an order bought on a credit limit first lowers what is still owed for the order (issue #3377). Before, store credit raised the granted limit by an amount nobody had paid, and a refund to the credit limit left the whole order owed.
+
+  - Settled as store credit, the return raises the limit only by the part the customer has paid. Refunded to the credit limit the order was bought on, only that part is left to pay out.
+  - A return that leaves nothing owed releases the reservation with the new reason `returned`. Marking the order as paid later releases only the rest. Each return case counts once.
+  - `CreditTopupPort` gains `lowerDebtFromReturn`; `CreditTopupInput` gains the optional `owedOrderId`, `CreditTopupResult` gains `lowered`, and `OrderReturnContext` gains `owedOnCreditLimit`. A deployment that replaces these ports answers the new members.
+  - `ReturnCreditTopup` tells a credit from a refund (`resolution`) and says how much lowered the debt (`reservationLowered`).
+  - `credit_limit.adjusted.v1` is sent only when the granted limit rose.
+  - Returns settled before the upgrade are not changed.
+
+- c3ee7fe: **Breaking.** A refund of an order bought on a credit limit and not marked as paid first lowers what is owed for the order, whichever payment method it is made by (issue #3395). Before, a refund by bank transfer paid out money the shop had never received, and the order stayed owed.
+
+  - Only what the return is worth above the debt is paid out. The settlement form shows both amounts and asks for no payment method when nothing is paid out.
+  - A settlement request may state the `payoutAmount` it expects. Another amount than the one to be paid out is refused with the new `422 RETURN_PAYOUT_MISMATCH`, before anything moves. `refundPaymentMethodId` is needed only when something is paid out.
+  - The settlement read carries `creditDebt` (what is still owed), and a settled case `creditDebt` (what it lowered, and the rest), which the buyer's page shows as well.
+  - When the order is paid for between the decision and the money, nothing is lowered or paid out: the settlement is refused with `RETURN_PAYOUT_MISMATCH` and the new amounts, and the operator decides again. `lowerDebtFromReturn` takes the `expectedRemainder` for this and answers `unexpected`.
+  - `return.refund.settled.v1` carries the new optional `paidOutAmount`: the part of a refund that is paid out. `amount` stays the whole refund, so an accounting integration that books money going out has to read `paidOutAmount`.
+  - A settled credit whose rest raised no limit, because the organization has none, says `creditDebt.restOutstanding`, and the buyer's page says that the shop settles it.
+  - For a deployment that replaces `paymentRefundPort`: when it definitely declines the rest, the debt is owed again and the case can be settled another way. The platform's own port asks a gateway only for orders paid through one.
+  - `CreditTopupPort` gains `restoreDebtFromReturn` and `CreditTopupReadPort` gains `owedForOrder`; a deployment that replaces the ports implements them.
+  - Returns settled before the upgrade are not changed.
+
+- bae1050: **Breaking.** `PaidOrderReadPort` gains a required `numbersByIds`: an overlay that implements the port adds it. A payer's credit-limit table shows an order a related buyer placed on that limit by its number, and names the buyer.
+
+  - `PaidOrderReadPort` gains `numbersByIds(payerOrganizationId, orderIds)`, which returns the number and the buyer of each asked order that names the payer. An implementation of the port adds this method.
+  - `GET /api/v1/me/credit-limit` answers such an order's `orderBusinessId`, which was `null` before, and a new `placedByOrganizationName` on each listed reservation (`null` for the Organization's own orders). Only a member whose role holds `orders.view_organization` sees these rows.
+  - The storefront opens such an order under _Orders we pay for_ for a member who may read those. Anyone else sees its number without a link.
+
+### Patch Changes
+
+- da8aa8d: The amount, percentage and rate fields of the admin take a comma and a dot as the decimal sign in every browser (#3817). They were the browser's own number field, which drops the sign the browser's language does not use, so `150,50` became `15050`. Text that is not a number, or has too many decimal places, is refused at the field.
+
+  `@endora-commerce/admin-kit/ui` gains `DecimalInput`, the field to use for an amount in a module's screen, and `focusInvalidDecimal` for a screen that saves without the browser's form validation. The controls `platform.number` and `platform.decimal`, a number in a custom field, a number setting and a product attribute of the type _number_ or _price_ use it.
+
+- 88be8e6: A value a path cannot name answers `400` or `404`, never `500` (issue #3870).
+
+  - `404`: an id that is not a UUID on a product's channel settings and values, a category's page content and an organization's credit limit and two-factor policy. A credit limit for an organization that does not exist answers the same. The two-factor policy of such an organization is no longer stored: it answers `404`, where it answered `200`.
+  - `400`: a language or currency code of another form than `en`, `en-GB` or `EUR` (`PUT`), and a display-mode override for a scope other than `organization`, `category` or `product`.
+  - An id that is not a UUID when coupons are switched on or off together changes none and answers `updated: 0`, as an unknown promotion does.
+  - Answers to a form whose id is not a UUID are refused with `409 FORM_NOT_ACCEPTING`, as for an unknown form, instead of `400`.
+  - The refund account of a return that does not exist answers `404` whatever number is sent.
+
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 8120aea: On a phone, a credit limit's card names the available amount. It stood without a label above the granted one.
+- b29438e: A folded `EditorSection` also opens on content carrying `data-section-attention` (exported as `SECTION_ATTENTION_ATTRIBUTE`), for a state to see on arrival that should not interrupt a screen reader the way `role="alert"` would. It opens when attention begins, not on every later change, so an operator who folds it again while the warning is still there keeps it folded. The README's _Folding sections_ states the contract.
+
+  The credit-limit summary marks its overdrawn line that way, so a folded Commerce section opens on a customer over its limit. The organization page opens the restrictions section when their write is refused without a field error.
+
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+
 ## 0.117.0
 
 ### Patch Changes

@@ -1,5 +1,561 @@
 # @endora-commerce/mod-quote-requests
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/email-components@0.118.1
+  - @endora-commerce/page-builder-core@0.118.1
+  - @endora-commerce/platform@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- f93e636: `GET /api/v1/quote-requests` takes an optional `section=current|closed` (spec 225). With it, the reply holds that section's quotes, in the list's order and shape, and gains `counts: { current, closed }`, counted under the same visibility rule as the rows: an unshared quote, or one the caller may not see, is neither listed nor counted. _Closed_ is _Canceled_, _Expired_ and _Superseded_; _Completed_ and every other status are current. Without `section` the reply is unchanged, closed quotes included and no `counts`. Any other `section` value is `400 VALIDATION_FAILED`; a client that sent an unknown `section` before, which was ignored, is now refused.
+
+  **Upgrade note.** The storefront's quote list gains the _Closed_ section on upgrade: it opens on the current quotes, and quotes closed before the upgrade are under _Closed_ at once (`/quote-requests/closed`). Links to a closed quote and submitting it again keep working. Nothing to run.
+
+- 869a9c4: `POST /api/v1/admin/quote-requests/bulk/assign` assigns up to 200 quotes to one person in one request, under `rfqs:handle` as a single assignment is. Each quote is its own `quote_request.assign` entry carrying the action's `operationId`, and still sends `rfq.assigned.v1`, so a paired opportunity follows. A quote that person already holds is answered `unchanged` and writes nothing; one held by somebody other than the person shown is `skipped` as `no_longer_held`; a hidden, deleted or unknown id is `not_available`. A recipient who is inactive, removed or without `rfqs:handle` is refused with `422 RFQ_ASSIGNEE_NOT_ELIGIBLE` before anything is written. The recipient and each person replaced get one bell entry for the whole action, none while `admin_notifications` is off. The single assign route is unchanged.
+
+  A quote's admin history shows its assignments: who held it, who holds it now, who made the change, and whether it was part of a bulk change. They are read from the audit log and are not quote events, so they move neither the expiry nor anything the customer reads.
+
+  After upgrading: assignments now appear in a quote's history, earlier ones included — every `quote_request.assign` entry already in the audit log is shown as an entry, also for quotes assigned one by one before this release.
+
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 179b5a8: **Breaking.** A head office without a payer link is no longer offered or preset as the payer of a branch's quote: a branch without a payer link pays for itself, as on any order. `GET /api/v1/admin/quote-requests/party-candidates` no longer answers the kind `root`, and naming such a head office is refused with `422 RFQ_PAYER_NOT_CANDIDATE`. A shop whose head office pays for its branches adds payer links in _Related payers_.
+
+  A quote already sent to a customer keeps its payer. Where that is a head office without a link, its order is stopped until a payer link is added or a new quote is made with the right payer. Find such quotes with the payer filter of the quote list.
+
+  The quote says that the VAT on the order may change with the billing address or the payer: on the customer page, on the admin detail and in the built-in PDF layout. An own PDF template keeps its text (#3309).
+
+- dff033e: An open quote that shows another organization as its payer now shows that payer's VAT: its VAT status, and the country of the address the quote prints for it, else its registered country. Before, it was always the buyer's. This holds for the lists, the details in the admin and the storefront, and the PDF, so the gross total of such a quote can change; net prices stay. A request the customer sent keeps the buyer's VAT until its first response, because its payer is not shown before that. A quote that became an order keeps the rates of the order (#3309).
+- c5385c8: The quote PDF's built-in layout prints the variant, the SKU and the packaging unit under the product's name instead of in columns of their own, so a long name takes four lines where it took nine. The variant was not printed before. Templates of your own keep their columns (#3418).
+- c3f2714: **Breaking.** A product sold in variants (`configurable`) is ordered as one of its variants. A line that names none is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to another product with `422 PRODUCT_VARIANT_NOT_FOUND`; until now both were accepted and the order did not say what to ship. This applies to the basket, the batch add, quick order, one-click buy, shopping lists, a customer's quote request, an order created in the admin and an order sent through the API. A client that sends `productId` alone sends `variantId` as well; an integration that orders through `POST /api/v1/external/orders` sends the variant's SKU. `details` names the product, its SKU and every such line.
+
+  - Lines already in a basket stay and are marked: `unavailableReason` has the new values `variant_required`, `variant_unavailable`, `no_variants` when the product has none left, and, on a line priced by a quote, `awaiting_seller`. Placing the order is refused until they are replaced.
+  - A shopping list and a reorder leave such a line out with the reason `variant_required` or `variant_unavailable`. In quick order, a file row with the SKU of the product alone takes its variant when the product has exactly one and is rejected as `variant_ambiguous` when it has several.
+  - The external order API finds a line's SKU among variants too, orders that variant and charges its price; the SKU of a product with exactly one variant orders that one. `POST /api/v1/external/catalog/prices` answers the price of a variant's SKU, which was `sku_not_in_assortment`.
+  - `POST /api/v1/cart/items/batch` adds several lines together or, when one of them cannot be ordered, none. The storefront adds a grouped product or a bundle with it. In-process, `CartWritePort.addItems` with `onLineError` and `onBelowMinimum` both `'throw'` refuses the batch before the first line is written also for a line without a price and for a full basket.
+  - A reorder says how many lines went into the basket (`addedCount`). A buyer's copy of an order to a quote request leaves such a line out and names it in the new `unavailableItems`; an operator's copy keeps it, and the quote waits for its variant.
+  - A grouped product or a bundle whose member is sold in variants asks for that member's variant on its page, and adds nothing while one is missing. In the storefront's product reply such a member carries `variants` and, when they have prices of their own, `priceVariesByVariant`. A required member with no variant left makes the set not for sale.
+  - The quick-order search marks a product sold in variants with `variantRequired`.
+  - A quote whose line has no variant cannot be shared, approved or put into the customer's basket by an operator (`409 QUOTE_LINE_VARIANT_MISSING`), nor ordered by the customer (`409 QUOTE_AWAITING_SELLER`). The operator sets the variant of such a line on the quote's detail screen, or with `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant`, also on a quote the customer already accepted; the price, the quantity and the status stay. With it they may move the validity date to a later one. The customer gets one message when the last variant is set (new e-mail template `quote_request_customer_variant_completed`).
+  - The quote replies carry `awaitingSeller` and, on each line, `needsVariant`.
+  - A new order in the admin asks for the variant of such a line.
+
+  **Closed sets that gain a member** (ruling D-307): code that switches over one of them without a default branch has to handle the new values.
+
+  | Set                                                                                                | New members                                                                 |
+  | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | Basket line `unavailableReason`                                                                    | `variant_required`, `variant_unavailable`, `no_variants`, `awaiting_seller` |
+  | Dropped basket line, and `reason` of a line a seeded basket leaves out (`CartSeedUnorderableLine`) | `variant_required`, `variant_unavailable`                                   |
+  | Reorder `unavailableItems[].reason`                                                                | `variant_required`, `variant_unavailable`                                   |
+  | Shopping list `skipped[].reason`                                                                   | `variant_required` (`variant_unavailable` was there)                        |
+  | Quote history entries                                                                              | `variant_completed`                                                         |
+  | Quote events and notification changes                                                              | `variant-completed`, `variant_completed`                                    |
+
+  `CatalogQuickSearchHit` gains the required `type`.
+
+  Issue #3558.
+
+- 3daab38: **Breaking.** An implementation of the port `CatalogProductReadPort` in an overlay adds the method `describeVariants(variantIds, languages)`, which is required; and `variantLabel` of a quote line reads `Colour: Red`, the names of the attributes and options, where it read their keys, `color=red`. An integration that takes the old form apart has to read `variantId` in its place. Lines stored before keep theirs.
+
+  An order line of a product sold in variants names the variant that was ordered, in the shop, in the admin, in the confirmation e-mail, on the invoice and in a return.
+
+  - `variantSnapshot` of an order line, until now always `null`, holds the `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`. `productSnapshot.sku` stays the product's.
+  - The details of one order answer `variantCurrent` on a line placed before: the SKU and the label the variant has today, or `null` when it was deleted.
+  - A cart line and a line of an organization's cart answer `variantSku` and `variantLabel`.
+  - The name of an invoice line and of a return line ends with the variant's label. In the order confirmation e-mail the name of a line ends with it too, and its SKU is the variant's.
+  - A line of the order confirmation's `order.items` has `productName`, `productSku` and `variantLabel` too, for a template of your own that prints them apart.
+
+  Issue #3558.
+
+- 5a4605f: The fields inside the quote blocks of the document template editor, and their choices, have texts in English and Polish (#3712).
+- 584cd38: `QuoteRequestRecord` gains the optional `canceledByCustomerAccountId`: the customer account that cancelled the quote request, `null` for an administrator's cancellation (#3914).
+- a597de1: The anonymisation of a customer account also removes the customer's own texts from quote requests (#3914): the note on a request, the notes on its lines, the reason of a declined offer, their copies in revisions, in the history and on requests made from the customer's, and the addresses in the _PDF sent_ entries of requests the customer is the contact of. The requests, lines, prices, statuses and dates stay, and so do the texts of colleagues and administrators, unless one contains the whole of the customer's. A daily pass does the same for accounts anonymised before the upgrade. The module's one new table is `quote_request_customer_erasures`.
+- 94684fb: A quote request can hold up to 1,000 lines (issue #943). The customer's create and draft edit and the operator's create and edit accept up to 1,000 lines, and one more is refused with `400 VALIDATION_FAILED`. These four writes accept a request body of up to 4 MiB (the customer's) and 8 MiB (the operator's), where the server's default of 1 MiB refused a large quote request; an ordinary 1,000-line request with 200-character notes is about 0.31 MiB. A larger body is refused with `413 QUOTE_REQUEST_TOO_LARGE`, whose message, in English and Polish, tells the user to shorten the notes or split the quote. Every other route keeps the default. The customer's 4 MiB is the limit for the shop's own programs, integrations that call the API directly; the reference storefront's quote form sends a draft of up to 900 KiB (about 0.9 MB), because it submits through a Next.js server action and Next refuses an action body over 1 MB before the API is called. A larger draft is not sent: the form shows the same sentence and keeps the lines and the note.
+
+  The reference prices of a new quote's lines are now asked for in one call for up to 1,000 lines, where a quote of 1,000 lines made ten. The admin quote detail's editor no longer looks up each line's position once per row on every render, and the admin quote screens build their number formatters once instead of once for every unit price.
+
+  The admin quote detail asks for the customer's current prices of the lines with no stored reference in calls of up to 200 lines, where it asked once per line, and updates the screen once per call. The Modify tab prefills its agreed prices the same way, and no longer mounts twice on opening — the sidebar beside the tabs no longer remounts them when it appears, and a quote not shared yet no longer resets the form as it loads — so each request goes out once. A call that fails leaves only its own lines without a price. The Modify tab's product fields show the product names the quote already holds instead of asking the catalogue for each line.
+
+- 70590d2: **Breaking.** A sales representative gets an organization above the one they look at by its name alone when they do not reach it. Answers to a platform administrator, and to a representative who reaches the whole tree, do not change.
+
+  - `GET /api/v1/admin/organizations/:id/ancestors`: such an organization is `{ name, outOfReach: true }`, in its place in the chain. It has no `id`, `parentId`, `depth` or `status`.
+  - `GET /api/v1/admin/organizations/:id/subtree` and `/ancestors`: an organization whose parent is out of reach has `parentId: null` and `parentOutOfReach: true`. A root has `parentId: null` alone.
+  - `GET /api/v1/admin/quote-requests/branch-search`: the `root` of a branch is `{ name, outOfReach: true }` in place of `{ organizationId, name, taxId }`. A search that matches an organization out of reach lists only the branches in reach below it.
+
+  A client that reads these answers checks for `outOfReach` before it uses an id. In `@endora-commerce/contracts` the items of `OrganizationAncestorsResponse` and the `root` of `AdminQuoteRequestBranchSearchResponse` are unions of the two shapes, so code that reads an id from them compiles only with that check.
+
+  The hierarchy on the organization page shows such an organization as plain text.
+
+- db53a97: A quote shows each line at the VAT rate an order placed now would charge for its product, so the gross a customer accepts is the gross the order charges. Before, an open quote used one rate, that of a simple product, for every line. The agreed net prices do not change and nothing stored is rewritten, but the gross of an open or accepted quote that holds products at other rates changes on the quote page, in the administration panel and in the PDF.
+
+  In the API an open quote can now answer `taxRateStatus: 'mixed'`: `taxRate` is then `0` and each line carries its own rate. Until now only a quote that became an order did. A client that computes a gross as `total × (1 + taxRate)` must read the status first.
+
+  `@endora-commerce/contracts` gains `taxRatesByProductType` and `createProductTypeRateReader`, the one rule that placement, the order previews, the basket, the catalogue and quotes now share. `QuoteRequestsModuleOptions.resolveTaxRate` is replaced by `productTaxRates`.
+
+- f9808e0: A read-only admin role can now read quote requests and is no longer offered controls the server
+  refuses (#3238).
+
+  - A new permission, **View quote requests** (`rfqs:read`), opens the quote request list, a quote
+    request's page, its history, the pending-quotes tile and quote requests in the global search.
+    Every admin `GET` route of the module accepts `rfqs:read` or `rfqs:handle`, except the quote PDF
+    and the three that serve only the create screen (`create-defaults`, `party-candidates`,
+    `branch-search`), which stay on `rfqs:handle`. A role holding only `rfqs:read` sees no write
+    controls on the list or the quote request page; it can choose and apply the shared saved views,
+    and cannot save or delete one. The command palette's quote request entry stays on
+    `rfqs:handle`. Existing roles made by an operator do not get `rfqs:read` automatically: add it on
+    the Roles screen.
+  - Product visibility treats `rfqs:read` as it treats `rfqs:handle`: an unmapped role holding
+    either sees no products, on the quote's line data too, and the roles overview says so.
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS` lists both codes; the single
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION` stays as it was.
+    The product visibility screens and the module's description now say "views or handles quote
+    requests".
+  - The CRM, Projects and Tasks panels and links on a quote request read it with `rfqs:read` or
+    `rfqs:handle`. Linking a quote request, the pickers that offer one to link, creating an
+    opportunity linked to one and adding a task from its panel stay on `rfqs:handle`. The task list's
+    filter by a linked record offers and names quote requests with `rfqs:read` or `rfqs:handle`:
+    `GET /api/v1/admin/tasks/lookups/records` takes `purpose=link` (the default, as before) or
+    `purpose=filter` (`TaskRecordLookupQuerySchema.purpose`).
+  - The saved-views control takes an `applyOnly` prop, `false` by default: the views are listed and
+    applied, with no Save view or Delete view.
+  - A customer's page offers block, unblock, password reset, delete and restore only with
+    `customers:manage`, Reset 2FA only with `mfa:reset`, and impersonation only with
+    `customers:impersonate`.
+  - The Modules screen disables the module switch, with a reason, without
+    `platform.modules.activate`, and no longer asks for the dashboard choices without it.
+  - A read-only CMS page editor no longer offers section presets, the row bar's layout and
+    add-column actions, or a content slider's add and remove slide.
+  - The shared e-mail editor pane takes a `readOnly` prop, `false` by default. The transactional
+    e-mail, block and template editors open it read-only, with a notice, for an operator without
+    `transactional_emails:write`: no block palette, drag and drop, field edits, row layout actions,
+    templates, Clear canvas, nor undo and redo shortcuts.
+
+- 2867b5c: A quote request a customer submits again keeps the representative of the quote it is submitted from, instead of arriving unassigned, and in quote-led mode its opportunity belongs to the same person. When the Organization has representatives of its own who handle quotes and that person is not one of them, the request stays unassigned as before, for them or a routing module to take. A representative who is no longer active, may no longer handle quotes or no longer reaches the Organization is not kept. A `beforeCommit` hook on `quote_request.resubmit` still decides through `assign`; it may now find `assignedAdminUserId` already set.
+- 48b15cd: The admin quote request list shows one status per quote — _Not shared_, _Awaiting customer_ or _Pending_ for an open quote, the stored status for a closed one — and who made the quote in a new **Origin** column (_Admin_ or _Customer_), with a filter beside the status filter that `?source=admin|customer` in the address also sets; a phone's card names the origin too. `GET /api/v1/admin/quote-requests` takes `source=admin|customer` and answers `source` on each row; it stays the same after the quote is approved, canceled or expired. The **Sharing** filter moved under _More filters_. Saved views store the new filter and column; a view saved earlier keeps its own columns.
+
+### Patch Changes
+
+- afb6d87: **Breaking.** `@endora-commerce/mod-returns` no longer exports `RETURNS_DEFAULT_TIME_ZONE`. The default
+  zone is the sales channel's: read it with `salesChannelTimeZoneFor`, or take
+  `DEFAULT_SALES_CHANNEL_TIME_ZONE`, both from `@endora-commerce/contracts`.
+
+  Customers see dates in the time zone of the sales channel, set on the channel's page: in the store, in
+  e-mails, and in quote and comparison PDFs (issue #2991). `returns.time_zone` is empty by default and only
+  overrides the channel's zone. The quote PDF prints the day of the current revision, not of the download
+  (issue #3423).
+
+- 40c6236: Links to the shop follow the platform's one rule for its address. A _Storefront URL_ that is not a usable `http(s)` address no longer makes a broken link in quote requests, review requests and product feeds: `STOREFRONT_BASE_URL` is used, and the log names the channel.
+- 60db89e: An empty column of a loaded record is compared in a way that also finds `undefined`, which is what the ORM puts there. No result changes (#3257).
+- 8de0da1: E-mails and pushes about a quote request are written in the recipient's own language when the request's sales channel offers it, else in the channel's default one. _Send PDF to customer_ preselects the requester's language by the same rule.
+- 1cd3bc8: The **Open RFQ inbox** command palette entry is also offered to a role holding `rfqs:read`, as the sidebar entry and global search are. Before, a role needed `rfqs:handle` to see it (#3451).
+- 61d85b6: A screen that the operator's role may not open no longer reads "Page not found". It now says that the role lacks a permission. It names that permission by the label the role editor shows, or each one when any of several opens the screen, and tells the operator to ask an administrator who manages roles. An address that exists nowhere still says "Page not found". So does a screen of a module that is switched off or not installed (#3555).
+- 00f2d65: What a full stock synchronisation leaves out counts as nothing, for a variant as for a product. A variant left out while others of its product are named is set to 0 in that warehouse and reported. A product that goes on sharing its stock although the run named variants of it has the sum of those variants, or the quantity sent under its own SKU. The e-mail about variants is sent again when there is a SKU the run before did not report.
+
+  The history of a quote names a variant as the lines do, `Colour: Red · Size: M`, where it read `colour=red, size=m`.
+
+  Issue #3558.
+
+- 474bb84: Shorter admin field hints: every English `…Hint` text is now at most 80 characters, and its Polish counterpart is shortened to match. The keys and their interpolation placeholders are unchanged; the longer explanations remain on the modules' documentation pages (#3583).
+- 6c79046: Typing on a quote request's edit form (the _Modify_ tab) answers faster on a long quote (issue #3700). A keystroke in a line's quantity or agreed price now redraws that line alone, and a keystroke in the header note or the validity days redraws none of the lines; before, every keystroke redrew every line, which at 1,000 lines took about a tenth of a second a key. What the form shows, checks and saves is unchanged.
+- cb5fa7f: The quote detail page uses the admin kit's `DetailSidebarLayout` in place of its own copy (#3717).
+- cf83a88: On the _New quote_ page, the prices of added lines are now fetched in batches instead of one request per line (issue #3742). Lines added together, such as one confirm of _Browse products_, go in one request of up to 200 lines, with at most two requests at a time, so 1,000 lines take about five requests instead of 1,000. Each price is matched to its own line, so a line never gets another line's price, and a line the server returns no price for shows "no price yet". The rules for failed requests stay the same, but now apply to a whole batch: a failed batch is asked again as a batch, only for its lines that still need that price, and if it keeps failing only its own lines say that their price could not be loaded.
+- b51913d: On the _New quote_ page, a line whose price could not be fetched no longer looks like a product without a price (issue #3742). When the server refuses a price request because too many requests were made (429), the page waits as long as the server asks (`Retry-After`) and asks again; a server fault or a lost connection is asked again after a short, growing pause. Each line is asked at most four more times. A line that still has no price then says that its price could not be loaded and offers _Try again_. A refusal of any other kind goes straight to that state. _Create and share_ stays disabled while a line has no price, and its reason now says when prices could not be loaded. Adding 1,000 lines at once now prefills every line instead of leaving the last ones empty.
+- da8aa8d: The amount, percentage and rate fields of the admin take a comma and a dot as the decimal sign in every browser (#3817). They were the browser's own number field, which drops the sign the browser's language does not use, so `150,50` became `15050`. Text that is not a number, or has too many decimal places, is refused at the field.
+
+  `@endora-commerce/admin-kit/ui` gains `DecimalInput`, the field to use for an amount in a module's screen, and `focusInvalidDecimal` for a screen that saves without the browser's form validation. The controls `platform.number` and `platform.decimal`, a number in a custom field, a number setting and a product attribute of the type _number_ or _price_ use it.
+
+- 8459177: The e-mails to a customer about a submitted, re-submitted, accepted or rejected quote request greet without a name, because the next sentence says who acted. A template you changed keeps its own text (#3822).
+- 930e959: A module's check of a setting refuses in the language of the panel (#3869). Until now a refusal under `VALIDATION_FAILED`, such as the one for the address of the privacy policy, the sender's legal name or a time zone, was answered in English. `localizableError` of `@endora-commerce/platform/http` marks an `HttpError` with a sentence of the module's own bundle, and the error envelope answers `message` in the response language. The refusal of a setting whose module is switched off is answered the same way. The status, the code and `details` stay as they were; a refusal without the mark, also one of a module outside this repository, is answered as before.
+- b8adcac: On a phone nothing of these is cut off any more (#3882, #3869): a page's description wraps instead of ending in "…"; the lines of an order and of a quote request show the product and the amount, with the other figures under the product; the _Refresh_ button of the webhooks screen and the address buttons of a new order wrap. A table wider than the screen shows a shadow on the side where more columns are.
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- f6be176: In the admin panel the keyboard focus is no longer lost when a control is pressed at the moment its data appears: removing a refused filter from the lists of orders and quote requests, adding a condition to a form's rule, removing the last condition of a website rule, saving a translation with errors, _Use all-channels value_ on the e-mail branding screen, and moving a task to another status.
+- 6e0a100: The page that creates a quote request imports its price queue with the `.js` extension, as every other relative import does.
+- 8b10357: A shutdown waits for the second look at an order whose commit was still in flight, at most about two seconds. It used to end with the warning _an order could not be read again after its commit_.
+- 17c378b: _New quote based on this_ no longer copies the customer's own remarks into the new quote's note to the customer. A note an operator wrote, or changed in the customer's request, is copied as before.
+- b007882: In quote-led mode the CRM names a quote's opportunity "Quote #2" on the board, the organization and order panels, the calendar and the analytics, says that number once, and no longer shows the opportunity's own number beside it. The quote page's sales panel follows the quote without a reload after it is shared, changed, approved or cancelled. The `quote_request.detail.sidebar` admin zone hands its contributions the request's version as the optional `quoteRequestVersion`.
+- 2cfd4ee: An order shows the quote it was placed from, and a completed quote leads to its order. The quote's price columns say that they are net.
+- 3c6508b: Many quote requests sent at the same time, new or submitted again, are all answered. The parties, the prefix and suffix of the number and the recipients of the notifications are read before the request is written.
+- 007c233: The role editor no longer steers a read-only quote request role away from `rfqs:see_all`, and says
+  when ticking a quote request code hides every product (#3238).
+
+  - A permission declaration may carry `requiresAnyOf`: groups of codes of which a role holding the
+    permission needs one each. `GET /api/v1/admin/permissions` returns it, `missingPermissionRequirements`
+    advises the first offered code of a group the role holds none of, the role editor says on the
+    permission's row that it needs one of them, and the module reference lists it under _Also needs_.
+  - `rfqs:see_all` needs `rfqs:read` or `rfqs:handle`, where it needed `rfqs:handle`. A role holding
+    `rfqs:read` and `rfqs:see_all` is advised nothing; a role holding `rfqs:see_all` alone is advised
+    `rfqs:read`.
+  - The role editor hosts a new read-only zone, `admin_users.roles.editor.permissions`, beside its
+    permission list, with the codes the role holds before it is saved (`AdminRolePermissionsZoneProps`).
+    Product visibility rules uses it to say, while `rfqs:read` or `rfqs:handle` is ticked, that a role
+    not mapped there sees no products.
+
+- 1d45ead: The price-negotiation and ordering-defaults panels report their unsaved or refused work to a folding section around them, from inside their own section.
+- dc3ada2: A share of a quote that `quote_requests.visibility` hides from the administrator now answers its
+  `404` before it takes any lock. The first read judged only the Organization reach, so the same `404`
+  came only after the orders lock on the quote's base and both row locks had been taken. Nothing was
+  revealed either way; the share no longer waits on, or holds, locks for a quote it will refuse.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [4c01712]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/page-builder-core@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes
