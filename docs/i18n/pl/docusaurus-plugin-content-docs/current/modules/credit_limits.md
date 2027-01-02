@@ -166,4 +166,8 @@ zostały zapisane.
 Organizacja, która zostaje, zachowuje własny limit kredytowy; jeśli go nie ma, przejmuje limit
 duplikatu. Otwarte rezerwacje i zasilenia ze zwrotów przechodzą do jej zaangażowania, które może
 przekroczyć limit: podgląd scalania o tym ostrzega, ale scalanie nie jest z tego powodu
-odrzucane. Zobacz *Scalanie zduplikowanych organizacji* w dokumentacji modułu Organizacje.
+odrzucane.
+
+Jeśli obie mają limit, a limity są w różnych walutach, scalanie jest odrzucane, dopóki na limicie
+duplikatu jest niespłacone zamówienie: kwoty nie są ani przeliczane, ani sumowane. Scal organizacje,
+gdy te zamówienia zostaną opłacone albo anulowane. Zobacz *Scalanie zduplikowanych organizacji* w dokumentacji modułu Organizacje.

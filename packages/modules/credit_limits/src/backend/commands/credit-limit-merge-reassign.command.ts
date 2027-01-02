@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { MergeStepInput } from '@endora-commerce/contracts';
+import { ERROR_CODES, type MergeStepInput } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import type { Command } from '@endora-commerce/platform/commands';
 
 /** The batch Command of this module's Organization merge steps (`specs/192-organization-merge/` R-12). */
@@ -19,6 +20,27 @@ export async function limitIdOf(em: EntityManager, organizationId: string): Prom
   return row?.id ?? null;
 }
 
+/** What is still owed on the loser's limit in another currency than the survivor's: it cannot be added to it. */
+export const CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER = 'CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER';
+
+/** The loser's open reservations the survivor's limit cannot hold, or `null`: no amount is converted or added. */
+export async function otherCurrencyExposure(
+  em: EntityManager,
+  input: { readonly survivorId: string; readonly loserId: string },
+): Promise<{ survivorCurrency: string; loserCurrency: string; count: number } | null> {
+  const [row] = await em.execute<Array<{ survivorCurrency: string; loserCurrency: string; count: number }>>(
+    `select "s"."currency" as "survivorCurrency", "r"."currency" as "loserCurrency", count(*)::int as "count"
+       from "credit_limits" "s"
+       join "credit_limits" "l" on "l"."organization_id" = ?
+       join "credit_limit_reservations" "r" on "r"."credit_limit_id" = "l"."id" and "r"."status" = 'active' and "r"."currency" <> "s"."currency"
+      where "s"."organization_id" = ?
+      group by "s"."currency", "r"."currency"
+      order by 2 limit 1`,
+    [input.loserId, input.survivorId],
+  );
+  return row ?? null;
+}
+
 /** `limit`: S+f — the loser's limit moves only when the survivor has none. */
 async function moveLimit(em: EntityManager, input: MergeStepInput): Promise<string[]> {
   const rows = await em.execute<Array<{ id: string }>>(
@@ -36,6 +58,13 @@ async function moveLimit(em: EntityManager, input: MergeStepInput): Promise<stri
  * survivor (and its limit); then the loser's return top-ups.
  */
 async function moveExposure(em: EntityManager, input: MergeStepInput, limit: number): Promise<string[]> {
+  // The preview refuses the start for this; an order placed in between stops the step instead.
+  if (await otherCurrencyExposure(em, input)) {
+    throw new HttpError(409, ERROR_CODES.RECORD_MERGE_PARTICIPANT_CONFLICT, 'The two credit limits are in different currencies.', {
+      module: 'credit_limits',
+      conflict: CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER,
+    });
+  }
   const survivorLimit = await limitIdOf(em, input.survivorId);
   const loserLimit = survivorLimit === null ? null : await limitIdOf(em, input.loserId);
   const reservations = await em.execute<Array<{ id: string }>>(
@@ -67,7 +96,8 @@ async function moveExposure(em: EntityManager, input: MergeStepInput, limit: num
  * `credit_limit.merge_reassign` — one batch of either `credit_limits`
  * participant (`specs/192-organization-merge/` T046, OQ-8). The survivor's
  * limit is never raised: the exposure moves, even past the limit, and the
- * preview warns. A sum of the two limits would grant new credit silently.
+ * preview warns. A sum of the two limits would grant new credit silently, and
+ * amounts of two currencies are never summed: that refuses the merge.
  *
  * Moving a row consumes the loser's state (R-3); a loser limit the survivor
  * out-ranks stays on the archived loser and is not counted again. Irreversible,

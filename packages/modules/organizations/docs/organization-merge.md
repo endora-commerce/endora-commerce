@@ -59,6 +59,7 @@ The preview says in words why two organizations cannot be merged, before anythin
 | The duplicate is above the organization to keep in the tree | Merge them the other way round, or move one of them first. |
 | The organizations belong to different trees | Move one into the other's tree first, then merge. |
 | Another merge already involves one of these records | Wait for it, or resume it if it needs attention. |
+| The two credit limits are in different currencies | Wait until the orders owed on the duplicate's limit are paid or cancelled. |
 | **This merge cannot start** | See below. |
 
 ### When a value is refused {#when-a-value-is-refused}
@@ -137,7 +138,7 @@ its *When organizations are merged* section.
 | Quote requests | Move; the quote policy of the organization that stays wins. |
 | Invoices | Move; the issued documents do not change. |
 | Invoice ledger | Client mappings of the organization that stays win, missing ones are adopted; document mappings move; delivery history is kept. |
-| Credit limits | The limit of the organization that stays wins; reservations and top-ups move and may exceed it. |
+| Credit limits | The limit of the organization that stays wins; reservations and top-ups move and may exceed it. An order owed on a limit of the duplicate in another currency blocks the start. |
 | Related payers | Links and requests move; a link between the two is revoked. |
 | Price lists | Audiences are combined; the price display setting of the organization that stays wins. |
 | Promotions | Move; per-organization usage counts are added together. |

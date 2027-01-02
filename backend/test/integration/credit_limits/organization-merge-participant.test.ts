@@ -28,16 +28,16 @@ describe('credit_limits — Organization merge participants', () => {
     await teardownBackendServer(h);
   });
 
-  const limit = (id: string, organizationId: string, amount: number) =>
+  const limit = (id: string, organizationId: string, amount: number, currency = 'PLN') =>
     [
-      `insert into "credit_limits" ("id","organization_id","granted_amount","currency","created_at","updated_at") values (?, ?, ?, 'PLN', now(), now())`,
-      [id, organizationId, amount],
+      `insert into "credit_limits" ("id","organization_id","granted_amount","currency","created_at","updated_at") values (?, ?, ?, ?, now(), now())`,
+      [id, organizationId, amount, currency],
     ] as const;
-  const reservation = (creditLimitId: string, reservingOrganizationId: string, amount: number, status = 'active') =>
+  const reservation = (creditLimitId: string, reservingOrganizationId: string, amount: number, status = 'active', currency = 'PLN') =>
     [
       `insert into "credit_limit_reservations" ("id","credit_limit_id","order_id","reserving_organization_id","amount","currency","status","created_at","updated_at")
-       values (?, ?, ?, ?, ?, 'PLN', ?, now(), now())`,
-      [randomUUID(), creditLimitId, randomUUID(), reservingOrganizationId, amount, status],
+       values (?, ?, ?, ?, ?, ?, ?, now(), now())`,
+      [randomUUID(), creditLimitId, randomUUID(), reservingOrganizationId, amount, currency, status],
     ] as const;
   const topup = (organizationId: string) =>
     [
@@ -129,5 +129,68 @@ describe('credit_limits — Organization merge participants', () => {
       [outcome.survivorId, outcome.loserId],
     );
     expect(topups).toEqual([{ organization_id: outcome.survivorId }]);
+  });
+
+  describe('with the two limits in different currencies', () => {
+    const exposure = () => composedOrganizationParticipant(h, 'credit_limits', 'credit-exposure');
+    const held = (creditLimitId: string) =>
+      mergeSql<Array<{ status: string }>>(h, `select "status" from "credit_limit_reservations" where "credit_limit_id" = ?`, [creditLimitId]);
+
+    async function pair(status: 'active' | 'released') {
+      const survivorId = await insertCompanyOrganization(h, 'Survivor');
+      const loserId = await insertCompanyOrganization(h, 'Loser');
+      const [survivorLimit, loserLimit] = [randomUUID(), randomUUID()];
+      await seedRows(h, [
+        limit(survivorLimit, survivorId, 100),
+        limit(loserLimit, loserId, 500, 'EUR'),
+        reservation(survivorLimit, survivorId, 40),
+        reservation(loserLimit, loserId, 80, status, 'EUR'),
+      ]);
+      const preview = await exposure().preview({ hostType: 'organization', survivorId, loserId, hostContext: {} });
+      const apply = () =>
+        exposure().applyBatch({ mergeId: randomUUID(), hostType: 'organization', survivorId, loserId, hostContext: {}, batchSize: 10 });
+      return { survivorId, loserId, survivorLimit, loserLimit, preview, apply };
+    }
+
+    it('refuses the merge while an order is still owed on the duplicate’s limit', async () => {
+      const { survivorId, loserId, preview } = await pair('active');
+      expect(preview.conflicts).toEqual([
+        {
+          code: 'CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER',
+          resolution: 'unresolvable',
+          details: { survivorCurrency: 'PLN', loserCurrency: 'EUR', count: 1 },
+        },
+      ]);
+      expect(preview.warnings).toEqual([]);
+
+      const started = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${survivorId}/merges`,
+        cookies: { b2b_session: 'stub-admin-session' },
+        payload: { loserId, acknowledgeIrreversible: true },
+      });
+      expect(started.statusCode, started.body).toBe(409);
+      expect(started.json()).toMatchObject({
+        error: {
+          code: 'RECORD_MERGE_PARTICIPANT_CONFLICT',
+          details: { module: 'credit_limits', conflict: 'CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER' },
+        },
+      });
+      const merges = await mergeSql<unknown[]>(h, `select 1 from "record_merges" where "loser_id" = ?`, [loserId]);
+      expect(merges).toEqual([]);
+    });
+
+    it('stops the step when the order came after the start, and adds no amount to the other limit', async () => {
+      const { survivorLimit, loserLimit, apply } = await pair('active');
+      await expect(apply()).rejects.toMatchObject({ statusCode: 409, code: 'RECORD_MERGE_PARTICIPANT_CONFLICT' });
+      expect([await held(survivorLimit), await held(loserLimit)]).toEqual([[{ status: 'active' }], [{ status: 'active' }]]);
+    });
+
+    it('goes ahead once nothing is owed on the duplicate’s limit', async () => {
+      const { survivorLimit, loserLimit, preview, apply } = await pair('released');
+      expect(preview.conflicts).toEqual([]);
+      expect(await apply()).toEqual({ moved: 1 });
+      expect([(await held(survivorLimit)).length, await held(loserLimit)]).toEqual([2, []]);
+    });
   });
 });
