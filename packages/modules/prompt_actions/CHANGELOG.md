@@ -1,5 +1,13 @@
 # @endora-commerce/mod-prompt-actions
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/contracts@0.118.1
+  - @endora-commerce/llm-client@0.118.1
+  - @endora-commerce/platform@0.118.1
+
 ## 0.118.0
 
 ### Patch Changes
