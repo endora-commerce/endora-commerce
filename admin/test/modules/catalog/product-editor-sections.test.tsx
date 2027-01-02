@@ -195,9 +195,9 @@ describe('product editor tabs are sections, not cards in the card (issue #1488, 
     await within(panel).findByText('Warsaw');
     const table = within(panel).getByRole('region', { name: new RegExp(`^${en['inventoryTab.table.title']!}`) });
     const line = en['inventoryTab.summary.lineReserved']!
-      .replace('{onHand}', (1240).toLocaleString())
+      .replace('{onHand}', (1240).toLocaleString('en'))
       .replace('{reserved}', '3')
-      .replace('{available}', (1237).toLocaleString())
+      .replace('{available}', (1237).toLocaleString('en'))
       .replace('{warehouses}', '2');
     expect(table).toHaveAccessibleDescription(line);
   });
