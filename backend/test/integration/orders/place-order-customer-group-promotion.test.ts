@@ -29,7 +29,6 @@ import {
 
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
 
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 
@@ -135,7 +134,6 @@ describe('placeOrder — customer-group targeted promotion (issue #177)', () => 
       // Issue #124 — a rig states its own tax authority.
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
       // D-94.5 split the seam in two: `promotion` is the read half
       // (`PromotionApplyPort.applyToCart`), `promotionUsageFinalizer` is the
       // redemption row written on the placement transaction. The same service

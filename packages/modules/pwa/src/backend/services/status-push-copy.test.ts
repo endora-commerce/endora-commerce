@@ -33,6 +33,7 @@ describe('status push copy — order status label', () => {
     code: 'shipment_sent',
     name: { en: 'Shipped', pl: 'Wysłane' },
     defaultName: 'Sent',
+    isTerminal: false,
   };
 
   it('uses the label in the notification language', () => {

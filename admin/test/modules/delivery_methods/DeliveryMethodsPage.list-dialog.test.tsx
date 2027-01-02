@@ -60,8 +60,8 @@ vi.mock('../../../../packages/modules/delivery_methods/src/admin/api/delivery-me
   deliveryMethodsClient: {
     list: (...args: unknown[]) => list(...args),
     orderStatuses: vi.fn(async () => [
-      { code: 'shipment_sent', label: 'Shipment sent' },
-      { code: 'processing', label: 'Processing' },
+      { code: 'shipment_sent', name: { en: 'Shipment sent' }, defaultName: 'Shipment sent', isTerminal: false },
+      { code: 'processing', name: { en: 'Processing' }, defaultName: 'Processing', isTerminal: false },
     ]),
     adapters: vi.fn(async () => [{ key: 'manual_courier', ownerModule: 'delivery_methods' }]),
     upsert: (...args: unknown[]) => upsert(...args),
@@ -230,5 +230,47 @@ describe('delivery methods — the list comes first (SALES-18)', () => {
       'pl-PL': 'Odbiór osobisty',
       'de-DE': 'Abholung',
     });
+  });
+});
+
+/**
+ * Issue #3998 — the note under a method whose adapter's module is off names
+ * that module the way the Modules screen does (`module.name` in its own
+ * bundle), and by its id only when no bundle names it.
+ */
+describe('delivery methods — the module an unavailable method waits for, by name (issue #3998)', () => {
+  const bundles = BUNDLE as Record<string, Record<string, string>>;
+  const unavailable = (code: string, ownerModule: string): Record<string, unknown> => ({
+    ...row(code),
+    adapter: `${ownerModule}_locker`,
+    availability: {
+      ownerModule,
+      available: false,
+      ownerPresence: {
+        id: ownerModule,
+        present: false,
+        platformState: 'installed',
+        activated: false,
+        deactivatable: true,
+        nonDeactivatableReason: null,
+      },
+    },
+  });
+
+  it('names a switched-off module by its name, and one no bundle names by its id', async () => {
+    bundles['inpost'] = { 'module.name': 'InPost lockers' };
+    try {
+      list.mockResolvedValue([unavailable('locker', 'inpost'), unavailable('legacy', 'gone_carrier')]);
+      await mount();
+
+      expect(
+        await screen.findByText((text) => text.startsWith('The "InPost lockers" module that provides this adapter is switched off.')),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText((text) => text.startsWith('The "gone_carrier" module that provides this adapter is switched off.')),
+      ).toBeInTheDocument();
+    } finally {
+      delete bundles['inpost'];
+    }
   });
 });

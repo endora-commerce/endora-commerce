@@ -676,7 +676,7 @@ export class CreditLimitService {
     const reservedSum =
       mode === 'shared_pool'
         ? await this.#sumReservationsForLimit(em, owner.id)
-        : await this.#sumReservationsForOrg(em, input.organizationId);
+        : await this.#sumReservationsForOrg(em, input.organizationId, owner.currency);
     const available = availableCredit(owner.granted_amount, reservedSum);
     if (!coversAmount(available, input.amount)) {
       return { ok: false, code: 'LIMIT_INSUFFICIENT' as const, availableAmount: Number(available) };
@@ -723,8 +723,10 @@ export class CreditLimitService {
   }
 
   /**
-   * Σ active reservations consumed by a specific organization, for the
-   * independent_default mode. Transaction-scoped.
+   * Σ active reservations consumed by a specific organization in the currency
+   * of the limit it draws on, for the independent_default mode: one drawn on
+   * another limit before a move or a merge may be in another currency.
+   * Transaction-scoped.
    *
    * Reads `reserving_organization_id`, this module's own record of who drew the
    * credit. Until feature 075 it joined `orders` for the same value — a read
@@ -732,12 +734,12 @@ export class CreditLimitService {
    * `PESSIMISTIC_WRITE` held on the owner's credit row, for a figure `reserve`
    * is handed by its caller and writes onto the reservation row itself.
    */
-  async #sumReservationsForOrg(em: EntityManager, organizationId: string): Promise<string> {
+  async #sumReservationsForOrg(em: EntityManager, organizationId: string, currency: string): Promise<string> {
     const rows = (await em.getConnection().execute(
       `select coalesce(sum(amount), 0) as total
          from credit_limit_reservations
-         where status = 'active' and reserving_organization_id = ?`,
-      [organizationId],
+         where status = 'active' and reserving_organization_id = ? and currency = ?`,
+      [organizationId, currency],
       'all',
       em.getTransactionContext(),
     )) as Array<{ total: string | number | null }>;

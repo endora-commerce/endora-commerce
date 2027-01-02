@@ -11,7 +11,6 @@ import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actor
 import { EventBus } from '@endora-commerce/platform/events';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { createBusinessIdGenerator } from '../../../../packages/modules/orders/dist/backend/services/business-id-generator.js';
 import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
@@ -54,7 +53,6 @@ describe('B2C (personal-org) customer can transact (feature 051 US1)', () => {
       // at a figure nobody configured.
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
       businessId: createBusinessIdGenerator({
         resolvePrefix: async () => 'ORD-',
         resolveSuffix: async () => '-2026',

@@ -1,19 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { effectiveState } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
-import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
-import {
-  runNewsletterMaintenanceJob,
-  type NewsletterMaintenanceJobDeps,
-} from '../../../../packages/modules/newsletter/dist/backend/workers/newsletter-maintenance.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 
-const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const YEAR = 365 * 24 * 60 * 60 * 1000;
 
 interface SweepHandle {
@@ -45,16 +39,8 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
       (h.container.resolve('customers') as SweepHandle).handle().anonymizationSweepWorker.sweep(new Date()),
     );
 
-  const tick = (): Promise<void> => {
-    const deps: NewsletterMaintenanceJobDeps = {
-      isPresent: () => effectiveState.isPresent('newsletter'),
-      erasure: h.container.resolve('newsletterErasureService') as NewsletterMaintenanceJobDeps['erasure'],
-      cleanup: h.container.resolve('newsletterConfirmationSendCleanupService') as NewsletterMaintenanceJobDeps['cleanup'],
-      links: h.container.resolve('newsletterAccountLinkService') as NewsletterMaintenanceJobDeps['links'],
-      log: { warn: () => undefined },
-    };
-    return runWithoutTenantContext(() => runNewsletterMaintenanceJob(deps));
-  };
+  /** The platform's daily job, with the newsletter off (issue #3915). */
+  const offRun = (): Promise<void> => withModuleOff('newsletter', 'deactivated', () => runErasuresWhileOff(h));
 
   const sql = async <T>(query: string, params: unknown[] = []): Promise<T> =>
     (await h.em().getConnection().execute(query, params)) as T;
@@ -188,42 +174,31 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     await sql(`update "customer_accounts" set "deleted_at" = now() where "id" = ?`, [pending.id]);
     const kept = await subscriberOf(pending.id, pending.email);
     await sweep();
-    await tick();
+    await offRun();
     expect(await exists(kept)).toBe(true);
   });
 
-  it.each(AXES)(
-    'with the newsletter off (%s) the subscriber stays through the sweep; the first tick after its return erases it',
-    async (axis) => {
-      const missed = await account(`missed-${axis}`, false);
-      const owned = await subscriberOf(missed.id, missed.email);
-      await softDelete(missed.id);
+  it('with the newsletter off the daily job erases the subscriber the event missed, and suppresses the address', async () => {
+    const missed = await account('missed', false);
+    const owned = await subscriberOf(missed.id, missed.email);
+    await softDelete(missed.id);
 
-      await withModuleOff('newsletter', axis, async () => {
-        expect(await sweep()).toBeGreaterThanOrEqual(1);
-        await tick();
-        expect(await exists(owned)).toBe(true);
-      });
-      const [anonymised] = await sql<Array<{ anonymized_at: Date | null }>>(
-        `select "anonymized_at" from "customer_accounts" where "id" = ?`,
-        [missed.id],
-      );
-      expect(anonymised!.anonymized_at).not.toBeNull();
+    await withModuleOff('newsletter', 'deactivated', async () => {
+      expect(await sweep()).toBeGreaterThanOrEqual(1);
       expect(await exists(owned)).toBe(true);
-
-      await tick();
+      await runErasuresWhileOff(h);
       expect(await exists(owned)).toBe(false);
-      expect(await recordCount(owned)).toBe(0);
-      expect(await suppressed(missed.email)).toBe(true);
-    },
-  );
+    });
+    expect(await recordCount(owned)).toBe(0);
+    expect(await suppressed(missed.email)).toBe(true);
+  });
 
   it('reconciles the subscriber of an account that no longer resolves', async () => {
     const vanished = await subscriberOf(randomUUID(), `vanished-${RUN}@newsletter-erasure.test`);
     const live = await account('live', false);
     const liveSubscriber = await subscriberOf(live.id, live.email);
 
-    await tick();
+    await offRun();
 
     expect(await exists(vanished)).toBe(false);
     expect(await exists(liveSubscriber)).toBe(true);

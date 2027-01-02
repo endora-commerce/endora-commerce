@@ -39,7 +39,6 @@ import { Cart, Order } from '../../helpers/package-entities.js';
 import type { PromotionUsageFinalizer } from '@endora-commerce/mod-promotions/ports';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 
 /**
@@ -191,7 +190,6 @@ describe('order.place — hooks, rollback and announcements on the placement tra
       neighbours: orderServiceNeighbours(h.em),
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => payments,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
       promotion: promotionServiceFor(h),
       promotionUsageFinalizer: h.container.resolve<PromotionUsageFinalizer>('promotionUsageFinalizer'),
     });

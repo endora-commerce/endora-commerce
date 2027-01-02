@@ -14,20 +14,7 @@ import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifest
 const MODULES = fileURLToPath(new URL('../../../../packages/modules/', import.meta.url));
 
 /** Declared, and not moved to `ctx.erasurePass` yet. Only ever gets shorter. */
-const WAITING = [
-  'analytics',
-  'comparisons',
-  'crm',
-  'customer_notifications',
-  'inventory',
-  'mfa',
-  'newsletter',
-  'product_reviews',
-  'pwa',
-  'quote_requests',
-  'returns',
-  'shopping_lists',
-];
+const WAITING = ['crm', 'quote_requests'];
 
 function registersPass(moduleId: string): boolean {
   const root = join(MODULES, moduleId, 'src', 'backend');

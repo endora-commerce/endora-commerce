@@ -12,7 +12,6 @@ import { CartItem, OrderItem, Product } from '../../helpers/package-entities.js'
 import { EventBus } from '@endora-commerce/platform/events';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { createBusinessIdGenerator } from '../../../../packages/modules/orders/dist/backend/services/business-id-generator.js';
 import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
@@ -53,7 +52,6 @@ describe('orders — an order line keeps the price source of its cart line', () 
       neighbours: orderServiceNeighbours(h.em),
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
       businessId: createBusinessIdGenerator({ resolvePrefix: async () => 'ORD-', resolveSuffix: async () => '' }),
     });
     const order = await orders.placeOrder(

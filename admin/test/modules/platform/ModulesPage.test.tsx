@@ -535,6 +535,20 @@ describe('ModulesPage — search, status chips and grouping (issue #1520, SHELL-
     expect(within(row('orders')).queryByRole('button')).toBeNull();
   });
 
+  it('lists what a module needs by the names this screen shows, and an unknown one by id (issue #3998)', async () => {
+    listed = [
+      moduleItem({ id: 'quotes', name: 'Quotes', dependencies: ['pricing', 'gone'] }),
+      moduleItem({ id: 'pricing', name: 'Pricing' }),
+    ];
+    presence = [presenceItem({ id: 'quotes' }), presenceItem({ id: 'pricing' })];
+    await renderPage();
+
+    const toggle = within(row('quotes')).getByRole('button', { name: /platform.modules.details.toggle/ });
+    await userEvent.click(toggle);
+    const details = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(details.textContent).toContain('platform.modules.details.dependencies Pricing, gone');
+  });
+
   it('renders the dashboard choice as a switch column only when the admin may read it', async () => {
     fixture();
     visibility = [{ moduleId: 'orders', visible: true }];

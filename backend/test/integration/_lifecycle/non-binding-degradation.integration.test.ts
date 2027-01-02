@@ -420,14 +420,13 @@ describe('nonBindingDependencies — the declared degradation, with the owner of
    */
 
   /**
-   * `orders` → `payment_methods:paymentAdapterRegistry` and
-   * `payment_methods:paymentOrderStatusRegistry`, whenAbsent: *checkout offers
-   * no payment method to choose from*; and
+   * `orders` → `payment_methods:paymentAdapterRegistry`, whenAbsent: *checkout
+   * offers no payment method to choose from*; and
    * `orders` → `delivery_methods:shippingAdapterRegistry`, whenAbsent:
    * *checkout offers no delivery method to choose from* (feature 074, FR-024).
    *
-   * These three read a **plain registration** rather than a gated port, so the
-   * failure they used to have was not a crash: `orders` froze all three into
+   * These read a **plain registration** rather than a gated port, so the
+   * failure they used to have was not a crash: `orders` froze them into
    * `commerceModule`'s options at construction and went on holding them after
    * the owner was switched off. The accessor change is what makes the sentence
    * above true, and the sentence is about the *choice* rather than about order
@@ -435,12 +434,12 @@ describe('nonBindingDependencies — the declared degradation, with the owner of
    * every order already placed stays readable and manageable.
    */
   describe(
-    // Three edges under one heading, and each of the three named through
-    // `edge()` rather than summarised as "the two method modules": a block that
-    // covers three declarations has to put three triples in front of the guard.
+    // Two edges under one heading, each named through `edge()` rather than
+    // summarised as "the two method modules": a block that covers two
+    // declarations has to put two triples in front of the guard. The third,
+    // `paymentOrderStatusRegistry`, went with the registry (issue #3976).
     [
       edge('orders', 'payment_methods', 'paymentAdapterRegistry'),
-      edge('orders', 'payment_methods', 'paymentOrderStatusRegistry'),
       edge('orders', 'delivery_methods', 'shippingAdapterRegistry'),
     ].join(', '),
     () => {

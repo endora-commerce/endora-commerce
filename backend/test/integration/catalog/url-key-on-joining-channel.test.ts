@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CatalogProductCommandPort, type ProductScopedWriteCell } from '@endora-commerce/contracts';
 import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ADMIN, scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
 
@@ -78,6 +79,74 @@ describe('a product joining a sales channel where its URL key is taken (#3268)',
     expect(own.statusCode, own.body).toBe(200);
     expect((await join(joiner)).statusCode).toBe(201);
     expect(await isOn(joiner)).toBe(true);
+  });
+
+  describe('through the ports alone (issue #4033)', () => {
+    const apply = (id: string, cells: ProductScopedWriteCell[]) =>
+      withSystemScope('a URL key before joining a channel', () =>
+        h.container.resolve<CatalogProductCommandPort>('catalogProductCommandPort').applyScopedValues(id, { cells }, { source: 'erp.sync' }),
+      );
+    const joinByPort = (id: string) =>
+      withSystemScope('joining a channel', () =>
+        h.em().fork().transactional((em) => h.container.resolve<SalesChannelMembershipPort>('salesChannelMembershipPort').addToChannel(channel, 'product', id, { em })),
+      );
+    const C = () => ({ level: 'channel', channelId: channel }) as const;
+    const urlKey = (text: string, scope: ProductScopedWriteCell['scope'] = C()): ProductScopedWriteCell => ({ scope, field: 'urlKey', op: { op: 'set', value: text } });
+    const keysOf = (id: string) => fx.sql(`select key, language_code from product_url_keys where product_id = ? order by key`, [id]);
+    const importsOf = (id: string) =>
+      fx.sql<{ state_after: Record<string, unknown> }>(
+        `select state_after from audit_log_entries where object_id = ? and action = 'product.scoped_values.import'`,
+        [id],
+      );
+
+    it('stores a free key for the channel, and the product joins', async () => {
+      const { joiner } = await pair(key('port'));
+      expect(await joinByPort(joiner)).toMatchObject({ changed: false, admissionRefusals: [{ code: ERROR_CODES.URL_KEY_TAKEN }] });
+      expect(await apply(joiner, [urlKey(key('port-own'))])).toEqual({ applied: 1, refused: [], urlKeys: [{ written: true }] });
+      const entries = await importsOf(joiner);
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.state_after).toMatchObject({ source: 'erp.sync', urlKey: { keys: [{ channelId: channel, key: key('port-own') }] } });
+      expect(await isOn(joiner)).toBe(false);
+      expect((await joinByPort(joiner)).changed).toBe(true);
+      expect(await isOn(joiner)).toBe(true);
+    });
+
+    it('stores a key per language of that channel, in its spelling, and takes one back', async () => {
+      const { joiner } = await pair(key('port-lang'));
+      const at = (languageCode: string) => ({ level: 'channel_language', channelId: channel, languageCode }) as const;
+      await apply(joiner, [urlKey(key('port-lang-en'), at('en-us')), urlKey(key('port-lang-pl'), at('pl-PL'))]);
+      expect(await keysOf(joiner)).toEqual([
+        { key: key('port-lang-en'), language_code: 'en-US' },
+        { key: key('port-lang-pl'), language_code: 'pl-PL' },
+      ]);
+      await apply(joiner, [{ scope: at('en-US'), field: 'urlKey', op: { op: 'inherit' } }]);
+      expect(await keysOf(joiner)).toEqual([{ key: key('port-lang-pl'), language_code: 'pl-PL' }]);
+    });
+
+    it('answers a taken key as always and stores nothing', async () => {
+      const { holder, joiner } = await pair(key('port-taken'));
+      expect(await apply(joiner, [urlKey(key('port-taken'))])).toMatchObject({
+        applied: 0,
+        refused: [],
+        urlKeys: [{ written: false, issue: { channelId: channel, key: key('port-taken'), heldByProductId: holder, kind: 'current' } }],
+      });
+      expect(await keysOf(joiner)).toEqual([]);
+      expect(await importsOf(joiner)).toEqual([]);
+    });
+
+    it('refuses every other cell of that channel, and a key where no channel or language is', async () => {
+      const { joiner } = await pair(key('port-other'));
+      const result = await apply(joiner, [
+        { scope: C(), field: 'name', op: { op: 'set', value: 'x' } },
+        urlKey(key('port-other-own')),
+        { scope: C(), field: 'status', op: { op: 'set', value: 'inactive' } },
+        urlKey(key('port-other-de'), { level: 'channel_language', channelId: channel, languageCode: 'de-DE' }),
+        urlKey(key('port-other-no'), { level: 'channel', channelId: '00000000-0000-4000-8000-00000000dead' }),
+      ]);
+      expect(result.refused.map(({ index, code: refusal }) => [index, refusal])).toEqual([0, 2, 3, 4].map((index) => [index, 'SCOPE_INVALID']));
+      expect(result).toMatchObject({ applied: 1, urlKeys: [{ written: true }] });
+      expect(await keysOf(joiner)).toEqual([{ key: key('port-other-own'), language_code: null }]);
+    });
   });
 
   it('a language key of its own does not free the other languages', async () => {

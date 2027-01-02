@@ -2,7 +2,10 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
 import type {
   DeliveryMethodAdapterOption,
   DeliveryMethodAvailability,
+  OrderStatusOption,
 } from '@endora-commerce/contracts';
+
+export type { OrderStatusOption };
 /**
  * Typed admin client for delivery (shipping) methods (feature 035). Wraps the
  * shared apiClient with the adapter-aware endpoints.
@@ -23,11 +26,6 @@ export interface AdminDeliveryMethod {
 }
 
 export type { DeliveryMethodAdapterOption };
-
-export interface OrderStatusOption {
-  code: string;
-  label: string;
-}
 
 export interface DeliveryMethodUpsertBody {
   code: string;
@@ -57,9 +55,14 @@ export const deliveryMethodsClient = {
     return res.data;
   },
 
-  /** Shared endpoint owned by the payment-methods admin routes (same registry). */
+  /**
+   * The shop's configured order statuses, in lifecycle order, with every name
+   * (issue #3976). Rejects with a `503 ORDER_STATUSES_UNAVAILABLE` while
+   * `orders` cannot answer. This module's own route, so the form keeps its
+   * statuses with `payment_methods` switched off.
+   */
   async orderStatuses(): Promise<OrderStatusOption[]> {
-    const res = await apiClient.get<{ data: OrderStatusOption[] }>('/api/v1/admin/order-statuses');
+    const res = await apiClient.get<{ data: OrderStatusOption[] }>('/api/v1/admin/delivery-methods/order-statuses');
     return res.data;
   },
 

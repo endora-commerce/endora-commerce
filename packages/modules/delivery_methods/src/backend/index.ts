@@ -1,7 +1,12 @@
 import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
-import type { DeliveryMethodReadPort, ShipmentUsagePort } from '@endora-commerce/contracts';
+import type {
+  DeliveryMethodReadPort,
+  OrderReadPort,
+  OrderStatusDefinitionRecord,
+  ShipmentUsagePort,
+} from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
@@ -13,7 +18,6 @@ import {
   registerDeliveryMethodsAdminRoutes,
   registerDeliveryMethodsPublicRoutes,
 } from './routes.js';
-import { EnumOrderStatusRegistry } from './services/order-status-registry.port.js';
 import { shippingAdapterRegistry } from './services/registry-singleton.js';
 import { DeliveryMethodReadService } from './services/delivery-method-read-port.js';
 import { ShippingMethodEligibilityService } from './services/shipping-method-eligibility.js';
@@ -75,7 +79,6 @@ export interface DeliveryMethodsCradle {
   };
   readonly shippingAdapterRegistry: typeof shippingAdapterRegistry;
   readonly shippingMethodEligibility: ShippingMethodEligibilityService;
-  readonly shippingOrderStatusRegistry: EnumOrderStatusRegistry;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -112,8 +115,6 @@ export function registerModule(ctx: ModuleContext): void {
           new ShippingMethodEligibilityService(cradle.shippingAdapterRegistry),
       )
       .singleton(),
-
-    shippingOrderStatusRegistry: ctx.asFunction(() => new EnumOrderStatusRegistry()).singleton(),
 
   });
 
@@ -154,7 +155,6 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       shippingAdapterRegistry: registry,
       shippingMethodEligibility,
-      shippingOrderStatusRegistry,
     } = ctx.cradle<DeliveryMethodsCradle>();
     // `lazyPort`, by its literal name, as `catalog` reads the same port
     // (`module-composition.md` §3). The routes hold the proxy, not the port.
@@ -181,7 +181,17 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       commandBus: ctx.cradle<DeliveryMethodsCradle>().commandBus,
       registry,
-      orderStatusRegistry: shippingOrderStatusRegistry,
+      /**
+       * Issue #3976 — the order statuses a method may name, asked of `orders`
+       * per call; `null` while it is not effectively present, which the
+       * form's status list answers with `503 ORDER_STATUSES_UNAVAILABLE` and a
+       * save with a degrade (a save changing no status passes).
+       * The payment twin says why the edge is `degrades-without`.
+       */
+      orderStatuses: async (): Promise<OrderStatusDefinitionRecord[] | null> =>
+        effectiveState.isPresent('orders')
+          ? lazyPort<OrderReadPort>(ctx, 'orderReadPort').listStatusDefinitions()
+          : null,
       /**
        * Feature 075 — the FR-003 delete guard, asked of the module that owns
        * the rows instead of counting its table in raw SQL.

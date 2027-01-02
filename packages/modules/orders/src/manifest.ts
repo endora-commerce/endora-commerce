@@ -516,17 +516,6 @@ export const manifest = defineModuleManifest({
         'authority ruling 2 of feature 074 withholds from a dependent.',
     },
     {
-      moduleId: 'payment_methods',
-      name: 'paymentOrderStatusRegistry',
-      kind: 'degrades-without',
-      whenAbsent: 'checkout offers no payment method to choose from',
-      reason:
-        'The `statusOn*` references the same module registers beside its adapter table, read ' +
-        'for the status an order moves to when a payment settles. It shares the sentence ' +
-        'above because it shares the cause: with no method to choose there is no payment to ' +
-        'settle. Same ground for keeping it out of `dependencies`.',
-    },
-    {
       moduleId: 'payments',
       name: 'paymentEmailRendererPort',
       kind: 'degrades-without',

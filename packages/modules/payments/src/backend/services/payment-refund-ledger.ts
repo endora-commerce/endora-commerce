@@ -279,6 +279,18 @@ export class PaymentRefundLedger implements RefundLedger {
     };
   }
 
+  /** The next page of the keys that still have a stated reason (issue #3915), in the order of the `C` collation. */
+  async listStated({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
+    const rows = await this.emFactory().execute<Array<{ key: string }>>(
+      `select "idempotency_key" as "key" from "payment_refund_records"
+        where "result" -> 'providerDetails' -> 'statement' ->> 'reason' is not null
+          and "idempotency_key" collate "C" > ?
+        order by "idempotency_key" collate "C" limit ?`,
+      [after ?? '', limit],
+    );
+    return rows.map((row) => row.key);
+  }
+
   async eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number> {
     if (idempotencyKeys.length === 0) return 0;
     const rows = await this.emFactory().find(PaymentRefundRecord, { idempotencyKey: { $in: [...idempotencyKeys] } });

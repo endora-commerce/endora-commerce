@@ -149,6 +149,12 @@ export interface ErrorEnvelopeOptions {
    * #234, and the reason the constant is no longer called "admin".
    */
   resolvePreferredLanguage?: (request: FastifyRequest) => Promise<TranslationLanguage | null | undefined>;
+  /**
+   * Each resolved module's manifest `name`, by id: what a refusal names a module
+   * by when no bundle translates its name — the fallback the Modules screen
+   * uses too (issue #3998). Absent, or without the module, the id is used.
+   */
+  moduleNames?: ReadonlyMap<string, string>;
 }
 
 export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelopeOptions = {}): void {
@@ -607,6 +613,15 @@ async function localizeErrorEnvelope(
   const params = own ? own.params && { ...own.params } : messageParams(payload.error.details);
   const token = own ? null : refusalToken(payload.error.details);
   const language = await responseLanguage(request);
+  // Issue #3998 — and the module a refusal names is named the way the Modules
+  // screen names it. `details.module` is an id (`inventory`, `admin_users`),
+  // which is what a tool reads and what stays on the wire; the sentence is for
+  // an operator, who knows the module by its translated name. Only a value
+  // this hook read off `details` is replaced: a thrower that filled its own
+  // sentence (`localizableError`) chose its params.
+  if (!own && params && typeof params['module'] === 'string') {
+    params['module'] = await moduleName(options.translateErrorMessage, options.moduleNames, params['module'], language, request);
+  }
   const translated = await options.translateErrorMessage({
     moduleId: target.moduleId,
     key: token === null ? target.key : `${target.key}.${token}`,
@@ -655,6 +670,39 @@ async function localizeErrorEnvelope(
       message: translated,
     },
   };
+}
+
+/**
+ * Where a module keeps its translated name: `MODULE_TEXT_KEYS.name` in
+ * `lifecycle/module-text.ts`, the key the Modules screen's list is localised
+ * from. Restated rather than imported because `src/http` is a peer the kernel
+ * depends on and imports nothing of the platform's other directories; the
+ * envelope's translation test holds the two equal.
+ */
+const MODULE_NAME_KEY = 'module.name';
+
+/**
+ * A module's name in `language`, from its own bundle (issue #3998). When no
+ * bundle names it — an overlay module that ships no translations, a lookup that
+ * fails — the manifest's `name`, as the Modules screen shows it; the id when
+ * that is not known either, a value that is not a module id among them: a
+ * refusal that names the module by its id is still true, and a refusal lost to
+ * a name lookup is not.
+ */
+async function moduleName(
+  translate: NonNullable<ErrorEnvelopeOptions['translateErrorMessage']>,
+  manifestNames: ErrorEnvelopeOptions['moduleNames'],
+  moduleId: string,
+  language: TranslationLanguage,
+  request: FastifyRequest,
+): Promise<string> {
+  const fallback = manifestNames?.get(moduleId) || moduleId;
+  try {
+    const name = await translate({ moduleId, key: MODULE_NAME_KEY, language, originalMessage: fallback, request });
+    return name.trim() === '' || name === `${moduleId}.${MODULE_NAME_KEY}` ? fallback : name;
+  } catch {
+    return fallback;
+  }
 }
 
 /**

@@ -39,6 +39,7 @@ describe.skipIf(!shouldRun)('quote request PDF — production cost (SC-003)', ()
       resolver: new TemplateResolver({ findDefaults: async () => [], findById: async () => null, findApplicable: async () => [] }),
       declarations: new BlockDeclarations(() => manifests),
       assets: { openAssetBytes: async () => null },
+      salesChannels: { listAll: async () => [] },
       log: () => undefined,
     });
     const sample = sampleQuoteRequestData('pl-PL');

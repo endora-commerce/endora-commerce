@@ -313,6 +313,29 @@ describe('the ports a pass names', () => {
     expect(log.warn.mock.calls[0]![0]).toMatchObject({ customerAccountId: 'a', reason: expect.stringContaining("'bellPort.wipe', which 'bell' does not grant") });
   });
 
+  it('while the module is off what waits is cleared after the accounts, with its erasing ports; while it is on it is not', async () => {
+    const steps: unknown[] = [];
+    let handle!: ErasurePassHandle;
+    const { passes, log } = compose({
+      bell: (ctx) => ctx.di.providePort('bellPort', ctx.asFunction(() => ({ forget: async () => void steps.push(erasureCaller()) })).singleton()),
+      widgets: (ctx) =>
+        void (handle = ctx.erasurePass(
+          pass({
+            ports: ['bellPort'],
+            erase: async (id) => void steps.push(id),
+            clearWaiting: async (run) => run.port<BellPort>('bellPort')!.forget('x'),
+          }),
+        )),
+    });
+    presence();
+    expect(await handle.runOnce()).toBe('done');
+    expect(steps).toEqual(['a']);
+    presence({ deactivated: ['widgets'] });
+    await passes.runWhileOff();
+    expect(steps).toEqual(['a', 'a', { moduleId: 'widgets', customerAccountId: null }]);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
   it('grants no method in a composition without declarations', async () => {
     const forget = vi.fn();
     const container = createRootContainer();

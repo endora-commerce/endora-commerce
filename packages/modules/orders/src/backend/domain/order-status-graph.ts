@@ -217,6 +217,38 @@ export class OrderStatusGraph {
   }
 
   /**
+   * Whether an order in `current` is already **further on** than `target`
+   * (issue #3976): `current` is terminal, or the configured lifecycle leads
+   * from `target` to `current`. A path through `on_hold` does not count —
+   * `on_hold` reaches every status and every non-terminal status reaches it, so
+   * through it everything would lead everywhere — and an order on hold is held,
+   * not further on. False for a `target` the graph does not hold.
+   *
+   * Asked before `orders` notes a payment or shipment status it could not set:
+   * a delayed webhook must not report an order an operator already advanced.
+   */
+  hasMovedPast(current: string, target: string): boolean {
+    // Terminal counts as moved past — so money recorded on a cancelled order
+    // leaves no automatic-status note. That stays so: issue #3956 rings the
+    // bell for money on a cancelled order and both order tabs say it; a note
+    // here would be a second signal for the same fact.
+    if (this.isTerminal(current)) return true;
+    if (!this.byCode.has(target) || current === ORDER_STATUS_ON_HOLD || target === ORDER_STATUS_ON_HOLD) return false;
+    const seen = new Set<string>([target]);
+    const queue = [target];
+    while (queue.length > 0) {
+      const from = queue.shift()!;
+      for (const next of this.adjacency.get(from) ?? []) {
+        if (next === current) return true;
+        if (next === ORDER_STATUS_ON_HOLD || seen.has(next)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+    return false;
+  }
+
+  /**
    * Structural validation of a candidate config (used by the admin CRUD path
    * before persisting): exactly one initial status, no edge leaves a terminal
    * status, every edge endpoint exists.

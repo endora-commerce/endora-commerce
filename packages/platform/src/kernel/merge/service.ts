@@ -318,7 +318,7 @@ export class PlatformRecordMergeService implements RecordMergeService {
           if (conflict.resolution !== MERGE_CONFLICT_UNRESOLVABLE) continue;
           refusals.push({
             code: ERROR_CODES.RECORD_MERGE_PARTICIPANT_CONFLICT,
-            details: { module: participant.moduleId, conflict: conflict.code },
+            details: { ...conflict.details, module: participant.moduleId, conflict: conflict.code },
           });
         }
         for (const refusal of answer.refusals) {

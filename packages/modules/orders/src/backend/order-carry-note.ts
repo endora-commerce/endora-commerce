@@ -3,7 +3,7 @@ import {
   customFieldCarrySkipRecord,
   type CustomFieldCarrySkip,
   type CustomFieldCarrySkipReason,
-  type OrderCommentSystemNote,
+  type OrderCommentCarrySkipNote,
 } from '@endora-commerce/contracts';
 import { OrderComment } from './entities/order-comment.entity.js';
 
@@ -24,7 +24,7 @@ import { OrderComment } from './entities/order-comment.entity.js';
  * `body` is the English fallback.
  */
 
-const SOURCE_NOUN: Record<OrderCommentSystemNote['source']['entityType'], string> = {
+const SOURCE_NOUN: Record<OrderCommentCarrySkipNote['source']['entityType'], string> = {
   quote_request: 'quote request',
   opportunity: 'sales opportunity',
 };
@@ -37,7 +37,7 @@ const REASON_PHRASE: Record<CustomFieldCarrySkipReason, string> = {
 };
 
 /** The English fallback sentence of a note. */
-export function carrySkipNoteBody(note: OrderCommentSystemNote): string {
+export function carrySkipNoteBody(note: OrderCommentCarrySkipNote): string {
   const listed = note.skipped.map(({ key, reason }) => `${key} (${REASON_PHRASE[reason]})`).join(', ');
   return (
     `Custom field values were not carried from ${SOURCE_NOUN[note.source.entityType]} ` +
@@ -50,14 +50,14 @@ export function buildCarrySkipNote(
   em: EntityManager,
   input: {
     orderId: string;
-    source: OrderCommentSystemNote['source'];
+    source: OrderCommentCarrySkipNote['source'];
     skipped: readonly CustomFieldCarrySkip[];
   },
 ): OrderComment {
   // command-coverage-ignore: order comments are an append-only communication
   // thread, not audited domain-state (order-comment-service.ts); this note is
   // written inside the placement transaction or a receiver Command's write.
-  const systemNote: OrderCommentSystemNote = {
+  const systemNote: OrderCommentCarrySkipNote = {
     kind: 'custom_field_carry_skipped',
     source: { ...input.source },
     skipped: input.skipped.map(customFieldCarrySkipRecord),

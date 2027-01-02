@@ -43,7 +43,7 @@ export class PaymentMethod {
   @Property({ type: 'string', length: 3, nullable: true })
   currency: string | null = null;
 
-  /** Order-status references resolved through the OrderStatusRegistry port. */
+  /** Order-status references, checked on save against the statuses `orders` configures (issue #3976). */
   @Property({ type: 'string', length: 64 })
   statusOnPending!: string;
 

@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto';
 @CustomerScoped()
 @Entity({ tableName: 'product_review_requests' })
 export class ProductReviewRequest {
-  [OptionalProps]?: 'id' | 'status' | 'skipReason' | 'sentAt' | 'createdAt' | 'updatedAt';
+  [OptionalProps]?: 'id' | 'status' | 'skipReason' | 'sentAt' | 'sendingSince' | 'createdAt' | 'updatedAt';
 
   /** Also the e-mail's message id. */
   @PrimaryKey({ type: 'uuid' })
@@ -47,6 +47,10 @@ export class ProductReviewRequest {
   /** Set exactly while the request is `sent`. */
   @Property({ type: 'datetime', nullable: true })
   sentAt: Date | null = null;
+
+  /** When a sweep took the request to send its e-mail; empty again once it is closed or given back. */
+  @Property({ type: 'datetime', nullable: true })
+  sendingSince: Date | null = null;
 
   @Property({ type: 'datetime' })
   createdAt: Date = new Date();

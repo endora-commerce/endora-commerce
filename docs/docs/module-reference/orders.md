@@ -60,7 +60,6 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `invoices` | no | degrades-without `orderTransferDetailsPort` — the confirmation e-mail of an order paid by bank transfer says that the shop sends the transfer details, instead of naming the proforma or the account |
 | `payment_methods` | no | degrades-without `paymentAdapterRegistry` — checkout offers no payment method to choose from |
 | `payment_methods` | no | degrades-without `paymentMethodReadPort` — the admin create-order preview quotes no payment surcharge, because there is no method catalogue to quote one from |
-| `payment_methods` | no | degrades-without `paymentOrderStatusRegistry` — checkout offers no payment method to choose from |
 | `payments` | no | degrades-without `paymentEmailRendererPort` — the order confirmation still goes out, with the payment line written from the method snapshot instead of a gateway’s own wording |
 | `payments` | no | refuses-without `paymentPlacementApplyPort` — the shop takes no orders at all: no payment method is left to choose, and a placement reaching checkout anyway is refused rather than recorded unpaid |
 | `payments` | no | degrades-without `paymentReadPort` — the figures shown before an order is marked refunded count no payment records, and a refunded mark can be withdrawn without asking them |

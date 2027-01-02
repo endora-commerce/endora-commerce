@@ -348,8 +348,8 @@ export const manifest = defineModuleManifest({
   // Feature 073 (Constitution XVII) — the operator's activation control.
   demo,
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
-  // module is off waits for its next pass after it is switched on again.
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its erasure pass once a day (`ctx.erasurePass`, issue #3915).
   activation: { settingCode: 'inventory.enabled', default: true, keepsPersonalDataWhileOff: true },
   /** Issue #3935 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
   erasureActions: ['availability_notification.erase_for_account'],
@@ -487,6 +487,9 @@ export const manifest = defineModuleManifest({
       keywords: ['stock', 'settle', 'sent', 'reserved', 'upgrade'],
       keywordsKey: 'actions.stockSettlement.keywords',
       weight: 226,
+      // Issue #3964 — every route of the screen refuses an administrator who sees only some
+      // customers (`STOCK_SETTLEMENT_SCOPE_REFUSED`), so the palette does not offer it to them.
+      audience: 'all-customers',
     },
   ],
   /**

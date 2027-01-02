@@ -474,9 +474,8 @@ in are deleted, whether or not their message went out. A daily pass (queue
 longer exist. The audit history gets one entry per account, with the number of requests only. A
 request of a guest, who gave only an e-mail address, stays.
 
-An account that is only deleted can still be restored, so its rows stay until it is anonymised. While
-this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
-lifecycle* guide.
+An account that is only deleted can still be restored, so its rows stay until it is anonymised. This
+also happens while the module is switched off: the platform then does it once a day.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

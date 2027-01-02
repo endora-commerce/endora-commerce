@@ -10,6 +10,8 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { makeDeleteSubscriberCommand } from '../../../../packages/modules/newsletter/dist/backend/commands/delete-subscriber.command.js';
@@ -294,6 +296,45 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
     await expectAddressGone(email, noticesTo(email).map((notice) => notice.messageId));
   });
 
+  it('while the newsletter is off the daily run keeps the proof and deletes together, logs a failure and tries again', async () => {
+    const account = randomUUID();
+    const email = address('off-run');
+    const { id, consents } = await subscriber({ email, owner: account });
+    const warn = vi.spyOn(h.app.log, 'warn');
+    await withModuleOff('newsletter', 'deactivated', async () => {
+      // The archive is written first; then the delete of this one subscriber fails.
+      await sql(`create function s3755_refuse() returns trigger language plpgsql as $$ begin raise exception 'S3755 the delete fails'; end $$`);
+      await sql(`create trigger s3755_refuse before delete on newsletter_subscribers for each row when (old.id = '${id}') execute function s3755_refuse()`);
+      try {
+        await runErasuresWhileOff(h);
+      } finally {
+        await sql(`drop function s3755_refuse() cascade`);
+      }
+      expect(await exists(id)).toBe(true);
+      expect(await proofs(consents)).toEqual([]);
+      expect(await queued(email)).toEqual([]);
+      expect(await auditOf('newsletter_subscriber.erase_for_account', account)).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ pass: 'subscribers', customerAccountId: account }),
+        expect.stringContaining('erasure: an account failed; the run goes on and the next one retries it'),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(email);
+
+      await runErasuresWhileOff(h);
+      expect(await exists(id)).toBe(false);
+      expect(await proofs(consents)).toMatchObject([{ id: consents[0], kind: 'newsletter', ending: 'anonymized' }]);
+
+      // The next day's run finds nothing of this account, and keeps nothing twice.
+      const [kept] = await proofs(consents);
+      await runErasuresWhileOff(h);
+      expect(await proofs(consents)).toEqual([kept]);
+      expect(await auditOf('newsletter_subscriber.erase_for_account', account)).toHaveLength(1);
+      // Nothing is sent by a module that is off, and no notice keeps the address until it is on.
+      expect(await queued(email)).toEqual([]);
+      expect(noticesTo(email)).toEqual([]);
+    });
+  });
+
   it('without a usable key the subscriber is deleted, nothing is archived, the entry says why, and no notice goes out', async () => {
     for (const [label, key, reason] of [
       ['no-key', '', 'no_encryption_key'],
@@ -492,6 +533,30 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
       await expect(notices().deliver(sending.id)).resolves.toBe('gone');
       expect(noticesTo(sending.email)).toEqual([]);
       expect(await queued(sending.email)).toHaveLength(1);
+    });
+
+    it('while the newsletter is off the daily run leaves no address in the queue or the delivery log, and sends nothing (#3915)', async () => {
+      const fresh = await waiting('off-fresh');
+      const finished = await waiting('off-finished', { finishedAt: new Date() });
+      const claimed = await waiting('off-claimed', { createdAt: HOURS_AGO(3), claimedAt: HOURS_AGO(2) });
+      const sending = await waiting('off-sending', { claimedAt: new Date() });
+      for (const gone of [finished, claimed]) await recordSent(messageOf(gone.id), gone.email);
+      const warn = vi.spyOn(h.app.log, 'warn');
+
+      await withModuleOff('newsletter', 'deactivated', () => runErasuresWhileOff(h));
+
+      expect(warn).not.toHaveBeenCalled();
+      for (const gone of [fresh, finished, claimed]) {
+        expect(await queued(gone.email)).toEqual([]);
+        expect(noticesTo(gone.email)).toEqual([]);
+      }
+      for (const gone of [finished, claimed]) await expectAddressGone(gone.email, [messageOf(gone.id)]);
+      // An attempt took this one a moment ago and finishes it itself.
+      expect(await queued(sending.email)).toHaveLength(1);
+
+      await sql(`update newsletter_erasure_notices set claimed_at = ? where id = ?`, [HOURS_AGO(2), sending.id]);
+      await withModuleOff('newsletter', 'deactivated', () => runErasuresWhileOff(h));
+      expect(await queued(sending.email)).toEqual([]);
     });
 
     it('goes on past a notice whose clean-up fails, and finishes it on the next pass', async () => {

@@ -13,6 +13,7 @@ import {
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import type { ModulePresenceProbe } from './services/admin-actions-service.js';
 import { ModuleAction } from './entities/module-action.entity.js';
 import {
@@ -107,6 +108,11 @@ export function registerModule(ctx: ModuleContext): void {
           // `specs/209-quote-led-crm/` T057 — `_lifecycle`'s reader, the one the sidebar's
           // presence payload is built from, resolved per read.
           surfaceFlags: { read: () => lazyPort<SurfaceFlagsReadPort>(ctx, 'surfaceFlagsReadPort').read() },
+          // Issue #3964 — the requesting administrator's customer reach, from the request's tenant
+          // scope: the check the routes of an `audience: 'all-customers'` screen apply (the stock
+          // settlement's `STOCK_SETTLEMENT_SCOPE_REFUSED`). A scope that cannot be resolved throws,
+          // and the service then leaves every such action out.
+          seesEveryCustomer: () => orgConstraintFor().kind === 'all',
         }),
       )
       .singleton(),

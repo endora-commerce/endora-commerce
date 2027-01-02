@@ -651,8 +651,9 @@ export interface AdminNotificationRecordPort {
   });
 
   it('reads both container names when one shape has two providers', () => {
-    // `OrderStatusRegistry` verbatim: one published interface, registered by
-    // `payment_methods` and by `delivery_methods` under different names. A doc
+    // `OrderStatusRegistry` as it was published until issue #3976 removed it:
+    // one interface, registered by `payment_methods` and by `delivery_methods`
+    // under different names. A doc
     // block parsed for only the first name left the second unpublished and
     // reported `shipments` for resolving it.
     const result = checkPortShape({

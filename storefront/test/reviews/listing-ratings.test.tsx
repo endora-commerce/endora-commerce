@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { hrefs, html, product, resetShop, serverContext, shop, status } from '../filter-landing-pages/harness';
 
@@ -12,6 +12,19 @@ let reviewsOn = true;
 const reads: Array<{ path: string; options: { tags?: string[]; revalidate?: number } }> = [];
 let summaries: Record<string, { averageRating: number; reviewCount: number }> = {};
 let down = false;
+
+/**
+ * The channel's setting is answered here, and every other request is refused and remembered. A page
+ * goes on without a read that fails, so only the list of refused requests shows one this file misses.
+ */
+const SETTING = '/api/v1/product-reviews/listing';
+const refused: string[] = [];
+vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.pathname === SETTING) return Response.json({ data: { listingStars: true } });
+  refused.push(url.pathname);
+  throw new Error(`no answer prepared for ${url.pathname}`);
+});
 
 vi.mock('../../lib/api/client', async (original) => ({
   ...(await original<typeof import('../../lib/api/client')>()),
@@ -64,8 +77,10 @@ beforeEach(() => {
   reviewsOn = true;
   down = false;
   reads.length = 0;
+  refused.length = 0;
   summaries = { [product(2).id]: { averageRating: 4.5, reviewCount: 3 } };
 });
+afterEach(() => expect(refused).toEqual([]));
 
 describe.each(LISTINGS)('%s', (_name, open) => {
   it.each(['grid', 'list'])('shows the averages of its products from one read (%s)', async (view) => {

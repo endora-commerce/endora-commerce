@@ -46,7 +46,7 @@ export const manifest = defineModuleManifest({
 
 Każdy wpis MUSI mieć stabilne `id`, tłumaczalny `labelKey`, `icon` z zamkniętej listy dozwolonych
 ikon oraz `targetRoute`. Pola opcjonalne to `descriptionKey`, `requiredPermission`,
-`entryApiRoute`, `keywords` (do 10), `keywordsKey` i `weight` (domyślnie 100).
+`entryApiRoute`, `keywords` (do 10), `keywordsKey`, `weight` (domyślnie 100) i `audience`.
 
 `keywords` są po angielsku i pasują w każdym języku panelu. Słowa wyszukiwania w innym języku
 nie trafiają do manifestu: `keywordsKey` wskazuje wpis we własnych pakietach tłumaczeń modułu —
@@ -103,6 +103,13 @@ Metoda wynika z celu: `GET` albo metody zapisu dla formularza `/new`. Jeśli ża
 odpowiada zadeklarowanej ścieżce, kontrola zgłasza to, zamiast wracać do domysłu. W czasie
 działania nic tego pola nie odczytuje. Deklaruj je tylko tam, gdzie domysł wybiera złą trasę.
 
+`audience: 'all-customers'` pokazuje akcję tylko administratorowi, który widzi wszystkich klientów,
+i pomija ją dla administratora z ograniczonym zasięgiem klientów, na przykład przedstawiciela
+handlowego ograniczonego do przypisanych mu klientów. To jedyna wartość; paleta odczytuje zasięg przy
+każdym żądaniu i pomija akcję, gdy zasięgu nie da się odczytać. **Pole ukrywa wpis i niczego nie
+chroni: trasa za `targetRoute` musi sama odmówić takiemu administratorowi.** Host, który nie zna
+wartości, bo moduł jest nowszy od hosta, pomija tę akcję i uruchamia moduł z pozostałymi akcjami.
+
 Unikalność `id` w obrębie modułu wymusza schemat Zod manifestu — instalacja manifestu z dwiema
 akcjami o tym samym identyfikatorze kończy się błędem z czytelnym komunikatem wskazującym indeks.
 
@@ -123,7 +130,8 @@ po zmianie języka operatora i przy zamontowaniu komponentu.
 3. Grupa Actions pokazuje każdą akcję, której moduł jest zainstalowany ORAZ której
    `requiredPermission` (jeśli jest ustawione) przyznaje rola operatora — w przypadku listy
    dowolny jeden z jej kodów. Uprawnienie wieloznaczne `*`, które ma `platform_admin`, spełnia
-   wymagania każdej akcji.
+   wymagania każdej akcji. Akcję z `audience: 'all-customers'` widzi tylko operator, który widzi
+   wszystkich klientów.
 4. Wpisywanie tekstu w polu wyszukiwania filtruje **obie** grupy, dopasowując fragment tekstu do
    etykiety, opisu i słów kluczowych wiersza, bez rozróżniania wielkości liter i znaków
    diakrytycznych. Operator może wpisać `latwy`, żeby znaleźć `łatwy`, albo `import`, żeby znaleźć
@@ -169,6 +177,7 @@ platformy; paleta po prostu nie czyta jej już z pominięciem platformy.
 | `required_permission` | `varchar(64) NULL` | Kod uprawnienia, w dowolnej notacji. |
 | `keywords` | `jsonb` | Tablica ciągów znaków. |
 | `keywords_key` | `varchar(255) NULL` | Klucz i18n słów wyszukiwania w danym języku, rozwiązywany przy odczycie. |
+| `audience` | `varchar(32) NULL` | `all-customers` albo `NULL` dla akcji dostępnej na podstawie samych uprawnień; każda inna wartość ukrywa akcję. |
 | `weight` | `integer` | Klucz sortowania (domyślnie 100). |
 | `version` | `bigint` | Licznik dla wiersza; zwiększany przy każdym UPSERT. |
 | `installed_at`, `updated_at` | `timestamptz` | Metadane wiersza. |

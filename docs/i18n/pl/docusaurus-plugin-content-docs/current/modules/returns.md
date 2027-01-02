@@ -460,12 +460,12 @@ terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się z
 ze zwrotu oznaczonego jako odstąpienie konsumenta, i
 powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
 przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
-`returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
+`returns-maintenance`; tak samo usuwa powód podany już po usunięciu danych.
 Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
-dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
-moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
-ponownym włączeniu (zob. sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia
-modułu*). Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
+dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Dzieje
+się tak również przy wyłączonym module `returns`: wtedy raz dziennie robi to platforma. Inaczej jest ze
+sprawami gości i z przesłanymi plikami, których nikt nie dołączył do sprawy: te czekają, aż moduł
+zostanie ponownie włączony. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
 zmieniane; zob. *Usuwanie danych osobowych gościa*.
 
 Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
@@ -1555,8 +1555,8 @@ dodany dyrektywą (UE) 2023/2673).
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu, komentarz wysłany razem z nim, a także ten adres w dzienniku wysłanych e-maili, chyba
-  że używa go inne konto. Numer rachunku do zwrotu pieniędzy też znika, chyba że może jeszcze nastąpić
+  oświadczeniu, komentarz wysłany razem z nim, a także ten adres w dzienniku e-maili wysłanych w tej
+  sprawie, chyba że używa go inne konto. Numer rachunku do zwrotu pieniędzy też znika, chyba że może jeszcze nastąpić
   przelew (zob. *Rachunek do zwrotu pieniędzy*). Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.

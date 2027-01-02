@@ -200,4 +200,12 @@ describe('I18nService.translatePlural — additive port method (T020)', () => {
     const h = build();
     expect(await h.svc.translatePlural(NS, 'detail.unknown', 2, 'pl')).toBe(`${NS}.detail.unknown`);
   });
+
+  it('without the English fallback answers only what the language has, in any layer (issue #2520)', async () => {
+    const { svc } = build();
+    const own = { channel: null, englishFallback: false };
+    expect(await svc.translate(NS, KEY, 'pl', { number: 7 }, own)).toBe('Zamówienie (instancja) 7');
+    expect(await svc.translate(NS, KEY, 'de', undefined, own)).toBe(`${NS}.${KEY}`);
+    expect(await svc.translate(NS, KEY, 'de', undefined, { channel: null })).not.toBe(`${NS}.${KEY}`);
+  });
 });

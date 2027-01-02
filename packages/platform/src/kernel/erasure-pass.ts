@@ -93,6 +93,14 @@ export interface ErasurePass {
    * the next account. No retention period is applied here.
    */
   erase(customerAccountId: string, run: ErasurePassRun): Promise<unknown>;
+  /**
+   * What the module wrote for work of its own that waits while it is off, and
+   * that holds a customer's data: a message queued just before it was switched
+   * off. Removed after the accounts of every run while the module is off, and
+   * never while it is on. {@link hasWork} answers for it too. It belongs to no
+   * account: `erasureCaller()` answers `customerAccountId: null` to an owner.
+   */
+  clearWaiting?(run: ErasurePassRun): Promise<unknown>;
 }
 
 /**
@@ -365,8 +373,25 @@ export class ErasurePassRegistry {
         () =>
           entry.pass.erase(customerAccountId, {
             now,
-            port: <T extends object>(name: string) => this.#portFor<T>(entry, name, open, customerAccountId),
+            port: <T extends object>(name: string) => this.#portFor<T>(entry, name, open, { customerAccountId }),
           }),
+        () => {
+          refused = true;
+        },
+      );
+      return { refused };
+    } finally {
+      open.value = false;
+    }
+  }
+
+  async #clearWaiting(entry: Registered, now: Date): Promise<{ readonly refused: boolean }> {
+    const open = { value: true };
+    let refused = false;
+    try {
+      await this.#judged(
+        entry,
+        () => entry.pass.clearWaiting!({ now, port: <T extends object>(name: string) => this.#portFor<T>(entry, name, open, { customerAccountId: null }) }),
         () => {
           refused = true;
         },
@@ -439,6 +464,7 @@ export class ErasurePassRegistry {
             if (next === null) break;
             after = next;
           }
+          if (pass.clearWaiting !== undefined && isOff(moduleId) && (await this.#clearWaiting(entry, now)).refused) failed += 1;
         },
         { container: this.#container },
       );
@@ -492,7 +518,7 @@ export class ErasurePassRegistry {
   }
 
   /** The one place a port of a module that is off is handed out. */
-  #portFor<T extends object>({ moduleId, pass }: Registered, name: string, open: { readonly value: boolean }, customerAccountId: string | null): T | undefined {
+  #portFor<T extends object>({ moduleId, pass }: Registered, name: string, open: { readonly value: boolean }, erasing: { readonly customerAccountId: string | null } | null): T | undefined {
     if (!(pass.ports ?? []).includes(name)) {
       throw new ErasurePassError(`[erasure-pass] '${moduleId}' asked for the port '${name}', which its pass '${pass.id}' does not name in \`ports\`.`);
     }
@@ -517,7 +543,7 @@ export class ErasurePassRegistry {
           if (!reads && grant?.erases?.includes(property) !== true) {
             throw new ErasurePassError(`[erasure-pass] '${moduleId}' called '${name}.${property}', which '${owner}' does not grant in \`erasurePorts.grants\`.`);
           }
-          if (!reads && customerAccountId === null) {
+          if (!reads && erasing === null) {
             throw new ErasurePassError(`[erasure-pass] '${moduleId}' called '${name}.${property}' while it listed accounts: it erases, so it is called for one account.`);
           }
           const provider = resolve() as Record<string, (...a: unknown[]) => unknown> | undefined;
@@ -525,7 +551,7 @@ export class ErasurePassRegistry {
           const call = (): unknown => provider[property]!.apply(provider, args);
           // The owner's own code: nobody writes in a read, and in an erasure its tables count and the pass's do not.
           if (reads) return asReader(owner, call);
-          return asWriter(owner, call, customerAccountId === null ? undefined : { moduleId, customerAccountId });
+          return asWriter(owner, call, erasing === null ? undefined : { moduleId, ...erasing });
         };
       },
     });

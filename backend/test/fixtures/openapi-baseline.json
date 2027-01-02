@@ -3451,6 +3451,15 @@
         }
       }
     },
+    "/api/v1/admin/delivery-methods/order-statuses": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/delivery-methods/sales-channels": {
       "get": {
         "responses": {

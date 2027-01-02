@@ -1,4 +1,7 @@
 import { apiClient } from '@endora-commerce/admin-kit/lib';
+import type { OrderStatusOption } from '@endora-commerce/contracts';
+
+export type { OrderStatusOption };
 
 /**
  * Typed admin client for payment methods (feature 034). Wraps the shared
@@ -39,11 +42,6 @@ export interface AdminPaymentMethod {
   availability: PaymentMethodAvailability;
 }
 
-export interface OrderStatusOption {
-  code: string;
-  label: string;
-}
-
 export interface PaymentMethodUpsertBody {
   code: string;
   name: Record<string, string>;
@@ -67,6 +65,11 @@ export const paymentMethodsClient = {
       .get<{ data: AdminPaymentMethod[] }>('/api/v1/admin/payment-methods')
       .then((r) => r.data);
   },
+  /**
+   * The shop's configured order statuses, in lifecycle order, with every name
+   * (issue #3976). Rejects with a `503 ORDER_STATUSES_UNAVAILABLE` while
+   * `orders` cannot answer.
+   */
   orderStatuses(): Promise<OrderStatusOption[]> {
     return apiClient
       .get<{ data: OrderStatusOption[] }>('/api/v1/admin/order-statuses')

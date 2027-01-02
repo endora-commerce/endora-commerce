@@ -7,11 +7,13 @@ import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
  *  1. **Retention** — entries older than `customer_notifications.retention_days`
  *     are deleted, a batch at a time. Deletion, not archiving: there is no
  *     screen for archived entries.
- *  2. **Erasure** — the entries of accounts that `customer_accounts` reports
- *     deleted or anonymised, or no longer reports at all, are deleted. The
- *     table holds no foreign key to that module's table (the module must be
- *     detachable, Principle I), so the account owner is asked, a page of
- *     distinct account ids at a time.
+ *  2. **Deleted accounts** — the entries of accounts that `customer_accounts`
+ *     reports deleted and not yet anonymised are deleted. The table holds no
+ *     foreign key to that module's table (the module must be detachable,
+ *     Principle I), so the account owner is asked, a page of distinct account
+ *     ids at a time. The entries of anonymised accounts are the erasure pass's
+ *     (`ctx.erasurePass`, issue #3915), which goes on while this module is off;
+ *     this sweep waits.
  *
  * Both run inside the system scope the tick entered; each is idempotent, so a
  * second consumer ticking at once finds the first one's work already done.
@@ -66,7 +68,7 @@ export class CustomerNotificationRetentionSweeper {
   async sweep(now: Date): Promise<RetentionSweepResult> {
     const retentionDays = clampRetentionDays(await this.deps.retentionDays());
     const expired = await this.#expire(new Date(now.getTime() - retentionDays * DAY_MS));
-    const erased = await this.#erase();
+    const erased = await this.#dropDeleted();
     return { retentionDays, expired, erased };
   }
 
@@ -80,7 +82,7 @@ export class CustomerNotificationRetentionSweeper {
     }
   }
 
-  async #erase(): Promise<number> {
+  async #dropDeleted(): Promise<number> {
     const pageSize = this.deps.accountPageSize ?? 500;
     let erased = 0;
     let after: string | null = null;
@@ -88,13 +90,9 @@ export class CustomerNotificationRetentionSweeper {
       const page = await this.deps.store.accountIdsAfter(after, pageSize);
       if (page.length === 0) return erased;
       after = page[page.length - 1]!;
-      // The wider read — soft-deleted accounts included — so a deleted account
-      // is told apart from one that is gone.
+      // The wider read: soft-deleted accounts included.
       const known = await this.deps.customerAccounts.findByIds(page);
-      const live = new Set(
-        known.filter((account) => account.deletedAt === null && account.anonymizedAt === null).map((account) => account.id),
-      );
-      const gone = page.filter((id) => !live.has(id));
+      const gone = known.filter((account) => account.deletedAt !== null && account.anonymizedAt === null).map((account) => account.id);
       if (gone.length > 0) erased += await this.deps.store.deleteForAccounts(gone);
       if (page.length < pageSize) return erased;
     }

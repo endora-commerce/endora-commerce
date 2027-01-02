@@ -53,4 +53,104 @@ export interface SanctionedContractBreak {
 }
 
 /** Keyed by contract-surface entry id, e.g. `port:organizationWritePort#create`. */
-export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContractBreak>> = {};
+export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContractBreak>> = {
+  'port:paymentOrderStatusRegistry': {
+    base: 'v0.118.1',
+    finding: 'frozen-contract-changed',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:paymentOrderStatusRegistry#list': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:paymentOrderStatusRegistry#has': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:paymentOrderStatusRegistry#assertValid': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:shippingOrderStatusRegistry': {
+    base: 'v0.118.1',
+    finding: 'frozen-contract-changed',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:shippingOrderStatusRegistry#list': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:shippingOrderStatusRegistry#has': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:shippingOrderStatusRegistry#assertValid': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
+  },
+  'port:orderCommandPort#addComment': {
+    base: 'v0.118.1',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-119-0-order-status-registry',
+    why:
+      'Issue #3976: an automatic status move that could not be made leaves an internal order note, a second ' +
+      '`OrderCommentSystemNote` kind, so the comment `addComment` returns can carry it. Under D-307 ' +
+      '(breaking changes while adoption is low, until 2027-01-31) the note becomes a union on `kind` in ' +
+      'this release.',
+  },
+};
