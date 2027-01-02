@@ -124,7 +124,12 @@ describe('the daily run for modules that are off (#3915)', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it.each([new Error('boom'), new ModuleDisabledError('bell')])('logs a pass that fails (%s) and runs the others', async (failure) => {
+  it.each([
+    [new Error('Key (email)=(ann@example.test) already exists'), 'Error'],
+    [Object.assign(new Error('Key (email)=(ann@example.test) already exists'), { code: '23505' }), '23505'],
+    [Object.assign(new TypeError('no'), { code: '550 <ann@example.test>' }), 'TypeError'],
+    [new ModuleDisabledError('bell'), 'MODULE_DISABLED'],
+  ])('logs a pass that fails (%s) by a code, never by the text of the error, and runs the others', async (failure, reason) => {
     const other = vi.fn(async () => undefined);
     const { passes, log } = compose({
       widgets: (ctx) =>
@@ -141,7 +146,7 @@ describe('the daily run for modules that are off (#3915)', () => {
     await passes.runWhileOff();
     expect(other).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(log.warn.mock.calls[0]![0]).toMatchObject({ pass: 'rows', error: failure.message });
+    expect(log.warn.mock.calls[0]![0]).toEqual({ module: 'widgets', pass: 'rows', reason });
   });
 
   it('carries the run past an account that fails, names it, and says once how many failed', async () => {
@@ -152,7 +157,7 @@ describe('the daily run for modules that are off (#3915)', () => {
           pass({
             accounts: offering('a', 'b', 'c'),
             erase: async (id) => {
-              if (id === 'b') throw new Error('locked');
+              if (id === 'b') throw Object.assign(new Error('the row of ann@example.test is locked'), { code: '55P03' });
               erased.push(id);
             },
           }),
@@ -162,7 +167,7 @@ describe('the daily run for modules that are off (#3915)', () => {
     await passes.runWhileOff();
     expect(erased).toEqual(['a', 'c']);
     expect(log.warn.mock.calls.map(([details]) => details)).toEqual([
-      expect.objectContaining({ customerAccountId: 'b', error: 'locked' }),
+      ({ module: 'widgets', pass: 'rows', customerAccountId: 'b', reason: '55P03' }),
       expect.objectContaining({ failed: 1 }),
     ]);
   });
@@ -218,8 +223,11 @@ describe('one account at once, for a subscriber', () => {
     expect(await handle.runFor('a')).toBe('done');
     expect(await handle.runFor('b')).toBe('idle');
     expect(scopes).toEqual(['system']);
-    erase.mockRejectedValueOnce(new Error('locked'));
-    await expect(handle.runFor('a')).rejects.toThrow('locked');
+    // The event bus logs the text of what a subscriber throws.
+    erase.mockRejectedValueOnce(Object.assign(new Error('the row of ann@example.test is locked'), { code: '55P03' }));
+    const error = await handle.runFor('a').catch((caught: unknown) => caught as Error);
+    expect(String(error)).toMatch(/was not erased: 55P03/);
+    expect(String(error)).not.toContain('ann@example.test');
     presence({ deactivated: ['widgets'] });
     expect(await handle.runFor('a')).toBe('absent');
   });
@@ -302,7 +310,7 @@ describe('the ports a pass names', () => {
     await passes.runWhileOff();
     expect(heard).toEqual([{ moduleId: 'widgets', customerAccountId: 'a' }, 'nobody']);
     expect(erasureCaller()).toBeUndefined();
-    expect(log.warn.mock.calls[0]![0]).toMatchObject({ customerAccountId: 'a', error: expect.stringContaining("'bellPort.wipe', which 'bell' does not grant") });
+    expect(log.warn.mock.calls[0]![0]).toMatchObject({ customerAccountId: 'a', reason: expect.stringContaining("'bellPort.wipe', which 'bell' does not grant") });
   });
 
   it('grants no method in a composition without declarations', async () => {
@@ -323,7 +331,7 @@ describe('the ports a pass names', () => {
     presence();
     await handle.runOnce();
     expect(forget).not.toHaveBeenCalled();
-    expect(log.warn.mock.calls[0]![0]).toMatchObject({ error: expect.stringContaining("'bellPort.forget', which 'bell' does not grant") });
+    expect(log.warn.mock.calls[0]![0]).toMatchObject({ reason: expect.stringContaining("'bellPort.forget', which 'bell' does not grant") });
   });
 
   it('refuses a port the pass did not name', async () => {
@@ -333,7 +341,7 @@ describe('the ports a pass names', () => {
     });
     presence({ deactivated: ['widgets'] });
     await passes.runWhileOff();
-    expect(log.warn.mock.calls[0]![0]).toMatchObject({ error: expect.stringContaining('does not name') });
+    expect(log.warn.mock.calls[0]![0]).toMatchObject({ reason: expect.stringContaining('does not name') });
   });
 });
 
@@ -430,7 +438,7 @@ describe('the pages of accounts', () => {
     const { passes, log } = compose({ widgets: (ctx) => void ctx.erasurePass(pass({ accounts: async () => ({ accounts: [], next: 'row 1' }) })) });
     presence({ deactivated: ['widgets'] });
     await passes.runWhileOff();
-    expect(log.warn.mock.calls[0]![0]).toMatchObject({ error: expect.stringContaining('does not go on') });
+    expect(log.warn.mock.calls[0]![0]).toMatchObject({ reason: expect.stringContaining('does not go on') });
   });
 });
 
@@ -478,7 +486,7 @@ describe('which accounts are handed over', () => {
   it('none when the customers side does not answer', async () => {
     const { erased, warned } = await erasedOf({ findByIds: () => Promise.reject(new Error('no database')) }, {}, 'a');
     expect(erased).toEqual([]);
-    expect(warned).toEqual([expect.objectContaining({ error: 'no database' })]);
+    expect(warned).toEqual([expect.objectContaining({ reason: 'Error' })]);
   });
 });
 
