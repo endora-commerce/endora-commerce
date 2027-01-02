@@ -380,8 +380,16 @@ Przejście wskazujące nieistniejący status nadal daje `VALIDATION_FAILED`.
 przejście, dla którego nie skonfigurowano krawędzi, albo przejście ze statusu końcowego, uruchamia
 **zabezpieczenia wstępne** z możliwością zablokowania (`onOrderTransitionGuard`), a następnie
 emituje zdarzenia według szablonu (niżej). Zdarzenia płatności i wysyłki wywołują automatyczne
-przejścia przez `OrderStatusRegistry` (kolumny `statusOn*` odwołują się do tych kodów statusów);
-`payment_status` pozostaje polem pochodnym, drugorzędnym.
+przejścia do statusu wskazanego w kolumnie `statusOn*` metody — jednego ze skonfigurowanych
+statusów, które `OrderReadPort.listStatusDefinitions()` podaje formularzom metod w kolejności cyklu
+życia; `payment_status` pozostaje polem pochodnym, drugorzędnym.
+
+Gdy takiego przejścia nie da się wykonać — bo status już nie istnieje albo żadna skonfigurowana
+ścieżka nie prowadzi do niego z bieżącego statusu zamówienia — zamówienie pozostaje w swoim
+statusie, a do jego historii trafia wewnętrzna notatka wskazująca status, metodę i status, w którym
+zamówienie pozostaje. Powstaje raz dla danego zamówienia, źródła, statusu docelowego i statusu
+wyjściowego, nigdy gdy zamówienie jest już dalej niż status docelowy albo w statusie końcowym, i
+nigdy nie jest pokazywana kupującemu ani wysyłana e-mailem.
 
 Zamówienie z sumą 0 jest składane od razu ze statusem sukcesu swojej metody płatności, więc o ten
 pierwszy krok żadne zabezpieczenie wstępne nie jest pytane (zgłoszenie #3575).

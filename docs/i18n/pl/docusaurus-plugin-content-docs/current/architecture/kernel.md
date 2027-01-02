@@ -396,18 +396,12 @@ nie `isPresent`: ten rejestr to punkt rozszerzenia, przez który moduł nakładk
 dodaje typ, więc `ownerModule` może być stringiem, którego nie deklaruje żaden manifest, a
 utożsamienie „nieznanego identyfikatora” z „nieobecnym” usunęłoby cały punkt rozszerzenia.
 
-Dwa rejestry statusów zamówień — `payment_methods:paymentOrderStatusRegistry` i jego bliźniak w
-`delivery_methods` — deklarują **respektowanie**, bo nie ma tu czego pomijać. Rejestr skutków
-klasyfikuje je jako punkty wpięcia, bo `payments` i `shipments` odczytują je ponad granicą modułu,
-ale żaden moduł niczego do nich nie dodaje: zbiór opcji to `orderStatusSchema`, ustalony w czasie
-kompilacji. Odczyty są zabezpieczeniami, a nie elementami interfejsu — `has` jest wywoływane, zanim
-zamówienie zostanie przeniesione do statusu wskazanego przez rozliczenie — więc pomijanie
-zostawiłoby opłacone lub wysłane zamówienie po cichu w starym statusie, a każdy kod w tabeli to
-status, w którym są już działające zamówienia. Ta zasada wynika ze struktury, a nie z obietnicy:
-klasa nie przyjmuje żadnej informacji o obecności, więc nie da się sprawić, by jakikolwiek odczyt
-pominął status, bez wcześniejszej zmiany zasady. To, co operator traci, wyłączając te moduły,
-opisano tam, gdzie trzeba — każdy moduł zamyka swój katalog we własnym punkcie rozszerzenia, a
-`orders` deklaruje zdanie, które wyświetli okno potwierdzenia.
+Były tu kiedyś dwa rejestry statusów zamówień, `payment_methods:paymentOrderStatusRegistry` i jego
+bliźniak w `delivery_methods`, deklarujące **respektowanie**, bo nic do nich nie dodawano. Już ich
+nie ma: statusy, które może wskazać metoda płatności lub dostawy, to statusy skonfigurowane w
+sklepie, a oba moduły pobierają je z `orders` przez `OrderReadPort.listStatusDefinitions()`,
+zadeklarowane jako krawędź `degrades-without` do `orders`. Nie zostało nic, dla czego trzeba by
+deklarować zasadę punktu wpięcia.
 
 ## Punkty decyzyjne {#policy-points}
 

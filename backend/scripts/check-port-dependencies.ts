@@ -1131,17 +1131,6 @@ export const CONTRIBUTION_POLICY_STATED: Readonly<Record<string, 'skip' | 'honou
   // it is unavailable (issue #96).
   'payment_methods:paymentAdapterRegistry': 'skip',
   'delivery_methods:shippingAdapterRegistry': 'skip',
-  // Honoured, and the entry says so because there is nothing to skip: neither
-  // order-status registry holds a contributed entry at all. The option set is
-  // `orderStatusSchema`, fixed at compile time, and the cross-module reads are
-  // guards — `payments` and `shipments` ask `has` before moving an order into
-  // the status a settlement names. A skip would leave a paid or shipped order
-  // silently in its old status, and every code in the table is one live orders
-  // are already in. The buyer-facing consequence of the owning module being off
-  // is carried by that module's own catalogue seam and by `orders`' declared
-  // sentence, not here (issue #129).
-  'payment_methods:paymentOrderStatusRegistry': 'honour',
-  'delivery_methods:shippingOrderStatusRegistry': 'honour',
   // Skipped: a surface. A configuration type is what the credentials screen
   // offers to configure and what a write is validated against, so a capability
   // an operator switched off is neither offered nor creatable. The descriptor

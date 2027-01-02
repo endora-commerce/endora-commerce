@@ -2,14 +2,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ConfigurationTypeDescriptor } from '@endora-commerce/contracts';
-import { orderStatusSchema } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { CONTRIBUTION_POLICY_STATED } from '../../../scripts/check-port-dependencies.js';
 import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import { ConfigurationTypeRegistry } from '../../../../packages/modules/credentials/src/backend/services/configuration-type-registry.js';
-import { EnumOrderStatusRegistry as PaymentOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
-import { EnumOrderStatusRegistry as ShippingOrderStatusRegistry } from '../../../../packages/modules/delivery_methods/src/backend/services/order-status-registry.port.js';
 import { AssetReferenceRegistry } from '../../../../packages/modules/assets_library/src/backend/services/reference-registry.js';
 import { CmsReferenceRegistry } from '../../../../packages/modules/cms/src/backend/services/cms-reference-registry.js';
 import { EmailBlockRendererRegistry } from '../../../../packages/modules/email/src/backend/services/email-block-renderer-registry.js';
@@ -209,45 +206,14 @@ describe('the imported contribution seams carry the presence probe', () => {
 });
 
 /**
- * The three registries issue #129 drained out of `REGISTRY_POLICIES_UNSTATED`.
- *
- * They did not get one answer, because they are not one shape. The two
- * order-status registries hold no contributed entry at all — their option set is
- * the `orderStatusSchema` enum, fixed at compile time — so there is nothing an
- * absent owner could have pushed and nothing a filter could drop; honouring is
- * the only policy the class can implement, and the reads are guards that stop a
- * live order being moved into a status that does not exist. The configuration
- * types are the opposite: three modules push a descriptor each, the descriptor
- * carries its `ownerModule`, and offering to configure a capability the operator
- * switched off is precisely the surface Principle XVII closes.
+ * The registries issue #129 drained out of `REGISTRY_POLICIES_UNSTATED`. The two
+ * order-status registries it honoured are gone (issue #3976): the statuses a
+ * method may name are `orders`' own, read through `OrderReadPort`, so there is
+ * no registration left to state a policy for. The configuration types remain:
+ * three modules push a descriptor each, the descriptor carries its
+ * `ownerModule`, and offering to configure a capability the operator switched
+ * off is precisely the surface Principle XVII closes.
  */
-const ORDER_STATUS_SEAMS = [
-  { owner: 'payment_methods', name: 'paymentOrderStatusRegistry' },
-  { owner: 'delivery_methods', name: 'shippingOrderStatusRegistry' },
-] as const;
-
-describe('the order-status registries — honoured, because there is nothing to skip', () => {
-  it.each(ORDER_STATUS_SEAMS)('$owner states an honour policy for $name', ({ owner, name }) => {
-    expect(CONTRIBUTION_POLICY_STATED[`${owner}:${name}`]).toBe('honour');
-  });
-
-  it.each([
-    { label: 'payment_methods', registryClass: PaymentOrderStatusRegistry },
-    { label: 'delivery_methods', registryClass: ShippingOrderStatusRegistry },
-  ])('$label takes no presence input, so no read can drop a status', (seam) => {
-    // The policy made structural rather than promised: a constructor with no
-    // presence probe cannot be given one without changing the stated policy, and
-    // a skip filter with nothing to consult cannot be written. An order sitting
-    // in `shipment_sent` stays nameable while the module holding the registry is
-    // off, which is the outcome the alternative would break.
-    expect(seam.registryClass.length).toBe(0);
-
-    const registry = new seam.registryClass();
-    expect(registry.list().map((option) => option.code)).toEqual([...orderStatusSchema.options]);
-    for (const code of orderStatusSchema.options) expect(registry.has(code)).toBe(true);
-  });
-});
-
 describe('ConfigurationTypeRegistry — an absent contributor’s type is skipped', () => {
   const OWNER = 'pim_ergonode';
 

@@ -42,15 +42,18 @@ holding the `delivery_methods` codes grants nothing on the sales-channel screens
 | `GET /api/v1/delivery-methods` | anon | — | Eligible methods for the storefront checkout (active ∩ sales-channel ∩ Organization allow-list ∩ adapter registered ∩ `validateUseOnStorefront`) |
 | `GET /api/v1/admin/delivery-methods` | admin | `delivery_methods:read` | Full list with adapter, status mappings, sales channels, renderer key, and `availability` — whether checkout can offer the method and which module decides it |
 | `GET /api/v1/admin/delivery-methods/adapters` | admin | `delivery_methods:read` | The adapters a method may be bound to: `{ key, ownerModule }` for every registered adapter whose module is switched on |
+| `GET /api/v1/admin/delivery-methods/order-statuses` | admin | `delivery_methods:read` | The shop's order statuses for the `statusOn*` selectors: `{ data: [{ code, name, defaultName, isTerminal }] }` in lifecycle order, `name` holding every language the shop named the status in. `503 ORDER_STATUSES_UNAVAILABLE` while they cannot be read |
 | `GET /api/v1/admin/delivery-methods/sales-channels` | admin | `delivery_methods:read` | The sales channels a method may be assigned to — `{ id, code, name, active }` for every channel, inactive ones included |
 | `PUT /api/v1/admin/delivery-methods/:code` | admin | `delivery_methods:write` | Upsert by code (name, cost/`price`, `adapter`, status, `statusOnSuccess`/`statusOnFailure`, sales channels) |
 | `DELETE /api/v1/admin/delivery-methods/:id` | admin | `delivery_methods:write` | Hard delete (guarded: rejected with `409 DELIVERY_METHOD_IN_USE` when a `Shipment` references the method — set status `inactive` instead — and with `409 DELIVERY_METHOD_USAGE_UNKNOWN` while the `shipments` module is off) |
 
-The admin status selectors read their options from `GET /api/v1/admin/order-statuses`
-(owned by the payment-methods admin routes; shared `OrderStatusRegistry`). That
-route is gated `payment_methods:read` **or** `delivery_methods:read` — an any-of
-over the two editors that read it, so the code that opens this screen also opens
-its status selectors.
+The admin status selectors read their options from this module's own
+`GET /api/v1/admin/delivery-methods/order-statuses` (the statuses configured in the
+orders module — see [Order statuses](#order-statuses)), gated on the same
+`delivery_methods:read` that opens this screen. They used to read the payment-methods
+module's `GET /api/v1/admin/order-statuses`, so switching that module off left this
+form with no statuses; that route stays, gated `payment_methods:read` **or**
+`delivery_methods:read`.
 
 ## Sales channels
 
@@ -154,14 +157,48 @@ documentation), `status` (`active`/`inactive`),
 shipment generation succeeds/fails). There is **no** `statusOnPending` and no
 `kind` column — a shipping method is identified by its `adapter` alone.
 
-`statusOnSuccess` / `statusOnFailure` reference Order statuses resolved through
-the `OrderStatusRegistry` port (enum-backed by the order `status` enum until the
-Orders module ships a configurable registry). Seed defaults: `shipped` /
-`in_fulfilment`.
+`statusOnSuccess` / `statusOnFailure` reference the Order statuses configured in the
+orders module, checked on save through `OrderReadPort.listStatusDefinitions()`.
+Defaults for a new method: `shipment_sent` / `processing`.
 
 Sales-channel scoping reuses the generic `SalesChannelMembershipService`
 (`'delivery-method'`); per-Organization availability reuses
 `OrganizationRestrictionService` (`'delivery_method'`, opt-out blocklist).
+
+## Order statuses {#order-statuses}
+
+The two order-status pickers offer the statuses configured for orders in this shop, in their
+lifecycle order and under the names the shop gives them in the admin's language — a status the
+shop added included — and the list of methods names each method's statuses the same way. The
+form says it in one sentence: stock, credit and the withdrawal period follow the sent,
+completed and cancelled statuses, so a status of your own does not trigger them. To cancel an
+order, use the built-in *Cancelled* status: a status of your own does not release stock or credit,
+and the customer can still be asked to pay.
+
+- **A save checks what it changes against that list.** A status sent that differs from the
+  stored one must be one the shop has; otherwise the save is refused with
+  `422 VALIDATION_FAILED`, and `details` names the field (`statusOnSuccess` or
+  `statusOnFailure`). A new method with no status chosen gets `shipment_sent` /
+  `processing`, and is refused the same way — the sentence naming the default — if the shop
+  has deleted either. The sentence is in the reader's language.
+- **A deleted status stays visible and blocks nothing else.** A method that stores a status
+  the shop has since deleted shows *Deleted status (`code`)* in that picker, with a warning
+  under it, and the list of methods marks it *Uses a deleted order status*. A save that
+  sends that status back unchanged, or sends none, is not refused for it, but a shipment
+  cannot move an order there until you choose another status.
+- **A method an adapter installs keeps the statuses the adapter names.** A carrier module's
+  install step writes its method without this check and never swaps a status for another;
+  one the shop does not have is marked in the list as above.
+- **A shipment that cannot move its order leaves a note.** When a shipment is recorded and
+  the order cannot be moved to the status the method names — the status no longer exists, or
+  the order's lifecycle does not lead there from where the order is — the order stays where
+  it is, and the order's history gets an internal note saying so. The note is written once
+  per order, method status and starting status; it is not written when the order is already
+  past that status. Buyers never see it, and no e-mail is sent about it.
+- **While the statuses cannot be read**, the status list answers
+  `503 ORDER_STATUSES_UNAVAILABLE`, the pickers are disabled and show the stored codes as
+  they are, and a save that changes no status still goes through. A save that sends a
+  changed one is refused with the same code and `details.code: "change_status"`.
 
 ## Choosing the adapter
 
