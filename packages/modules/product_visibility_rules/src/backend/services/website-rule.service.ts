@@ -436,7 +436,7 @@ export class WebsiteRuleService {
    * The apply job: write the confirmed preview's snapshot with the governor token, a batch per
    * transaction; each processed row is deleted with its batch, so a retried job continues where it
    * stopped. A join for a product no longer live is skipped (FR-079); a row whose channel is no
-   * longer governed by this rule (detached, channel deleted) is skipped. Each batch checks the pass's
+   * longer governed by this rule, or is at another version of it, is skipped. Each batch checks the pass's
    * `fence` first (FR-108): a fenced batch writes and deletes nothing, so a later pass applies it.
    */
   async applyPreview(previewId: string, fence: WebsiteRulePassFence): Promise<{ applied: number }> {
@@ -462,9 +462,10 @@ export class WebsiteRuleService {
         await fence.assertCurrent(tx);
         let changed = 0;
         const applied = await this.#appliedVersion(tx, channelId, ruleId);
-        if (applied !== null) {
+        // A later change of the rule has a snapshot of its own: this one's rows only go.
+        if (applied === version) {
           const ids = (op: 'join' | 'leave') => rows.filter((row) => row.op === op && (op === 'leave' || live.has(row.product_id))).map((row) => row.product_id);
-          changed += await this.#writeMany(tx, channelId, ids('join'), 'join', ruleId, applied === version);
+          changed += await this.#writeMany(tx, channelId, ids('join'), 'join', ruleId);
           changed += await this.#writeMany(tx, channelId, ids('leave'), 'leave', ruleId);
         }
         await tx.getConnection().execute(
@@ -647,7 +648,8 @@ export class WebsiteRuleService {
    * nothing). The clock only bounds the read, so marks taken meanwhile wait for the next round.
    *
    * A fenced batch (FR-108) throws before the marks it read are deleted, so they stay for the next
-   * pass.
+   * pass. Marks evaluated while a rule changed stay too, and the next round evaluates them under
+   * the new conditions (#3649).
    */
   async evaluateMarked(fence: WebsiteRulePassFence): Promise<{ evaluated: number; changed: number }> {
     const em = this.#em();
@@ -665,6 +667,7 @@ export class WebsiteRuleService {
       const governed = await this.governedChannels();
       if (governed.length > 0) {
         changed += await this.#reconcile(governed, ids, fence);
+        if (!sameRules(governed, await this.governedChannels())) continue;
         evaluated += ids.length;
       }
       await em.getConnection().execute(
@@ -819,6 +822,7 @@ export class WebsiteRuleService {
   /**
    * Re-evaluate `productIds` on every governed channel and apply the difference, each batch behind
    * the pass's `fence` (FR-108): checked first, before anything is read or written on the batch.
+   * A batch evaluated under an earlier version of the rule writes nothing.
    */
   async #reconcile(governed: readonly GovernedChannel[], productIds: readonly string[], fence: WebsiteRulePassFence): Promise<number> {
     const context = await this.#context(governed.map((g) => g.definition));
@@ -833,10 +837,11 @@ export class WebsiteRuleService {
         changed += await this.#inTransaction(async (tx) => {
           await fence.assertCurrent(tx);
           const applied = await this.#appliedVersion(tx, g.salesChannelId, g.productRuleId);
-          if (applied === null) return 0;
+          // The rule changed since the products were evaluated, or governs the channel no more (#3649).
+          if (applied !== g.ruleVersion) return 0;
           const ids = (op: 'join' | 'leave') => batch.filter(([, o]) => o === op).map(([productId]) => productId);
           return (
-            (await this.#writeMany(tx, g.salesChannelId, ids('join'), 'join', g.productRuleId, applied === g.ruleVersion)) +
+            (await this.#writeMany(tx, g.salesChannelId, ids('join'), 'join', g.productRuleId)) +
             (await this.#writeMany(tx, g.salesChannelId, ids('leave'), 'leave', g.productRuleId))
           );
         });
@@ -901,9 +906,9 @@ export class WebsiteRuleService {
    * kernel's batch mutator (R-11: a rule attach moves tens of thousands), and their
    * admissions-ledger rows (N2): a join records each admitted product's effective channel status
    * (read for the whole batch, on the admitting transaction), a leave deletes the rows. A product
-   * that cannot join (its URL key is another's there) is left off and logged, and listed while
-   * `current`: the rule did not change since the products were evaluated. Answers how many
-   * memberships changed.
+   * that cannot join (its URL key is another's there) is left off, logged and listed. The caller
+   * has read, on `tx`, that the rule is at the version the products were evaluated under. Answers
+   * how many memberships changed.
    */
   async #writeMany(
     tx: EntityManager,
@@ -911,7 +916,6 @@ export class WebsiteRuleService {
     productIds: readonly string[],
     op: 'join' | 'leave',
     ruleId: string,
-    current = false,
   ): Promise<number> {
     if (productIds.length === 0) return 0;
     const options = { em: tx, governorToken: this.deps.governor.token(), source: websiteRuleAuditSource(ruleId) };
@@ -920,7 +924,7 @@ export class WebsiteRuleService {
       // Read ahead of the join: it is on a connection of its own, and the join may hold the channel.
       const statusOf = new Map((await this.deps.products().findByIds(productIds)).map(({ id, status }) => [id, status]));
       const { changedIds, admissionRefusals = [] } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
-      if (current) await this.#recordLeftOff(tx, channelId, productIds, admissionRefusals);
+      await this.#recordLeftOff(tx, channelId, productIds, admissionRefusals);
       if (admissionRefusals.length > 0) {
         this.deps.log?.warn(
           {
@@ -1086,6 +1090,13 @@ export class WebsiteRuleService {
     }
     return out;
   }
+}
+
+/** Whether every channel of `before` is still governed by the same version of the same rule. */
+function sameRules(before: readonly GovernedChannel[], after: readonly GovernedChannel[]): boolean {
+  const key = (g: GovernedChannel) => `${g.salesChannelId}|${g.productRuleId}|${g.ruleVersion}`;
+  const now = new Set(after.map(key));
+  return before.every((g) => now.has(key(g)));
 }
 
 type ChannelStatus = 'active' | 'inactive';
