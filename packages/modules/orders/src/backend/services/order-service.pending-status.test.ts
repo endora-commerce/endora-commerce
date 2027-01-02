@@ -71,6 +71,31 @@ describe('OrderService — the pending status a payment method names (#3976)', (
     expect(await serviceWith(seeded).resolvePendingStatus(undefined)).toBeUndefined();
   });
 
+  // Review point 2 — a method saved before the save refused a final pending
+  // status would otherwise place orders straight into it, past the transitions
+  // that move stock and credit.
+  it('falls back (undefined) for a final status, seeded or the shop’s own', async () => {
+    const withShopFinal = new OrderStatusGraph(
+      [
+        ...seeded.statuses,
+        {
+          code: 'written_off',
+          name: { en: 'Written off' },
+          defaultName: 'Written off',
+          isInitial: false,
+          isTerminal: true,
+          isSystem: false,
+          weight: 90,
+          color: '#64748b',
+        },
+      ],
+      seeded.transitions,
+    );
+    expect(await serviceWith(seeded).resolvePendingStatus('completed')).toBeUndefined();
+    expect(await serviceWith(seeded).resolvePendingStatus('cancelled')).toBeUndefined();
+    expect(await serviceWith(withShopFinal).resolvePendingStatus('written_off')).toBeUndefined();
+  });
+
   it('reads the graph at placement, not when the service is built', async () => {
     const statusGraph = vi.fn(async () => seeded);
     const service = new OrderService(

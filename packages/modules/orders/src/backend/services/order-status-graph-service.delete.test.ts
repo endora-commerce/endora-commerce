@@ -2,6 +2,8 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
 import type { OrderStatusInUseReference } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { LockMode } from '@mikro-orm/core';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { OrderStatusGraphService } from './order-status-graph-service.js';
 
@@ -25,9 +27,14 @@ const PACKED = {
 
 function rig(references: OrderStatusInUseReference[], orderCount = 0) {
   const removed: unknown[] = [];
+  const statusReads: unknown[] = [];
   let flushed = false;
   const em = {
-    findOne: async (entity: unknown) => (entity === OrderStatus ? { ...PACKED } : null),
+    findOne: async (entity: unknown, _where: unknown, options?: unknown) => {
+      if (entity !== OrderStatus) return null;
+      statusReads.push(options);
+      return { ...PACKED };
+    },
     count: async () => orderCount,
     find: async () => [],
     remove: (what: unknown) => {
@@ -44,7 +51,28 @@ function rig(references: OrderStatusInUseReference[], orderCount = 0) {
       return references;
     },
   });
-  return { service, removed, asked, flushed: () => flushed };
+  return { service, removed, asked, statusReads, flushed: () => flushed };
+}
+
+/** The rig inside a Command, as the composition runs a delete. */
+function rigInACommand() {
+  const statusReads: unknown[] = [];
+  const em = {
+    findOne: async (entity: unknown, _where: unknown, options?: unknown) => {
+      if (entity !== OrderStatus) return null;
+      statusReads.push(options);
+      return { ...PACKED };
+    },
+    count: async () => 0,
+    find: async () => [],
+    remove: () => {},
+  } as unknown as EntityManager;
+  const commandBus = {
+    run: async (command: { run: (ctx: { em: EntityManager }) => Promise<{ result: unknown }> }) =>
+      (await command.run({ em })).result,
+  } as unknown as CommandBus;
+  const service = new OrderStatusGraphService(() => em, commandBus, { findReferences: async () => [] });
+  return { service, statusReads };
 }
 
 const TRANSFER_SUCCESS: OrderStatusInUseReference = {
@@ -110,5 +138,16 @@ describe('OrderStatusGraphService.deleteStatus — method references (issue #397
 
     expect(error.code).toBe('ORDER_STATUS_IN_USE');
     expect(error.details).toEqual({ statusCode: 'packed', orderCount: 2 });
+  });
+
+  // Review point 1 — a delete and a placement at the same moment cannot both
+  // win: the placement holds the status it writes until it commits, so the
+  // delete takes the row before it counts the orders in it, and waits for it.
+  it('takes the status row for the delete before it counts the orders in it', async () => {
+    const { service, statusReads } = rigInACommand();
+
+    await service.deleteStatus('packed');
+
+    expect(statusReads).toEqual([{ lockMode: LockMode.PESSIMISTIC_WRITE }]);
   });
 });
