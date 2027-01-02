@@ -55,9 +55,9 @@ function renderPage(permissions: string[] = ['*'], path = '/document-templates')
 const section = (code: string): HTMLElement => screen.getByTestId(`document-type-${code}`);
 
 /** Opens a row's action menu; Radix opens on pointer-down. */
-async function openRowMenu(name: string, within_: HTMLElement | null = null): Promise<HTMLElement> {
+async function openRowMenu(name: string, root: HTMLElement | null = null): Promise<HTMLElement> {
   const label = `Actions for ${name}`;
-  const trigger = within_ ? within(within_).getByRole('button', { name: label }) : await screen.findByRole('button', { name: label });
+  const trigger = root ? within(root).getByRole('button', { name: label }) : await screen.findByRole('button', { name: label });
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
   return screen.findByRole('menu');
 }
