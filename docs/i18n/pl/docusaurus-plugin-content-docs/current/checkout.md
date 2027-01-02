@@ -12,6 +12,11 @@ kupon i dodaje komentarz, a potem składa zamówienie. Po powodzeniu koszyk otrz
 go jako *New*), a kupujący trafia na **stronę sukcesu**; po błędzie koszyk pozostaje bez zmian, a
 kupujący trafia na **stronę błędu** z przyciskiem ponowienia.
 
+Jako adres do faktury pracownik firmy, który może zarządzać jej adresami, może też wybrać **adres
+siedziby** firmy, o ile jest on kompletny, sklep obsługuje jego kraj i nie ma go jeszcze w książce
+adresowej. Nigdy nie jest wybrany z góry. Złożenie zamówienia zapisuje go w książce adresowej firmy,
+tak jak nowy adres.
+
 Ta strona opisuje dwie rzeczy, które operator najczęściej musi skonfigurować: **numer zamówienia
 widoczny dla klienta** oraz **listy dostępnych metod**. Autorom sklepów opisuje też **sekcje kasy**,
 które moduł dodaje do strony.

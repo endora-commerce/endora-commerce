@@ -49,8 +49,9 @@ się wtedy nie zmienia.
   albo z powodu uprawnienia odebranego przed wykonaniem — zapisuje `prompt_action.refused`. Te wpisy
   nazywają to, co się zmieniło — status, zmienione pola, liczbę operacji, narzędzia, dostawcę i
   model — i nigdy nie zapisują polecenia, wartości operacji ani treści odmowy; te zostają przy
-  żądaniu. Wykonania i zakończenia pojawiają się też na karcie Recent Activity na pulpicie, pod
-  tytułem „prompt action”.
+  żądaniu. Wykonania i zakończenia pojawiają się też na karcie Recent Activity na pulpicie.
+  Administrator, który wysłał polecenie, widzi tam jego pierwsze 80 znaków; pozostali widzą „prompt
+  action”, tak samo jak wszyscy, gdy ten moduł jest wyłączony.
 
 ## Konfiguracja (administrator platformy)
 
