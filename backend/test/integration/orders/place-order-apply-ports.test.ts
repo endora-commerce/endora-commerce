@@ -168,6 +168,7 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
     const invoicesBefore = await h.em().count(Invoice, {});
     const service = buildService({
       cartPlacementApply: {
+        inTurn: (place) => place(),
         readActiveForPlacement: async () => {
           throw new ModuleDisabledError('carts');
         },

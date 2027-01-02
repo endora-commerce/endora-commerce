@@ -252,6 +252,9 @@ buyer can order again.
   10 seconds. An added product then goes into the next cart. After 10 seconds the
   change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
   nothing is saved. Reading the cart never waits.
+- **Many orders at the same time** are placed in turn. An order that waited 10 seconds
+  is refused with `409 VERSION_CONFLICT` (`details.code: 'checkout_busy'`): nothing was
+  ordered or charged, the cart is unchanged, and the buyer can try again.
 
 ## What checkout keeps after a refused order
 

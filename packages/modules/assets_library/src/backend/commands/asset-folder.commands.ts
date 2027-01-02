@@ -102,11 +102,13 @@ export function makePatchFolderCommand(
       if (patch.parentId !== undefined && patch.parentId !== f.parentId) {
         // Cycle prevention: walk ancestors of the proposed parent.
         if (patch.parentId !== null) {
-          if (patch.parentId === id) {
+          // The rows' own ids are compared: the two the request names may be
+          // spelled in another letter case, which the database reads as the same.
+          let cursor: string | null = patch.parentId.toLowerCase();
+          if (cursor === f.id) {
             throw new HttpError(422, ERROR_CODES.ASSET_FOLDER_CYCLE, 'A folder cannot be its own parent.');
           }
-          const seen = new Set<string>([id]);
-          let cursor: string | null = patch.parentId;
+          const seen = new Set<string>([f.id]);
           while (cursor) {
             if (seen.has(cursor)) {
               throw new HttpError(422, ERROR_CODES.ASSET_FOLDER_CYCLE, 'Cannot move a folder into its own subtree.');
@@ -201,8 +203,10 @@ export function makeDeleteFolderCommand(
           a.deletedAt = now;
           a.purgeAfterAt = purgeAt;
         }
-        for (const a of rehomed) a.folderId = parentId;
         const folders = await collectSubtreeFolders(em, id);
+        // In a tree that runs in a circle the parent is deleted too.
+        const home = folders.some((sub) => sub.id === parentId) ? null : parentId;
+        for (const a of rehomed) a.folderId = home;
         for (const sub of folders) {
           em.remove(sub);
         }
@@ -251,19 +255,10 @@ export function makeDeleteFolderCommand(
   };
 }
 
-/** The folder and every folder under it, at any depth. */
+/** The folder and every folder under it, at any depth, each once, even where the tree runs in a circle. */
 export async function collectSubtreeFolderIds(em: EntityManager, rootId: string): Promise<string[]> {
-  const folderIds: string[] = [rootId];
-  const queue: string[] = [rootId];
-  while (queue.length > 0) {
-    const head = queue.shift()!;
-    const children = await em.find(AssetFolder, { parentId: head });
-    for (const c of children) {
-      folderIds.push(c.id);
-      queue.push(c.id);
-    }
-  }
-  return folderIds;
+  const root = rootId.toLowerCase();
+  return [root, ...(await collectSubtreeFolders(em, root)).map((folder) => folder.id)];
 }
 
 /** Every asset of the subtree, soft-deleted ones included. */
@@ -272,18 +267,20 @@ async function collectSubtreeAssets(em: EntityManager, rootId: string): Promise<
   return em.find(Asset, { folderId: { $in: folderIds } });
 }
 
-/** Every folder under the root, the root excluded. */
+/** Every folder under the root, the root excluded, each once. */
 async function collectSubtreeFolders(em: EntityManager, rootId: string): Promise<AssetFolder[]> {
+  const root = rootId.toLowerCase();
+  const seen = new Set<string>([root]);
   const acc: AssetFolder[] = [];
-  const queue: string[] = [rootId];
+  const queue: string[] = [root];
   while (queue.length > 0) {
-    const head = queue.shift()!;
-    if (head !== rootId) {
-      const cur = await em.findOne(AssetFolder, { id: head });
-      if (cur) acc.push(cur);
+    const children = await em.find(AssetFolder, { parentId: queue.shift()! });
+    for (const child of children) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      acc.push(child);
+      queue.push(child.id);
     }
-    const children = await em.find(AssetFolder, { parentId: head });
-    for (const c of children) queue.push(c.id);
   }
   return acc;
 }

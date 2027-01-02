@@ -273,6 +273,8 @@ export const manifest = defineModuleManifest({
     // boundary. The noun is a concurrent write the platform's error envelope
     // maps; no module owns the SQLSTATE.
     { code: 'TRANSACTION_CONFLICT' },
+    // No free database connection in time, at the same boundary.
+    { code: 'DATABASE_BUSY' },
 
     // T3 by D-122 — a noun with two claimants or none (9). Identical claimants
     // are the proof: `admin_users` and `customer_accounts` each own an account

@@ -87,7 +87,7 @@ describe('customers admin search provider — descriptor', () => {
 function record(over: Partial<CustomerAccountRecord>): CustomerAccountRecord {
   return {
     id: 'c1',
-    organizationId: 'org-a',
+    organizationId: '10000000-0000-4000-8000-00000000000a',
     email: 'a@example.com',
     firstName: 'A',
     lastName: 'B',
@@ -105,10 +105,10 @@ describe('searchCustomersForAdmin', () => {
       {
         accountSearch: { search },
         accounts: { findById: async () => null },
-        organizations: { findByIds: async () => [{ id: 'org-a', name: 'ACME' }] as never },
+        organizations: { findByIds: async () => [{ id: '10000000-0000-4000-8000-00000000000a', name: 'ACME' }] as never },
       },
       { text: 'a@', likeEscaped: 'a@', isUuid: false, fields: ['email'], limit: 5 },
-      { isPlatformAdmin: false, reach: { kind: 'allowed', organizationIds: ['org-a'] } },
+      { isPlatformAdmin: false, reach: { kind: 'allowed', organizationIds: ['10000000-0000-4000-8000-00000000000a'] } },
     );
     // Issue #305 — the owner's read is narrowed by the tenant filter, which is
     // the reach rule; no list of ids is passed beside it.
@@ -131,17 +131,17 @@ describe('searchCustomersForAdmin', () => {
     });
     const uuid = '0b8f6a3e-6a1f-4c1e-9d5b-1e2f3a4b5c6d';
     const q = { text: uuid, likeEscaped: uuid, isUuid: true, fields: ['name'], limit: 5 };
-    const inScope = { isPlatformAdmin: false, reach: { kind: 'allowed', organizationIds: ['org-a'] } } as const;
+    const inScope = { isPlatformAdmin: false, reach: { kind: 'allowed', organizationIds: ['10000000-0000-4000-8000-00000000000a'] } } as const;
     expect((await searchCustomersForAdmin(deps(record({ id: uuid })), q, inScope)).rows).toHaveLength(1);
     expect(
-      (await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: 'org-b' })), q, inScope)).rows,
+      (await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: '20000000-0000-4000-8000-00000000000b' })), q, inScope)).rows,
     ).toHaveLength(0);
     expect(
       (await searchCustomersForAdmin(deps(record({ id: uuid, anonymizedAt: new Date() })), q, inScope)).rows,
     ).toHaveLength(0);
     expect(
       (
-        await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: 'org-b' })), q, {
+        await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: '20000000-0000-4000-8000-00000000000b' })), q, {
           isPlatformAdmin: true,
         })
       ).rows,
@@ -149,9 +149,9 @@ describe('searchCustomersForAdmin', () => {
     // Issue #305 — a sales representative: every organization nobody else governs.
     const rep = {
       isPlatformAdmin: false,
-      reach: { kind: 'excluded', excludedOrganizationsQuery: { sql: 'select x from "reach"(?::uuid) as x', params: ['rep'] }, loadReach: async () => ({ excludedOrganizationIds: ['org-b'], assignedOrganizationIds: [] }) },
+      reach: { kind: 'excluded', excludedOrganizationsQuery: { sql: 'select x from "reach"(?::uuid) as x', params: ['rep'] }, loadReach: async () => ({ excludedOrganizationIds: ['20000000-0000-4000-8000-00000000000b'], assignedOrganizationIds: [] }) },
     } as const;
-    expect((await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: 'org-u' })), q, rep)).rows).toHaveLength(1);
-    expect((await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: 'org-b' })), q, rep)).rows).toHaveLength(0);
+    expect((await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: '30000000-0000-4000-8000-00000000000c' })), q, rep)).rows).toHaveLength(1);
+    expect((await searchCustomersForAdmin(deps(record({ id: uuid, organizationId: '20000000-0000-4000-8000-00000000000b' })), q, rep)).rows).toHaveLength(0);
   });
 });

@@ -380,6 +380,7 @@
   "stockSettlement.orderHidden": "Hidden",
   "stockSettlement.orderHiddenHelp": "Order numbers are shown to roles that may read orders.",
   "stockSettlement.unknownProduct": "Product no longer in the catalogue",
+  "stockSettlement.unknownVariant": "Variant deleted, or its SKU is not available",
   "stockSettlement.tab.items": "All lines",
   "stockSettlement.tab.listed": "Listed",
   "stockSettlement.filter.outcome": "Outcome",

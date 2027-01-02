@@ -1,5 +1,420 @@
 # @endora-commerce/mod-product-feeds
 
+## 0.118.0
+
+### Minor Changes
+
+- 3c71965: **Breaking.** `@endora-commerce/mod-product-feeds` runs on `ssh2-sftp-client` 13 (13.0.1). Its `ssh2-sftp-client` peer range moves from `^12` to `^13`, so an application that installs it must resolve `ssh2-sftp-client` 13, as the reference backend now does (`^13.0.1`). The `@types/ssh2-sftp-client` peer dependency is gone: `ssh2-sftp-client` 13 ships its own type declarations, so an application removes `@types/ssh2-sftp-client` rather than installing it.
+
+  `ssh2-sftp-client` 13 is an ES module only, needs Node 22.12 or later (the platform already requires 22.22.2), and has an `exports` map, so only the bare `ssh2-sftp-client` specifier resolves. An overlay that uses it itself keeps `import SftpClient from 'ssh2-sftp-client'`, drops any deep import such as `ssh2-sftp-client/src/...`, and stops passing `retries` to `connect()`: the option has done nothing since 12.0, and the bundled declarations type `connect()` as `ssh2`'s own options, so the compiler now rejects it. `downloadDir()` now refuses, with code `ERR_BAD_PATH`, a remote entry whose name would place a file outside the target directory.
+
+  Nothing changes for a shop or an operator. SFTP feed delivery behaves exactly as before: password and private-key login, the upload to `<name>.part` renamed into place, the overwrite of the previous file, the creation of a missing directory chain, the connection check that writes and removes one probe file, and the same `authentication_failed`, `connection_failed`, `transfer_failed` and `target_refused` outcomes. The `SftpDeliveryAdapter` no longer passes `retries: 0` to `connect()`; it still makes exactly one connection attempt per delivery, and the delivery's own backoff does the retrying.
+
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 57753f7: A product feed's cron schedule is checked against the scheduler BullMQ 6 runs (its `cron-parser` 5), which reads cron differently from the one in BullMQ 5 in two ways. Where this note and the one on `PRODUCT_FEED_SCHEDULE_INVALID` (issue #3271) disagree, this one describes the release.
+
+  - **A field that names one value twice is refused.** BullMQ 6 refuses such a schedule outright, so it would be saved and then never run. Examples: `0,0 3 * * *`, `*/15,0 * * * *`, `*,5 * * * *`, `0 0 1-5,3 * *`, `0 0 * 2,2 *`, and `0 0 * * 0,7` or `1-7,0`, where 0 and 7 are both Sunday. A range through 7 on its own, such as `0-7`, is still accepted, and with a single month the days it does not have are left out first, so `0 0 30,30,1 2 *` is accepted too. `cronExpressionProblem` in `@endora-commerce/contracts` answers these with five new `CronExpressionProblemCode`s, `minute_value_repeated`, `hour_value_repeated`, `day_of_month_value_repeated`, `month_value_repeated` and `weekday_value_repeated`, each with its English sentence in `CRON_EXPRESSION_PROBLEM_MESSAGES`; the admin API refuses them with `400 PRODUCT_FEED_SCHEDULE_INVALID` and that code as `details.code`, with a sentence naming the field in English or Polish. `isValidCronExpression` returns `false` for them and `describeCronExpression` returns `null`. The `product_feeds.taxonomy_fetch_cron` setting is checked with the same function, so such a value is refused when it is saved, and one already stored is replaced by the default schedule, with a log line saying so.
+  - **A day of week other than `*` always makes a day of the month that never occurs reachable.** `0 0 30 2 1` runs on the Mondays of February, `0 0 31 4 0-7` every day of April, and `0 0 31 4,6 0-7`, `1-7` or `*/1` every day of April and June, so all of them are accepted. The note on issue #3271 says the last three never ran and are refused from this release; that holds for BullMQ 5 only. With the day of week `*`, a day that none of the chosen months has (`0 0 30 2 *`, `0 0 31 4,6 *`) is still refused as `date_never_occurs`. A feed already saved with a schedule of this kind, which BullMQ 5 never ran, starts running on BullMQ 6 on the days its day of week names.
+
+  A feed already saved with a repeated value no longer runs on BullMQ 6. Its Settings tab in the Admin UI now says so, as it does for a schedule that can never run: the schedule is shown as not valid, the sentence under it names the field that repeats a value, and in place of the next run it says that the schedule used to run, that the scheduler no longer accepts a repeated value and that the feed is not generated on schedule (the new `feeds.schedule.storedRepeated` text, in English and Polish). The rest of the form saves without it. The schedule has to be saved again without the repeat, before or after the upgrade.
+
+- 6c75fd3: The CSV file of a feed run's issues starts with a UTF-8 byte order mark, so a spreadsheet opens letters such as `ą` and `ż` right. A program that reads the file finds the mark before the first column's name, and must read it as UTF-8 with a byte order mark (#3046).
+
+  The feed files themselves have no mark, as before.
+
+- 5c59e90: A product feed's schedule that can never run is refused with `400 PRODUCT_FEED_SCHEDULE_INVALID`, and the message names the field that is wrong, in English or Polish, for example "The hour must be between 0 and 23.". `details` carries `field: "schedule.cron"`, `code` (such as `hour_out_of_range`, `minute_step_below_one`, `month_range_reversed`, `date_never_occurs` or `invalid_cron_expression`) and `cronField`. Refused are a field out of range (minute 0–59, hour 0–23, day of month 1–31, month 1–12, day of week 0–7, where both 0 and 7 are Sunday), a step of 0 (`*/0`), a range whose start is above its end (`5-1`), a day of the month that none of the chosen months has (`0 0 30 2 *`), and anything that is not five numeric fields. Until now the admin API refused these as `400 VALIDATION_FAILED` with an English `schedule: …` text that named no field; an API client that handles that code for a schedule should handle `PRODUCT_FEED_SCHEDULE_INVALID` instead.
+
+  One schedule that never runs was accepted until now and is refused from this release: a day of the month that none of the chosen months has, beside a day of week that expands to eight values, such as `0 0 31 4,6 0-7`, `1-7` or `*/1`. The scheduler reads such a day of week as every day, so the day of the month decides alone and the feed never ran. `0-6`, `1` or `1-5` there are a real alternative and keep running.
+
+  Every schedule that runs today is still accepted, including day of week 7, steps on `*`, on a value and on a range (`*/15`, `5/10`, `1-23/5`), lists, and steps larger than the field (`*/90`). Month and day names (`JAN`, `MON`) stay refused, as before.
+
+  A feed already stored with a schedule that can never run still loads and lists, and a `PATCH` that leaves the schedule out, or sends it back unchanged, is accepted. Its Settings tab in the Admin UI shows the schedule as not valid, with the reason, and says the feed is not generated on schedule; the rest of the form saves without it. A refusal of the schedule is shown under the schedule field.
+
+  In `@endora-commerce/contracts`, `createProductFeedRequestSchema` and `updateProductFeedRequestSchema` now refuse such a schedule themselves; until now they checked only the shape of each field. They take the new `feedScheduleWriteSchema`, whose `cron` is the new `cronExpressionWriteSchema`; a refusal is one issue whose message is the English sentence and whose `params` are `{ code: 'PRODUCT_FEED_SCHEDULE_INVALID', token, cronField }`. `cronExpressionSchema`, `feedScheduleSchema` and `productFeedSchema` read a stored schedule as before. New exports: `cronExpressionProblem(expression)`, which returns the first reason a schedule can never run or `null`, the types `CronExpressionProblem`, `CronExpressionProblemCode` and `CronFieldName`, `CRON_EXPRESSION_PROBLEM_MESSAGES`, and `ERROR_CODES.PRODUCT_FEED_SCHEDULE_INVALID`. `isValidCronExpression` refuses the day-of-week case above too, and so does the `product_feeds.taxonomy_fetch_cron` setting, which is checked with it.
+
+- 711c615: A product feed with one item per variant publishes the availability of each variant instead of the product's on all of them (#3571): a sold-out variant of a product that counts stock per variant is `out_of_stock` while another one is `in_stock`. The next run writes it.
+- 8a70dbb: A product feed with one item per variant publishes the price of each variant, the one its product page shows, instead of the product's price on all of them (#3571). This holds for a feed priced as anyone on the channel and for a feed pinned to a price book. A variant without a price is left out with `missing_price`; a product without a price of its own is listed through its priced variants. No migration: the next run writes the new prices.
+- 2c680f0: The stored tokens of product feeds are re-encrypted by `settings reencrypt-secrets`. `product_feeds reencrypt-secrets` stays for one release: it says so, runs that command with the same arguments, prints its reports and answers its exit code (#3721).
+- 03417c4: A variant can have its own images. The Variants tab of the product editor has a section "Variant images": choose the variants an image shows, or all of them at once. The product page, a link preview of a variant's address and a feed with one item per variant show the images chosen for the variant; a variant without any shows all images of the product, as before.
+
+  - `PUT /api/v1/admin/catalog/products/:productId/gallery/:itemId/variants` writes the variants of an image. The variants of a product, in the admin and in the shop's product detail, answer `galleryItemIds`.
+  - In a feed with one item per variant the `link` is now the address of the variant, `…?variant=<sku>`.
+
+  Part of #377.
+
+- e6d03c4: A value typed into a condition of a promotion, a saved promotion rule or a product feed is stored as it was written (#3808). `RuleBuilder` keeps the text until the field is left and says how it was read: a comma and a dot are both the decimal sign, _between_ has two fields, and only an operator that takes a list splits, at a semicolon, a new line, or a comma and a space. A stored condition with more values than its operator reads is shown with a warning and is saved after a decision; until then it works as before. An amount left empty, which never matches, is asked for.
+
+  `RuleBuilder` takes `onInvalidChange` and `singleValueOps`, `RuleAttributeField` takes `kind`, and `RuleBuilderLabels` takes `valuesListPlaceholder`; all are optional. Writes whose values do not fit their operator are refused with `400 PROMOTION_RULE_VALUES_INVALID` or `400 PRODUCT_FEED_RULE_VALUES_INVALID` (`promotionRuleValueProblem`, `productSelectionRuleValueProblem`); a stored rule sent back unchanged is accepted.
+
+- b9c6ecc: _Between_, _more than_ and _less than_ on an attribute choose products in a product feed; they were offered and matched nothing (#3838). Numbers are compared as numbers, `YYYY-MM-DD` dates as dates, and both ends of _between_ count.
+- 0df88b9: A feed item with nothing left that can still be ordered is `backorder` when the template has a field named `availability_date` or `g:availability_date` that gives a date ahead, at most one year away (issue #3884). Without such a date it stays `out_of_stock`. In such a template the date is left out of every other item. A template for Meta never writes `backorder`.
+- 2b235ff: A feed can be generated before its schedule when a product starts or stops being sellable. The switch is on the feed's Settings tab and is off by default (#439).
+
+  - It counts a product's status (also in one channel or language), publication dates, audience, visibility, archiving, deletion, and joining or leaving the feed's sales channel. A change of category, attribute, price or stock waits for the schedule.
+  - The run starts after five minutes without another such change, or thirty minutes after the first; early runs of a feed are at least an hour apart, or ten times its last run's duration. None starts when the scheduled run is due within thirty minutes.
+  - The feed's page shows that a change is waiting and when the run starts at the earliest; the run list shows the trigger "Early".
+
+  A migration adds four columns to `product_feeds`.
+
+### Patch Changes
+
+- 40c6236: Links to the shop follow the platform's one rule for its address. A _Storefront URL_ that is not a usable `http(s)` address no longer makes a broken link in quote requests, review requests and product feeds: `STOREFRONT_BASE_URL` is used, and the log names the channel.
+- c8e6ea3: A feed whose stored schedule is not a valid cron expression (`0,0 3 * * *`, saved before the move to BullMQ 6) no longer keeps the scheduler an older release left in Redis (issue #3486). BullMQ 6 could neither run the job of that scheduler nor drop it, so it returned to the queue again and again, and the list of feeds went on naming a next run. The start of the platform now removes the scheduler and writes the id and the name of the feed to the log. A job of it that was already due when the platform started runs once and ends. The _Next run_ column of the list says _Schedule not valid_. The feed is generated again once its schedule is saved without the repeat. The taxonomy check behaves the same way: a due job of a `product_feeds.taxonomy_fetch_cron` value that repeats a value runs once, and the default schedule takes over.
+- d5db4ca: The _Next run_ of a product feed no longer shows a time that has passed (issue #3488). It was a copy of the queue's answer, taken when the platform started and when a feed was saved, so after a scheduled run the list and the Settings tab went on naming that run. It is computed from the schedule each time a feed is read now. Storing the copy also moved a feed's `updatedAt` at a start; it no longer does. The column `product_feeds.next_run_at`, which held the copy, stays in the table and is neither read nor written. `nextRunAt` in the API stays as it is.
+- c5e5d64: The external catalogue API, the product feeds and the back-in-stock message go by the pieces an order can still take, on hand less reserved, in the warehouses that orders on the channel are placed against. The product page does so already.
+
+  **Other systems receive other values.** `availability` of the external catalogue API and the availability of a feed item turn to `out_of_stock` as soon as every piece is reserved, not when the pieces leave the warehouse, and back when a reservation is released. A warehouse that is switched off no longer counts, and a channel without a warehouse is answered for the default one, not for all. The fields and their possible values stay the same. An API key bound to an organization is answered by the warehouses that organization's orders take stock from. `inventoryAvailabilityPort` answers accordingly, and `resolveAvailabilityBands` takes an optional `organizationId`.
+
+  A customer who waits for a product is told when an order can take it again: after new stock, after a cancelled order and after a stock synchronisation that releases reservations. Nobody is told while every piece is reserved. `POST /api/v1/storefront/inventory/notify-when-available` asks the same warehouses as the product page, so every product whose page offers the message accepts a request.
+
+  `InventoryReservationApplyPort` gains `announceRelease({ productIds })`, called after the transaction of `releaseForOrderItems` has committed. An overlay that replaces the port has to add it.
+
+  Part of #377.
+
+- 78b63f2: The feed category mapping shows only the rows and nodes of the chosen provider (#3839). The rows of the provider chosen before no longer stay while a read is slow or has failed, and _Retry_ reads again.
+- c7bb6f2: The product feeds page says how to choose the time of a feed's schedule: shortly before the channel fetches the file, or every hour for a channel that fetches every hour and for a file pushed to a partner. It also says what happens when the last product leaves a feed: the previous file stays available until the feed is disabled.
+- fa62332: The criteria of a product feed show the values of the status and product type fields by name, in the language of the admin panel: "Active" and "Simple" instead of `active` and `simple`, in Polish "Aktywny" and "Prosty". Stored criteria do not change.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+
 ## 0.117.0
 
 ### Patch Changes

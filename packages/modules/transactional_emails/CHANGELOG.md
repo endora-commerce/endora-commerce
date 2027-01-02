@@ -1,5 +1,422 @@
 # @endora-commerce/mod-transactional-emails
 
+## 0.118.0
+
+### Minor Changes
+
+- 03d26a4: A template e-mail's `listUnsubscribe` address is handed to the transport as the sender gave it (#3029).
+- 73880cd: An e-mail whose manifest entry says `offAfterUpgrade: true` starts switched off where the module already had e-mails, and on in a new installation (#3115).
+- 36b6296: The e-mail block _Insert template_ has a field to choose the template (#3198). An embedded template or block now brings the blocks and templates it holds itself, such as a template's header and footer; before, they were left out of the message.
+- b53a286: The transactional e-mail editor opens in the administrator's language where the e-mail has content in it, and otherwise in the default content language of the sales channel (#3241). For the e-mail of all channels that is the shop's default channel. The editors of an e-mail block and of an e-mail template open in the administrator's language too. Which language is saved or sent does not change.
+
+  `GET /api/v1/admin/transactional-emails/{code}` without `language` answers that content. Before, it answered the e-mail's first language. A client that needs a certain language names it.
+
+- 93983c2: Links to products and categories in an e-mail open the page of the e-mail's sales channel, in its language: the channel's _Storefront URL_, language prefix and URL key. They were the Global key on the address the admin panel was built with. A product or category with no page in that shop is shown without a link. When the links cannot be looked up, the e-mail is sent without them and a warning is logged. The module now depends on `catalog`.
+- 7fa14f1: **Breaking.** Saving the content of an e-mail block or e-mail template (`PUT /api/v1/admin/transactional-emails/blocks/:id/content/:language` and `PUT …/templates/:id/content/:language`) in a language it does not hold yet is now refused with HTTP `422` and the error code `VALIDATION_FAILED`, unless the language is a content language of a sales channel the block or template can be used in, and that language is enabled (#3776). Until now any language code was accepted and added. Languages a block or template already holds can still be saved. If your integration writes block or template content in a new language, first add that language to a sales channel, or name it in `languages` when you create the block or template.
+
+  E-mail blocks and e-mail templates can now be written in every content language your sales channels offer, not only English and Polish. A new block or template starts in the languages of the channels it can be used in, or in the platform's default language when they offer none. In the block and template editor, the **Language** list shows those languages by name, together with any language the block already holds. Pick a language that has no text yet and you get an empty canvas; saving it adds the language. The shipped default header and footer can be given German or any other offered language in the same way.
+
+  When an embedded block or template has no text in the e-mail's language, in English or in the e-mail's first language, it now appears in its own first language that has text, instead of disappearing. The module logs one warning per message for this, listing the block and template codes and the language asked for, and no recipient data. Embeds that cannot be shown at all are listed in the same warning. The preview now shows embeds exactly as the send renders them, and the e-mail editor says above the canvas when a block or template is shown in another language than the one you chose.
+
+- 4fcbe37: The transactional e-mail editor no longer shows another language's text under a language that has none (#3779). Until now, choosing a language with no saved text, such as German, showed the English subject and text under the German name, and pressing _Save_ stored that English text as the German e-mail.
+
+  - A language with no saved text now opens with an empty subject and an empty canvas, and a note says that saving adds the language.
+  - _Copy from {language}_ puts another language's subject and text on the canvas when you press it. The button copies from the language the e-mail falls back to when it is sent; the menu beside it offers the other languages that have text. Nothing is saved until you press _Save_.
+  - Switching the language or copying while you have unsaved changes asks first.
+  - Sending and the preview are unchanged: a customer whose language has no text still gets the English text, as before.
+  - The e-mail detail (`GET /api/v1/admin/transactional-emails/:code`) now carries `effective.language`, the language of the text it returns, and `contentLanguages`, the languages with text. Saving and resetting content also answer with `language`.
+
+  **Check your e-mails after upgrading.** An e-mail that was saved with the copied English text under another language looks like any other saved text, and it cannot be found automatically. Open each e-mail in every language other than your default one, and rewrite or reset any that still carry the default language's text.
+
+### Patch Changes
+
+- 60db89e: An empty column of a loaded record is compared in a way that also finds `undefined`, which is what the ORM puts there. No result changes (#3257).
+- 8440cff: The API description publishes what the routes of this module accept where they parse the request themselves, among them every route of the partner API (`/api/v1/external/*`) (#3432). What they accept and answer has not changed.
+- fd55519: The e-mail editor shows the text of the chosen language and sales channel (#3829). After a change of either, the canvas kept the text shown before, and a save stored it under the new choice. The canvas now shows that it loads until the text is there, and until then nothing can be edited, saved, reset or previewed. A save goes to the language and channel the text was read for. When reading fails, the reason is shown with **Retry**.
+- 78b63f2: The e-mail branding keeps the values of the sales channel chosen last, whatever order the answers come in, and no late answer replaces what was typed (#3839).
+- f6be176: In the admin panel the keyboard focus is no longer lost when a control is pressed at the moment its data appears: removing a refused filter from the lists of orders and quote requests, adding a condition to a form's rule, removing the last condition of a website rule, saving a translation with errors, _Use all-channels value_ on the e-mail branding screen, and moving a task to another status.
+- 4986978: The documentation says what the delivery log keeps, and that the console driver fits only a local or demo shop without real customer data.
+- f9808e0: A read-only admin role can now read quote requests and is no longer offered controls the server
+  refuses (#3238).
+
+  - A new permission, **View quote requests** (`rfqs:read`), opens the quote request list, a quote
+    request's page, its history, the pending-quotes tile and quote requests in the global search.
+    Every admin `GET` route of the module accepts `rfqs:read` or `rfqs:handle`, except the quote PDF
+    and the three that serve only the create screen (`create-defaults`, `party-candidates`,
+    `branch-search`), which stay on `rfqs:handle`. A role holding only `rfqs:read` sees no write
+    controls on the list or the quote request page; it can choose and apply the shared saved views,
+    and cannot save or delete one. The command palette's quote request entry stays on
+    `rfqs:handle`. Existing roles made by an operator do not get `rfqs:read` automatically: add it on
+    the Roles screen.
+  - Product visibility treats `rfqs:read` as it treats `rfqs:handle`: an unmapped role holding
+    either sees no products, on the quote's line data too, and the roles overview says so.
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS` lists both codes; the single
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION` stays as it was.
+    The product visibility screens and the module's description now say "views or handles quote
+    requests".
+  - The CRM, Projects and Tasks panels and links on a quote request read it with `rfqs:read` or
+    `rfqs:handle`. Linking a quote request, the pickers that offer one to link, creating an
+    opportunity linked to one and adding a task from its panel stay on `rfqs:handle`. The task list's
+    filter by a linked record offers and names quote requests with `rfqs:read` or `rfqs:handle`:
+    `GET /api/v1/admin/tasks/lookups/records` takes `purpose=link` (the default, as before) or
+    `purpose=filter` (`TaskRecordLookupQuerySchema.purpose`).
+  - The saved-views control takes an `applyOnly` prop, `false` by default: the views are listed and
+    applied, with no Save view or Delete view.
+  - A customer's page offers block, unblock, password reset, delete and restore only with
+    `customers:manage`, Reset 2FA only with `mfa:reset`, and impersonation only with
+    `customers:impersonate`.
+  - The Modules screen disables the module switch, with a reason, without
+    `platform.modules.activate`, and no longer asks for the dashboard choices without it.
+  - A read-only CMS page editor no longer offers section presets, the row bar's layout and
+    add-column actions, or a content slider's add and remove slide.
+  - The shared e-mail editor pane takes a `readOnly` prop, `false` by default. The transactional
+    e-mail, block and template editors open it read-only, with a notice, for an operator without
+    `transactional_emails:write`: no block palette, drag and drop, field edits, row layout actions,
+    templates, Clear canvas, nor undo and redo shortcuts.
+
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [cc92d64]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [4c01712]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [da84fb8]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [fd55519]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/page-builder-admin@0.118.0
+  - @endora-commerce/page-builder-core@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

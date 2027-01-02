@@ -6,7 +6,7 @@ import {
 } from '../../helpers/test-server.js';
 import type { CatalogProductAvailabilityPort, CatalogProductReadPort, CustomerAccountReadPort } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import { AvailabilityNotification, Product } from '../../helpers/package-entities.js';
+import { AvailabilityNotification, CustomerAccount, Product } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { AvailabilityNotificationService } from '../../../../packages/modules/inventory/src/backend/services/availability-notification-service.js';
 
@@ -82,9 +82,9 @@ describe('an availability notification carries the organisation of the account t
     await teardownBackendServer(h);
   });
 
-  const rowOf = async (subscriptionId: string): Promise<AvailabilityNotification> => {
+  const rowOf = async (where: { id: string } | { email: string }): Promise<AvailabilityNotification> => {
     h.em().clear();
-    return h.em().findOneOrFail(AvailabilityNotification, { id: subscriptionId });
+    return h.em().findOneOrFail(AvailabilityNotification, { ...where, productId });
   };
 
   it('stamps the signed-in buyer’s organisation on the storefront subscribe', async () => {
@@ -98,9 +98,7 @@ describe('an availability notification carries the organisation of the account t
       },
     });
     expect(res.statusCode).toBe(202);
-    const { subscriptionId } = (res.json() as { data: { subscriptionId: string } }).data;
-
-    const row = await rowOf(subscriptionId);
+    const row = await rowOf({ email: 'attribution-owned@example.com' });
     expect(row.customerAccountId).toBe(TEST_CUSTOMER_ID);
     // Derived from the **account**, through `customerAccountReadPort`, and not
     // from the request's ambient context: that is what lets the same service
@@ -117,9 +115,8 @@ describe('an availability notification carries the organisation of the account t
       payload: {},
     });
     expect(res.statusCode).toBe(202);
-    const { subscriptionId } = (res.json() as { data: { subscriptionId: string } }).data;
-
-    const row = await rowOf(subscriptionId);
+    const account = await h.em().findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
+    const row = await rowOf({ email: account.email });
     expect(row.customerAccountId).toBe(TEST_CUSTOMER_ID);
     expect(row.organizationId).toBe(TEST_ORGANIZATION_ID);
   });
@@ -165,7 +162,7 @@ describe('an availability notification carries the organisation of the account t
     // And the database kept it: `availability_notifications_organization_attribution_chk`
     // is an implication, so an ownerless row needs no organisation, and
     // `an_recipient_check` is satisfied by the e-mail address alone.
-    const persisted = await rowOf(row.id);
+    const persisted = await rowOf({ id: row.id });
     expect(persisted.organizationId ?? null).toBeNull();
   });
 });

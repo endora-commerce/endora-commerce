@@ -3830,7 +3830,10 @@ export class OrderService {
         };
       },
     }), options?.caller ?? {});
-    const { order } = await commandBus.run(placeCommand).catch(async (error: unknown) => {
+    // Every way to place an order comes through here, so this is where it takes its
+    // turn: a transaction opened without one could wait for a connection others hold.
+    const placed = this.neighbours.cartPlacementApply.inTurn(() => commandBus.run(placeCommand));
+    const { order } = await placed.catch(async (error: unknown) => {
       if (workingBasketId) await this.discardRefusedWorkingBasket(ctx, workingBasketId);
       if (repriceCartId !== null) {
         // The refusal travels whatever happens here: a basket left stale is
