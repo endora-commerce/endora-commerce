@@ -90,8 +90,8 @@ Entries are deleted when they are older than the retention period. The period
 is the **Keep notifications for (days)** setting, from 7 to 730 days, 90 by
 default, and it applies to every sales channel. A sweep runs once a day.
 
-The same sweep deletes the entries of customer accounts that were deleted or
-anonymised.
+The entries of customer accounts that were deleted or anonymised are deleted once
+a day too.
 
 ## Switching it off
 
@@ -104,11 +104,11 @@ off:
   available;
 - modules that would record an entry skip it — *Quote requests*, for example,
   records the delivery as skipped because the module is off;
-- the retention sweep does not run, so the entries of accounts deleted or
-  anonymised meanwhile stay until the module is switched on again (see *Personal
-  data in a switched-off module* in the *Module lifecycle* guide).
+- entries past the retention period, and those of accounts deleted but not yet
+  anonymised, stay until the module is switched on again. The entries of
+  anonymised accounts are still deleted, once a day.
 
-Nothing is deleted. Entries recorded before the module was switched off are
+Nothing else is deleted. Entries recorded before the module was switched off are
 kept and reappear when it is switched back on.
 
 ## Settings

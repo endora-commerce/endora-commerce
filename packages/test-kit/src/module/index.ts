@@ -120,6 +120,8 @@ export interface ComposeModuleForTestOptions {
 export interface TestModulePresence {
   /** Seed the enabled set: every id listed is installed and active, every other id absent. */
   setEnabled(ids: readonly string[]): void;
+  /** Seed every id listed as installed and switched off by the operator, and nothing else as present. */
+  setSwitchedOff(ids: readonly string[]): void;
   /** Whether `id` is in the enabled set the last `setEnabled` seeded. */
   isEnabled(id: string): boolean;
 }
@@ -207,6 +209,11 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
       seeded = true;
       enabled = new Set(ids);
       platformRegistryCache.__setEnabledForTesting([...ids]);
+    },
+    setSwitchedOff(ids) {
+      seeded = true;
+      enabled = new Set();
+      platformRegistryCache.__setEnabledForTesting([...ids], { deactivated: ids });
     },
     isEnabled(id) {
       return enabled.has(id);

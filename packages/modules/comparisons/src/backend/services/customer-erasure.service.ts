@@ -1,35 +1,32 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeEraseComparisonsForAccountCommand } from '../commands/customer-erasure.command.js';
 
 export const CUSTOMER_ERASURE_SCOPE_REASON = 'comparisons: delete the comparisons of anonymised customer accounts';
 
-/** How many account ids one read of the daily pass pages over. */
-const PAGE = 500;
+/** Before every account id. */
+const NO_ACCOUNT = '00000000-0000-0000-0000-000000000000';
 
 export interface ComparisonsCustomerErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
   /** From `ctx.erasureGrant`; without it the bus refuses the Command. */
   readonly erasure: ErasureGrant;
-  readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 /**
  * Deletes the comparisons of anonymised customers (issue #3942): on
  * `customer_account.anonymized.v1` ({@link eraseForAccount}), and once a day for every account that
- * was anonymised earlier, or while this module was off, or that no longer exists ({@link reconcile}).
+ * was anonymised earlier or no longer exists, through the pass this module registers ({@link accounts},
+ * {@link erase}; `ctx.erasurePass`, issue #3915), also while the module is off.
  * An account that is only deleted can be restored, so its rows stay.
  */
 export class ComparisonsCustomerErasureService {
   constructor(private readonly deps: ComparisonsCustomerErasureServiceDeps) {}
 
   async eraseForAccount(customerAccountId: string): Promise<void> {
-    await withSystemScope(CUSTOMER_ERASURE_SCOPE_REASON, () => this.#erase(customerAccountId));
+    await withSystemScope(CUSTOMER_ERASURE_SCOPE_REASON, () => this.erase(customerAccountId));
   }
 
   /** Whether any account has rows here: yes or no, outside any scope. */
@@ -38,42 +35,18 @@ export class ComparisonsCustomerErasureService {
     return row?.any === true;
   }
 
-  /**
-   * One pass, in the system scope the tick entered. An account that fails is logged and the pass goes
-   * on; the next one tries it again.
-   */
-  async reconcile(): Promise<void> {
-    let failed = 0;
-    let after = '00000000-0000-0000-0000-000000000000';
-    for (;;) {
-      const rows = await this.#query<{ id: string }>(
-        `select distinct "customer_account_id" as "id" from "comparisons"
-          where "customer_account_id" > ? order by "id" limit ${PAGE}`,
-        [after],
-      );
-      const page = rows.map((row) => row.id);
-      const known = page.length === 0 ? [] : await this.deps.customerAccounts.findByIds(page);
-      const kept = new Set(known.filter((account) => account.anonymizedAt === null).map((account) => account.id));
-      for (const id of page) {
-        if (kept.has(id)) continue;
-        try {
-          await this.#erase(id);
-        } catch (error) {
-          rethrowIfModuleDisabled(error);
-          failed += 1;
-          this.deps.log.warn(
-            { customerAccountId: id, error: error instanceof Error ? error.message : String(error) },
-            'comparisons: the erasure for an anonymised customer failed; the pass goes on',
-          );
-        }
-      }
-      if (page.length < PAGE) break;
-      after = page[page.length - 1]!;
-    }
-    if (failed > 0) this.deps.log.warn({ failed }, 'comparisons: the erasure failed for some anonymised customers; the next pass tries them again');
+  /** The next page of the accounts with rows here, by id. */
+  async accounts({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
+    const rows = await this.#query<{ id: string }>(
+      `select distinct "customer_account_id" as "id" from "comparisons"
+        where "customer_account_id" > ? order by "id" limit ?`,
+      [after ?? NO_ACCOUNT, limit],
+    );
+    return rows.map((row) => row.id);
   }
 
-  async #erase(customerAccountId: string): Promise<void> {
+  /** In the scope the caller is in. */
+  async erase(customerAccountId: string): Promise<void> {
     await this.deps.commandBus.run(makeEraseComparisonsForAccountCommand(customerAccountId, this.deps.erasure));
   }
 

@@ -10,8 +10,7 @@ import {
 /**
  * The two passes of the retention sweep (research R-16, data-model §2, T062),
  * over a fake store: entries older than the retention period go in batches,
- * and so do the entries of accounts the account owner reports deleted or
- * anonymised — or no longer reports at all.
+ * and so do the entries of accounts the account owner reports deleted.
  */
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -74,8 +73,8 @@ describe('the retention pass', () => {
   });
 });
 
-describe('the erasure pass', () => {
-  it('deletes the entries of deleted, anonymised and vanished accounts, and keeps the live ones', async () => {
+describe('the entries of deleted accounts', () => {
+  it('go; those of live accounts stay, and anonymised or vanished ones are left to the erasure pass', async () => {
     const pages = [['a1', 'a2', 'a3', 'a4']];
     const s = store({
       accountIdsAfter: vi.fn(async () => pages.shift() ?? []),
@@ -85,7 +84,7 @@ describe('the erasure pass', () => {
       return [
         account('a1'),
         account('a2', { deletedAt: new Date() }),
-        account('a3', { anonymizedAt: new Date() }),
+        account('a3', { deletedAt: new Date(), anonymizedAt: new Date() }),
         // a4 is not answered at all: the account is gone.
       ];
     });
@@ -99,8 +98,8 @@ describe('the erasure pass', () => {
     const result = await sweeper.sweep(NOW);
 
     expect(s.deleteForAccounts).toHaveBeenCalledTimes(1);
-    expect(s.deleteForAccounts).toHaveBeenCalledWith(['a2', 'a3', 'a4']);
-    expect(result.erased).toBe(3);
+    expect(s.deleteForAccounts).toHaveBeenCalledWith(['a2']);
+    expect(result.erased).toBe(1);
   });
 
   it('pages through the attributed accounts by keyset until a short page', async () => {

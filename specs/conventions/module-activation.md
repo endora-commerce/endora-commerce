@@ -251,6 +251,9 @@ that very id, and an error leaves it for the next run. A failure of one account 
   period, a guest's record or a stale upload stays with the module's own clock and waits until the
   module is on;
 - it writes through the module's own declared erasure Commands, sends nothing and queues nothing;
+- what it wrote for work of its own that waits while it is off, and that holds a customer's data (a
+  queued message with an address), goes in `clearWaiting`, which runs after the accounts only while the
+  module is off; `hasWork` answers for it too;
 - the manifest declares it, as the next paragraphs say, and its off-state test runs the daily job with
   the module off: the anonymised customer's data goes, a live customer's stays, nothing else is written.
 

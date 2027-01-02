@@ -1,6 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { enterSystemScope, rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, rethrowIfModuleDisabled, type ErasurePassHandle, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { RetentionSweepResult } from '../services/retention-sweeper.js';
 
 /**
@@ -28,6 +28,7 @@ export const CUSTOMER_NOTIFICATIONS_RETENTION_SCHEDULER_ID = 'customer_notificat
 export const CUSTOMER_NOTIFICATIONS_RETENTION_EVERY_MS = 24 * 60 * 60 * 1000;
 export const CUSTOMER_NOTIFICATIONS_RETENTION_SCOPE_REASON =
   'customer_notifications: delete notifications past their retention period and those of deleted accounts';
+export const CUSTOMER_NOTIFICATIONS_ERASURE_SCOPE_REASON = 'customer_notifications: delete the notifications of anonymised accounts';
 
 export type RetentionSweepJobData = Record<string, never>;
 
@@ -38,18 +39,22 @@ export interface RetentionSweepDeps {
     hasWork(): Promise<boolean>;
     sweep(now: Date): Promise<RetentionSweepResult>;
   };
+  /** `ctx.erasurePass`' handle: the entries of anonymised accounts. The platform runs it while this module is off. */
+  readonly erasure: Pick<ErasurePassHandle, 'runOnce'>;
   readonly log: Pick<PlatformLogger, 'info' | 'warn'>;
   /** The tick's clock; tests pin it. */
   readonly now?: () => Date;
 }
 
 /**
- * One tick. A question that cannot be answered counts as yes; a failed pass is
+ * One tick: the erasure pass, then the sweep. A question that cannot be answered counts as yes; a failed pass is
  * logged and not re-thrown — the next tick is the retry. A module switched off
  * underneath either is never absorbed (module-composition item 7).
  */
 export async function runRetentionSweepTick(deps: RetentionSweepDeps): Promise<void> {
   if (!deps.isPresent()) return;
+  const now = deps.now?.() ?? new Date();
+  await deps.erasure.runOnce(now);
   let hasWork = true;
   try {
     hasWork = await deps.sweeper.hasWork();
@@ -58,7 +63,6 @@ export async function runRetentionSweepTick(deps: RetentionSweepDeps): Promise<v
     hasWork = true;
   }
   if (!hasWork) return;
-  const now = deps.now?.() ?? new Date();
   await enterSystemScope(CUSTOMER_NOTIFICATIONS_RETENTION_SCOPE_REASON, async () => {
     try {
       const result = await deps.sweeper.sweep(now);

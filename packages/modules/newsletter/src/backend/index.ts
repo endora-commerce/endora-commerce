@@ -67,7 +67,7 @@ import { NewsletterAccountSubscriptions } from './services/account-subscription.
 import { NewsletterOptInService } from './services/opt-in.service.js';
 import { newsletterLinkBuilder } from './services/subscriber.service.js';
 import { NewsletterTokenHelper } from './services/token.helper.js';
-import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
+import { NEWSLETTER_ERASURE_SCOPE_REASON, startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
 /**
  * `newsletter` — the module whose secret the harness pins (feature 072, wave 2,
@@ -241,6 +241,33 @@ export function registerModule(ctx: ModuleContext): void {
   // erasure service below and never registered in the container: the bus runs
   // `newsletter_subscriber.erase_for_account` only with it.
   const erasure = ctx.erasureGrant(NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION);
+  // Issue #3915 — the daily tick runs it while the newsletter is on, the platform's daily job while
+  // it is off. It asks the named port whether another account has verified an address since.
+  const erasurePass = ctx.erasurePass({
+    id: 'subscribers',
+    scopeReason: NEWSLETTER_ERASURE_SCOPE_REASON,
+    erasesAccountsWithoutRecord: true,
+    ports: ['consentProofArchivePort', 'customerAccountReadPort', 'emailDeliveryMessageErasurePort'],
+    hasWork: async () => {
+      const { newsletterErasureService, newsletterErasureNotices } = ctx.cradle<NewsletterCradle>();
+      return (await newsletterErasureService.hasWork()) || (!effectiveState.isPresent('newsletter') && (await newsletterErasureNotices.hasWaiting()));
+    },
+    accounts: (page) => ctx.cradle<NewsletterCradle>().newsletterErasureService.accounts(page),
+    erase: (customerAccountId, run) => {
+      const { emFactory, commandBus, newsletterErasureService } = ctx.cradle<NewsletterCradle>();
+      // `customer_accounts` cannot be uninstalled.
+      const customerAccounts = run.port<CustomerAccountReadPort>('customerAccountReadPort')!;
+      return newsletterErasureService.eraseInPass(customerAccountId, {
+        links: new NewsletterAccountLinkService({ emFactory, commandBus, customerAccounts }),
+        proofs: createSubscriberErasureArchive(run.port<ConsentProofArchivePort>('consentProofArchivePort')!, {
+          notifies: effectiveState.isPresent('newsletter'),
+        }),
+      });
+    },
+    // `email` cannot be uninstalled.
+    clearWaiting: (run) =>
+      ctx.cradle<NewsletterCradle>().newsletterErasureNotices.clearWaiting(run.port<EmailDeliveryMessageErasurePort>('emailDeliveryMessageErasurePort')!),
+  });
 
   // Issue #3115 — the running subscription of an account and the link that ends it.
   ctx.di.providePort(
@@ -278,11 +305,9 @@ export function registerModule(ctx: ModuleContext): void {
             links: newsletterAccountLinkService,
             emFactory,
             commandBus,
-            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             erasure,
             proofs: newsletterSubscriberErasureArchive,
             notices: newsletterErasureNotices,
-            log: ctx.log,
           }),
       )
       .singleton(),
@@ -474,8 +499,8 @@ export function registerModule(ctx: ModuleContext): void {
    * account's subscribers and their consent records are erased within the sweep
    * step that anonymised it (`customer_accounts` dispatches in a bus scope the
    * sweep awaits; the `forms` precedent). A failure is the bus's to log and never
-   * fails the sweep. `ctx.subscribe` stops it with the module, and the daily
-   * reconciliation below erases what it missed while off.
+   * fails the sweep. `ctx.subscribe` stops it with the module, and the
+   * erasure pass erases what it missed.
    */
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
     const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
@@ -503,7 +528,7 @@ export function registerModule(ctx: ModuleContext): void {
     await startNewsletterMaintenance({
       deps: {
         isPresent: () => effectiveState.isPresent('newsletter'),
-        erasure: cradle.newsletterErasureService,
+        erasure: erasurePass,
         cleanup: cradle.newsletterConfirmationSendCleanupService,
         notices: cradle.newsletterErasureNotices,
         links: cradle.newsletterAccountLinkService,

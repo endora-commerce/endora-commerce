@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AdminReturnRow, ReturnCaseDetail } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
   runReturnsHousekeepingJob,
   type ReturnsHousekeepingJobDeps,
@@ -12,7 +11,7 @@ import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js'
 import { AdminNotification } from '../../helpers/package-entities.js';
 import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, eraseCustomer } from './helpers.js';
 import { captureReturnsNotificationJobs, type CapturedReturnsJob } from './notification-jobs.js';
 import {
   errorOf,
@@ -288,7 +287,7 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
     const member = await makeMember(h.em(), business.organizationId, 'administrator', { label: 'Erased3722' });
     const id = await file(10, member);
     const { reimbursement, withdrawalMark } = await marked(id, 5);
-    await h.container.resolve<ReturnErasureService>('returnsErasureService').eraseForAccount(member.id);
+    await eraseCustomer(h, member.id);
     const rc = await detail(id);
     expect(rc.withdrawalMark).toMatchObject({ receivedOn: withdrawalMark!.receivedOn, reason: null, markedAt: expect.any(String) as string });
     expect(rc.reimbursement).toMatchObject({ receivedAt: reimbursement!.receivedAt, dueAt: reimbursement!.dueAt, state: 'awaiting_goods' });

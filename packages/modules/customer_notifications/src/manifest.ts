@@ -57,10 +57,9 @@ export const manifest = defineModuleManifest({
       },
     ],
   },
-  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the daily retention
-  // sweep, which also deletes the entries of deleted and anonymised accounts, is gated by
-  // presence, so an erasure that falls due while this module is off waits for its next pass
-  // after it is switched on again, and the switch-off confirmation says so.
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: while this module is off the
+  // platform deletes the entries of anonymised accounts once a day (`ctx.erasurePass`). Entries past
+  // their period and those of deleted accounts wait for the daily sweep, which presence gates.
   activation: {
     settingCode: 'customer_notifications.enabled',
     default: true,

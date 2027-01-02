@@ -96,7 +96,7 @@ Wpisy starsze niż okres przechowywania są usuwane. Okres określa ustawienie
 obowiązuje we wszystkich kanałach sprzedaży. Usuwanie uruchamia się raz
 dziennie.
 
-To samo zadanie usuwa wpisy kont klientów, które zostały usunięte lub
+Raz dziennie usuwane są też wpisy kont klientów, które zostały usunięte lub
 zanonimizowane.
 
 ## Wyłączanie
@@ -110,11 +110,11 @@ wyłączone:
   jest niedostępny;
 - moduły, które zapisałyby wpis, pomijają go — *Zapytania ofertowe* na
   przykład zapisują doręczenie jako pominięte, bo moduł jest wyłączony;
-- zadanie usuwania się nie uruchamia, więc wpisy kont usuniętych lub
-  zanonimizowanych w tym czasie zostają do ponownego włączenia modułu (zob.
-  sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia modułu*).
+- wpisy, którym minął okres przechowywania, oraz wpisy kont usuniętych, ale
+  jeszcze niezanonimizowanych, zostają do ponownego włączenia modułu. Wpisy kont
+  zanonimizowanych są nadal usuwane, raz dziennie.
 
-Nic nie jest usuwane. Wpisy zapisane przed wyłączeniem modułu zostają
+Nic innego nie jest usuwane. Wpisy zapisane przed wyłączeniem modułu zostają
 zachowane i pojawiają się ponownie po jego ponownym włączeniu.
 
 ## Ustawienia

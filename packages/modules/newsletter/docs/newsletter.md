@@ -509,10 +509,10 @@ what the dialog asks about: the active and pending ones the account owns
 (`owned`), and the one with its address that belongs to nobody (`sameAddress`). A subscription
 whose address another account has verified since is in the `owned` of that account.
 
-The newsletter hears an anonymisation as it happens. For one that happens while
-the newsletter is switched off, see *Personal data in a switched-off module* in
-the *Module lifecycle* guide; here the pass is a daily check, which also deletes
-the subscribers of accounts that no longer exist. **The first daily check after
+The newsletter hears an anonymisation as it happens. A daily check deletes the
+subscribers of accounts whose anonymisation it missed, and of accounts that no
+longer exist. While the newsletter is switched off, the platform does the same
+once a day; expired sign-ups wait until it is on again. **The first daily check after
 upgrading to this version also deletes the subscribers of accounts anonymised
 before it** — they kept their addresses until now. That cannot be undone, and is
 what the GDPR asks for.
@@ -566,7 +566,9 @@ customer accounts (see *Proofs of e-mail consents* in the Customer accounts modu
   *Transactional e-mails*; it cannot be switched off.
 - **The notice leaves no address behind.** It waits in the newsletter's queue of notices
   only until it is sent or given up; then it is removed from there, and its entries in the
-  e-mail delivery log keep no address, subject or error text.
+  e-mail delivery log keep no address, subject or error text. While the newsletter is switched
+  off nothing is sent: a subscriber deleted then gets no notice, and the notices still waiting
+  are removed by the daily job.
 
 An operator's delete of a subscriber whose customer account still exists keeps the
 proof of the subscriber's consents only; the account's own consents stay on the account.

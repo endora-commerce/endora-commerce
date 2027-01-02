@@ -39,6 +39,11 @@ export * from '@endora-commerce/cli/rules/entry-scope.js';
 
 const BACKEND_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 
+/** The daily job of a module that has nothing to do but its erasure pass (issue #3915). */
+const ONLY_AN_ERASURE_PASS =
+  'The tick only runs the module\'s erasure pass, which asks for presence and work first and then ' +
+  'opens the system scope itself, with its own reason. Falsified the day the tick does anything else.';
+
 /**
  * Entry sites that need no scope, each with the reason.
  *
@@ -62,6 +67,13 @@ export const NO_SCOPE_NEEDED: Readonly<Record<string, string>> = {
     'The daily erasure for modules that are off (issue #3915). The registry opens one ' +
     'system scope per pass that has work, with that pass\'s own reason; a scope around ' +
     'the tick would write an audit record every day in a shop with every module on.',
+
+  'packages/modules/analytics/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
+  'packages/modules/comparisons/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
+  'packages/modules/inventory/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
+  'packages/modules/mfa/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
+  'packages/modules/pwa/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
+  'packages/modules/shopping_lists/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
 
   'packages/modules/search/src/backend/services/search-index-sync.ts:defaultHeartbeat:setInterval':
     'The index-sync drain lease heartbeat (spec 202, R-22 item 3): one Redis EVAL ' +

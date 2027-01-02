@@ -13,7 +13,6 @@ import type {
 import type { EventBus } from '@endora-commerce/platform/events';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
   runReturnsHousekeepingJob,
   type ReturnsHousekeepingJobDeps,
@@ -24,7 +23,7 @@ import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
 import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
-import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder, eraseCustomer } from './helpers.js';
 import { asMember, fileCase, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -316,7 +315,7 @@ describe('returns — the deadline for a difference a late payment left owed (#3
     const numberOf = async () => (await h.em().fork().findOneOrFail(ReturnCase, { id }, { filters: false })).refundAccountNumber ?? null;
     expect(await numberOf()).not.toBeNull();
     // Settled with nothing paid out, so no transfer follows: the number goes with the rest.
-    await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     expect(await numberOf()).toBeNull();
 
     await latePayment(orderId, 20);

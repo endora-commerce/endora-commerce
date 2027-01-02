@@ -127,6 +127,32 @@ export interface EmailDeliveryAnonymizationPort {
 }
 
 /**
+ * Container name: `emailDeliveryErasurePort`. Owner: `email`.
+ *
+ * Issue #3915 — what a module's erasure pass asks of `email`: forget an address
+ * that an anonymised customer gave the module besides their account's own, for
+ * example in a withdrawal statement. Cleared, as
+ * {@link EmailDeliveryAnonymizationPort} clears them, are the records of mail to
+ * that address that was about one of the caller's records named in `about`, or
+ * names the account itself. Other mail to the address stays.
+ *
+ * `email` checks for itself and refuses an account that is not anonymised, or
+ * has no record. An address that another live account has stays: its records are
+ * that person's, and the answer is 0. No e-mail, no job, no event; idempotent.
+ * Run it in the system scope.
+ */
+export interface EmailDeliveryErasurePort {
+  anonymizeForAccount(customerAccountId: string, sent: EmailSentAbout): Promise<number>;
+}
+
+/** Mail to one address about certain records of its sender. */
+export interface EmailSentAbout {
+  readonly recipient: string;
+  /** `field` is the one of the message's `meta` that held the record's id, as `returnCaseId`. */
+  readonly about: { readonly field: string; readonly ids: readonly string[] };
+}
+
+/**
  * Container name: `emailDeliveryMessageErasurePort`. Owner: `email`.
  *
  * Issue #3755 — the delivery records of **one message**, by its message id, lose what they hold about the
@@ -138,7 +164,8 @@ export interface EmailDeliveryAnonymizationPort {
  *
  * Each record it changed gets one `email_delivery.anonymized` audit entry, with a null actor and no
  * payload. Answers how many records it changed; idempotent, since a changed record holds no address. The
- * sender calls it once the message has reached its last state — sent, or given up.
+ * sender calls it once the message has reached its last state — sent, or given up. Called by a module's
+ * erasure pass, it takes only message ids that begin with that module's id and a hyphen.
  *
  * **Owner off:** there is no such state. `email` declares `activation.nonDeactivatable`, which is why this
  * name is an ordinary `ctx.di.register`.
