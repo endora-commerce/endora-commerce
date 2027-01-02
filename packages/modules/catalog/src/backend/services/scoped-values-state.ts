@@ -51,6 +51,11 @@ export interface ScopedProductState {
    * the snapshot and `validScopes` read `members` only. `[]` while `product_visibility_rules` is off.
    */
   pendingChannels: MemberChannel[];
+  /**
+   * Issue #4033 — channels the product is not on that a write names a URL key of: the key may be
+   * stored before the product joins, and nothing else there. Loaded for such a write only.
+   */
+  urlKeyChannels?: ScopeChannel[];
   channelRows: ProductChannelScope[];
   languageRows: ProductChannelLanguageScope[];
   valueOverrides: ProductValueOverride[];
