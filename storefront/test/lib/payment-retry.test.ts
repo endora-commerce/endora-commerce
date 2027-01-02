@@ -61,6 +61,13 @@ describe('offersPaymentRetry', () => {
     ).toBe(false);
   });
 
+  // Issue #3886 — the platform decides whether the rest can be paid online.
+  it('offers what a return left to pay when the platform says so, also on a completed order', () => {
+    const rest = { paymentStatus: 'failed', paymentMethod: { kind: 'gateway' }, amountDue: { lowered: 100 } };
+    expect(offersPaymentRetry({ ...rest, status: 'completed', restPayableOnline: true })).toBe(true);
+    expect(offersPaymentRetry({ ...rest, status: 'completed', restPayableOnline: false })).toBe(false);
+  });
+
   it('offers nothing once the order is paid', () => {
     expect(
       offersPaymentRetry({ status: 'on_hold', paymentStatus: 'paid', paymentMethod: { kind: 'gateway' } }),

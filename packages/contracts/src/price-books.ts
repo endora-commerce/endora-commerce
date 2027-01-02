@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
+import { lenientLanguage, lenientSwitch } from './lenient-query.js';
 import { paginationSchema } from './pagination.js';
 
 /**
@@ -243,6 +244,14 @@ export const priceBookRowBatchSchema = z
     `A batch carries at most ${PRICE_BOOK_MAX_ROWS_PER_BATCH} rows.`,
   );
 export type PriceBookRowBatch = z.infer<typeof priceBookRowBatchSchema>;
+
+/** The query of the two price writes: with `dryRun` every rule is applied and nothing is written. */
+export const priceWriteQuerySchema = z.object({ dryRun: lenientSwitch('true', '1') });
+export type PriceWriteQuery = z.infer<typeof priceWriteQuerySchema>;
+
+/** The query of the price-rule attributes and of the price explanation: the language of their labels. */
+export const priceBookLabelsQuerySchema = z.object({ lang: lenientLanguage() });
+export type PriceBookLabelsQuery = z.infer<typeof priceBookLabelsQuerySchema>;
 
 // --- Base prices (FR-009) -----------------------------------------------------
 
@@ -592,6 +601,7 @@ export const priceBookRowsQuerySchema = z.object({
   search: z.string().trim().min(1).max(200).optional(),
   page: PAGE,
   pageSize: z.coerce.number().int().positive().max(1000).default(200),
+  lang: lenientLanguage(),
 });
 export type PriceBookRowsQuery = z.infer<typeof priceBookRowsQuerySchema>;
 
@@ -613,6 +623,7 @@ export const priceBookLinesQuerySchema = z.object({
   search: z.string().trim().min(1).max(200).optional(),
   page: PAGE,
   pageSize: z.coerce.number().int().positive().max(PRICE_BOOK_LINES_MAX_PAGE_SIZE).default(100),
+  lang: lenientLanguage(),
 });
 export type PriceBookLinesQuery = z.infer<typeof priceBookLinesQuerySchema>;
 
@@ -1145,6 +1156,10 @@ export const priceBookHistoryQuerySchema = z.object({
   cursor: z.string().min(1).max(512).optional(),
 });
 export type PriceBookHistoryQuery = z.infer<typeof priceBookHistoryQuerySchema>;
+
+/** The query of the history of one product and of the lines of one change, which carry labels. */
+export const priceBookHistoryLinesQuerySchema = priceBookHistoryQuerySchema.extend({ lang: lenientLanguage() });
+export type PriceBookHistoryLinesQuery = z.infer<typeof priceBookHistoryLinesQuerySchema>;
 
 /** Who ran the Command. `id` and `name` only for an administrator ("first last", else the e-mail; `null` when the admin is gone). */
 export const priceBookHistoryActorSchema = z.object({

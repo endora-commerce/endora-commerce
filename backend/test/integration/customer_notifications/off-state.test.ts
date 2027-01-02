@@ -7,6 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { expectModuleAbsent, withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 /**
@@ -123,6 +124,22 @@ describe('customer_notifications off-state (Constitution XVII)', () => {
 
     await tick();
     expect(await exists(key)).toBe(false);
+  });
+
+  it('goes on erasing for anonymised accounts while off, and leaves a live customer’s entries (#3915)', async () => {
+    const seed = (key: string, account: string) =>
+      sql(
+        `insert into "customer_notifications"
+           ("id", "organization_id", "customer_account_id", "sales_channel_id", "source_module", "source_key",
+            "kind", "title", "title_message", "created_at")
+         values (gen_random_uuid(), ?, ?, null, 'customer_notifications', ?, 'test.off_state', 't', '{"scope":"x","key":"y","params":{}}'::jsonb, now())`,
+        [TEST_ORGANIZATION_ID, account, `${SOURCE}:${key}`],
+      );
+    await seed('erased', randomUUID());
+    await seed('live', TEST_CUSTOMER_ID);
+    await withModuleOff('customer_notifications', 'deactivated', () => runErasuresWhileOff(h));
+    expect(await exists(`${SOURCE}:erased`)).toBe(false);
+    expect(await exists(`${SOURCE}:live`)).toBe(true);
   });
 
   it.each(AXES)('keeps the entries recorded before the switch, and lists them again after %s', async (axis) => {

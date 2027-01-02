@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  ORDER_STATUS_CANCELLED,
   ORDER_STATUS_ON_HOLD,
   compareDecimals,
   decimalText,
@@ -22,6 +24,8 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { Payment } from '../entities/payment.entity.js';
 import { paymentsErrorCodes } from '../../manifest.js';
+import { RECEIVED_AFTER_KEY } from './payment-read-port.js';
+import type { SecondPaymentBell, UnexpectedPayment } from './second-payment-bell.js';
 /**
  * The one cross-module type this handler names, and the seam feature 075 kept
  * here **permanently** (D-78 point 2) — now expressed as the owner's own
@@ -68,7 +72,7 @@ import { paymentsErrorCodes } from '../../manifest.js';
  * identical read is a port in `shipments`' twin handler), and the transition
  * runs **after** the commit, for the reason the port's own contract gives.
  */
-import type { OrderPaymentStatusApplyPort, OrderPaymentSettlementEffectsPort } from '@endora-commerce/mod-orders/ports';
+import type { OrderPaymentStatusApplied, OrderPaymentStatusApplyPort, OrderPaymentStatusLockPort, OrderPaymentSettlementEffectsPort } from '@endora-commerce/mod-orders/ports';
 /**
  * Re-exported so `backend.ts` names its own module for the same type. One seam,
  * one ledger entry: a second import specifier in the composition file would be
@@ -209,6 +213,15 @@ export interface SettlementLogger {
  */
 type TransitionTrigger = 'status_on_success' | 'status_on_failure' | 'full_refund';
 
+/** On `providerDetails`: a decline reported after the payment was given back, in part or whole (issue #3807). */
+const DECLINED_AFTER_REFUND_KEY = 'declinedAfterRefund';
+
+/** Issue #3807 — what had ended the order before the payment arrived, so that its money is to go back. */
+function receivedAfter(order: OrderPaymentStatusApplied): 'refund' | 'cancellation' | null {
+  if (order.outcome === 'refused' && order.paymentStatus === 'refunded') return 'refund';
+  return order.status === ORDER_STATUS_CANCELLED ? 'cancellation' : null;
+}
+
 /**
  * ReceivePaymentHandler (feature 034, FR-022/FR-023/FR-025).
  *
@@ -290,7 +303,11 @@ export class ReceivePaymentHandler {
     private readonly log: SettlementLogger,
     private readonly events?: PaymentEventBus,
     /** Issue #3757 — what is left to pay once a return lowered it. Read before the settlement transaction. */
-    private readonly orderAmountDue?: OrderAmountDueReadPort,
+    private readonly orderAmountDue?: Pick<OrderAmountDueReadPort, 'findByOrderId'>,
+    /** Issue #3807 — told, on the settlement's transaction, of a payment of an order already paid. */
+    private readonly secondPaymentBell?: SecondPaymentBell,
+    /** Issue #3807 — makes two reports about one order wait for each other. */
+    private readonly orderLock?: OrderPaymentStatusLockPort,
   ) {}
 
   async receive(input: ReceivePayment): Promise<ReceivePaymentResult> {
@@ -306,16 +323,41 @@ export class ReceivePaymentHandler {
     // only records the difference on the attempt's own `providerDetails`, as
     // `reflectRefund` records a refund it could not apply.
     const due = await this.#amountDue(input);
+    const orderNumber = await this.#orderNumber(input);
     const em = this.emFactory();
     const result = await em.transactional(async (tx) => {
-      const payment = await this.resolvePayment(tx, input);
-      if (!payment) {
+      const found = await this.resolvePayment(tx, input);
+      if (!found) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Payment not found for the given reference.');
       }
+      // Issue #3807 — read again under the order's lock and its own: the buyer's return page and the
+      // webhook report one success at the same moment, and an operator may close the attempt then. The
+      // second of them must see what the first wrote.
+      await this.orderLock?.lockPaymentRecorded(tx, found.orderId);
+      const payment = (await tx.findOne(Payment, { id: found.id }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true })) ?? found;
 
-      // Idempotency / terminal-state guards (FR-025).
-      if (payment.status === 'paid') {
+      // Idempotency / terminal-state guards (FR-025). A payment given back since was paid as well.
+      if (payment.status === 'paid' || payment.status === 'partially_refunded' || payment.status === 'refunded') {
         if (input.outcome === 'failure') {
+          // Money went back since, so the payment was taken: a late decline is kept beside it and
+          // acknowledged, or the gateway reports it again for days (issue #3807).
+          if (payment.status !== 'paid') {
+            payment.providerDetails = {
+              ...(payment.providerDetails ?? {}),
+              [DECLINED_AFTER_REFUND_KEY]: { failureReason: input.failureReason ?? null, ...(input.providerDetails ? { details: input.providerDetails } : {}) },
+            };
+            await tx.flush();
+            return {
+              payment,
+              orderStatus: null as string | null,
+              idempotent: true,
+              emit: false,
+              transition: null as { to: string; setting: TransitionTrigger } | null,
+              refused: null as { from: string; to: string } | null,
+              owesEffects: false,
+              mismatch: null as ReceivePaymentSettlementMismatch | null,
+            };
+          }
           // The retry's code for the same state, from the other caller (issue #630).
           throw new HttpError(
             409,
@@ -324,6 +366,24 @@ export class ReceivePaymentHandler {
             { code: 'mark_failed', orderId: payment.orderId, paymentId: payment.id, status: payment.status },
           );
         }
+        return {
+          payment,
+          orderStatus: null as string | null,
+          idempotent: true,
+          emit: false,
+          transition: null as { to: string; setting: TransitionTrigger } | null,
+          refused: null as { from: string; to: string } | null,
+          owesEffects: false,
+          mismatch: null as ReceivePaymentSettlementMismatch | null,
+        };
+      }
+
+      // Issue #3807 — an operator closed the attempt before its decline was reported. The order may
+      // wait for a newer attempt by now, so the decline is kept on the attempt and moves nothing else.
+      if (input.outcome === 'failure' && payment.status === 'failed' && payment.closedAt) {
+        payment.failureReason = input.failureReason ?? payment.failureReason ?? null;
+        if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
+        await tx.flush();
         return {
           payment,
           orderStatus: null as string | null,
@@ -410,6 +470,10 @@ export class ReceivePaymentHandler {
           orderId: payment.orderId,
           paymentStatus: 'paid',
         });
+        const why = applied ? await this.#unexpected(tx, payment, applied) : null;
+        const after = applied ? receivedAfter(applied) : null;
+        if (after) payment.providerDetails = { ...(payment.providerDetails ?? {}), [RECEIVED_AFTER_KEY]: after };
+        if (why) this.secondPaymentBell?.ring(tx, payment, why, orderNumber);
         if (method?.statusOnSuccess) {
           transition = { to: method.statusOnSuccess, setting: 'status_on_success' };
         }
@@ -712,7 +776,14 @@ export class ReceivePaymentHandler {
       // that ever needed the order: `Boolean(order) && input.fullyRefunded` was
       // false for every partial one whether the order existed or not, so the
       // read this replaces was doing no work on that path.
-      const refunded = input.fullyRefunded
+      //
+      // Issue #3807 — what the order's other payments still hold decides. All of what the order owes, and it
+      // is paid as before; a part of it, and it is what a partial refund leaves: the order keeps `paid`
+      // and is not held. Only with nothing held is it refunded. Read under the order's lock, so of two
+      // refunds reported at once the second sees the first.
+      if (input.fullyRefunded) await this.orderLock?.lockPaymentRecorded(tx, payment.orderId);
+      const stillPaid = input.fullyRefunded && (await this.#anotherHoldsMoney(tx, payment));
+      const refunded = input.fullyRefunded && !stillPaid
         ? await this.orderPaymentStatus.applyPaymentStatus(tx, {
             orderId: payment.orderId,
             paymentStatus: 'refunded',
@@ -823,6 +894,31 @@ export class ReceivePaymentHandler {
     if (!payment || payment.status === 'paid' || compareDecimals(decimalText(input.amount), payment.amount) === 0) return null;
     const amountDue = await this.orderAmountDue?.findByOrderId(payment.orderId);
     return amountDue && amountDue.due > 0 ? roundHalfUp(amountDue.due) : null;
+  }
+
+  /** What the bell names the order by, read before the settlement's transaction. */
+  async #orderNumber(input: ReceivePayment): Promise<string | null> {
+    if (input.outcome !== 'success' || !this.secondPaymentBell) return null;
+    const payment = await this.resolvePayment(this.emFactory(), input);
+    return payment && payment.status !== 'paid' ? this.secondPaymentBell.orderNumber(payment.orderId) : null;
+  }
+
+  /** Issue #3807 — why the payment just recorded needs a person; `null` for the one the order waited for. */
+  async #unexpected(tx: EntityManager, payment: Payment, order: OrderPaymentStatusApplied): Promise<UnexpectedPayment | null> {
+    if (await this.#anotherHoldsMoney(tx, payment)) return 'second';
+    const after = receivedAfter(order);
+    if (after) return after;
+    return order.outcome === 'applied' ? null : 'marked_paid';
+  }
+
+  /** Whether money of another payment of the order has not gone back. Asked under the order's lock. */
+  async #anotherHoldsMoney(tx: EntityManager, payment: Payment): Promise<boolean> {
+    const others = await tx.find(
+      Payment,
+      { orderId: payment.orderId, id: { $ne: payment.id }, status: { $in: ['paid', 'partially_refunded'] } },
+      { refresh: true },
+    );
+    return others.some((other) => compareDecimals(other.amount, other.refundedAmount) > 0);
   }
 
   private async resolvePayment(

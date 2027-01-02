@@ -49,8 +49,9 @@ export interface AdminCustomerListScope {
 export interface AdminCustomerListQuery {
   q?: string | undefined;
   status?: 'active' | 'blocked' | 'deleted' | undefined;
-  organizationId?: string | undefined;
-  customerGroupId?: string | undefined;
+  /** One id, or the customers of any of several. */
+  organizationId?: string | string[] | undefined;
+  customerGroupId?: string | string[] | undefined;
   /** Issue #1903 — the custom fields marked as list filters (`customFieldFilters`). */
   customFieldFilters?: CustomFieldFilters | undefined;
   page: number;
@@ -92,8 +93,10 @@ export class CustomerAdminQueryService {
     const { rows, total } = await this.ports.accountSearch.search({
       q: query.q,
       status: query.status,
-      organizationId: query.organizationId,
-      customerGroupId: query.customerGroupId,
+      // The port names one id. Its condition takes several as well, and this list always passed a
+      // repeated field on (issue #3744).
+      organizationId: query.organizationId as string | undefined,
+      customerGroupId: query.customerGroupId as string | undefined,
       // `null`: no list of ids narrows the read. `CustomerAccount` is
       // `@OrgScoped`, so a salesperson's read is confined by the tenant filter,
       // which is the one reach rule (issue #305).

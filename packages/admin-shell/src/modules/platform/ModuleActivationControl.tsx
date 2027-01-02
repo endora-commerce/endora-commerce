@@ -40,16 +40,25 @@ interface Props {
    * answers the same question.
    */
   keepsPersonalDataWhileOff?: boolean | undefined;
+  /**
+   * Issue #3998 — a module's name as this screen shows it, by id, for the
+   * refusals that name other modules. The id when the screen knows no name.
+   */
+  nameOf?: ((moduleId: string) => string) | undefined;
 }
+
+const byId = (moduleId: string): string => moduleId;
 
 /**
  * The two dependency refusals (FR-008), by envelope code and by the field of
  * `details` that names the modules to act on.
  *
  * They are translated here rather than shown as the server's sentence because
- * the sentence is the only part that is copy: the module ids are data, and
+ * the sentence is the only part that is copy: the modules are data, and
  * carrying them separately means no bundle can drop or reorder them — the same
- * treatment the version-drift numbers get on this screen.
+ * treatment the version-drift numbers get on this screen. `details` carries
+ * ids; the sentence names each module the way the row above it does (issue
+ * #3998), and the id only when the screen knows no name.
  *
  * Every other refusal keeps the server's message. `MODULE_NOT_DEACTIVATABLE`
  * carries the module's **own declared reason**, and replacing that with a
@@ -71,6 +80,7 @@ export function activationErrorMessage(
   err: unknown,
   moduleName: string,
   t: Props['t'],
+  nameOf: (moduleId: string) => string = byId,
 ): string {
   if (!(err instanceof ApiError)) return String(err);
   const code = err.envelope.error.code;
@@ -81,7 +91,7 @@ export function activationErrorMessage(
     if (typeof activeModuleId === 'string' && activeModuleId.length > 0) {
       return t('platform.modules.error.pimConnectorAlreadyActive', {
         name: moduleName,
-        activeModuleId,
+        activeModuleId: nameOf(activeModuleId),
       });
     }
   }
@@ -91,7 +101,7 @@ export function activationErrorMessage(
     if (typeof activeModuleId === 'string' && activeModuleId.length > 0) {
       return t('platform.modules.error.erpConnectorAlreadyActive', {
         name: moduleName,
-        activeModuleId,
+        activeModuleId: nameOf(activeModuleId),
       });
     }
   }
@@ -100,7 +110,10 @@ export function activationErrorMessage(
   if (refusal && details && !Array.isArray(details)) {
     const named = (details as Record<string, unknown>)[refusal.field];
     if (Array.isArray(named) && named.length > 0) {
-      return t(refusal.key, { name: moduleName, modules: named.join(', ') });
+      return t(refusal.key, {
+        name: moduleName,
+        modules: named.map((id) => (typeof id === 'string' ? nameOf(id) : String(id))).join(', '),
+      });
     }
   }
   return err.envelope.error.message;
@@ -114,6 +127,7 @@ export function ModuleActivationControl({
   onError,
   disabledReason,
   keepsPersonalDataWhileOff = false,
+  nameOf = byId,
 }: Props): ReactNode {
   const { refresh } = useModulePresence();
   const [pending, setPending] = useState(false);
@@ -144,11 +158,11 @@ export function ModuleActivationControl({
       await setModuleActivation(moduleId, !activated);
       await refresh();
     } catch (err) {
-      onError(activationErrorMessage(err, moduleName, t));
+      onError(activationErrorMessage(err, moduleName, t, nameOf));
     } finally {
       setPending(false);
     }
-  }, [activated, confirm, keepsPersonalDataWhileOff, moduleId, moduleName, onError, refresh, t]);
+  }, [activated, confirm, keepsPersonalDataWhileOff, moduleId, moduleName, nameOf, onError, refresh, t]);
 
   // Issue #1520 (SHELL-12): a `Switch`, not a filled "Switch on" button per
   // switched-off row — the screen used to carry as many primaries as it had

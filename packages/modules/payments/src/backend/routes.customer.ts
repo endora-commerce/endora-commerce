@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ERROR_CODES, OrganizationCannotTransactError } from '@endora-commerce/contracts';
+import { ERROR_CODES, OrganizationCannotTransactError, paymentRetryRequestSchema } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { PaymentRetryService } from './services/payment-retry-service.js';
 
@@ -26,13 +26,14 @@ export async function registerPaymentsCustomerRoutes(
 ): Promise<void> {
   app.post<{ Params: { orderId: string } }>(
     '/api/v1/orders/:orderId/payments/retry',
-    { preHandler: deps.requireCustomer },
+    { preHandler: deps.requireCustomer, schema: { body: paymentRetryRequestSchema.nullish() } },
     async (request, reply) => {
       const callerId = deps.resolveCustomerAccountId(request);
       try {
         const result = await deps.retryService.retryForCustomer({
           orderId: request.params.orderId,
           customerAccountId: callerId,
+          shownAmount: paymentRetryRequestSchema.parse(request.body ?? {}).shownAmount,
         });
         return reply.send({ data: result });
       } catch (err) {

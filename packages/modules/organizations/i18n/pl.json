@@ -745,6 +745,7 @@
   "merge.warning.ADDRESS_MERGE_SURVIVOR_DEFAULT_KEPT": "Obie organizacje mają adres domyślny. Zostaje adres domyślny organizacji, która zostaje; adresy duplikatu przechodzą bez tego oznaczenia.",
   "merge.warning.CART_MERGE_BUYING_FOR_CLEARED": "Koszyki składane w imieniu duplikatu przestaną wskazywać go jako organizację kupującą.",
   "merge.warning.INVOICE_LEDGER_CLIENT_MAP_KEPT": "Zostaje mapowanie kontrahenta w rejestrze faktur organizacji, która zostaje; mapowanie duplikatu jest wykazane, a nie przenoszone.",
+  "merge.conflict.CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER": "Obie organizacje mają limit kredytowy, jedna w walucie {survivorCurrency}, a duplikat w walucie {loserCurrency}, i tych kwot nie można zsumować. Niespłacone zamówienia na limicie duplikatu: {count}. Scal organizacje, gdy zostaną opłacone albo anulowane.",
   "merge.conflict.CREDIT_LIMIT_MERGE_SURVIVOR_KEPT": "Obie organizacje mają limit kredytowy. Zostaje limit organizacji, która zostaje.",
   "merge.warning.CREDIT_LIMIT_MERGE_OVER_LIMIT": "Po scaleniu łączne zadłużenie przekroczy limit kredytowy organizacji, która zostaje.",
   "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "Organizacje różnie wyświetlają ceny. Zostaje ustawienie organizacji, która zostaje.",

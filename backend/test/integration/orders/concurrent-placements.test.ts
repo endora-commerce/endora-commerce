@@ -7,6 +7,7 @@ import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-chann
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID, topUpStock } from '../../helpers/seed-commerce.js';
+import { clearProductReviews } from '../../helpers/seed-product-reviews.js';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -30,6 +31,7 @@ describe('orders — more placements at once than the pool has connections', () 
   }, 60_000);
   afterAll(async () => {
     for (const cookie of cookies) delete CUSTOMER_COOKIES[cookie];
+    await clearProductReviews(h);
     await teardownBackendServer(h);
   });
 

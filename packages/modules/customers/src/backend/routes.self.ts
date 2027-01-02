@@ -11,6 +11,7 @@ import type {
 import {
   SESSION_COOKIE_NAME,
   changePasswordRequestSchema,
+  customerOrderListQuerySchema,
   patchCustomerPreferredLanguageBodySchema,
   toScopeChannel,
   updateCustomerDefaultsRequestSchema,
@@ -218,16 +219,12 @@ export async function registerCustomersSelfRoutes(
   );
 
   // GET /api/v1/me/customer/orders — own orders, aggregated across channels
-  app.get<{ Querystring: { page?: string; pageSize?: string } }>(
+  app.get(
     '/api/v1/me/customer/orders',
-    { preHandler: requireCustomer },
+    { preHandler: requireCustomer, config: { request: { query: customerOrderListQuerySchema } } },
     async (request) => {
       const actor = resolveCustomerActor(request);
-      const page = Math.max(1, Number.parseInt(request.query.page ?? '1', 10) || 1);
-      const pageSize = Math.min(
-        100,
-        Math.max(1, Number.parseInt(request.query.pageSize ?? '20', 10) || 20),
-      );
+      const { page = 1, pageSize = 20 } = customerOrderListQuerySchema.parse(request.query ?? {});
       const result = await orderList.list({
         placedByCustomerAccountId: actor.customerAccountId,
         page,

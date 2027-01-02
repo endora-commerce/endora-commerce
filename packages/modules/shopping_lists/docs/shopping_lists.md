@@ -154,9 +154,8 @@ with their names, items and notes. A daily pass (queue `shopping_lists.customer-
 same for accounts anonymised earlier and for accounts that no longer exist. The audit history gets
 one entry per account, with the number of lists only.
 
-An account that is only deleted can still be restored, so its lists stay until it is anonymised. While
-this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
-lifecycle* guide.
+An account that is only deleted can still be restored, so its lists stay until it is anonymised. This
+also happens while the module is switched off: the platform then does it once a day.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

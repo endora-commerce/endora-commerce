@@ -500,13 +500,13 @@ about a withdrawal (how it was received, why it was taken out of the refund dead
 evidence of the consumer's consent; the dates, who and what was agreed stay), the reason
 of a return marked as a consumer's withdrawal, and the reason given when
 stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
-is switched off at that moment, the daily `returns-maintenance` pass clears the reason
-once it is back on, and does the same for one stated after the erasure. The audit log
+is switched off at that moment, the daily `returns-maintenance` pass clears the reason,
+and does the same for one stated after the erasure. The audit log
 records it as `payment.erase_refund_statement_reason`. A debit note already
 issued keeps its own copy of the reason for a withheld amount: it is an accounting document. A
-case shows when this happened. If `returns` was switched off at that moment, the
-daily `returns-maintenance` pass catches up once it is back on (see *Personal data in a
-switched-off module* in the *Module lifecycle* guide). Guest cases carrying
+case shows when this happened. This
+also happens while `returns` is switched off: the platform then does it once a day.
+Guests' cases and uploads nobody filed are different: they wait until `returns` is on again. Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
 guest's personal data*.
 
@@ -1177,9 +1177,8 @@ changed.
   settlement, nothing is settled: `409 RETURN_PAYMENT_RECORDED`, and the operator settles again as
   for a paid order. A case already settled keeps its result, and a later return of the same order is
   paid out.
-- **The rest is not paid online.** A new online payment would take the full total, so *Pay again* is
-  not offered and `payments` refuses it (`PAYMENT_AMOUNT_LOWERED`); the shop agrees with the customer
-  how to pay the rest. A payment opened before the settlement can still take the full total. The order
+- **The rest can be paid online** when the gateway takes the lower amount: see [Paying what a return
+  left to pay](payments.md#paying-the-rest). Otherwise the shop agrees with the customer how to pay it. A payment opened before the settlement can still take the full total. The order
   page then says how much the customer paid and how much is owed to them, from the payment's own amount,
   and is where you record that you returned it (see [The amount to pay after a
   return](orders.md#the-amount-to-pay-after-a-return)). The case only says that a difference is owed, with a
@@ -1721,7 +1720,7 @@ A consumer can withdraw from the contract on their own, without an operator
   at the customer's request, and the e-mail then says that the shop did.
 - **Personal data.** Erasing a customer's personal data clears the name and the
   e-mail address of the statement, the comment sent with it, and that address in the log
-  of sent e-mails unless another account uses it. The account number of the refund goes
+  of the e-mails about the case unless another account uses it. The account number of the refund goes
   too, unless a transfer can still follow (see *The account of the refund*). The rest is
   kept as the shop's evidence.
 - **`returns.enabled` switched off** takes the function away with the module. A

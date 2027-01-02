@@ -70,6 +70,27 @@ export async function quoteDocumentTextsIn(
   return (await read(builtIn, '')) as QuoteDocumentTexts;
 }
 
+/**
+ * Whether this module has every text of `paths` (in {@link QuoteDocumentTexts}) in `language`, shipped
+ * or overridden. English and Polish are delivered.
+ */
+export async function hasQuoteDocumentTextsIn(
+  translate: QuoteDocumentTranslate | undefined,
+  language: string,
+  paths: readonly string[],
+  salesChannelId: string | null,
+): Promise<boolean> {
+  const bundleLanguage = messageLanguageOf(language);
+  if (bundleLanguage === 'en' || bundleLanguage === 'pl') return true;
+  if (!translate) return false;
+  for (const path of paths) {
+    const key = quoteDocumentTextKey(path);
+    const text = await bundleText(translate, key, bundleLanguage, { channel: salesChannelId, englishFallback: false });
+    if (!text?.trim()) return false;
+  }
+  return true;
+}
+
 /** Yes and no in `language`, as a boolean value prints. */
 export async function quoteBooleanTextsIn(
   translate: QuoteDocumentTranslate | undefined,

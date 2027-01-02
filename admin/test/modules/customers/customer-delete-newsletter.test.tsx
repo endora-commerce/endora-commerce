@@ -302,7 +302,9 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
     const dialog = await openDialog({ load });
     await confirmIn(dialog);
     fail();
-    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('newsletter'));
+    // Issue #3998 — the module by its translated name, not its id.
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(`(module: ${bundle('en')['newsletter']!['module.name']})`));
+
     expect(writes).toEqual([]);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete anyway' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

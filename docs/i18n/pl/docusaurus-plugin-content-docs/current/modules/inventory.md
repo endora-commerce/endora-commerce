@@ -305,7 +305,7 @@ Sztuki zamówienia są rezerwowane przy jego złożeniu. **Gdy zamówienie zosta
 
 ### Rozliczenie zamówień wysłanych przed aktualizacją {#settling-sent-before-upgrade}
 
-Zamówienia wysłane przed 0.118.0 wciąż trzymają sztuki w rezerwacji, a *Na stanie* wciąż je liczy. Ekran **Stany zamówień wysłanych przed aktualizacją** (`/orders/stock-settlement`) rozlicza je raz. Nie ma go w menu bocznym: znajduje go paleta poleceń (*Rozlicz stany zamówień wysłanych przed aktualizacją*), prowadzi do niego liczba *Wysłane, jeszcze nie zdjęte ze stanu* w zakładce *Magazyn* produktu, a także komunikat przy **Zdejmuj wysłane sztuki ze stanu**, dopóki takie zamówienia czekają. Wymaga uprawnienia **Zarządzanie stanami i magazynami** (`inventory:write`); numery zamówień widzą tylko role, które mogą też czytać zamówienia. Rozliczenie obejmuje zamówienia wszystkich klientów, więc administrator, który widzi tylko część klientów (przedstawiciel handlowy), dostaje odmowę i nie prowadzi go tam zakładka *Magazyn* ani komunikat. Działa tylko wtedy, gdy ten przełącznik jest włączony, a *Magazyn* jest włączony. Nic nie jest rozliczane samo.
+Zamówienia wysłane przed 0.118.0 wciąż trzymają sztuki w rezerwacji, a *Na stanie* wciąż je liczy. Ekran **Stany zamówień wysłanych przed aktualizacją** (`/orders/stock-settlement`) rozlicza je raz. Nie ma go w menu bocznym: znajduje go paleta poleceń (*Rozlicz stany zamówień wysłanych przed aktualizacją*), prowadzi do niego liczba *Wysłane, jeszcze nie zdjęte ze stanu* w zakładce *Magazyn* produktu, a także komunikat przy **Zdejmuj wysłane sztuki ze stanu**, dopóki takie zamówienia czekają. Wymaga uprawnienia **Zarządzanie stanami i magazynami** (`inventory:write`); numery zamówień widzą tylko role, które mogą też czytać zamówienia. Rozliczenie obejmuje zamówienia wszystkich klientów, więc administrator, który widzi tylko część klientów (przedstawiciel handlowy), dostaje odmowę i nie prowadzi go tam zakładka *Magazyn* ani komunikat. Działa tylko wtedy, gdy ten przełącznik jest włączony, a *Magazyn* jest włączony. Nic nie jest rozliczane samo. Daty na ekranie są podane w strefie czasowej domyślnego kanału sprzedaży, ustawianej na stronie tego kanału, a przy każdej godzinie widnieje nazwa strefy.
 
 **Przygotuj podgląd.** Przygotowanie nie zmienia stanów. Dla każdego wysłanego zamówienia, które wciąż trzyma sztuki, podgląd wyznacza jeden wynik na pozycję, na podstawie historii stanu od wysłania:
 
@@ -561,9 +561,8 @@ zalogowaniu, są usuwane, niezależnie od tego, czy wiadomość została wysłan
 które już nie istnieją. Historia audytu dostaje jeden wpis na konto, z samą liczbą próśb. Prośba
 gościa, który podał tylko adres e-mail, zostaje.
 
-Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
-moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
-*Cykl życia modułu*.
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Dzieje
+się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

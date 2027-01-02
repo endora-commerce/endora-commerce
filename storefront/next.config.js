@@ -189,8 +189,25 @@ const nextConfig = {
    * not care, but Google ignores a canonical and `hreflang` found there. Next leaves Googlebot out of
    * its own list because Googlebot runs scripts; what it indexes before it has rendered the page is
    * still the HTML. The option replaces Next's list, so that list is read from Next and extended.
+   *
+   * The crawlers that fetch a page to answer or search with it are added for the same reason: they
+   * read the HTML they receive, and a canonical or `hreflang` in the body is lost on them. Each name is
+   * one its vendor publishes. Like Next's own names, they match anywhere in the user agent.
    */
-  htmlLimitedBots: new RegExp(`${htmlBots.HTML_LIMITED_BOT_UA_RE.source}|Googlebot`, 'i'),
+  htmlLimitedBots: new RegExp(
+    [
+      htmlBots.HTML_LIMITED_BOT_UA_RE.source,
+      'Googlebot',
+      'GPTBot',
+      'ClaudeBot',
+      'Claude-User',
+      'Claude-SearchBot',
+      'PerplexityBot',
+      'CCBot',
+      'SeznamBot',
+    ].join('|'),
+    'i',
+  ),
   // The app lives in a pnpm monorepo; trace from the repo root so the workspace
   // packages (@endora-commerce/*) are bundled into the standalone output.
   outputFileTracingRoot: path.join(dirname, '..'),

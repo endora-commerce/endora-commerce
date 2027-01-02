@@ -26,6 +26,11 @@ import { DeliveryMethod } from '../entities/delivery-method.entity.js';
  */
 
 const METHOD_ID = '22222222-2222-4222-8222-222222222222';
+/** The seeded statuses the rows above name — the order-status check is not what this file is about. */
+const SEEDED_STATUSES: ReadonlyMap<string, { isTerminal: boolean }> = new Map([
+  ['shipment_sent', { isTerminal: false }],
+  ['processing', { isTerminal: false }],
+]);
 
 function fakeMethod(adapter: string): DeliveryMethod {
   return Object.assign(new DeliveryMethod(), {
@@ -66,7 +71,7 @@ async function runUpsert(
     flush: async () => undefined,
   } as unknown as EntityManager;
   const command = makeUpsertDeliveryMethodCommand(
-    { code: 'courier', body: upsert, existingId: row?.id ?? null },
+    { code: 'courier', body: upsert, existingId: row?.id ?? null, orderStatuses: SEEDED_STATUSES },
     counter,
   );
   const outcome = await command.run({

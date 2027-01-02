@@ -3,8 +3,6 @@ import {
   compareDecimals,
   decimalText,
   ERROR_CODES,
-  moneySum,
-  type OrderAmountDue,
   type OverpaymentReturnRefusalDetails,
   type RecordOverpaymentReturnRequest,
 } from '@endora-commerce/contracts';
@@ -21,7 +19,7 @@ export const ORDER_OVERPAYMENT_RETURN_WITHDRAW_ACTION = 'order.overpayment_retur
  * two records of one difference the second is refused. Audited by the record's id: names only.
  */
 export function makeRecordOverpaymentReturnCommand(
-  deps: { readonly amountDue: (order: Order) => Promise<OrderAmountDue | null> },
+  deps: { readonly owed: (order: Order) => Promise<string> },
   orderId: string,
   input: RecordOverpaymentReturnRequest,
 ): Command<void> {
@@ -31,10 +29,10 @@ export function makeRecordOverpaymentReturnCommand(
     objectId: orderId,
     run: async ({ em, actor }) => {
       const order = await lockedOrder(em, orderId);
-      const owed = (await deps.amountDue(order))?.overpaid?.owed ?? 0;
-      if (owed <= 0) throw overpaymentReturnRefused({ code: 'nothing_owed' });
+      const owed = await deps.owed(order);
+      if (compareDecimals(owed, 0) <= 0) throw overpaymentReturnRefused({ code: 'nothing_owed' });
       if (compareDecimals(input.amount, owed) > 0) {
-        throw overpaymentReturnRefused({ code: 'more_than_owed', owed: moneySum([owed]), currency: order.currency });
+        throw overpaymentReturnRefused({ code: 'more_than_owed', owed, currency: order.currency });
       }
       const row = em.create(OrderOverpaymentReturn, {
         orderId,

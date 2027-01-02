@@ -432,6 +432,7 @@ describe('pwa — quote pushes arrive through customerPushPort, not through quot
       asFunction: registration,
       asValue: registration,
       erasureGrant: () => ({}),
+      erasurePass: () => ({}),
       subscribe: (name: string) => {
         subscribed.push(name);
       },

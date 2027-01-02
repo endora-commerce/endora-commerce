@@ -17,6 +17,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  blamesRegistry,
   packedManifest,
   packumentFor,
   startLocalRegistry,
@@ -102,6 +103,28 @@ describe('the packument', () => {
   });
 });
 
+describe('a registry that failed a command', () => {
+  it('is told from a command that failed on its own', () => {
+    for (const output of [
+      ' ERR_PNPM_FETCH_503  GET http://127.0.0.1:1/react: Service Unavailable - 503',
+      ' ERR_PNPM_META_FETCH_FAIL  GET http://127.0.0.1:1/react: request failed',
+      'npm error code E502',
+      'npm error code ECONNRESET',
+      'the registry did not answer which libraries @endora-commerce/mod-pwa@1.0.0 needs',
+    ]) {
+      expect(blamesRegistry(output), output).toBe(true);
+    }
+    for (const output of [
+      ' ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with "frozen-lockfile"',
+      ' ERR_PNPM_FETCH_404  GET http://127.0.0.1:1/@endora-commerce%2fmod-x: Not Found - 404',
+      "SyntaxError: Named export 'sendNotification' not found.",
+      'npm error code ELIFECYCLE',
+    ]) {
+      expect(blamesRegistry(output), output).toBe(false);
+    }
+  });
+});
+
 describe('the server', () => {
   it('serves a local packument by scoped name, in either spelling, and the tarball byte for byte', async () => {
     const upstream = await fakeUpstream();
@@ -116,6 +139,37 @@ describe('the server', () => {
     }
     expect(local.served).toEqual(['@endora-commerce/platform']);
     expect(upstream.paths).toEqual([]);
+  });
+
+  it('serves the published versions beside the packed one on request, with the packed as `latest`', async () => {
+    const upstream = createServer((request, response) => {
+      const known = request.url === '/@endora-commerce%2fplatform';
+      const down = request.url === '/@endora-commerce%2fcli';
+      response.writeHead(known ? 200 : down ? 503 : 404, { 'content-type': 'application/json' });
+      response.end(known ? JSON.stringify({ 'dist-tags': { latest: '1.2.2' }, versions: { '1.2.2': { from: 'npm' } } }) : '{}');
+    });
+    await new Promise<void>((done) => upstream.listen(0, '127.0.0.1', done));
+    running.push({ close: () => new Promise<void>((done) => upstream.close(() => done())) });
+    const names = ['platform', 'new-in-this-release', 'cli'];
+    const local = await startLocalRegistry({
+      tarballs: names.map((name) => tarballFrom(`/x/${name}.tgz`, packed(`@endora-commerce/${name}`, '1.2.3'))),
+      upstream: `http://127.0.0.1:${String((upstream.address() as AddressInfo).port)}`,
+      withPublished: true,
+    });
+    running.push(local);
+    const packument = async (name: string) =>
+      (await (await fetch(`${local.url}/@endora-commerce%2f${name}`)).json()) as {
+        'dist-tags': { latest: string };
+        versions: Record<string, unknown>;
+      };
+    const platform = await packument('platform');
+    expect(platform['dist-tags']).toEqual({ latest: '1.2.3' });
+    expect(Object.keys(platform.versions)).toEqual(['1.2.2', '1.2.3']);
+    expect(Object.keys((await packument('new-in-this-release')).versions)).toEqual(['1.2.3']);
+    // An upstream that fails must not read as "never published".
+    expect(local.upstreamFailures()).toBe(0);
+    expect((await fetch(`${local.url}/@endora-commerce%2fcli`)).status).toBeGreaterThanOrEqual(500);
+    expect(local.upstreamFailures()).toBe(1);
   });
 
   it('forwards every other name upstream, and counts it', async () => {
@@ -150,6 +204,7 @@ describe('the server', () => {
 
     // The client sees a broken download, which is what it retries.
     await expect(fetch(`${local.url}/broken`).then((reply) => reply.arrayBuffer())).rejects.toThrow();
+    expect(local.upstreamFailures()).toBe(1);
     // And the registry is still there for the retry.
     const again = await fetch(`${local.url}/fastify`);
     expect(await again.json()).toEqual({ upstream: '/fastify' });

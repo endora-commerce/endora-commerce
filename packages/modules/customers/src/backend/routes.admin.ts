@@ -10,12 +10,13 @@ import type {} from '@fastify/cookie';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
+  adminCustomerListQuerySchema,
   blockCustomerRequestSchema,
+  customerOrderListQuerySchema,
   startImpersonationRequestSchema,
   assignOrganizationRequestSchema,
   assignCustomerGroupRequestSchema,
   customFieldValuesSchema,
-  customFieldFiltersQueryParamSchema,
   ENTITY_EXTENSIONS_INPUT_KEY,
   EntityExtensionsInputSchema,
   ExtensionsQuerySchema,
@@ -368,36 +369,16 @@ export async function registerCustomersAdminRoutes(
   );
 
   // GET /api/v1/admin/customers — list (authority-scoped)
-  app.get<{
-    Querystring: {
-      q?: string;
-      status?: 'active' | 'blocked' | 'deleted';
-      organizationId?: string;
-      customerGroupId?: string;
-      customFieldFilters?: string;
-      page?: string;
-      pageSize?: string;
-    };
-  }>(
+  app.get(
     '/api/v1/admin/customers',
-    { preHandler: requireAdmin('customers:read') },
+    { preHandler: requireAdmin('customers:read'), config: { request: { query: adminCustomerListQuerySchema } } },
     async (request): Promise<AdminCustomerListResponse> => {
       const actor = await resolveModerationActor(request);
-      const q = request.query;
-      const page = Math.max(1, Number.parseInt(q.page ?? '1', 10) || 1);
-      const pageSize = Math.min(100, Math.max(1, Number.parseInt(q.pageSize ?? '20', 10) || 20));
-      // Issue #1903 — the custom-field filters, as JSON. A repeated parameter
-      // arrives as an array, which the schema refuses: a ZodError, answered
-      // 400 `VALIDATION_FAILED`.
-      const customFieldFilters = customFieldFiltersQueryParamSchema.parse(q.customFieldFilters);
+      const { page = 1, pageSize = 20, ...filters } = adminCustomerListQuerySchema.parse(request.query ?? {});
       const result = await queryService
         .list(
           {
-            ...(q.q !== undefined ? { q: q.q } : {}),
-            ...(q.status !== undefined ? { status: q.status } : {}),
-            ...(q.organizationId !== undefined ? { organizationId: q.organizationId } : {}),
-            ...(q.customerGroupId !== undefined ? { customerGroupId: q.customerGroupId } : {}),
-            ...(customFieldFilters !== undefined ? { customFieldFilters } : {}),
+            ...filters,
             page,
             pageSize,
           },
@@ -660,13 +641,12 @@ export async function registerCustomersAdminRoutes(
 
   // ── Read-only history panels (US5) ──────────────────────────────────────
 
-  app.get<{ Params: { id: string }; Querystring: { page?: string; pageSize?: string } }>(
+  app.get<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id/orders',
-    { preHandler: forCustomerSubResource('customers:read') },
+    { preHandler: forCustomerSubResource('customers:read'), config: { request: { query: customerOrderListQuerySchema } } },
     async (request) => {
       await resolveModerationActor(request);
-      const page = Math.max(1, Number.parseInt(request.query.page ?? '1', 10) || 1);
-      const pageSize = Math.min(100, Math.max(1, Number.parseInt(request.query.pageSize ?? '20', 10) || 20));
+      const { page = 1, pageSize = 20 } = customerOrderListQuerySchema.parse(request.query ?? {});
       const result = await deps.orderList.list({
         placedByCustomerAccountId: request.params.id,
         page,

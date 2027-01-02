@@ -358,6 +358,9 @@ export const core = defineMessages({
     // through. Shown on the order page, which is where a buyer looks for it.
     'order.payment.retry.cta': 'Pay again',
     'order.payment.retry.pay': 'Pay for this order',
+    'order.payment.retry.payAmount': 'Pay {amount}',
+    'order.payment.retry.alreadyPaid':
+      'If you have already paid, do not pay again: it can take a while until the payment shows here.',
     'order.payment.retry.continues':
       'If you have started a payment, the button takes you back to it. If its page no longer works, contact the shop.',
     'order.payment.retry.hint':
@@ -1018,6 +1021,9 @@ export const core = defineMessages({
     'checkout.paymentPending.viewOrder': 'Zobacz szczegóły zamówienia',
     'order.payment.retry.cta': 'Zapłać ponownie',
     'order.payment.retry.pay': 'Zapłać za zamówienie',
+    'order.payment.retry.payAmount': 'Zapłać {amount}',
+    'order.payment.retry.alreadyPaid':
+      'Nie płać ponownie, jeśli płatność została już wykonana: może się tu pojawić dopiero po pewnym czasie.',
     'order.payment.retry.continues':
       'Jeśli płatność została już rozpoczęta, przycisk do niej prowadzi. Jeśli jej strona już nie działa, skontaktuj się ze sklepem.',
     'order.payment.retry.hint':

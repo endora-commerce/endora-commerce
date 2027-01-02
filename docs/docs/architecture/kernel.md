@@ -425,19 +425,11 @@ seam an overlay or external module pushes a type through, so `ownerModule` may
 be a string no manifest declares, and collapsing "unknown id" into "absent"
 would filter the extension point away.
 
-The two order-status registries — `payment_methods:paymentOrderStatusRegistry`
-and its `delivery_methods` twin — state **honour**, and the reason is that there
-is nothing to skip. The ledger classifies them as contribution seams because
-`payments` and `shipments` read them across a module boundary, but no module
-contributes to either: the option set is `orderStatusSchema`, fixed at compile
-time. The reads are guards rather than surfaces — `has` is asked before an order
-is moved into the status a settlement names — so a skip would leave a paid or
-shipped order silently in its old status, and every code in the table is one live
-orders are already in. The policy is structural rather than promised: the class
-takes no presence input, so no read of it can be made to drop a status without
-changing the policy first. What an operator loses by switching those modules off
-is carried where it belongs — each module closes its own catalogue at its own
-seam, and `orders` declares the sentence the confirmation dialog will render.
+There used to be two order-status registries here, `payment_methods:paymentOrderStatusRegistry`
+and its `delivery_methods` twin, stating **honour** because nothing was contributed to either.
+They are gone: the statuses a payment or delivery method may name are the shop's own, and both
+modules ask `orders` for them through `OrderReadPort.listStatusDefinitions()`, declared as a
+`degrades-without` edge on `orders`. Nothing is left to state a contribution policy for.
 
 ## Policy points {#policy-points}
 

@@ -21,12 +21,13 @@ znajdują się w osobnych modułach bramek płatności.
 
 ## API publiczne
 
-Trzy trasy administracyjne, chronione własnymi kodami uprawnień modułu:
+Cztery trasy administracyjne, chronione własnymi kodami uprawnień modułu:
 
 | Metoda i ścieżka | Uprawnienie | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/admin/orders/:id/payments` | `payments:read` | Pełna historia płatności jednego zamówienia, łącznie z danymi od operatora płatności dla każdej próby |
 | `POST /api/v1/admin/orders/:id/payments/retry` | `payments:write` | Otwiera kolejną próbę płatności (`Payment`) dla zamówienia |
+| `POST /api/v1/admin/orders/:id/payments/:paymentId/close` | `payments:write` | Zamyka próbę, która nie ma jeszcze wyniku |
 | `POST /api/v1/payments/receive` | `payments:write` | Przyjęcie rozliczenia `receive_payment`: zgłasza, że płatność się udała albo nie |
 
 Podział na dwa kody jest celowy. Odczyt historii płatności zamówienia to praca działu obsługi
@@ -55,6 +56,34 @@ zmiany statusu płatności w panelu administracyjnym przechodzą przez
 Ponowienie płatności przez kupującego (`POST /api/v1/orders/:orderId/payments/retry`) to trasa
 klienta i jest autoryzowane przez `requireCustomer`, a nie przez uprawnienie.
 
+### Zapłata reszty po zwrocie {#paying-the-rest}
+
+Zwrot nieopłaconego zamówienia obniża kwotę do zapłaty. Nowa próba płatności obejmuje wtedy tę
+kwotę, u kupującego i u operatora. Sklep pokazuje ją na przycisku (*Zapłać 120,00 zł*), a pole
+`restPayableOnline` w odpowiedzi zamówienia dla kupującego mówi, czy przycisk jest dostępny.
+Potrzebne są wszystkie te warunki:
+
+- zamówienie *oczekuje na płatność* albo płatność się *nie powiodła*, a złożyło je konto, które pyta;
+- zamówienie nie jest anulowane. Żaden inny status nie przeszkadza, także *Zakończone* i dodany przez Ciebie
+  status końcowy, bo towar zwraca się dopiero wtedy;
+- adapter bramki deklaruje `takesAmountDue` (zob. [Metody
+  płatności](payment_methods.md#taking-the-rest));
+- dostawca nie zgłosił dla zamówienia pieniędzy, których nie zaksięgowano. Taką wpłatę najpierw
+  sprawdź u dostawcy: może pochodzić od klienta.
+
+W pozostałych przypadkach ponowienie zwraca `409 PAYMENT_AMOUNT_LOWERED`, a sklep prosi klienta o
+kontakt z Tobą. Gdy nie ma już nic do zapłaty, zwraca `409 PAYMENT_NOT_DUE`.
+
+Kwota jest odczytywana ponownie przy zablokowanym zamówieniu, więc zwrot rozliczony w tej samej
+chwili też się liczy. Żądanie może zawierać `shownAmount`, czyli kwotę z przycisku. Gdy do zapłaty
+jest więcej albo kwota zmieniła się w inny sposób, który trzeba sprawdzić, odpowiedzią jest
+`409 PAYMENT_AMOUNT_CHANGED`, a płatność się nie rozpoczyna.
+
+Otwartą próbę na inną kwotę zamyka naciśnięcie przycisku przez kupującego, tak samo jak robi to
+operator, a dziennik audytu wskazuje kupującego. Platforma nie może wycofać strony, którą bramka już
+otworzyła, więc klient może tam jeszcze zapłacić. Taka płatność jest zapisywana, a zamówienie mówi,
+ile należy się klientowi. Ponowienie przez operatora nigdy samo nie zamyka próby: prosi, aby najpierw ją zamknąć.
+
 ### Powrót do rozpoczętej płatności
 
 Dopóki próba jest otwarta, ponowienie przez kupującego niczego nie rozpoczyna w bramce. Zwraca
@@ -66,11 +95,52 @@ decyduje bramka.
 
 - Adres dostaje tylko kupujący, który może rozpocząć nową próbę, po tych samych sprawdzeniach. Nie
   ma go w odpowiedziach panelu, zdarzeniach, dzienniku audytu ani logach.
-- Gdy zwrot obniżył kwotę do zapłaty, ponowienie jest odrzucane z kodem `PAYMENT_AMOUNT_LOWERED`,
-  więc kupujący nie trafia na stronę, która żąda pierwotnej kwoty.
+- Gdy zwrot obniżył kwotę do zapłaty, kupujący nie wraca na stronę, która żąda pierwotnej kwoty:
+  zob. wyżej.
 - `nextAction.kind = 'none'` przy `opened: false` oznacza, że adres nie jest znany: próbę rozpoczęto
   przed tym wydaniem, rozpoczął ją operator albo adapter nie zwraca adresu. Sklep prosi wtedy
   kupującego o dokończenie płatności na otwartej jeszcze stronie albo o kontakt.
+
+### Zamknięcie próby, która pozostaje otwarta {#closing-an-attempt}
+
+Strona bramki może przestać działać, choć próba jest nadal otwarta. Operator z uprawnieniem
+`payments:write` zamyka taką próbę na karcie **Płatności i faktury** zamówienia, a następna próba klienta
+rozpoczyna nową płatność. Przycisk ma tylko próba płatności przez bramkę.
+
+- Bramka nie dostaje o tym informacji. Klient może jeszcze dokończyć płatność na jej stronie, a
+  platforma ją wtedy zapisze: próba dostaje status `paid`, zamówienie również.
+- Zamówienie zachowuje swój status płatności, a klient nie dostaje e-maila. Odmowa zgłoszona po
+  zamknięciu zostaje zapisana przy próbie i nie zmienia niczego więcej.
+- Zamknięcie próby, która ma już wynik, jest odrzucane z kodem `PAYMENT_ATTEMPT_ENDED`, a próby
+  metody bez bramki z kodem `PAYMENT_ATTEMPT_NOT_AT_GATEWAY`.
+- Dziennik audytu zapisuje zamknięcie przy zamówieniu (`order.payment_attempt.close`).
+
+### Gdy zamówienie zostanie opłacone dwa razy {#paid-twice}
+
+Płatność zgłoszona dla zamówienia, które było już opłacone, zostaje zapisana przy swojej próbie.
+Każda osoba, której rola ma uprawnienie `payments:write`, dostaje jeden wpis w powiadomieniach panelu
+o każdej takiej płatności. Wpis mówi, o który przypadek chodzi: pieniądze trzyma inna płatność
+zamówienia, zamówienie wcześniej anulowano albo zwrócono, albo operator oznaczył je ręcznie jako
+opłacone. Jedna płatność zgłoszona dwa razy nie daje żadnego wpisu.
+
+Odmowa, którą bramka zgłosi dla płatności już zwróconej, w części albo w całości, jest zapisywana
+przy próbie i potwierdzana bramce. Nic innego nie zmienia.
+
+Dopóki z płatności zamówienia wpłynęło więcej, niż ono kosztuje, karty **Płatności i faktury** i **Przegląd**
+mówią, ile wpłynęło, ile było do zapłaty i ile należy się klientowi. Znika to na dwa sposoby:
+
+- Zwracasz nadmiarową płatność w bramce. Zamówienie pozostaje opłacone, bo pieniądze z drugiej
+  płatności nadal na nim są. Gdy jest ich mniej, niż zamówienie kosztuje, zostaje ono w takim stanie
+  jak po częściowym zwrocie. Zwrócone, i wstrzymane do sprawdzenia, staje się dopiero wtedy, gdy nie
+  zostały na nim żadne pieniądze.
+- Oddajesz pieniądze inaczej i zapisujesz to na karcie **Przegląd**, pod statusem zamówienia
+  (`orders:write`). Faktura liczy zapisany zwrot jako oddane pieniądze.
+
+Kwota, którą odjął od zamówienia rozliczony zwrot towaru, jest podana osobno, więc każda pada raz;
+zapis pokrywa ją w pierwszej kolejności. Gdy płatność wpłynie po zwrocie pieniędzy za zamówienie albo po jego anulowaniu, karty
+mówią, ile od tego czasu wpłynęło i ile należy się klientowi. Zamówienie, które operator oznaczył
+ręcznie jako opłacone, ma jedną płatność, więc o drugiej mówi tylko powiadomienie. Gdy moduł `admin_notifications` jest
+wyłączony, mówią o tym tylko te dwie karty.
 
 ## Odmowy
 
@@ -81,9 +151,11 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | Kod | Status | Kiedy | `details` |
 | --- | --- | --- | --- |
 | `PAYMENT_ALREADY_PAID` | `409` | ponowienie płatności opłaconego zamówienia (`code` `retry`) albo `POST /api/v1/payments/receive` z `outcome: "failure"` dla opłaconej płatności (`code` `mark_failed`; status nie jest obniżany) | `orderId`, `paymentId`, `status` |
+| `PAYMENT_ATTEMPT_ENDED` | `409` | operator zamyka próbę, która jest już opłacona, nieudana albo zwrócona | `orderId`, `paymentId`, `status` |
+| `PAYMENT_ATTEMPT_NOT_AT_GATEWAY` | `409` | operator zamyka próbę metody bez bramki, na przykład przelewu | `orderId`, `paymentId` |
 | `PAYMENT_REFUNDED` | `409` | ponowienie płatności zwróconej w całości lub w części | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | ponowienie płatności zamówienia rozliczanego poza bramką (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty (zgłoszenie #3757): próba obejmuje pełną sumę zamówienia | — |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty, gdy reszty [nie można zapłacić online](#paying-the-rest) | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency`, a gdy zmieściłby się bez zwrotów, których nic nie potwierdza, także `unconfirmedKeys` |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
 

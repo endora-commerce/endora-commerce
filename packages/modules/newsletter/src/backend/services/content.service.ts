@@ -11,8 +11,11 @@ import {
   newsletterLayoutTexts,
   renderWithUnsubscribeLink,
 } from '@endora-commerce/email-components/defaults/newsletter-footer';
+import type { EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { memoisedCatalogLinks } from './catalog-links-memo.js';
+import { footerTextsOfMailing, type MailingFooterTexts, type NewsletterFooterTexts } from './footer-texts.js';
 
 /**
  * Newsletter content rendering (feature 048, research R2/R4). Reuses the shared
@@ -39,10 +42,14 @@ export interface RenderInput {
   content: ContentTree;
   embeds?: EmailEmbeds;
   accentColor?: string;
+  /** The mailing this message is one of: all of them have the same footer texts. Absent for a message of its own. */
+  mailingId?: string;
   /** The language of the campaign or automation: the document declares it, and the line below is in it. */
   language?: string;
   /** The channel whose shop the product and category links open; `null` or absent, the default channel's. */
   salesChannelId?: string | null;
+  /** The default footer's texts from the bundle; one that is absent is the built-in one. */
+  layoutTexts?: EmailLayoutTexts;
   context: RenderContext;
 }
 
@@ -61,6 +68,8 @@ export interface NewsletterBlockRendering {
   readonly onBlockFailure?: EmailBlockFailureReporter;
   /** The product and category links of a message, for its channel and language (issue #3269). */
   readonly catalogLinks?: EmailCatalogLinkResolver;
+  /** The default footer's texts in a message's language, at its channel (issue #2520, `footer-texts.ts`). */
+  readonly footerTexts?: NewsletterFooterTexts;
 }
 
 export interface RenderedNewsletterEmail {
@@ -136,7 +145,7 @@ export function renderNewsletterEmail(
   const contributed = emailBlockRendering(rendering.blockRenderers?.(), rendering.onBlockFailure);
   const accent = input.accentColor !== undefined ? { accentColor: input.accentColor } : {};
   const language = input.language !== undefined ? { language: input.language } : {};
-  const layoutTexts = newsletterLayoutTexts(input.language);
+  const layoutTexts = newsletterLayoutTexts(input.language, input.layoutTexts);
   const options = { embeds, ...accent, ...language, ...contributed, layoutTexts };
   const html = (content: PuckDataTree): string =>
     renderDirectives(renderEmailHtml(content, options), directiveCtx, { escape: true });
@@ -153,28 +162,45 @@ export function renderNewsletterEmail(
 
 export class NewsletterContentService {
   readonly #mailingLinks: EmailCatalogLinkResolver | undefined;
+  readonly #mailingFooterTexts: MailingFooterTexts | undefined;
 
   constructor(private readonly rendering: NewsletterBlockRendering = {}) {
     this.#mailingLinks = rendering.catalogLinks && memoisedCatalogLinks(rendering.catalogLinks);
+    this.#mailingFooterTexts = rendering.footerTexts && footerTextsOfMailing(rendering.footerTexts);
   }
 
   /** Render a campaign/automation email for one recipient of a mailing; its links are looked up once for all of them. */
   render(input: RenderInput): Promise<RenderedNewsletterEmail> {
-    return this.#render(input, this.#mailingLinks);
+    const { mailingId } = input;
+    const ofMailing = this.#mailingFooterTexts;
+    const footerTexts: NewsletterFooterTexts | undefined =
+      mailingId !== undefined && ofMailing
+        ? (language, salesChannelId) => ofMailing(mailingId, language, salesChannelId)
+        : this.rendering.footerTexts;
+    return this.#render(input, this.#mailingLinks, footerTexts);
   }
 
   /** Render one e-mail for the operator, with its links as they are now. */
   renderPreview(input: RenderInput): Promise<RenderedNewsletterEmail> {
-    return this.#render(input, this.rendering.catalogLinks);
+    return this.#render(input, this.rendering.catalogLinks, this.rendering.footerTexts);
   }
 
   /** A failed link lookup rejects: the job is retried, and nobody gets a newsletter without its links. */
-  async #render(input: RenderInput, links: EmailCatalogLinkResolver | undefined): Promise<RenderedNewsletterEmail> {
+  async #render(
+    input: RenderInput,
+    links: EmailCatalogLinkResolver | undefined,
+    footerTexts: NewsletterFooterTexts | undefined,
+  ): Promise<RenderedNewsletterEmail> {
     const parts = await resolveCatalogLinks(
       { content: input.content, embeds: input.embeds ?? EMPTY_EMBEDS },
       { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
       links,
     );
-    return renderNewsletterEmail({ ...input, ...parts }, this.rendering);
+    // An unreadable bundle leaves the built-in footer on this one e-mail: a mailing goes out with it.
+    const layoutTexts = await footerTexts?.(input.language, input.salesChannelId ?? null).catch((error: unknown) => {
+      rethrowIfModuleDisabled(error);
+      return undefined;
+    });
+    return renderNewsletterEmail({ ...input, ...parts, ...(layoutTexts ? { layoutTexts } : {}) }, this.rendering);
   }
 }

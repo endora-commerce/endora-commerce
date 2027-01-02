@@ -7,6 +7,17 @@
   "errors.PAYMENT_METHOD_IN_USE": "Nie można usunąć metody płatności „{paymentMethodCode}”: odwołują się do niej płatności (liczba: {paymentCount}). Zamiast tego ustaw jej status na „nieaktywna”.",
   "errors.PAYMENT_METHOD_USAGE_UNKNOWN": "Nie można usunąć tej metody płatności: moduł „{module}” jest wyłączony, więc platforma nie może ustalić, czy odwołuje się do niej jakakolwiek płatność. Włącz ten moduł i spróbuj ponownie albo ustaw status metody na „nieaktywna”.",
   "settingLabels.payment_methods.enabled.name": "Metody płatności włączone",
+  "methods.orderStatus.help": "Stan magazynowy, kredyt kupiecki i termin na odstąpienie od umowy zależą od statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia. Do anulowania używaj wbudowanego statusu Anulowane: własny status nie zwalnia stanu magazynowego ani kredytu, a klient nadal może zostać poproszony o zapłatę.",
+  "methods.orderStatus.deleted": "Usunięty status ({code})",
+  "methods.orderStatus.deletedWarning": "Status zamówienia „{code}” został usunięty, więc metoda nie może przenieść do niego zamówienia. Wybierz inny status.",
+  "methods.orderStatus.unavailable": "Nie można teraz odczytać statusów zamówień. Statusy pozostają bez zmian; aby zmienić któryś, spróbuj ponownie później.",
+  "methods.orderStatus.deletedInList": "Używa usuniętego statusu zamówienia",
+  "orderStatusRefusals.unknown": "Status zamówienia „{code}” nie istnieje. Wybierz inny status.",
+  "orderStatusRefusals.unknownDefault": "Status zamówienia „{code}”, który nowa metoda otrzymuje domyślnie, nie istnieje. Wybierz dla niej status.",
+  "orderStatusRefusals.several": "Części statusów zamówienia nie można zapisać. Wybierz inne statusy.",
+  "orderStatusRefusals.terminalPending": "Status zamówienia „{code}” jest statusem końcowym, więc nie można w nim złożyć zamówienia. Wybierz inny status dla oczekującej płatności.",
+  "methods.orderStatus.terminalPending": "„{name}” jest statusem końcowym: zamówienie złożone z tą metodą zaczęłoby się w nim i pominęło to, co dzieje się po drodze. Wybierz inny status.",
+  "methods.orderStatus.terminalPendingInList": "Oczekująca płatność kończy zamówienie",
   "module.name": "Metody płatności",
   "module.description": "Definicje metod płatności i ich dostępność w kanałach sprzedaży."
 }

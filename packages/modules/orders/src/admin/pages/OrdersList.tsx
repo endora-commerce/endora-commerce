@@ -33,7 +33,7 @@ import {
 import type { AppliedFilter, ListPageLoad, ResponsiveColumn, SavedViewState } from '@endora-commerce/admin-kit/components';
 import type { CustomFieldFilters } from '@endora-commerce/contracts';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { orderStatusName } from '../lib/status-name.js';
+import { orderStatusName } from '@endora-commerce/contracts';
 import { DISPLAYABLE_PAYMENT_STATUSES, paymentStatusLabelKey } from '../lib/paymentStatus.js';
 import { OrdersBulkStatusDialog } from '../components/OrdersBulkStatusDialog.js';
 

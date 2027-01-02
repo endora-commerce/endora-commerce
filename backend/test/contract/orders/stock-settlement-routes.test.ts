@@ -171,6 +171,34 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(again.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_OPEN);
   });
 
+  it('serves the shop’s time zone, the default channel’s, on every settlement it answers (issue #3964)', async () => {
+    const [channel] = await f.sql<{ code: string }>(`select "code" from "sales_channels" where "system_default" = true`);
+    const zoneOn = (value: string) =>
+      h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/settings/sales_channels.time_zone/value',
+        cookies: SUPER,
+        payload: { scope: 'subset', salesChannelCodes: [channel!.code], value },
+      });
+    await twoOrders();
+    const id = await prepare();
+    const read = async () => StockSettlementResponseSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER })).json()).data;
+    try {
+      const stored = await zoneOn('America/New_York');
+      expect(stored.statusCode, stored.body).toBe(200);
+      expect((await read()).timeZone).toBe('America/New_York');
+      const current = StockSettlementCurrentResponseSchema.parse((await h.app.inject({ method: 'GET', url: BASE, cookies: SUPER })).json());
+      expect(current.data?.timeZone).toBe('America/New_York');
+      expect((await zoneOn('Asia/Tokyo')).statusCode).toBe(200);
+      expect((await read()).timeZone).toBe('Asia/Tokyo');
+    } finally {
+      await f.sql(
+        `delete from "setting_values" where "setting_id" = (select "id" from "settings" where "code" = 'sales_channels.time_zone')`,
+      );
+      await h.settings.cache.invalidate('sales_channels.time_zone');
+    }
+  });
+
   it('filters the items by outcome and by reason, and pages them', async () => {
     const { listedOrder } = await twoOrders();
     const id = await prepare();
@@ -312,6 +340,53 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
       expect(item!.outcome).toBe('listed');
       const [row] = await f.sql<{ status: string }>(`select "status" from "order_stock_settlements" where "id" = ?`, [id]);
       expect(row!.status).toBe('previewed');
+    } finally {
+      delete ADMIN_COOKIES[cookie];
+      await f.sql(`delete from "organization_sales_rep_assignments" where "admin_user_id" = ?`, [rep.id]);
+    }
+  });
+
+  it('offers the palette entry only to an administrator who sees every customer (issue #3964)', async () => {
+    const paletteIds = async (cookies: Record<string, string>, language = 'en'): Promise<string[]> => {
+      const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/admin-actions?language=${language}`, cookies });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: { data: Array<{ moduleId: string; actionId: string }> } }).data.data
+        .filter((action) => action.moduleId === 'orders')
+        .map((action) => action.actionId);
+    };
+    expect(await paletteIds(STOCK_ONLY)).toContain('stock-settlement');
+
+    const cookie = `stub-settle-palette-rep-${run}`;
+    const em = h.em().fork();
+    const role =
+      (await em.findOne(AdminRole, { code: 'sales_representative' })) ??
+      em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: [] });
+    role.permissions = [...new Set([...role.permissions, 'inventory:write', 'orders:read'])];
+    await em.persist(role).flush();
+    const rep = em.create(AdminUser, {
+      email: `settle-palette-rep-${run}@orders.local`,
+      passwordHash: 'x'.repeat(60),
+      adminRoleId: role.id,
+      firstName: 'Stock',
+      lastName: 'Palette',
+    });
+    await em.persist(rep).flush();
+    ADMIN_COOKIES[cookie] = { adminUserId: rep.id };
+    try {
+      // Before the reach is restricted the entry is offered; once it is, the next read leaves it
+      // out, in every language the palette asks in, while the module's other entries stay.
+      await f.sql(`update "admin_users" set "admin_role_id" = ? where "id" = ?`, [
+        (await em.findOneOrFail(AdminRole, { code: `settle_both_${run}` })).id,
+        rep.id,
+      ]);
+      expect(await paletteIds({ b2b_session: cookie })).toContain('stock-settlement');
+      await f.sql(`update "admin_users" set "admin_role_id" = ? where "id" = ?`, [role.id, rep.id]);
+      await em.persist(em.create(OrganizationSalesRepAssignment, { organizationId: TEST_ORGANIZATION_ID, adminUserId: rep.id })).flush();
+      for (const language of ['en', 'pl']) {
+        const ids = await paletteIds({ b2b_session: cookie }, language);
+        expect(ids, language).not.toContain('stock-settlement');
+        expect(ids.length, language).toBeGreaterThan(0);
+      }
     } finally {
       delete ADMIN_COOKIES[cookie];
       await f.sql(`delete from "organization_sales_rep_assignments" where "admin_user_id" = ?`, [rep.id]);

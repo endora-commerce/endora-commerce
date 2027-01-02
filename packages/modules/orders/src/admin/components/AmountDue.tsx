@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
-import type { OrderAmountDue, UnmatchedPayment } from '@endora-commerce/contracts';
+import { moneySum, type OrderAmountDue, type OrderSecondPayment, type UnmatchedPayment } from '@endora-commerce/contracts';
 import type { useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { ApiError, apiClient, formatDate, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, DateInput, DecimalInput, InlineStatus, Label, focusInvalidDecimal, useInlineStatus } from '@endora-commerce/admin-kit/ui';
@@ -66,19 +66,22 @@ export function AmountDueBeforePaid({ amountDue, total, currency }: { amountDue:
 }
 
 /**
- * A payment took more than was left to pay (issue #3765): what is owed to the customer, the form that
+ * A payment took more than was left to pay (issue #3765), or more than one payment came in (issue
+ * #3807): what is owed to the customer, the form that
  * records it as given back, and the records with their withdrawal.
  */
 export function Overpayment({
   orderId,
   amountDue,
+  secondPayment,
   currency,
   canWrite,
   confirm,
   onChanged,
 }: {
   orderId: string;
-  amountDue: OrderAmountDue;
+  amountDue: OrderAmountDue | undefined;
+  secondPayment: OrderSecondPayment | undefined;
   currency: string;
   canWrite: boolean;
   confirm: ReturnType<typeof useConfirmDialog>['confirm'];
@@ -87,9 +90,12 @@ export function Overpayment({
 }): ReactNode {
   const t = useTranslation('orders');
   const { language } = useTranslationContext();
-  const { overpaid, overpaymentReturns = [] } = amountDue;
+  const overpaid = amountDue?.overpaid;
+  const overpaymentReturns = amountDue?.overpaymentReturns ?? secondPayment?.returns ?? [];
+  // Both at once are given back, and recorded, as one sum.
+  const owed = Number(moneySum([overpaid?.owed ?? 0, secondPayment?.owed ?? 0]));
   const box = useRef<HTMLDivElement>(null);
-  if (!overpaid && overpaymentReturns.length === 0) return null;
+  if (owed === 0 && overpaymentReturns.length === 0) return null;
   const path = `/api/v1/admin/orders/${orderId}/overpayment-returns`;
 
   // What was pressed is gone once the order is read again, so the focus moves to what is said instead.
@@ -112,16 +118,25 @@ export function Overpayment({
   return (
     <div ref={box} tabIndex={-1} className="mb-4 space-y-3 text-sm focus:outline-none">
       {overpaid ? (
-        <>
-          <Alert variant="warning">
-            <AlertDescription>
-              {t('amountDue.overpaid', { paid: formatMoney(overpaid.paid, currency, language), owed: formatMoney(overpaid.owed, currency, language) })}
-            </AlertDescription>
-          </Alert>
-          {canWrite ? (
-            <OverpaymentReturnForm key={overpaid.owed} path={path} owed={overpaid.owed} currency={currency} onRecorded={() => changed(t('overpayment.recorded'))} />
-          ) : null}
-        </>
+        <Alert variant="warning">
+          <AlertDescription>
+            {t('amountDue.overpaid', { paid: formatMoney(overpaid.paid, currency, language), owed: formatMoney(overpaid.owed, currency, language) })}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {secondPayment?.owed ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            {t(secondPayment.receivedAfter ? `secondPayment.after_${secondPayment.receivedAfter}` : 'secondPayment.owed', {
+              paid: formatMoney(secondPayment.paid, currency, language),
+              due: formatMoney(secondPayment.due, currency, language),
+              owed: formatMoney(secondPayment.owed, currency, language),
+            })}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {owed > 0 && canWrite ? (
+        <OverpaymentReturnForm key={owed} path={path} owed={owed} currency={currency} onRecorded={() => changed(t('overpayment.recorded'))} />
       ) : null}
       {overpaymentReturns.length > 0 ? (
         <ul className="space-y-1">

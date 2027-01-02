@@ -23,10 +23,14 @@ export const paymentsErrorCodes = defineModuleErrorCodes([
   'PAYMENT_ORDER_CLOSED',
   // Issue #3757 — settled returns lowered what is left to pay.
   'PAYMENT_AMOUNT_LOWERED',
+  // Issue #3886 — what is left to pay changed while the payment was being started.
+  'PAYMENT_AMOUNT_CHANGED',
   'PAYMENT_ADAPTER_UNAVAILABLE',
   // Issue #630 (#86) — a payment whose own state refuses the request, at the
   // admin retry (`PaymentService.openRetry`) and the `receive_payment` ingress.
   'PAYMENT_ALREADY_PAID',
+  'PAYMENT_ATTEMPT_ENDED',
+  'PAYMENT_ATTEMPT_NOT_AT_GATEWAY',
   'PAYMENT_REFUNDED',
   'PAYMENT_SETTLED_OUT_OF_BAND',
   // Issue #1630 — a gateway refund the payment's refund ledger refuses, before
@@ -107,6 +111,19 @@ export const manifest = defineModuleManifest({
     'organizations',
     'payment_methods',
     'transactional_emails',
+  ],
+  nonBindingDependencies: [
+    {
+      moduleId: 'admin_notifications',
+      name: 'adminNotificationRecordPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'no bell entry is recorded for a payment of an order that was already paid; the payment is recorded and the Payment tab of the order says that it was paid more than once',
+      reason:
+        'Issue #3807 — `second-payment-bell.ts` records the entry in the transaction that settles the payment, ' +
+        "after `effectiveState.isPresent('admin_notifications')`, so an operator who switches the bell off loses " +
+        'nothing of the settlement. No table of that owner is referenced.',
+    },
   ],
   // Feature 073 (Constitution XVII) — the operator's activation control. It only
   // became real in T126: until this module registered its own routes there was
@@ -192,7 +209,9 @@ export const manifest = defineModuleManifest({
   errorCodes: [
     { code: paymentsErrorCodes.PAYMENT_NOT_DUE },
     { code: paymentsErrorCodes.PAYMENT_ORDER_CLOSED },
-    { code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED },
+    // The token is the operator's retry, which never ends an open attempt by itself (issue #3886).
+    { code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED, tokens: ['close_first'] },
+    { code: paymentsErrorCodes.PAYMENT_AMOUNT_CHANGED },
     { code: paymentsErrorCodes.PAYMENT_ADAPTER_UNAVAILABLE },
     // Issue #630 (#86) — the payment's own state refuses the request; they were
     // `409 VALIDATION_FAILED` with an English literal. A retry of a paid order
@@ -200,6 +219,8 @@ export const manifest = defineModuleManifest({
     // callers, so they share a code and the token picks the sentence (the shape
     // of `SHIPMENT_ALREADY_GENERATED`, issue #637).
     { code: paymentsErrorCodes.PAYMENT_ALREADY_PAID, tokens: ['retry', 'mark_failed'] },
+    { code: paymentsErrorCodes.PAYMENT_ATTEMPT_ENDED },
+    { code: paymentsErrorCodes.PAYMENT_ATTEMPT_NOT_AT_GATEWAY },
     { code: paymentsErrorCodes.PAYMENT_REFUNDED },
     { code: paymentsErrorCodes.PAYMENT_SETTLED_OUT_OF_BAND },
     // Issue #1630 — `paymentRefundPort` refuses a gateway refund above what the
@@ -216,6 +237,8 @@ export const manifest = defineModuleManifest({
   i18n: { bundlesDir: 'i18n' },
   /** Issue #3419 — why an operator stated the outcome of a refund, cleared with the customer's data. */
   erasureActions: ['payment.erase_refund_statement_reason'],
+  // Issue #3915 — what the erasure passes of other modules may call, also while this module is off.
+  erasurePorts: { grants: { paymentStatementReasonErasurePort: { reads: ['listStated'], erases: ['eraseForAccount'] } } },
   docs: { dir: 'docs' },
   // Feature 047 — admin-editable transactional email owned by this module.
   transactionalEmails: [

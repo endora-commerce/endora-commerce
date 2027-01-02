@@ -28,7 +28,7 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
 | `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
-| `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that the difference a customer paid above the lowered amount was returned: `amount`, `returnedOn` (`orders:write`, audited) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that what a customer paid above the lowered amount, or with a second payment, was returned: `amount`, `returnedOn` (`orders:write`, audited) |
 | `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | admin | Withdraws such a record (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
@@ -401,8 +401,16 @@ A transition naming a status that does not exist stays `VALIDATION_FAILED`.
 it rejects transitions with no configured edge or out of a terminal status,
 runs veto-capable **before-guards** (`onOrderTransitionGuard`), then emits the
 templated events (below). Payment/shipping events drive automatic transitions
-through the `OrderStatusRegistry` (the method `statusOn*` columns reference
-these status codes); `payment_status` is retained as a derived/secondary field.
+to the status the method's `statusOn*` column names — one of the configured
+statuses, which `OrderReadPort.listStatusDefinitions()` lists in lifecycle order
+for the method forms; `payment_status` is retained as a derived/secondary field.
+
+When such a move cannot be made — the status no longer exists, or no configured
+path leads there from the order's status — the order stays where it is and an
+internal note is added to its history, naming the status, the method and the
+status the order stays in. It is written once per order, source, target and
+starting status, never when the order is already past the target or in a
+terminal status, and never shown to the buyer or sent by e-mail.
 
 An order whose total is 0 is placed with the success status of its payment method already written, so
 no before-guard is asked about that first step (issue #3575).

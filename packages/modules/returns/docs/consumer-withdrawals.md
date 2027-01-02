@@ -150,7 +150,9 @@ been. After five failed tries, administrators who may view returns get a notific
 
 - **Send the confirmation again** on the card tries it at once, for example after the e-mail settings were repaired.
   You need the permission to edit returns.
-- **Show the text to send yourself** gives the confirmation in the customer's language. When it cannot go out — the address is wrong or
+- **Show the text to send yourself** gives the confirmation in Polish to a customer who writes in Polish and
+  in English to any other. It is the platform's own wording of this legal notice, so neither the Translations screen nor
+  the e-mail you edited changes it. When it cannot go out — the address is wrong or
   was erased — copy or print it and send it to the customer yourself. The law asks that the consumer gets it.
 
 ### Refund in time {#refund-in-time}

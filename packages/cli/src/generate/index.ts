@@ -50,6 +50,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
+import { INSTALL_AFTER_CHANGE, INSTALL_AFTER_CHANGE_COMMAND } from '../lib/pnpm-install.js';
 import {
   adminRegistryOutputPathIn,
   collectAdminContributions,
@@ -852,9 +853,9 @@ async function declareReleaseModules(
 
     if (text !== before) writeFileSync(manifestPath, text, 'utf8');
     const step: GenerateStep = {
-      command: 'pnpm install',
+      command: INSTALL_AFTER_CHANGE_COMMAND,
       bin: 'pnpm',
-      argv: ['install'],
+      argv: INSTALL_AFTER_CHANGE,
       cwd: root,
     };
     options.echo?.(

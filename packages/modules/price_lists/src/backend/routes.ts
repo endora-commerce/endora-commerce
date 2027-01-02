@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { isUuidShape } from '@endora-commerce/contracts';
+import { displayModeOverrideListQuerySchema, isUuidShape } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { PriceListService } from './services/price-list-service.js';
 import { PRICE_LIST_PERMISSIONS } from '../manifest.js';
@@ -49,11 +49,12 @@ export async function registerPricingRoutes(
 
   // ---- Display-mode overrides (US7) ----------------------------------
 
-  app.get<{ Querystring: { scope?: 'organization' | 'category' | 'product' } }>(
+  app.get(
     '/api/v1/admin/pricing/display-mode-overrides',
-    { preHandler: readGate },
+    { preHandler: readGate, config: { request: { query: displayModeOverrideListQuerySchema } } },
     async (request) => {
-      const items = await priceListService.listDisplayModeOverrides(request.query.scope);
+      const { scope } = displayModeOverrideListQuerySchema.parse(request.query);
+      const items = await priceListService.listDisplayModeOverrides(scope);
       return {
         data: {
           items: items.map((o) => ({

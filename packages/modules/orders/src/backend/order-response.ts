@@ -64,7 +64,7 @@ export async function serializeOrderForCustomer(
   em: EntityManager,
   order: Order,
   customFields: CustomerCustomFieldProjection | undefined,
-  capabilities?: { customerCancellable: boolean },
+  capabilities?: { customerCancellable: boolean; restPayableOnline?: boolean | undefined },
   amountDue?: OrderAmountDue | null,
 ): Promise<OrderResponse> {
   return {
@@ -73,6 +73,7 @@ export async function serializeOrderForCustomer(
       ? await customFields.projectForCustomer('order', order.customFieldValues ?? {})
       : {},
     ...(capabilities ? { customerCancellable: capabilities.customerCancellable } : {}),
+    ...(capabilities?.restPayableOnline === undefined ? {} : { restPayableOnline: capabilities.restPayableOnline }),
     // Issue #3757 — an overpayment is the operator's to act on, so the buyer's reply leaves it out.
     ...(amountDue ? { amountDue: { lowered: amountDue.lowered, due: amountDue.due } } : {}),
   };

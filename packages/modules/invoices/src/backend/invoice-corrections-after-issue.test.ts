@@ -112,6 +112,7 @@ const orders: OrderReadPort = {
   findIdsByBusinessId: async () => [ORDER.id],
   salesChannelIdsForCustomer: async () => [ORDER.salesChannelId],
   findStatusDefinition: async () => null,
+  listStatusDefinitions: async () => [],
   isTerminal: async () => false,
   listPurchasesOfProductForCustomer: async () => [],
   listSentLines: async () => [],

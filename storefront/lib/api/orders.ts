@@ -153,6 +153,8 @@ export interface OrderSummary {
    * carry it; `lib/order-cancel.ts` says why nothing here re-derives it.
    */
   customerCancellable?: boolean;
+  /** Issue #3886 — whether *this* buyer may pay `amountDue.due` online, decided by the platform. Beside `amountDue` only. */
+  restPayableOnline?: boolean;
 }
 
 export interface PlaceOrderPayload {

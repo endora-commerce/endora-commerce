@@ -11,6 +11,7 @@ import {
   encodeReturnsAttempt,
   lineFilesOf,
   lineUploadsOf,
+  postedUploadOf,
   type ReturnsAttemptUpload,
 } from '../../../../lib/returns/returnForm';
 import {
@@ -123,11 +124,11 @@ export async function POST(request: Request): Promise<Response> {
   const uploads: ReturnsAttemptUpload[] = [];
   for (const name of ['keepUpload', 'uploadId'] as const) {
     for (const value of form.getAll(name)) {
-      if (typeof value === 'string' && isUuidShape(value.trim())) uploads.push({ uploadId: value.trim(), filename: '', type: 'other' });
+      if (typeof value === 'string' && isUuidShape(value.trim())) uploads.push(postedUploadOf(form, value.trim()));
     }
   }
   for (let slot = 0; slot < OFF_PLATFORM_FORM_LINES; slot += 1) {
-    for (const id of lineUploadsOf(form, slot)) if (isUuidShape(id)) uploads.push({ uploadId: id, filename: '', type: 'photo', line: slot });
+    for (const id of lineUploadsOf(form, slot)) if (isUuidShape(id)) uploads.push(postedUploadOf(form, id, slot));
   }
 
   const { body, errors, slots } = guestBodyOf(form);

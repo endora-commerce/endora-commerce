@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   isUuidShape,
+  moneySum,
   type OrderRefundMark,
   type PaymentReadPort,
   type ReturnRefundReadPort,
@@ -32,19 +33,20 @@ export class OrderRefundMarkService {
       readonly facts: OrderRefundMarkFacts;
       /** Issue #3841 — the statuses that count as sent. The seeded pair when absent. */
       readonly sentStatuses?: () => Promise<ReadonlySet<string>>;
-      readonly amountDue: Pick<OrderAmountDueService, 'of'>;
+      readonly amountDue: Pick<OrderAmountDueService, 'of' | 'secondPayment'>;
     },
   ) {}
 
   async figures(orderId: string): Promise<OrderRefundMark> {
     const order = await this.#load(orderId);
     const returns = this.deps.facts.returns();
-    const [payments, refunds, returned, { lines }, amountDue, sentStatuses] = await Promise.all([
+    const [payments, refunds, returned, { lines }, amountDue, secondPayment, sentStatuses] = await Promise.all([
       this.deps.facts.payments()?.listByOrderId(order.id) ?? [],
       returns?.listForOrder(order.id) ?? [],
       returns?.listReturnedQuantities(order.id) ?? [],
       loadArrangedOrderLines(this.deps.emFactory(), order.id),
       this.deps.amountDue.of(order),
+      this.deps.amountDue.secondPayment(order),
       this.deps.sentStatuses?.(),
     ]);
     return refundMarkOf({
@@ -61,7 +63,7 @@ export class OrderRefundMarkService {
       payments,
       refunds,
       returned,
-      overpaymentReturned: amountDue?.overpaymentReturned,
+      overpaymentReturned: Number(moneySum([amountDue?.overpaymentReturned ?? 0, secondPayment?.returnedOutside ?? 0])),
     });
   }
 

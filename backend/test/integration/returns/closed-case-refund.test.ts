@@ -7,6 +7,7 @@ import { Order, Payment } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import type { ReturnsMaintenanceJobDeps } from '../../../../packages/modules/returns/src/backend/workers/returns-maintenance-worker.js';
@@ -295,21 +296,33 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
   });
 
   /** The case filed by an account of its own, so erasing that account reaches no other case. */
-  async function statedCase() {
+  async function ownedCase() {
     const { id, orderId } = await closedCase();
     const [account] = await sql(
       `insert into customer_accounts (id, organization_id, email, password_hash, first_name, last_name, created_at, updated_at)
-       select gen_random_uuid(), organization_id, ?, password_hash, 'Issue', '3419', now(), now() from customer_accounts limit 1 returning id`,
-      [`${randomUUID()}@closed-case.test`],
+       select gen_random_uuid(), o.organization_id, ?, repeat('x', 60), 'Issue', '3419', now(), now()
+         from orders o where o.id = ? returning id`,
+      [`${randomUUID()}@closed-case.test`, orderId],
     );
     const customerAccountId = account!['id'] as string;
     await sql('update return_cases set customer_account_id = ? where id = ?', [customerAccountId, id]);
-    expect((await state(id, { outcome: 'made', reference: 're_kept', date: TODAY, reason: REASON })).statusCode).toBe(200);
     return { id, orderId, customerAccountId };
   }
-  const erase = (customerAccountId: string) =>
-    h.container.resolve<{ eraseForAccount(id: string): Promise<number> }>('returnsErasureService').eraseForAccount(customerAccountId);
-  const maintenance = () => h.container.resolve<ReturnsMaintenanceJobDeps>('returnsMaintenanceDeps').refundStatements;
+  async function statedCase() {
+    const owned = await ownedCase();
+    expect((await state(owned.id, { outcome: 'made', reference: 're_kept', date: TODAY, reason: REASON })).statusCode).toBe(200);
+    return owned;
+  }
+  const anonymise = (customerAccountId: string) =>
+    sql('update customer_accounts set deleted_at = now(), anonymized_at = now() where id = ?', [customerAccountId]);
+  const erase = async (customerAccountId: string) => {
+    await anonymise(customerAccountId);
+    return h.container.resolve<{ eraseForAccount(id: string): Promise<number> }>('returnsErasureService').eraseForAccount(customerAccountId);
+  };
+  const pass = () =>
+    runWithoutTenantContext(async () => {
+      for (const erasure of h.container.resolve<ReturnsMaintenanceJobDeps>('returnsMaintenanceDeps').erasures) await erasure.runOnce(new Date());
+    });
   const recordOf = async (id: string) => JSON.stringify(await sql('select result from payment_refund_records where idempotency_key = ?', [id]));
 
   it('clears the reason with the customer’s data, keeps the rest of the statement, and stays stated once', async () => {
@@ -328,26 +341,38 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
       [id],
     );
     expect(entries).toEqual([{ before: null, after: { refundRecordId: expect.any(String), idempotencyKey: id, state: 'issued' } }]);
-    await system(() => maintenance().run(new Date()));
+    await pass();
     expect(await sql(`select id from audit_log_entries where action = 'payment.erase_refund_statement_reason' and state_after->>'idempotencyKey' = ?`, [id])).toHaveLength(1);
   });
 
-  it('clears it at the next maintenance when payments was off, or when it was stated after the erasure', async () => {
+  it('clears it at the next pass when payments was off, or when it was stated after the erasure', async () => {
     const { id, customerAccountId } = await statedCase();
     await withModuleOff('payments', 'deactivated', async () => {
       expect(await erase(customerAccountId)).toBe(1);
-      expect(await maintenance().hasWork(new Date())).toBe(false);
     });
     expect(await recordOf(id)).toContain(REASON);
-    const later = await closedCase();
+    const later = await ownedCase();
+    await anonymise(later.customerAccountId);
     await sql('update return_cases set personal_data_erased_at = now() where id = ?', [later.id]);
     expect((await state(later.id, { outcome: 'not_made', reason: REASON })).statusCode).toBe(200);
     const kept = await closedCase();
     expect((await state(kept.id, { outcome: 'not_made', reason: REASON })).statusCode).toBe(200);
 
-    await system(() => maintenance().run(new Date()));
+    // Issue #3915: also while the module that keeps the reason is off.
+    await withModuleOff('payments', 'deactivated', pass);
     expect(await recordOf(id)).not.toContain(REASON);
     expect(await recordOf(later.id)).not.toContain(REASON);
     expect(await recordOf(kept.id)).toContain(REASON);
+  });
+
+  it('clears the reason of an erased case whose account has no record, also on a colleague’s order; an unerased case of such an account stays', async () => {
+    const [erased, unerased] = [await statedCase(), await statedCase()];
+    const unknown = [randomUUID(), randomUUID()];
+    await sql('update return_cases set customer_account_id = ?, personal_data_erased_at = now() where id = ?', [unknown[0], erased.id]);
+    await sql('update return_cases set customer_account_id = ? where id = ?', [unknown[1], unerased.id]);
+    await pass();
+    expect(await recordOf(erased.id)).not.toContain(REASON);
+    expect(await recordOf(unerased.id)).toContain(REASON);
+    expect(await sql('select personal_data_erased_at as at from return_cases where id = ?', [unerased.id])).toEqual([{ at: null }]);
   });
 });

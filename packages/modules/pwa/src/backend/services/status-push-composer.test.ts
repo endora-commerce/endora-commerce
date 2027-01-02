@@ -76,6 +76,7 @@ const STATUS: OrderStatusDefinitionRecord = {
   code: 'shipment_sent',
   name: { en: 'Shipped', pl: 'Wysłane' },
   defaultName: 'Sent',
+  isTerminal: false,
 };
 
 interface Harness {

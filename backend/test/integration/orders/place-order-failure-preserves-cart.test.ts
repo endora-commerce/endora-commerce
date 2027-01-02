@@ -17,7 +17,6 @@ import { OrderService, type OrderEventBus } from '../../../../packages/modules/o
 
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
 
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 
@@ -61,7 +60,7 @@ describe('placeOrder — failure preserves the cart (feature 036)', () => {
       undefined,
       {
       commandBus: orderPlacementCommandBus(h),
-      neighbours: orderServiceNeighbours(h.em), paymentAdapters: () => registry, orderStatusRegistry: () => new EnumOrderStatusRegistry() },
+      neighbours: orderServiceNeighbours(h.em), paymentAdapters: () => registry },
     );
 
     await expect(

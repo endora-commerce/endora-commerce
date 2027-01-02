@@ -46,7 +46,7 @@ function setup() {
     commandBus: {} as CommandBus,
     registry,
     declarations: new BlockDeclarations(() => [], () => true),
-    salesChannels: {} as SalesChannelResolutionPort,
+    salesChannels: { listAll: async () => [] } as unknown as SalesChannelResolutionPort,
     renderer: { render } as unknown as DocumentRenderer,
     assets: { visibleToCaller: async (ids: readonly string[]) => new Set(ids) },
   });

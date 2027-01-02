@@ -22,12 +22,13 @@ adapters live in dedicated gateway modules.
 
 ## Public surface
 
-Three admin routes, gated on this module's own permission codes:
+Four admin routes, gated on this module's own permission codes:
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/admin/orders/:id/payments` | `payments:read` | Full payment history for one order, including each attempt's provider payload |
 | `POST /api/v1/admin/orders/:id/payments/retry` | `payments:write` | Opens the next `Payment` attempt on an order |
+| `POST /api/v1/admin/orders/:id/payments/:paymentId/close` | `payments:write` | Closes an attempt that has no result yet |
 | `POST /api/v1/payments/receive` | `payments:write` | The `receive_payment` settlement ingress: declares a payment succeeded or failed |
 
 The pair is deliberate. Reading an order's payment history is support and
@@ -58,6 +59,36 @@ Beyond the routes, orders dispatch to the adapters via
 The buyer's own retry (`POST /api/v1/orders/:orderId/payments/retry`) is a
 customer route and authorises through `requireCustomer`, not a permission.
 
+### Paying what a return left to pay {#paying-the-rest}
+
+A return of an unpaid order lowers the amount to pay. A new attempt then takes that
+amount, for the buyer and for the operator. The shop shows it on the button (*Pay
+120.00 PLN*), and the buyer's order reply says with `restPayableOnline` whether it is
+offered. It needs all of this:
+
+- the order's payment is *awaiting payment* or *failed*, and the account that asks placed
+  the order;
+- the order is not cancelled. Every other status is no obstacle, *Completed* and a final status
+  you added included, because goods are returned only then;
+- the gateway's adapter declares `takesAmountDue` (see [Payment
+  methods](payment_methods.md#taking-the-rest));
+- the provider reported no money for the order that was not booked. Check such a
+  payment with the provider first: it may be the customer's.
+
+Otherwise the retry answers `409 PAYMENT_AMOUNT_LOWERED`, and the shop asks the
+customer to contact you. With nothing left to pay it answers `409 PAYMENT_NOT_DUE`.
+
+The amount is read again while the order is locked, so a return settled at the same moment
+counts. The request can carry `shownAmount`, the amount on the button. When the amount to
+pay is higher than that, or changed in another way that needs a second look, the answer is
+`409 PAYMENT_AMOUNT_CHANGED` and no payment starts.
+
+An open attempt of another amount is closed when the buyer presses the button, as an
+operator closes one, and the audit log names the buyer. The platform cannot withdraw
+the page the gateway already opened, so the customer can still pay there. That payment
+is recorded, and the order says what is owed to the customer. The operator's retry
+never closes an attempt by itself: it asks the operator to close it first.
+
 ### Coming back to a started payment
 
 While an attempt is open, the buyer's retry starts nothing at the gateway. It
@@ -69,13 +100,54 @@ the order is over. How long the gateway's page works is up to the gateway.
 
 - The address is given only to the buyer who may open a new attempt, after the
   same checks. It is in no admin answer, event, audit entry or log.
-- When a return lowered what is left to pay, the retry is refused with
-  `PAYMENT_AMOUNT_LOWERED`, so the buyer is not sent to a page that asks for the
-  first amount.
+- When a return lowered what is left to pay, the buyer is not sent back to a page that
+  asks for the first amount: see below.
 - `nextAction.kind = 'none'` with `opened: false` means that the address is not
   known: the attempt was started before this release, by an operator, or by an
   adapter that answers no address. The shop then asks the buyer to finish on the
   page that is still open, or to contact it.
+
+### Closing an attempt that stays open {#closing-an-attempt}
+
+A gateway's page may stop working while the attempt is still open. On the order's
+**Payment & invoices** tab an operator with `payments:write` closes such an attempt, and the
+buyer's next try starts a new one. Only an attempt at a gateway has the button.
+
+- The gateway is not told. The buyer may still finish the payment on its page, and
+  the platform then records it: the attempt becomes `paid`, and so does the order.
+- The order keeps its payment status, and the buyer gets no e-mail. A decline
+  reported after the close is kept on the attempt and changes nothing else.
+- An attempt that already has a result is refused with `PAYMENT_ATTEMPT_ENDED`, one of a
+  method without a gateway with `PAYMENT_ATTEMPT_NOT_AT_GATEWAY`.
+- The audit log records the close on the order (`order.payment_attempt.close`).
+
+### When an order is paid twice {#paid-twice}
+
+A payment reported for an order that was already paid is recorded on its attempt.
+Everybody whose role has `payments:write` gets one entry in the bell for each such
+payment. The entry says which it is: another payment of the order holds money, the order
+was cancelled or refunded before, or an operator had marked it as paid by hand. One
+payment reported twice makes no entry.
+
+A decline that the gateway reports for a payment already given back, in part or whole, is
+kept with the attempt and acknowledged. It changes nothing else.
+
+While more came in from the order's payments than it comes to, the **Payment & invoices** and
+**Overview** tabs say how much was received, how much was to pay and how much is owed
+to the customer. That goes away in either of two ways:
+
+- You refund the extra payment at the gateway. The order stays paid, because the other
+  payment still holds its money. Where that is less than the order comes to, the order
+  is left as after a partial refund. It becomes refunded, and is held for review, only
+  when no payment holds any.
+- You return the money another way and record it on the **Overview** tab, under the
+  order's status (`orders:write`). An invoice counts a recorded return as money given back.
+
+A sum that a settled return took off the order is shown apart, so each is said once; the
+record covers that sum first. For a payment that arrives after the order was refunded or
+cancelled, the tabs say how much came in since and is owed. An order an operator had marked as paid by
+hand has one payment on it, so only the bell tells of the second one. With the
+`admin_notifications` module off, only the two tabs say it.
 
 ## Refusals
 
@@ -87,9 +159,11 @@ status is unchanged.
 | Code | Status | When | `details` |
 | --- | --- | --- | --- |
 | `PAYMENT_ALREADY_PAID` | `409` | a retry of a paid order (`code` `retry`), or `POST /api/v1/payments/receive` with `outcome: "failure"` for a paid payment (`code` `mark_failed`; nothing is downgraded) | `orderId`, `paymentId`, `status` |
+| `PAYMENT_ATTEMPT_ENDED` | `409` | an operator closes an attempt that is paid, failed or refunded already | `orderId`, `paymentId`, `status` |
+| `PAYMENT_ATTEMPT_NOT_AT_GATEWAY` | `409` | an operator closes an attempt of a method without a gateway, such as a bank transfer | `orderId`, `paymentId` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay (issue #3757): an attempt takes the order's full total | — |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay, when the rest [cannot be paid online](#paying-the-rest) | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
 

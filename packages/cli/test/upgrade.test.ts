@@ -30,10 +30,12 @@ import {
   runUpgrade,
   UpgradeHostError,
   UpgradeInputError,
+  type RegistryPeers,
   type RegistryProbe,
   type UpgradeStep,
   runUpgradeFinish,
 } from '../src/upgrade/index.js';
+import { reaches } from '../src/lib/version-range.js';
 import { planInstance, type PlanInput } from '../src/new-instance/template.js';
 
 const SCOPE = '@endora-commerce/';
@@ -177,6 +179,9 @@ function registry(versions: readonly string[], missing: readonly string[] = []):
     return versions.includes(spec) ? spec : null;
   };
 }
+
+/** A registry whose packages need no library at all. */
+const NO_PEERS: RegistryPeers = async () => ({});
 
 /** A runner that records and answers 0, or the given code for one step. */
 function recorder(fail?: { id: UpgradeStep['id']; code: number }): {
@@ -333,6 +338,7 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
       cwd: join(t.instance, 'admin'),
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -364,17 +370,17 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
     expect(read(join(t.storefront, 'pnpm-lock.yaml'))).not.toContain('@0.1.0');
 
     expect(runner.ran.map((step) => [step.id, step.bin, step.argv.join(' '), step.cwd])).toEqual([
-      ['install', 'pnpm', 'install', t.instance],
+      ['install', 'pnpm', 'install --no-frozen-lockfile', t.instance],
       // Handed to the CLI the install just put there (#1848): it re-renders the wiring
       // with its own template, then runs `setup`.
       ['setup', 'pnpm', 'exec endora upgrade --finish', t.instance],
-      ['storefront-install', 'pnpm', 'install', t.storefront],
+      ['storefront-install', 'pnpm', 'install --no-frozen-lockfile', t.storefront],
     ]);
     // FR-006: each is printed before it runs, as a person types it.
     const printed = result.lines.join('\n');
-    expect(printed).toContain('[1/3] pnpm install');
+    expect(printed).toContain('[1/3] pnpm install --no-frozen-lockfile');
     expect(printed).toContain('[2/3] pnpm exec endora upgrade --finish');
-    expect(printed).toContain(`[3/3] pnpm install   # in ${t.storefront}`);
+    expect(printed).toContain(`[3/3] pnpm install --no-frozen-lockfile   # in ${t.storefront}`);
     expect(printed).toContain(`${SCOPE}mod-inpost ^0.10.0 — not part of this release`);
   });
 
@@ -384,6 +390,7 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
     const result = await runUpgrade({
       cwd: t.instance,
       registry: registry(['0.1.0', '0.1.1', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -399,6 +406,7 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -409,7 +417,7 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
       'pnpm exec endora upgrade --finish failed (exit 70). Remaining steps, in order:',
     );
     expect(printed).toContain(`cd ${t.instance} && pnpm exec endora upgrade --finish`);
-    expect(printed).toContain(`cd ${t.storefront} && pnpm install`);
+    expect(printed).toContain(`cd ${t.storefront} && pnpm install --no-frozen-lockfile`);
   });
 
   it('`--no-storefront` leaves the storefront exactly as it was', async () => {
@@ -421,6 +429,7 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
       version: '0.2.0',
       storefront: false,
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -436,6 +445,7 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -458,6 +468,7 @@ describe('runUpgrade — already there is a no-op that says so (FR-007)', () => 
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -480,6 +491,7 @@ describe('runUpgrade — already there is a no-op that says so (FR-007)', () => 
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -504,6 +516,7 @@ describe('runUpgrade — over a scaffold that names its release exactly (M8 fixe
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -534,6 +547,7 @@ describe('runUpgrade — a scaffold of an older release, already mixed (M8)', ()
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -582,6 +596,7 @@ describe('runUpgrade — the root’s MikroORM and ioredis move with the platfor
       cwd: t.instance,
       version: '0.113.0',
       registry: registry(['0.112.0', '0.113.0']),
+      registryPeers: NO_PEERS,
       registryRanges: async (name, version) => {
         asked.push(`${name}@${version}`);
         return version === '0.113.0' ? AT_7 : null;
@@ -692,6 +707,272 @@ describe('runUpgrade — the root’s MikroORM and ioredis move with the platfor
   });
 });
 
+describe('the peers pnpm installed by itself (issue #4027)', () => {
+  const SETTINGS = `${SCOPE}mod-settings`;
+  const PLATFORM = `${SCOPE}platform`;
+
+  /** One lockfile: `mod-settings` at `version`, asking for `peers` and given `resolved`. */
+  function locked(version: string, peers: Record<string, string>, resolved: Record<string, string>): string {
+    const table = (entries: Record<string, string>): string =>
+      Object.entries(entries).map(([name, value]) => `      '${name}': ${value}\n`).join('');
+    const context = Object.entries(resolved).map(([name, at]) => `(${name}@${at})`).join('');
+    const libraries = Object.entries(resolved);
+    return (
+      "lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n\npackages:\n\n" +
+      `  '${SETTINGS}@${version}':\n    resolution: {integrity: sha512-x}\n    peerDependencies:\n${table(peers)}\n` +
+      libraries.map(([name, at]) => `  '${name}@${at}':\n    resolution: {integrity: sha512-x}\n\n`).join('') +
+      `snapshots:\n\n  '${SETTINGS}@${version}${context}':\n    dependencies:\n${table(resolved)}\n` +
+      libraries.map(([name, at]) => `  '${name}@${at}': {}\n\n`).join('')
+    );
+  }
+
+  const peersAt = (peers: Record<string, string>): RegistryPeers => async (name) => (name === SETTINGS ? peers : {});
+
+  function upgrade(t: Tree, peers: Record<string, string>, over: Partial<Parameters<typeof runUpgrade>[0]> = {}) {
+    const runner = recorder();
+    return {
+      ran: runner.ran,
+      result: runUpgrade({
+        cwd: t.instance,
+        version: '0.2.0',
+        releaseIndexFile: t.index,
+        registry: registry(['0.1.0', '0.2.0']),
+        registryPeers: peersAt(peers),
+        run: runner.run,
+        ...over,
+      }),
+    };
+  }
+
+  it('drops the lockfile entry of one the new release needs newer, and keeps one that will do', async () => {
+    const t = tree({ storefront: false });
+    const lock = join(t.instance, 'pnpm-lock.yaml');
+    write(lock, locked('0.1.0', { 'web-push': '^3', sharp: '^0' }, { 'web-push': '3.6.7', sharp: '0.35.6' }));
+    const manifest = read(join(t.instance, 'package.json'));
+    const result = await upgrade(t, { 'web-push': '^4', sharp: '^0' }).result;
+    expect(read(lock)).not.toContain('web-push@3.6.7');
+    expect(read(lock)).toContain('sharp@0.35.6');
+    expect(result.lines.join('\n')).toContain(`pnpm-lock.yaml: web-push 3.6.7 → ^4 — what ${SETTINGS} 0.2.0 needs`);
+    expect(read(join(t.instance, 'package.json'))).toBe(manifest.replaceAll('0.1.0', '0.2.0'));
+  });
+
+  it('drops one inside the same major when the release needs a later version of it', async () => {
+    const t = tree({ storefront: false });
+    const lock = join(t.instance, 'pnpm-lock.yaml');
+    write(lock, locked('0.1.0', { fastify: '^5.9.0' }, { fastify: '5.10.0' }));
+    await upgrade(t, { fastify: '^5.11.0' }).result;
+    expect(read(lock)).not.toContain('fastify@5.10.0');
+  });
+
+  it('refuses a range the instance declares that cannot give it, naming the command; nothing is written', async () => {
+    const t = tree({ storefront: false });
+    const file = join(t.instance, 'package.json');
+    const declared = JSON.parse(read(file)) as { devDependencies: Record<string, string> };
+    declared.devDependencies['web-push'] = '^3.0.0';
+    write(file, json(declared));
+    const before = read(file);
+    const { result, ran } = upgrade(t, { 'web-push': '^4' });
+    await expect(result).rejects.toThrow(
+      `declares web-push as \`^3.0.0\`, and ${SETTINGS} needs \`^4\`. In ${t.instance} run ` +
+        '`pnpm pkg set "devDependencies.web-push=^4"`, then `pnpm run upgrade`. Nothing was written.',
+    );
+    expect(read(file)).toBe(before);
+    expect(ran).toEqual([]);
+  });
+
+  it.each([
+    ['an override in `pnpm-workspace.yaml`', 'pnpm-workspace.yaml', "\noverrides:\n  # ours\n  'web-push': '^3.6.0' # held\n", 'overrides'],
+    ['a catalog entry a package uses', 'pnpm-workspace.yaml', '\ncatalog:\n  web-push: ^3.6.0\n', 'catalog'],
+    ['a named catalog entry a package uses', 'pnpm-workspace.yaml', '\ncatalogs:\n  push:\n    web-push: ^3.6.0\n', 'catalogs.push'],
+    ['an override in `package.json`', 'package.json', { pnpm: { overrides: { 'web-push': '^3.6.0' } } }, 'pnpm.overrides'],
+  ] as const)('refuses %s that holds it back, naming the entry', async (_what, name, add, where) => {
+    const t = tree({ storefront: false });
+    const file = join(t.instance, name);
+    const manifest = join(t.instance, 'package.json');
+    if (typeof add === 'string') write(file, `${read(file)}${add}`);
+    else write(file, json({ ...(JSON.parse(read(file)) as object), ...add }));
+    if (where.startsWith('catalog')) {
+      const own = JSON.parse(read(manifest)) as { devDependencies: Record<string, string> };
+      own.devDependencies['web-push'] = where === 'catalog' ? 'catalog:' : 'catalog:push';
+      write(manifest, json(own));
+    }
+    const { result, ran } = upgrade(t, { 'web-push': '^4' });
+    await expect(result).rejects.toThrow(
+      `${file} holds web-push at \`^3.6.0\` under \`${where}\`, and ${SETTINGS} needs \`^4\`. Change that entry to \`^4\`, then run \`pnpm run upgrade\`.`,
+    );
+    expect(ran).toEqual([]);
+  });
+
+  it('is not up to date while the install it pruned for has not gone through', async () => {
+    const t = tree({ installed: '0.2.0', storefront: false });
+    const lock = join(t.instance, 'pnpm-lock.yaml');
+    write(lock, locked('0.2.0', { 'web-push': '^4' }, { 'web-push': '3.6.7' }));
+    // What pnpm was measured to do when the registry fails: neither file changes.
+    write(join(t.instance, 'node_modules/.pnpm/lock.yaml'), read(lock));
+    const ran: string[] = [];
+    const run = async (step: UpgradeStep): Promise<number> => (ran.push(step.id), step.id === 'install' ? 1 : 0);
+    expect((await upgrade(t, {}, { run }).result).exitCode).toBe(1);
+    expect(read(lock)).not.toContain('web-push@3.6.7');
+    expect((await upgrade(t, {}, { run }).result).exitCode).toBe(1);
+    expect(ran).toEqual(['install', 'install']);
+  });
+
+  it('says the same of the storefront', async () => {
+    const t = tree({ installed: '0.2.0' });
+    const lock = join(t.storefront, 'pnpm-lock.yaml');
+    write(lock, locked('0.2.0', { react: '^19' }, { react: '18.3.1' }));
+    write(join(t.storefront, 'node_modules/.pnpm/lock.yaml'), read(lock));
+    const ran: string[] = [];
+    const run = async (step: UpgradeStep): Promise<number> => (ran.push(step.id), 1);
+    await upgrade(t, {}, { run }).result;
+    await upgrade(t, {}, { run }).result;
+    expect(ran).toEqual(['storefront-install', 'storefront-install']);
+  });
+
+  it('leaves a declared range that is newer than the release needs', async () => {
+    const t = tree({ storefront: false });
+    const result = await upgrade(t, { react: '^18' }).result;
+    expect(result.exitCode).toBe(0);
+  });
+
+  it('stops before it writes when the registry does not say what the packages need', async () => {
+    const t = tree({ storefront: false });
+    const { result } = upgrade(t, {}, { registryPeers: async () => null });
+    await expect(result).rejects.toBeInstanceOf(UpgradeHostError);
+  });
+
+  it('is not up to date at the target while a peer is too old, and asks no registry for that', async () => {
+    const t = tree({ installed: '0.2.0', storefront: false });
+    write(join(t.instance, 'pnpm-lock.yaml'), locked('0.2.0', { 'web-push': '^4' }, { 'web-push': '3.6.7' }));
+    const { result, ran } = upgrade(t, {}, {
+      registryPeers: async () => {
+        throw new Error('asked');
+      },
+    });
+    expect((await result).upToDate).toBe(false);
+    expect(ran.map((step) => step.id)).toEqual(['install', 'setup']);
+  });
+
+  describe('--finish, whoever started the upgrade', () => {
+    const stale = locked('0.2.0', { 'web-push': '^4' }, { 'web-push': '3.6.7' });
+    const moved = locked('0.2.0', { 'web-push': '^4' }, { 'web-push': '4.0.0' });
+
+    function finish(t: Tree, installs: string) {
+      const ran: string[] = [];
+      return {
+        ran,
+        result: runUpgradeFinish({
+          cwd: t.instance,
+          releaseIndexFile: t.index,
+          run: async (step) => {
+            ran.push(step.command);
+            if (step.id === 'install') write(join(t.instance, 'pnpm-lock.yaml'), installs);
+            return 0;
+          },
+        }),
+      };
+    }
+
+    it('installs again without the old version, then builds and migrates', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      write(join(t.instance, 'pnpm-lock.yaml'), stale);
+      const { result, ran } = finish(t, moved);
+      expect((await result).exitCode).toBe(0);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile', 'pnpm run setup']);
+    });
+
+    it('stops before the build and the migrations when the old version is still there', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      write(join(t.instance, 'pnpm-lock.yaml'), stale);
+      const { result, ran } = finish(t, stale);
+      const { exitCode, lines } = await result;
+      expect(exitCode).toBe(1);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile']);
+      expect(lines.join('\n')).toContain("run `pnpm pkg set \"dependencies.web-push=^4\"`, then `pnpm exec endora upgrade --finish`");
+      expect(lines.join('\n')).toContain('the database is as it was');
+    });
+
+    it.each([true, false])('owes the install until it goes through (pnpm wrote its own lockfile: %s)', async (own) => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      const lock = join(t.instance, 'pnpm-lock.yaml');
+      const installedLock = join(t.instance, 'node_modules/.pnpm/lock.yaml');
+      write(lock, stale);
+      if (own) write(installedLock, stale);
+      const ran: string[] = [];
+      let registryUp = false;
+      const again = () =>
+        runUpgradeFinish({
+          cwd: t.instance,
+          releaseIndexFile: t.index,
+          run: async (step) => {
+            ran.push(step.command);
+            if (step.id !== 'install') return 0;
+            if (!registryUp) return 1;
+            write(lock, moved);
+            if (own) write(installedLock, moved);
+            return 0;
+          },
+        });
+      expect((await again()).exitCode).toBe(1);
+      expect((await again()).exitCode).toBe(1);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile', 'pnpm install --no-frozen-lockfile']);
+      registryUp = true;
+      expect((await again()).exitCode).toBe(0);
+      expect(ran.slice(2)).toEqual(['pnpm install --no-frozen-lockfile', 'pnpm run setup']);
+    });
+
+    it('judges what is installed, not only what the lockfile asks for', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      write(join(t.instance, 'pnpm-lock.yaml'), moved);
+      write(join(t.instance, 'node_modules/.pnpm/lock.yaml'), stale);
+      const { result, ran } = finish(t, moved);
+      // This install answers 0 and changes nothing that is installed.
+      expect((await result).exitCode).toBe(1);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile']);
+    });
+
+    it('names an entry that holds the library back instead of a command that would not help', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      write(join(t.instance, 'pnpm-lock.yaml'), stale);
+      const workspace = join(t.instance, 'pnpm-workspace.yaml');
+      write(workspace, `${read(workspace)}\noverrides:\n  'web-push@>=3': 3.6.7\n`);
+      const { lines } = await finish(t, stale).result;
+      expect(lines.join('\n')).toContain(`${workspace} holds web-push at \`3.6.7\` under \`overrides\``);
+      expect(lines.join('\n')).not.toContain('pnpm pkg set');
+    });
+
+    it('stops without an install on a range the instance declares too low', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      write(join(t.instance, 'pnpm-lock.yaml'), stale);
+      const file = join(t.instance, 'package.json');
+      write(file, json({ ...(JSON.parse(read(file)) as object), devDependencies: { [PLATFORM]: '0.2.0', 'web-push': '^3' } }));
+      const { result, ran } = finish(t, moved);
+      expect((await result).exitCode).toBe(1);
+      expect(ran).toEqual([]);
+    });
+  });
+});
+
+describe('reaches', () => {
+  it('answers whether a range can give a version or a newer one', () => {
+    for (const [spec, version, answer] of [
+      ['^7.1.0', '7.2.11', true],
+      ['^3.0.0', '4.0.0', false],
+      ['^4', '4.0.0', true],
+      ['~7.1', '7.2.0', false],
+      ['5.10.0', '5.11.0', false],
+      ['^0.7.0', '0.8.0', false],
+      ['^0', '0.8.0', true],
+      ['^3 || ^4', '4.0.0', true],
+      ['^5', '4.0.0', true],
+      ['>=3', '4.0.0', true],
+      ['*', '4.0.0', true],
+    ] as const) {
+      expect(reaches(spec, version), `${spec} ${version}`).toBe(answer);
+    }
+  });
+});
+
 describe('runUpgrade — validate completely, then write (FR-005)', () => {
   it('a release package the target does not publish is a refusal naming every one, and nothing is written', async () => {
     const t = tree();
@@ -701,6 +982,7 @@ describe('runUpgrade — validate completely, then write (FR-005)', () => {
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0'], [`${SCOPE}mod-settings@0.2.0`, `${SCOPE}admin-shell@0.2.0`]),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -717,6 +999,7 @@ describe('runUpgrade — validate completely, then write (FR-005)', () => {
         cwd: t.instance,
         version: '0.9.0',
         registry: registry(['0.1.0', '0.2.0']),
+        registryPeers: NO_PEERS,
         releaseIndexFile: t.index,
         run: recorder().run,
       }),
@@ -731,6 +1014,7 @@ describe('runUpgrade — validate completely, then write (FR-005)', () => {
         cwd: t.instance,
         version: '0.1.0',
         registry: registry(['0.1.0', '0.2.0']),
+        registryPeers: NO_PEERS,
         releaseIndexFile: t.index,
         run: recorder().run,
       }),
@@ -764,6 +1048,7 @@ describe('runUpgrade — validate completely, then write (FR-005)', () => {
         version: '0.2.0',
         storefront: '../nowhere',
         registry: registry(['0.1.0', '0.2.0']),
+        registryPeers: NO_PEERS,
         releaseIndexFile: t.index,
         run: recorder().run,
       }),
@@ -777,6 +1062,7 @@ describe('runUpgrade — validate completely, then write (FR-005)', () => {
         cwd: root,
         version: '0.2.0',
         registry: registry(['0.2.0']),
+        registryPeers: NO_PEERS,
         releaseIndexFile: releaseIndex(root),
         run: recorder().run,
       }),
@@ -791,6 +1077,7 @@ describe('runUpgrade — validate completely, then write (FR-005)', () => {
         cwd: t.instance,
         version: '0.2.0',
         registry: registry(['0.1.0', '0.2.0']),
+        registryPeers: NO_PEERS,
         releaseIndexFile: t.index,
         run: recorder().run,
       }),
@@ -809,6 +1096,7 @@ describe('runUpgrade — `--dry-run` reports and does nothing (FR-008)', () => {
       version: '0.2.0',
       dryRun: true,
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });
@@ -910,6 +1198,7 @@ describe('T020 — the wiring of an instance', () => {
       cwd: t.instance,
       version: '0.2.0',
       registry: registry(['0.1.0', '0.2.0']),
+      registryPeers: NO_PEERS,
       releaseIndexFile: t.index,
       run: runner.run,
     });

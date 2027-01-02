@@ -77,6 +77,8 @@ function harness(owed: { amount: string; currency: string } = { amount: '100.00'
 
   let flushes = 0;
   const tx = {
+    // The order has this one payment (issue #3807).
+    find: async () => [],
     findOne: async () => payment,
     flush: async () => {
       flushes += 1;

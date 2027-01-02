@@ -12,6 +12,7 @@ const MISSING: Record<SettlementMissingCode, string> = {
   payment_not_recorded: 'settlement.sum.missing.payment_not_recorded',
   nothing_done_earlier: 'settlement.sum.missing.nothing_done_earlier',
   resolution_note: 'settlement.noteRequired',
+  seller_data: 'settlement.sum.missing.seller_data',
 };
 
 /**

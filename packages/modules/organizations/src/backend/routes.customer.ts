@@ -4,6 +4,7 @@ import {
   SESSION_COOKIE_NAME,
   changePasswordRequestSchema,
   createAddressRequestSchema,
+  myAddressListQuerySchema,
   updateAddressRequestSchema,
   ERROR_CODES,
   organizationPermissionPreHandler,
@@ -202,13 +203,16 @@ export async function registerOrganizationsCustomerRoutes(
     return reply.status(202).send();
   });
 
-  app.get<{ Querystring: { kind?: 'delivery' | 'billing' } }>(
+  app.get(
     '/api/v1/organizations/mine/addresses',
-    { preHandler: requireCustomer },
+    { preHandler: requireCustomer, config: { request: { query: myAddressListQuerySchema } } },
     async (request) => {
       const ctx = resolveCustomerContext(request);
-      const list = await addressService.list(ctx.organizationId, request.query.kind);
-      return { data: list.map(serializeAddress) };
+      const { kind } = myAddressListQuerySchema.parse(request.query ?? {});
+      const list = await addressService.list(ctx.organizationId);
+      // A repeated `kind` is any of them, and one no address has finds none.
+      const asked = kind === undefined ? list : list.filter((address) => [kind].flat().includes(address.kind));
+      return { data: asked.map(serializeAddress) };
     },
   );
 

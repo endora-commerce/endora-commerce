@@ -57,6 +57,7 @@ function engine(): { renderer: DocumentRenderer; registry: DocumentTypeRegistry 
     resolver: new TemplateResolver({ findDefaults: async () => [], findById: async () => null, findApplicable: async () => [] }),
     declarations: new BlockDeclarations(() => manifests),
     assets: { openAssetBytes: async () => null },
+    salesChannels: { listAll: async () => [] },
     log: () => undefined,
   });
   return { renderer, registry };
