@@ -42,6 +42,7 @@ name: acceptance-storefront-scaffold
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'packages/cli/src/new-storefront/**/*'
       - 'packages/cli/src/bin/endora.ts'
@@ -83,7 +84,8 @@ permissions:
 
 jobs:
   acceptance-storefront-scaffold:
-    name: acceptance:storefront-scaffold
+    name: acceptance:storefront-scaffold${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

@@ -42,6 +42,7 @@ name: acceptance-package-schema
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'backend/scripts/generate-composer.ts'
       - 'backend/src/db/migrations-registry.generated.ts'
@@ -97,7 +98,8 @@ permissions:
 
 jobs:
   acceptance-package-schema:
-    name: acceptance:package-schema
+    name: acceptance:package-schema${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

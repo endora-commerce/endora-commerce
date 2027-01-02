@@ -176,6 +176,15 @@ Four things catch people out, and each has a document:
   migration simply does not run. Regenerate and commit in the same change, and run
   `pnpm install --lockfile-only` beside `manifests:generate`.
 
+**Open the pull request as a draft until the work is done.** A draft runs only `dco`, `quality`
+and `quality:static`; the other checks start when you mark it *Ready for review*, and only those
+results count for the merge. Run the tests for what you changed yourself before that. Once it is
+ready, every push runs everything again, so push finished work rather than each step.
+
+**Do not merge `master` into your branch to keep it current.** An up-to-date branch is not
+required, and each such merge costs a complete run. Merge it only to resolve a conflict, or when
+your change needs something that is there.
+
 Report failures with their output. A pull request that says "tests pass" while one does not
 costs the next person more than the change was worth.
 

@@ -40,6 +40,7 @@ name: pack-gate
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'packages/**/*'
       - 'package.json'
@@ -63,7 +64,8 @@ permissions:
 
 jobs:
   pack-gate:
-    name: pack-gate
+    name: pack-gate${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

@@ -53,8 +53,14 @@ name: quality
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [master]
+
+# Draft pull requests: `quality` and `quality:static` run, the other three are
+# left out until the pull request is marked ready. Their `name:` then carries
+# ` (draft)`, because GitHub takes a skipped job for a passed required check
+# (`backend/test/unit/ci/draft-pull-requests.test.ts`).
 
 concurrency:
   # A superseded pull-request run costs a runner and tells nobody anything, so
@@ -245,7 +251,8 @@ jobs:
           exit $status
 
   test-backend-unit:
-    name: test:backend:unit
+    name: test:backend:unit${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -277,7 +284,8 @@ jobs:
       - run: pnpm --filter backend run test:unit:fast
 
   test-frontend:
-    name: test:frontend
+    name: test:frontend${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -314,10 +322,10 @@ jobs:
         run: pnpm --filter '!backend' run test
 
   release-changeset:
-    name: release:changeset
+    name: release:changeset${{ github.event.pull_request.draft && ' (draft)' || '' }}
     # Pull requests only. On the default branch the comparison would be the
     # branch against itself, and a pass there measures nothing.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     permissions:
       contents: read
