@@ -44,7 +44,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "pnpm": {
     "//overrides": "unzipper: exceljs 4 asks for ^0.10.11. parse5 and css-what: the docs site only, through cheerio, hast-util-raw, css-select and svgo.",
