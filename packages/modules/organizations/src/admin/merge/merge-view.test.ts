@@ -38,6 +38,7 @@ const BUNDLES: Record<string, Record<string, string>> = {
     'errors.ORGANIZATION_MERGE_TREE_INVALID.ancestor': 'Above in the tree.',
     'vatStatus.vat_payer': 'VAT payer',
     'merge.value.fulfilmentWithWarehouses': '{strategy} ({count} warehouses)',
+    'merge.conflict.TWO_CURRENCIES': '{count} orders owed in {loserCurrency}.',
     'merge.warning.API_KEY_BOUND_KEYS_REPOINTED': '{count} keys re-pointed.',
   },
   orders: { 'module.name': 'Orders', 'errors.RECORD_MERGE_BUSY': 'An order is being placed.', 'merge.warning.OPEN_PLACEMENT': 'Open placement.' },
@@ -86,6 +87,15 @@ describe('refusalMessage', () => {
   it('reads a participant refusal from that module’s bundle, and shows an unknown code as is', () => {
     expect(refusalMessage(t, { code: 'RECORD_MERGE_BUSY', details: { module: 'orders' } })).toBe('An order is being placed.');
     expect(refusalMessage(t, { code: 'SOMETHING_NEW' })).toBe('SOMETHING_NEW');
+  });
+
+  it('says a participant’s conflict in its own words, and falls back to naming the module', () => {
+    const conflict = (code: string) => ({
+      code: 'RECORD_MERGE_PARTICIPANT_CONFLICT',
+      details: { module: 'orders', conflict: code, count: 2, loserCurrency: 'EUR' },
+    });
+    expect(refusalMessage(t, conflict('TWO_CURRENCIES'))).toBe('2 orders owed in EUR.');
+    expect(refusalMessage(t, conflict('UNWORDED'))).toBe('Orders reports a conflict.');
   });
 });
 

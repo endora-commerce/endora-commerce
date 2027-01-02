@@ -64,7 +64,6 @@ describe('forms — the erasure grant (189 D-296.13, T102)', () => {
           return 1;
         },
       } as unknown as CommandBus,
-      customerAccounts: { findByIds: async () => [] },
       erasure: grant,
     });
     await expect(service.eraseForAccount(ACCOUNT_ID)).resolves.toBe(1);

@@ -279,9 +279,6 @@ export interface OrdersCradle {
   readonly shippingAdapterRegistry: NonNullable<
     ReturnType<OrdersModuleOptions['shippingAdapterRegistry']>
   >;
-  readonly paymentOrderStatusRegistry: NonNullable<
-    ReturnType<OrdersModuleOptions['paymentOrderStatusRegistry']>
-  >;
   readonly requireBoundApiKey: NonNullable<OrdersModuleOptions['requireBoundApiKey']>;
   readonly emailMailer: NonNullable<OrdersModuleOptions['mailer']>;
   readonly organizationReadPort: OrganizationReadPort;
@@ -645,6 +642,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ emFactory }: OrdersCradle) => {
         const settlementCatalog = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
         const settlementWarehouses = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        const settlementChannels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
         return new OrderStockSettlementReadService({
           emFactory,
           productNames: async (productIds) => {
@@ -656,6 +654,16 @@ export function registerModule(ctx: ModuleContext): void {
             new Map((await settlementCatalog.listVariantsByProductIds(productIds)).map((variant) => [variant.id.toLowerCase(), variant.sku])),
           warehouseNames: async () =>
             new Map((await settlementWarehouses.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
+          // Issue #3964 — the default store's zone: `sales_channels.time_zone` read for the
+          // system-default channel, as `related_payers` reads its store day. A channel that cannot
+          // be resolved reads the value for every channel.
+          shopTimeZone: async () => {
+            const defaultChannel = await settlementChannels.getSystemDefault().catch(() => null);
+            return salesChannelTimeZoneFor(
+              (id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+              defaultChannel?.id ?? null,
+            );
+          },
         });
       })
       .singleton(),
@@ -909,7 +917,7 @@ export function registerModule(ctx: ModuleContext): void {
             // already promises (D-228).
             //
             // The probe is not the same question the eight `lazyPort` accessors
-            // above ask of theirs. These three names are plain
+            // above ask of theirs. These two names are plain
             // `ctx.di.register` registrations, so an owner the composition
             // never installed is not a gated 503 but an `AwilixResolutionError`
             // at the first read — which is what killed the first scaffolded
@@ -931,10 +939,6 @@ export function registerModule(ctx: ModuleContext): void {
             shippingAdapterRegistry: () =>
               effectiveState.isPresent('delivery_methods')
                 ? cradle().shippingAdapterRegistry
-                : null,
-            paymentOrderStatusRegistry: () =>
-              effectiveState.isPresent('payment_methods')
-                ? cradle().paymentOrderStatusRegistry
                 : null,
             mailer: lazyPort<OrdersCradle['emailMailer']>(ctx, 'emailMailer'),
             confirmationRenderers,
@@ -1266,6 +1270,7 @@ export function registerModule(ctx: ModuleContext): void {
             graph: () => requireExposed(exposed.orderStatusGraphService, 'the order status graph'),
             orders: () => requireExposed(exposed.orderService, 'order payment status and placement'),
             comments: () => requireExposed(exposed.orderCommentService, 'order comments'),
+            log: ctx.log,
           }),
       )
       .singleton(),

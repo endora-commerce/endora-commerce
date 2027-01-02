@@ -415,7 +415,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
       expect((await state(id)).statusCode).toBe(200);
       const { order_id: orderId } = (await sql('select order_id from payment_refund_records where idempotency_key = ?', [id]))[0]!;
       const statements = async (): Promise<number> => {
-        const execute = vi.spyOn(Object.getPrototypeOf(h.em().getConnection()) as { execute: () => Promise<unknown> }, 'execute');
+        const execute = vi.spyOn(h.em().getConnection() as unknown as { execute: () => Promise<unknown> }, 'execute');
         await expect(
           system(() =>
             h.container

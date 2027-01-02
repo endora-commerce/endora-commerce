@@ -313,9 +313,10 @@ platforma nie łączy zgłoszenia z osobą na podstawie wpisanego adresu. Aby zr
 usunięcia danych obejmujące takie zgłoszenia, wyszukaj adres na liście zgłoszeń i usuń znalezione
 zgłoszenia ręcznie.
 
-Jeśli konto zanonimizowano, gdy moduł Formularze był wyłączony, obowiązuje sekcja *Dane osobowe
-w wyłączonym module* przewodnika *Cykl życia modułu*. W Formularzach zgłoszenia usuwa zadanie w tle,
-które po ponownym włączeniu modułu działa co 15 minut.
+Dzieje się tak również wtedy, gdy moduł Formularze jest wyłączony: raz dziennie platforma usuwa
+zgłoszenia kont zanonimizowanych w tym czasie. Gdy moduł jest włączony, takich zgłoszeń szuka co
+15 minut zadanie w tle. Inaczej jest ze zgłoszeniami, którym minął okres przechowywania w formularzu:
+te czekają, aż moduł zostanie ponownie włączony.
 
 Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
 do odczytu na weekend — zapisana jako middleware poleceń `admit` z `'*'` albo prefiksem, nie

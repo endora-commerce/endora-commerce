@@ -57,8 +57,7 @@ import {
 import { orderEmailLanguage } from './order-email-language.js';
 
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
-import type { CommandBus } from '@endora-commerce/platform/commands';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { announcePaymentStatusChange } from './payment-status-announcement.js';
 import { makeOrderPaymentStatusTransitionCommand } from '../commands/order-payment-status-transition.command.js';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -202,7 +201,6 @@ import type {
   DeliveryMethodRecord,
   EmailMailerPort,
   OrderStatusActor,
-  OrderStatusRegistry,
   OrganizationDetailsPort,
   OrganizationRecord,
   OrganizationRestrictionPort,
@@ -632,6 +630,20 @@ interface VouchedPayer {
   readonly billing: AddressRecord | null;
 }
 
+/**
+ * Issue #3976 — a placement's payment method with the statuses a new order takes from it,
+ * read before the placement Command runs; `error` is a read that failed, raised in the write.
+ */
+type PaymentMethodForPlacement =
+  | { readonly method: null }
+  | {
+      readonly method: PaymentMethodRecord;
+      readonly pending: Order['status'];
+      /** Where an order with nothing to pay stands; `undefined` when the lifecycle has no way there. */
+      readonly settled: Order['status'] | undefined;
+    }
+  | { readonly error: unknown };
+
 export function billingCompanyData(
   org: Pick<OrganizationRecord, 'isPersonal' | 'legalName' | 'name' | 'taxId'>,
   req: Pick<PlaceOrderRequest, 'billingCompanyName' | 'billingTaxId'>,
@@ -703,10 +715,12 @@ export class OrderService {
   private readonly accessService: OrderAccessService | null;
 
   /**
-   * The two method modules' registries and the order-status references, held
-   * as **accessors** rather than as values (D-228).
+   * The two method modules' registries, held as **accessors** rather than as
+   * values (D-228). (A third, `payment_methods`' order-status registry, went with
+   * issue #3976: the status a method names is judged against this module's own
+   * graph, {@link statusGraph}.)
    *
-   * All three are plain container registrations another module owns, and this
+   * Both are plain container registrations another module owns, and this
    * module declares each `degrades-without`. Holding the resolved value meant
    * two things at once: the container was asked while `orders`' plugin was
    * being registered, so an owner the composition never installed threw before
@@ -714,7 +728,7 @@ export class OrderService {
    * switching `payment_methods` or `delivery_methods` off left placement
    * dispatching through a table the module had already captured.
    *
-   * The three getters below keep every read site unchanged — each is still
+   * The two getters below keep every read site unchanged — each is still
    * `this.paymentAdapters?.get(...)` — while moving the question to the read.
    * `null` and `undefined` mean the same thing here and both take the
    * no-adapter path the declaration's `whenAbsent` sentence describes.
@@ -722,19 +736,16 @@ export class OrderService {
   private readonly paymentAdaptersAccessor:
     | (() => PaymentAdapterRegistryPort | null)
     | undefined;
-  private readonly statusGraph: (() => Promise<Pick<OrderStatusGraph, 'canTransition'>>) | undefined;
+  private readonly statusGraph:
+    | ((options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>)
+    | undefined;
   private readonly creditAvailability: CreditAvailabilityReadPort | undefined;
-  private readonly orderStatusRegistryAccessor: (() => OrderStatusRegistry | null) | undefined;
   private readonly shippingAdaptersAccessor:
     | (() => ShippingAdapterRegistryPort | null)
     | undefined;
 
   private get paymentAdapters(): PaymentAdapterRegistryPort | undefined {
     return this.paymentAdaptersAccessor?.() ?? undefined;
-  }
-
-  private get orderStatusRegistry(): OrderStatusRegistry | undefined {
-    return this.orderStatusRegistryAccessor?.() ?? undefined;
   }
 
   private get shippingAdapters(): ShippingAdapterRegistryPort | undefined {
@@ -825,12 +836,11 @@ export class OrderService {
     accessService?: OrderAccessService,
     paymentDeps?: {
       /**
-       * Accessors, not values (D-228) — see the three fields above. An owner
+       * Accessors, not values (D-228) — see the two fields above. An owner
        * that is not effectively present answers `null`, which is the same
        * no-adapter path an omitted accessor takes.
        */
       paymentAdapters?: () => PaymentAdapterRegistryPort | null;
-      orderStatusRegistry?: () => OrderStatusRegistry | null;
       shippingAdapters?: () => ShippingAdapterRegistryPort | null;
       mailer?: EmailMailerPort;
       confirmationRenderers?: () => OrderConfirmationRenderers;
@@ -870,8 +880,13 @@ export class OrderService {
        * itself refuses to run without it.
        */
       commandBus?: Pick<CommandBus, 'run'>;
-      /** The lifecycle, for the status of an order placed with nothing to pay (issue #3575). */
-      statusGraph?: () => Promise<Pick<OrderStatusGraph, 'canTransition'>>;
+      /**
+       * The lifecycle: the status of an order placed with nothing to pay (issue
+       * #3575), and whether the pending status a payment method names exists
+       * (issue #3976). `reload` reads the graph past the per-process cache,
+       * which nothing invalidates across processes.
+       */
+      statusGraph?: (options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>;
       /** Whether an organization has credit at all, for the same order. */
       creditAvailability?: CreditAvailabilityReadPort;
       log?: PlatformLogger;
@@ -919,7 +934,6 @@ export class OrderService {
     this.neighbours = paymentDeps.neighbours;
     this.accessService = accessService ?? null;
     this.paymentAdaptersAccessor = paymentDeps?.paymentAdapters;
-    this.orderStatusRegistryAccessor = paymentDeps?.orderStatusRegistry;
     this.shippingAdaptersAccessor = paymentDeps?.shippingAdapters;
     this.mailer = paymentDeps?.mailer;
     this.confirmationRenderers = paymentDeps?.confirmationRenderers;
@@ -1304,26 +1318,59 @@ export class OrderService {
   /**
    * Feature 034 — resolve a payment method's `statusOnPending` into a valid
    * order status. Returns `undefined` (keep the entity default `new`) when the
-   * reference is empty or, with a registry wired, not a known order status.
+   * reference is empty or not a status this module's configured graph holds.
+   *
+   * Issue #3976: asked of the graph, not of `payment_methods`' enum-backed
+   * registry, which knew no status the shop added — an order placed with a
+   * method pending in one fell back to `new` — and kept every seeded status the
+   * shop deleted. Without a graph wired (a hand-built placement rig) the
+   * reference is taken as it is, as it was without a registry.
+   *
+   * A status the cached graph lacks is looked for once more past the cache
+   * before the order falls back to `new`: the graph is cached per process and
+   * another process may have just added it.
    */
-  private resolvePendingStatus(ref: string | undefined): Order['status'] | undefined {
+  private async resolvePendingStatus(ref: string | undefined): Promise<Order['status'] | undefined> {
     if (!ref) return undefined;
-    if (this.orderStatusRegistry && !this.orderStatusRegistry.has(ref)) return undefined;
+    if (this.statusGraph) {
+      const known =
+        (await this.statusGraph()).has(ref) || (await this.statusGraph({ reload: true })).has(ref);
+      if (!known) return undefined;
+    }
     return ref as Order['status'];
   }
 
   /**
    * Issue #3575 — where an order with nothing to pay stands when it is placed: the method's
-   * success status, if the lifecycle leads there from the pending one, as for a payment.
+   * success status, if the lifecycle leads there from the pending one, as for a payment;
+   * `undefined` when it does not, and the order keeps its pending status.
    */
-  private async settledStatus(pending: Order['status'], success: string): Promise<Order['status']> {
+  private async settledStatus(pending: Order['status'], success: string): Promise<Order['status'] | undefined> {
     if (success === pending || !this.statusGraph) return pending;
     if ((await this.statusGraph()).canTransition(pending, success)) return success;
-    this.log?.warn(
-      { from: pending, to: success },
-      'orders: an order with nothing to pay keeps its pending status; the lifecycle has no way to the success status',
-    );
-    return pending;
+    return undefined;
+  }
+
+  /**
+   * Issue #3976 — the active payment method a placement names, with the statuses
+   * a new order takes from it: the pending one, and the one an order with nothing
+   * to pay is settled in. They depend on the method alone, so the statuses of the
+   * payment method are resolved before the order is written, and the placement
+   * uses this very method rather than reading it a second time.
+   *
+   * Settled rather than thrown: a failed read is raised where the placement
+   * checks the method, so the refusal path behind the placement Command still
+   * sees it (a working basket is discarded, as for any refusal).
+   */
+  private async paymentMethodForPlacement(id: string): Promise<PaymentMethodForPlacement> {
+    try {
+      const method = await this.activePaymentMethod(id);
+      if (!method) return { method: null };
+      const pending = (await this.resolvePendingStatus(method.statusOnPending)) ?? ORDER_STATUS_INITIAL;
+      return { method, pending, settled: await this.settledStatus(pending, method.statusOnSuccess) };
+    } catch (error) {
+      return { error };
+    }
   }
 
   /** The refusals of `CreditLimitPort.reserve` that say who may pay on credit, without a reservation. */
@@ -2460,6 +2507,8 @@ export class OrderService {
     // after it — so they see the usage rows, and a refusal removes them too —
     // and the refusal path below cleans up after a hook's refusal as after any
     // other.
+    // Issue #3976 — the statuses of the payment method are resolved before the order is written.
+    const paymentChoice = await this.paymentMethodForPlacement(req.paymentMethodId);
     const placeCommand = withCallerOptions(makeOrderPlaceCommand({
       origin,
       orderId,
@@ -2795,8 +2844,9 @@ export class OrderService {
 
         const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
         if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
-        const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
-        if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
+        if ('error' in paymentChoice) throw paymentChoice.error;
+        if (paymentChoice.method === null) throw paymentMethodNotActive(req.paymentMethodId);
+        const { method: paymentMethod, pending: pendingStatus, settled: settledStatus } = paymentChoice;
         // Feature 034 (US4/FR-015) — re-validate the selected method's adapter at
         // submit using the surface-appropriate validator. Admin (impersonated)
         // submissions use validateUseOnAdmin; customer submissions use
@@ -3151,10 +3201,13 @@ export class OrderService {
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
         const nothingToPay = compareDecimals(money.total, 0) === 0;
-        const pendingStatus = this.resolvePendingStatus(paymentMethod.statusOnPending) ?? ORDER_STATUS_INITIAL;
-        const placedStatus = nothingToPay
-          ? await this.settledStatus(pendingStatus, paymentMethod.statusOnSuccess)
-          : pendingStatus;
+        if (nothingToPay && settledStatus === undefined) {
+          this.log?.warn(
+            { from: pendingStatus, to: paymentMethod.statusOnSuccess },
+            'orders: an order with nothing to pay keeps its pending status; the lifecycle has no way to the success status',
+          );
+        }
+        const placedStatus = nothingToPay ? (settledStatus ?? pendingStatus) : pendingStatus;
 
         // Sales channel — resolved once above (request channel preferred, the
         // system default otherwise) so the stamped channel matches the one used
@@ -3279,7 +3332,7 @@ export class OrderService {
             additionalPrice: Number(money.paymentSurcharge),
           },
           // Feature 034 — the method's statusOnPending drives the initial order
-          // status (validated against the OrderStatusRegistry when wired; falls
+          // status (validated against the configured graph, issue #3976; falls
           // back to the entity default 'new' otherwise).
           status: placedStatus,
           ...(nothingToPay ? { paymentStatus: 'paid' as const } : {}),

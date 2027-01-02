@@ -143,6 +143,42 @@ describe('POST /returns/guest/submit', () => {
     expect(setCookies(res).find((c) => c.startsWith('returns_attempt='))).toMatch(/Path=\/returns/);
   });
 
+  // Issue #4010 — a file posted by id comes back with its name, under the field it was attached to.
+  it('keeps each posted file with the name and type it was posted with, and none of them as an answer', async () => {
+    fileGuestComplaint.mockRejectedValue(new StorefrontApiError(422, 'VALIDATION_FAILED', 'street'));
+    const receipt = '7c3d0e22-2222-4222-8222-222222222222';
+    const other = '7c3d0e22-4444-4444-8444-444444444444';
+    const photo = '7c3d0e22-3333-4333-8333-333333333333';
+    const odd = '7c3d0e22-5555-4555-8555-555555555555';
+    const res = await submit(
+      request(
+        '/returns/guest/submit',
+        formOf({
+          ...BASE,
+          uploadId: [receipt, odd],
+          [`uploadName.${receipt}`]: 'receipt.pdf',
+          [`uploadType.${receipt}`]: 'proof_of_purchase',
+          [`uploadType.${odd}`]: 'invoice',
+          keepUpload: other,
+          [`uploadName.${other}`]: 'warranty.pdf',
+          [`uploadType.${other}`]: 'other',
+          'lines.0.keepUpload': photo,
+          [`lines.0.uploadName.${photo}`]: 'crack.jpg',
+          [`lines.0.uploadType.${photo}`]: 'photo',
+        }),
+      ),
+    );
+    const attempt = attemptOf(res)!;
+    expect(attempt['uploads']).toEqual([
+      { uploadId: other, filename: 'warranty.pdf', type: 'other' },
+      { uploadId: receipt, filename: 'receipt.pdf', type: 'proof_of_purchase' },
+      // A type the form does not have is kept as another document, and no name as none.
+      { uploadId: odd, filename: '', type: 'other' },
+      { uploadId: photo, filename: 'crack.jpg', type: 'photo', line: 0 },
+    ]);
+    expect(Object.keys(attempt['answers'] as object).filter((name) => name.includes('upload'))).toEqual([]);
+  });
+
   it('keeps the submission key with the answers when the answer to a filed complaint was lost (#3547)', async () => {
     fileGuestComplaint.mockRejectedValue(new TypeError('fetch failed'));
     const upload1 = '7c3d0e22-2222-4222-8222-222222222222';

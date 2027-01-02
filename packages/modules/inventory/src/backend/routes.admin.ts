@@ -3,16 +3,23 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import {
   assignWarehouseToChannelRequestSchema,
+  availabilityNotificationListQuerySchema,
+  cancelAvailabilityNotificationRequestSchema,
   createWarehouseRequestSchema,
   inventoryFiguresQuerySchema,
   lowStockReportQuerySchema,
+  legacyStockLevelListQuerySchema,
   patchInventoryThresholdsRequestSchema,
   patchWarehouseChannelAssignmentRequestSchema,
   setProductWarehouseLowStockThresholdsRequestSchema,
   setStockLevelRequestSchema,
   shareProductStockRequestSchema,
   splitProductStockRequestSchema,
+  stockCsvImportQuerySchema,
+  stockCsvImportRequestSchema,
+  stockLevelListQuerySchema,
   updateWarehouseRequestSchema,
+  warehouseListQuerySchema,
   type CatalogProductReadPort,
   type VisibilityPredicate,
 } from '@endora-commerce/contracts';
@@ -152,20 +159,17 @@ export async function registerInventoryAdminRoutes(
 
   app.get(
     '/api/v1/admin/inventory/levels',
-    { preHandler: requireAdmin('inventory:read') },
+    { preHandler: requireAdmin('inventory:read'), config: { request: { query: stockLevelListQuerySchema } } },
     async (request) => {
-      const q = (request.query ?? {}) as Record<string, string | undefined>;
-      const search = q['q']?.trim();
-      const lowOnly = q['low'] === '1' || q['low'] === 'true';
-      const outOnly = q['out'] === '1' || q['out'] === 'true';
+      const { productId, warehouseId, page, pageSize, q, low, out } = stockLevelListQuerySchema.parse(request.query ?? {});
       const data = await stockLevelService.listRoster({
-        ...(q['productId'] ? { productId: q['productId'] } : {}),
-        ...(q['warehouseId'] ? { warehouseId: q['warehouseId'] } : {}),
-        ...(q['page'] ? { page: Number.parseInt(q['page'], 10) } : {}),
-        ...(q['pageSize'] ? { pageSize: Number.parseInt(q['pageSize'], 10) } : {}),
-        ...(search ? { q: search } : {}),
-        ...(lowOnly ? { lowOnly: true } : {}),
-        ...(outOnly ? { outOnly: true } : {}),
+        ...(productId !== undefined ? { productId } : {}),
+        ...(warehouseId !== undefined ? { warehouseId } : {}),
+        ...(page !== undefined ? { page } : {}),
+        ...(pageSize !== undefined ? { pageSize } : {}),
+        ...(q ? { q } : {}),
+        ...(low ? { lowOnly: true } : {}),
+        ...(out ? { outOnly: true } : {}),
         visible: await visibleOf(request, '"p"."id"'),
       });
       return data;
@@ -256,16 +260,16 @@ export async function registerInventoryAdminRoutes(
 
   app.get(
     '/api/v1/admin/warehouses',
-    { preHandler: requireAdmin('inventory:read') },
+    { preHandler: requireAdmin('inventory:read'), config: { request: { query: warehouseListQuerySchema } } },
     async (request) => {
-      const q = (request.query ?? {}) as Record<string, string | undefined>;
+      const { page, pageSize, activeOnly = false, withTotals = true } = warehouseListQuerySchema.parse(request.query ?? {});
       const data = await warehouseService.list({
-        ...(q['page'] ? { page: Number.parseInt(q['page'], 10) } : {}),
-        ...(q['pageSize'] ? { pageSize: Number.parseInt(q['pageSize'], 10) } : {}),
-        activeOnly: q['activeOnly'] === 'true',
-        withTotals: q['withTotals'] !== 'false',
+        ...(page !== undefined ? { page } : {}),
+        ...(pageSize !== undefined ? { pageSize } : {}),
+        activeOnly,
+        withTotals,
         // Spec 202 (FR-083) — the totals sum the levels of products the caller can see.
-        ...(q['withTotals'] !== 'false' ? { visible: await visibleOf(request, '"stock_levels"."product_id"') } : {}),
+        ...(withTotals ? { visible: await visibleOf(request, '"stock_levels"."product_id"') } : {}),
       });
       return data;
     },
@@ -409,11 +413,10 @@ export async function registerInventoryAdminRoutes(
 
   app.post(
     '/api/v1/admin/inventory/import',
-    { preHandler: requireAdmin('inventory:write') },
+    { preHandler: requireAdmin('inventory:write'), config: { request: { body: stockCsvImportRequestSchema, query: stockCsvImportQuerySchema } } },
     async (request, reply) => {
-      const q = (request.query ?? {}) as Record<string, string | undefined>;
-      const body = (request.body ?? {}) as { csv?: string; warehouseId?: string };
-      if (!body.csv || !body.warehouseId) {
+      const body = stockCsvImportRequestSchema.safeParse(request.body ?? {});
+      if (!body.success) {
         reply.status(400);
         return {
           error: {
@@ -423,14 +426,12 @@ export async function registerInventoryAdminRoutes(
           },
         };
       }
-      const result = await csvStockImporter.run(
-        {
-          csv: body.csv,
-          warehouseId: body.warehouseId,
-          dryRun: q['dryRun'] === 'true',
-          ...(q['fileName'] !== undefined ? { fileName: q['fileName'] } : {}),
-        },
-      );
+      const { dryRun = false, fileName } = stockCsvImportQuerySchema.parse(request.query ?? {});
+      const result = await csvStockImporter.run({
+        ...body.data,
+        dryRun,
+        ...(fileName !== undefined ? { fileName } : {}),
+      });
       return { data: result };
     },
   );
@@ -441,14 +442,14 @@ export async function registerInventoryAdminRoutes(
 
   app.get(
     '/api/v1/admin/inventory/availability-notifications',
-    { preHandler: requireAdmin('inventory:read') },
+    { preHandler: requireAdmin('inventory:read'), config: { request: { query: availabilityNotificationListQuerySchema } } },
     async (request) => {
-      const q = (request.query ?? {}) as Record<string, string | undefined>;
+      const { productId, status, page, pageSize } = availabilityNotificationListQuerySchema.parse(request.query ?? {});
       const data = await availabilityNotificationService.listForAdmin({
-        ...(q['productId'] ? { productId: q['productId'] } : {}),
-        ...(q['status'] ? { status: q['status'] as 'queued' | 'notified' | 'cancelled' } : {}),
-        ...(q['page'] ? { page: Number.parseInt(q['page'], 10) } : {}),
-        ...(q['pageSize'] ? { pageSize: Number.parseInt(q['pageSize'], 10) } : {}),
+        ...(productId !== undefined ? { productId } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(page !== undefined ? { page } : {}),
+        ...(pageSize !== undefined ? { pageSize } : {}),
         visible: await visibleOf(request, '"n"."product_id"'),
       });
       return data;
@@ -457,11 +458,10 @@ export async function registerInventoryAdminRoutes(
 
   app.patch(
     '/api/v1/admin/inventory/availability-notifications/:id',
-    { preHandler: requireAdmin('inventory:write') },
+    { preHandler: requireAdmin('inventory:write'), config: { request: { body: cancelAvailabilityNotificationRequestSchema } } },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const body = (request.body ?? {}) as { status?: string };
-      if (body.status !== 'cancelled') {
+      if (!cancelAvailabilityNotificationRequestSchema.safeParse(request.body ?? {}).success) {
         reply.status(400);
         return {
           error: {
@@ -638,12 +638,11 @@ export async function registerInventoryAdminRoutes(
 
   app.get(
     '/api/v1/admin/inventory/legacy',
-    { preHandler: requireAdmin('inventory:read') },
+    { preHandler: requireAdmin('inventory:read'), config: { request: { query: legacyStockLevelListQuerySchema } } },
     async (request) => {
-      const q = (request.query ?? {}) as Record<string, string | undefined>;
+      const { productId, limit = 200 } = legacyStockLevelListQuerySchema.parse(request.query ?? {});
       const where: Record<string, unknown> = {};
-      if (q['productId']) where['productId'] = q['productId'];
-      const limit = Math.min(Math.max(Number.parseInt(q['limit'] ?? '200', 10), 1), 500);
+      if (productId !== undefined) where['productId'] = productId;
       const em = emFactory();
       // Spec 202 (T052, FR-083) — the caller's product predicate over `"s"."product_id"`.
       const visible = productClause(await visibleOf(request, '"s"."product_id"'));

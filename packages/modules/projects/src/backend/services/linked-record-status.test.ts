@@ -17,7 +17,7 @@ function names(
 ) {
   const orders = {
     findStatusDefinition: vi.fn(async (code: string) =>
-      code === 'new' ? { code: 'new', name: { en: 'New', pl: 'Nowe' }, defaultName: 'New order' } : null,
+      code === 'new' ? { code: 'new', name: { en: 'New', pl: 'Nowe' }, defaultName: 'New order', isTerminal: false } : null,
     ),
     ...overrides.orders,
   };
@@ -50,9 +50,9 @@ describe('linked record status names (issue #455)', () => {
       orders: {
         findStatusDefinition: vi.fn(async (code: string) =>
           code === 'regional'
-            ? { code, name: { 'pl-PL': 'Regionalna' }, defaultName: 'Regional' }
+            ? { code, name: { 'pl-PL': 'Regionalna' }, defaultName: 'Regional', isTerminal: false }
             : code === 'defaulted'
-              ? { code, name: {}, defaultName: 'Defaulted' }
+              ? { code, name: {}, defaultName: 'Defaulted', isTerminal: false }
               : null,
         ),
       },
@@ -113,6 +113,7 @@ describe('linked record status names in an enabled language (issue #2557)', () =
           code,
           name: { en: 'New', pl: 'Nowe', de: 'Neu' },
           defaultName: 'New order',
+          isTerminal: false,
         })),
       },
     });
@@ -145,6 +146,7 @@ describe('linked record status names in an enabled language (issue #2557)', () =
           code,
           name: { en: 'Shipped', 'de-DE': 'Versandt' },
           defaultName: 'Shipped order',
+          isTerminal: false,
         })),
       },
     });
@@ -157,11 +159,11 @@ describe('linked record status names in an enabled language (issue #2557)', () =
       orders: {
         findStatusDefinition: vi.fn(async (code: string) =>
           code === 'defaulted'
-            ? { code, name: { en: 'Defaulted in English' }, defaultName: 'Standard' }
+            ? { code, name: { en: 'Defaulted in English' }, defaultName: 'Standard', isTerminal: false }
             : code === 'english'
-              ? { code, name: { en: 'In English', pl: 'Po polsku' }, defaultName: '' }
+              ? { code, name: { en: 'In English', pl: 'Po polsku' }, defaultName: '', isTerminal: false }
               : code === 'blank'
-                ? { code, name: { de: '   ' }, defaultName: '' }
+                ? { code, name: { de: '   ' }, defaultName: '', isTerminal: false }
                 : null,
         ),
       },

@@ -54,104 +54,103 @@ export interface SanctionedContractBreak {
 
 /** Keyed by contract-surface entry id, e.g. `port:organizationWritePort#create`. */
 export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContractBreak>> = {
-  'port:catalogBulkImportPort#importCategories': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:paymentOrderStatusRegistry': {
+    base: 'v0.118.1',
+    finding: 'frozen-contract-changed',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-import-report-warnings',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 214 adds the `url_key_shadows_redirect` warning kind. Under D-307 (breaking changes while adoption ' +
-      'is low, until 2027-01-31) the report warnings become the flat `BulkImportWarning` with an `@extensible` ' +
-      'kind in this release, so a later kind is compatible, rather than after a deprecation release.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:catalogBulkImportPort#importProducts': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:paymentOrderStatusRegistry#list': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-import-report-warnings',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 214 adds the `url_key_shadows_redirect` warning kind. Under D-307 (breaking changes while adoption ' +
-      'is low, until 2027-01-31) the report warnings become the flat `BulkImportWarning` with an `@extensible` ' +
-      'kind in this release, so a later kind is compatible, rather than after a deprecation release.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:inventoryStockImportPort#importStockLevels': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:paymentOrderStatusRegistry#has': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-import-report-warnings',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 214 adds the `url_key_shadows_redirect` warning kind. Under D-307 (breaking changes while adoption ' +
-      'is low, until 2027-01-31) the report warnings become the flat `BulkImportWarning` with an `@extensible` ' +
-      'kind in this release, so a later kind is compatible, rather than after a deprecation release.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:assetReferenceRegistry#findReferences': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:paymentOrderStatusRegistry#assertValid': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
-      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
-      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:assetReferenceRegistry#findReferencesMany': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:shippingOrderStatusRegistry': {
+    base: 'v0.118.1',
+    finding: 'frozen-contract-changed',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
-      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
-      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:assetsLibraryPort#upload': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:shippingOrderStatusRegistry#list': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
-      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
-      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:assetsLibraryPort#getAsset': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:shippingOrderStatusRegistry#has': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
-      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
-      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:assetsLibraryPort#patchAsset': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
+  'port:shippingOrderStatusRegistry#assertValid': {
+    base: 'v0.118.1',
+    finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
-      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
-      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+      'Issue #3976: the registry answered the seeded status enum, so a method could not name a status the ' +
+      'shop added and could still name one it deleted. Under D-307 (breaking changes while adoption is low, ' +
+      'until 2027-01-31) it is removed in this release, with `OrderReadPort.listStatusDefinitions()` in its ' +
+      'place, rather than kept a release answering the wrong set.',
   },
-  'port:assetsLibraryPort#replace': {
-    base: 'v0.116.0',
+  'port:orderCommandPort#addComment': {
+    base: 'v0.118.1',
     finding: 'contract-changed-without-deprecation',
     ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    upgradeNote: 'after-0-119-0-order-status-registry',
     why:
-      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
-      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
-      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
-  },
-  'port:defaultPreferencePort#upsert': {
-    base: 'v0.116.0',
-    finding: 'contract-changed-without-deprecation',
-    ruling: 'D-307',
-    upgradeNote: 'after-0-117-0-preference-upsert',
-    why:
-      '0.116.0 shipped the third parameter `@deprecated` and ignored (issue #2536), but on the parameter: a marker ' +
-      'on the method would have told every caller to leave `upsert` itself, so the surface reads the method as not ' +
-      'deprecated. A parameter that does nothing would otherwise stay on the port for good.',
+      'Issue #3976: an automatic status move that could not be made leaves an internal order note, a second ' +
+      '`OrderCommentSystemNote` kind, so the comment `addComment` returns can carry it. Under D-307 ' +
+      '(breaking changes while adoption is low, until 2027-01-31) the note becomes a union on `kind` in ' +
+      'this release.',
   },
 };

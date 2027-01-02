@@ -745,6 +745,7 @@
   "merge.warning.ADDRESS_MERGE_SURVIVOR_DEFAULT_KEPT": "Both organizations have a default address. The default of the organization that stays is kept; the duplicate's addresses move without it.",
   "merge.warning.CART_MERGE_BUYING_FOR_CLEARED": "Carts placed on behalf of the duplicate will no longer name it as the buying organization.",
   "merge.warning.INVOICE_LEDGER_CLIENT_MAP_KEPT": "The invoice ledger's client mapping of the organization that stays is kept; the duplicate's mapping is listed, not moved.",
+  "merge.conflict.CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER": "Both organizations have a credit limit, one in {survivorCurrency} and the duplicate's in {loserCurrency}, and the amounts cannot be added. Orders still owed on the duplicate's limit: {count}. Merge once they are paid or cancelled.",
   "merge.conflict.CREDIT_LIMIT_MERGE_SURVIVOR_KEPT": "Both organizations have a credit limit. The limit of the organization that stays is kept.",
   "merge.warning.CREDIT_LIMIT_MERGE_OVER_LIMIT": "After the merge, the combined credit exposure will exceed the credit limit of the organization that stays.",
   "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "The two organizations show prices differently. The setting of the organization that stays is kept.",

@@ -45,6 +45,7 @@ import {
 import { KeptDeliveryChoice } from '../../../components/checkout/KeptDeliveryChoice';
 import { settledWithin } from '../../../lib/reviews/product-reviews-read';
 import { ShippingMethods } from '../../../components/checkout/ShippingMethods';
+import { offeredRegisteredAddress, registeredBillingAddress, savedAtSamePlace } from '../../../lib/checkout/registered-address';
 import { AddressSection } from '../../../components/checkout/AddressSection';
 import { isPersonalOrganization, placeOrderLabelKey } from '../../../lib/account/organization-area';
 import {
@@ -421,6 +422,7 @@ export default async function CheckoutPage({ searchParams }: {
             locale={locale}
             personalOrganization={isPersonalOrganization(me?.organization ?? null)}
             countries={countries}
+            registeredAddress={offeredRegisteredAddress(me, billingAddrs, countries)}
             preferredShippingAddressId={preferredShippingAddressId}
             preferredBillingAddressId={preferredBillingAddressId}
             initialBillingSame={restored?.billingSameAsShipping ?? undefined}
@@ -666,7 +668,9 @@ async function buildPlaceOrderPayload(
     ? field('payerBillingAddressId')
     : formData.get('billingSameAsShipping') != null
       ? deliveryAddressId
-      : await resolveAddress('billing', 'billing');
+      : field('billingRegisteredAddress')
+        ? await saveRegisteredAddress(session)
+        : await resolveAddress('billing', 'billing');
   if (!payerOrganizationId) resolved.billingAddressId = billingAddressId;
   const billingCompanyName = payerOrganizationId ? '' : field('billingCompanyName');
   const billingTaxId = payerOrganizationId ? '' : field('billingTaxId');
@@ -694,6 +698,18 @@ async function buildPlaceOrderPayload(
     ...(deliveryPoint ? { deliveryPoint } : {}),
     ...(shippingAdapterData ? { shippingAdapterData } : {}),
   };
+}
+
+/**
+ * Issue #3822 — the company's registered address as a saved billing address. Everything is read again:
+ * the form only says that it was chosen, and an order sent twice, from a page opened before the first
+ * try, finds the address the first one saved.
+ */
+async function saveRegisteredAddress(session: string): Promise<string> {
+  const [me, addresses] = await Promise.all([getMe(session), listAddresses(session)]);
+  const address = registeredBillingAddress(me.organization);
+  if (!address) throw new Error('The registered address is no longer complete.');
+  return (savedAtSamePlace(addresses, address) ?? await createAddress(session, { kind: 'billing', ...address })).id;
 }
 
 async function submitAction(formData: FormData): Promise<void> {

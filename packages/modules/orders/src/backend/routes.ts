@@ -124,7 +124,7 @@ export interface OrdersDeps {
   orderReorderService: OrderReorderService;
   orderRefundMarkService: OrderRefundMarkService;
   /** Issue #3757 — what settled returns left to pay. */
-  orderAmountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>;
+  orderAmountDue: Pick<OrderAmountDueService, 'of' | 'secondPayment' | 'unmatchedPayments'>;
   /** Issue #3765 — what an operator gave back of a payment above the lowered amount. */
   orderOverpaymentReturns: Pick<OrderOverpaymentReturnService, 'record' | 'withdraw'>;
   /** Issue #3841 — which statuses count as sent, and whether sent pieces leave the stock. */
@@ -1727,12 +1727,13 @@ function serializeCommentForCustomer(c: OrderComment): OrderCommentView {
 async function serializeAdminOrder(
   em: EntityManager,
   order: Order,
-  amountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>,
+  amountDue: Pick<OrderAmountDueService, 'of' | 'secondPayment' | 'unmatchedPayments'>,
   stock: OrderStockView = DEFAULT_ORDER_STOCK_VIEW,
 ): Promise<OrderResponse> {
   const inventoryPresent = stock.inventoryPresent();
   // Issue #3757 — what settled returns left to pay.
   const due = await amountDue.of(order);
+  const secondPayment = await amountDue.secondPayment(order);
   const unmatchedPayments = await amountDue.unmatchedPayments(order);
   const outstanding = await em.find(
     OrderTransitionEffect,
@@ -1750,6 +1751,7 @@ async function serializeAdminOrder(
   return {
     ...(await serializeOrderForAdmin(em, order)),
     ...(due ? { amountDue: due } : {}),
+    ...(secondPayment ? { secondPayment } : {}),
     ...(unmatchedPayments.length > 0 ? { unmatchedPayments } : {}),
     ...(pendingEffects.length > 0 ? { pendingEffects } : {}),
     ...(stockOnCancel ? { stockOnCancel } : {}),

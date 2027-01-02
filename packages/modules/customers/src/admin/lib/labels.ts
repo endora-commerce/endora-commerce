@@ -1,4 +1,5 @@
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
+import { orderStatusName as sharedOrderStatusName } from '@endora-commerce/contracts';
 import type {
   CommunicationConsentSource,
   CommunicationConsentWithdrawalSource,
@@ -49,16 +50,11 @@ export const addressKindLabels = defineEnumLabels({
 });
 
 /**
- * An order status's name in the admin's language: the language, a regional
- * variant of it, any recorded name, the code.
+ * An order status's name in the admin's language, by the one ladder every
+ * admin screen uses (`orderStatusName` in `@endora-commerce/contracts`, issue
+ * #3976): the language, a regional variant of it, English, any recorded name,
+ * the code.
  */
 export function orderStatusName(row: { status: string; statusName?: Record<string, string> | null }, language: string): string {
-  const names = row.statusName ?? {};
-  const regional = Object.keys(names).find((key) => key.startsWith(`${language}-`));
-  return (
-    names[language] ||
-    (regional ? names[regional] : undefined) ||
-    Object.values(names).find((name) => name.trim() !== '') ||
-    row.status
-  );
+  return sharedOrderStatusName({ code: row.status, name: row.statusName ?? {} }, language);
 }

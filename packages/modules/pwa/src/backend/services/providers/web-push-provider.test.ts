@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import { PWA_SETTING_CODES, type PushSubscriptionRef } from '@endora-commerce/contracts';
 
-// Mock the web-push library so we can script statusCodes. web-push 4 is ESM-only with
-// named exports and no default, so the factory mocks the named export the provider imports.
+// Mock the web-push library so we can script statusCodes. web-push 4 is ESM-only with named
+// exports and no default, so the factory has the named exports `web-push.ts` takes from it.
 const sendNotification = vi.fn();
 vi.mock('web-push', () => ({
   sendNotification: (...args: unknown[]) => sendNotification(...args),
+  generateVAPIDKeys: vi.fn(),
 }));
 
 const { WebPushProvider } = await import(
