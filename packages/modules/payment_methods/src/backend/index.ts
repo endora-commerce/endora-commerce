@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
-import { ERROR_CODES, type CurrencyReadPort, type OrderReadPort, type OrderStatusDefinitionRecord, type PaymentMethodReadPort, type PaymentReadPort, type RelatedPayerPolicyPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CurrencyReadPort, type OrderReadPort, type OrderStatusDefinitionRecord, type OrderStatusReferenceRegistryPort, type PaymentMethodReadPort, type PaymentReadPort, type RelatedPayerPolicyPort } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -20,6 +20,7 @@ import {
 import { PaymentMethodEligibilityService } from './services/payment-method-eligibility.js';
 import { PaymentMethodReadService } from './services/payment-method-read-port.js';
 import { paymentAdapterRegistry } from './services/registry-singleton.js';
+import { paymentMethodOrderStatusReferences } from './services/order-status-reference-source.js';
 import { PaymentMethod } from './entities/payment-method.entity.js';
 
 /**
@@ -119,6 +120,21 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { salesChannelBridgeRegistry } = ctx.cradle<PaymentMethodsCradle>();
     for (const bridge of salesChannelBridges) salesChannelBridgeRegistry.register(bridge);
+  });
+
+  /**
+   * Issue #3976 — this module's answer to `orders`' *"who moves orders to this
+   * status?"*, so a status a payment method names is not deleted from under it.
+   * A **contribution** hook: it pushes one inert source into `orders`' ungated
+   * `orderStatusReferenceRegistry` and carries no presence probe; the registry
+   * asks only contributors that are effectively present (D-39's skip, stated at
+   * the class), and a composition without `orders` drops the push.
+   */
+  ctx.onBoot(() => {
+    lazyPort<OrderStatusReferenceRegistryPort>(ctx, 'orderStatusReferenceRegistry').register(
+      paymentMethodOrderStatusReferences(() => ctx.cradle<PaymentMethodsCradle>().emFactory()),
+      'payment_methods',
+    );
   });
 
   ctx.di.register({

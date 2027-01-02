@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -7,6 +8,7 @@ import { OrderStatus } from '../entities/order-status.entity.js';
 import { OrderStatusTransition } from '../entities/order-status-transition.entity.js';
 import { Order } from '../entities/order.entity.js';
 import { orderStatusUsageQuery } from './order-status-usage.js';
+import type { OrderStatusReferenceFinder } from './order-status-reference-registry.js';
 import {
   materializeUniversalTransitions,
   ORDER_STATUS_INITIAL,
@@ -43,6 +45,12 @@ export class OrderStatusGraphService {
     private readonly emFactory: () => EntityManager,
     /** Feature 054 — audits status-graph writes co-transactionally when provided. */
     private readonly commandBus?: CommandBus,
+    /**
+     * Issue #3976 — the methods that move orders to a status, asked before it is
+     * deleted (`orderStatusReferenceRegistry`). Absent only where this service is
+     * built to read the graph and never deletes (`prompt-tools.ts`).
+     */
+    private readonly statusReferences?: OrderStatusReferenceFinder,
   ) {}
 
   invalidate(): void {
@@ -221,7 +229,16 @@ export class OrderStatusGraphService {
 
   async deleteStatus(code: string): Promise<void> {
     await this.#audited('order_status.delete', code, async (em) => {
-      const status = await em.findOne(OrderStatus, { code });
+      // Issue #3976 — the row is taken before the orders in the status are
+      // counted. A placement holds the status it writes until it commits, so a
+      // delete at the same moment waits for it and then counts its order: a
+      // delete and a placement cannot both win. Only inside the Command, which
+      // is a transaction; the bare path is a read rig that never deletes.
+      const status = await em.findOne(
+        OrderStatus,
+        { code },
+        this.commandBus ? { lockMode: LockMode.PESSIMISTIC_WRITE } : {},
+      );
       if (!status) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Status "${code}" not found.`);
       if (code === ORDER_STATUS_INITIAL || status.isInitial) {
         throw new HttpError(409, ERROR_CODES.ORDER_STATUS_NOT_DELETABLE, 'The initial status cannot be deleted.', {
@@ -242,6 +259,26 @@ export class OrderStatusGraphService {
           ERROR_CODES.ORDER_STATUS_IN_USE,
           `Cannot delete status "${code}" while ${inUse} order(s) use it.`,
           { statusCode: code, orderCount: inUse },
+        );
+      }
+      // Issue #3976 — a payment or delivery method that moves orders to this
+      // status. Asked inside the delete's Command, after every check of this
+      // module's own rows, and before anything is removed. The contributors read
+      // committed rows through their own `EntityManager`, so a method saved
+      // naming this status while the delete is between this read and its commit
+      // is not seen — the same window the method's save check has against a
+      // status deleted meanwhile, and the same repair: that method shows the
+      // status as deleted and moves no order to it.
+      const references = (await this.statusReferences?.findReferences(code)) ?? [];
+      if (references.length > 0) {
+        const methodCodes = [...new Set(references.map((r) => r.code))];
+        const methodCount = new Set(references.map((r) => `${r.moduleId} ${r.id}`)).size;
+        throw new HttpError(
+          409,
+          ERROR_CODES.ORDER_STATUS_IN_USE,
+          `The status "${code}" is set on payment or delivery methods (${methodCodes.join(', ')}). ` +
+            'Choose another status on them before you delete it.',
+          { code: 'methods', statusCode: code, methodCount, methodCodes: methodCodes.join(', '), references },
         );
       }
       const edges = await em.find(OrderStatusTransition, {

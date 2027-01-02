@@ -67,6 +67,10 @@ import { registerModule as registerBlog } from '@endora-commerce/mod-blog/backen
 // `filter_landing_pages` contributes its address source to the same registry (T071), and the `landing`
 // type to `seo`'s sitemap registry (T061, both `specs/218-filter-landing-pages/`).
 import { registerModule as registerFilterLandingPages } from '@endora-commerce/mod-filter-landing-pages/backend';
+// `payment_methods` and `delivery_methods` contribute the methods that name an order status to
+// `orders`' reference registry (issue #3976), by their published specifiers like the rest.
+import { registerModule as registerPaymentMethods } from '@endora-commerce/mod-payment-methods/backend';
+import { registerModule as registerDeliveryMethods } from '@endora-commerce/mod-delivery-methods/backend';
 
 /**
  * **A contribution to a registry that was never registered is dropped**
@@ -382,6 +386,17 @@ const COMPOSERS: Readonly<
       assetReferenceRegistry: { register: () => {} },
     });
   },
+  // `payment_methods` and `delivery_methods` offer their methods' order-status references to
+  // `orders`' registry (issue #3976). Their other boot hook pushes their channel bridges into
+  // the platform's `salesChannelBridgeRegistry`, which every composition registers.
+  payment_methods: (withOwner, ownerNames) =>
+    compose('payment_methods', registerPaymentMethods, ownerNames, withOwner, {
+      salesChannelBridgeRegistry: { register: () => {} },
+    }),
+  delivery_methods: (withOwner, ownerNames) =>
+    compose('delivery_methods', registerDeliveryMethods, ownerNames, withOwner, {
+      salesChannelBridgeRegistry: { register: () => {} },
+    }),
   inventory: (withOwner, ownerNames) =>
     compose('inventory', registerInventory, ownerNames, withOwner, {
       // Issue #3920 — the write rule of `defined_order`, pushed into `settings`' registry, a module

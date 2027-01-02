@@ -50,17 +50,44 @@ interface ActiveLanguage {
   label: string;
 }
 
+/**
+ * Issue #3976 — one method that moves orders to a status, as a
+ * `409 ORDER_STATUS_IN_USE` with `details.code` `methods` names it.
+ */
+interface StatusReference {
+  recordType: string;
+  code: string;
+  name: Record<string, string>;
+  field: string;
+}
+
+/** The references of a refused delete, or `[]` for every other error. */
+function statusReferencesOf(err: unknown): StatusReference[] {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== 'ORDER_STATUS_IN_USE') return [];
+  const details = err.envelope.error.details as { code?: unknown; references?: unknown } | undefined;
+  if (details?.code !== 'methods' || !Array.isArray(details.references)) return [];
+  return details.references as StatusReference[];
+}
+
+/** A method's name in the admin's language, then English, then any it has, then its code. */
+function referenceName(reference: StatusReference, language: string): string {
+  const names = reference.name ?? {};
+  return names[language] || names.en || names.default || Object.values(names).find(Boolean) || reference.code;
+}
+
 
 export function OrderStatusConfigPage(): ReactNode {
   const t = useTranslation('core');
   const tOrders = useTranslation('orders');
-  const { language } = useTranslationContext();
+  const { language, bundle, fallbackBundle } = useTranslationContext();
   // Issue #1809 — the operator's name for the status in the admin's language.
   const statusLabel = useCallback((s: StatusDef): string => orderStatusName(s, language), [language]);
   const [graph, setGraph] = useState<StatusGraph | null>(null);
   const [languages, setLanguages] = useState<ActiveLanguage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Issue #3976 — the methods that name a status whose delete was refused.
+  const [errorReferences, setErrorReferences] = useState<StatusReference[]>([]);
 
   // The add-status dialog (issue #1439, DS-05): opened from the statuses card's header.
   const [adding, setAdding] = useState(false);
@@ -105,15 +132,26 @@ export function OrderStatusConfigPage(): ReactNode {
   const run = useCallback(
     async (fn: () => Promise<unknown>): Promise<void> => {
       setError(null);
+      setErrorReferences([]);
       try {
         await fn();
         await load();
       } catch (err) {
         setError(err instanceof ApiError ? err.envelope.error.message : 'Operation failed.');
+        setErrorReferences(statusReferencesOf(err));
       }
     },
     [load],
   );
+
+  // Issue #3976 — "Payment method Transfer (transfer) — payment succeeded". A
+  // field this screen has no words for (an overlay's record) keeps its own name.
+  const referenceLabel = (reference: StatusReference): string => {
+    const key = `statusConfig.inUse.${reference.recordType}.${reference.field}`;
+    const params = { name: referenceName(reference, language), code: reference.code, field: reference.field };
+    const known = bundle.orders?.[key] != null || fallbackBundle?.orders?.[key] != null;
+    return tOrders(known ? key : 'statusConfig.inUse.other', params);
+  };
 
   const startEdit = (s: StatusDef): void => {
     setEditCode(s.code);
@@ -180,7 +218,18 @@ export function OrderStatusConfigPage(): ReactNode {
 
       {error ? (
         <Alert variant="destructive" className="mb-4">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>
+            <p>{error}</p>
+            {errorReferences.length > 0 ? (
+              <ul className="mt-2 list-disc pl-5" aria-label={tOrders('statusConfig.inUse.references')}>
+                {errorReferences.map((reference) => (
+                  <li key={`${reference.recordType} ${reference.code} ${reference.field}`}>
+                    {referenceLabel(reference)}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </AlertDescription>
         </Alert>
       ) : null}
 

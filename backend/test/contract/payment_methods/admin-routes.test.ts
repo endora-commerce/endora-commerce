@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PaymentMethod } from '../../helpers/package-entities.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -267,7 +268,14 @@ describe('Admin payment-methods (adapter-aware)', () => {
     expect(saved.statusCode, saved.body).toBe(200);
     expect((saved.json() as { data: { statusOnPending: string } }).data.statusOnPending).toBe(status);
 
-    const removed = await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/orders/statuses/${status}`, ...admin });
+    // The method holds the status against a delete (#3976, PR 2) — except while this
+    // module is switched off, which is how a status still goes from under a method.
+    const held = await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/orders/statuses/${status}`, ...admin });
+    expect(held.statusCode, held.body).toBe(409);
+    expect((held.json() as { error: { code: string } }).error.code).toBe('ORDER_STATUS_IN_USE');
+    const removed = await withModuleOff('payment_methods', 'deactivated', () =>
+      h.app.inject({ method: 'DELETE', url: `/api/v1/admin/orders/statuses/${status}`, ...admin }),
+    );
     expect(removed.statusCode, removed.body).toBeLessThan(300);
     // Review of #3976: the stored status blocks no unrelated change — sent back
     // unchanged, it is not refused — while a method newly naming it is.
