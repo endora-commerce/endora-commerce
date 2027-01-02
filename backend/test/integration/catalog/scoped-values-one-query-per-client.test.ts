@@ -15,7 +15,7 @@ import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/sco
  * deprecation warning and pg@9 with an error, so every scoped write — the
  * connector's `applyScopedValues`, the admin scoped save — would fail there.
  *
- * The guard wraps `pg.Client.prototype.query` for the duration of each call and
+ * The guard wraps `pg.Client.prototype.query` and, for the duration of each call,
  * records a query sent to a client that is already executing one, by pg's own
  * test: a query in flight (`_activeQuery`) or one waiting in the client's queue
  * (`_queryQueue`). It also counts the queries it saw, so it cannot pass by
@@ -42,30 +42,43 @@ describe('scoped product writes send one query at a time per client (#1634)', ()
 
   const port = () => h.container.resolve<CatalogProductCommandPort>('catalogProductCommandPort');
 
-  /** Runs `fn` with the guard on; answers the stack of every query sent to a busy client. */
-  async function overlapsDuring(fn: () => Promise<unknown>): Promise<string[]> {
-    const overlaps: string[] = [];
-    let seen = 0;
-    const original = pg.Client.prototype.query;
+  const original = pg.Client.prototype.query;
+  /** What the running call is watched for; `null` between calls. */
+  let watch: { seen: number; readonly overlaps: string[] } | null = null;
+
+  /**
+   * In place before the server opens its first client: the platform wraps each client's `query` once, when the
+   * pool first hands it out (`installModuleWriteGuard`), and calls the one it found then.
+   */
+  function installGuard(): void {
     const guarded = function (this: GuardedClient, ...args: unknown[]): unknown {
-      seen += 1;
-      if (this._activeQuery != null || (this._queryQueue?.length ?? 0) > 0) {
-        const sql = typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string } | undefined)?.text;
-        overlaps.push(`${String(sql).slice(0, 120)}\n${new Error('overlapping query').stack ?? ''}`);
+      if (watch !== null) {
+        watch.seen += 1;
+        if (this._activeQuery != null || (this._queryQueue?.length ?? 0) > 0) {
+          const sql = typeof args[0] === 'string' ? args[0] : (args[0] as { text?: string } | undefined)?.text;
+          watch.overlaps.push(`${String(sql).slice(0, 120)}\n${new Error('overlapping query').stack ?? ''}`);
+        }
       }
       return (original as (...a: unknown[]) => unknown).apply(this, args);
     };
     pg.Client.prototype.query = guarded as typeof pg.Client.prototype.query;
+  }
+
+  /** Runs `fn` with the guard on; answers the stack of every query sent to a busy client. */
+  async function overlapsDuring(fn: () => Promise<unknown>): Promise<string[]> {
+    const watched = { seen: 0, overlaps: [] as string[] };
+    watch = watched;
     try {
       await fn();
     } finally {
-      pg.Client.prototype.query = original;
+      watch = null;
     }
-    expect(seen, 'the guard saw no query: it is not wrapping the client the ORM uses').toBeGreaterThan(0);
-    return overlaps;
+    expect(watched.seen, 'the guard saw no query: it is not wrapping the client the ORM uses').toBeGreaterThan(0);
+    return watched.overlaps;
   }
 
   beforeAll(async () => {
+    installGuard();
     h = await setupBackendServer();
     fx = scopedValuesFixture(() => h);
     channel = await fx.channel(['pl-PL', 'en-US']);
@@ -76,6 +89,17 @@ describe('scoped product writes send one query at a time per client (#1634)', ()
     if (h) {
       await fx.cleanup();
       await teardownBackendServer(h);
+    }
+    pg.Client.prototype.query = original;
+  });
+
+  it('the guard sees two queries sent at once to a client of the ORM’s own pool', async () => {
+    const connection = h.em().getConnection() as unknown as { getNativeClient(): Promise<pg.Pool> };
+    const client = await (await connection.getNativeClient()).connect();
+    try {
+      expect(await overlapsDuring(() => Promise.all([client.query('select 1'), client.query('select 2')]))).toHaveLength(1);
+    } finally {
+      client.release();
     }
   });
 

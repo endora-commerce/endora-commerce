@@ -159,6 +159,18 @@ describe('a reported refund to check', () => {
     expect((await payment()).providerDetails).not.toHaveProperty('session');
   });
 
+  it('keeps one that comes with a decline that changes nothing: after a refund, and on a closed attempt', async () => {
+    const decline = (ref: string) =>
+      receive().receive({ paymentId, outcome: 'failure', providerDetails: { refundAnomaly: { reason: 'refund_failed_after_issue', externalRefundId: ref } } });
+    await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { status: 'refunded' });
+    expect(await decline('re_1')).toMatchObject({ status: 'refunded', idempotent: true });
+    await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { status: 'failed', closedAt: new Date() });
+    expect(await decline('re_2')).toMatchObject({ status: 'failed', idempotent: true });
+    await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { closedAt: null });
+    expect((await shown()).map((entry) => entry.externalRefundId)).toEqual(['re_1', 're_2']);
+    expect(await bell()).toHaveLength(2);
+  });
+
   it('refuses a report the payment does not keep, and a payment of another order', async () => {
     expect((await check('nope')).statusCode).toBe(404);
     await references().mergeProviderDetails(paymentId, { refundAnomaly: { reason: 'refund_amount_missing' } });

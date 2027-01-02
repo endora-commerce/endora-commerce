@@ -41,12 +41,14 @@ import { PaymentService } from './services/payment-service.js';
 import { RefundAnomalyCheckService } from './services/refund-anomaly-check.js';
 import { RefundAnomalyNotifier } from './services/refund-anomaly-notifier.js';
 import { PaymentRetryService } from './services/payment-retry-service.js';
+import { PaymentAttemptCloseService } from './services/payment-attempt-close-service.js';
+import { createSecondPaymentBell } from './services/second-payment-bell.js';
 import { PaymentRefundRouteReadService } from './services/payment-refund-route-read-port.js';
 import { PaymentRefundRecordReadService } from './services/payment-refund-record-read-port.js';
 import { PaymentReadService } from './services/payment-read-port.js';
 import { PaymentReferenceService } from './services/payment-reference-port.js';
 import { PaymentPlacementApplyService } from './services/payment-placement-apply-port.js';
-import type { PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
+import type { OrderPaymentStatusLockPort, PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
 import { PaymentRefundProvider } from './services/payment-refund.js';
 import { PAYMENT_ERASE_STATEMENT_REASON_ACTION, PaymentRefundLedger } from './services/payment-refund-ledger.js';
 import { gatewayRefundRegistry } from './services/registry-singleton.js';
@@ -116,6 +118,7 @@ export interface PaymentsCradle {
   readonly gatewayRefundRegistry: GatewayRefundRegistryPort;
   readonly paymentService: PaymentService;
   readonly paymentRetryService: PaymentRetryService;
+  readonly paymentAttemptCloseService: PaymentAttemptCloseService;
   readonly receivePaymentHandler: ReceivePaymentHandler;
 }
 
@@ -222,6 +225,30 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
 
+  // Issue #3807 — not a published port, as the retry above: its one surface is the operator's route.
+  ctx.di.register({
+    paymentAttemptCloseService: ctx
+      .asFunction(
+        () =>
+          new PaymentAttemptCloseService({
+            orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            payments: lazyPort<PaymentReadPort>(ctx, 'paymentReadPort'),
+            methods: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
+            orderLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
+            commandBus: () => ctx.cradle<PaymentsCradle>().commandBus,
+          }),
+      )
+      .singleton(),
+  });
+
+  const refundAnomalyNotifier = new RefundAnomalyNotifier(
+    () =>
+      effectiveState.isPresent('admin_notifications')
+        ? lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort')
+        : null,
+    ctx.log,
+  );
+
   /**
    * How a return settlement refunds a payment (feature 046 R5), as this
    * module's port instead of a class both roots constructed (T143c).
@@ -236,14 +263,6 @@ export function registerModule(ctx: ModuleContext): void {
    * already made for the same idempotency key. The bus is read per call, as
    * `credit_limits` reads it.
    */
-  const refundAnomalyNotifier = new RefundAnomalyNotifier(
-    () =>
-      effectiveState.isPresent('admin_notifications')
-        ? lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort')
-        : null,
-    ctx.log,
-  );
-
   const statementReasonErasure = ctx.erasureGrant(PAYMENT_ERASE_STATEMENT_REASON_ACTION);
   ctx.di.providePort<PaymentRefundPort>(
     'paymentRefundPort',
@@ -435,6 +454,12 @@ export function registerModule(ctx: ModuleContext): void {
             ctx.log,
             eventBus as PaymentEventBus,
             lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
+            createSecondPaymentBell({
+              isPresent: () => effectiveState.isPresent('admin_notifications'),
+              orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+              notifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
+            }),
+            lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
             refundAnomalyNotifier,
           ),
       )
@@ -481,6 +506,8 @@ export function registerModule(ctx: ModuleContext): void {
         () => ctx.cradle<PaymentsCradle>().commandBus,
         refundAnomalyNotifier,
       ),
+      attemptClose: ctx.cradle<PaymentsCradle>().paymentAttemptCloseService,
+      paymentMethodRead: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
     });
     await registerPaymentsCustomerRoutes(app, {
       requireCustomer: (req, reply) => ctx.cradle<PaymentsCradle>().requireCustomer(req, reply),

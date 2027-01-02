@@ -27,6 +27,7 @@ import { Migration20261114T001851PaymentsProcessColumns } from './20261114T00185
 import { Migration20261213T153842PaymentsRefundRecords } from './20261213T153842_payments_refund_records.js';
 import { Migration20261226T104239PaymentsRefundRecordWithoutPayment } from './20261226T104239_payments_refund_record_without_payment.js';
 import { Migration20261229T102942PaymentsAttemptGatewayUrl } from './20261229T102942_payments_attempt_gateway_url.js';
+import { Migration20261231T215500PaymentsAttemptClosedAt } from './20261231T215500_payments_attempt_closed_at.js';
 
 export const migrations = [
   Migration20260925T115728PaymentsRefundedAmount,
@@ -34,6 +35,7 @@ export const migrations = [
   Migration20261213T153842PaymentsRefundRecords,
   Migration20261226T104239PaymentsRefundRecordWithoutPayment,
   Migration20261229T102942PaymentsAttemptGatewayUrl,
+  Migration20261231T215500PaymentsAttemptClosedAt,
 ];
 
 export {
@@ -42,4 +44,5 @@ export {
   Migration20261213T153842PaymentsRefundRecords,
   Migration20261226T104239PaymentsRefundRecordWithoutPayment,
   Migration20261229T102942PaymentsAttemptGatewayUrl,
+  Migration20261231T215500PaymentsAttemptClosedAt,
 };

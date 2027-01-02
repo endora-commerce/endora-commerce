@@ -645,6 +645,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ emFactory }: OrdersCradle) => {
         const settlementCatalog = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
         const settlementWarehouses = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        const settlementChannels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
         return new OrderStockSettlementReadService({
           emFactory,
           productNames: async (productIds) => {
@@ -656,6 +657,16 @@ export function registerModule(ctx: ModuleContext): void {
             new Map((await settlementCatalog.listVariantsByProductIds(productIds)).map((variant) => [variant.id.toLowerCase(), variant.sku])),
           warehouseNames: async () =>
             new Map((await settlementWarehouses.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
+          // Issue #3964 — the default store's zone: `sales_channels.time_zone` read for the
+          // system-default channel, as `related_payers` reads its store day. A channel that cannot
+          // be resolved reads the value for every channel.
+          shopTimeZone: async () => {
+            const defaultChannel = await settlementChannels.getSystemDefault().catch(() => null);
+            return salesChannelTimeZoneFor(
+              (id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+              defaultChannel?.id ?? null,
+            );
+          },
         });
       })
       .singleton(),

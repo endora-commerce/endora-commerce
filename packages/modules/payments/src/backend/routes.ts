@@ -1,9 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { receivePaymentRequestSchema, refundAnomaliesOf, settlementMismatchesOf, type OrderAmountDueReadPort } from '@endora-commerce/contracts';
+import {
+  receivePaymentRequestSchema,
+  refundAnomaliesOf,
+  settlementMismatchesOf,
+  type OrderAmountDueReadPort,
+  type PaymentMethodReadPort,
+} from '@endora-commerce/contracts';
 import { SETTLEMENT_MISMATCH_KEY, type ReceivePaymentHandler } from './services/receive-payment-handler.js';
 import { assertAmountNotLowered } from './services/payment-retry-service.js';
 import type { RefundAnomalyCheckService } from './services/refund-anomaly-check.js';
 import type { PaymentService } from './services/payment-service.js';
+import type { PaymentAttemptCloseService } from './services/payment-attempt-close-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
@@ -11,6 +18,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  *
  *   POST /api/v1/payments/receive            — receive_payment ingress (FR-022)
  *   POST /api/v1/admin/orders/:id/payments/retry — open a retry Payment (FR-024)
+ *   POST /api/v1/admin/orders/:id/payments/:paymentId/close — close an attempt with no result (#3807)
  *   GET  /api/v1/admin/orders/:id/payments   — full payment history (FR-026)
  *   POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check
  *                                            — staff compared it with the provider (issue #4036)
@@ -38,6 +46,8 @@ export interface PaymentsRoutesDeps {
   receiveHandler: ReceivePaymentHandler;
   paymentService: PaymentService;
   refundAnomalyCheck: RefundAnomalyCheckService;
+  attemptClose: PaymentAttemptCloseService;
+  paymentMethodRead: PaymentMethodReadPort;
   /** Issue #3757 — what settled returns left to pay. */
   orderAmountDue: OrderAmountDueReadPort;
 }
@@ -83,15 +93,32 @@ export async function registerPaymentsRoutes(
     },
   );
 
+  app.post<{ Params: { id: string; paymentId: string } }>(
+    '/api/v1/admin/orders/:id/payments/:paymentId/close',
+    { preHandler: deps.requireAdmin('payments:write') },
+    async (request) => ({
+      data: serializePayment(await deps.attemptClose.close(request.params.id, request.params.paymentId)),
+    }),
+  );
+
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/orders/:id/payments',
     { preHandler: deps.requireAdmin('payments:read') },
     async (request) => {
       const payments = await deps.paymentService.listForOrder(request.params.id);
       const order = await deps.paymentService.orderPaymentState(request.params.id);
+      // Only a payment at a gateway has a page to be stuck on: a bank transfer simply waits.
+      const methods = await deps.paymentMethodRead.findByIds([...new Set(payments.map((p) => p.paymentMethodId))]);
+      const atGateway = new Set(methods.filter((method) => method.kind === 'gateway').map((method) => method.id));
+      const secondPayment = payments.length > 0 ? await deps.orderAmountDue.findSecondPayment(request.params.id) : null;
       return {
-        data: payments.map(serializePayment),
+        data: payments.map((p) => ({
+          ...serializePayment(p),
+          closable: p.status === 'awaiting_payment' && atGateway.has(p.paymentMethodId),
+        })),
         order: { paymentStatus: order.paymentStatus, changedAt: order.changedAt?.toISOString() ?? null },
+        // Issue #3807 — what was received and what is still owed to the customer.
+        ...(secondPayment?.owed ? { secondPayment: { paid: secondPayment.paid, due: secondPayment.due, owed: secondPayment.owed, ...(secondPayment.receivedAfter ? { receivedAfter: secondPayment.receivedAfter } : {}) } } : {}),
       };
     },
   );
@@ -110,6 +137,7 @@ function serializePayment(p: {
   providerDetails?: Record<string, unknown> | null;
   failureReason?: string | null;
   attemptNo: number;
+  closedAt?: Date | null;
   updatedAt?: Date | null;
 }) {
   return {
@@ -135,5 +163,7 @@ function serializePayment(p: {
     providerDetails: p.providerDetails ?? null,
     failureReason: p.failureReason ?? null,
     attemptNo: p.attemptNo,
+    // Issue #3807 — an operator closed the attempt then, before it had a result.
+    closedAt: p.closedAt ? p.closedAt.toISOString() : null,
   };
 }

@@ -21,13 +21,14 @@ znajdują się w osobnych modułach bramek płatności.
 
 ## API publiczne
 
-Trzy trasy administracyjne, chronione własnymi kodami uprawnień modułu:
+Pięć tras administracyjnych, chronionych własnymi kodami uprawnień modułu:
 
 | Metoda i ścieżka | Uprawnienie | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/admin/orders/:id/payments` | `payments:read` | Pełna historia płatności jednego zamówienia, łącznie z danymi od operatora płatności dla każdej próby |
 | `POST /api/v1/admin/orders/:id/payments/retry` | `payments:write` | Otwiera kolejną próbę płatności (`Payment`) dla zamówienia |
 | `POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check` | `payments:write` | Oznacza [zwrot do sprawdzenia](#refund-anomalies) jako sprawdzony |
+| `POST /api/v1/admin/orders/:id/payments/:paymentId/close` | `payments:write` | Zamyka próbę, która nie ma jeszcze wyniku |
 | `POST /api/v1/payments/receive` | `payments:write` | Przyjęcie rozliczenia `receive_payment`: zgłasza, że płatność się udała albo nie |
 
 Podział na dwa kody jest celowy. Odczyt historii płatności zamówienia to praca działu obsługi
@@ -73,6 +74,47 @@ decyduje bramka.
   przed tym wydaniem, rozpoczął ją operator albo adapter nie zwraca adresu. Sklep prosi wtedy
   kupującego o dokończenie płatności na otwartej jeszcze stronie albo o kontakt.
 
+### Zamknięcie próby, która pozostaje otwarta {#closing-an-attempt}
+
+Strona bramki może przestać działać, choć próba jest nadal otwarta. Operator z uprawnieniem
+`payments:write` zamyka taką próbę na karcie **Płatności i faktury** zamówienia, a następna próba klienta
+rozpoczyna nową płatność. Przycisk ma tylko próba płatności przez bramkę.
+
+- Bramka nie dostaje o tym informacji. Klient może jeszcze dokończyć płatność na jej stronie, a
+  platforma ją wtedy zapisze: próba dostaje status `paid`, zamówienie również.
+- Zamówienie zachowuje swój status płatności, a klient nie dostaje e-maila. Odmowa zgłoszona po
+  zamknięciu zostaje zapisana przy próbie i nie zmienia niczego więcej.
+- Zamknięcie próby, która ma już wynik, jest odrzucane z kodem `PAYMENT_ATTEMPT_ENDED`, a próby
+  metody bez bramki z kodem `PAYMENT_ATTEMPT_NOT_AT_GATEWAY`.
+- Dziennik audytu zapisuje zamknięcie przy zamówieniu (`order.payment_attempt.close`).
+
+### Gdy zamówienie zostanie opłacone dwa razy {#paid-twice}
+
+Płatność zgłoszona dla zamówienia, które było już opłacone, zostaje zapisana przy swojej próbie.
+Każda osoba, której rola ma uprawnienie `payments:write`, dostaje jeden wpis w powiadomieniach panelu
+o każdej takiej płatności. Wpis mówi, o który przypadek chodzi: pieniądze trzyma inna płatność
+zamówienia, zamówienie wcześniej anulowano albo zwrócono, albo operator oznaczył je ręcznie jako
+opłacone. Jedna płatność zgłoszona dwa razy nie daje żadnego wpisu.
+
+Odmowa, którą bramka zgłosi dla płatności już zwróconej, w części albo w całości, jest zapisywana
+przy próbie i potwierdzana bramce. Nic innego nie zmienia.
+
+Dopóki z płatności zamówienia wpłynęło więcej, niż ono kosztuje, karty **Płatności i faktury** i **Przegląd**
+mówią, ile wpłynęło, ile było do zapłaty i ile należy się klientowi. Znika to na dwa sposoby:
+
+- Zwracasz nadmiarową płatność w bramce. Zamówienie pozostaje opłacone, bo pieniądze z drugiej
+  płatności nadal na nim są. Gdy jest ich mniej, niż zamówienie kosztuje, zostaje ono w takim stanie
+  jak po częściowym zwrocie. Zwrócone, i wstrzymane do sprawdzenia, staje się dopiero wtedy, gdy nie
+  zostały na nim żadne pieniądze.
+- Oddajesz pieniądze inaczej i zapisujesz to na karcie **Przegląd**, pod statusem zamówienia
+  (`orders:write`). Faktura liczy zapisany zwrot jako oddane pieniądze.
+
+Kwota, którą odjął od zamówienia rozliczony zwrot towaru, jest podana osobno, więc każda pada raz;
+zapis pokrywa ją w pierwszej kolejności. Gdy płatność wpłynie po zwrocie pieniędzy za zamówienie albo po jego anulowaniu, karty
+mówią, ile od tego czasu wpłynęło i ile należy się klientowi. Zamówienie, które operator oznaczył
+ręcznie jako opłacone, ma jedną płatność, więc o drugiej mówi tylko powiadomienie. Gdy moduł `admin_notifications` jest
+wyłączony, mówią o tym tylko te dwie karty.
+
 ## Odmowy
 
 Ponowienie albo rozliczenie, którego nie pozwala stan samej płatności, ma własny kod i zdanie po
@@ -82,6 +124,8 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | Kod | Status | Kiedy | `details` |
 | --- | --- | --- | --- |
 | `PAYMENT_ALREADY_PAID` | `409` | ponowienie płatności opłaconego zamówienia (`code` `retry`) albo `POST /api/v1/payments/receive` z `outcome: "failure"` dla opłaconej płatności (`code` `mark_failed`; status nie jest obniżany) | `orderId`, `paymentId`, `status` |
+| `PAYMENT_ATTEMPT_ENDED` | `409` | operator zamyka próbę, która jest już opłacona, nieudana albo zwrócona | `orderId`, `paymentId`, `status` |
+| `PAYMENT_ATTEMPT_NOT_AT_GATEWAY` | `409` | operator zamyka próbę metody bez bramki, na przykład przelewu | `orderId`, `paymentId` |
 | `PAYMENT_REFUNDED` | `409` | ponowienie płatności zwróconej w całości lub w części | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | ponowienie płatności zamówienia rozliczanego poza bramką (`deferred`) | `orderId`, `paymentId` |
 | `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty (zgłoszenie #3757): próba obejmuje pełną sumę zamówienia | — |

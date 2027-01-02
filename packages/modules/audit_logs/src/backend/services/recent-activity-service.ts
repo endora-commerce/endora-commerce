@@ -2,6 +2,7 @@ import {
   AUDIT_ERASED_MARKER,
   pickLocalized,
   type AuditReferenceLabel,
+  type AuditReferenceReader,
   type AuditReferenceRegistryPort,
   type KnownIconName,
 } from '@endora-commerce/contracts';
@@ -89,6 +90,12 @@ export interface ListRecentActivityInput {
    * snapshot name is read in it. Absent: English first, as before.
    */
   language?: string;
+  /**
+   * Issue #2585 — the administrator who reads the card. The card is shared by
+   * everybody with `audit_log:read`, so an owner whose rows belong to one
+   * administrator needs to know who asks.
+   */
+  reader?: AuditReferenceReader;
 }
 
 const DEFAULT_LIMIT = 8;
@@ -136,7 +143,7 @@ export class RecentActivityService {
       },
     );
 
-    const enriched = await this.enrich(rows, input.language);
+    const enriched = await this.enrich(rows, input.language, input.reader);
 
     return {
       data: enriched,
@@ -148,7 +155,11 @@ export class RecentActivityService {
    * Bulk-resolve actor + target labels for the given rows in at most one
    * SQL round-trip per object-type bucket. Never N+1.
    */
-  private async enrich(rows: AuditLogEntry[], language: string | undefined): Promise<RecentActivityItem[]> {
+  private async enrich(
+    rows: AuditLogEntry[],
+    language: string | undefined,
+    reader: AuditReferenceReader | undefined,
+  ): Promise<RecentActivityItem[]> {
     if (rows.length === 0) return [];
 
     // --- Actor labels: this module's own contribution point. ---
@@ -167,9 +178,10 @@ export class RecentActivityService {
           ]),
         ),
         language,
+        reader,
       ),
       ...TARGET_REFERENCE_TYPES.map((type) =>
-        this.references.resolve(type, uniqueByType(rows, type), language),
+        this.references.resolve(type, uniqueByType(rows, type), language, reader),
       ),
     ]);
 
@@ -192,7 +204,7 @@ export class RecentActivityService {
  * A type nobody claims resolves to an empty bucket, which is the same answer as
  * a deleted row: the snapshot label, and no link.
  */
-const TARGET_REFERENCE_TYPES = ['product', 'warehouse', 'price_list'] as const;
+const TARGET_REFERENCE_TYPES = ['product', 'warehouse', 'price_list', 'prompt_action_request'] as const;
 
 /**
  * "Jan Kowalski" → "Jan K.". The abbreviation is the dashboard card's, which is
@@ -351,10 +363,12 @@ function resolveTarget(
       return { targetDisplayName: display, targetUrl: url };
     }
     case 'prompt_action_request': {
-      // Feature 043 — prompt-assistant entries. Since issue #2474 they record
-      // names only, so a new entry carries no prompt and is titled
-      // 'prompt action'; an entry written before keeps its trimmed prompt.
-      const prompt = pickStr(after, 'prompt');
+      // Feature 043 — prompt-assistant entries, titled with their prompt by
+      // `prompt_actions` itself, for the administrator who submitted it and
+      // nobody else (issue #2585). The entry's own state is not read: an entry
+      // from before issue #2474 still holds the prompt, and would show it to
+      // every reader of the card.
+      const prompt = lookups.targets.get(r.objectId)?.label;
       const display = prompt
         ? prompt.length > 80
           ? `${prompt.slice(0, 77)}…`

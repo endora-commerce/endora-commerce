@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, type ErasurePassHandle } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import {
   FORMS_COUNTER_REPAIR_SCOPE_REASON,
@@ -62,11 +62,17 @@ function pass(scopeReason: string, hasWork: () => Promise<boolean> = async () =>
   return { value, run, probe, scopes, probeScopes };
 }
 
+/** The erasure's pass handle: the platform's half (presence, lock, scope, log) is `erasure-pass.test.ts`'. */
+function erasureHandle(runOnce: () => Promise<'done'> = async () => 'done') {
+  const run = vi.fn(runOnce);
+  return { value: { runOnce: run } satisfies Pick<ErasurePassHandle, 'runOnce'>, run };
+}
+
 function deps(overrides: Partial<FormsMaintenanceJobDeps> = {}): FormsMaintenanceJobDeps {
   return {
     isPresent: () => true,
     retention: pass(FORMS_RETENTION_SCOPE_REASON).value,
-    erasure: pass(FORMS_ERASURE_SCOPE_REASON).value,
+    erasure: erasureHandle().value,
     counters: pass(FORMS_COUNTER_REPAIR_SCOPE_REASON).value,
     log: log(),
     ...overrides,
@@ -88,7 +94,7 @@ describe('the forms-maintenance worker (R-20)', () => {
     expect(new Set(reasons).size).toBe(3);
   });
 
-  it('runs the three passes in order, each inside its own system scope', async () => {
+  it('runs the three passes in order, retention and counters each inside its own system scope', async () => {
     const order: string[] = [];
     const tracked = (reason: string) => {
       const p = pass(reason);
@@ -100,13 +106,17 @@ describe('the forms-maintenance worker (R-20)', () => {
       return p;
     };
     const retention = tracked(FORMS_RETENTION_SCOPE_REASON);
-    const erasure = tracked(FORMS_ERASURE_SCOPE_REASON);
+    const erasure = erasureHandle(async () => {
+      order.push(FORMS_ERASURE_SCOPE_REASON);
+      return 'done';
+    });
     const counters = tracked(FORMS_COUNTER_REPAIR_SCOPE_REASON);
 
     await runFormsMaintenanceJob(deps({ retention: retention.value, erasure: erasure.value, counters: counters.value }), NOW);
 
     expect(order).toEqual([FORMS_RETENTION_SCOPE_REASON, FORMS_ERASURE_SCOPE_REASON, FORMS_COUNTER_REPAIR_SCOPE_REASON]);
-    for (const p of [retention, erasure, counters]) {
+    expect(erasure.run).toHaveBeenCalledWith(NOW);
+    for (const p of [retention, counters]) {
       expect(p.scopes).toEqual([{ kind: 'system', mode: 'system' }]);
       expect(p.run).toHaveBeenCalledWith(NOW);
     }
@@ -114,7 +124,7 @@ describe('the forms-maintenance worker (R-20)', () => {
 
   it('asks nothing, opens nothing and runs nothing while Forms is off — presence before any probe', async () => {
     const retention = pass(FORMS_RETENTION_SCOPE_REASON);
-    const erasure = pass(FORMS_ERASURE_SCOPE_REASON);
+    const erasure = erasureHandle();
     const counters = pass(FORMS_COUNTER_REPAIR_SCOPE_REASON);
 
     await runFormsMaintenanceJob(
@@ -122,7 +132,8 @@ describe('the forms-maintenance worker (R-20)', () => {
       NOW,
     );
 
-    for (const p of [retention, erasure, counters]) {
+    expect(erasure.run).not.toHaveBeenCalled();
+    for (const p of [retention, counters]) {
       expect(p.probe).not.toHaveBeenCalled();
       expect(p.run).not.toHaveBeenCalled();
     }
@@ -134,22 +145,22 @@ describe('the forms-maintenance worker (R-20)', () => {
     retention.run.mockImplementation(async () => {
       present = false;
     });
-    const erasure = pass(FORMS_ERASURE_SCOPE_REASON);
-    await runFormsMaintenanceJob(deps({ isPresent: () => present, retention: retention.value, erasure: erasure.value }), NOW);
+    const counters = pass(FORMS_COUNTER_REPAIR_SCOPE_REASON);
+    await runFormsMaintenanceJob(deps({ isPresent: () => present, retention: retention.value, counters: counters.value }), NOW);
     expect(retention.run).toHaveBeenCalledTimes(1);
-    expect(erasure.probe).not.toHaveBeenCalled();
+    expect(counters.probe).not.toHaveBeenCalled();
   });
 
   it('probes outside any scope and enters the scope only when the probe says there is work', async () => {
     const retention = pass(FORMS_RETENTION_SCOPE_REASON, async () => false);
-    const erasure = pass(FORMS_ERASURE_SCOPE_REASON, async () => true);
+    const counters = pass(FORMS_COUNTER_REPAIR_SCOPE_REASON, async () => true);
 
-    await runFormsMaintenanceJob(deps({ retention: retention.value, erasure: erasure.value }), NOW);
+    await runFormsMaintenanceJob(deps({ retention: retention.value, counters: counters.value }), NOW);
 
     expect(retention.probeScopes).toEqual([undefined]);
-    expect(erasure.probeScopes).toEqual([undefined]);
+    expect(counters.probeScopes).toEqual([undefined]);
     expect(retention.run).not.toHaveBeenCalled();
-    expect(erasure.run).toHaveBeenCalledTimes(1);
+    expect(counters.run).toHaveBeenCalledTimes(1);
   });
 
   it('counts a probe that cannot answer as work', async () => {
@@ -163,7 +174,7 @@ describe('the forms-maintenance worker (R-20)', () => {
   it('logs a failed pass and goes on — the next tick is the retry — but never absorbs a module switched off', async () => {
     const retention = pass(FORMS_RETENTION_SCOPE_REASON);
     retention.run.mockRejectedValueOnce(new Error('boom'));
-    const erasure = pass(FORMS_ERASURE_SCOPE_REASON);
+    const erasure = erasureHandle();
     const logger = log();
 
     await runFormsMaintenanceJob(deps({ retention: retention.value, erasure: erasure.value, log: logger }), NOW);
@@ -174,7 +185,7 @@ describe('the forms-maintenance worker (R-20)', () => {
     retention.run.mockRejectedValueOnce(new ModuleDisabledError('forms'));
     await expect(runFormsMaintenanceJob(deps({ retention: retention.value }), NOW)).rejects.toBeInstanceOf(ModuleDisabledError);
 
-    const probing = pass(FORMS_ERASURE_SCOPE_REASON, async () => {
+    const probing = erasureHandle(async () => {
       throw new ModuleDisabledError('customer_accounts');
     });
     await expect(runFormsMaintenanceJob(deps({ erasure: probing.value }), NOW)).rejects.toBeInstanceOf(ModuleDisabledError);

@@ -11,6 +11,7 @@ import { NO_KEPT_NETWORK_DETAILS, recordsNetworkDetails, resolveCommandActor } f
 import { invalidCallerSource } from './caller-options.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
 import { buyerSelfServiceUnbound, type BuyerSelfServiceGrant, type BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
+import { asWriter, outsideGuard } from '../db/module-write-guard.js';
 import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
 import {
   InvalidHookActionError,
@@ -473,9 +474,11 @@ export class CommandBus {
   private wakeOutbox(state: RunState): void {
     if (state.outboxRows > 0 && this.options.outboxWake) {
       const wake = this.options.outboxWake;
-      void Promise.resolve()
-        .then(() => wake.wake())
-        .catch(() => undefined);
+      void outsideGuard(() =>
+        Promise.resolve()
+          .then(() => wake.wake())
+          .catch(() => undefined),
+      );
     }
   }
 
@@ -791,7 +794,7 @@ export class CommandBus {
     for (const hook of present) {
       await runWithFieldPermissionChecker(permissionChecker, () =>
         runWithCommandHookOrigin({ moduleId: hook.moduleId, hookId: hook.id, action: key }, () =>
-          hook.handler({
+          asWriter(hook.moduleId, () => hook.handler({
             action: key,
             objectType: command.objectType,
             objectId: command.objectId,
@@ -815,7 +818,7 @@ export class CommandBus {
               for (const field of fields) set.add(field);
               noted.set(hook.moduleId, set);
             },
-          }),
+          })),
         ),
       );
     }

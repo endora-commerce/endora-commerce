@@ -135,7 +135,8 @@ replacement. Non-negotiable ones are marked **(NN)**.
   orthogonal axes**, platform availability (deployment-owned, CLI) and operator activation
   (business-owned, on the kernel-served `/platform/modules` screen); neither overwrites the
   other. A module that is off behaves as if never installed — business logic, API, Admin UI and
-  Storefront — its own activation control excepted. Off is non-destructive and reversible;
+  Storefront — its own activation control excepted, and the daily erasure of anonymised
+  customers' data. Off is non-destructive and reversible;
   non-deactivatable modules declare that in their manifest; dependencies fail closed.
 
 The last three carry checklists you must follow. They are in the table below, not here.

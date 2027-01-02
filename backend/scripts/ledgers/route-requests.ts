@@ -240,13 +240,6 @@ export const ROUTE_REQUEST_LEDGER: RouteRequestLedger = {
   'packages/modules/customer_notifications/src/backend/routes.storefront.ts': [
     'GET /api/v1/storefront/notifications: query',
   ],
-  'packages/modules/customers/src/backend/routes.admin.ts': [
-    'GET /api/v1/admin/customers/:id/orders: query',
-    'GET /api/v1/admin/customers: query',
-  ],
-  'packages/modules/customers/src/backend/routes.self.ts': [
-    'GET /api/v1/me/customer/orders: query',
-  ],
   'packages/modules/dictionaries/src/backend/routes.admin.ts': [
     'GET /api/v1/admin/dictionary/countries: query',
     'GET /api/v1/admin/dictionary/currencies: query',
@@ -307,15 +300,6 @@ export const ROUTE_REQUEST_LEDGER: RouteRequestLedger = {
     'POST /api/v1/admin/import/url-redirects: body',
     'POST /api/v1/admin/import/url-redirects: query',
     'POST profilesBase: body',
-  ],
-  'packages/modules/inventory/src/backend/routes.admin.ts': [
-    'GET /api/v1/admin/inventory/availability-notifications: query',
-    'GET /api/v1/admin/inventory/legacy: query',
-    'GET /api/v1/admin/inventory/levels: query',
-    'GET /api/v1/admin/warehouses: query',
-    'PATCH /api/v1/admin/inventory/availability-notifications/:id: body',
-    'POST /api/v1/admin/inventory/import: body',
-    'POST /api/v1/admin/inventory/import: query',
   ],
   'packages/modules/invoice_ledger/src/backend/routes.admin.ts': [
     'GET /api/v1/admin/invoice-ledger/deliveries: query',
@@ -390,9 +374,6 @@ export const ROUTE_REQUEST_LEDGER: RouteRequestLedger = {
     'POST /api/v1/newsletter/subscribe: body',
     'POST /api/v1/newsletter/unsubscribe: body',
     'POST /api/v1/newsletter/unsubscribe: query',
-  ],
-  'packages/modules/organizations/src/backend/routes.customer.ts': [
-    'GET /api/v1/organizations/mine/addresses: query',
   ],
   'packages/modules/price_lists/src/backend/routes.price-books.ts': [
     'GET ${base}/:id/lines: query',

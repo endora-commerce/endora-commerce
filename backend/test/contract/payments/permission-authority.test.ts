@@ -264,6 +264,13 @@ describe('payments permission authority', () => {
         ...PAYMENTS_VIEWER,
       }),
     );
+    expectForbidden(
+      await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/orders/${orderId}/payments/${randomUUID()}/close`,
+        ...PAYMENTS_VIEWER,
+      }),
+    );
   });
 
   it('refuses the payment history to the seeded sales_representative', async () => {

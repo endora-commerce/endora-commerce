@@ -27,6 +27,8 @@ export const paymentsErrorCodes = defineModuleErrorCodes([
   // Issue #630 (#86) — a payment whose own state refuses the request, at the
   // admin retry (`PaymentService.openRetry`) and the `receive_payment` ingress.
   'PAYMENT_ALREADY_PAID',
+  'PAYMENT_ATTEMPT_ENDED',
+  'PAYMENT_ATTEMPT_NOT_AT_GATEWAY',
   'PAYMENT_REFUNDED',
   'PAYMENT_SETTLED_OUT_OF_BAND',
   // Issue #1630 — a gateway refund the payment's refund ledger refuses, before
@@ -113,11 +115,15 @@ export const manifest = defineModuleManifest({
       moduleId: 'admin_notifications',
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
-      whenAbsent: "operators get no bell entry about a refund that needs checking; the order's payments still show it",
+      whenAbsent:
+        'operators get no bell entry about a refund that needs checking, nor about a payment of an order that was already paid; both are recorded, and the Payment tab of the order says so',
       reason:
         'Issue #4036 — a refund a gateway reports that could not simply be booked raises one bell entry after ' +
         'the payment is written. `RefundAnomalyNotifier` asks `effectiveState.isPresent` in front of the port ' +
-        'and skips the entry without it; the anomaly is kept on the payment either way.',
+        'and skips the entry without it; the anomaly is kept on the payment either way. ' +
+        'Issue #3807 — `second-payment-bell.ts` records the entry in the transaction that settles the payment, ' +
+        "after `effectiveState.isPresent('admin_notifications')`, so an operator who switches the bell off loses " +
+        'nothing of the settlement. No table of that owner is referenced.',
     },
   ],
   // Feature 073 (Constitution XVII) — the operator's activation control. It only
@@ -212,6 +218,8 @@ export const manifest = defineModuleManifest({
     // callers, so they share a code and the token picks the sentence (the shape
     // of `SHIPMENT_ALREADY_GENERATED`, issue #637).
     { code: paymentsErrorCodes.PAYMENT_ALREADY_PAID, tokens: ['retry', 'mark_failed'] },
+    { code: paymentsErrorCodes.PAYMENT_ATTEMPT_ENDED },
+    { code: paymentsErrorCodes.PAYMENT_ATTEMPT_NOT_AT_GATEWAY },
     { code: paymentsErrorCodes.PAYMENT_REFUNDED },
     { code: paymentsErrorCodes.PAYMENT_SETTLED_OUT_OF_BAND },
     // Issue #1630 — `paymentRefundPort` refuses a gateway refund above what the

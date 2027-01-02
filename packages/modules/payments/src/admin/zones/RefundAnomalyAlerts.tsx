@@ -60,9 +60,12 @@ export function RefundAnomalyAlerts({ orderId, payments, onChecked }: RefundAnom
 
   return (
     <>
-      <p ref={status} role="status" tabIndex={-1} className={done ? 'mb-4 text-sm text-muted-foreground' : 'sr-only'}>
-        {done}
-      </p>
+      {/* A live region has to stand before its text does; without a report there will be none. */}
+      {payments.some((payment) => payment.refundAnomalies.length > 0) ? (
+        <p ref={status} role="status" tabIndex={-1} className={done ? 'mb-4 text-sm text-muted-foreground' : 'sr-only'}>
+          {done}
+        </p>
+      ) : null}
       {open.map(({ payment, anomaly }) => (
         <Alert key={`${payment.id}-${anomaly.id}`} variant="warning" className="mb-4">
           <AlertTitle>{t('orderPayments.refundAnomaly.title', { attempt: payment.attemptNo })}</AlertTitle>

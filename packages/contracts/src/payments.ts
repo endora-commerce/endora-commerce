@@ -144,6 +144,8 @@ export interface PaymentRecord {
    * string, given by `listByOrderId`. Absent: none.
    */
   reportedOfPaidByHand?: string;
+  /** Issue #3807 — what had ended the order before the payment arrived, so its money is to be given back. */
+  receivedAfter?: 'refund' | 'cancellation';
   currency: string;
   paidAt: Date | null;
   externalReference: string | null;
