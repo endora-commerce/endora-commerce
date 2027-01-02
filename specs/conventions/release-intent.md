@@ -163,6 +163,18 @@ requests npm provenance and refuses to publish without it. The publish credentia
 an npm token, not a push credential, so it changes nothing in the paragraph above. The workflow's
 own header lists every fail-closed refusal it carries; they are not restated here.
 
+**A release is tried as a client takes it before the publish is dispatched**: on an instance
+installed from npm at the last published release, moved to the release commit with that
+release's own `pnpm run upgrade`. `acceptance:instance-upgrade`
+(`.github/workflows/acceptance-instance-upgrade.yml`) does it, and it is green on the release
+commit before anyone starts `publish.yml`; `.changeset/README.md` has the command that starts it.
+No other gate can answer this: each starts from this repository's lockfile or from a fresh
+install, and both resolve the libraries the release asks for, while an upgraded instance keeps
+the versions its own lockfile holds. 0.118.0 was published past green gates and stopped at
+`migrate` on every upgraded instance with the `pwa` module (issue #4027). A release that needs a
+step by hand before the upgrade makes the test red: its upgrade page then names the step, and the
+publish waits for the release owner's decision rather than for a green run.
+
 **The packages are built where the publish credential cannot be read.** `publish:build` installs
 with dependency install scripts, builds, and hands the `dist` directories on as an artefact; it
 names no environment and reads no secret. `publish:packages` installs with `--ignore-scripts`,
