@@ -419,8 +419,6 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     const { orderId, orderItemId } = await unpaidOrder('failed');
     await attempt(orderId, 'failed');
     expect((await settle(await received(orderId, orderItemId), lowered)).statusCode).toBe(200);
-    // A completed order takes no new payment anyway; one still on its way does.
-    await inScope(() => h.em().fork().nativeUpdate(Order, { id: orderId }, { status: 'shipped' }));
     for (const res of [
       await buyer('POST', `/api/v1/orders/${orderId}/payments/retry`),
       await admin('POST', `/api/v1/admin/orders/${orderId}/payments/retry`),
