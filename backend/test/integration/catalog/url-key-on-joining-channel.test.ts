@@ -101,7 +101,7 @@ describe('a product joining a sales channel where its URL key is taken (#3268)',
 
     it('stores a free key for the channel, and the product joins', async () => {
       const { joiner } = await pair(key('port'));
-      await expect(joinByPort(joiner)).rejects.toMatchObject({ code: ERROR_CODES.URL_KEY_TAKEN });
+      expect(await joinByPort(joiner)).toMatchObject({ changed: false, admissionRefusals: [{ code: ERROR_CODES.URL_KEY_TAKEN }] });
       expect(await apply(joiner, [urlKey(key('port-own'))])).toEqual({ applied: 1, refused: [], urlKeys: [{ written: true }] });
       const entries = await importsOf(joiner);
       expect(entries).toHaveLength(1);
