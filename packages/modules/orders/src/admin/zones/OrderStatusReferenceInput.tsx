@@ -4,7 +4,7 @@ import type { AdminZoneProps } from '@endora-commerce/contracts';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { Button, Select } from '@endora-commerce/admin-kit/ui';
-import { orderStatusName, type OrderStatusNames } from '../lib/status-name.js';
+import { orderStatusName, type OrderStatusNames } from '@endora-commerce/contracts';
 
 /**
  * `orders`' contribution to `settings.setting.input` (`specs/208-quote-line-editing/` Q-11, Q-17):

@@ -61,6 +61,20 @@ export const manifest = defineModuleManifest({
         'control a dead switch.',
     },
     {
+      moduleId: 'orders',
+      name: 'orderReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the order statuses of a payment method are not listed and cannot be changed; a method is saved with the statuses it has',
+      reason:
+        'Issue #3976 — the order statuses a method may name are the shop`s own, read through ' +
+        '`listStatusDefinitions` for the status pickers and for the check on save. `backend.ts` asks ' +
+        '`effectiveState.isPresent("orders")` per call and the routes answer `503 ORDER_STATUSES_UNAVAILABLE` ' +
+        'for the list and for a save that changes a status. Not `dependencies`: configuring a payment method ' +
+        'needs no order, and `orders` is non-deactivatable, so the absent state is a composition that never ' +
+        'installed it.',
+    },
+    {
       moduleId: 'payments',
       name: 'paymentReadPort',
       kind: 'degrades-without',
@@ -144,6 +158,8 @@ export const manifest = defineModuleManifest({
    * protects one write, so each code has one reason and a `details.code` would
    * add nothing.
    */
+  // `ORDER_STATUSES_UNAVAILABLE` (issue #3976), raised here and by `delivery_methods`,
+  // is declared by `_i18n`: either method module may be installed without the other.
   errorCodes: [{ code: 'PAYMENT_METHOD_IN_USE' }, { code: 'PAYMENT_METHOD_USAGE_UNKNOWN' }],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

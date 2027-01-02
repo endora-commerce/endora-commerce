@@ -19,7 +19,6 @@ import {
   type OrderServiceNeighbourPorts,
 } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { PaymentPlacementApplyService } from '../../../../packages/modules/payments/src/backend/services/payment-placement-apply-port.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
@@ -79,7 +78,6 @@ describe('placeOrder — the payment row apply port, against a live transaction'
       neighbours: { ...orderServiceNeighbours(h.em), ...over },
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => adapters,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
     });
   }
 

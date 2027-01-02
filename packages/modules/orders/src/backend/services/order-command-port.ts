@@ -62,12 +62,14 @@ export interface OrderCommandServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly transitions: () => Pick<OrderTransitionService, 'apply'>;
-  readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
+  readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph' | 'reloadGraph'>;
   readonly orders: () => Pick<
     OrderService,
     'transitionPaymentStatus' | 'placeOrder' | 'previewTotal' | 'discardRefusedWorkingBasket'
   >;
   readonly comments: () => Pick<OrderCommentService, 'addByAdmin'>;
+  /** Issue #3976 — where a refused automatic move's note that could not be written is reported. */
+  readonly log?: { warn(details: object, message: string): void };
 }
 
 /**
@@ -108,7 +110,12 @@ export class OrderCommandService implements OrderCommandPort {
     const caller = callerOf(options);
     const { to, reason } = parseOrRefuse(statusInputSchema, { reason: null, ...input });
     return applyStatusAsOutcome(
-      { emFactory: this.deps.emFactory, transitions: this.deps.transitions, graph: this.deps.graph },
+      {
+        emFactory: this.deps.emFactory,
+        transitions: this.deps.transitions,
+        graph: this.deps.graph,
+        ...(this.deps.log ? { log: this.deps.log } : {}),
+      },
       { orderId: id, to, reason: reason ?? null, actor: ambientOrderStatusActor(caller.source), caller },
     );
   }

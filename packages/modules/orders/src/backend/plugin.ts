@@ -60,7 +60,6 @@ import type {
   WithdrawalFunctionReadPort,
   LinePricePort,
   LinePricesPort,
-  OrderStatusRegistry,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   OrganizationRestrictionPort,
@@ -281,8 +280,7 @@ export interface OrdersModuleOptions {
   paymentPlacementApply: PaymentPlacementApplyPort;
   /**
    * The two method modules' registries and the delivery-eligibility service.
-   * `orders` reads them for placement dispatch and for the `statusOn*`
-   * references (feature 072, T095/T097), so it receives them instead of
+   * `orders` reads them for placement dispatch (feature 072, T095/T097), so it receives them instead of
    * building them — and receives them as **accessors** rather than as values
    * (feature 074, FR-024).
    *
@@ -294,7 +292,7 @@ export interface OrdersModuleOptions {
    * no manifest entry can make that untrue. An accessor is read where it is
    * used, so the answer is the one the container has then.
    *
-   * `| null` since D-228: all three are plain registrations of another
+   * `| null` since D-228: both are plain registrations of another
    * module's, so the accessor also answers the presence question the
    * `degrades-without` declaration already promises — including for an owner a
    * composition never installed, which throws rather than degrading. The
@@ -305,7 +303,6 @@ export interface OrdersModuleOptions {
    */
   paymentAdapterRegistry: () => PaymentAdapterRegistryPort | null;
   shippingAdapterRegistry: () => ShippingAdapterRegistryPort | null;
-  paymentOrderStatusRegistry: () => OrderStatusRegistry | null;
   /**
    * Feature 026 — optional gate that refuses cart-line-add, place-order, and
    * RFQ-submit when the Customer's Organization is not `active`. Threaded
@@ -547,7 +544,6 @@ export function commerceModule(options: OrdersModuleOptions) {
       orderAccessService,
       {
         paymentAdapters: options.paymentAdapterRegistry,
-        orderStatusRegistry: options.paymentOrderStatusRegistry,
         shippingAdapters: options.shippingAdapterRegistry,
         businessId: businessIdGenerator,
         confirmationRecipients: (input) =>
@@ -572,7 +568,10 @@ export function commerceModule(options: OrdersModuleOptions) {
         resolveTaxRate: options.resolveTaxRate,
         transitionEffects: options.transitionEffects,
         commandBus: options.commandBus,
-        statusGraph: () => orderStatusGraphService.loadGraph(),
+        // Issue #3976 — `reload` reads past the per-process cache, for a pending
+        // status the cached graph lacks (another process may have added it).
+        statusGraph: (graphOptions?: { reload?: boolean }) =>
+          graphOptions?.reload ? orderStatusGraphService.reloadGraph() : orderStatusGraphService.loadGraph(),
         ...(options.creditAvailability ? { creditAvailability: options.creditAvailability } : {}),
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
