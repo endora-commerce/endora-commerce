@@ -49,9 +49,9 @@ export class AdminActionsReconciler {
       await targetEm.execute(
         `insert into "module_actions" (` +
           `"module_id", "action_id", "label_key", "description_key", "icon", ` +
-          `"target_route", "required_permissions", "keywords", "keywords_key", "when_setting", "weight", ` +
+          `"target_route", "required_permissions", "keywords", "keywords_key", "when_setting", "audience", "weight", ` +
           `"installed_at", "updated_at"` +
-          `) values (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?, now(), now()) ` +
+          `) values (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?, ?, now(), now()) ` +
           `on conflict ("module_id", "action_id") do update set ` +
           `"label_key" = excluded."label_key", ` +
           `"description_key" = excluded."description_key", ` +
@@ -61,6 +61,7 @@ export class AdminActionsReconciler {
           `"keywords" = excluded."keywords", ` +
           `"keywords_key" = excluded."keywords_key", ` +
           `"when_setting" = excluded."when_setting", ` +
+          `"audience" = excluded."audience", ` +
           `"weight" = excluded."weight", ` +
           `"version" = nextval('module_actions_version_seq'), ` +
           `"updated_at" = now()`,
@@ -77,6 +78,8 @@ export class AdminActionsReconciler {
           action.keywordsKey ?? null,
           // T057 — the condition the palette judges per request; `null` when unconditioned.
           action.whenSetting === undefined ? null : JSON.stringify(action.whenSetting),
+          // Issue #3964 — who by customer reach; `null` when offered by permission alone.
+          action.audience ?? null,
           action.weight ?? 100,
         ],
       );

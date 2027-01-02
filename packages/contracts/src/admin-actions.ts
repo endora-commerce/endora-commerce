@@ -237,6 +237,18 @@ const permissionCodeSchema = z.string().min(1).max(64);
 // Manifest-side action declaration
 // ---------------------------------------------------------------------------
 
+/**
+ * Issue #3964 — who, by customer reach, is offered an action. One value today:
+ * `'all-customers'`, an action offered only to an administrator who sees every
+ * customer (their scope is not limited to some organizations), for a screen
+ * whose routes refuse everybody else. The set is closed for authors; a host
+ * meeting a value it does not know (a module newer than the host) leaves that
+ * action out — see {@link ModuleActionsManifestSchema}.
+ */
+export const MODULE_ACTION_AUDIENCES = ['all-customers'] as const;
+export const ModuleActionAudienceSchema = z.enum(MODULE_ACTION_AUDIENCES);
+export type ModuleActionAudience = z.infer<typeof ModuleActionAudienceSchema>;
+
 export const ModuleActionSchema = z.object({
   id: z
     .string()
@@ -312,6 +324,14 @@ export const ModuleActionSchema = z.object({
    * default, `false`). A display rule: the target route enforces the setting itself.
    */
   whenSetting: SurfaceSettingConditionSchema.optional(),
+  /**
+   * Issue #3964 — offer the action only to an administrator whose customer
+   * reach is not restricted (`'all-customers'`). Absent, the action is offered
+   * by permission alone. A display rule that hides an entry and protects
+   * nothing: the target route has to refuse such an administrator on its own.
+   * The palette leaves the action out when the reach cannot be read.
+   */
+  audience: ModuleActionAudienceSchema.optional(),
 });
 export type ModuleAction = z.infer<typeof ModuleActionSchema>;
 
@@ -328,31 +348,52 @@ export function parseBundleKeywords(value: string): string[] {
 }
 
 /**
+ * Issue #3964 — an action whose `audience` this host does not know is left out
+ * before the array is validated, so a module newer than the host boots with
+ * that one entry missing from the palette rather than failing its manifest. An
+ * action's own schema ({@link ModuleActionSchema}) and the `ModuleAction` type
+ * still refuse the value, which is what an author meets.
+ */
+function withoutUnknownAudiences(actions: unknown): unknown {
+  if (!Array.isArray(actions)) return actions;
+  return actions.filter((action: unknown) => {
+    if (typeof action !== 'object' || action === null || !('audience' in action)) return true;
+    const audience = (action as { audience?: unknown }).audience;
+    return audience === undefined || ModuleActionAudienceSchema.safeParse(audience).success;
+  });
+}
+
+/**
  * Top-level `actions` array on a module's manifest. Enforces
  * within-module id uniqueness — duplicates fail the install with a
  * clear, indexed error rather than silently dropping one (FR-005).
+ * An action with an `audience` this host does not know is left out
+ * (issue #3964, {@link withoutUnknownAudiences}).
  */
-export const ModuleActionsManifestSchema = z
-  .array(ModuleActionSchema)
-  .max(50, 'A single module cannot declare more than 50 actions')
-  .superRefine((actions, ctx) => {
-    const seen = new Map<string, number>();
-    for (let i = 0; i < actions.length; i++) {
-      const action = actions[i];
-      if (!action) continue;
-      const id = action.id;
-      const prev = seen.get(id);
-      if (prev !== undefined) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [i, 'id'],
-          message: `Duplicate action id "${id}" — first seen at index ${prev}`,
-        });
-      } else {
-        seen.set(id, i);
+export const ModuleActionsManifestSchema = z.preprocess(
+  withoutUnknownAudiences,
+  z
+    .array(ModuleActionSchema)
+    .max(50, 'A single module cannot declare more than 50 actions')
+    .superRefine((actions, ctx) => {
+      const seen = new Map<string, number>();
+      for (let i = 0; i < actions.length; i++) {
+        const action = actions[i];
+        if (!action) continue;
+        const id = action.id;
+        const prev = seen.get(id);
+        if (prev !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [i, 'id'],
+            message: `Duplicate action id "${id}" — first seen at index ${prev}`,
+          });
+        } else {
+          seen.set(id, i);
+        }
       }
-    }
-  });
+    }),
+);
 export type ModuleActionsManifest = z.infer<typeof ModuleActionsManifestSchema>;
 
 // ---------------------------------------------------------------------------
