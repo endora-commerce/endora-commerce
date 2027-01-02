@@ -55,7 +55,7 @@ export interface SanctionedContractBreak {
 /** Keyed by contract-surface entry id, e.g. `port:organizationWritePort#create`. */
 export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContractBreak>> = {
   'port:paymentOrderStatusRegistry': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'frozen-contract-changed',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -66,7 +66,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:paymentOrderStatusRegistry#list': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -77,7 +77,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:paymentOrderStatusRegistry#has': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -88,7 +88,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:paymentOrderStatusRegistry#assertValid': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -99,7 +99,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:shippingOrderStatusRegistry': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'frozen-contract-changed',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -110,7 +110,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:shippingOrderStatusRegistry#list': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -121,7 +121,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:shippingOrderStatusRegistry#has': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -132,7 +132,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:shippingOrderStatusRegistry#assertValid': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'contract-removed-without-deprecation',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
@@ -143,7 +143,7 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'place, rather than kept a release answering the wrong set.',
   },
   'port:orderCommandPort#addComment': {
-    base: 'v0.118.0',
+    base: 'v0.118.1',
     finding: 'contract-changed-without-deprecation',
     ruling: 'D-307',
     upgradeNote: 'after-0-119-0-order-status-registry',
