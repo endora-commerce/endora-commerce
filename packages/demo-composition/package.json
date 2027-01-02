@@ -118,8 +118,8 @@
     "@endora-commerce/mod-projects": "workspace:*",
     "@endora-commerce/mod-tasks": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.16",
-    "@mikro-orm/postgresql": "^7.2.16",
+    "@mikro-orm/core": "^7.2.17",
+    "@mikro-orm/postgresql": "^7.2.17",
     "@types/node": "^22.20.8",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
