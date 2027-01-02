@@ -20,6 +20,10 @@ import { DRAFT_NAME_SUFFIX, pullRequestTypes, readWorkflowJobs } from '../../hel
  * marked ready would be mergeable until its new runs appear. Under a name the
  * ruleset does not know, the required check is missing instead, and a missing
  * check blocks.
+ *
+ * GitHub does not evaluate the name of a skipped job: the list of checks shows
+ * the expression as written (seen on pull request 4048). Evaluated, it would
+ * read `test:frontend (draft)`. Either way it is not `test:frontend`.
  */
 
 const WORKFLOW_DIR = fileURLToPath(new URL('../../../../.github/workflows/', import.meta.url));

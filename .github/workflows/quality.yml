@@ -58,9 +58,10 @@ on:
     branches: [master]
 
 # Draft pull requests: `quality` and `quality:static` run, the other three are
-# left out until the pull request is marked ready. Their `name:` then carries
-# ` (draft)`, because GitHub takes a skipped job for a passed required check
-# (`backend/test/unit/ci/draft-pull-requests.test.ts`).
+# left out until the pull request is marked ready. Their `name:` ends in an
+# expression because GitHub takes a skipped job for a passed required check: a
+# skipped job is listed with the expression as written, which is not the
+# required name (`backend/test/unit/ci/draft-pull-requests.test.ts`).
 
 concurrency:
   # A superseded pull-request run costs a runner and tells nobody anything, so
