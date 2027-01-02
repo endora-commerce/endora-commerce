@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/page-builder-admin",
-  "version": "0.118.0",
+  "version": "0.118.1",
   "type": "module",
   "sideEffects": [
     "*.css",

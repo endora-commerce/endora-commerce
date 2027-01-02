@@ -1,5 +1,14 @@
 # @endora-commerce/mod-pwa
 
+## 0.118.1
+
+### Patch Changes
+
+- ecb8eea: An instance upgraded from 0.117.0 no longer stops at `migrate` with `Named export 'sendNotification' not found` when its lockfile still holds `web-push` 3: the module loads and sends with version 3 and with version 4. The peer range stays `^4`.
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/platform@0.118.1
+
 ## 0.118.0
 
 ### Minor Changes
