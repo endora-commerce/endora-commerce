@@ -183,12 +183,14 @@ audited separately (it is part of the write's own Command); no organisation colu
 | `skip_reason` | varchar(32) | yes | `check (skip_reason in ('no_consent','order_cancelled','late','nothing_to_review','disabled','no_recipient','logged'))`; set iff `status in ('skipped','cancelled')` |
 | `due_at` | timestamptz | no | |
 | `sent_at` | timestamptz | yes | |
+| `sending_since` | timestamptz | yes | The claim: when a sweep took the row to send its e-mail. |
 | `created_at`, `updated_at` | timestamptz | no | |
 
 Index `(status, due_at) where status = 'scheduled'`. Rows `sent`, `skipped` or `cancelled` are deleted
 by the maintenance run 180 days after `sent_at` / `updated_at` (research R-30, review N8); the
-consent rows are not. The sweep claims rows with
-`select … for update skip locked` (Principle X). Audit: ids, `status`, `skipReason`, counts. Merge:
+consent rows are not. The sweep claims a row just before its e-mail, in a Command of its own
+(`select … for update skip locked`, then `sending_since`; Principle X), and closes it in another once the
+e-mail is out. A claim a stopped process left behind ends after 15 minutes. Audit: ids, `status`, `skipReason`, counts. Merge:
 `organizationId` → `re_point`. Erasure deletes the account's rows.
 
 ## 5. Review-request consents — in `customer_accounts`' register (PR R)

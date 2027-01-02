@@ -5,7 +5,7 @@ import {
   type TransactionalEmailSender,
   isUuidShape,
 } from '@endora-commerce/contracts';
-import type { Command, CommandActor } from '@endora-commerce/platform/commands';
+import type { Command, CommandActor, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
@@ -176,10 +176,59 @@ export function assertSharedForSend(quote: Pick<QuoteRequest, 'sharedWithCustome
   }
 }
 
+const actionOf = (input: SendDocumentInput) => ({
+  action: 'quote_request.send_document',
+  objectType: 'quote_request',
+  objectId: input.quoteRequestId,
+  ...(input.extensions ? { extensions: input.extensions } : {}),
+  ...(input.source !== undefined ? { callerSource: input.source } : {}),
+});
+
 /**
  * `quote_request.send_document` — e-mail the rendered quote PDF to each
  * recipient (owner answer Q4, FR-093–FR-097).
  *
+ * In three steps: a Command that refuses what may not be sent, the e-mails, and
+ * the Command that records them. The record depends on nothing that can still go
+ * wrong: what was delivered is recorded also when a later recipient's e-mail
+ * ends the send.
+ */
+export async function sendQuoteDocument(
+  commandBus: Pick<CommandBus, 'run'>,
+  input: SendDocumentInput,
+  deps: DocumentCommandDeps,
+): Promise<DocumentSendOutcome> {
+  await commandBus.run(makeCheckDocumentSendCommand(input, deps));
+  const outcome = await deliverDocument(input, deps);
+  const record = () => commandBus.run(makeSendDocumentCommand(input, outcome));
+  // The e-mails are out: one write that fails is no reason to have the operator send them again.
+  await record().catch(record);
+  return outcome;
+}
+
+/** Writes nothing and records nothing; the same action, so that its `extensions` are refused before an e-mail leaves. */
+export function makeCheckDocumentSendCommand(input: SendDocumentInput, deps: DocumentCommandDeps): Command<void> {
+  return {
+    ...actionOf(input),
+    run: async ({ em, actor }) => {
+      const quote = await findVisible(em, actor, deps, input.quoteRequestId);
+      // `specs/219-quote-base-document/` (FR-054) — a replaced quote is not sent to its customer.
+      assertNotSuperseded(quote);
+      assertSharedForSend(quote);
+      // Asked again just before sending, on the row as it is now: the read above may be old by the
+      // time the PDF is attached.
+      await assertNotSupersededNow(em, quote.id);
+      return { result: undefined, skipAudit: true };
+    },
+  };
+}
+
+export interface DocumentSendOutcome {
+  readonly sent: string[];
+  readonly failed: string[];
+}
+
+/**
  * One e-mail per recipient (the sender takes one `to`, and no recipient sees
  * another's address). A **configuration** answer — the e-mail switched off, no
  * transport, no definition — is the same for every recipient, so the first one
@@ -187,81 +236,74 @@ export function assertSharedForSend(quote: Pick<QuoteRequest, 'sharedWithCustome
  * address's: the others are still tried, and only the delivered ones are
  * recorded. Nothing delivered is a refusal and records nothing.
  */
-export function makeSendDocumentCommand(
+export async function deliverDocument(
   input: SendDocumentInput,
-  deps: DocumentCommandDeps,
-): Command<{ sent: string[]; failed: string[] }> {
+  deps: Pick<DocumentCommandDeps, 'sender' | 'log'>,
+): Promise<DocumentSendOutcome> {
+  const sender = deps.sender();
+  const unavailable = (code: string): HttpError =>
+    new HttpError(
+      409,
+      ERROR_CODES.QUOTE_REQUEST_PDF_EMAIL_UNAVAILABLE,
+      'The quote request PDF e-mail cannot be sent.',
+      { code },
+    );
+  if (!sender) throw unavailable('no_transport');
+
+  const sent: string[] = [];
+  const failed: string[] = [];
+  for (const [index, to] of input.recipients.entries()) {
+    let status: string;
+    try {
+      const outcome = await sender.send({
+        code: QUOTE_REQUEST_PDF_EMAIL_CODE,
+        salesChannelId: input.salesChannelId,
+        language: input.language,
+        to,
+        variables: input.variables,
+        messageId: `quote-request-pdf:${input.sendId}:${index + 1}`,
+        attachments: [{ filename: input.pdf.fileName, content: input.pdf.bytes, contentType: 'application/pdf' }],
+        document: { type: 'quote_request', id: input.quoteRequestId },
+      });
+      status = outcome.status;
+    } catch (error) {
+      // A switched-off owner is the whole operation's answer, not one address's —
+      // unless something was delivered before, which stays recorded.
+      if (sent.length === 0) rethrowIfModuleDisabled(error);
+      deps.log?.('[quote_requests] the quote PDF could not be delivered to one recipient', {
+        quoteRequestId: input.quoteRequestId,
+        recipientIndex: index + 1,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      failed.push(to);
+      continue;
+    }
+    if (UNAVAILABLE.has(status)) {
+      if (sent.length === 0) throw unavailable(status);
+      // Switched off since the e-mail before: what was delivered stays recorded.
+      failed.push(...input.recipients.slice(index));
+      break;
+    }
+    sent.push(to);
+  }
+  if (sent.length === 0) {
+    throw new HttpError(
+      502,
+      ERROR_CODES.QUOTE_REQUEST_PDF_SEND_FAILED,
+      'The quote request PDF could not be delivered to any recipient.',
+    );
+  }
+  return { sent, failed };
+}
+
+/** Records a send that took place: the history event and the audit entry. It refuses nothing. */
+export function makeSendDocumentCommand(input: SendDocumentInput, { sent, failed }: DocumentSendOutcome): Command<void> {
   return {
-    action: 'quote_request.send_document',
-    objectType: 'quote_request',
-    objectId: input.quoteRequestId,
-    ...(input.extensions ? { extensions: input.extensions } : {}),
-    ...(input.source !== undefined ? { callerSource: input.source } : {}),
+    ...actionOf(input),
     run: async ({ em, actor }) => {
-      const quote = await findVisible(em, actor, deps, input.quoteRequestId);
-      // `specs/219-quote-base-document/` (FR-054) — a replaced quote is not sent to its customer.
-      assertNotSuperseded(quote);
-      assertSharedForSend(quote);
-      const sender = deps.sender();
-      const unavailable = (code: string): HttpError =>
-        new HttpError(
-          409,
-          ERROR_CODES.QUOTE_REQUEST_PDF_EMAIL_UNAVAILABLE,
-          'The quote request PDF e-mail cannot be sent.',
-          { code },
-        );
-      if (!sender) throw unavailable('no_transport');
-      // Asked again just before sending, on the row as it is now: the read above may be old by the
-      // time the PDF is attached.
-      await assertNotSupersededNow(em, quote.id);
-
-      const sent: string[] = [];
-      const failed: string[] = [];
-      for (const [index, to] of input.recipients.entries()) {
-        let status: string;
-        try {
-          const outcome = await sender.send({
-            code: QUOTE_REQUEST_PDF_EMAIL_CODE,
-            salesChannelId: input.salesChannelId,
-            language: input.language,
-            to,
-            variables: input.variables,
-            messageId: `quote-request-pdf:${input.sendId}:${index + 1}`,
-            attachments: [{ filename: input.pdf.fileName, content: input.pdf.bytes, contentType: 'application/pdf' }],
-            document: { type: 'quote_request', id: quote.id },
-          });
-          status = outcome.status;
-        } catch (error) {
-          // A switched-off owner is the whole operation's answer, not one address's.
-          rethrowIfModuleDisabled(error);
-          deps.log?.('[quote_requests] the quote PDF could not be delivered to one recipient', {
-            quoteRequestId: quote.id,
-            recipientIndex: index + 1,
-            error: error instanceof Error ? error.message : String(error),
-          });
-          failed.push(to);
-          continue;
-        }
-        if (UNAVAILABLE.has(status)) {
-          if (sent.length === 0) throw unavailable(status);
-          // Not reachable in practice — the answer does not change between
-          // recipients — but what was delivered stays recorded.
-          failed.push(...input.recipients.slice(index));
-          break;
-        }
-        sent.push(to);
-      }
-      if (sent.length === 0) {
-        throw new HttpError(
-          502,
-          ERROR_CODES.QUOTE_REQUEST_PDF_SEND_FAILED,
-          'The quote request PDF could not be delivered to any recipient.',
-        );
-      }
-
       em.persist(
         em.create(QuoteRequestEvent, {
-          quoteRequestId: quote.id,
+          quoteRequestId: input.quoteRequestId,
           eventType: 'pdf-sent',
           actorAdminUserId: actor.actorAdminUserId,
           actorRoleLabel: input.roleLabel,
@@ -277,7 +319,7 @@ export function makeSendDocumentCommand(
       );
       await em.flush();
       return {
-        result: { sent, failed },
+        result: undefined,
         // How many it went to, never the addresses (D-288, #470): the
         // `pdf-sent` history event above keeps them, under the quote's reach.
         after: {
