@@ -177,8 +177,10 @@ function childFieldName(child: ReactNode): string | null {
 
 function FieldsTabPanelInner({
   children,
+  fields: rendered,
 }: {
   children: ReactNode;
+  fields?: Partial<Record<string, ReactNode>>;
   isLoading: boolean;
   itemSelector?: unknown;
 }): ReactElement {
@@ -197,11 +199,11 @@ function FieldsTabPanelInner({
 
   const childEntries = useMemo(
     () =>
-      Children.toArray(children).map((child) => ({
+      (rendered ? Object.values(rendered) : Children.toArray(children)).map((child) => ({
         child,
         fieldName: childFieldName(child),
       })),
-    [children],
+    [children, rendered],
   );
 
   return (
