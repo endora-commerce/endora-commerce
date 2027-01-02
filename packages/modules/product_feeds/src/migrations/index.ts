@@ -35,6 +35,7 @@ import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from './20261
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from './20261023T234605_product_feeds_price_list_fk_dropped.js';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from './20261025T145041_product_feeds_google_template_pack_fields.js';
 import { Migration20261228T144000ProductFeedsEarlyRun } from './20261228T144000_product_feeds_early_run.js';
+import { Migration20270101T132707ProductFeedsNextRunAtDropped } from './20270101T132707_product_feeds_next_run_at_dropped.js';
 
 export const migrations = [
   Migration20260802T073547ProductFeedsInit,
@@ -48,6 +49,7 @@ export const migrations = [
   Migration20261023T234605ProductFeedsPriceListFkDropped,
   Migration20261025T145041ProductFeedsGoogleTemplatePackFields,
   Migration20261228T144000ProductFeedsEarlyRun,
+  Migration20270101T132707ProductFeedsNextRunAtDropped,
 ];
 
 export {
@@ -62,4 +64,5 @@ export {
   Migration20261023T234605ProductFeedsPriceListFkDropped,
   Migration20261025T145041ProductFeedsGoogleTemplatePackFields,
   Migration20261228T144000ProductFeedsEarlyRun,
+  Migration20270101T132707ProductFeedsNextRunAtDropped,
 };

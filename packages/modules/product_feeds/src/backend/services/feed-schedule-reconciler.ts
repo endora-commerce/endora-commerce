@@ -26,11 +26,8 @@ import type {
  * A flushed Redis therefore costs at most one missed tick, and never a feed
  * that silently stops regenerating.
  *
- * It also writes `next_run_at` back onto the feed rows, from BullMQ's own
- * computation. That column is **display only** — it is what the list page shows
- * — and is deliberately never read to decide whether to run. Nothing in this
- * module parses cron (`cron-parser` is not resolvable from `backend/`, and
- * hand-rolled DST arithmetic is the classic way to break a scheduler).
+ * It writes nothing back onto the feed rows: the next run shown in the admin is
+ * computed from the schedule when a feed is read (`nextRunOf`, issue #3488).
  */
 
 /**
