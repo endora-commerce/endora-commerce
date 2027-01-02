@@ -1,5 +1,311 @@
 # @endora-commerce/cli
 
+## 0.118.0
+
+### Minor Changes
+
+- bf8f9f4: **Breaking.** For the author of a module package: `endora check` fails when the package declares a side table (`extends`) on an Organization or a Project and nothing says what a merge does with its key, whatever the key is called. Declare it in `merge.participates` of the manifest.
+
+  For an instance: `endora generate` prints a warning for each Organization or Project reference of its overlay modules that nothing declares, with the declaration to write. It still exits 0, so no build of a shop fails (#1984).
+
+- 126fb27: `endora upgrade` raises the `@mikro-orm/*` and `ioredis` ranges in the instance's root `package.json` to what the target platform declares, before it installs (#2042). Until now they stayed behind when a release moved one of them to a new major version: the upgrade then failed in `tsc`, or left two copies installed. The plan and `--dry-run` list each change. A range that is the same or newer stays, a package the platform does not declare is named and stays, and a range the command cannot compare stops the upgrade before anything is written, as does a registry that does not answer.
+
+  The CLI of the release being left does this, so it works for upgrades that start from this release or a later one.
+
+- f91e9f7: **Breaking.** For the author of a module package: `endora check` runs the new rule `check:module-layers` and fails when a file of the admin layer (`src/admin/`, `src/admin-ui/`) imports the backend layer (`src/backend/`), or the reverse, tests included, whether by a relative path, by the package's own name, as a type, through `import()` or through `vi.mock`. It also fails when a file of a neutral layer (`src/document/`, `src/neutral/`) imports anything but pure code of its own layer, the package's own JSON and `@endora-commerce/contracts`, or names an import path that is not a string. Move a test to the layer that runs the code it tests, or move code that both layers run into `src/neutral/` (#2745).
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 60db89e: **Breaking.** For the author of a module package: `endora check` runs the new rule `check:entity-null-comparisons` and fails when a property declared in an `*.entity.ts` is compared with `=== null` or `!== null`. A column that is NULL in the database is `undefined` on a loaded entity, so such a comparison never sees it. Write `== null` or `!= null`, read the property as `?? null`, or test it for `undefined` in the same condition. The rule reads types, so the package's dependencies have to be installed; it takes a few seconds (#3257).
+- 1cd3bc8: `check:action-route-permissions` accepts an action whose `requiredPermission` is a list of codes. Each code in the list must open the action's route on its own, otherwise the action is reported as `mismatched`. The module reference page shows such an action as "one of" its codes, and the module scaffolder writes the list form (#3451).
+- b5bf885: The number of database connections one backend process may open is a setting of the deployment: `DATABASE_POOL_MAX`, 10 when it is empty, as before. Multiply it by the number of backend processes and keep the result below `max_connections` of PostgreSQL. A `compose.prod.yml` made before 0.118.0 has to pass the variable to the backend container: add `DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}` beside `BACKEND_RATE_LIMIT_MAX`.
+- b53ecc8: **Breaking.** For the author of a module package: `endora check` runs the new rule `check:query-builder-scope` and fails when `em.createQueryBuilder(Entity)` over an entity with a tenant filter does not take the filters. MikroORM applies them to `em.find*` by itself, but to a query builder only on request. Write `await qb.applyFilters()` before the statement runs. Where a statement is meant to go through every organization, such as a worker's sweep, write `// unfiltered-query-builder: <what the statement is for>` above it. An entity of another package counts as one with a filter.
+
+### Patch Changes
+
+- 2fadba3: A test in an instance can load `backend/test/entities.generated.ts` when an overlay module owns a table. The root `tsconfig.json` that `endora new instance` writes sets `experimentalDecorators`, which is where vitest takes it from for the code under `apps/`. `endora upgrade` adds the line to an existing instance's root `tsconfig.json` and leaves the rest of the file as it is. A file that sets it to `false`, or has no `compilerOptions` to add it to, is reported and not changed.
+
+  The admin's build does not read that file, so its bundle is unchanged.
+
+- 75cbf5e: `endora generate` removes the admin registry of a deployment that no longer exists: `admin/src/deployments/<deployment>.generated.ts`, once `apps/<deployment>/` is gone. It names each file it removes, and `--dry-run` only names them. A file it did not write itself stays, whatever its name.
+
+  An overlay manifest that the palette check cannot read fails `endora generate`, and with it the admin's build, only in a deployment that ships an admin screen. In a deployment without one it is a warning.
+
+- 18f7600: `endora new storefront` also writes the tests of `llms.txt` and `robots.txt`, with the helper they use. It no longer leaves out any test of the reference storefront; from a published CLI only the screenshot baselines are left out, as its output says.
+- 8440cff: `endora check` lists `check:route-requests`, the rule that a route names the schema it reads its body and its query with (#3432). It does not run over a single package yet.
+- db22615: `endora check` names the new repository check `check:setting-upgrade` and says why it does not apply to a module package: it compares the settings the platform declares with those of the repository's last release tag (#3482).
+- cc74e7a: The port checks read each source file once instead of up to three times, so they finish sooner. What they report does not change.
+- 007c233: The role editor no longer steers a read-only quote request role away from `rfqs:see_all`, and says
+  when ticking a quote request code hides every product (#3238).
+
+  - A permission declaration may carry `requiresAnyOf`: groups of codes of which a role holding the
+    permission needs one each. `GET /api/v1/admin/permissions` returns it, `missingPermissionRequirements`
+    advises the first offered code of a group the role holds none of, the role editor says on the
+    permission's row that it needs one of them, and the module reference lists it under _Also needs_.
+  - `rfqs:see_all` needs `rfqs:read` or `rfqs:handle`, where it needed `rfqs:handle`. A role holding
+    `rfqs:read` and `rfqs:see_all` is advised nothing; a role holding `rfqs:see_all` alone is advised
+    `rfqs:read`.
+  - The role editor hosts a new read-only zone, `admin_users.roles.editor.permissions`, beside its
+    permission list, with the codes the role holds before it is saved (`AdminRolePermissionsZoneProps`).
+    Product visibility rules uses it to say, while `rfqs:read` or `rfqs:handle` is ticked, that a role
+    not mapped there sees no products.
+
+- e3111a3: The storefront reference moves `next` to 15.5.31.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [16ce667]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [fa139d3]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [88be8e6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [94684fb]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [2c5e076]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/contracts@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

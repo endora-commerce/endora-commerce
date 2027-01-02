@@ -155,3 +155,22 @@ describe('mergeMoveOffRefusal and hasFrozen', () => {
     expect(mergeFreezeState.hasFrozen()).toBe(false);
   });
 });
+
+describe('a record named in the other letter case', () => {
+  const HELD = 'abcdef00-0000-4000-8000-0000000002a0';
+  const INTO = 'fedcba00-0000-4000-8000-0000000002b0';
+  const LAST = 'cafe0000-0000-4000-8000-0000000002e0';
+  afterEach(() => mergeFreezeState.clear());
+
+  it('is the same record: frozen, archived and released alike', () => {
+    mergeFreezeState.freeze('organization', HELD, MERGE);
+    expect(mergeWriteRefusal('organization', HELD.toUpperCase(), admin)?.code).toBe('RECORD_MERGE_IN_PROGRESS');
+    mergeFreezeState.unfreeze('organization', HELD.toUpperCase());
+    expect(mergeWriteRefusal('organization', HELD, admin)).toBeNull();
+
+    mergeFreezeState.archive('organization', HELD, MERGE, INTO);
+    expect(mergeWriteRefusal('organization', HELD.toUpperCase(), admin)?.code).toBe('ORGANIZATION_MERGED');
+    mergeFreezeState.archive('organization', INTO.toUpperCase(), MERGE, LAST);
+    expect(mergeFreezeState.archivedInto('organization', HELD)).toBe(LAST);
+  });
+});

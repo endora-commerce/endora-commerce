@@ -81,7 +81,8 @@ describe('createRuleTargets', () => {
 });
 
 describe('organizationsInReach', () => {
-  const rows = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ id }));
+  const org = (letter: string): string => `00000000-0000-4000-8000-00000000000${letter}`;
+  const rows = ['a', 'b', 'c', 'd', 'e', 'f', '0'].map((letter) => ({ id: org(letter) }));
   const asked: number[] = [];
   const search = async (limit: number) => {
     asked.push(limit);
@@ -90,11 +91,11 @@ describe('organizationsInReach', () => {
   const everyoneBut = (...ids: string[]): OrgConstraint => ({
     kind: 'excluded',
     excludedOrganizationsQuery: { sql: 'select 1', params: [] },
-    loadReach: async () => ({ excludedOrganizationIds: ids, assignedOrganizationIds: [] }),
+    loadReach: async () => ({ excludedOrganizationIds: ids.map(org), assignedOrganizationIds: [] }),
   });
   const list = async (limit: number, constraint: OrgConstraint) => {
     asked.length = 0;
-    return (await organizationsInReach(search, limit, constraint)).map((row) => row.id);
+    return (await organizationsInReach(search, limit, constraint)).map((row) => row.id.slice(-1));
   };
 
   it('asks once, for the limit, when the caller reaches every Organization', async () => {
@@ -108,7 +109,7 @@ describe('organizationsInReach', () => {
   });
 
   it('answers fewer when the matches run out', async () => {
-    expect(await list(3, everyoneBut('a', 'b', 'c', 'd', 'e', 'f'))).toEqual(['g']);
+    expect(await list(3, everyoneBut('a', 'b', 'c', 'd', 'e', 'f'))).toEqual(['0']);
   });
 
   it('asks nothing for a caller who reaches no Organization', async () => {
