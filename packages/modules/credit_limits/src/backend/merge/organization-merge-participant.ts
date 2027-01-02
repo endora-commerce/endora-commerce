@@ -1,14 +1,18 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type {
-  MergeParticipant,
-  MergeParticipantPreview,
-  MergePreviewInput,
-  MergeStepInput,
+import {
+  MERGE_CONFLICT_UNRESOLVABLE,
+  type MergeParticipant,
+  type MergeParticipantPreview,
+  type MergePreviewInput,
+  type MergeStepInput,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
+  CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER,
+  RESERVATIONS_TO_MOVE,
   limitIdOf,
   makeCreditLimitMergeReassignCommand,
+  otherCurrencyExposure,
   type CreditLimitMergePart,
 } from '../commands/credit-limit-merge-reassign.command.js';
 
@@ -71,12 +75,13 @@ export class CreditLimitOrganizationMergeParticipant implements MergeParticipant
     const survivorLimit = await limitIdOf(em, input.survivorId);
     const loserLimit = survivorLimit === null ? null : await limitIdOf(em, input.loserId);
     const [row] = await em.execute<Array<{ reservations: number; topups: number }>>(
-      `select (select count(*) from "credit_limit_reservations" where "reserving_organization_id" = ? or "credit_limit_id" = ?::uuid)::int as "reservations",
+      `select (select count(*) from "credit_limit_reservations" where ${RESERVATIONS_TO_MOVE})::int as "reservations",
               (select count(*) from "credit_limit_return_topups" where "organization_id" = ?)::int as "topups"`,
-      [input.loserId, loserLimit, input.loserId],
+      [input.loserId, loserLimit, survivorLimit, input.loserId],
     );
+    const otherCurrency = await otherCurrencyExposure(em, input);
     const warnings: MergeParticipantPreview['warnings'][number][] = [];
-    if (survivorLimit !== null) {
+    if (survivorLimit !== null && otherCurrency === null) {
       // The survivor's exposure after the merge: what is on its limit now, plus
       // what moves onto it. Compared, never recorded: no amount leaves here.
       const [exposure] = await em.execute<Array<{ over: boolean }>>(
@@ -92,7 +97,9 @@ export class CreditLimitOrganizationMergeParticipant implements MergeParticipant
         'CreditLimitReservation.reservingOrganizationId': row?.reservations ?? 0,
         'CreditLimitReturnTopup.organizationId': row?.topups ?? 0,
       },
-      conflicts: [],
+      conflicts: otherCurrency
+        ? [{ code: CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER, resolution: MERGE_CONFLICT_UNRESOLVABLE, details: { ...otherCurrency } }]
+        : [],
       warnings,
       refusals: [],
     };

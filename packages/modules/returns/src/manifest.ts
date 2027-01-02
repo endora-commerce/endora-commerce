@@ -318,6 +318,16 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'payments',
+      name: 'paymentStatementReasonErasurePort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the reasons stated about the refunds of an anonymised customer stay until the daily erasure pass, which may clear them also while payments is off',
+      reason:
+        'The erasure of a customer reads presence first and leaves the reasons to its pass; the pass ' +
+        'holds the port through `erasurePorts` (issue #3915), whatever the state of its owner.',
+    },
+    {
+      moduleId: 'payments',
       name: 'paymentRefundRouteReadPort',
       kind: 'degrades-without',
       whenAbsent:
@@ -802,9 +812,8 @@ export const manifest = defineModuleManifest({
     },
   ],
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily `returns-maintenance` pass are gated by presence, so an erasure
-  // that falls due while this module is off waits for its next pass after it is switched on
-  // again, and the switch-off confirmation says so.
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its erasure pass once a day (`ctx.erasurePass`, issue #3915).
   activation: {
     settingCode: 'returns.enabled',
     default: true,
@@ -819,6 +828,9 @@ export const manifest = defineModuleManifest({
   // and (#2189) the guest-data erasure of FR-070 – FR-073 (`specs/181-guest-complaints/`), run by the
   // daily `returns-maintenance` sweep and an operator's request, with no field set behind it either.
   erasureActions: ['return_case.erase_personal_data', 'return_case.guest_data.erase'],
+  // Issue #3915 — what the erasure passes use: the log of the mail to a stated address, the files' bytes,
+  // and the reasons `payments` keeps of refund statements.
+  erasurePorts: { uses: ['emailDeliveryErasurePort', 'paymentStatementReasonErasurePort', 'storedObjectErasurePort'] },
   /**
    * The error codes this module owns. The first, minted by feature 155
    * (`specs/155-catalog-order-constraints/contracts/error-codes.md`):

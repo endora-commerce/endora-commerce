@@ -5,7 +5,9 @@ import {
   PRODUCT_SCOPED_WRITE_CELLS_MAX,
   SEO_PRODUCT_FILE_COLUMNS,
   integrationWritableField,
+  isUuidShape,
   scopedValueChangesSchema,
+  toScopeChannel,
   type CatalogAttributeView,
   type FieldPath,
   type ProductImportCell,
@@ -15,6 +17,7 @@ import {
   type ProductScopedWriteRefusalCode,
   type ProductScopedWriteResult,
   type ProductVisibility,
+  type ScopeChannel,
   type ScopeRef,
   type ScopedValueChanges,
   type ScopedWriteOp,
@@ -27,7 +30,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 
 import { productOutbox, scopedValuesHookScope } from '../commands/product-hook-data.js';
 import {
@@ -347,7 +350,7 @@ export function planIntegrationCells(
       }
       let scope: ScopeRef;
       try {
-        scope = resolveCellScope(state, cell.scope);
+        scope = resolveCellScope(state, cell);
       } catch (error) {
         refuse(refusalOf(error));
         continue;
@@ -373,7 +376,7 @@ export function planIntegrationCells(
     }
     let scope: ScopeRef;
     try {
-      scope = resolveCellScope(state, cell.scope);
+      scope = resolveCellScope(state, cell);
     } catch (error) {
       refuse(refusalOf(error));
       continue;
@@ -408,10 +411,27 @@ export function planIntegrationCells(
   return { plans, urlKeyCells, refused, accepted, seo: [...seoByScope.values()], seoRefused };
 }
 
-/** A cell's scope resolved against the product's channels (membership, offered languages, as spelled there). */
-function resolveCellScope(state: ScopedProductState, scope: ScopeRef): ScopeRef {
+/**
+ * Issue #4033 — the existing channels the product is not on that `cells` name a URL key of. The
+ * URL-key service takes such a key (issue #3268): a channel refuses a product whose key is taken
+ * there, so the product's own key has to be stored first.
+ */
+async function urlKeyChannelsOf(em: EntityManager, state: ScopedProductState, cells: readonly ProductImportCell[]): Promise<ScopeChannel[]> {
+  const known = new Set([...state.members, ...state.pendingChannels].map((channel) => channel.id));
+  const ids = cells.flatMap(({ field, scope }) =>
+    field === 'urlKey' && scope.level !== 'global' && isUuidShape(scope.channelId) && !known.has(scope.channelId) ? [scope.channelId] : [],
+  );
+  if (ids.length === 0) return [];
+  return (await em.find(SalesChannel, { id: { $in: [...new Set(ids)] } }, { disableIdentityMap: true })).map(toScopeChannel);
+}
+
+/**
+ * A cell's scope resolved against the product's channels (membership, offered languages, as spelled
+ * there); a URL key's against {@link ScopedProductState.urlKeyChannels} too.
+ */
+function resolveCellScope(state: ScopedProductState, { field, scope }: Pick<ProductImportCell, 'field' | 'scope'>): ScopeRef {
   return resolveRequestScope(
-    state.members,
+    field === 'urlKey' ? [...state.members, ...(state.urlKeyChannels ?? [])] : state.members,
     scope.level === 'global'
       ? {}
       : scope.level === 'channel'
@@ -540,7 +560,9 @@ export async function runScopedImport(
     run: async ({ em }) => {
       await bumpScopeVersion(em, productId);
       const state = await loadScopedState(em, productId, deps, { subjects: namesSubjects(cells) });
-      const planned = planImport(state, cells, options.extras, options.path ?? 'connector', options.seo);
+      const path = options.path ?? 'connector';
+      if (path === 'connector') state.urlKeyChannels = await urlKeyChannelsOf(em, state, cells);
+      const planned = planImport(state, cells, options.extras, path, options.seo);
       const audit: { before: Record<string, unknown>; after: Record<string, unknown> } = { before: {}, after: {} };
       for (const plan of planned.plans) {
         const states = auditStates(plan, ownValues(state, plan));

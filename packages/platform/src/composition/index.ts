@@ -200,6 +200,10 @@ export { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 // middleware registry: the composer seals it from the declared erasures, and the
 // bus binds each erasure Command's grant against it.
 export { ErasureGrantRegistry } from '../commands/erasure-grant.js';
+// Issue #3915 — what `composeModules` judges the erasure passes against, derived
+// by a root from its manifests. The registry itself is the composer's; the test
+// kit's `composeModuleForTest` builds one for a single module.
+export { ErasurePassRegistry, erasurePassDeclarationsFrom } from '../kernel/erasure-pass.js';
 // `specs/189-command-middleware/` D-296.14 — the buyer-self-service grant
 // registry a root builds once and hands its `CommandBus` and `composeModules`,
 // beside the erasure-grant registry: the composer seals it from the manifests'

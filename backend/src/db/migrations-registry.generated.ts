@@ -222,6 +222,7 @@ import { Migration20261208T130308CrmQuoteLedMode } from '@endora-commerce/mod-cr
 import { Migration20261227T120509CrmCommentsNotesWalkIndex } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261227T170946CrmOpportunityStalls } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261231T123449CrmPersonalTextsErased } from '@endora-commerce/mod-crm/migrations';
+import { Migration20270102T094533CrmRemoveTransitionsWithoutStatus } from '@endora-commerce/mod-crm/migrations';
 
 // ── currencies ──────────────────────────────────────────────────────────────
 import { Migration20261117T065542CurrenciesTable } from '@endora-commerce/mod-currencies/migrations';
@@ -455,6 +456,7 @@ import { Migration20261114T001851PaymentsProcessColumns } from '@endora-commerce
 import { Migration20261213T153842PaymentsRefundRecords } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261226T104239PaymentsRefundRecordWithoutPayment } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261229T102942PaymentsAttemptGatewayUrl } from '@endora-commerce/mod-payments/migrations';
+import { Migration20261231T215500PaymentsAttemptClosedAt } from '@endora-commerce/mod-payments/migrations';
 
 // ── pim_connector ───────────────────────────────────────────────────────────
 import { Migration20260826T153500PimConnectorInit } from '@endora-commerce/mod-pim-connector/migrations';
@@ -488,12 +490,14 @@ import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from '@endora
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261228T144000ProductFeedsEarlyRun } from '@endora-commerce/mod-product-feeds/migrations';
+import { Migration20270101T132707ProductFeedsNextRunAtDropped } from '@endora-commerce/mod-product-feeds/migrations';
 
 // ── product_reviews ─────────────────────────────────────────────────────────
 import { Migration20261222T144536ProductReviewsInit } from '@endora-commerce/mod-product-reviews/migrations';
 import { Migration20261222T235500ProductReviewsKeptOrder } from '@endora-commerce/mod-product-reviews/migrations';
 import { Migration20261223T053101ProductReviewsReportAttributionCheck } from '@endora-commerce/mod-product-reviews/migrations';
 import { Migration20261223T155405ProductReviewsRequests } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20270102T171227ProductReviewsRequestSending } from '@endora-commerce/mod-product-reviews/migrations';
 
 // ── product_visibility_rules ────────────────────────────────────────────────
 import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration } from '@endora-commerce/mod-product-visibility-rules/migrations';
@@ -842,6 +846,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('crm', Migration20261227T120509CrmCommentsNotesWalkIndex),
   migration('crm', Migration20261227T170946CrmOpportunityStalls),
   migration('crm', Migration20261231T123449CrmPersonalTextsErased),
+  migration('crm', Migration20270102T094533CrmRemoveTransitionsWithoutStatus),
 
   // ── currencies ──────────────────────────────────────────────────────────────
   migration('currencies', Migration20261117T065542CurrenciesTable),
@@ -1075,6 +1080,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('payments', Migration20261213T153842PaymentsRefundRecords),
   migration('payments', Migration20261226T104239PaymentsRefundRecordWithoutPayment),
   migration('payments', Migration20261229T102942PaymentsAttemptGatewayUrl),
+  migration('payments', Migration20261231T215500PaymentsAttemptClosedAt),
 
   // ── pim_connector ───────────────────────────────────────────────────────────
   migration('pim_connector', Migration20260826T153500PimConnectorInit),
@@ -1108,12 +1114,14 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_feeds', Migration20261023T234605ProductFeedsPriceListFkDropped),
   migration('product_feeds', Migration20261025T145041ProductFeedsGoogleTemplatePackFields),
   migration('product_feeds', Migration20261228T144000ProductFeedsEarlyRun),
+  migration('product_feeds', Migration20270101T132707ProductFeedsNextRunAtDropped),
 
   // ── product_reviews ─────────────────────────────────────────────────────────
   migration('product_reviews', Migration20261222T144536ProductReviewsInit),
   migration('product_reviews', Migration20261222T235500ProductReviewsKeptOrder),
   migration('product_reviews', Migration20261223T053101ProductReviewsReportAttributionCheck),
   migration('product_reviews', Migration20261223T155405ProductReviewsRequests),
+  migration('product_reviews', Migration20270102T171227ProductReviewsRequestSending),
 
   // ── product_visibility_rules ────────────────────────────────────────────────
   migration('product_visibility_rules', Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration),

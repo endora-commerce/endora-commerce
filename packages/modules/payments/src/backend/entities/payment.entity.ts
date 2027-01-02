@@ -17,6 +17,7 @@ export class Payment {
     | 'failureReason'
     | 'attemptNo'
     | 'gatewayUrl'
+    | 'closedAt'
     | 'refundedAmount';
 
   @PrimaryKey({ type: 'uuid' })
@@ -84,6 +85,10 @@ export class Payment {
     onUpdate: (payment: Payment) => (payment.status === 'awaiting_payment' ? (payment.gatewayUrl ?? null) : null),
   })
   gatewayUrl?: string | null;
+
+  /** When an operator closed the attempt with no result yet (issue #3807). Kept when it is paid after all. */
+  @Property({ type: 'datetime', nullable: true })
+  closedAt?: Date | null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();

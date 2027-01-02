@@ -294,9 +294,8 @@ działać. Codzienny przebieg (kolejka `comparisons.customer-erasure`) robi to s
 zanonimizowanych wcześniej. Historia audytu dostaje jeden wpis na konto, z samą liczbą porównań.
 Porównanie gościa, który się nie zalogował, nie należy do żadnego konta i zostaje.
 
-Konto tylko usunięte można jeszcze przywrócić, więc jego porównania zostają do anonimizacji. Gdy ten
-moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
-*Cykl życia modułu*.
+Konto tylko usunięte można jeszcze przywrócić, więc jego porównania zostają do anonimizacji. Dzieje
+się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

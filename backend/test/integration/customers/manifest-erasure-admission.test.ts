@@ -6,12 +6,15 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { deleteForms, insertFormEntry, publishEntriesForm, type PublishedForm } from '../../helpers/seed-forms.js';
+import type { NewsletterErasureService } from '../../../../packages/modules/newsletter/dist/backend/services/erasure.service.js';
+import type { ReturnErasurePorts, ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import { COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL } from '../../../src/apps/example/modules/command_middleware_fixture/manifest.js';
 
 /** What each module's composed erasure service offers its two triggers. */
 interface ErasureTriggers {
   eraseForAccount(customerAccountId: string): Promise<number>;
-  reconcile(): Promise<number>;
+  /** What the module's erasure pass calls for an anonymised account (issue #3915). */
+  erase(customerAccountId: string): Promise<number>;
 }
 
 /**
@@ -26,9 +29,8 @@ interface ErasureTriggers {
  * (#2161): `command_middleware_fixture`'s `refuse-all-marked` refuses every
  * Command of a request whose id carries its marker. Each module's composed
  * erasure service runs both of its triggers inside a system scope carrying the
- * marker — the event's body (`eraseForAccount`) and the daily reconciliation
- * (`reconcile`, the pass `newsletter.maintenance`, `forms-maintenance` and
- * `returns-maintenance` run) — for an account already anonymised. Each erases
+ * marker — the event's body (`eraseForAccount`) and what the erasure
+ * pass calls (`erase`) — for an account already anonymised. Each erases
  * and writes its one audit entry. That an exact listing still refuses them is
  * the composition's (`compose.forms.test.ts`). Beside them, two erasures with
  * other triggers: `return_case.guest_data.erase` from the retention sweep, and
@@ -110,28 +112,12 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
 
   const service = (name: string): ErasureTriggers => h.container.resolve(name) as ErasureTriggers;
 
-  /**
-   * The composed service, rebuilt on its own deps — its grant, bus and
-   * entity manager — with an account port that reports only `accountId` as
-   * anonymised and every other account as live, so the reconciliation's walk
-   * over the whole database erases this test's account and nobody else's.
-   */
-  function reconcilingOnly(name: string, accountId: string): ErasureTriggers {
-    const composed = service(name) as ErasureTriggers & { readonly deps: Record<string, unknown> };
-    const Service = composed.constructor as new (deps: Record<string, unknown>) => ErasureTriggers;
-    return new Service({
-      ...composed.deps,
-      customerAccounts: {
-        findByIds: async (ids: readonly string[]) =>
-          ids.map((id) => ({ id, anonymizedAt: id === accountId ? new Date() : null })),
-      },
-    });
-  }
-
   /** The rows of one module an account holds, and how many are left. */
   interface Subject {
     readonly action: string;
     readonly service: string;
+    /** What the pass calls, where that is not the service's `erase`. */
+    pass?(accountId: string): Promise<unknown>;
     seed(accountId: string, label: string): Promise<void>;
     left(accountId: string): Promise<number>;
   }
@@ -140,6 +126,13 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     {
       action: 'newsletter_subscriber.erase_for_account',
       service: 'newsletterErasureService',
+      pass(accountId) {
+        type Handed = Parameters<NewsletterErasureService['eraseInPass']>[1];
+        return h.container.resolve<NewsletterErasureService>('newsletterErasureService').eraseInPass(accountId, {
+          links: h.container.resolve<Handed['links']>('newsletterAccountLinkService'),
+          proofs: h.container.resolve<Handed['proofs']>('newsletterSubscriberErasureArchive'),
+        });
+      },
       async seed(accountId, label) {
         const email = `nl-${label}-${RUN}@manifest-erasure.test`;
         emails.push(email);
@@ -173,6 +166,10 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     {
       action: 'return_case.erase_personal_data',
       service: 'returnsErasureService',
+      pass(accountId) {
+        const returns = h.container.resolve<ReturnErasureService>('returnsErasureService');
+        return returns.eraseCases(accountId, (returns as unknown as { deps: { ports(): ReturnErasurePorts } }).deps.ports());
+      },
       async seed(accountId) {
         const [row] = await sql<Array<{ id: string }>>(
           `insert into "return_cases" ("id", "kind", "sales_channel_id", "customer_account_id", "organization_id", "status_code", "currency",
@@ -298,11 +295,11 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
       expect(await auditCount(subject.action, accountId)).toBe(1);
     }, 60_000);
 
-    it("the reconciliation passes a '*' admit that refuses everything: the data goes, one audit entry", async () => {
-      const accountId = await anonymisedAccount(`reconcile-${subject.service}`);
-      await subject.seed(accountId, 'reconcile');
+    it("the erasure pass gets by a '*' admit that refuses everything: the data goes, one audit entry", async () => {
+      const accountId = await anonymisedAccount(`pass-${subject.service}`);
+      await subject.seed(accountId, 'pass');
 
-      await expect(refusingAll(() => reconcilingOnly(subject.service, accountId).reconcile())).resolves.toBe(1);
+      await expect(refusingAll(() => subject.pass?.(accountId) ?? service(subject.service).erase(accountId))).resolves.toBe(1);
 
       expect(await subject.left(accountId)).toBe(0);
       expect(await auditCount(subject.action, accountId)).toBe(1);

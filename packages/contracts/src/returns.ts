@@ -2112,6 +2112,11 @@ export const settlementMissingCodeSchema = z.enum([
   'nothing_done_earlier',
   /** A `settled_outside` case says nothing of how it was settled (`resolutionNote`). */
   'resolution_note',
+  /**
+   * Issue #4006 — the settlement would issue a debit note for damages, and the seller's company data
+   * it needs is not filled in; the settlement refuses it as `INVOICE_SELLER_DATA_MISSING`.
+   */
+  'seller_data',
 ]);
 /**
  * What a settlement still lacks.
@@ -2367,6 +2372,28 @@ export interface SettlementChildCommand<TResult> {
 }
 
 /**
+ * Container name: `paymentStatementReasonErasurePort`. Owner: `payments`.
+ *
+ * Issue #3915 — what the erasure of an anonymised customer's returns asks of
+ * `payments`: clear the reasons operators stated about the refunds under these
+ * keys ({@link PaymentRefundPort.stateMade}). The outcome, who stated it, when,
+ * and the provider's reference stay.
+ *
+ * `payments` checks for itself and refuses an account that is not anonymised.
+ * It takes one without a record, because a reason can be stated after the case
+ * was erased. That the keys are of this account's cases is the caller's to say:
+ * a case may be about a colleague's order, and an account can change its
+ * Organization, so the order does not tell. No e-mail, no job, no event. Run it
+ * in the system scope.
+ */
+export interface PaymentStatementReasonErasurePort {
+  /** The next page of the keys that still have a stated reason, in the database's order, after `after`. */
+  listStated(page: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]>;
+  /** Answers how many reasons were cleared; a repeat clears none. */
+  eraseForAccount(customerAccountId: string, idempotencyKeys: readonly string[]): Promise<number>;
+}
+
+/**
  * Container name: `paymentRefundPort`. Owner: `payments`.
  *
  * The interface through which `returns` asks the payments domain to return
@@ -2417,7 +2444,9 @@ export interface PaymentRefundPort {
    * Issue #3419 — clear the reasons stated under these keys, because the data of
    * the customers they are about was erased. The outcome, who stated it, when,
    * and the provider's reference stay. Answers how many were cleared; a repeat
-   * clears none.
+   * clears none. The replacement also checks that the account is anonymised.
+   *
+   * @deprecated since 0.119.0; use {@link PaymentStatementReasonErasurePort} instead.
    */
   eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
   /**

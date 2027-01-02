@@ -12,7 +12,6 @@ import { EventBus } from '@endora-commerce/platform/events';
 import { adminCreateOrderRequestSchema, placeOrderRequestSchema } from '@endora-commerce/contracts';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 
@@ -113,7 +112,6 @@ describe('Admin create order on behalf (US3)', () => {
       // at a figure nobody configured.
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
       resolveMinOrderValue: async () => 999999,
     });
 
@@ -152,7 +150,6 @@ describe('Admin create order on behalf (US3)', () => {
       // at a figure nobody configured.
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
       resolveMinOrderValue: async (salesChannelId) => {
         seen.push(salesChannelId);
         return 0;

@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   AdminI18nTranslatePort,
+  AdminNotificationRecordPort,
   TransactionalEmailSender,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
@@ -15,6 +16,7 @@ import type {
   PaymentReadPort,
   PaymentReferencePort,
   PaymentRefundPort,
+  PaymentStatementReasonErasurePort,
   PaymentRefundRecordReadPort,
   PaymentRefundRouteReadPort,
   ReceivePaymentPort,
@@ -23,7 +25,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -38,14 +40,17 @@ import {
 } from './services/receive-payment-handler.js';
 import { PaymentService } from './services/payment-service.js';
 import { PaymentRetryService } from './services/payment-retry-service.js';
+import { PaymentAttemptCloseService } from './services/payment-attempt-close-service.js';
+import { createSecondPaymentBell } from './services/second-payment-bell.js';
 import { PaymentRefundRouteReadService } from './services/payment-refund-route-read-port.js';
 import { PaymentRefundRecordReadService } from './services/payment-refund-record-read-port.js';
 import { PaymentReadService } from './services/payment-read-port.js';
 import { PaymentReferenceService } from './services/payment-reference-port.js';
 import { PaymentPlacementApplyService } from './services/payment-placement-apply-port.js';
-import type { PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
+import type { OrderPaymentStatusLockPort, PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
 import { PaymentRefundProvider } from './services/payment-refund.js';
 import { PAYMENT_ERASE_STATEMENT_REASON_ACTION, PaymentRefundLedger } from './services/payment-refund-ledger.js';
+import { StatementReasonErasure } from './services/statement-reason-erasure.js';
 import { gatewayRefundRegistry } from './services/registry-singleton.js';
 import { PaymentEmailNotifier } from './services/payment-email-notifier.js';
 import { resolvePaymentEmailRenderer } from './services/payment-email-renderer.js';
@@ -113,6 +118,7 @@ export interface PaymentsCradle {
   readonly gatewayRefundRegistry: GatewayRefundRegistryPort;
   readonly paymentService: PaymentService;
   readonly paymentRetryService: PaymentRetryService;
+  readonly paymentAttemptCloseService: PaymentAttemptCloseService;
   readonly receivePaymentHandler: ReceivePaymentHandler;
 }
 
@@ -219,6 +225,22 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
 
+  // Issue #3807 — not a published port, as the retry above: its one surface is the operator's route.
+  ctx.di.register({
+    paymentAttemptCloseService: ctx
+      .asFunction(
+        () =>
+          new PaymentAttemptCloseService({
+            orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            payments: lazyPort<PaymentReadPort>(ctx, 'paymentReadPort'),
+            methods: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
+            orderLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
+            commandBus: () => ctx.cradle<PaymentsCradle>().commandBus,
+          }),
+      )
+      .singleton(),
+  });
+
   /**
    * How a return settlement refunds a payment (feature 046 R5), as this
    * module's port instead of a class both roots constructed (T143c).
@@ -242,6 +264,20 @@ export function registerModule(ctx: ModuleContext): void {
           new PaymentRefundProvider(
             lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
+            new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus, statementReasonErasure),
+          ),
+      )
+      .singleton(),
+  );
+
+  // Issue #3915 — the one thing another module's erasure pass may ask here, marked in `erasurePorts.grants`.
+  ctx.di.providePort<PaymentStatementReasonErasurePort>(
+    'paymentStatementReasonErasurePort',
+    ctx
+      .asFunction(
+        ({ emFactory }: PaymentsCradle) =>
+          new StatementReasonErasure(
+            lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus, statementReasonErasure),
           ),
       )
@@ -424,6 +460,12 @@ export function registerModule(ctx: ModuleContext): void {
             ctx.log,
             eventBus as PaymentEventBus,
             lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
+            createSecondPaymentBell({
+              isPresent: () => effectiveState.isPresent('admin_notifications'),
+              orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+              notifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
+            }),
+            lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
           ),
       )
       .singleton(),
@@ -464,6 +506,8 @@ export function registerModule(ctx: ModuleContext): void {
       // stopping the routes (D-40).
       receiveHandler: lazyPort<ReceivePaymentHandler>(ctx, 'receivePaymentHandler'),
       paymentService: lazyPort<PaymentService>(ctx, 'paymentService'),
+      attemptClose: ctx.cradle<PaymentsCradle>().paymentAttemptCloseService,
+      paymentMethodRead: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
     });
     await registerPaymentsCustomerRoutes(app, {
       requireCustomer: (req, reply) => ctx.cradle<PaymentsCradle>().requireCustomer(req, reply),

@@ -84,6 +84,7 @@ async function rig(options: {
     },
     resolveAuditActor: () => ({ actorAdminUserId: 'admin-1' }),
     requireAdminAny: () => async () => undefined,
+    orderStatuses: async () => null,
       paymentRead: () => null,
   } as unknown as PaymentMethodsAdminDeps;
 

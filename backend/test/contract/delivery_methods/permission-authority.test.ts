@@ -297,6 +297,28 @@ describe('delivery_methods permission authority', () => {
     expect(viaDelivery.statusCode).toBe(200);
   });
 
+  /**
+   * Review of issue #3976 — the delivery editor now reads its statuses from
+   * this module's own route, gated on this module's own read code, so the
+   * form keeps its status list with `payment_methods` switched off. The
+   * shared route above stays for API clients.
+   */
+  it('serves the delivery editor’s own order-status list to its read code, and not to a catalogue editor', async () => {
+    const own = await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/delivery-methods/order-statuses',
+      ...DELIVERY_VIEWER,
+    });
+    expect(own.statusCode).toBe(200);
+    expectForbidden(
+      await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/delivery-methods/order-statuses',
+        ...CATALOG_EDITOR,
+      }),
+    );
+  });
+
   it('refuses the shared order-status list to a catalogue editor', async () => {
     expectForbidden(
       await h.app.inject({

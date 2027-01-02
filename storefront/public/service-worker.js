@@ -17,12 +17,19 @@
  *     from the network (FR-014).
  *   - Everything else: network-first.
  *
- * Updates (FR-027/028):
- *   - Cache names are keyed by the build version (`__SW_VERSION__`, replaced at
- *     build/registration time). A new build → new cache names → old caches
- *     dropped on activate, so returning clients pick up new assets within one
- *     navigation without a manual cache clear. `skipWaiting` is gated on a
- *     client message so an update never discards in-progress work mid-task.
+ * Updates (FR-027/028, issue #4017):
+ *   - Cache names are keyed by the build version, the `v` of this script's
+ *     address, which `PwaRegister` sets per build (`NEXT_PUBLIC_BUILD_ID`, else
+ *     Next's build id). A new build is a new address, so the browser installs a
+ *     new worker on the first page of it a visitor opens, and that worker fetches
+ *     the new offline page.
+ *   - On activate the worker keeps the asset cache of the build before it, for a
+ *     tab still open on that build, and drops every older cache.
+ *   - Where the worker in control was registered by pages that take an update
+ *     silently (`takeover=1` in its address), the new one takes over at once;
+ *     those pages never reload on their own. Behind a worker from before that, it
+ *     waits until the visitor accepts the update or closes the shop's tabs, as
+ *     the pages it controls reload when a new worker takes them over.
  *
  * Push (FR-021):
  *   - `push` shows a system notification; `notificationclick` focuses/opens the
@@ -31,13 +38,17 @@
  * Plain ES2020 — no bundler, no runtime dep. Themes can replace this file.
  */
 
-// Replaced with the storefront build id at registration time (?v=<buildId>);
-// falls back to a static string so the file is valid standalone.
-const VERSION = (new URL(self.location.href).searchParams.get('v')) || 'v1';
+// The build version, from the registration address (`?v=<build>`); `v1` for an address without one,
+// which is what every worker registered before issue #4017 was keyed by.
+const VERSION = versionOf(self.location.href);
 // Not `b2b-html-*`, the name of earlier workers: whatever they kept goes on activate,
 // also where the build id stayed the same.
 const PAGE_CACHE = `b2b-pages-${VERSION}`;
 const ASSET_CACHE = `b2b-assets-${VERSION}`;
+const ASSET_CACHE_PREFIX = 'b2b-assets-';
+// Holds, between install and activate, the version of the worker this one replaces.
+const META_CACHE = 'b2b-meta';
+const PREVIOUS_KEY = '/previous-version';
 const OFFLINE_URL = '/offline';
 const CONFIG_URL = '/pwa/config';
 const ANONYMOUS_PAGE_HEADER = 'x-storefront-anonymous-page';
@@ -65,7 +76,12 @@ async function refreshConfig() {
 
 async function purgeCaches() {
   const names = await caches.keys();
-  await Promise.all(names.filter((n) => n.startsWith('b2b-')).map((n) => caches.delete(n)));
+  // The meta cache holds no content, only which build an update replaces.
+  await Promise.all(names.filter((n) => n.startsWith('b2b-') && n !== META_CACHE).map((n) => caches.delete(n)));
+}
+
+function versionOf(scriptUrl) {
+  return new URL(scriptUrl).searchParams.get('v') || 'v1';
 }
 
 self.addEventListener('install', (event) => {
@@ -74,8 +90,14 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(PAGE_CACHE);
       // Pre-cache the offline fallback so it's available on the first offline visit.
       await cache.add(new Request(OFFLINE_URL, { credentials: 'same-origin' }));
-      // Do NOT skipWaiting automatically — wait for a client signal so an update
-      // never yanks the page mid-task (FR-028).
+      const active = self.registration.active;
+      if (!active) return;
+      const meta = await caches.open(META_CACHE);
+      await meta.put(PREVIOUS_KEY, new Response(versionOf(active.scriptURL)));
+      // Pages registered with `takeover=1` let a new worker take them over without a reload
+      // (FR-028): they offer one instead. Pages of a worker from before that reload when it
+      // happens, so behind such a worker this one waits for the visitor's signal.
+      if (new URL(active.scriptURL).searchParams.get('takeover') === '1') self.skipWaiting();
     })(),
   );
 });
@@ -83,12 +105,15 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Drop every cache of an earlier worker, whatever its version.
+      // Keep the assets of the build before, for a tab still open on it; drop every other cache
+      // of an earlier worker, whatever its version.
+      const meta = (await caches.has(META_CACHE)) ? await caches.open(META_CACHE) : null;
+      const previous = meta ? await meta.match(PREVIOUS_KEY) : undefined;
+      const keep = [PAGE_CACHE, ASSET_CACHE];
+      if (previous) keep.push(`${ASSET_CACHE_PREFIX}${await previous.text()}`);
       const names = await caches.keys();
       await Promise.all(
-        names
-          .filter((n) => n.startsWith('b2b-') && n !== PAGE_CACHE && n !== ASSET_CACHE)
-          .map((n) => caches.delete(n)),
+        names.filter((n) => n.startsWith('b2b-') && !keep.includes(n)).map((n) => caches.delete(n)),
       );
       await refreshConfig();
       await self.clients.claim();
@@ -185,11 +210,21 @@ self.addEventListener('notificationclick', (event) => {
 
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
+  const cached = (await cache.match(request)) || (await matchPreviousBuild(request, cacheName));
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok) cache.put(request, response.clone());
   return response;
+}
+
+/** A chunk of the build before, which a tab opened on it may still ask for and the server no longer has. */
+async function matchPreviousBuild(request, cacheName) {
+  const names = (await caches.keys()).filter((n) => n.startsWith(ASSET_CACHE_PREFIX) && n !== cacheName);
+  for (const name of names) {
+    const hit = await (await caches.open(name)).match(request);
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 async function networkFirstPage(event) {

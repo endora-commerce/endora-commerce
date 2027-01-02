@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, ArrowRight, Lock } from 'lucide-react';
-import type {
-  OrganizationMergeFieldCode,
-  OrganizationMergePreview,
-  OrganizationMergeView,
-  RecordMergeChoice,
+import {
+  MERGE_CONFLICT_UNRESOLVABLE,
+  type OrganizationMergeFieldCode,
+  type OrganizationMergePreview,
+  type OrganizationMergeView,
+  type RecordMergeChoice,
 } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
@@ -422,10 +423,12 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
                 ) : null}
                 {p.conflicts.map((c, i) => (
                   <p key={`c${i}`} className="text-xs text-muted-foreground">
-                    {own('merge.preview.conflict', {
-                      conflict: noticeMessage(translate, 'conflict', p.moduleId, c),
-                      resolution: c.resolution,
-                    })}
+                    {c.resolution === MERGE_CONFLICT_UNRESOLVABLE
+                      ? noticeMessage(translate, 'conflict', p.moduleId, c)
+                      : own('merge.preview.conflict', {
+                          conflict: noticeMessage(translate, 'conflict', p.moduleId, c),
+                          resolution: c.resolution,
+                        })}
                   </p>
                 ))}
                 {p.warnings.map((w, i) => (

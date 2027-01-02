@@ -20,7 +20,7 @@ import { CommandBus } from '@endora-commerce/platform/commands';
 import { expectNoAuditValues, type AuditSentinel } from '@endora-commerce/test-kit/audit';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
+import { sendQuoteDocument, type DocumentCommandDeps } from '../commands/document-template-commands.js';
 import { makeSupersedeQuoteRequestCommand } from '../commands/supersede-command.js';
 import { makeSetBaseQuoteChoiceCommand } from '../commands/base-quote-choice-command.js';
 import { makePrepareCustomerBasketCommand } from '../commands/quote-request-admin-commands.js';
@@ -225,26 +225,25 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     };
 
     await asAdmin(() =>
-      h.commandBus.run(
-        makeSendDocumentCommand(
-          {
-            quoteRequestId: quote.id,
-            sendId: randomUUID(),
-            salesChannelId: null,
-            language: 'en-US',
-            recipients: [S.email, S.emailFailed],
-            message: null,
-            roleLabel: null,
-            variables: {},
-            pdf: { templateId: null, templateName: null, fileName: 'QR-000470.pdf', bytes: Buffer.from('%PDF') },
-          } as never,
-          deps,
-        ),
+      sendQuoteDocument(
+        h.commandBus,
+        {
+          quoteRequestId: quote.id,
+          sendId: randomUUID(),
+          salesChannelId: null,
+          language: 'en-US',
+          recipients: [S.email, S.emailFailed],
+          message: null,
+          roleLabel: null,
+          variables: {},
+          pdf: { templateId: null, templateName: null, fileName: 'QR-000470.pdf', bytes: Buffer.from('%PDF') },
+        } as never,
+        deps,
       ),
     );
 
     expectNoAuditValues(h.entries, SENTINELS);
-    expect(h.entries[0]?.action).toBe('quote_request.send_document');
+    expect(h.entries.map((entry) => entry.action)).toEqual(['quote_request.send_document']);
     expect(h.entries[0]?.stateAfter).toMatchObject({ language: 'en-US', recipientCount: 1, failedRecipientCount: 1 });
     expectOnlyAllowedKeys(h.entries);
   });

@@ -1,10 +1,19 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ANONYMIZED_EMAIL_RECIPIENT,
+  type CustomerAccountReadPort,
   type EmailDeliveryAnonymizationPort,
+  type EmailDeliveryErasurePort,
   type EmailDeliveryMessageErasurePort,
+  type EmailSentAbout,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { erasureCaller, type AuditPort } from '@endora-commerce/platform/kernel';
+
+interface AnonymizeOnly {
+  readonly customerAccountId: string;
+  readonly field: string;
+  readonly ids: readonly string[];
+}
 
 /**
  * `email`'s step in the customer-account anonymisation sweep (issue #928),
@@ -38,18 +47,30 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly auditLog: AuditPort,
+    private readonly caller: typeof erasureCaller = erasureCaller,
   ) {}
 
-  async anonymizeForRecipient(recipient: string): Promise<number> {
+  /** With `only`, the records of mail about one of those records, or about that account. */
+  async anonymizeForRecipient(recipient: string, only?: AnonymizeOnly): Promise<number> {
     const address = recipient.trim().toLowerCase();
     // The marker is every anonymised record's recipient: asking for it would
     // re-scrub and re-audit them all.
     if (address === '' || address === ANONYMIZED_EMAIL_RECIPIENT) return 0;
-    return this.#scrub(`lower("recipient") = ?`, [address]);
+    if (only === undefined) return this.#scrub(`lower("recipient") = ?`, [address]);
+    const ids = ['null', ...only.ids.map(() => '?')].join(', ');
+    return this.#scrub(
+      `lower("recipient") = ? and ("context" ->> 'customerAccountId' = ? or "context" ->> ? in (${ids}))`,
+      [address, only.customerAccountId, only.field, ...only.ids],
+    );
   }
 
   async anonymizeForMessage(messageId: string): Promise<number> {
     if (messageId === '') return 0;
+    // An erasure pass reaches the messages of its own module only, by the name their ids begin with (issue #3915).
+    const moduleId = this.caller()?.moduleId;
+    if (moduleId !== undefined && !messageId.startsWith(`${moduleId}-`)) {
+      throw new Error(`[email] '${moduleId}' asked to clear the records of a message that is not its own; they stay.`);
+    }
     // A record already scrubbed holds the marker: it is not changed, nor audited, again.
     return this.#scrub(`"message_id" = ? and "recipient" <> ?`, [messageId, ANONYMIZED_EMAIL_RECIPIENT]);
   }
@@ -80,5 +101,27 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
       await em.flush();
       return changed.length;
     });
+  }
+}
+
+/**
+ * Issue #3915 — `emailDeliveryErasurePort`, which the erasure passes of other
+ * modules use; the contract is {@link EmailDeliveryErasurePort}'s.
+ */
+export class EmailDeliveryErasure implements EmailDeliveryErasurePort {
+  constructor(
+    private readonly accounts: Pick<CustomerAccountReadPort, 'findById' | 'findByEmail'>,
+    private readonly deliveries: Pick<EmailDeliveryAnonymizationService, 'anonymizeForRecipient'>,
+  ) {}
+
+  async anonymizeForAccount(customerAccountId: string, { recipient, about }: EmailSentAbout): Promise<number> {
+    const account = await this.accounts.findById(customerAccountId);
+    if (account?.anonymizedAt == null) {
+      throw new Error(`[email] the account ${customerAccountId} is not known to be anonymised; its e-mail records stay.`);
+    }
+    const address = recipient.trim().toLowerCase();
+    const holder = await this.accounts.findByEmail(address);
+    const another = holder !== null && holder.id !== customerAccountId && holder.deletedAt === null && holder.anonymizedAt === null;
+    return another ? 0 : this.deliveries.anonymizeForRecipient(address, { customerAccountId, ...about });
   }
 }

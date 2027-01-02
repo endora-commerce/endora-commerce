@@ -1118,3 +1118,20 @@ export interface ObjectStoragePort {
    */
   getForBackend(backend: ObjectStorageBackendCode): Promise<ObjectStore>;
 }
+
+/**
+ * Container name: `storedObjectErasurePort`. Owner: `assets_library`.
+ *
+ * Issue #3915 — what a module's erasure pass asks of the object store
+ * ({@link ObjectStoragePort}): delete one file the module stored itself. It is
+ * the whole reach of a pass there: no other module's file, no asset, no upload
+ * and no store handed out.
+ *
+ * Which module calls is the platform's to say (`erasureCaller()`), so it answers
+ * only within an erasure pass. A file is the module's when its locator begins
+ * with the module's id and a slash; any other is refused. One that is gone
+ * already counts as deleted.
+ */
+export interface StoredObjectErasurePort {
+  deleteOwn(object: { readonly backend: string; readonly locator: string }): Promise<void>;
+}

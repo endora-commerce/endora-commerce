@@ -256,7 +256,7 @@ An order's pieces are reserved when it is placed. **When the order is sent, they
 
 ### Settling the orders sent before the upgrade {#settling-sent-before-upgrade}
 
-Orders sent before 0.118.0 still hold their pieces as reserved, and *On hand* still counts them. The screen **Stock of orders sent before the upgrade** (`/orders/stock-settlement`) settles them once. It is not in the sidebar: the command palette finds it (*Settle stock of orders sent before the upgrade*), the *Sent, not yet taken off* figure in a product's *Inventory* tab links to it, and so does the notice beside **Take sent pieces off the stock** while such orders wait. It needs the **Manage stock and warehouses** permission (`inventory:write`); order numbers are shown only to roles that may also read orders. A settlement covers the orders of every customer, so an administrator who sees only some customers (a sales representative) is refused, and is not led there from the inventory tab or the notice. It works only while that switch is on and *Inventory* is on. Nothing is settled by itself.
+Orders sent before 0.118.0 still hold their pieces as reserved, and *On hand* still counts them. The screen **Stock of orders sent before the upgrade** (`/orders/stock-settlement`) settles them once. It is not in the sidebar: the command palette finds it (*Settle stock of orders sent before the upgrade*), the *Sent, not yet taken off* figure in a product's *Inventory* tab links to it, and so does the notice beside **Take sent pieces off the stock** while such orders wait. It needs the **Manage stock and warehouses** permission (`inventory:write`); order numbers are shown only to roles that may also read orders. A settlement covers the orders of every customer, so an administrator who sees only some customers (a sales representative) is refused, and is not led there from the inventory tab or the notice. It works only while that switch is on and *Inventory* is on. Nothing is settled by itself. Its dates are in the time zone of the default sales channel, set on that channel's page, and each time names its zone.
 
 **Prepare a preview.** Preparing writes no stock. For each sent order that still holds pieces, the preview decides one outcome per line, from the stock history since the order was sent:
 
@@ -474,9 +474,8 @@ in are deleted, whether or not their message went out. A daily pass (queue
 longer exist. The audit history gets one entry per account, with the number of requests only. A
 request of a guest, who gave only an e-mail address, stays.
 
-An account that is only deleted can still be restored, so its rows stay until it is anonymised. While
-this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
-lifecycle* guide.
+An account that is only deleted can still be restored, so its rows stay until it is anonymised. This
+also happens while the module is switched off: the platform then does it once a day.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

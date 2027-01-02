@@ -62,13 +62,14 @@ const IN_USE_CHANGE_ADAPTER = {
   pl: (code: string) =>
     `Nie można zmienić adaptera metody dostawy „${code}”: utworzono dla niej przesyłki przez adapter „flat_rate” (liczba: 1). Ustaw jej status na „nieaktywna” i utwórz nową metodę dla innego adaptera.`,
 };
+// The switched-off module by its name in the reader's language (issue #3998).
 const USAGE_UNKNOWN_DELETE = {
-  en: 'This delivery method cannot be deleted: the "shipments" module is switched off, so the platform cannot tell whether any shipment was created against it. Switch the module on and try again, or set the method\'s status to "inactive".',
-  pl: 'Nie można usunąć tej metody dostawy: moduł „shipments” jest wyłączony, więc platforma nie może ustalić, czy utworzono dla niej jakąkolwiek przesyłkę. Włącz ten moduł i spróbuj ponownie albo ustaw status metody na „nieaktywna”.',
+  en: 'This delivery method cannot be deleted: the "Shipments" module is switched off, so the platform cannot tell whether any shipment was created against it. Switch the module on and try again, or set the method\'s status to "inactive".',
+  pl: 'Nie można usunąć tej metody dostawy: moduł „Przesyłki” jest wyłączony, więc platforma nie może ustalić, czy utworzono dla niej jakąkolwiek przesyłkę. Włącz ten moduł i spróbuj ponownie albo ustaw status metody na „nieaktywna”.',
 };
 const USAGE_UNKNOWN_CHANGE_ADAPTER = {
-  en: 'The adapter of this delivery method cannot be changed: the "shipments" module is switched off, so the platform cannot tell whether any shipment was created against it. Switch the module on and try again, or create a new method for the other adapter.',
-  pl: 'Nie można zmienić adaptera tej metody dostawy: moduł „shipments” jest wyłączony, więc platforma nie może ustalić, czy utworzono dla niej jakąkolwiek przesyłkę. Włącz ten moduł i spróbuj ponownie albo utwórz nową metodę dla innego adaptera.',
+  en: 'The adapter of this delivery method cannot be changed: the "Shipments" module is switched off, so the platform cannot tell whether any shipment was created against it. Switch the module on and try again, or create a new method for the other adapter.',
+  pl: 'Nie można zmienić adaptera tej metody dostawy: moduł „Przesyłki” jest wyłączony, więc platforma nie może ustalić, czy utworzono dla niej jakąkolwiek przesyłkę. Włącz ten moduł i spróbuj ponownie albo utwórz nową metodę dla innego adaptera.',
 };
 
 describe('delivery-method delete guard — the count comes from `shipments`', () => {

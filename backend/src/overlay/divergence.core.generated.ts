@@ -36,6 +36,10 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "why": "the module's own side table, read only for a caller that names this module in `include`; without it the host's read answers exactly as core does"
       },
       {
+        "seam": "ctx.erasurePass",
+        "why": "the module's own erasure of anonymised customers' data, which the platform also runs while the module is off; a port its manifest does not declare is refused at composition"
+      },
+      {
         "seam": "ctx.fieldFormats",
         "why": "a validator for a format in the module's own namespace, which only a control the module itself declares can require"
       },

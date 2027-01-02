@@ -1,23 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { effectiveState } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
-import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
-import { runCustomerErasureJob as listsJob } from '../../../../packages/modules/shopping_lists/dist/backend/workers/customer-erasure-worker.js';
-import { runCustomerErasureJob as comparisonsJob } from '../../../../packages/modules/comparisons/dist/backend/workers/customer-erasure-worker.js';
-import { runCustomerErasureJob as analyticsJob } from '../../../../packages/modules/analytics/dist/backend/workers/customer-erasure-worker.js';
 
-const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const LONG_AGO = new Date(Date.now() - 3 * 365 * 24 * 60 * 60_000);
 
 /**
  * Issue #3942 — when the `customers` sweep anonymises an account, `shopping_lists` and `comparisons`
- * delete its lists and comparisons and `analytics` takes it off its events; their daily pass does the
- * same for accounts anonymised earlier or while the module was off. Nobody else's rows change.
+ * delete its lists and comparisons and `analytics` takes it off its events; their erasure pass does
+ * the same for the accounts they missed, also while the module is off (#3915). Nobody else's rows change.
  */
 describe('the lists, comparisons and events of an anonymised customer (#3942)', () => {
   let h: BackendServerHandle;
@@ -64,14 +59,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     left(owner: string): Promise<number>;
     /** Seeds what nobody's anonymisation concerns, and answers how much of it is there. */
     bystander(): Promise<() => Promise<number>>;
-    tick(): Promise<void>;
   }
-
-  const jobDeps = (module: string, service: string) => ({
-    isPresent: () => effectiveState.isPresent(module),
-    erasure: h.container.resolve(service) as never,
-    log: { warn: (_: unknown, message: string) => { throw new Error(message); } },
-  });
 
   const list = (owner: string) =>
     sql(
@@ -108,7 +96,6 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
         await list(other);
         return async () => (await count('shopping_lists where customer_account_id = ?', [other])) - (await orphanItems());
       },
-      tick: () => listsJob(jobDeps('shopping_lists', 'shoppingListsCustomerErasure')),
     },
     {
       module: 'comparisons',
@@ -121,7 +108,6 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
         await comparison(null, visitor);
         return () => count('comparisons where anonymous_token = ?', [visitor]);
       },
-      tick: () => comparisonsJob(jobDeps('comparisons', 'comparisonsCustomerErasure')),
     },
     {
       module: 'analytics',
@@ -135,7 +121,6 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
         await event(null, session);
         return () => count('analytics_events where session_id = ? and properties is not null', [session]);
       },
-      tick: () => analyticsJob(jobDeps('analytics', 'analyticsCustomerErasure')),
     },
   ];
 
@@ -168,7 +153,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
       expect(await sweep()).toBeGreaterThanOrEqual(1);
       expect(await subject.left(doomed)).toBe(0);
 
-      await runWithoutTenantContext(() => subject.tick());
+      await withModuleOff(subject.module, 'deactivated', () => runErasuresWhileOff(h));
       expect(await subject.left(live)).toBe(before);
       expect(await subject.left(restorable)).toBe(before);
       expect(await bystander()).toBe(1);
@@ -180,25 +165,23 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
       expect(audit).toEqual([{ object_type: 'customer_account', state_before: null, state_after: subject.after }]);
     });
 
-    it('deletes those of an account anonymised earlier at the next daily pass', async () => {
-      const earlier = await account(`earlier-${subject.module}`, LONG_AGO);
-      await sql('update customer_accounts set anonymized_at = now() where id = ?', [earlier]);
-      await subject.seed(earlier);
-      await runWithoutTenantContext(() => subject.tick());
-      expect(await subject.left(earlier)).toBe(0);
-    });
-
-    it.each(AXES)('while it is off (%s) they stay, and the first pass after its return deletes them', async (axis) => {
-      const missed = await account(`missed-${subject.module}-${axis}`, LONG_AGO);
-      await subject.seed(missed);
+    it('while it is off, the daily job deletes those of an account anonymised meanwhile and nothing else (#3915)', async () => {
+      const missed = await account(`missed-${subject.module}`, LONG_AGO);
+      const live = await account(`live-off-${subject.module}`);
+      const restorable = await account(`restorable-off-${subject.module}`, new Date());
+      for (const owner of [missed, live, restorable]) await subject.seed(owner);
       const seeded = await subject.left(missed);
-      await withModuleOff(subject.module, axis, async () => {
+      const bystander = await subject.bystander();
+      await withModuleOff(subject.module, 'deactivated', async () => {
         expect(await sweep()).toBeGreaterThanOrEqual(1);
-        await runWithoutTenantContext(() => subject.tick());
+        // The module does not hear the event.
         expect(await subject.left(missed)).toBe(seeded);
+        await runErasuresWhileOff(h);
+        expect(await subject.left(missed)).toBe(0);
       });
-      await runWithoutTenantContext(() => subject.tick());
-      expect(await subject.left(missed)).toBe(0);
+      expect(await subject.left(live)).toBe(seeded);
+      expect(await subject.left(restorable)).toBe(seeded);
+      expect(await bystander()).toBe(1);
     });
   });
 
@@ -208,7 +191,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     await event(busy, session, 1001);
     await sql('update customer_accounts set anonymized_at = now() where id = ?', [busy]);
     const before = await count('analytics_events', []);
-    await runWithoutTenantContext(() => analyticsJob(jobDeps('analytics', 'analyticsCustomerErasure')));
+    await withModuleOff('analytics', 'deactivated', () => runErasuresWhileOff(h));
     expect(await count('analytics_events', [])).toBe(before);
     expect(await count('analytics_events where customer_account_id = ? or session_id = ?', [busy, session])).toBe(0);
     const audit = await sql<{ state_after: { clearedEvents: number } }>(

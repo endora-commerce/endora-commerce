@@ -156,11 +156,18 @@ według `(message_id, subscription_id)`; martwe endpointy (`404`/`410`) są auto
 
 ### Aktualizacje service workera
 
-Nazwy pamięci podręcznej zawierają identyfikator buildu. Przy każdym wdrożeniu ustaw
-`NEXT_PUBLIC_BUILD_ID` (storefront) i `VITE_BUILD_ID` (panel). Service worker storefrontu nie wywołuje
-sam `skipWaiting` — `PwaRegister` pokazuje komunikat „dostępna nowa wersja” i aktywuje ją dopiero po
-kliknięciu użytkownika, więc aktualizacja nigdy nie przerywa trwającej pracy. Nowy worker przy
-aktywacji usuwa wszystko, co zachował poprzedni.
+Nazwy pamięci podręcznej zawierają identyfikator buildu. Storefront rejestruje swój worker pod
+`NEXT_PUBLIC_BUILD_ID`, jeśli wdrożenie je ustawia, a w przeciwnym razie pod identyfikatorem, który Next
+zapisał przy `next build`, więc każde wdrożenie instaluje nowy worker, a ten pobiera nową stronę offline.
+Przy każdym wdrożeniu ustaw `VITE_BUILD_ID` (panel).
+
+Nowy worker storefrontu zachowuje pamięć zasobów poprzedniego buildu, więc karta wciąż otwarta na tym
+buildzie dalej ładuje swoje skrypty, a wszystkie starsze pamięci usuwa. Przejmuje strony bez ich
+przeładowania: strona nowego buildu niczego nie potrzebuje, a karta poprzedniego buildu pokazuje
+komunikat „dostępna nowa wersja” i przeładowuje się dopiero po kliknięciu odwiedzającego, więc
+aktualizacja nigdy nie przerywa trwającej pracy. Za workerem zarejestrowanym przed 0.119.0, którego
+strony przeładowują się przy przejęciu, nowy worker czeka, aż odwiedzający przyjmie komunikat albo
+zamknie karty sklepu.
 
 ### Strony zachowywane na czas braku sieci
 
@@ -198,7 +205,8 @@ techniczna:
    powiadomienia push oraz wybierz, czy zmiany statusu zamówień i zapytań ofertowych mają
    powiadamiać klientów.
 3. Kliknij **Generate VAPID keys** (albo wywołaj `POST /api/v1/admin/pwa/vapid/generate`).
-4. Ustaw `NEXT_PUBLIC_BUILD_ID` / `VITE_BUILD_ID` w procesie wdrożenia.
+4. Ustaw `VITE_BUILD_ID` w procesie wdrożenia (oraz `NEXT_PUBLIC_BUILD_ID`, jeśli worker storefrontu
+   ma nosić własną etykietę wydania zamiast identyfikatora buildu Next).
 5. Przetestuj instalację i powiadomienia push przez HTTPS na urządzeniu.
 
 ## Po anonimizacji klienta {#anonymised-customers}
@@ -209,9 +217,8 @@ zanonimizowanych wcześniej i dla kont, które już nie istnieją. Historia audy
 konto, z samymi liczbami wierszy. Subskrypcja urządzenia, na którym nikt się nie zalogował, zostaje,
 podobnie jak wysłane wiadomości, które wskazują konto tylko przez jego identyfikator.
 
-Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
-moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
-*Cykl życia modułu*.
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Dzieje
+się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

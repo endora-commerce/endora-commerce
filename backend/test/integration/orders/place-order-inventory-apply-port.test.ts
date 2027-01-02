@@ -15,7 +15,6 @@ import {
   type OrderServiceNeighbourPorts,
 } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { StockAllocation } from '../../helpers/package-entities.js';
 import { StockLevel } from '../../helpers/package-entities.js';
@@ -71,7 +70,6 @@ describe('placeOrder — the stock reservation apply port, against a live transa
       neighbours: { ...orderServiceNeighbours(h.em), ...over },
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
     });
   }
 

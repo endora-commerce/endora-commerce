@@ -1,17 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { effectiveState } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
-import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
-import { runCustomerErasureJob as inventoryJob } from '../../../../packages/modules/inventory/dist/backend/workers/customer-erasure-worker.js';
-import { runCustomerErasureJob as mfaJob } from '../../../../packages/modules/mfa/dist/backend/workers/customer-erasure-worker.js';
-import { runCustomerErasureJob as pwaJob } from '../../../../packages/modules/pwa/dist/backend/workers/customer-erasure-worker.js';
 
-const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const LONG_AGO = new Date(Date.now() - 3 * 365 * 24 * 60 * 60_000);
 
 /**
@@ -63,14 +58,7 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
     left(owner: string): Promise<number>;
     /** Seeds what nobody's anonymisation concerns, and answers how much of it is there. */
     bystander(): Promise<() => Promise<number>>;
-    tick(): Promise<void>;
   }
-
-  const jobDeps = (module: string) => ({
-    isPresent: () => effectiveState.isPresent(module),
-    erasure: h.container.resolve(`${module}CustomerErasure`) as never,
-    log: { warn: (_: unknown, message: string) => { throw new Error(message); } },
-  });
 
   const request = (owner: string | null, email: string) =>
     sql(
@@ -103,7 +91,6 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
         await request(null, email);
         return () => count('availability_notifications where email = ?', [email]);
       },
-      tick: () => inventoryJob(jobDeps('inventory')),
     },
     {
       module: 'mfa',
@@ -132,7 +119,6 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
         await identity('admin', admin);
         return () => count('mfa_social_identities where subject_id = ?', [admin]);
       },
-      tick: () => mfaJob(jobDeps('mfa')),
     },
     {
       module: 'pwa',
@@ -156,7 +142,6 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
         const [row] = await device(null);
         return () => count('push_subscriptions where id = ?', [row!.id]);
       },
-      tick: () => pwaJob(jobDeps('pwa')),
     },
   ];
 
@@ -191,7 +176,7 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
       expect(await sweep()).toBeGreaterThanOrEqual(1);
       expect(await subject.left(doomed)).toBe(0);
 
-      await runWithoutTenantContext(() => subject.tick());
+      await withModuleOff(subject.module, 'deactivated', () => runErasuresWhileOff(h));
       expect(await subject.left(live)).toBe(before);
       expect(await subject.left(restorable)).toBe(before);
       expect(await bystander()).toBe(1);
@@ -203,25 +188,23 @@ describe('the rows of an anonymised customer in inventory, mfa and pwa (#3935)',
       expect(audit).toEqual([{ object_type: 'customer_account', state_before: null, state_after: subject.after }]);
     });
 
-    it('deletes those of an account anonymised earlier at the next daily pass', async () => {
-      const earlier = await account(`earlier-${subject.module}`, LONG_AGO);
-      await sql('update customer_accounts set anonymized_at = now() where id = ?', [earlier]);
-      await subject.seed(earlier);
-      await runWithoutTenantContext(() => subject.tick());
-      expect(await subject.left(earlier)).toBe(0);
-    });
-
-    it.each(AXES)('while it is off (%s) they stay, and the first pass after its return deletes them', async (axis) => {
-      const missed = await account(`missed-${subject.module}-${axis}`, LONG_AGO);
-      await subject.seed(missed);
+    it('while it is off, the daily job deletes those of an account anonymised meanwhile and nothing else (#3915)', async () => {
+      const missed = await account(`missed-${subject.module}`, LONG_AGO);
+      const live = await account(`live-off-${subject.module}`);
+      const restorable = await account(`restorable-off-${subject.module}`, new Date());
+      for (const owner of [missed, live, restorable]) await subject.seed(owner);
       const seeded = await subject.left(missed);
-      await withModuleOff(subject.module, axis, async () => {
+      const bystander = await subject.bystander();
+      await withModuleOff(subject.module, 'deactivated', async () => {
         expect(await sweep()).toBeGreaterThanOrEqual(1);
-        await runWithoutTenantContext(() => subject.tick());
+        // The module does not hear the event.
         expect(await subject.left(missed)).toBe(seeded);
+        await runErasuresWhileOff(h);
+        expect(await subject.left(missed)).toBe(0);
       });
-      await runWithoutTenantContext(() => subject.tick());
-      expect(await subject.left(missed)).toBe(0);
+      expect(await subject.left(live)).toBe(seeded);
+      expect(await subject.left(restorable)).toBe(seeded);
+      expect(await bystander()).toBe(1);
     });
   });
 });

@@ -21,12 +21,20 @@ import {
  *
  * DB-backed loader + admin CRUD for the configurable lifecycle. Builds an
  * immutable `OrderStatusGraph` from `order_statuses` + `order_status_transitions`
- * and caches it in-process; every mutation invalidates the cache. (Cross-process
- * invalidation via the Redis lifecycle channel is a follow-up; a single backend
- * process is correct today.)
+ * and caches it in-process; every mutation invalidates the cache.
  *
- * `OrderStatusRegistry` (features 034/035) can delegate `has()`/`list()` here so
- * payment/shipment `statusOn*` references validate against the configurable set.
+ * **Nothing invalidates it across processes.** The platform's cross-process
+ * invalidation is a Redis channel per cache, and this graph has none, so a
+ * status or an edge added in the server process is not in a worker's cached
+ * graph until that worker reads it again. Every decision that would *refuse*
+ * because a status or an edge seems missing therefore asks
+ * {@link reloadGraph} first, once (issue #3976): applying a status
+ * (`order-status-outcome.ts`), the pending status of a placed order, and the
+ * statuses a payment or delivery method is checked against. A graph that
+ * allows what is asked is acted on as cached.
+ *
+ * Payment and delivery methods' `statusOn*` references are validated against
+ * the same graph, through `OrderReadPort.listStatusDefinitions` (issue #3976).
  */
 export class OrderStatusGraphService {
   private cached: OrderStatusGraph | null = null;
@@ -84,7 +92,17 @@ export class OrderStatusGraphService {
     return graph;
   }
 
-  /** True when `code` is a configured status — for the OrderStatusRegistry port. */
+  /**
+   * Read the graph again, past the cache, and keep what was read (issue
+   * #3976). For a status or an edge the cached graph lacks, before anything is
+   * refused because of it: another process may have added it.
+   */
+  async reloadGraph(): Promise<OrderStatusGraph> {
+    this.invalidate();
+    return this.loadGraph();
+  }
+
+  /** True when `code` is a configured status. */
   async hasStatus(code: string): Promise<boolean> {
     return (await this.loadGraph()).has(code);
   }
