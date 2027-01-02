@@ -28,6 +28,7 @@ import type { CartApprovalLimitService } from './cart-approval-limit-service.js'
 import type { AutomaticCartApproval } from './cart-approval-valuation.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 import { stageCartHistory } from './cart-audit-service.js';
+import { CONNECTIONS_HELD, ConnectionTurns } from './connection-turns.js';
 
 /**
  * `cartPlacementApplyPort` — the basket half of order placement, run on the
@@ -74,7 +75,13 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
     /** Whether the Organization's approval limit covers the basket (`specs/225-cart-approval-limit/`). */
     private readonly approvalLimit?: Pick<CartApprovalLimitService, 'approvalWithin'>,
+    /** The process's one queue, shared with the conversions of a cart. */
+    private readonly turns: ConnectionTurns = new ConnectionTurns(),
   ) {}
+
+  inTurn<T>(place: () => Promise<T>): Promise<T> {
+    return this.turns.run(CONNECTIONS_HELD.placement, place);
+  }
 
   async awaitsApproval(
     input: Parameters<CartPlacementApplyPort['awaitsApproval']>[0],

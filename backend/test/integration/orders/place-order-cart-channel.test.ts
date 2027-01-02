@@ -153,6 +153,7 @@ describe('order placement — the basket of the order’s channel', () => {
     const neighbours = orderServiceNeighbours(h.em);
     const realPlacement = neighbours.cartPlacementApply;
     const forced: typeof realPlacement = {
+      inTurn: (place) => place(),
       readActiveForPlacement: (em, ctx) =>
         realPlacement.readActiveForPlacement(em, { ...ctx, salesChannelId: fx.a.id }),
       closeForOrder: (em, input) => realPlacement.closeForOrder(em, input),
