@@ -73,9 +73,14 @@ i kończy się kodem `0`:
    `ioredis`, jeśli jest niższy niż zadeklarowany przez nową platformę. Zobacz
    [MikroORM i ioredis](#mikro-orm-and-ioredis).
 4. W każdym `pnpm-lock.yaml` usuwa wpisy, które wskazują pakiet wydania w innej wersji, żeby pnpm
-   rozwiązał je ponownie — także peery, które zainstalował sam.
-5. Uruchamia `pnpm install` i `pnpm run setup` w instancji, a potem `pnpm install` w repozytorium
-   storefrontu. Każde polecenie jest wypisywane, zanim się wykona.
+   rozwiązał je ponownie — także peery, które zainstalował sam. To samo robi z biblioteką
+   zewnętrzną, która jest starsza, niż potrzebuje wydanie. Zobacz
+   [Biblioteki, których potrzebuje wydanie](#libraries-the-release-needs).
+5. Uruchamia `pnpm install --no-frozen-lockfile` i `pnpm run setup` w instancji, a potem tę samą
+   instalację w repozytorium storefrontu. Każde polecenie jest wypisywane przed uruchomieniem. Dzięki tej
+   fladze polecenie działa także w pipeline, gdzie pnpm domyślnie odmawia zmiany `pnpm-lock.yaml`.
+   Polecenie wykonuje wydanie, z którego wychodzisz: z `0.118.x` lub starszego w pipeline wpisz
+   `CI=false pnpm run upgrade`.
 
 Jeśli instancja jest już w żądanej wersji, polecenie to mówi i niczego nie zmienia.
 
@@ -94,6 +99,25 @@ wydania te zakresy nadal zmieniasz ręcznie.
 - Zakres, którego polecenie nie umie porównać — `>=6`, tag, `file:` — zatrzymuje aktualizację, zanim
   cokolwiek zostanie zapisane. Komunikat mówi, jaki zakres wpisać zamiast niego.
 - Jeśli rejestr nie odpowiada, aktualizacja też zatrzymuje się, zanim cokolwiek zapisze.
+
+### Biblioteki, których potrzebuje wydanie {#libraries-the-release-needs}
+
+Pakiet wydania może potrzebować biblioteki, której Twoja instancja nigdy nie deklarowała, na
+przykład `web-push`. pnpm instaluje taką bibliotekę sam i potem trzyma jej wersję, nawet gdy nowe
+wydanie potrzebuje późniejszej. Od wydania `0.119.0` polecenie się tym zajmuje:
+
+- **Biblioteka, której nie deklarujesz**, instaluje się ponownie w wersji potrzebnej wydaniu. Każda
+  jest w wyniku i w podglądzie `--dry-run`, razem z pakietem, który jej potrzebuje.
+- **Biblioteka, którą któryś z Twoich plików `package.json` deklaruje zbyt nisko**, zatrzymuje
+  aktualizację, zanim cokolwiek zostanie zapisane. Komunikat podaje plik, zakres i polecenie, które
+  to poprawia. Tak samo jest z wpisem w `overrides` albo w katalogu pnpm, który trzyma bibliotekę
+  w starszej wersji.
+- Zainstalowane biblioteki są sprawdzane jeszcze raz po `pnpm install`, **przed** budowaniem
+  i migracjami. Jeśli któraś nadal jest za stara, aktualizacja zatrzymuje się w tym miejscu, a baza
+  danych pozostaje bez zmian.
+
+Ostatnie sprawdzenie wykonuje wydanie, **na które** przechodzisz, więc działa ono także przy
+aktualizacji z wydania starszego niż `0.119.0`.
 
 ### Czego nie rusza
 
@@ -126,9 +150,8 @@ cd ../my-shop-storefront && pnpm run build && pnpm run start
 
 Zaloguj się i otwórz **Modules** (`/platform/modules`), żeby sprawdzić, że lista się wczytuje.
 
-Jeśli po aktualizacji pnpm zgłasza *unmet peer* dla pakietu zewnętrznego, nowe wydanie podniosło
-zakres, który Twój `package.json` wciąż ma niższy. Podnieś go tam do zakresu podanego
-w ostrzeżeniu i uruchom `pnpm install`.
+Jeśli pnpm zgłasza *unmet peer* dla pakietu zewnętrznego, zobacz
+[Biblioteki, których potrzebuje wydanie](#libraries-the-release-needs).
 
 ### Dodawanie modułu, który jest nowy w wydaniu {#adding-a-new-module}
 

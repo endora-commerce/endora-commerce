@@ -111,6 +111,8 @@ const DOCS_PUBLICATION_JOBS = readWorkflowJobs(workflowSource('publish-docs.yml'
  * host-wide rules below reach it.
  */
 const BACKEND_SUITE_JOBS = readWorkflowJobs(workflowSource('backend-suite.yml'));
+/** The upgrade of an instance from npm (issue #4027). It ports nothing; GitLab never ran it. */
+const INSTANCE_UPGRADE_JOBS = readWorkflowJobs(workflowSource('acceptance-instance-upgrade.yml'));
 
 /** The five of window §3.1, named as both hosts name them. */
 const FLOOR = [
@@ -159,10 +161,12 @@ describe('the floor parsed a population that looks like both hosts', () => {
     // in a `master`-only image stage, so it ports nothing, and it is held by
     // `test/unit/ci/storefront-themes-gate.test.ts`. `issue-self-assign.yml` is
     // contributor self-assignment (`/take`, `/drop`), not a gate, and is held by
-    // `test/unit/ci/issue-self-assign.test.ts`.
+    // `test/unit/ci/issue-self-assign.test.ts`. `acceptance-instance-upgrade.yml` upgrades an
+    // instance installed from npm (issue #4027); `gate-coverage.test.ts` holds that it runs.
     // All are listed so that any new workflow still has to be named here by
     // whoever adds it.
     expect(WORKFLOW_FILES).toEqual([
+      'acceptance-instance-upgrade.yml',
       'acceptance-instance.yml',
       'acceptance-package-schema.yml',
       'acceptance-public.yml',
@@ -189,6 +193,7 @@ describe('the floor parsed a population that looks like both hosts', () => {
       'acceptance:storefront-scaffold',
     ]);
     expect(DOCS_PUBLICATION_JOBS).toHaveLength(2);
+    expect(INSTANCE_UPGRADE_JOBS.map((job) => job.name)).toEqual(['acceptance:instance-upgrade']);
     // The shards, the deployment overlays and the per-tree-root organizations run (177).
     expect(BACKEND_SUITE_JOBS).toHaveLength(3);
     expect(QUALITY_JOBS.map((job) => job.name)).toEqual([...FLOOR]);
@@ -244,6 +249,7 @@ describe('the ported jobs are given what their scripts need', () => {
     ...TRANCHE_ONE_JOBS,
     ...DOCS_PUBLICATION_JOBS,
     ...BACKEND_SUITE_JOBS,
+    ...INSTANCE_UPGRADE_JOBS,
   ]) {
     it(`holds for \`${job.name ?? job.id}\``, () => {
       const first = job.runLines.findIndex(runsWorkspaceCode);
@@ -334,6 +340,7 @@ describe('the workflows run on hosted runners, at the node version GitLab names'
       ...TRANCHE_ONE_JOBS,
       ...DOCS_PUBLICATION_JOBS,
       ...BACKEND_SUITE_JOBS,
+      ...INSTANCE_UPGRADE_JOBS,
     ]
       .filter((job) => !/^\s{4}permissions:\s*$/m.test(job.body))
       .map((job) => job.name ?? job.id);
