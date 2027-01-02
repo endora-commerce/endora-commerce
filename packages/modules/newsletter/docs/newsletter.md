@@ -193,8 +193,15 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   and is not offered when there are none. The module comes with
   `newsletter_default_header` and `newsletter_default_footer`.
 - **Unsubscribe link** — an email whose content holds no unsubscribe link gets a
-  line with one at its end, in Polish when the campaign or automation is in
-  Polish, otherwise in English. The preview shows it. The page the link opens
+  line with one at its end, in the language of the campaign or automation. Its
+  words, and those of the default footer, are the `core` texts
+  `emailComponents.newsletterFooter.reason` and
+  `emailComponents.defaultFooter.unsubscribe`: change them on the Translations
+  screen, for one sales channel if needed. A campaign without a sales channel uses
+  the wording set for all sales channels, and every email of one campaign has, as
+  a rule, the same words, also when they are changed while it goes out. English fills a language that is not
+  translated or not switched on. The preview shows them, with the wording set for
+  all sales channels. The page the link opens
   is in the language of the email, when the subscriber's channel has it.
 - **Unsubscribe button of the mail program** — every campaign and automation email
   carries `List-Unsubscribe` and `List-Unsubscribe-Post`, so a mail program can offer
@@ -509,10 +516,10 @@ what the dialog asks about: the active and pending ones the account owns
 (`owned`), and the one with its address that belongs to nobody (`sameAddress`). A subscription
 whose address another account has verified since is in the `owned` of that account.
 
-The newsletter hears an anonymisation as it happens. For one that happens while
-the newsletter is switched off, see *Personal data in a switched-off module* in
-the *Module lifecycle* guide; here the pass is a daily check, which also deletes
-the subscribers of accounts that no longer exist. **The first daily check after
+The newsletter hears an anonymisation as it happens. A daily check deletes the
+subscribers of accounts whose anonymisation it missed, and of accounts that no
+longer exist. While the newsletter is switched off, the platform does the same
+once a day; expired sign-ups wait until it is on again. **The first daily check after
 upgrading to this version also deletes the subscribers of accounts anonymised
 before it** — they kept their addresses until now. That cannot be undone, and is
 what the GDPR asks for.
@@ -566,7 +573,9 @@ customer accounts (see *Proofs of e-mail consents* in the Customer accounts modu
   *Transactional e-mails*; it cannot be switched off.
 - **The notice leaves no address behind.** It waits in the newsletter's queue of notices
   only until it is sent or given up; then it is removed from there, and its entries in the
-  e-mail delivery log keep no address, subject or error text.
+  e-mail delivery log keep no address, subject or error text. While the newsletter is switched
+  off nothing is sent: a subscriber deleted then gets no notice, and the notices still waiting
+  are removed by the daily job.
 
 An operator's delete of a subscriber whose customer account still exists keeps the
 proof of the subscriber's consents only; the account's own consents stay on the account.

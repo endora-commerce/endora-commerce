@@ -1,8 +1,9 @@
 import type { ReactNode, RefObject } from 'react';
 import { ConfirmWithChoicesDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
+import { moduleName } from '../merge/merge-view.js';
 
 export interface RemoveMemberDialogProps {
   readonly organizationId: string;
@@ -30,6 +31,7 @@ export function RemoveMemberDialog({
 }: RemoveMemberDialogProps): ReactNode {
   const t = useTranslation('core');
   const own = useTranslation('organizations');
+  const { t: translate } = useTranslationContext();
   const { email } = member;
   return (
     <ConfirmWithChoicesDialog
@@ -46,10 +48,11 @@ export function RemoveMemberDialog({
         message: own('members.remove.partial.message'),
         failed: (label, reason) => own('members.remove.partial.failed', { label, reason }),
       }}
+      // Issue #3998 — each module by the name the Modules screen shows; its id only when no bundle names it.
       questionsMissing={(modules) =>
         modules === null
           ? own('members.remove.questionsLate')
-          : own('members.remove.questionsMissing', { modules: modules.join(', ') })
+          : own('members.remove.questionsMissing', { modules: modules.map((id) => moduleName(translate, id)).join(', ') })
       }
       actionLabel={own('members.remove.part')}
       action={() =>

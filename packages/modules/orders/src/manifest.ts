@@ -1022,6 +1022,9 @@ export const manifest = defineModuleManifest({
       keywords: ['stock', 'settle', 'sent', 'reserved', 'upgrade'],
       keywordsKey: 'actions.stockSettlement.keywords',
       weight: 226,
+      // Issue #3964 — every route of the screen refuses an administrator who sees only some
+      // customers (`STOCK_SETTLEMENT_SCOPE_REFUSED`), so the palette does not offer it to them.
+      audience: 'all-customers',
     },
   ],
   /**

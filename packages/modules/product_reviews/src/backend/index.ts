@@ -190,6 +190,14 @@ export function registerModule(ctx: ModuleContext): void {
   // logged and fails nothing. The erasure grant (`specs/189-command-middleware/` D-296.13) is closed
   // over by the erasure service and never registered.
   const erasure = ctx.erasureGrant(PRODUCT_REVIEW_ERASE_PERSONAL_DATA_ACTION);
+  // Issue #3915 — the maintenance run runs it while the module is on, the platform's daily job while it is off.
+  const erasurePass = ctx.erasurePass({
+    id: 'reviews',
+    scopeReason: PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
+    hasWork: () => ctx.cradle<ProductReviewsCradle>().productReviewsErasureService.hasWork(),
+    accounts: (page) => ctx.cradle<ProductReviewsCradle>().productReviewsErasureService.accounts(page),
+    erase: (customerAccountId) => ctx.cradle<ProductReviewsCradle>().productReviewsErasureService.erase(customerAccountId),
+  });
   ctx.di.register({
     productReviewsStorefrontRevalidator: ctx
       .asFunction(
@@ -211,11 +219,10 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     productReviewsErasureService: ctx
       .asFunction(
-        ({ emFactory, commandBus, productReviewsPorts, productReviewsStorefrontRevalidator }: ProductReviewsCradle) =>
+        ({ emFactory, commandBus, productReviewsStorefrontRevalidator }: ProductReviewsCradle) =>
           new ReviewErasureService({
             emFactory,
             commandBus,
-            customerAccounts: productReviewsPorts.customerAccounts,
             revalidator: productReviewsStorefrontRevalidator,
             erasure,
           }),
@@ -552,7 +559,7 @@ export function registerModule(ctx: ModuleContext): void {
 
   // --- Erasure (FR-070) ----------------------------------------------------------------------------
   // Erased within the step that anonymised the account. A failure is the bus's to log and never fails
-  // that step; `ctx.subscribe` stops the subscriber with the module. The maintenance run catches both.
+  // that step; `ctx.subscribe` stops the subscriber with the module. The erasure pass catches both.
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
     const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
     await ctx.cradle<ProductReviewsCradle>().productReviewsErasureService.eraseForAccount(customerAccountId);
@@ -564,7 +571,6 @@ export function registerModule(ctx: ModuleContext): void {
     productReviewsMaintenanceDeps: ctx
       .asFunction(
         ({
-          productReviewsErasureService,
           productReviewsRatingSummaryService,
           productReviewsRetentionService,
           productReviewsStorefrontRevalidator,
@@ -585,11 +591,7 @@ export function registerModule(ctx: ModuleContext): void {
           });
           return {
             isPresent: () => effectiveState.isPresent('product_reviews'),
-            erasure: {
-              scopeReason: PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
-              hasWork: () => productReviewsErasureService.hasWork(),
-              run: () => productReviewsErasureService.reconcile(),
-            },
+            erasure: erasurePass,
             drift: {
               scopeReason: PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
               hasWork: () => productReviewsRatingSummaryService.hasWork(),

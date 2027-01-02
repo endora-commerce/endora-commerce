@@ -640,6 +640,96 @@ describe('website rule (spec 202, T056)', () => {
       expect(current.status, JSON.stringify(current.body)).toBe(202);
     });
 
+    describe('a write evaluated under an earlier version of the rule (issue #3649)', () => {
+      /** A channel on BLUE, and a change to RED to confirm while something else runs. */
+      async function onBlue(prefix: string): Promise<{ channel: string; ruleId: string; blue: string }> {
+        const channel = await createChannel(h, prefix);
+        const blue = await createProduct(h, { color: 'blue' });
+        const rule = await createRule();
+        await confirmAndApply(await readyPreview({ kind: 'attach', productRuleId: rule.id, salesChannelIds: [channel] }));
+        expect(await isMember(h, channel, blue)).toBe(true);
+        return { channel, ruleId: rule.id, blue };
+      }
+
+      /** The product takes the colour of another; no event, so nothing marks it. */
+      const recolour = (productId: string, like: string) =>
+        h.orm.em
+          .fork()
+          .getConnection()
+          .execute(`update "products" set "attribute_values" = (select "attribute_values" from "products" where "id" = ?) where "id" = ?`, [like, productId]);
+
+      /** A pass's fence that confirms `change` before the first batch of the pass writes. */
+      function confirming(change: string) {
+        const state = { confirmed: false };
+        const assertCurrent = async (): Promise<void> => {
+          if (state.confirmed) return;
+          state.confirmed = true;
+          expect((await confirm(change)).status).toBe(202);
+        };
+        return { state, fence: { assertCurrent } };
+      }
+
+      it('the hourly check adds and removes nothing by the conditions it read before the change', async () => {
+        const { channel, ruleId, blue } = await onBlue('wr-old-hourly');
+        const added = await createProduct(h, { color: 'blue' });
+        const red = await createProduct(h, { color: 'red' });
+        await recolour(blue, red);
+        // Under BLUE `added` joins and the product that turned red leaves; under RED neither moves,
+        // so the snapshot has a row for neither and nothing but the check could write them.
+        const change = await readyPreview({ kind: 'change', productRuleId: ruleId, definition: RED });
+        const moved = (await previewChanges(h, change)).map((row) => row.split(':')[1]);
+        expect(moved).toContain(red);
+        expect(moved).not.toContain(added);
+        expect(moved).not.toContain(blue);
+
+        const { state, fence } = confirming(change);
+        const { events, stop } = recordMembershipEvents(h);
+        try {
+          await websiteRulesFenced(h).reconcileAll(fence);
+        } finally {
+          stop();
+        }
+        expect(state.confirmed).toBe(true);
+        expect(await isMember(h, channel, red)).toBe(true);
+        expect(await isMember(h, channel, added)).toBe(false);
+        expect(await isMember(h, channel, blue)).toBe(true);
+        // Nor for a moment in between.
+        expect(events.filter((e) => e.channelId === channel && [added, blue].includes(e.entityId))).toEqual([]);
+      });
+
+      it('a marked product is evaluated again under the new conditions, not forgotten', async () => {
+        const { channel, ruleId } = await onBlue('wr-old-marked');
+        const red = await createProduct(h, { color: 'red' });
+        const turnsRed = await createProduct(h, { color: 'green' });
+        const change = await readyPreview({ kind: 'change', productRuleId: ruleId, definition: RED });
+        // After the snapshot: one product that only BLUE selects, and one that only RED does.
+        const added = await createProduct(h, { color: 'blue' });
+        await recolour(turnsRed, red);
+        await websiteRules(h).markProducts([added, turnsRed]);
+
+        const { state, fence } = confirming(change);
+        await websiteRulesFenced(h).evaluateMarked(fence);
+        expect(state.confirmed).toBe(true);
+        expect(await isMember(h, channel, added)).toBe(false);
+        expect(await isMember(h, channel, turnsRed)).toBe(true);
+      });
+
+      it('the snapshot of a change that another change followed writes nothing', async () => {
+        const { channel, ruleId, blue } = await onBlue('wr-old-snapshot');
+        const red = await createProduct(h, { color: 'red' });
+        const toRed = await readyPreview({ kind: 'change', productRuleId: ruleId, definition: RED });
+        expect((await confirm(toRed)).status).toBe(202);
+        const back = await readyPreview({ kind: 'change', productRuleId: ruleId, definition: BLUE });
+        expect((await confirm(back)).status).toBe(202);
+
+        expect(await websiteRules(h).applyPreview(toRed)).toEqual({ applied: 0 });
+        expect(await previewChanges(h, toRed)).toEqual([]);
+        await websiteRules(h).applyPreview(back);
+        expect(await isMember(h, channel, red)).toBe(false);
+        expect(await isMember(h, channel, blue)).toBe(true);
+      });
+    });
+
     it('detach keeps the membership, clears the channel’s admissions and ungoverns the channel (FR-058)', async () => {
       const channel = await createChannel(h, 'wr-detach');
       const blue = await createProduct(h, { color: 'blue' });

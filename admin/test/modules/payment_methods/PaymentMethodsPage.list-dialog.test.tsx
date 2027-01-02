@@ -446,3 +446,41 @@ describe('payment methods — the list comes first (SALES-18)', () => {
     });
   });
 });
+
+/**
+ * Issue #3998 — the note under a method whose adapter's module is off names
+ * that module the way the Modules screen does (`module.name` in its own
+ * bundle), and by its id only when no bundle names it.
+ */
+describe('payment methods — the module an unavailable method waits for, by name (issue #3998)', () => {
+  const bundles = BUNDLE as Record<string, Record<string, string>>;
+  const unavailable = (code: string, ownerModule: string): Record<string, unknown> => ({
+    ...row(code),
+    adapter: `${ownerModule}_card`,
+    availability: {
+      ownerModule,
+      available: false,
+      ownerPresence: {
+        id: ownerModule,
+        present: false,
+        platformState: 'installed',
+        activated: false,
+        deactivatable: true,
+        nonDeactivatableReason: null,
+      },
+    },
+  });
+
+  it('names a switched-off module by its name, and one no bundle names by its id', async () => {
+    bundles['stripe'] = { 'module.name': 'Stripe payments' };
+    try {
+      list.mockResolvedValue([unavailable('card', 'stripe'), unavailable('legacy', 'gone_gateway')]);
+      await mount();
+
+      expect(await screen.findByText('The "Stripe payments" module is switched off.')).toBeInTheDocument();
+      expect(screen.getByText('The "gone_gateway" module is switched off.')).toBeInTheDocument();
+    } finally {
+      delete bundles['stripe'];
+    }
+  });
+});

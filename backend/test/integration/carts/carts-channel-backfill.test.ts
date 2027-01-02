@@ -27,6 +27,7 @@ describe('carts — channel backfill (M3)', () => {
   let h: BackendServerHandle;
   let defaultId: string;
   let otherId: string;
+  const baskets: string[] = [];
 
   async function runMigration(): Promise<void> {
     const em = h.em();
@@ -64,6 +65,7 @@ describe('carts — channel backfill (M3)', () => {
       salesChannelId: input.salesChannelId ?? null,
     });
     await em.persist(cart).flush();
+    baskets.push(cart.id);
     return cart.id;
   }
 
@@ -85,6 +87,8 @@ describe('carts — channel backfill (M3)', () => {
   });
 
   afterAll(async () => {
+    // One of them is two days idle, and the abandonment sweep of another file would find it.
+    if (h) await h.em().execute('delete from "carts" where "id" = any(?::uuid[])', [`{${baskets.join(',')}}`]);
     await teardownBackendServer(h);
   });
 

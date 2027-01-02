@@ -3362,6 +3362,7 @@
   "translations.import.finding.surfaceUnknown": "The surface must be platform or storefront, as the exported file names it.",
   "emailComponents.defaultFooter.reason": "This is an automatic message from our store.",
   "emailComponents.defaultFooter.unsubscribe": "Unsubscribe",
+  "emailComponents.newsletterFooter.reason": "You receive this e-mail because this address is subscribed to our newsletter.",
   "emailComponents.orderSummary.column.sku": "SKU",
   "emailComponents.orderSummary.column.item": "Item",
   "emailComponents.orderSummary.column.qty": "Qty",

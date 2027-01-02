@@ -60,6 +60,7 @@ function deps(overrides: Partial<RetentionSweepDeps> = {}): RetentionSweepDeps {
   return {
     isPresent: () => true,
     sweeper: { hasWork: vi.fn(async () => true), sweep: vi.fn(async () => swept) },
+    erasure: { runOnce: vi.fn(async () => 'idle' as const) },
     log: logger(),
     ...overrides,
   };
@@ -84,6 +85,19 @@ describe('customer_notifications retention sweep — one tick', () => {
     expect(scope.entered).toEqual([]);
   });
 
+  it('runs the erasure pass on every tick, with the tick’s clock, before the sweep asks', async () => {
+    const order: string[] = [];
+    const runOnce = vi.fn(async () => {
+      order.push('erasure');
+      return 'done' as const;
+    });
+    await runRetentionSweepTick(
+      deps({ erasure: { runOnce }, now: () => new Date(0), sweeper: { hasWork: async () => (order.push('question'), false), sweep: async () => swept } }),
+    );
+    expect(runOnce).toHaveBeenCalledWith(new Date(0));
+    expect(order).toEqual(['erasure', 'question']);
+  });
+
   it('a busy tick enters the system scope once and sweeps inside it', async () => {
     const sweep = vi.fn(async () => {
       expect(scope.entered).toEqual([CUSTOMER_NOTIFICATIONS_RETENTION_SCOPE_REASON]);
@@ -102,11 +116,13 @@ describe('customer_notifications retention sweep — one tick', () => {
   });
 
   it('decides presence first and does nothing at all while the module is off', async () => {
+    const erasure = { runOnce: vi.fn(async () => 'idle' as const) };
     const hasWork = vi.fn(async () => true);
     const sweep = vi.fn(async () => swept);
 
-    await runRetentionSweepTick(deps({ isPresent: () => false, sweeper: { hasWork, sweep } }));
+    await runRetentionSweepTick(deps({ isPresent: () => false, erasure, sweeper: { hasWork, sweep } }));
 
+    expect(erasure.runOnce).not.toHaveBeenCalled();
     expect(hasWork).not.toHaveBeenCalled();
     expect(sweep).not.toHaveBeenCalled();
     expect(scope.entered).toEqual([]);

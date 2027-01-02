@@ -23,6 +23,12 @@ export interface ErrorEnvelopeCompositionInputs {
   readonly adminUserReadPort: () => AdminUserReadPort;
   /** Owner: `_i18n`. The lookup, over the merged bundle. */
   readonly translate: () => AdminI18nTranslatePort;
+  /**
+   * The deployment's resolved manifests, read for each module's `name`: what a
+   * refusal names a module by when no bundle translates it, as the Modules
+   * screen does (issue #3998).
+   */
+  readonly moduleManifests?: readonly { readonly manifest: { readonly id: string; readonly name: string } }[];
 }
 
 /**
@@ -70,5 +76,8 @@ export function composeErrorEnvelopeOptions(
       const translated = await inputs.translate().translate(moduleId, key, language, params);
       return translated === `${moduleId}.${key}` ? originalMessage : translated;
     },
+    ...(inputs.moduleManifests
+      ? { moduleNames: new Map(inputs.moduleManifests.map(({ manifest }) => [manifest.id, manifest.name])) }
+      : {}),
   };
 }

@@ -1,78 +1,48 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it, vi } from 'vitest';
-import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
+import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { NewsletterErasureService } from './erasure.service.js';
 
 /**
- * Issue #3755 — the daily erasure pass goes on past an account whose erasure fails: one that fails every day
- * would otherwise stop every account after it, every day. What the notices' pass does, the integration test
- * of the proofs holds.
+ * Issues #3755 and #3915 — one account of the daily erasure pass. That the pass goes on past one that fails,
+ * and logs its error, is the platform's: here the error says why without the address, and no message is sent.
  */
-const ACCOUNTS = [
-  '00000000-0000-4000-8000-00000000a001',
-  '00000000-0000-4000-8000-00000000a002',
-  '00000000-0000-4000-8000-00000000a003',
-];
+const ACCOUNT = '00000000-0000-4000-8000-00000000a001';
 const EMAIL = 'failing-account@example.test';
 
-/** An entity manager whose one query is the page of owning account ids. */
-function owningAccounts(ids: readonly string[]): () => EntityManager {
-  const page = ids.map((customerAccountId) => ({ customerAccountId }));
-  const builder = {
-    select: () => builder,
-    where: () => builder,
-    orderBy: () => builder,
-    limit: () => builder,
-    execute: async () => page,
-  };
-  return () => ({ createQueryBuilder: () => builder }) as unknown as EntityManager;
-}
-
-function pass(fail: (accountId: string) => unknown) {
-  const erased: string[] = [];
-  const log = { warn: vi.fn() };
+function harness(run: () => Promise<unknown>) {
+  const notices = { dispatch: vi.fn(async () => undefined), queue: vi.fn(async () => undefined) };
+  const links = { releaseHeldByAnother: async () => new Set<string>() };
+  const proofs = { archiveBeforeDelete: async () => ({ archived: 0, alreadyArchived: 0, notArchived: 0, reason: null, noticeIds: [] }) };
   const service = new NewsletterErasureService({
-    emFactory: owningAccounts(ACCOUNTS),
-    commandBus: {
-      run: async (command: Command<unknown>) => {
-        const failure = fail(command.objectId!);
-        if (failure) throw failure;
-        erased.push(command.objectId!);
-        return { deletedSubscribers: 1, deletedConsentRecords: 1, noticeIds: [] };
-      },
-    } as unknown as CommandBus,
-    // Every account is gone, so each is erased.
-    customerAccounts: { findByIds: async () => [] },
-    links: { releaseHeldByAnother: async () => new Set() },
+    emFactory: () => ({}) as EntityManager,
+    commandBus: { run } as unknown as CommandBus,
+    links,
     erasure: {} as ErasureGrant,
-    proofs: { archiveBeforeDelete: async () => ({ archived: 0, alreadyArchived: 0, notArchived: 0, reason: null, noticeIds: [] }) },
-    notices: { dispatch: async () => undefined },
-    log,
+    proofs,
+    notices,
   });
-  return { service, erased, log };
+  return { notices, erase: () => service.eraseInPass(ACCOUNT, { links, proofs }) };
 }
 
-describe('newsletter — the daily erasure pass (#3755)', () => {
-  it('goes on past an account whose erasure fails, logs how many failed, and logs no address', async () => {
-    const { service, erased, log } = pass((id) =>
-      id === ACCOUNTS[1] ? Object.assign(new Error(`duplicate key (email)=(${EMAIL})`), { code: '23505' }) : null,
-    );
-
-    await expect(service.reconcile()).resolves.toBe(2);
-
-    expect(erased).toEqual([ACCOUNTS[0], ACCOUNTS[2]]);
-    expect(log.warn.mock.calls.map(([context]) => context)).toEqual([
-      { customerAccountId: ACCOUNTS[1], reason: '23505' },
-      { failed: 1, erased: 2 },
-    ]);
-    expect(JSON.stringify(log.warn.mock.calls)).not.toContain(EMAIL);
+describe('newsletter — one account of the erasure pass (#3755, #3915)', () => {
+  it('queues its notices and sends none itself', async () => {
+    const { erase, notices } = harness(async () => ({ deletedSubscribers: 2, deletedConsentRecords: 1, noticeIds: ['n1'] }));
+    await expect(erase()).resolves.toBe(2);
+    expect(notices.queue).toHaveBeenCalledWith(['n1']);
+    expect(notices.dispatch).not.toHaveBeenCalled();
   });
 
-  it('stops at once when the module is switched off meanwhile', async () => {
-    const { service, erased } = pass((id) => (id === ACCOUNTS[0] ? new ModuleDisabledError('newsletter') : null));
+  it('fails with a code and without the address', async () => {
+    const { erase } = harness(() => Promise.reject(Object.assign(new Error(`duplicate key (email)=(${EMAIL})`), { code: '23505' })));
+    const error = await erase().catch((caught: unknown) => caught as Error);
+    expect(String(error)).toContain('23505');
+    expect(String(error)).not.toContain(EMAIL);
+  });
 
-    await expect(service.reconcile()).rejects.toBeInstanceOf(ModuleDisabledError);
-    expect(erased).toEqual([]);
+  it('hands on that the module was switched off meanwhile', async () => {
+    const { erase } = harness(() => Promise.reject(new ModuleDisabledError('newsletter')));
+    await expect(erase()).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });

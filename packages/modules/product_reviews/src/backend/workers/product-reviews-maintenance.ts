@@ -1,6 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, rethrowIfModuleDisabled, type ErasurePassHandle } from '@endora-commerce/platform/kernel';
 import type { ReverifyReport, ReverifyRequest } from '../services/reverification.service.js';
 
 /**
@@ -12,8 +12,8 @@ import type { ReverifyReport, ReverifyRequest } from '../services/reverification
  * a deletion. Every pass is idempotent, so two worker processes ticking at once cost a little work
  * and change nothing.
  *
- * **One run, five passes**, in order: **erasure reconciliation** (the accounts anonymised while the
- * subscriber could not hear it), **drift repair** of the rating summaries, **retention**, the **re-check
+ * **One run, five passes**, in order: the **erasure pass** (`ctx.erasurePass`: the anonymised
+ * accounts whose event nobody heard here), **drift repair** of the rating summaries, **retention**, the **re-check
  * of purchases** whose events nobody heard (R-5a), and the **settings check**, which drops the storefront's cached reviews when the module's channel settings
  * differ from the ones it last saw (a change made while no subscriber heard it). The erasure comes
  * first because it is what a person is owed.
@@ -63,7 +63,8 @@ export interface ProductReviewsMaintenancePass {
 export interface ProductReviewsMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
   readonly isPresent: () => boolean;
-  readonly erasure: ProductReviewsMaintenancePass;
+  /** `ctx.erasurePass`' handle. The platform runs it while this module is off. */
+  readonly erasure: Pick<ErasurePassHandle, 'runOnce'>;
   readonly drift: ProductReviewsMaintenancePass;
   readonly retention: ProductReviewsMaintenancePass;
   readonly reverification: ProductReviewsMaintenancePass & {
@@ -108,7 +109,9 @@ export async function runProductReviewsMaintenanceJob(
     }
   };
 
-  for (const pass of [deps.erasure, deps.drift, deps.retention, deps.reverification, deps.settingsFingerprint]) {
+  if (!deps.isPresent()) return;
+  await deps.erasure.runOnce(now);
+  for (const pass of [deps.drift, deps.retention, deps.reverification, deps.settingsFingerprint]) {
     if (!deps.isPresent()) return;
     await run(pass);
   }

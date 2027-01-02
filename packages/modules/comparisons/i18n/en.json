@@ -122,5 +122,16 @@
   "documentSample.productName": "Sample product {number}",
   "documentSample.attribute.colour": "Colour",
   "documentSample.attribute.weight": "Weight",
-  "documentSample.attribute.warranty": "Warranty"
+  "documentSample.attribute.warranty": "Warranty",
+  "documentLayout.title": "Product comparison",
+  "documentLayout.dateLabel": "Date:",
+  "documentLayout.modeLabelAll": "All attributes",
+  "documentLayout.modeLabelCommon": "Common attributes only",
+  "documentLayout.modeLabelDifferences": "Differences only",
+  "documentLayout.pricedForOrganizationText": "Prices for your organisation.",
+  "documentLayout.pricedForChannelText": "Catalogue prices.",
+  "documentLayout.attributeColumnLabel": "Attribute",
+  "documentLayout.availableText": "Available",
+  "documentLayout.unavailableText": "Unavailable",
+  "documentLayout.hiddenNoteText": "{count} product(s) of this comparison are not available to you."
 }

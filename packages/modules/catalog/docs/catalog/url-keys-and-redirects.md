@@ -320,6 +320,13 @@ another product's redirect and is never asked to confirm one; only an operator c
 editor (FR-093). An integration reserves at most 1 000 new keys per run; the rest are reported as
 `limit_reached`.
 
+**A key for a channel the product is not on yet.** A sales channel refuses a product whose key
+another product has there. So write a free `urlKey` at that channel, or at its languages, with
+`applyScopedValues` first, and then add the product to the channel with `salesChannelMembershipPort`.
+Each write has its own audit entry. Every other field of a channel the product is not on is still
+refused with `SCOPE_INVALID`, and so is a key for a channel that does not exist or a language the
+channel does not offer. The products CSV takes keys only for the channels the product is on.
+
 **No completeness check runs** on an integration's write; the operator's warnings about missing
 names and keys in a scope are an editor feature.
 

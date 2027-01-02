@@ -1,6 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, rethrowIfModuleDisabled, type ErasurePassHandle } from '@endora-commerce/platform/kernel';
 
 /**
  * The `newsletter.maintenance` clock (`specs/196-newsletter-consents/`
@@ -12,9 +12,9 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  * passes are idempotent, so two worker processes ticking at once cost a little
  * work and change nothing:
  *
- * - the **erasure reconciliation**: the subscribers of customer accounts that
- *   were anonymised — or no longer resolve — while the event subscriber could
- *   not hear it, because the newsletter was off (FR-029);
+ * - the **erasure pass** (`ctx.erasurePass`): the subscribers of customer
+ *   accounts that are anonymised, or have no record, and whose event nobody
+ *   heard here (FR-029). The platform runs it while the newsletter is off;
  * - **confirmation-send cleanup**: timestamps older than the send window and
  *   signup proposals past their recorded confirmation-link expiry;
  * - the **erasure notices** (issue #3755): a notice whose job was lost is sent,
@@ -53,7 +53,8 @@ interface NewsletterMaintenancePass {
 export interface NewsletterMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
   readonly isPresent: () => boolean;
-  readonly erasure: NewsletterMaintenancePass;
+  /** `ctx.erasurePass`' handle: it asks presence, takes the pass's lock and logs what fails. */
+  readonly erasure: Pick<ErasurePassHandle, 'runOnce'>;
   readonly cleanup: NewsletterMaintenancePass;
   /** Issue #3755 — the erasure notices; absent where a caller drives the other passes alone. */
   readonly notices?: NewsletterMaintenancePass;
@@ -79,8 +80,8 @@ export async function runNewsletterMaintenanceJob(
 ): Promise<void> {
   if (!deps.isPresent()) return;
   if (data.linkAfter === undefined) {
+    await deps.erasure.runOnce();
     for (const { service, reason } of [
-      { service: deps.erasure, reason: NEWSLETTER_ERASURE_SCOPE_REASON },
       { service: deps.cleanup, reason: NEWSLETTER_SEND_CLEANUP_SCOPE_REASON },
       ...(deps.notices ? [{ service: deps.notices, reason: NEWSLETTER_NOTICE_SCOPE_REASON }] : []),
     ]) {

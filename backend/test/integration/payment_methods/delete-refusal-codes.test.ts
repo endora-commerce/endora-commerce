@@ -35,9 +35,10 @@ const IN_USE = {
   pl: (code: string) =>
     `Nie można usunąć metody płatności „${code}”: odwołują się do niej płatności (liczba: 1). Zamiast tego ustaw jej status na „nieaktywna”.`,
 };
+// The switched-off module by its name in the reader's language (issue #3998).
 const USAGE_UNKNOWN = {
-  en: 'This payment method cannot be deleted: the "payments" module is switched off, so the platform cannot tell whether any payment references it. Switch the module on and try again, or set the method\'s status to "inactive".',
-  pl: 'Nie można usunąć tej metody płatności: moduł „payments” jest wyłączony, więc platforma nie może ustalić, czy odwołuje się do niej jakakolwiek płatność. Włącz ten moduł i spróbuj ponownie albo ustaw status metody na „nieaktywna”.',
+  en: 'This payment method cannot be deleted: the "Payments" module is switched off, so the platform cannot tell whether any payment references it. Switch the module on and try again, or set the method\'s status to "inactive".',
+  pl: 'Nie można usunąć tej metody płatności: moduł „Płatności” jest wyłączony, więc platforma nie może ustalić, czy odwołuje się do niej jakakolwiek płatność. Włącz ten moduł i spróbuj ponownie albo ustaw status metody na „nieaktywna”.',
 };
 
 describe('payment-method delete refusals carry their own code and sentence (issue #635)', () => {

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { ModuleManifestSchema } from '../src/modules.js';
 import {
   AdminActionViewSchema,
   GetAdminActionsQuerySchema,
   GetAdminActionsResponseSchema,
   KnownIconNameSchema,
+  MODULE_ACTION_AUDIENCES,
+  ModuleActionAudienceSchema,
   ModuleActionSchema,
   ModuleActionsManifestSchema,
   parseBundleKeywords,
@@ -192,6 +195,48 @@ describe('ModuleActionsManifestSchema', () => {
     // on a literal substring rather than the surrounding quoting.
     expect(() => ModuleActionsManifestSchema.parse(actions)).toThrow(/Duplicate action id/);
     expect(() => ModuleActionsManifestSchema.parse(actions)).toThrow(/dup/);
+  });
+});
+
+describe('an action’s audience (issue #3964)', () => {
+  it('is one closed value, all-customers, and optional', () => {
+    expect(MODULE_ACTION_AUDIENCES).toEqual(['all-customers']);
+    expect(ModuleActionSchema.parse({ ...validAction, audience: 'all-customers' }).audience).toBe('all-customers');
+    expect(ModuleActionSchema.parse(validAction).audience).toBeUndefined();
+  });
+
+  it('refuses a value it does not know, for an author validating an action', () => {
+    expect(ModuleActionAudienceSchema.safeParse('some-customers').success).toBe(false);
+    expect(ModuleActionSchema.safeParse({ ...validAction, audience: 'some-customers' }).success).toBe(false);
+    expect(ModuleActionSchema.safeParse({ ...validAction, audience: '' }).success).toBe(false);
+  });
+
+  it('leaves out, and does not refuse, an action of a newer module whose audience it does not know', () => {
+    const actions = ModuleActionsManifestSchema.parse([
+      { ...validAction, id: 'future', audience: 'some-customers' },
+      { ...validAction, id: 'known', audience: 'all-customers' },
+      { ...validAction, id: 'plain' },
+    ]);
+    expect(actions.map((action) => action.id)).toEqual(['known', 'plain']);
+    const manifest = ModuleManifestSchema.parse({
+      id: 'future_module',
+      name: 'Future',
+      description: 'A module newer than the host.',
+      version: '1.0.0',
+      actions: [{ ...validAction, id: 'future', audience: 'some-customers' }],
+    });
+    expect(manifest.actions).toEqual([]);
+    // Parsing the parsed manifest again, as the loader does, changes nothing.
+    expect(ModuleManifestSchema.parse(manifest).actions).toEqual([]);
+  });
+
+  it('still refuses two actions with one id, whatever their audience', () => {
+    expect(
+      ModuleActionsManifestSchema.safeParse([
+        { ...validAction, audience: 'all-customers' },
+        { ...validAction },
+      ]).success,
+    ).toBe(false);
   });
 });
 

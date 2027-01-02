@@ -1,4 +1,4 @@
-import type { ComparisonDocumentData, TranslationLanguage } from '@endora-commerce/contracts';
+import type { ComparisonDocumentData, TranslateOptions, TranslationLanguage } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 
 /**
@@ -79,6 +79,7 @@ export type SampleTranslate = (
   key: string,
   language: TranslationLanguage,
   params?: Record<string, string | number>,
+  options?: TranslateOptions,
 ) => Promise<string>;
 
 /** The sample's attribute rows, in the order of {@link sampleComparisonData}, and their bundle keys. */

@@ -127,6 +127,17 @@ describe('AdminActionsReconciler (integration)', () => {
     expect(second?.keywordsKey ?? null).toBeNull();
   });
 
+  it('stores the audience an action declares and clears it when the declaration drops it (issue #3964)', async () => {
+    await reconciler().installForModule({ moduleId: MODULE_ID, actions: [{ ...actionA, audience: 'all-customers' }] });
+    const first = await (orm.em.fork() as EntityManager).findOne(ModuleAction, { moduleId: MODULE_ID, actionId: 'action-a' });
+    expect(first?.audience).toBe('all-customers');
+
+    await reconciler().installForModule({ moduleId: MODULE_ID, actions: [actionA] });
+    const second = await (orm.em.fork() as EntityManager).findOne(ModuleAction, { moduleId: MODULE_ID, actionId: 'action-a' });
+    expect(second).not.toBeNull();
+    expect(second?.audience ?? null).toBeNull();
+  });
+
   it('re-running with action-a removed prunes the row', async () => {
     const r = reconciler();
     await r.installForModule({ moduleId: MODULE_ID, actions: [actionA, actionB] });

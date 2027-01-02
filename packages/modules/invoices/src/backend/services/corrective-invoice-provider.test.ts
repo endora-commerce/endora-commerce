@@ -438,6 +438,8 @@ describe('CorrectiveInvoiceProvider — the reason a returned line names (issue 
     expect(await nameOf(withFee, 'en')).toBe(
       'Returned goods (return RMA-2026-0002 of 2026-12-11; 2.00 PLN gross withheld: return-related fee): Bolt',
     );
+    // Issue #2520 — a language without texts of its own reads the English sentence, with its own decimal mark.
+    expect(await nameOf(withFee, 'de' as 'en')).toContain('; 2,00 PLN gross withheld');
   });
 
   it('names the complaints a line returned in full folds in, with the day each was agreed', async () => {

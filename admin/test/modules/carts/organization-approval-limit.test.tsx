@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -70,6 +70,11 @@ async function save(): Promise<string> {
   });
   return result;
 }
+
+// The zone loads its panel on the first render. Loaded here, once, no test's first query waits for it.
+beforeAll(async () => {
+  await Promise.all((carts.contributions.zones ?? []).map(({ component }) => component()));
+});
 
 beforeEach(() => {
   session = null;
