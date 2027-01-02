@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EmailDeliveryErasure } from './email-delivery-anonymization-service.js';
+import { EmailDeliveryAnonymizationService, EmailDeliveryErasure } from './email-delivery-anonymization-service.js';
 
 /** Issue #3915 — what `email` lets an erasure pass do, and checks for itself. */
 const build = (account: object | null, holder: object | null = null) => {
@@ -33,5 +33,20 @@ describe('emailDeliveryErasurePort', () => {
     const { port, anonymizeForRecipient } = build(anonymised, holder);
     await expect(port.anonymizeForAccount('a', sentTo(' X@Shop.test '))).resolves.toBe(2);
     expect(anonymizeForRecipient).toHaveBeenCalledWith('x@shop.test', { customerAccountId: 'a', field: 'returnCaseId', ids: ['case-1'] });
+  });
+});
+
+describe('emailDeliveryMessageErasurePort within an erasure pass', () => {
+  const clear = (messageId: string) => {
+    const transactional = vi.fn(async () => 1);
+    const service = new EmailDeliveryAnonymizationService(() => ({ transactional }) as never, {} as never, () => ({ moduleId: 'newsletter', customerAccountId: null }));
+    return service.anonymizeForMessage(messageId);
+  };
+
+  it('clears the records of the calling module’s own messages only', async () => {
+    await expect(clear('newsletter-erasure-notice-1')).resolves.toBe(1);
+    for (const foreign of ['order-confirmation-1', 'newsletters-1']) {
+      await expect(clear(foreign)).rejects.toThrow(/not its own/);
+    }
   });
 });

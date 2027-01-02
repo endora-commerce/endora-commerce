@@ -329,8 +329,8 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
       await runErasuresWhileOff(h);
       expect(await proofs(consents)).toEqual([kept]);
       expect(await auditOf('newsletter_subscriber.erase_for_account', account)).toHaveLength(1);
-      // Nothing is sent by a module that is off: the notice waits for the newsletter.
-      expect(await queued(email)).toHaveLength(1);
+      // Nothing is sent by a module that is off, and no notice keeps the address until it is on.
+      expect(await queued(email)).toEqual([]);
       expect(noticesTo(email)).toEqual([]);
     });
   });
@@ -533,6 +533,30 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
       await expect(notices().deliver(sending.id)).resolves.toBe('gone');
       expect(noticesTo(sending.email)).toEqual([]);
       expect(await queued(sending.email)).toHaveLength(1);
+    });
+
+    it('while the newsletter is off the daily run leaves no address in the queue or the delivery log, and sends nothing (#3915)', async () => {
+      const fresh = await waiting('off-fresh');
+      const finished = await waiting('off-finished', { finishedAt: new Date() });
+      const claimed = await waiting('off-claimed', { createdAt: HOURS_AGO(3), claimedAt: HOURS_AGO(2) });
+      const sending = await waiting('off-sending', { claimedAt: new Date() });
+      for (const gone of [finished, claimed]) await recordSent(messageOf(gone.id), gone.email);
+      const warn = vi.spyOn(h.app.log, 'warn');
+
+      await withModuleOff('newsletter', 'deactivated', () => runErasuresWhileOff(h));
+
+      expect(warn).not.toHaveBeenCalled();
+      for (const gone of [fresh, finished, claimed]) {
+        expect(await queued(gone.email)).toEqual([]);
+        expect(noticesTo(gone.email)).toEqual([]);
+      }
+      for (const gone of [finished, claimed]) await expectAddressGone(gone.email, [messageOf(gone.id)]);
+      // An attempt took this one a moment ago and finishes it itself.
+      expect(await queued(sending.email)).toHaveLength(1);
+
+      await sql(`update newsletter_erasure_notices set claimed_at = ? where id = ?`, [HOURS_AGO(2), sending.id]);
+      await withModuleOff('newsletter', 'deactivated', () => runErasuresWhileOff(h));
+      expect(await queued(sending.email)).toEqual([]);
     });
 
     it('goes on past a notice whose clean-up fails, and finishes it on the next pass', async () => {

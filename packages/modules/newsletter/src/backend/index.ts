@@ -247,8 +247,11 @@ export function registerModule(ctx: ModuleContext): void {
     id: 'subscribers',
     scopeReason: NEWSLETTER_ERASURE_SCOPE_REASON,
     erasesAccountsWithoutRecord: true,
-    ports: ['consentProofArchivePort', 'customerAccountReadPort'],
-    hasWork: () => ctx.cradle<NewsletterCradle>().newsletterErasureService.hasWork(),
+    ports: ['consentProofArchivePort', 'customerAccountReadPort', 'emailDeliveryMessageErasurePort'],
+    hasWork: async () => {
+      const { newsletterErasureService, newsletterErasureNotices } = ctx.cradle<NewsletterCradle>();
+      return (await newsletterErasureService.hasWork()) || (!effectiveState.isPresent('newsletter') && (await newsletterErasureNotices.hasWaiting()));
+    },
     accounts: (page) => ctx.cradle<NewsletterCradle>().newsletterErasureService.accounts(page),
     erase: (customerAccountId, run) => {
       const { emFactory, commandBus, newsletterErasureService } = ctx.cradle<NewsletterCradle>();
@@ -256,11 +259,14 @@ export function registerModule(ctx: ModuleContext): void {
       const customerAccounts = run.port<CustomerAccountReadPort>('customerAccountReadPort')!;
       return newsletterErasureService.eraseInPass(customerAccountId, {
         links: new NewsletterAccountLinkService({ emFactory, commandBus, customerAccounts }),
-        proofs: createSubscriberErasureArchive(run.port<ConsentProofArchivePort>('consentProofArchivePort')!),
-        // A module that is off sends nothing: its notices wait, and the daily tick sends them once it is on.
-        sendsNotices: effectiveState.isPresent('newsletter'),
+        proofs: createSubscriberErasureArchive(run.port<ConsentProofArchivePort>('consentProofArchivePort')!, {
+          notifies: effectiveState.isPresent('newsletter'),
+        }),
       });
     },
+    // `email` cannot be uninstalled.
+    clearWaiting: (run) =>
+      ctx.cradle<NewsletterCradle>().newsletterErasureNotices.clearWaiting(run.port<EmailDeliveryMessageErasurePort>('emailDeliveryMessageErasurePort')!),
   });
 
   // Issue #3115 — the running subscription of an account and the link that ends it.

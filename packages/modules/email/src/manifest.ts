@@ -190,7 +190,12 @@ export const manifest = defineModuleManifest({
     },
   ],
   // Issue #3915 — what the erasure passes of other modules may call.
-  erasurePorts: { grants: { emailDeliveryErasurePort: { erases: ['anonymizeForAccount'] } } },
+  erasurePorts: {
+    grants: {
+      emailDeliveryErasurePort: { erases: ['anonymizeForAccount'] },
+      emailDeliveryMessageErasurePort: { erases: ['anonymizeForMessage'] },
+    },
+  },
   // Feature 074 (Constitution XVII), test C3 — platform primitive. This module
   // had no activation declaration at all, which resolved as "always activated"
   // and read as an omission. It is the outbound transport every message leaves

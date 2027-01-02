@@ -209,6 +209,32 @@ export class NewsletterErasureNotices {
     return { handled: overdue.length, failed };
   }
 
+  /** Whether a notice waits that {@link clearWaiting} would take. */
+  async hasWaiting(): Promise<boolean> {
+    return (await this.deps.emFactory().count(NewsletterErasureNotice, this.#notInFlight())) > 0;
+  }
+
+  /**
+   * While the newsletter is off nobody sends what still waits, so its address goes now: every notice is
+   * finished unsent, but for one an attempt took a moment ago, which finishes it itself or is taken the
+   * next day. `deliveries` is the port the erasure pass was handed.
+   */
+  async clearWaiting(deliveries: EmailDeliveryMessageErasurePort): Promise<void> {
+    const waiting = await this.deps.emFactory().find(NewsletterErasureNotice, this.#notInFlight(), { orderBy: { createdAt: 'asc' } });
+    for (const { id } of waiting) {
+      try {
+        await this.#finish(id, deliveries);
+      } catch (error) {
+        rethrowIfModuleDisabled(error);
+        this.deps.log?.warn({ noticeId: id, reason: erasureFailureReason(error) }, 'newsletter: an erasure notice is left to the next daily pass');
+      }
+    }
+  }
+
+  #notInFlight() {
+    return { $or: [{ finishedAt: { $ne: null } }, { claimedAt: null }, { claimedAt: { $lt: this.#repairBefore() } }] };
+  }
+
   #repairBefore(): Date {
     return new Date(Date.now() - ERASURE_NOTICE_REPAIR_AFTER_MS);
   }
@@ -225,12 +251,12 @@ export class NewsletterErasureNotices {
   }
 
   /** Marks the notice finished, takes its address out of the delivery log, then deletes it. */
-  async #finish(noticeId: string): Promise<void> {
+  async #finish(noticeId: string, deliveries: EmailDeliveryMessageErasurePort = this.deps.deliveries): Promise<void> {
     // command-coverage-ignore: the clean-up of a message's own bookkeeping after the erasure Command that
     // queued it, which is the audited write; there is no domain state here to undo.
     const em = this.deps.emFactory();
     await em.nativeUpdate(NewsletterErasureNotice, { id: noticeId, finishedAt: null }, { finishedAt: new Date() });
-    await this.deps.deliveries.anonymizeForMessage(erasureNoticeMessageId(noticeId));
+    await deliveries.anonymizeForMessage(erasureNoticeMessageId(noticeId));
     await em.nativeDelete(NewsletterErasureNotice, { id: noticeId });
   }
 }

@@ -7,7 +7,7 @@ import {
   type EmailDeliveryMessageErasurePort,
   type EmailSentAbout,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { erasureCaller, type AuditPort } from '@endora-commerce/platform/kernel';
 
 interface AnonymizeOnly {
   readonly customerAccountId: string;
@@ -47,6 +47,7 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly auditLog: AuditPort,
+    private readonly caller: typeof erasureCaller = erasureCaller,
   ) {}
 
   /** With `only`, the records of mail about one of those records, or about that account. */
@@ -65,6 +66,11 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
 
   async anonymizeForMessage(messageId: string): Promise<number> {
     if (messageId === '') return 0;
+    // An erasure pass reaches the messages of its own module only, by the name their ids begin with (issue #3915).
+    const moduleId = this.caller()?.moduleId;
+    if (moduleId !== undefined && !messageId.startsWith(`${moduleId}-`)) {
+      throw new Error(`[email] '${moduleId}' asked to clear the records of a message that is not its own; they stay.`);
+    }
     // A record already scrubbed holds the marker: it is not changed, nor audited, again.
     return this.#scrub(`"message_id" = ? and "recipient" <> ?`, [messageId, ANONYMIZED_EMAIL_RECIPIENT]);
   }
