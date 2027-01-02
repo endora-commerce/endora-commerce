@@ -33,6 +33,14 @@
  * in `tsc`. So each one the target platform declares moves up to that range,
  * and never down.
  *
+ * ## A peer pnpm installed by itself moves with the release (issue #4027)
+ *
+ * A release may need a newer major of a library the instance never declared. Its lockfile
+ * entry is dropped with the release's own, for the same reason (M4). One the instance
+ * **declares** too low is its own line, so the run refuses and names the command.
+ * `--finish` judges the install once more, before anything is built or migrated: it runs as
+ * the release being moved to, so it also covers an upgrade started by a CLI without this rule.
+ *
  * ## Validate completely, then write, then run
  *
  * `install/index.ts`' discipline. Every precondition — the instance, its
@@ -64,13 +72,15 @@ import {
   parseReleaseIndex,
   rewriteRange,
 } from '../lib/release-index.js';
+import { askedPeers, lockedPackages, stalePeers, type PeerRanges, type StalePeer } from '../lib/lockfile-peers.js';
+import { compareVersions, plainRange, reaches } from '../lib/version-range.js';
 import { workspaceGlobs } from '../new-module/host.js';
 import { ROOT_TSCONFIG } from './legacy-decorators.js';
 import { applyWiringPlan, planWiring, type WiringPlan } from './wiring.js';
 
 // The range rule lives beside the release index because `endora generate`
 // writes a release range too, and this file already imports that one.
-export { rewriteRange };
+export { compareVersions, rewriteRange };
 
 /** A refusal the operator can act on — exit 1. */
 export class UpgradeInputError extends Error {
@@ -93,6 +103,9 @@ export type DeclaredRanges = Readonly<Record<string, string>>;
 
 /** What `name@version` declares in the registry, or `null` when it could not be read. */
 export type RegistryRanges = (name: string, version: string) => Promise<DeclaredRanges | null>;
+
+/** The peers `name@version` declares in the registry, or `null` when it could not be read. */
+export type RegistryPeers = (name: string, version: string) => Promise<PeerRanges | null>;
 
 /** One command of the run. Data, so a test asserts the list rather than a shell. */
 export interface UpgradeStep {
@@ -125,6 +138,8 @@ export interface UpgradeOptions {
   readonly registry?: RegistryProbe | undefined;
   /** What a published version declares. Defaults to asking `pnpm view` in the instance. */
   readonly registryRanges?: RegistryRanges | undefined;
+  /** The peers a published version declares. Defaults to asking `pnpm view` in the instance. */
+  readonly registryPeers?: RegistryPeers | undefined;
   /** The release index naming the release's packages. Defaults to this CLI's own. */
   readonly releaseIndexFile?: string | undefined;
 }
@@ -161,6 +176,8 @@ export interface FilePlan {
   readonly left: readonly LeftAlone[];
   /** For a lockfile: the entry keys it drops. */
   readonly dropped: readonly string[];
+  /** For a lockfile: the peers older than the release needs, among what it drops. */
+  readonly peers: readonly StalePeer[];
 }
 
 export interface UpgradeResult {
@@ -186,36 +203,9 @@ const DEPENDENCY_FIELDS = [
   'peerDependencies',
 ] as const;
 
-/** Semver precedence over `x.y.z[-pre]`, which is every version a release carries. */
-export function compareVersions(left: string, right: string): number {
-  const split = (version: string): [number[], string | null] => {
-    const [core, ...pre] = version.split('-');
-    return [core!.split('.').map(Number), pre.length > 0 ? pre.join('-') : null];
-  };
-  const [a, preA] = split(left);
-  const [b, preB] = split(right);
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  if (preA === preB) return 0;
-  if (preA === null) return 1;
-  if (preB === null) return -1;
-  return preA.localeCompare(preB, 'en', { numeric: true });
-}
-
 /** What the release's packages and the instance's own code must resolve to one copy of. */
 function isShared(name: string): boolean {
   return name.startsWith('@mikro-orm/') || name === 'ioredis';
-}
-
-/** `^6`, `~7.2` or `7.2.11`: a range with one lower bound, which is what two of can be compared. */
-const PLAIN_RANGE = /^([~^]?)(\d+)(?:\.(\d+))?(?:\.(\d+(?:-[0-9A-Za-z.-]+)?))?$/;
-
-function plainRange(spec: string): { readonly operator: string; readonly lowest: string } | null {
-  const match = PLAIN_RANGE.exec(spec.trim());
-  if (match === null) return null;
-  return { operator: match[1]!, lowest: `${match[2]!}.${match[3] ?? '0'}.${match[4] ?? '0'}` };
 }
 
 /**
@@ -344,7 +334,7 @@ export function rewriteManifestText(
 
 /**
  * A `pnpm-lock.yaml` without the entries that name a release package at
- * another version than `target` (FR-004).
+ * another version than `target` (FR-004), or one of `peers` at its version.
  *
  * Only the `packages:` and `snapshots:` tables are edited, entry by entry — a
  * top-level key at two spaces of indentation and its body. The `importers:`
@@ -354,9 +344,13 @@ export function rewriteManifestText(
 export function pruneLockfile(
   text: string,
   release: ReadonlySet<string>,
-  target: string,
+  target: string | null,
+  peers: readonly Pick<StalePeer, 'name' | 'version'>[] = [],
 ): { readonly text: string; readonly dropped: readonly string[] } {
+  const held = peers.map(({ name, version }) => new RegExp(`(?:^|\\()${escapeRegExp(`${name}@${version}`)}(?=$|[()])`));
   const stale = (key: string): boolean => {
+    if (held.some((peer) => peer.test(key))) return true;
+    if (target === null) return false;
     for (const match of key.matchAll(/(@[a-z0-9-~][a-z0-9-._~]*\/[a-z0-9-~][a-z0-9-._~]*)@(\d[^()\s':]*)/g)) {
       if (release.has(match[1]!) && match[2]! !== target) return true;
     }
@@ -434,16 +428,32 @@ function pnpmView(cwd: string, argv: readonly string[]): Promise<unknown> {
   });
 }
 
-function pnpmRegistry(cwd: string): RegistryProbe {
-  return async (name, spec) => {
-    const version = await pnpmView(cwd, [`${name}@${spec}`, 'version']);
-    return typeof version === 'string' ? version : null;
+/**
+ * The registry as `pnpm view` answers it, each manifest asked for once. The whole manifest is
+ * asked for: with two fields named, `view` drops one that is absent.
+ */
+function pnpmRegistry(cwd: string): {
+  readonly version: RegistryProbe;
+  readonly ranges: RegistryRanges;
+  readonly peers: RegistryPeers;
+} {
+  const asked = new Map<string, Promise<unknown>>();
+  const manifest = (spec: string): Promise<unknown> => {
+    const answer = asked.get(spec) ?? pnpmView(cwd, [spec]);
+    asked.set(spec, answer);
+    return answer;
   };
-}
-
-/** The whole manifest is asked for: with two fields named, `view` drops one that is absent. */
-function pnpmRegistryRanges(cwd: string): RegistryRanges {
-  return async (name, version) => declaredRangesOf(await pnpmView(cwd, [`${name}@${version}`]));
+  return {
+    version: async (name, spec) => {
+      const version = ((await manifest(`${name}@${spec}`)) as { version?: unknown } | null)?.version;
+      return typeof version === 'string' ? version : null;
+    },
+    ranges: async (name, version) => declaredRangesOf(await manifest(`${name}@${version}`)),
+    peers: async (name, version) => {
+      const answer = await manifest(`${name}@${version}`);
+      return answer === null ? null : ((answer as { peerDependencies?: PeerRanges }).peerDependencies ?? {});
+    },
+  };
 }
 
 function declaredRangesOf(manifest: unknown): DeclaredRanges | null {
@@ -496,6 +506,73 @@ function resolveStorefront(
     return null;
   }
   return named;
+}
+
+type ManifestText = Pick<FilePlan, 'file' | 'after'>;
+
+/** The release packages one manifest declares. */
+function releaseNames(plan: ManifestText, release: ReadonlySet<string>): readonly string[] {
+  return ownEntries(plan).flatMap(({ name }) => (release.has(name) ? [name] : []));
+}
+
+/** What a manifest installs, as it reads after the run; nothing for a lockfile. */
+function ownEntries(plan: ManifestText): readonly { readonly field: string; readonly name: string; readonly spec: string }[] {
+  if (!plan.file.endsWith('package.json')) return [];
+  const manifest = JSON.parse(plan.after) as Record<string, Record<string, unknown> | undefined>;
+  return ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((field) =>
+    Object.entries(manifest[field] ?? {}).flatMap(([name, spec]) =>
+      typeof spec === 'string' ? [{ field, name, spec }] : [],
+    ),
+  );
+}
+
+/**
+ * The peers `names` declare at `to`, and those of every release package they bring in as a
+ * peer. The registry is asked only for what the lockfile does not hold at `to`.
+ */
+async function targetPeers(
+  names: ReadonlySet<string>,
+  locked: ReturnType<typeof lockedPackages>,
+  to: string,
+  registry: RegistryPeers,
+  declared: ReadonlySet<string>,
+): Promise<readonly { readonly name: string; readonly peers: PeerRanges }[]> {
+  const answers = await bounded([...names].sort(), 8, async (name) => {
+    const held = locked.find((entry) => entry.name === name && entry.version === to);
+    return { name, peers: held?.peers ?? (await registry(name, to)) };
+  });
+  const silent = answers.filter(({ name, peers }) => peers === null && declared.has(name));
+  if (silent.length > 0) {
+    throw new UpgradeHostError(
+      `the registry did not answer which libraries ${silent.map(({ name }) => `${name}@${to}`).join(', ')} ` +
+        'needs, so this run cannot tell which installed ones are too old. Nothing was written.',
+    );
+  }
+  // One that is only in the lockfile and has no such version left the release.
+  return answers.flatMap(({ name, peers }) => (peers === null ? [] : [{ name, peers }]));
+}
+
+/** A refusal for each range the instance declares that cannot give what the release needs. */
+function declaredTooLow(
+  plans: readonly ManifestText[],
+  asks: readonly { readonly name: string; readonly peers: PeerRanges }[],
+  release: ReadonlySet<string>,
+  rootDir: string,
+  again: string,
+): readonly string[] {
+  const asked = askedPeers(asks, release);
+  return plans
+    .filter((plan) => dirname(plan.file) === rootDir || releaseNames(plan, release).length > 0)
+    .flatMap((plan) =>
+      ownEntries(plan).flatMap(({ field, name, spec }) => {
+        const need = asked.get(name);
+        if (need === undefined || reaches(spec, need.lowest)) return [];
+        return [
+          `${plan.file} declares ${name} as \`${spec}\`, and ${need.by} needs \`${need.range}\`. In ` +
+            `${dirname(plan.file)} run \`pnpm pkg set '${field}.${name}=${need.range}'\`, then \`${again}\`.`,
+        ];
+      }),
+    );
 }
 
 /** Run `endora upgrade`. Throws a refusal before anything is written. */
@@ -563,7 +640,8 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
   const storefrontDir = resolveStorefront(instanceDir, cwd, options.storefront, refusals);
   if (refusals.length > 0) throw refusal(refusals);
 
-  const registry = options.registry ?? pnpmRegistry(instanceDir);
+  const npm = pnpmRegistry(instanceDir);
+  const registry = options.registry ?? npm.version;
   let to = target;
   if (to === undefined) {
     const latest = await registry(platformName, 'latest');
@@ -596,7 +674,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
     platformRanges =
       installed === to
         ? declaredRangesOf(JSON.parse(readText(installedManifest)))
-        : await (options.registryRanges ?? pnpmRegistryRanges(instanceDir))(platformName, to);
+        : await (options.registryRanges ?? npm.ranges)(platformName, to);
     if (platformRanges === null) {
       throw new UpgradeHostError(
         `the registry did not answer what ${platformName}@${to} declares, so this run cannot tell what ` +
@@ -648,13 +726,14 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
         shared: shared?.shared ?? [],
         left: [...rewritten.left, ...(shared?.left ?? [])],
         dropped: [],
+        peers: [],
       });
     }
     const lockfile = join(tree.dir, 'pnpm-lock.yaml');
     if (existsSync(lockfile) && statSync(lockfile).isFile()) {
       const before = readText(lockfile);
       const pruned = pruneLockfile(before, release, to);
-      files.push({ file: lockfile, tree: tree.tree, before, after: pruned.text, changes: [], shared: [], left: [], dropped: pruned.dropped });
+      files.push({ file: lockfile, tree: tree.tree, before, after: pruned.text, changes: [], shared: [], left: [], dropped: pruned.dropped, peers: [] });
     }
   }
 
@@ -662,6 +741,50 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
     files.some((plan) => plan.tree === tree && plan.before !== plan.after);
   // An instance whose manifests already name the target but whose install
   // does not — a run whose install failed — still has its install to do.
+  const releaseMoves = moves('instance') || moves('storefront') || installed !== to;
+
+  if (releaseMoves) {
+    // Every release package the manifests declare has to exist at the target —
+    // asked of the registry now, so a release that dropped one is a refusal and
+    // not a half-written tree with a failed install under it.
+    const names = [...declared].sort();
+    const published = await bounded(names, 8, (name) => registry(name, to!));
+    const absent = names.filter((_name, index) => published[index] !== to);
+    if (absent.length > 0) {
+      const list = absent.map((name) => `${name}@${to!}`).join(', ');
+      throw new UpgradeInputError(
+        absent.includes(platformName)
+          ? `the registry publishes no ${platformName}@${to}, so there is no release ${to} to move ` +
+              'to. Nothing was written.'
+          : `release ${to} does not publish ${absent.length === 1 ? 'a package' : `${String(absent.length)} packages`} ` +
+              `this instance declares: ${list}. Remove ${absent.length === 1 ? 'it' : 'them'} from ` +
+              'the manifest — or wait for the release that carries them. Nothing was written.',
+      );
+    }
+  }
+
+  const conflicts: string[] = [];
+  for (const { tree, dir } of trees) {
+    const at = files.findIndex((plan) => plan.file === join(dir, 'pnpm-lock.yaml'));
+    const locked = at === -1 ? [] : lockedPackages(files[at]!.before, release);
+    // At the target already, the lockfile answers for itself and no registry is asked.
+    const asks = releaseMoves
+      ? await targetPeers(
+          new Set([...files.flatMap((plan) => (plan.tree === tree ? releaseNames(plan, release) : [])), ...locked.map((entry) => entry.name)]),
+          locked,
+          to,
+          options.registryPeers ?? npm.peers,
+          declared,
+        )
+      : locked;
+    conflicts.push(...declaredTooLow(files.filter((plan) => plan.tree === tree), asks, release, dir, 'pnpm run upgrade'));
+    if (at === -1) continue;
+    const plan = files[at]!;
+    const peers = stalePeers(locked, asks, release);
+    const pruned = pruneLockfile(plan.before, release, to, peers);
+    files[at] = { ...plan, after: pruned.text, dropped: pruned.dropped, peers };
+  }
+  if (conflicts.length > 0) throw refusal(conflicts);
   const instanceMoves = moves('instance') || installed !== to;
   const storefrontMoves = moves('storefront');
 
@@ -688,24 +811,6 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
         'safe to run again.',
     );
     return { instanceDir, storefrontDir, from, to, upToDate: true, files, steps: [], exitCode: 0, lines };
-  }
-
-  // Every release package the manifests declare has to exist at the target —
-  // asked of the registry now, so a release that dropped one is a refusal and
-  // not a half-written tree with a failed install under it.
-  const names = [...declared].sort();
-  const published = await bounded(names, 8, (name) => registry(name, to!));
-  const absent = names.filter((_name, index) => published[index] !== to);
-  if (absent.length > 0) {
-    const list = absent.map((name) => `${name}@${to!}`).join(', ');
-    throw new UpgradeInputError(
-      absent.includes(platformName)
-        ? `the registry publishes no ${platformName}@${to}, so there is no release ${to} to move ` +
-            'to. Nothing was written.'
-        : `release ${to} does not publish ${absent.length === 1 ? 'a package' : `${String(absent.length)} packages`} ` +
-            `this instance declares: ${list}. Remove ${absent.length === 1 ? 'it' : 'them'} from ` +
-            'the manifest — or wait for the release that carries them. Nothing was written.',
-    );
   }
 
   const steps: UpgradeStep[] = [];
@@ -764,10 +869,13 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
       say(`  ${shown(plan)}: ${move.name} ${move.from} → ${move.to} — what ${platformName} ${to} runs on`);
     }
     for (const kept of plan.left) say(`  ${shown(plan)}: left as written: ${kept.name} ${kept.spec} — ${kept.why}`);
+    for (const peer of plan.peers) {
+      say(`  ${shown(plan)}: ${peer.name} ${peer.version} → ${peer.wanted} — what ${peer.by} ${to} needs`);
+    }
     if (plan.dropped.length > 0) {
       say(
         `  ${shown(plan)}: ${String(plan.dropped.length)} entr${plan.dropped.length === 1 ? 'y' : 'ies'} ` +
-          `of release packages at another version ${dry ? 'would be ' : ''}dropped, so pnpm resolves ` +
+          `of packages this release moves ${dry ? 'would be ' : ''}dropped, so pnpm resolves ` +
           'them again — ' +
           'including the peers it installed by itself',
       );
@@ -871,12 +979,76 @@ export interface UpgradeFinishOptions {
   readonly dryRun?: boolean | undefined;
   readonly echo?: ((line: string) => void) | undefined;
   readonly run?: ((step: UpgradeStep) => Promise<number>) | undefined;
+  /** The release index naming the release's packages. Defaults to this CLI's own. */
+  readonly releaseIndexFile?: string | undefined;
 }
 
 /**
- * `endora upgrade --finish` — what the CLI an upgrade just installed does: bring the wiring
- * to its own rendering (`./wiring.ts`), then run `setup`. The step before it, in the CLI
- * being left, moved the packages; this is the half only the new release can do.
+ * The install judged before anything is built or migrated (issue #4027): a peer pnpm kept
+ * below what the release needs is dropped from the lockfile and installed again. Answers
+ * `false`, having said what to do, when one is still too old.
+ */
+async function settlePeers(
+  instanceDir: string,
+  indexFile: string,
+  dry: boolean,
+  run: (step: UpgradeStep) => Promise<number>,
+  say: (line: string) => void,
+): Promise<boolean> {
+  const lockfile = join(instanceDir, 'pnpm-lock.yaml');
+  if (!existsSync(lockfile)) return true;
+  const release = new Set(parseReleaseIndex(readText(indexFile), indexFile).packages.map((entry) => entry.name));
+  const again = 'pnpm exec endora upgrade --finish';
+  const stop = (reasons: readonly string[]): false => {
+    for (const reason of reasons) say(`  ${reason}`);
+    say('Stopped before the build and the migrations: the database is as it was.');
+    return false;
+  };
+
+  const before = readText(lockfile);
+  const locked = lockedPackages(before, release);
+  const stale = stalePeers(locked, locked, release);
+  if (stale.length === 0) return true;
+  const manifests = memberDirs(instanceDir).map((dir) => {
+    const file = join(dir, 'package.json');
+    return { file, after: readText(file) };
+  });
+  const conflicts = declaredTooLow(manifests, locked, release, instanceDir, again);
+  if (conflicts.length > 0) return stop(conflicts);
+  for (const peer of stale) say(`  ${peer.name} ${peer.version} → ${peer.wanted} — what ${peer.by} needs`);
+  if (dry) {
+    say('  It would then run: pnpm install');
+    return true;
+  }
+  writeFileSync(lockfile, pruneLockfile(before, release, null, stale).text, 'utf8');
+  say('[install] pnpm install');
+  const code = await run({
+    id: 'install',
+    command: 'pnpm install',
+    purpose: 'the libraries pnpm had kept at an older version',
+    bin: 'pnpm',
+    argv: ['install'],
+    cwd: instanceDir,
+  });
+  if (code !== 0) return stop([`\`pnpm install\` failed (exit ${String(code)}). Run \`${again}\` again.`]);
+  const after = lockedPackages(readText(lockfile), release);
+  return (
+    stalePeers(after, after, release).length === 0 ||
+    stop(
+      stalePeers(after, after, release).map(
+        (peer) =>
+          `pnpm still installs ${peer.name} ${peer.version}, and ${peer.by} needs \`${peer.wanted}\`. In ${instanceDir} ` +
+          `run \`pnpm pkg set 'devDependencies.${peer.name}=${peer.wanted}'\`, then \`${again}\`.`,
+      ),
+    )
+  );
+}
+
+/**
+ * `endora upgrade --finish` — what the CLI an upgrade just installed does: move the peers the
+ * install left too old, bring the wiring to its own rendering (`./wiring.ts`), then run
+ * `setup`. The step before it, in the CLI being left, moved the packages; this is the half only
+ * the new release can do.
  */
 export async function runUpgradeFinish(options: UpgradeFinishOptions = {}): Promise<UpgradeResult> {
   const cwd = resolve(options.cwd ?? process.cwd());
@@ -890,6 +1062,16 @@ export async function runUpgradeFinish(options: UpgradeFinishOptions = {}): Prom
     throw new UpgradeHostError(`no \`pnpm-workspace.yaml\` above ${cwd}, so there is no instance to finish.`);
   }
   say(`endora upgrade --finish — ${instanceDir}`);
+  const settled = await settlePeers(
+    instanceDir,
+    options.releaseIndexFile ?? ownReleaseIndexPath(),
+    options.dryRun === true,
+    options.run ?? spawnStep,
+    say,
+  );
+  if (!settled) {
+    return { instanceDir, storefrontDir: null, from: '', to: '', upToDate: false, files: [], steps: [], exitCode: 1, lines };
+  }
   const wiring = planWiring(instanceDir);
   const result = await finishWiring(
     instanceDir,

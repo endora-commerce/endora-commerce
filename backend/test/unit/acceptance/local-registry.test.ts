@@ -118,6 +118,35 @@ describe('the server', () => {
     expect(upstream.paths).toEqual([]);
   });
 
+  it('serves the published versions beside the packed one on request, with the packed as `latest`', async () => {
+    const upstream = createServer((request, response) => {
+      const known = request.url === '/@endora-commerce%2fplatform';
+      const down = request.url === '/@endora-commerce%2fcli';
+      response.writeHead(known ? 200 : down ? 503 : 404, { 'content-type': 'application/json' });
+      response.end(known ? JSON.stringify({ 'dist-tags': { latest: '1.2.2' }, versions: { '1.2.2': { from: 'npm' } } }) : '{}');
+    });
+    await new Promise<void>((done) => upstream.listen(0, '127.0.0.1', done));
+    running.push({ close: () => new Promise<void>((done) => upstream.close(() => done())) });
+    const names = ['platform', 'new-in-this-release', 'cli'];
+    const local = await startLocalRegistry({
+      tarballs: names.map((name) => tarballFrom(`/x/${name}.tgz`, packed(`@endora-commerce/${name}`, '1.2.3'))),
+      upstream: `http://127.0.0.1:${String((upstream.address() as AddressInfo).port)}`,
+      withPublished: true,
+    });
+    running.push(local);
+    const packument = async (name: string) =>
+      (await (await fetch(`${local.url}/@endora-commerce%2f${name}`)).json()) as {
+        'dist-tags': { latest: string };
+        versions: Record<string, unknown>;
+      };
+    const platform = await packument('platform');
+    expect(platform['dist-tags']).toEqual({ latest: '1.2.3' });
+    expect(Object.keys(platform.versions)).toEqual(['1.2.2', '1.2.3']);
+    expect(Object.keys((await packument('new-in-this-release')).versions)).toEqual(['1.2.3']);
+    // An upstream that fails must not read as "never published".
+    expect((await fetch(`${local.url}/@endora-commerce%2fcli`)).status).toBeGreaterThanOrEqual(500);
+  });
+
   it('forwards every other name upstream, and counts it', async () => {
     const upstream = await fakeUpstream();
     const local = await registry([], upstream.url);

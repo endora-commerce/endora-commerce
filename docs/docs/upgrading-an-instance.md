@@ -70,7 +70,9 @@ until it does not, while exiting with `0`:
    the `ioredis` range, that is lower than the one the new platform declares. See
    [MikroORM and ioredis](#mikro-orm-and-ioredis).
 4. In each `pnpm-lock.yaml` it drops the entries that name a package of the release at another
-   version, so pnpm resolves them again — including the peers it installed by itself.
+   version, so pnpm resolves them again — including the peers it installed by itself. It does the
+   same for a third-party library that is older than the release needs. See
+   [Libraries the release needs](#libraries-the-release-needs).
 5. It runs `pnpm install` and `pnpm run setup` in the instance, then `pnpm install` in the
    storefront. Each command is printed before it runs.
 
@@ -91,6 +93,22 @@ these ranges by hand.
 - A range the command cannot compare — `>=6`, a tag, `file:` — stops the upgrade before anything is
   written. The message says which range to write instead.
 - If the registry does not answer, the upgrade also stops before anything is written.
+
+### Libraries the release needs {#libraries-the-release-needs}
+
+A package of the release can need a library your instance never declared, such as `web-push`. pnpm
+installs such a library by itself and then keeps its version, even when a new release needs a
+later one. From release `0.119.0` the command takes care of that:
+
+- **A library you did not declare** is installed again at the version the release needs. Each one
+  is in the output and in the dry run, with the package that needs it.
+- **A library one of your `package.json` files declares too low** stops the upgrade before anything
+  is written. The message names the file, the range and the command that corrects it.
+- The installed libraries are checked once more after `pnpm install`, **before** the build and the
+  migrations. If one is still too old, the upgrade stops there and the database is not changed.
+
+The last check is made by the release you move **to**, so it also works in an upgrade from a release
+older than `0.119.0`.
 
 ### What it leaves alone
 
@@ -121,9 +139,8 @@ cd ../my-shop-storefront && pnpm run build && pnpm run start
 
 Sign in and open **Modules** (`/platform/modules`) to check that the list loads.
 
-If pnpm reports an *unmet peer* for a third-party package after the upgrade, a new release has
-raised a range your `package.json` still holds lower. Raise it there to the range the warning
-names and run `pnpm install`.
+If pnpm reports an *unmet peer* for a third-party package, see
+[Libraries the release needs](#libraries-the-release-needs).
 
 ### Adding a module that is new in a release {#adding-a-new-module}
 

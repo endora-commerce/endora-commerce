@@ -117,6 +117,11 @@ export interface LocalRegistry {
 export async function startLocalRegistry(options: {
   readonly tarballs: readonly PackedTarball[];
   readonly upstream: string;
+  /**
+   * Serve the versions upstream has published of these packages beside the packed ones, with
+   * `latest` the packed: the registry on the day after this checkout is released.
+   */
+  readonly withPublished?: boolean;
 }): Promise<LocalRegistry> {
   const upstream = options.upstream.replace(/\/+$/, '');
   const byName = new Map<string, PackedTarball[]>();
@@ -154,7 +159,15 @@ export async function startLocalRegistry(options: {
     const local = byName.get(path);
     if (local !== undefined) {
       if (!served.includes(path)) served.push(path);
-      const body = JSON.stringify(packumentFor(local, baseUrl));
+      const packument = packumentFor(local, baseUrl);
+      if (options.withPublished === true) {
+        const reply = await fetch(`${upstream}${url.pathname}`, { headers: { accept: 'application/json' } });
+        // 404 is a package this checkout adds; anything else must not pass for one.
+        if (!reply.ok && reply.status !== 404) throw new Error(`${path} answered ${String(reply.status)}`);
+        const published = reply.ok ? ((await reply.json()) as { versions: Record<string, unknown> }).versions : {};
+        packument['versions'] = { ...published, ...(packument['versions'] as Record<string, unknown>) };
+      }
+      const body = JSON.stringify(packument);
       response
         .writeHead(200, { 'content-type': 'application/json' })
         .end(request.method === 'HEAD' ? undefined : body);

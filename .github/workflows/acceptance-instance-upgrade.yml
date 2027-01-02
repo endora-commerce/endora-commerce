@@ -1,0 +1,112 @@
+# `acceptance:instance-upgrade` — an instance installed from npm at the last published
+# release, upgraded to this checkout (issue #4027).
+#
+# The header of `backend/scripts/acceptance/instance-upgrade.ts` says what it does and why no
+# other check can answer it: each of them starts from this repository's lockfile or from a fresh
+# install, and an upgrade starts from neither.
+#
+# It runs when something an upgrade is made of changes — a package's declared libraries above
+# all — and every night on `master`. `workflow_dispatch` is for the release.
+# It is not a required check: a `paths` filter applies to a whole workflow, and a skipped
+# workflow reports no status.
+
+name: acceptance-instance-upgrade
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'packages/cli/src/**/*'
+      - '**/package.json'
+      - 'backend/scripts/acceptance/instance-upgrade.ts'
+      - 'backend/scripts/acceptance/front-door-run.ts'
+      - 'backend/scripts/acceptance/local-registry.ts'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/acceptance-instance-upgrade.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'packages/cli/src/**/*'
+      - '**/package.json'
+      - 'backend/scripts/acceptance/instance-upgrade.ts'
+      - 'backend/scripts/acceptance/front-door-run.ts'
+      - 'backend/scripts/acceptance/local-registry.ts'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/acceptance-instance-upgrade.yml'
+  schedule:
+    # Apart from the other nightly runs: the whole organisation shares 20 concurrent jobs.
+    - cron: '47 1 * * *'
+  workflow_dispatch:
+
+concurrency:
+  # A superseded pull-request run is cancelled, a `master` run never is.
+  group: acceptance-instance-upgrade-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance-instance-upgrade:
+    name: acceptance:instance-upgrade
+    runs-on: ubuntu-24.04
+    # Two installs from a registry and one build of an instance, after the workspace's own.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: b2b
+          POSTGRES_PASSWORD: b2b
+          POSTGRES_DB: b2b
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U b2b -d b2b"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      meilisearch:
+        image: getmeili/meilisearch:v1.11
+        env:
+          MEILI_MASTER_KEY: devMasterKeyChangeMe
+          MEILI_ENV: development
+          MEILI_NO_ANALYTICS: 'true'
+        ports:
+          - 7700:7700
+        # 127.0.0.1, not localhost: see the same check in `docker-compose.yml`.
+        options: >-
+          --health-cmd "wget --quiet --spider http://127.0.0.1:7700/health"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      ACCEPTANCE_DATABASE_URL: postgresql://b2b:b2b@localhost:5432/b2b_instance_upgrade_test
+      REDIS_URL: redis://localhost:6379
+      MEILISEARCH_URL: http://localhost:7700
+      MEILISEARCH_API_KEY: devMasterKeyChangeMe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.2'
+      - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+      - run: pnpm install --frozen-lockfile
+      # The run packs what is on disk, so an unbuilt workspace would pack
+      # tarballs with no code in them.
+      - run: pnpm run build:packages
+      - run: pnpm --filter backend run acceptance:instance-upgrade

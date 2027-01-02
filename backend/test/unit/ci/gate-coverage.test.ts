@@ -8,6 +8,7 @@ import {
   nodeWorkspaceFs,
   workspaceMembers,
 } from '../../../scripts/lib/workspace-packages.js';
+import { readWorkflowJobs } from '../../helpers/actions-workflows.js';
 import { commandLines, readJobs } from '../../helpers/ci-jobs.js';
 import {
   keyOf,
@@ -362,8 +363,15 @@ function readMembers(): readonly ScriptMember[] {
 const MEMBERS = readMembers();
 const CANDIDATES = repositoryScripts(MEMBERS);
 const JOBS = readJobs(readFileSync(join(REPO_ROOT, '.gitlab-ci.yml'), 'utf8'));
+/**
+ * The jobs that exist on GitHub Actions alone, so no `.gitlab-ci.yml` line names their script.
+ * Every other workflow that runs a gate is a port, and the parity tests hold it to its job.
+ */
+const ACTIONS_ONLY_JOBS = readWorkflowJobs(
+  readFileSync(join(REPO_ROOT, '.github/workflows/acceptance-instance-upgrade.yml'), 'utf8'),
+);
 const COVERAGE: Coverage = pipelineCoverage({
-  commands: commandLines(JOBS),
+  commands: [...commandLines(JOBS), ...ACTIONS_ONLY_JOBS.flatMap((job) => job.runLines)],
   dockerfile: (path) => {
     try {
       return readFileSync(join(REPO_ROOT, path), 'utf8');

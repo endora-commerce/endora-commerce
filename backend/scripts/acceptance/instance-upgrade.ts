@@ -1,0 +1,248 @@
+/**
+ * The `instance-upgrade` acceptance mode: an instance installed from npm at the last
+ * published release, upgraded to this checkout (issue #4027).
+ *
+ * ## Why it exists
+ *
+ * The upgrade to 0.118.0 stopped at `migrate` on every instance installed from npm with the
+ * `pwa` module: the release moved `web-push` to a new major, and an instance's lockfile kept
+ * the old one. Every trial before the release had run in this repository, whose lockfile is
+ * always the current one, so none could see it. This run has the two things a client has: a
+ * lockfile the previous release wrote, and the previous release's own CLI, which is the one
+ * `pnpm run upgrade` starts.
+ *
+ * ## What it does
+ *
+ * It packs every publishable package of this checkout and serves them from a registry on
+ * `node:http` as the release after the published one; every other package, and the published
+ * versions of these, come from npmjs. In an empty directory it then types what a client
+ * typed: `npx create-endora-commerce@<published>` with every module the one-shot takes by
+ * default, and later `pnpm run upgrade <this release>`.
+ *
+ * ## What it asks of the machine
+ *
+ * `ACCEPTANCE_DATABASE_URL` naming a **disposable** database (the name must contain `test`; it
+ * is dropped and re-created), `REDIS_URL` and `MEILISEARCH_URL`, all explicit, and network
+ * access to npmjs. `pnpm run build:packages` must have run.
+ *
+ * Usage: `pnpm --filter backend run acceptance:instance-upgrade [--from <version>] [--keep]`.
+ * Exit **0** met, **1** measured and red, **2** could not be measured.
+ *
+ * ## When it is red
+ *
+ * Either the upgrade is broken, or the release asks for a step by hand before it. The second
+ * belongs on the release's upgrade page, and the command should name it before it writes.
+ */
+
+/* eslint-disable no-console -- CLI: stdout is the interface. */
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+import { lockedPackages, stalePeers } from '@endora-commerce/cli/lib/lockfile-peers.js';
+import { publishablePackages } from '@endora-commerce/cli/lib/release-index.js';
+import { compareVersions } from '@endora-commerce/cli/lib/version-range.js';
+
+import { resolveDatabaseTarget } from './assertions.js';
+import {
+  contextAbove,
+  exec,
+  HEALTH_PATH,
+  nextPatch,
+  pack,
+  refuse,
+  resetDatabase,
+  signIn,
+  strangerEnvironment,
+  tarballAt,
+  waitFor,
+} from './front-door-run.js';
+import { instanceEnvValues } from './instance-assertions.js';
+import { freeLoopbackPort } from './instance-boot.js';
+import { adminPasswordFlag } from './instance-public-assertions.js';
+import { startLocalRegistry, tarballFrom } from './local-registry.js';
+import { armExitWatchdog, stopProcessGroup, trackProcessGroup } from './process-teardown.js';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const UPSTREAM = 'https://registry.npmjs.org';
+const FRONT_DOOR = 'create-endora-commerce';
+const INSTALL_TIMEOUT_MS = 40 * 60_000;
+const BOOT_TIMEOUT_MS = 5 * 60_000;
+
+interface Verdict {
+  readonly id: string;
+  readonly title: string;
+  readonly status: 'pass' | 'fail' | 'unmeasured';
+  readonly detail: string;
+}
+
+const tailOf = (output: string): string => output.trim().split('\n').slice(-12).join(' | ');
+
+/** The versions npmjs publishes of the front door, and its `latest`. */
+async function publishedReleases(): Promise<{ readonly latest: string; readonly versions: readonly string[] }> {
+  const reply = await fetch(`${UPSTREAM}/${FRONT_DOOR}`, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
+  if (reply === null || !reply.ok) refuse(`${UPSTREAM}/${FRONT_DOOR} did not answer`);
+  const packument = (await reply.json()) as { 'dist-tags': { latest: string }; versions: Record<string, unknown> };
+  return { latest: packument['dist-tags'].latest, versions: Object.keys(packument.versions) };
+}
+
+async function main(): Promise<number> {
+  const { values } = parseArgs({ options: { from: { type: 'string' }, keep: { type: 'boolean' } } });
+  const address = (name: string): string => {
+    const value = (process.env[name] ?? '').trim();
+    if (value.length === 0) refuse(`${name} is required and has no default.`);
+    return value;
+  };
+  const database = resolveDatabaseTarget(address('ACCEPTANCE_DATABASE_URL'));
+  if ('error' in database) refuse(database.error);
+  address('REDIS_URL');
+  address('MEILISEARCH_URL');
+
+  const published = await publishedReleases();
+  const from = values.from ?? published.latest;
+  if (!published.versions.includes(from)) refuse(`npmjs publishes no ${FRONT_DOOR}@${from}`);
+
+  // ── pack this checkout as the release after the published one ────────────
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'endora-upgrade-')));
+  const above = contextAbove(scratch);
+  if (above !== null) {
+    rmSync(scratch, { recursive: true, force: true });
+    refuse(`${above} is above ${scratch}. A client's directory has nothing of ours above it.`);
+  }
+  const tarballDir = join(scratch, 'tarballs');
+  mkdirSync(tarballDir);
+  const packages = publishablePackages(join(REPO_ROOT, 'packages'));
+  for (const { dir } of packages) {
+    if (!existsSync(join(dir, 'dist'))) refuse(`${dir} has no dist — run \`pnpm run build:packages\` first`);
+  }
+  console.log(`[instance-acceptance:upgrade] packing ${String(packages.length)} packages`);
+  const packed = packages.map(({ dir }) => {
+    const file = pack(dir, tarballDir);
+    return tarballFrom(file, readFileSync(file));
+  });
+  const release = new Set(packed.map((tarball) => tarball.name));
+  const own = packed[0]!.version;
+  const to = compareVersions(own, published.latest) > 0 ? own : nextPatch(published.latest);
+  const tarballs = to === own ? packed : packed.map((tarball) => tarballAt(tarball, to, tarballDir, release));
+
+  const verdicts: Verdict[] = [];
+  const judge = (id: string, title: string, met: boolean | null, detail: string): void => {
+    verdicts.push({ id, title, status: met === null ? 'unmeasured' : met ? 'pass' : 'fail', detail });
+  };
+  const registry = await startLocalRegistry({ tarballs, upstream: UPSTREAM, withPublished: true });
+  let api: ChildProcess | null = null;
+  try {
+    await resetDatabase(database.adminUrl, database.databaseName, true);
+    const work = join(scratch, 'work');
+    const target = join(work, 'shop');
+    mkdirSync(target, { recursive: true });
+    const port = await freeLoopbackPort();
+    const admin = { email: 'owner@example.com', password: randomBytes(18).toString('base64url') };
+    const answers = {
+      ...instanceEnvValues({ databaseUrl: database.databaseUrl, env: process.env }),
+      PORT: String(port),
+    };
+    writeFileSync(
+      join(target, '.env'),
+      `${Object.entries(answers).map(([name, value]) => `${name}=${value}`).join('\n')}\n`,
+      'utf8',
+    );
+    const env = strangerEnvironment(registry.url, scratch);
+
+    // ── the instance a client has: the published release, from npmjs ───────
+    const choices = ['--yes', `${FRONT_DOOR}@${from}`, 'shop', '--non-interactive', '--no-storefront', '--no-services', '--no-demo'];
+    const owner = ['--admin-first-name', 'Upgrade', '--admin-last-name', 'Run', '--admin-email', admin.email];
+    const install = await exec('npx', [...choices, ...owner, adminPasswordFlag(admin.password)], {
+      cwd: work,
+      env,
+      timeoutMs: INSTALL_TIMEOUT_MS,
+      shown: `npx ${choices.join(' ')}`,
+    });
+    const lockfile = join(target, 'pnpm-lock.yaml');
+    const locked = () => lockedPackages(existsSync(lockfile) ? readFileSync(lockfile, 'utf8') : '', release);
+    const before = locked();
+    const installed = install.code === 0 && before.length > 0 && before.every((entry) => entry.version === from);
+    judge(
+      'U1',
+      `${from} installs from npmjs`,
+      installed,
+      installed ? `${String(before.length)} packages of the release` : `exit ${String(install.code)}: ${tailOf(install.output)}`,
+    );
+
+    // ── the command the client types, run by the CLI of the release it leaves ──
+    const command = ['run', 'upgrade', to];
+    const upgrade = installed ? await exec('pnpm', command, { cwd: target, env, timeoutMs: INSTALL_TIMEOUT_MS }) : null;
+    judge(
+      'U2',
+      `\`pnpm run upgrade ${to}\` goes through: packages, build and migrations`,
+      upgrade === null ? null : upgrade.code === 0,
+      upgrade === null ? 'nothing was installed' : upgrade.code === 0 ? 'exit 0' : `exit ${String(upgrade.code)}: ${tailOf(upgrade.output)}`,
+    );
+
+    const after = locked();
+    const asked = new Set(after.flatMap((entry) => Object.keys(entry.peers)));
+    const problems = [
+      ...after.filter((entry) => entry.version !== to).map((entry) => `${entry.name} is at ${entry.version}`),
+      ...stalePeers(after, after, release).map((peer) => `${peer.name} ${peer.version}, and ${peer.by} needs ${peer.wanted}`),
+      ...[...asked].flatMap((name) => {
+        const copies = new Set(after.flatMap((entry) => entry.resolved[name] ?? []));
+        return copies.size > 1 ? [`${String(copies.size)} versions of ${name}: ${[...copies].join(', ')}`] : [];
+      }),
+    ];
+    judge(
+      'U3',
+      'the release is installed at one version, with every library it needs, each once',
+      upgrade === null ? null : after.length > 0 && problems.length === 0,
+      upgrade === null
+        ? 'nothing was upgraded'
+        : problems.length === 0
+          ? `${String(after.length)} packages at ${to}, ${String(asked.size)} libraries`
+          : problems.slice(0, 8).join(' | '),
+    );
+
+    const again = upgrade?.code === 0 ? await exec('pnpm', command, { cwd: target, env, timeoutMs: INSTALL_TIMEOUT_MS }) : null;
+    const settled = again !== null && again.code === 0 && again.output.includes('nothing to do');
+    judge(
+      'U4',
+      'a second run of the command finds nothing to do',
+      again === null ? null : settled,
+      again === null ? 'the upgrade did not finish' : settled ? 'it said so' : `exit ${String(again.code)}: ${tailOf(again.output)}`,
+    );
+
+    // ── it runs ────────────────────────────────────────────────────────────
+    let session = 'the upgrade did not finish';
+    let signedIn: boolean | null = null;
+    if (upgrade?.code === 0) {
+      console.log('\n$ pnpm run start');
+      api = trackProcessGroup(
+        spawn('pnpm', ['run', 'start'], { cwd: target, env, stdio: ['ignore', 'inherit', 'inherit'], detached: true }),
+      );
+      const origin = `http://127.0.0.1:${String(port)}`;
+      const health = await waitFor(`${origin}${HEALTH_PATH}`, Date.now() + BOOT_TIMEOUT_MS, api);
+      const login = health === null ? null : await signIn(origin, admin);
+      signedIn = health === 200 && login?.status === 200;
+      session = `health ${String(health)}, sign-in ${String(login?.status ?? null)}`;
+    }
+    judge('U5', 'the upgraded instance starts and signs its administrator in', signedIn, session);
+  } finally {
+    if (api !== null) await stopProcessGroup(api);
+    await registry.close();
+    await resetDatabase(database.adminUrl, database.databaseName, false).catch(() => undefined);
+    if (values.keep === true) console.log(`kept ${scratch}`);
+    else rmSync(scratch, { recursive: true, force: true });
+  }
+
+  console.log(`\n[instance-acceptance:upgrade] ${from} → ${to}`);
+  for (const { id, status, title, detail } of verdicts) {
+    console.log(`  ${id} ${status.toUpperCase().padEnd(10)} ${title} — ${detail}`);
+  }
+  if (verdicts.some((verdict) => verdict.status === 'fail')) return 1;
+  return verdicts.some((verdict) => verdict.status === 'unmeasured') ? 2 : 0;
+}
+
+armExitWatchdog(await main());
