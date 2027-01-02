@@ -25,6 +25,7 @@ import { Migration20261227T120509CrmCommentsNotesWalkIndex } from './20261227T12
 import { Migration20261227T170946CrmOpportunityStalls } from './20261227T170946_crm_opportunity_stalls.js';
 import { Migration20261231T123449CrmPersonalTextsErased } from './20261231T123449_crm_personal_texts_erased.js';
 import { Migration20270101T023644CrmOpportunityDeclineAuthor } from './20270101T023644_crm_opportunity_decline_author.js';
+import { Migration20270102T094533CrmRemoveTransitionsWithoutStatus } from './20270102T094533_crm_remove_transitions_without_status.js';
 
 export const migrations = [
   Migration20261005T132439CrmInit,
@@ -42,6 +43,7 @@ export const migrations = [
   Migration20261227T170946CrmOpportunityStalls,
   Migration20261231T123449CrmPersonalTextsErased,
   Migration20270101T023644CrmOpportunityDeclineAuthor,
+  Migration20270102T094533CrmRemoveTransitionsWithoutStatus,
 ];
 
 export {
@@ -60,4 +62,5 @@ export {
   Migration20261227T170946CrmOpportunityStalls,
   Migration20261231T123449CrmPersonalTextsErased,
   Migration20270101T023644CrmOpportunityDeclineAuthor,
+  Migration20270102T094533CrmRemoveTransitionsWithoutStatus,
 };

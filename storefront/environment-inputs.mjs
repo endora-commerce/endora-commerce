@@ -237,14 +237,14 @@ export const STOREFRONT_ENVIRONMENT_INPUTS = [
   {
     name: 'NEXT_PUBLIC_BUILD_ID',
     describes: {
-      en: 'A label for this build, so a visitor whose browser is holding an old offline copy of the shop is given the new one.',
-      pl: 'Etykieta tego wydania, dzięki której odwiedzający z zapisaną starą kopią offline dostaje nową.',
+      en: 'A label for this build, which the service worker is registered under, so a visitor whose browser is holding an old offline copy of the shop is given the new one.',
+      pl: 'Etykieta tego wydania, pod którą rejestruje się service worker, dzięki czemu odwiedzający z zapisaną starą kopią offline dostaje nową.',
     },
     requirement: {
       kind: 'optional',
       without: {
-        en: "an offline copy is refreshed on the browser's own schedule, so a visitor can see yesterday's shop for a while after a deployment.",
-        pl: 'kopia offline odświeża się według harmonogramu przeglądarki, więc odwiedzający może przez chwilę po wdrożeniu widzieć wczorajszy sklep.',
+        en: "the build id Next gave this build is used, which every server of one build shares and the next build changes, so each deployment still gives a visitor the new offline copy.",
+        pl: 'używany jest identyfikator, który Next nadał temu wydaniu; mają go wszystkie serwery jednego wydania, a następne wydanie go zmienia, więc każde wdrożenie i tak daje odwiedzającemu nową kopię offline.',
       },
     },
     secret: false,

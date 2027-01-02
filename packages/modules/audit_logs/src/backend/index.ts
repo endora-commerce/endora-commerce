@@ -1,5 +1,6 @@
 import type { AdminUserReadPort, AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { FastifyRequest } from 'fastify';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -81,6 +82,8 @@ export interface AuditLogsCradle {
    * what keeps the derivation free of a cross-module reach.
    */
   readonly resolvedModuleRegistry: ReadonlyArray<RecentActivityDeclarationSource>;
+  /** The platform's: the administrator of a request. */
+  readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   /** Absent in a composition with no Command Bus; the card still reads. */
   readonly commandBus: CommandBus | undefined;
 }
@@ -197,6 +200,7 @@ export function registerModule(ctx: ModuleContext): void {
       recentActivityCatalog,
       recentActivityVisibility,
       requireAdmin,
+      adminContextResolver,
       commandBus,
       auditReferenceRegistry,
     } = ctx.cradle<AuditLogsCradle>();
@@ -218,6 +222,7 @@ export function registerModule(ctx: ModuleContext): void {
       recentActivityCatalog,
       recentActivityVisibility,
       requireAdmin,
+      resolveAdminContext: adminContextResolver,
       ...(commandBus ? { commandBus } : {}),
     });
   });

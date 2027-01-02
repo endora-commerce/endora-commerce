@@ -223,6 +223,7 @@ import { Migration20261227T120509CrmCommentsNotesWalkIndex } from '@endora-comme
 import { Migration20261227T170946CrmOpportunityStalls } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261231T123449CrmPersonalTextsErased } from '@endora-commerce/mod-crm/migrations';
 import { Migration20270101T023644CrmOpportunityDeclineAuthor } from '@endora-commerce/mod-crm/migrations';
+import { Migration20270102T094533CrmRemoveTransitionsWithoutStatus } from '@endora-commerce/mod-crm/migrations';
 
 // ── currencies ──────────────────────────────────────────────────────────────
 import { Migration20261117T065542CurrenciesTable } from '@endora-commerce/mod-currencies/migrations';
@@ -844,6 +845,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('crm', Migration20261227T170946CrmOpportunityStalls),
   migration('crm', Migration20261231T123449CrmPersonalTextsErased),
   migration('crm', Migration20270101T023644CrmOpportunityDeclineAuthor),
+  migration('crm', Migration20270102T094533CrmRemoveTransitionsWithoutStatus),
 
   // ── currencies ──────────────────────────────────────────────────────────────
   migration('currencies', Migration20261117T065542CurrenciesTable),

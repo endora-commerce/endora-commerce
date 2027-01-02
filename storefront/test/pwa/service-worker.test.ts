@@ -55,7 +55,7 @@ describe('service-worker.js — caching contract', () => {
     expect(swSource).toMatch(/b2b-assets-\$\{VERSION\}/);
   });
 
-  it('applies an update only on a client signal (FR-028)', () => {
+  it('applies an update on a client signal where it does not take over on its own (FR-028)', () => {
     expect(swSource).toMatch(/pwa:skip-waiting/);
     expect(swSource).toMatch(/self\.skipWaiting\(\)/);
   });
@@ -160,6 +160,10 @@ describe('service-worker.js — pages kept for offline use', () => {
     online: boolean;
     openChannel: boolean;
     cachingEnabled: boolean;
+    /** The `/_next/static` files the server has now; every other one answers 404. */
+    assets: Set<string> | null;
+    /** The script address of the worker in control when this one starts, as the browser reports it. */
+    active: string | null;
   }
   const browser = (extra: Partial<Browser> = {}): Browser => ({
     stores: new Map(),
@@ -167,17 +171,23 @@ describe('service-worker.js — pages kept for offline use', () => {
     online: true,
     openChannel: true,
     cachingEnabled: true,
+    assets: null,
+    active: null,
     ...extra,
   });
 
   /** One run of the worker's script; a second one on the same browser is the worker restarted. */
   function start(b: Browser, version = 'v1') {
+    let skippedWaiting = 0;
     const listeners = new Map<string, (event: unknown) => void>();
     const keyOf = (request: string | { url: string }) => new URL(typeof request === 'string' ? request : request.url, 'https://example.com').href;
     const shop = async (input: string | { url: string }): Promise<Response> => {
       if (!b.online) throw new TypeError('Failed to fetch');
       const { pathname } = new URL(keyOf(input));
       if (pathname === '/pwa/config') return Response.json({ cachingEnabled: b.cachingEnabled });
+      if (pathname.startsWith('/_next/static/')) {
+        return b.assets === null || b.assets.has(pathname) ? new Response(`${pathname} of the server`) : new Response('', { status: 404 });
+      }
       const marked = b.person === null && b.openChannel;
       const prefix = /^\/(pl|en|de-at)(\/|$)/.exec(pathname)?.[1];
       return new Response(`${pathname} for ${b.person ?? 'anyone'}`, {
@@ -190,20 +200,22 @@ describe('service-worker.js — pages kept for offline use', () => {
       return {
         match: async (request: string | { url: string }) => store.get(keyOf(request))?.clone(),
         put: async (request: string | { url: string }, response: Response) => void store.set(keyOf(request), response),
+        delete: async (request: string | { url: string }) => store.delete(keyOf(request)),
         add: async (request: string | { url: string }) => void store.set(keyOf(request), await shop(request)),
       };
     };
     new Function('self', 'caches', 'fetch', 'URL', 'Request', 'Response', swSource)(
       {
-        location: new URL(`https://example.com/service-worker.js?v=${version}`),
+        location: new URL(`https://example.com/service-worker.js?v=${version}${version === 'v1' ? '' : '&takeover=1'}`),
         addEventListener: (type: string, listener: (event: unknown) => void) => void listeners.set(type, listener),
         clients: { claim: async () => undefined, matchAll: async () => [] },
-        skipWaiting: async () => undefined,
-        registration: {},
+        skipWaiting: async () => void (skippedWaiting += 1),
+        registration: { active: b.active === null ? null : { scriptURL: b.active } },
       },
       {
         open: async (name: string) => storeOf(name),
         keys: async () => [...b.stores.keys()],
+        has: async (name: string) => b.stores.has(name),
         delete: async (name: string) => b.stores.delete(name),
       },
       shop,
@@ -230,7 +242,22 @@ describe('service-worker.js — pages kept for offline use', () => {
       await Promise.all(work);
       return text;
     };
-    return { open, installAndActivate: async () => (await lifecycle('install'), await lifecycle('activate')), lifecycle };
+    /** A script or style the page asks for: not a navigation. */
+    const asset = async (path: string): Promise<Response> => {
+      let answer: Promise<Response> | undefined;
+      listeners.get('fetch')!({
+        request: { method: 'GET', url: `https://example.com${path}`, mode: 'no-cors' },
+        respondWith: (p: Promise<Response>) => void (answer = p),
+        waitUntil: () => undefined,
+      });
+      return answer === undefined ? shop(path) : await answer;
+    };
+    const installAndActivate = async () => {
+      await lifecycle('install');
+      await lifecycle('activate');
+      b.active = `https://example.com/service-worker.js?v=${version}${version === 'v1' ? '' : '&takeover=1'}`;
+    };
+    return { open, asset, installAndActivate, lifecycle, skippedWaiting: () => skippedWaiting };
   }
 
   const kept = (b: Browser) => [...b.stores.values()].flatMap((store) => [...store.keys()]).filter((url) => !url.endsWith('/offline'));
@@ -304,6 +331,83 @@ describe('service-worker.js — pages kept for offline use', () => {
     expect([...b.stores.keys()].sort()).toEqual(['b2b-pages-v1', 'theme-fonts']);
     b.online = false;
     expect(await start(b).open('/catalog')).not.toContain('Anna');
+  });
+
+  describe('from one build to the next (issue #4017)', () => {
+    const names = (b: Browser) => [...b.stores.keys()].sort();
+    const chunkA = '/_next/static/chunks/a.js';
+    const chunkB = '/_next/static/chunks/b.js';
+
+    it('keeps the asset cache of the build before, and drops the ones before that', async () => {
+      const b = browser();
+      const a = start(b, 'A');
+      await a.installAndActivate();
+      await a.asset(chunkA);
+      const next = start(b, 'B');
+      await next.installAndActivate();
+      await next.asset(chunkB);
+      expect(names(b)).toEqual(['b2b-assets-A', 'b2b-assets-B', 'b2b-pages-B']);
+      await start(b, 'C').installAndActivate();
+      expect(names(b)).toEqual(['b2b-assets-B', 'b2b-pages-C']);
+    });
+
+    it("answers a page of the build before with its chunks once the server has the new build's only", async () => {
+      const b = browser();
+      const a = start(b, 'A');
+      await a.installAndActivate();
+      expect(await (await a.asset(chunkA)).text()).toContain('of the server');
+      b.assets = new Set(['/_next/static/chunks/c.js']);
+      const next = start(b, 'B');
+      await next.installAndActivate();
+      const kept = await next.asset(chunkA);
+      expect(kept.status).toBe(200);
+      expect(await kept.text()).toContain(chunkA);
+      // One the page never loaded is the server's to answer, as without a worker.
+      expect((await next.asset('/_next/static/chunks/never-loaded.js')).status).toBe(404);
+    });
+
+    it('fetches the offline page of the new build when it installs', async () => {
+      const b = browser();
+      b.stores.set('b2b-pages-v1', new Map([['https://example.com/offline', new Response('/offline of the first build')]]));
+      b.active = 'https://example.com/service-worker.js?v=v1';
+      await start(b, 'B').installAndActivate();
+      b.online = false;
+      expect(await start(b, 'B').open('/p/never-seen')).toBe('/offline for anyone');
+    });
+
+    it('takes over at once from a worker whose pages let it, and waits behind one from before the fix', async () => {
+      const b = browser();
+      await start(b, 'A').installAndActivate();
+      const next = start(b, 'B');
+      await next.lifecycle('install');
+      expect(next.skippedWaiting()).toBe(1);
+
+      const old = browser({ active: 'https://example.com/service-worker.js?v=v1' });
+      const first = start(old, 'B');
+      await first.lifecycle('install');
+      expect(first.skippedWaiting()).toBe(0);
+    });
+
+    it('moves a browser off v1: its pages go, its assets stay for one build', async () => {
+      const b = browser({ active: 'https://example.com/service-worker.js?v=v1' });
+      b.stores.set('b2b-pages-v1', new Map([['https://example.com/catalog', new Response('/catalog of v1')]]));
+      b.stores.set('b2b-assets-v1', new Map([[`https://example.com${chunkA}`, new Response(`${chunkA} kept`)]]));
+      await start(b, 'B').installAndActivate();
+      expect(names(b)).toEqual(['b2b-assets-v1', 'b2b-pages-B']);
+      await start(b, 'C').installAndActivate();
+      expect(names(b)).toEqual(['b2b-pages-C']);
+    });
+
+    it('still takes over silently after caching was switched off and on', async () => {
+      const b = browser();
+      await start(b, 'A').installAndActivate();
+      b.cachingEnabled = false;
+      await start(b, 'A').lifecycle('activate');
+      b.cachingEnabled = true;
+      const next = start(b, 'B');
+      await next.lifecycle('install');
+      expect(next.skippedWaiting()).toBe(1);
+    });
   });
 
   it('knows both headers by the name the middleware writes', () => {
