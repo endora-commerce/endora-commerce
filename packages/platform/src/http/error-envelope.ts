@@ -149,6 +149,12 @@ export interface ErrorEnvelopeOptions {
    * #234, and the reason the constant is no longer called "admin".
    */
   resolvePreferredLanguage?: (request: FastifyRequest) => Promise<TranslationLanguage | null | undefined>;
+  /**
+   * Each resolved module's manifest `name`, by id: what a refusal names a module
+   * by when no bundle translates its name — the fallback the Modules screen
+   * uses too (issue #3998). Absent, or without the module, the id is used.
+   */
+  moduleNames?: ReadonlyMap<string, string>;
 }
 
 export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelopeOptions = {}): void {
@@ -614,7 +620,7 @@ async function localizeErrorEnvelope(
   // this hook read off `details` is replaced: a thrower that filled its own
   // sentence (`localizableError`) chose its params.
   if (!own && params && typeof params['module'] === 'string') {
-    params['module'] = await moduleName(options.translateErrorMessage, params['module'], language, request);
+    params['module'] = await moduleName(options.translateErrorMessage, options.moduleNames, params['module'], language, request);
   }
   const translated = await options.translateErrorMessage({
     moduleId: target.moduleId,
@@ -676,22 +682,26 @@ async function localizeErrorEnvelope(
 const MODULE_NAME_KEY = 'module.name';
 
 /**
- * A module's name in `language`, from its own bundle (issue #3998). The id
- * when no name is known — an overlay module that ships no bundle, a value that
- * is not a module id, a lookup that fails: a refusal that names the module by
- * its id is still true, and a refusal lost to a name lookup is not.
+ * A module's name in `language`, from its own bundle (issue #3998). When no
+ * bundle names it — an overlay module that ships no translations, a lookup that
+ * fails — the manifest's `name`, as the Modules screen shows it; the id when
+ * that is not known either, a value that is not a module id among them: a
+ * refusal that names the module by its id is still true, and a refusal lost to
+ * a name lookup is not.
  */
 async function moduleName(
   translate: NonNullable<ErrorEnvelopeOptions['translateErrorMessage']>,
+  manifestNames: ErrorEnvelopeOptions['moduleNames'],
   moduleId: string,
   language: TranslationLanguage,
   request: FastifyRequest,
 ): Promise<string> {
+  const fallback = manifestNames?.get(moduleId) || moduleId;
   try {
-    const name = await translate({ moduleId, key: MODULE_NAME_KEY, language, originalMessage: moduleId, request });
-    return name.trim() === '' || name === `${moduleId}.${MODULE_NAME_KEY}` ? moduleId : name;
+    const name = await translate({ moduleId, key: MODULE_NAME_KEY, language, originalMessage: fallback, request });
+    return name.trim() === '' || name === `${moduleId}.${MODULE_NAME_KEY}` ? fallback : name;
   } catch {
-    return moduleId;
+    return fallback;
   }
 }
 

@@ -441,6 +441,50 @@ describe('the error envelope naming a module by its translated name', () => {
     await app.close();
   });
 
+  it("falls back to the manifest's name, as the Modules screen does, when no bundle names the module", async () => {
+    // An overlay module that ships no translations: the Modules screen lists
+    // it by its manifest's `name`, so the refusal does too.
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      moduleNames: new Map([['stripe', 'Stripe (overlay)']]),
+      translateErrorMessage: bundlesTranslator({ core: { 'errors.MODULE_DISABLED': OFF_SENTENCE } }),
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.message).toBe('The "Stripe (overlay)" module is off, so this action was refused.');
+    expect(response.json().error.details).toEqual({ module: 'stripe' });
+    await app.close();
+  });
+
+  it("prefers the translated name to the manifest's", async () => {
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      resolvePreferredLanguage: async () => 'pl',
+      moduleNames: new Map([['stripe', 'Stripe payments']]),
+      translateErrorMessage: bundlesTranslator({
+        core: { 'errors.MODULE_DISABLED': 'Moduł "{module}" jest wyłączony.' },
+        stripe: { 'module.name': 'Płatności Stripe' },
+      }),
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.message).toBe('Moduł "Płatności Stripe" jest wyłączony.');
+    await app.close();
+  });
+
+  it("falls back to the manifest's name when the name lookup fails", async () => {
+    const sentences = bundlesTranslator({ core: { 'errors.MODULE_DISABLED': OFF_SENTENCE } });
+    const app = await buildProbe({
+      errorTranslationTargets: moduleDisabled,
+      moduleNames: new Map([['stripe', 'Stripe payments']]),
+      translateErrorMessage: async (args) => {
+        if (args.key === MODULE_TEXT_KEYS.name) throw new Error('the bundle store is unreachable');
+        return sentences(args);
+      },
+    });
+    const response = await app.inject({ method: 'GET', url: '/module-off' });
+    expect(response.json().error.message).toBe('The "Stripe payments" module is off, so this action was refused.');
+    await app.close();
+  });
+
   it('falls back to the id when the name lookup fails, and still renders the sentence', async () => {
     const sentences = bundlesTranslator({ core: { 'errors.MODULE_DISABLED': OFF_SENTENCE } });
     const app = await buildProbe({
