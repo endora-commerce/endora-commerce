@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CreditTopupPort, CreditTopupReadPort } from '@endora-commerce/contracts';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   composedOrganizationParticipant,
@@ -186,11 +188,59 @@ describe('credit_limits — Organization merge participants', () => {
       expect([await held(survivorLimit), await held(loserLimit)]).toEqual([[{ status: 'active' }], [{ status: 'active' }]]);
     });
 
-    it('goes ahead once nothing is owed on the duplicate’s limit', async () => {
-      const { survivorLimit, loserLimit, preview, apply } = await pair('released');
+    it('goes ahead once nothing is owed there, and leaves the settled reservation on the duplicate’s limit', async () => {
+      const { survivorId, loserId, survivorLimit, loserLimit, preview, apply } = await pair('released');
       expect(preview.conflicts).toEqual([]);
-      expect(await apply()).toEqual({ moved: 1 });
-      expect([(await held(survivorLimit)).length, await held(loserLimit)]).toEqual([2, []]);
+      expect(preview.counts['CreditLimitReservation.reservingOrganizationId']).toBe(1);
+      expect([await apply(), await apply()]).toEqual([{ moved: 1 }, { moved: 0 }]);
+      // The row names the organization that stays, and keeps the limit it was drawn on.
+      const rows = await mergeSql(
+        h,
+        `select "credit_limit_id", "reserving_organization_id", "currency", "status" from "credit_limit_reservations" where "credit_limit_id" in (?, ?) order by "currency"`,
+        [survivorLimit, loserLimit],
+      );
+      expect(rows).toEqual([
+        { credit_limit_id: loserLimit, reserving_organization_id: survivorId, currency: 'EUR', status: 'released' },
+        { credit_limit_id: survivorLimit, reserving_organization_id: survivorId, currency: 'PLN', status: 'active' },
+      ]);
+      // Nothing is left for the merge to move, so its last count finds no remainder.
+      const after = await exposure().preview({ hostType: 'organization', survivorId, loserId, hostContext: {} });
+      expect(after.counts).toEqual({ 'CreditLimitReservation.reservingOrganizationId': 0, 'CreditLimitReturnTopup.organizationId': 0 });
+    });
+
+    it('a debt restored after the merge is owed again on the duplicate’s limit, and can be settled another way', async () => {
+      const { survivorId, loserId, survivorLimit, loserLimit, apply } = await pair('active');
+      const [drawn] = await mergeSql<Array<{ order_id: string }>>(
+        h,
+        `select "order_id" from "credit_limit_reservations" where "credit_limit_id" = ?`,
+        [loserLimit],
+      );
+      const owedOrderId = drawn!.order_id;
+      const returnCaseId = randomUUID();
+      const credit = h.container.resolve<CreditTopupPort>('creditTopupPort');
+      const read = h.container.resolve<CreditTopupReadPort>('creditTopupReadPort');
+      const inScope = <T>(run: () => Promise<T>) => withSystemScope('test: a return settled around a merge', run);
+      const settle = (organizationId: string) =>
+        inScope(() => credit.lowerDebtFromReturn({ organizationId, amount: 80, currency: 'EUR', returnCaseId, owedOrderId }));
+
+      // The return ends the debt, the organizations are merged, and then the payout of the return fails.
+      expect(await settle(loserId)).toMatchObject({ lowered: '80.00' });
+      while ((await apply()).moved > 0);
+      await inScope(() => credit.restoreDebtFromReturn({ organizationId: survivorId, returnCaseId, owedOrderId }));
+
+      expect([await held(survivorLimit), await held(loserLimit)]).toEqual([[{ status: 'active' }], [{ status: 'active' }]]);
+      expect(await inScope(() => read.owedForOrder(owedOrderId))).toEqual({ amount: '80.00', currency: 'EUR' });
+      const shown = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/organizations/${survivorId}/credit-limit`,
+        cookies: { b2b_session: 'stub-admin-session' },
+      });
+      expect(shown.statusCode, shown.body).toBe(200);
+      expect(shown.json()).toMatchObject({ data: { currency: 'PLN', grantedAmount: 100, availableAmount: 60 } });
+
+      // The case is settled once more: the debt goes down again, still away from the other limit.
+      expect(await settle(survivorId)).toMatchObject({ lowered: '80.00' });
+      expect(await inScope(() => read.owedForOrder(owedOrderId))).toBeNull();
     });
   });
 });

@@ -41,6 +41,14 @@ export async function otherCurrencyExposure(
   return row ?? null;
 }
 
+/**
+ * The reservations a merge has yet to move; parameters: the loser, its limit, the survivor's limit.
+ * One in another currency than the survivor's limit keeps the limit it was drawn on: it is settled,
+ * but a return whose payout failed can make it owed again.
+ */
+export const RESERVATIONS_TO_MOVE = `"reserving_organization_id" = ?
+  or ("credit_limit_id" = ?::uuid and "currency" = (select "currency" from "credit_limits" where "id" = ?::uuid))`;
+
 /** `limit`: S+f — the loser's limit moves only when the survivor has none. */
 async function moveLimit(em: EntityManager, input: MergeStepInput): Promise<string[]> {
   const rows = await em.execute<Array<{ id: string }>>(
@@ -55,7 +63,7 @@ async function moveLimit(em: EntityManager, input: MergeStepInput): Promise<stri
 /**
  * `exposure`: R — reservations the loser drew, and every reservation held on
  * the loser's limit when the survivor has a limit of its own, move onto the
- * survivor (and its limit); then the loser's return top-ups.
+ * survivor (and its limit, if it is in the same currency); then the loser's return top-ups.
  */
 async function moveExposure(em: EntityManager, input: MergeStepInput, limit: number): Promise<string[]> {
   // The preview refuses the start for this; an order placed in between stops the step instead.
@@ -70,14 +78,15 @@ async function moveExposure(em: EntityManager, input: MergeStepInput, limit: num
   const reservations = await em.execute<Array<{ id: string }>>(
     `update "credit_limit_reservations" as "r"
         set "reserving_organization_id" = case when "r"."reserving_organization_id" = ? then ?::uuid else "r"."reserving_organization_id" end,
-            "credit_limit_id" = case when "r"."credit_limit_id" = ?::uuid then ?::uuid else "r"."credit_limit_id" end,
+            "credit_limit_id" = case when "r"."credit_limit_id" = ?::uuid and "r"."currency" = (select "currency" from "credit_limits" where "id" = ?::uuid)
+                                     then ?::uuid else "r"."credit_limit_id" end,
             "updated_at" = now()
       where "r"."id" = any(array(
         select "id" from "credit_limit_reservations"
-         where "reserving_organization_id" = ? or "credit_limit_id" = ?::uuid
+         where ${RESERVATIONS_TO_MOVE}
          order by "id" limit ? for update))
       returning "r"."id"`,
-    [input.loserId, input.survivorId, loserLimit, survivorLimit, input.loserId, loserLimit, limit],
+    [input.loserId, input.survivorId, loserLimit, survivorLimit, survivorLimit, input.loserId, loserLimit, survivorLimit, limit],
   );
   const ids = reservations.map((row) => row.id);
   if (ids.length < limit) {

@@ -176,5 +176,5 @@ its limit: the merge preview warns about that, and the merge is not refused for 
 
 If both have a limit and the two are in different currencies, the merge is refused while an order is
 still owed on the duplicate's limit: amounts are neither converted nor added. Merge once those orders
-are paid or cancelled. See *Merging
+are paid or cancelled. Reservations already settled stay on the duplicate's limit. See *Merging
 duplicate organizations* in the Organizations documentation.

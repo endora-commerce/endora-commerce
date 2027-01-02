@@ -9,6 +9,7 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   CREDIT_LIMIT_MERGE_CURRENCIES_DIFFER,
+  RESERVATIONS_TO_MOVE,
   limitIdOf,
   makeCreditLimitMergeReassignCommand,
   otherCurrencyExposure,
@@ -74,9 +75,9 @@ export class CreditLimitOrganizationMergeParticipant implements MergeParticipant
     const survivorLimit = await limitIdOf(em, input.survivorId);
     const loserLimit = survivorLimit === null ? null : await limitIdOf(em, input.loserId);
     const [row] = await em.execute<Array<{ reservations: number; topups: number }>>(
-      `select (select count(*) from "credit_limit_reservations" where "reserving_organization_id" = ? or "credit_limit_id" = ?::uuid)::int as "reservations",
+      `select (select count(*) from "credit_limit_reservations" where ${RESERVATIONS_TO_MOVE})::int as "reservations",
               (select count(*) from "credit_limit_return_topups" where "organization_id" = ?)::int as "topups"`,
-      [input.loserId, loserLimit, input.loserId],
+      [input.loserId, loserLimit, survivorLimit, input.loserId],
     );
     const otherCurrency = await otherCurrencyExposure(em, input);
     const warnings: MergeParticipantPreview['warnings'][number][] = [];

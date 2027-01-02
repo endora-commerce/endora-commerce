@@ -170,4 +170,5 @@ odrzucane.
 
 Jeśli obie mają limit, a limity są w różnych walutach, scalanie jest odrzucane, dopóki na limicie
 duplikatu jest niespłacone zamówienie: kwoty nie są ani przeliczane, ani sumowane. Scal organizacje,
-gdy te zamówienia zostaną opłacone albo anulowane. Zobacz *Scalanie zduplikowanych organizacji* w dokumentacji modułu Organizacje.
+gdy te zamówienia zostaną opłacone albo anulowane. Rezerwacje już rozliczone pozostają na limicie
+duplikatu. Zobacz *Scalanie zduplikowanych organizacji* w dokumentacji modułu Organizacje.
