@@ -183,9 +183,8 @@ Codzienny przebieg (kolejka `mfa.customer-erasure`) robi to samo dla kont zanoni
 i dla kont, które już nie istnieją. Historia audytu dostaje jeden wpis na konto, z samymi liczbami
 wierszy. Powiązania i rejestracje administratorów pozostają bez zmian.
 
-Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
-moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
-*Cykl życia modułu*.
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Dzieje
+się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { DocumentTemplateChoices, TransactionalEmailSendInput, TransactionalSendOutcome } from '@endora-commerce/contracts';
-import type { CommandActor, CommandContext } from '@endora-commerce/platform/commands';
+import type { Command, CommandActor, CommandBus, CommandContext, CommandOutcome } from '@endora-commerce/platform/commands';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import {
-  makeSendDocumentCommand,
+  sendQuoteDocument,
   makeSetDocumentTemplateCommand,
   QUOTE_REQUEST_PDF_EMAIL_CODE,
   type DocumentCommandDeps,
@@ -102,7 +103,7 @@ function harness(options: {
     log: vi.fn(),
   };
   const ctx: CommandContext = { em: em as unknown as EntityManager, actor: ADMIN };
-  return { log, quote, created, deps, ctx, sender, sent, em };
+  return { log, quote, created, deps, ctx, sender, sent, em, commands: [] as Array<Command<unknown>>, outcomes: [] as Array<CommandOutcome<unknown>> };
 }
 
 async function refusal(promise: Promise<unknown>): Promise<{ statusCode: number; code: string; details?: Record<string, unknown> }> {
@@ -176,11 +177,66 @@ describe('quote_request.send_document', () => {
     ...over,
   });
 
+  /** Runs the send over a bus that only runs, and answers with what it records beside its result. */
+  async function send(h: ReturnType<typeof harness>, over: Partial<SendDocumentInput> = {}, fails = 0) {
+    const commandBus = {
+      run: async <T>(command: Command<T>): Promise<T> => {
+        h.commands.push(command as Command<unknown>);
+        h.log.push('command');
+        if (h.sent.length > 0 && fails > 0) {
+          fails -= 1;
+          throw new Error('the record could not be written');
+        }
+        const outcome = await command.run(h.ctx);
+        h.log.push('committed');
+        h.outcomes.push(outcome);
+        return outcome.result;
+      },
+    };
+    const result = await sendQuoteDocument(commandBus as unknown as Pick<CommandBus, 'run'>, input(over), h.deps);
+    return { result, after: h.outcomes.at(-1)!.after };
+  }
+
+  it('sends between two Commands: the check is committed before the e-mails, the record after them', async () => {
+    const h = harness();
+    await send(h);
+    expect(h.log.filter((entry) => entry === 'command' || entry === 'committed' || entry.startsWith('send:'))).toEqual([
+      'command',
+      'committed',
+      'send:buyer@example.com',
+      'send:two@example.com',
+      'command',
+      'committed',
+    ]);
+  });
+
+  it('a record that fails once is written again, without another e-mail; one that keeps failing is told', async () => {
+    const once = harness();
+    await send(once, {}, 1);
+    expect(once.sent).toHaveLength(2);
+    expect(once.created).toHaveLength(1);
+    const always = harness();
+    await expect(send(always, {}, 9)).rejects.toThrow('the record could not be written');
+    expect(always.sent).toHaveLength(2);
+  });
+
+  it('the e-mail module switched off after the first recipient: what was delivered is recorded', async () => {
+    const h = harness({ outcomes: [{ status: 'sent' }, new ModuleDisabledError('transactional_emails')] });
+    expect((await send(h)).result).toEqual({ sent: ['buyer@example.com'], failed: ['two@example.com'] });
+    expect((h.created[0]!['payload'] as { recipients: string[] }).recipients).toEqual(['buyer@example.com']);
+    const before = harness({ outcomes: [new ModuleDisabledError('transactional_emails')] });
+    await expect(send(before)).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(before.created).toEqual([]);
+  });
+
   it('sends one e-mail per recipient with the PDF attached, then records one pdf-sent event and the audit', async () => {
     const h = harness();
-    const command = makeSendDocumentCommand(input(), h.deps);
-    expect(command).toMatchObject({ action: 'quote_request.send_document', objectType: 'quote_request', objectId: QUOTE });
-    const outcome = await command.run(h.ctx);
+    const outcome = await send(h);
+    for (const command of h.commands) {
+      expect(command).toMatchObject({ action: 'quote_request.send_document', objectType: 'quote_request', objectId: QUOTE });
+    }
+    // One entry: the check before the e-mails records nothing.
+    expect(h.outcomes.map((one) => one.skipAudit === true)).toEqual([true, false]);
     expect(outcome.result).toEqual({ sent: ['buyer@example.com', 'two@example.com'], failed: [] });
     expect(h.sent).toHaveLength(2);
     expect(h.sent[0]).toMatchObject({
@@ -225,14 +281,14 @@ describe('quote_request.send_document', () => {
 
   it('an invisible quote is refused before anything is sent', async () => {
     const h = harness({ canSee: false });
-    expect(await refusal(makeSendDocumentCommand(input(), h.deps).run(h.ctx))).toMatchObject({ statusCode: 404 });
+    expect(await refusal(send(h))).toMatchObject({ statusCode: 404 });
     expect(h.sender.send).not.toHaveBeenCalled();
   });
 
   // `specs/192-quote-request-draft-share/` (FR-007) — not sent while unshared.
   it('a quote its customer cannot see yet is refused before anything is sent', async () => {
     const h = harness({ quote: { sharedWithCustomer: false } });
-    expect(await refusal(makeSendDocumentCommand(input(), h.deps).run(h.ctx))).toMatchObject({
+    expect(await refusal(send(h))).toMatchObject({
       statusCode: 409,
       code: 'RFQ_NOT_SHARED',
     });
@@ -244,7 +300,7 @@ describe('quote_request.send_document', () => {
     'the e-mail answering %s refuses with that reason and records nothing',
     async (status) => {
       const h = harness({ outcomes: [{ status }] });
-      const error = await refusal(makeSendDocumentCommand(input(), h.deps).run(h.ctx));
+      const error = await refusal(send(h));
       expect(error).toMatchObject({ statusCode: 409, code: 'QUOTE_REQUEST_PDF_EMAIL_UNAVAILABLE', details: { code: status } });
       expect(h.sender.send).toHaveBeenCalledTimes(1);
       expect(h.created).toEqual([]);
@@ -253,7 +309,7 @@ describe('quote_request.send_document', () => {
 
   it('no sender at all is no transport', async () => {
     const h = harness({ noSender: true });
-    expect(await refusal(makeSendDocumentCommand(input(), h.deps).run(h.ctx))).toMatchObject({
+    expect(await refusal(send(h))).toMatchObject({
       statusCode: 409,
       details: { code: 'no_transport' },
     });
@@ -261,7 +317,7 @@ describe('quote_request.send_document', () => {
 
   it('one recipient failing at the transport: the others are still sent, only the delivered are recorded', async () => {
     const h = harness({ outcomes: [new Error('550 mailbox unavailable'), { status: 'logged' }] });
-    const outcome = await makeSendDocumentCommand(input(), h.deps).run(h.ctx);
+    const outcome = await send(h);
     expect(outcome.result).toEqual({ sent: ['two@example.com'], failed: ['buyer@example.com'] });
     expect((h.created[0]!['payload'] as { recipients: string[] }).recipients).toEqual(['two@example.com']);
     expect(outcome.after).toMatchObject({ recipientCount: 1, failedRecipientCount: 1 });
@@ -269,7 +325,7 @@ describe('quote_request.send_document', () => {
 
   it('every recipient failing: refused, nothing recorded', async () => {
     const h = harness({ outcomes: [new Error('down'), new Error('down')] });
-    expect(await refusal(makeSendDocumentCommand(input(), h.deps).run(h.ctx))).toMatchObject({
+    expect(await refusal(send(h))).toMatchObject({
       statusCode: 502,
       code: 'QUOTE_REQUEST_PDF_SEND_FAILED',
     });

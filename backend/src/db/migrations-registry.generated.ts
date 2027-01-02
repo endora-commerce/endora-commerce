@@ -44,6 +44,7 @@ import { Migration20260507T142354AdminActionsInit } from '@endora-commerce/mod-a
 import { Migration20261030T145645AdminActionsKeywordsKey } from '@endora-commerce/mod-admin-actions/migrations';
 import { Migration20261209T120000AdminActionsWhenSetting } from '@endora-commerce/mod-admin-actions/migrations';
 import { Migration20261228T050319AdminActionsRequiredPermissions } from '@endora-commerce/mod-admin-actions/migrations';
+import { Migration20270101T143157AdminActionsAudience } from '@endora-commerce/mod-admin-actions/migrations';
 
 // ── admin_notifications ─────────────────────────────────────────────────────
 import { Migration20260611T140350AdminNotificationsInit } from '@endora-commerce/mod-admin-notifications/migrations';
@@ -497,6 +498,7 @@ import { Migration20261222T144536ProductReviewsInit } from '@endora-commerce/mod
 import { Migration20261222T235500ProductReviewsKeptOrder } from '@endora-commerce/mod-product-reviews/migrations';
 import { Migration20261223T053101ProductReviewsReportAttributionCheck } from '@endora-commerce/mod-product-reviews/migrations';
 import { Migration20261223T155405ProductReviewsRequests } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20270102T171227ProductReviewsRequestSending } from '@endora-commerce/mod-product-reviews/migrations';
 
 // ── product_visibility_rules ────────────────────────────────────────────────
 import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration } from '@endora-commerce/mod-product-visibility-rules/migrations';
@@ -667,6 +669,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('admin_actions', Migration20261030T145645AdminActionsKeywordsKey),
   migration('admin_actions', Migration20261209T120000AdminActionsWhenSetting),
   migration('admin_actions', Migration20261228T050319AdminActionsRequiredPermissions),
+  migration('admin_actions', Migration20270101T143157AdminActionsAudience),
 
   // ── admin_notifications ─────────────────────────────────────────────────────
   migration('admin_notifications', Migration20260611T140350AdminNotificationsInit),
@@ -1120,6 +1123,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_reviews', Migration20261222T235500ProductReviewsKeptOrder),
   migration('product_reviews', Migration20261223T053101ProductReviewsReportAttributionCheck),
   migration('product_reviews', Migration20261223T155405ProductReviewsRequests),
+  migration('product_reviews', Migration20270102T171227ProductReviewsRequestSending),
 
   // ── product_visibility_rules ────────────────────────────────────────────────
   migration('product_visibility_rules', Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration),

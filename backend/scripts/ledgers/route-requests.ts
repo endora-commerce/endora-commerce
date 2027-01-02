@@ -375,23 +375,6 @@ export const ROUTE_REQUEST_LEDGER: RouteRequestLedger = {
     'POST /api/v1/newsletter/unsubscribe: body',
     'POST /api/v1/newsletter/unsubscribe: query',
   ],
-  'packages/modules/price_lists/src/backend/routes.price-books.ts': [
-    'GET ${base}/:id/lines: query',
-    'GET ${base}/:id/price-history/:changeId/lines: query',
-    'GET ${base}/:id/price-history/products/:productId: query',
-    'GET ${base}/:id/rows: query',
-    'GET ${base}/targets/attributes: query',
-    'POST ${base}/resolve: query',
-    'PUT ${base}/:id/rows: body',
-    'PUT ${base}/:id/rows: query',
-    'PUT ${base}/base-prices/:productId: query',
-  ],
-  'packages/modules/price_lists/src/backend/routes.storefront.ts': [
-    'GET /api/v1/storefront/products/:id/resolved-price: query',
-  ],
-  'packages/modules/price_lists/src/backend/routes.ts': [
-    'GET /api/v1/admin/pricing/display-mode-overrides: query',
-  ],
   'packages/modules/product_feeds/src/backend/routes.admin.ts': [
     'GET /api/v1/admin/product-feeds/:id/runs/:runId/issues: query',
     'GET /api/v1/admin/product-feeds/:id/runs: query',

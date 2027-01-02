@@ -37,6 +37,12 @@ or sentence passed to any other call (`toast('Saved')`), a constant whose name s
 (`const unit = 'pcs'`), and a one-word `??` fallback (`status ?? 'Draft'`), which is as often a state
 value as a label.
 
+**A new label of a built-in document layout is named in the upgrade notes.** A document type that
+words its layout from its bundle (`builtInContentIn`) prints in a language only when that language
+has every label, so a document is never half translated. A release that adds a label therefore turns
+each translated language back to English, without a word, until the label is translated. The change
+that adds one names the key in its changeset and in the upgrade note.
+
 **The kit's own words come from the `core` bundle** (`packages/modules/_i18n/i18n/{en,pl}.json`,
 through `useTranslation('core')`), never from an English default in the component: a caller that
 passes no `labels` / `placeholder` / `ariaLabel` gets the operator's language, and a caller's prop

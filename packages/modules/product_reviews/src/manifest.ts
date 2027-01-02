@@ -285,9 +285,8 @@ export const manifest = defineModuleManifest({
   // Constitution XVII — the operator's activation control. Off by default (FR-002): an instance that
   // upgrades shows no review anywhere until an operator decides to collect them.
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily maintenance are gated by presence, so an erasure that falls
-  // due while this module is off waits for its next pass after it is switched on again,
-  // and the switch-off confirmation says so.
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its erasure pass once a day (`ctx.erasurePass`, issue #3915).
   activation: {
     settingCode: 'product_reviews.enabled',
     default: false,

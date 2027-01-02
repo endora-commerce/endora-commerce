@@ -138,9 +138,8 @@ pozycjami i notatkami. Codzienny przebieg (kolejka `shopping_lists.customer-eras
 dla kont zanonimizowanych wcześniej i dla kont, które już nie istnieją. Historia audytu dostaje jeden
 wpis na konto, z samą liczbą list.
 
-Konto tylko usunięte można jeszcze przywrócić, więc jego listy zostają do anonimizacji. Gdy ten
-moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
-*Cykl życia modułu*.
+Konto tylko usunięte można jeszcze przywrócić, więc jego listy zostają do anonimizacji. Dzieje
+się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

@@ -30,7 +30,7 @@ import {
   type MethodSalesChannelOptions,
 } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus, DecimalInput } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   paymentMethodsClient,
   type AdminPaymentMethod,
@@ -432,15 +432,22 @@ export function PaymentMethodsPage(): ReactNode {
  */
 function AvailabilityNote({ method }: { method: AdminPaymentMethod }): ReactNode {
   const t = useTranslation('core');
+  const { t: translate } = useTranslationContext();
   const { availability } = method;
   if (availability.available) return null;
+  // Issue #3998 — the module by the name the Modules screen shows, from its
+  // own bundle; its id only when no bundle names it.
+  const moduleName = (moduleId: string): string => {
+    const name = translate(moduleId, 'module.name');
+    return name === `${moduleId}.module.name` || name === '' ? moduleId : name;
+  };
 
   const reason =
     availability.ownerModule === null
       ? t('legacyMethods.availability.noAdapter', { adapter: method.adapter })
       : availability.ownerPresence?.platformState === 'installed'
-        ? t('legacyMethods.availability.moduleOff', { module: availability.ownerModule })
-        : t('legacyMethods.availability.moduleUnavailable', { module: availability.ownerModule });
+        ? t('legacyMethods.availability.moduleOff', { module: moduleName(availability.ownerModule) })
+        : t('legacyMethods.availability.moduleUnavailable', { module: moduleName(availability.ownerModule) });
 
   return (
     <span className="flex flex-col items-start gap-1">

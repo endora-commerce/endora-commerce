@@ -176,8 +176,13 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   nie jest proponowany. Moduł ma od razu
   `newsletter_default_header` i `newsletter_default_footer`.
 - **Link do wypisania** — e-mail, którego treść nie zawiera linku do wypisania, dostaje na końcu wiersz
-  z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
-  angielsku. Widać go w podglądzie. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go
+  z takim linkiem, w języku kampanii lub automatyzacji. Jego słowa i słowa domyślnej stopki to teksty
+  `core`: `emailComponents.newsletterFooter.reason` i `emailComponents.defaultFooter.unsubscribe`.
+  Zmienisz je na ekranie Tłumaczenia, w razie potrzeby dla jednego kanału sprzedaży. Kampania bez kanału
+  sprzedaży używa brzmienia dla wszystkich kanałów, a każdy e-mail jednej kampanii ma z reguły te same słowa,
+  także gdy zmienisz je w trakcie wysyłki. Język
+  nieprzetłumaczony lub niewłączony uzupełnia angielski. Widać je w podglądzie, w brzmieniu ustawionym
+  dla wszystkich kanałów. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go
   kanał subskrybenta.
 - **Przycisk wypisania w programie pocztowym** — każdy e-mail kampanii i automatyzacji ma nagłówki
   `List-Unsubscribe` i `List-Unsubscribe-Post`, więc program pocztowy może pokazać własny przycisk, który
@@ -449,10 +454,9 @@ o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), oraz
 nie należy do nikogo (`sameAddress`). Zapis, którego adres zweryfikowało od tego czasu inne konto, jest w `owned`
 tego konta.
 
-Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
-wyłączonym newsletterze, opisuje sekcja *Dane osobowe w wyłączonym module* przewodnika *Cykl życia
-modułu*; tutaj tym przebiegiem jest codzienne sprawdzenie, które usuwa też subskrybentów kont, które
-już nie istnieją. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
+Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Codzienne sprawdzenie usuwa subskrybentów
+kont, których anonimizację pominął, i kont, które już nie istnieją. Gdy newsletter jest wyłączony,
+raz dziennie robi to platforma; wygasłe zapisy czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.
 
@@ -502,7 +506,8 @@ e-mailowych* w module Konta klientów).
   *E-mailach transakcyjnych*; wyłączyć go nie można.
 - **Wiadomość nie zostawia adresu.** Czeka w kolejce wiadomości newslettera tylko do wysłania albo do
   rezygnacji z wysyłki; potem znika stamtąd, a jej wpisy w dzienniku dostarczeń e-maili nie zachowują
-  adresu, tematu ani treści błędu.
+  adresu, tematu ani treści błędu. Gdy newsletter jest wyłączony, nic nie jest wysyłane: subskrybent usunięty
+  w tym czasie nie dostaje wiadomości, a wiadomości, które jeszcze czekają, usuwa codzienne zadanie.
 
 Usunięcie przez operatora subskrybenta, którego konto klienta nadal istnieje, zachowuje dowód tylko zgód
 subskrybenta; własne zgody konta zostają na koncie.

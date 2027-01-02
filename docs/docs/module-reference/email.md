@@ -27,7 +27,9 @@ Rendered from the module's own manifest, and from nothing written by hand. Nobod
 
 ## Dependencies
 
-_None._
+| Module | Binding | What it means |
+| --- | --- | --- |
+| `customer_accounts` | gating only | resolves `customerAccountReadPort`; withheld from `dependencies` because the install order cannot carry the edge |
 
 ## Permissions
 

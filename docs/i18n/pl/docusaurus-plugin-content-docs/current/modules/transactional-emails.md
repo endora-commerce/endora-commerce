@@ -31,6 +31,10 @@ logika biznesowa podstawia w chwili wysyłki.
   2. angielski w tych samych trzech w ten sam sposób, najpierw `en-US`;
   3. pierwszy język e-maila, w ostateczności.
 
+  Teksty, które moduł dostarcza z e-mailem, są po angielsku i po polsku. To początkowa treść
+  edytora, a nie zwroty z ekranu Tłumaczenia: w innym języku pisze się w edytorze cały e-mail, a do
+  tego czasu odbiorcy dostają angielski.
+
   E-mail jest renderowany w języku treści, która została znaleziona, a nie w języku, o który
   pytano. Odbiorca polski dostaje więc dostarczoną polską wartość domyślną przed globalnym
   nadpisaniem angielskim; aby zmienić to, co czytają odbiorcy polscy, edytuj treść polską.

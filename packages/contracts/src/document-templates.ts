@@ -758,6 +758,18 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
 
   /** The built-in layout, per language. A fresh object per call. */
   defaultContent(): DocumentTemplateContent;
+  /**
+   * The built-in layout in one language, its wording read from the type's bundle at the document's
+   * sales channel (issue #2520). It holds a tree for `language`, with the structure of
+   * {@link defaultContent}'s; a fresh object per call. `null` for a language the bundle does not have
+   * every label of the layout in, shipped or overridden: a document is never half translated. Asked
+   * only for a language that is switched on as a translation language; {@link defaultContent} prints
+   * for any other, for `null`, when this is absent, and when it fails.
+   */
+  builtInContentIn?(
+    language: string,
+    options: { readonly salesChannelId: string | null },
+  ): Promise<DocumentTemplateContent | null>;
   /** Code layout used when no candidate tree renders anything. */
   renderBuiltIn?(data: TData, prepared: TPrepared, context: DocumentRenderContext): unknown[];
 
@@ -769,6 +781,7 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
    * {@link resolveVariables}. `language` is the language the document prints in
    * — the chosen tree's — so wording a block draws synchronously can be read
    * here, once, from the type's bundle in any enabled language (issue #2582).
+   * `salesChannelId` is the document's, for the wording of that channel.
    */
   prepareRender?(
     data: TData,
@@ -776,6 +789,7 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
       readonly placedBlocks: ReadonlySet<string> | null;
       readonly preview: boolean;
       readonly language: string;
+      readonly salesChannelId?: string | null;
     },
   ): Promise<TPrepared>;
 

@@ -1732,6 +1732,7 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       errorTranslationTargets: errorTranslation.targets,
       adminUserReadPort: () => reads().adminUserReadPort,
       translate: () => reads().adminI18nService,
+      moduleManifests: resolvedRegistry,
     }),
     // Issue #2408 — the shutdown order (`./shutdown.ts`). Every worker a module
     // attached through `ctx.worker` is drained first, while the container

@@ -199,8 +199,8 @@ export const manifest = defineModuleManifest({
     },
   ],
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
-  // module is off waits for its next pass after it is switched on again.
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its erasure pass once a day (`ctx.erasurePass`, issue #3915).
   activation: { settingCode: 'comparisons.enabled', default: true, keepsPersonalDataWhileOff: true },
   /** Issue #3942 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
   erasureActions: ['comparison.erase_for_account'],

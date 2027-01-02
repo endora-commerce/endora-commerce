@@ -15,13 +15,12 @@ import {
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
-import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
   runReturnsHousekeepingJob,
   type ReturnsHousekeepingJobDeps,
 } from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
 import { CUSTOMER_COOKIES, TEST_ADMIN_ID } from '../../helpers/test-actors.js';
-import { ADMIN_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, type SeededOrder } from './helpers.js';
+import { ADMIN_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, type SeededOrder, eraseCustomer } from './helpers.js';
 import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
 
@@ -579,7 +578,7 @@ describe('905 — the withdrawal function', () => {
     const placer = await makeMember(h.em().fork(), org, 'member', { label: 'Erased' });
     const { orderId } = await order({ placer });
     expect((await withdraw(orderId, body(), placer)).statusCode).toBe(201);
-    await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     const [statement] = await statementsOf(orderId);
     expect([statement!.consumerName ?? null, statement!.confirmationEmail ?? null]).toEqual([null, null]);
     expect(statement!.scope).toBe('whole_order');
@@ -609,26 +608,38 @@ describe('905 — the withdrawal function', () => {
       (await h.em().fork().find(ReturnCaseComment, { authorCustomerAccountId: placer.id }, { filters: false })).map((c) => c.body).sort();
     expect(await bodies()).toEqual(['S905-COMPLAINT-COMMENT', 'S905-LATER-REPLY', 'S905-WITHDRAWAL-COMMENT']);
 
-    await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     expect(await bodies()).toEqual(['S905-COMPLAINT-COMMENT', 'S905-LATER-REPLY']);
     const entry = await h.em().fork().findOne(AuditLogEntry, { action: 'return_case.erase_personal_data', objectId: placer.id });
     expect((entry!.stateAfter as { fields: string[] }).fields).toContain('withdrawalComment');
     expect(JSON.stringify(entry!.stateAfter)).not.toContain('S905');
   });
 
-  it('erasure forgets the stated address in the e-mail log too, unless it is another account’s', async () => {
+  it('erasure forgets the stated address in the log of the case’s e-mails, unless it is another account’s', async () => {
     const org = await personalOrganization('905 Mail log');
     const placer = await makeMember(h.em().fork(), org, 'member', { label: 'Maillog' });
     const stated = `partner-${placer.id.slice(0, 8)}@example.com`;
     const first = await order({ placer });
     const second = await order({ placer });
-    expect((await withdraw(first.orderId, body({ confirmationEmail: stated.toUpperCase() }), placer)).statusCode).toBe(201);
-    expect((await withdraw(second.orderId, body({ confirmationEmail: colleague.email }), placer)).statusCode).toBe(201);
+    const caseWith = async (orderId: string, confirmationEmail: string) => {
+      const res = await withdraw(orderId, body({ confirmationEmail }), placer);
+      expect(res.statusCode, res.body).toBe(201);
+      return { returnCaseId: (res.json() as { data: { returnCase: { id: string } } }).data.returnCase.id };
+    };
+    const log = [
+      [stated, await caseWith(first.orderId, stated.toUpperCase())],
+      [stated, { customerAccountId: placer.id }],
+      // About something else: whoever has the address now.
+      [stated, { formId: 'contact' }],
+      [stated, null],
+      [colleague.email, await caseWith(second.orderId, colleague.email)],
+    ] as const;
     const em = h.em().fork();
-    for (const recipient of [stated, colleague.email]) {
+    for (const [recipient, context] of log) {
       em.create(EmailDelivery, {
         messageId: `905:${randomUUID()}`,
         recipient,
+        context,
         kind: 'return_withdrawal_acknowledgement',
         status: 'sent',
         subject: 'Order ORD-1',
@@ -636,9 +647,9 @@ describe('905 — the withdrawal function', () => {
     }
     await em.flush();
     const sentTo = (recipient: string) => h.em().fork().count(EmailDelivery, { recipient }, { filters: false });
-    expect(await sentTo(stated)).toBe(1);
-    await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
-    expect(await sentTo(stated)).toBe(0);
+    expect(await sentTo(stated)).toBe(4);
+    await eraseCustomer(h, placer.id);
+    expect(await sentTo(stated)).toBe(2);
     expect(await sentTo(colleague.email)).toBe(1);
   });
 });

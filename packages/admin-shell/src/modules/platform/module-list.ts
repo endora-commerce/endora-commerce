@@ -57,6 +57,15 @@ export function activationKindOf(presence: ModulePresence | undefined): Activati
 }
 
 /**
+ * A module's name as this screen shows it (issue #3998): the listed row's name,
+ * which the server translated into the reader's language, or the id when no
+ * row names it — a module this deployment does not list at all.
+ */
+export function moduleNameOf(rows: ReadonlyMap<string, ModuleRow>, moduleId: string): string {
+  return rows.get(moduleId)?.item.name ?? moduleId;
+}
+
+/**
  * Why the switch cannot be used now (issue #3838): the modules the server would
  * refuse the flip for, by name, or `null` when it would go through. A blocker
  * that has no switch of its own is said to be one, because "switch it off
@@ -69,8 +78,7 @@ export function blockedReasonOf(
 ): string | null {
   const blockers = presence?.activationBlockedBy ?? [];
   if (!presence || blockers.length === 0) return null;
-  const namesOf = (ids: readonly string[]): string =>
-    ids.map((id) => rows.get(id)?.item.name ?? id).join(', ');
+  const namesOf = (ids: readonly string[]): string => ids.map((id) => moduleNameOf(rows, id)).join(', ');
   if (!presence.activated) return t('platform.modules.activation.needsAbsent', { modules: namesOf(blockers) });
   const locked = blockers.filter((id) => rows.get(id)?.presence?.deactivatable === false);
   return locked.length > 0

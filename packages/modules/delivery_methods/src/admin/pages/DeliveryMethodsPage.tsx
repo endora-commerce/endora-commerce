@@ -417,17 +417,24 @@ function useAdapterLabel(): (adapterKey: string) => string {
  */
 function AdapterCell({ method }: { method: AdminDeliveryMethod }): ReactNode {
   const tm = useTranslation('delivery_methods');
+  const { t: translate } = useTranslationContext();
   const adapterLabel = useAdapterLabel();
   const label = adapterLabel(method.adapter);
   const { availability } = method;
+  // Issue #3998 — the module by the name the Modules screen shows, from its
+  // own bundle; its id only when no bundle names it.
+  const moduleName = (moduleId: string): string => {
+    const name = translate(moduleId, 'module.name');
+    return name === `${moduleId}.module.name` || name === '' ? moduleId : name;
+  };
 
   const reason = availability.available
     ? null
     : availability.ownerModule === null
       ? tm('methods.availability.noAdapter', { adapter: method.adapter })
       : availability.ownerPresence?.platformState === 'installed'
-        ? tm('methods.availability.moduleOff', { module: availability.ownerModule })
-        : tm('methods.availability.moduleUnavailable', { module: availability.ownerModule });
+        ? tm('methods.availability.moduleOff', { module: moduleName(availability.ownerModule) })
+        : tm('methods.availability.moduleUnavailable', { module: moduleName(availability.ownerModule) });
 
   return (
     <span className="flex flex-col items-start gap-1">

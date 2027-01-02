@@ -257,3 +257,9 @@ export async function settleAsPreviewed(h: BackendServerHandle, caseId: string, 
   }
   return settled;
 }
+
+/** The erasure as the anonymisation triggers it: the owners of other data check that the account is anonymised (#3915). */
+export async function eraseCustomer(h: BackendServerHandle, customerAccountId: string): Promise<number> {
+  await h.em().getConnection().execute('update customer_accounts set deleted_at = now(), anonymized_at = now() where id = ?', [customerAccountId]);
+  return (h.container.resolve('returnsErasureService') as { eraseForAccount(id: string): Promise<number> }).eraseForAccount(customerAccountId);
+}

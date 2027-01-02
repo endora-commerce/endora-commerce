@@ -2585,6 +2585,7 @@ export async function setupBackendServer(
         errorTranslationTargets: errorTranslation.targets,
         adminUserReadPort: () => identityPorts().adminUserReadPort,
         translate: () => adminI18nCradle.adminI18nService,
+        moduleManifests: resolvedRegistry,
       }),
     },
   });

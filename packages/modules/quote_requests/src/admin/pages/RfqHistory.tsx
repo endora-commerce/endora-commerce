@@ -9,7 +9,7 @@ import {
   type QuoteRequestHistoryEntry,
   type QuoteRequestHistoryLineRef,
 } from '@endora-commerce/contracts';
-import { apiClient } from '@endora-commerce/admin-kit/lib';
+import { apiClient, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, type BadgeProps } from '@endora-commerce/admin-kit/ui';
 import { resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -84,16 +84,13 @@ function useFormatters(): Formatters {
   const { language, tPlural } = useTranslationContext();
   return useMemo(() => {
     const numbers = rfqNumberFormat(language);
-    const dates = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : language, { dateStyle: 'medium', timeStyle: 'short' });
     const h: T = (key, params) => t(`rfq.detail.history.${key}`, params);
     return {
       t: h,
       q,
       unitMoney: (n, currency) => (n === null ? h('none') : numbers.unitMoney(n, currency)),
-      dateTime: (iso) => {
-        const d = new Date(iso);
-        return Number.isNaN(d.getTime()) ? iso : dates.format(d);
-      },
+      // The kit's shared formatter, so the history writes a moment as the rest of the admin does (issue #4005).
+      dateTime: (iso) => formatDateTime(iso, language),
       validityDays: (days) => {
         const runs = validityDeadlineDays(days);
         return runs === null ? h('validityDays.none') : tPlural('core', 'rfq.detail.history.validityDays', runs, { days: runs });

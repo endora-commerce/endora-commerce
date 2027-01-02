@@ -22,12 +22,11 @@ import { ReturnRefundAccountService } from '../../../../packages/modules/returns
 import type { AdminBell } from '../../../../packages/modules/returns/src/backend/services/notifications/admin-bell.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
   runReturnsHousekeepingJob,
   type ReturnsHousekeepingJobDeps,
 } from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
-import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder, eraseCustomer } from './helpers.js';
 import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
 
@@ -465,7 +464,7 @@ describe('905 — the account of a consumer’s refund', () => {
         } as never);
         await em.flush();
       }
-      await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+      await eraseCustomer(h, placer.id);
       return id;
     };
     for (const payout of ['open case', 'waiting', 'paid', 'nothing'] as const) {
@@ -482,7 +481,7 @@ describe('905 — the account of a consumer’s refund', () => {
     const { id } = await withdraw(undefined, placer);
     await account(id, 'PUT', { accountNumber: IBAN, consent: consentNow('Ewa Nowak called') });
     await h.em().fork().nativeUpdate(ReturnCase, { id }, { statusCode: 'cancelled', closedAt: new Date() }, { filters: false });
-    await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     const rc = await stored(id);
     expect([rc.refundAccountNumber ?? null, rc.refundMethodConsentNote ?? null]).toEqual([null, null]);
     expect(rc.refundMethodConsentAt).toBeInstanceOf(Date);

@@ -133,9 +133,13 @@ export interface SubscriberErasureArchive {
 
 /**
  * Container name: `newsletterSubscriberErasureArchive` (this module's own). `proofs` is the archive's port,
- * resolved per call (`lazyPort`): the owner, `customer_accounts`, is never off.
+ * resolved per call (`lazyPort`): the owner, `customer_accounts`, is never off. Without `notifies` no notice
+ * is queued: a newsletter that is off sends none, and the row would keep the address until it is on.
  */
-export function createSubscriberErasureArchive(proofs: ConsentProofArchivePort): SubscriberErasureArchive {
+export function createSubscriberErasureArchive(
+  proofs: ConsentProofArchivePort,
+  { notifies = true }: { readonly notifies?: boolean } = {},
+): SubscriberErasureArchive {
   return {
     async archiveBeforeDelete(em, subscribers, ending, erasedAt) {
       // command-coverage-ignore: runs inside the two erasure Commands, on their transaction, whose audit
@@ -164,6 +168,7 @@ export function createSubscriberErasureArchive(proofs: ConsentProofArchivePort):
         alreadyArchived += outcome.alreadyArchived;
         notArchived += outcome.notArchived;
         reason ??= outcome.reason;
+        if (!notifies) continue;
         const bounced = (await em.count(NewsletterSuppression, { email: subscriber.email, reason: 'bounce' })) > 0;
         if (!erasureNoticeDue({ status: subscriber.status, bounced, outcome })) continue;
         const noticeId = await queueNotice(em, subscriber, outcome.latestDeleteAfter!);

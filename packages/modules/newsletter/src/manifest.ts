@@ -119,7 +119,9 @@ export const manifest = defineModuleManifest({
   // module's own consent definitions now, not a seeded CMS block, so a CMS switched off leaves the
   // newsletter — and the consents registration and the account page offer — on. `newsletter.Signup`
   // is declared here without it, as `forms` declares `forms.Form`.
+  // `_i18n` owns `adminI18nService`, which words the default footer (issue #2520).
   dependencies: [
+    '_i18n',
     'audit_logs',
     'auth',
     'credentials',
@@ -180,9 +182,8 @@ export const manifest = defineModuleManifest({
     },
   ],
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily check are gated by presence, so an erasure that falls
-  // due while this module is off waits for its next pass after it is switched on again,
-  // and the switch-off confirmation says so.
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its erasure pass once a day (`ctx.erasurePass`, issue #3915).
   activation: {
     settingCode: 'newsletter.enabled',
     default: true,
@@ -283,6 +284,8 @@ export const manifest = defineModuleManifest({
    * only an `admit` that names it exactly may refuse it.
    */
   erasureActions: ['newsletter_subscriber.erase_for_account'],
+  // Issue #3915 — the erasure pass asks whether another account has verified an address since.
+  erasurePorts: { uses: ['consentProofArchivePort', 'customerAccountReadPort', 'emailDeliveryMessageErasurePort'] },
   /**
    * Feature 163 (US7, FR-029, research R-17) — the sign-up block that
    * subscribes through this module. Declared here, by the module whose data it

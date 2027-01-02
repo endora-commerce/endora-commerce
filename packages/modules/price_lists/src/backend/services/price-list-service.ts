@@ -176,12 +176,13 @@ export class PriceListService {
   }
 
   async listDisplayModeOverrides(
-    scope?: DisplayModeOverrideScope,
+    /** As the request names it: an unknown scope has no override, and several are the overrides of any. */
+    scope?: string | readonly string[],
   ): Promise<PriceDisplayModeOverride[]> {
     const em = this.emFactory();
     return em.find(
       PriceDisplayModeOverride,
-      scope ? { scope } : {},
+      scope ? { scope: { $in: [scope].flat() as DisplayModeOverrideScope[] } } : {},
       { orderBy: { scope: 'asc', targetId: 'asc' } },
     );
   }
