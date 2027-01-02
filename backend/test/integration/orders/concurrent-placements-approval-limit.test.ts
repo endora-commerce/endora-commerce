@@ -217,7 +217,7 @@ describe('orders — placements at once under an approval limit', () => {
 
   it('answers more approved carts than the pool has connections when their coupon stops counting', async () => {
     const code = `ATONCE${randomUUID().slice(0, 8)}`.toUpperCase();
-    const { id: promotionId } = await promotionServiceFor(h).upsert({
+    const { id: promotionId } = await promotionServiceFor(h).create({
       code,
       name: code,
       priority: 1_000_000,
