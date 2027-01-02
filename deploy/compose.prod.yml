@@ -97,6 +97,9 @@ x-backend-env: &backend-env
   # Requests a minute from one client address; every page the storefront renders
   # counts as one client. Unset, the limit is 1000 — see deploy/.env.prod.example.
   BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}
+  # PostgreSQL connections one backend process may open. Unset, 10 — see
+  # deploy/.env.prod.example.
+  DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}
   # Demo instances that publish an administrator password ONLY: `off` switches
   # off the account-wide limit on wrong administrator passwords. Unset, the
   # limit is on — see deploy/.env.prod.example.

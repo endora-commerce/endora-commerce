@@ -404,6 +404,7 @@ retry semantics). Two facts matter for partners:
 |---|---|---|
 | `UNAUTHORIZED` | 401 | Missing, invalid, revoked, or expired key |
 | `INTERNAL` | 500 | The server could not answer. A read may be sent again as it was, after a pause |
+| `DATABASE_BUSY` | 503 | The server was too busy to answer. Wait the pause named in `Retry-After`. Send a read again as it was; send a write again under the rules for a `5xx` |
 | `CATALOG_LISTING_TIMED_OUT` | 503 | A product list with `q` took over 5 seconds. Send the same request again after the pause named in `Retry-After` |
 | `API_KEY_OUT_OF_SCOPE` | 403 | Key lacks the required scope (audited) |
 | `API_KEY_NOT_BOUND` | 403 | Bound-only endpoint called with an unbound key |

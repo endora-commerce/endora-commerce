@@ -103,8 +103,14 @@ export class SalesRepAssignmentService implements SalesRepAssignmentPort {
    * assigns it to this rep. An org whose entire chain has zero assignments is
    * visible to any rep (unassigned-org fallback, preserved). Without the
    * capability, the legacy exact-assignment + fallback rule applies.
+   *
+   * The id is compared in one spelling, hyphenated and lower case; any other
+   * form is visible to nobody, so the fallback never answers for a spelling no
+   * row is stored under.
    */
-  async canSeeOrganization(adminUserId: string, organizationId: string): Promise<boolean> {
+  async canSeeOrganization(adminUserId: string, requestedOrganizationId: string): Promise<boolean> {
+    if (!isUuidShape(requestedOrganizationId)) return false;
+    const organizationId = requestedOrganizationId.toLowerCase();
     const em = this.emFactory();
 
     if (this.subtree && (await this.subtree.hasRollupCapability(adminUserId))) {
