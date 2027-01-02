@@ -159,9 +159,9 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
     expect(h.asked).toEqual([]);
     expect(h.steps).toEqual([
       'country',
-      'email pre-check',
       'custom fields:organization',
       'custom fields:customer',
+      'email pre-check',
       'hash',
       'run:organization.register',
     ]);
@@ -173,14 +173,14 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
     await expect(h.service.registerOrganization(request(), { salesChannelId: CHANNEL })).resolves.toMatchObject({
       outcome: 'tax_id_registered',
     });
-    expect(h.steps).toEqual(['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer', 'policy']);
+    expect(h.steps).toEqual(['country', 'custom fields:organization', 'custom fields:customer', 'email pre-check', 'policy']);
   });
 
   it('a composition without join requests writes nothing either', async () => {
     const h = harness({ withoutJoinRequests: true });
 
     await expect(h.service.registerOrganization(request())).resolves.toMatchObject({ outcome: 'tax_id_registered' });
-    expect(h.steps).toEqual(['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer']);
+    expect(h.steps).toEqual(['country', 'custom fields:organization', 'custom fields:customer', 'email pre-check']);
   });
 
   it('asks with the channel, the scope and the target — no name, no tax ID', async () => {
@@ -208,9 +208,9 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
     expect(result).toMatchObject({ outcome: 'join_request_sent', customerAccount: { id: 'acc' }, verificationToken: 'raw' });
     expect(h.steps).toEqual([
       'country',
-      'email pre-check',
       'custom fields:organization',
       'custom fields:customer',
+      'email pre-check',
       'policy',
       'limit pre-check',
       'private-registration gate',
@@ -226,6 +226,6 @@ describe('RegistrationService — the registration-conflict policy (191 T038)', 
     await expect(h.service.registerOrganization(request(), { salesChannelId: CHANNEL })).resolves.toMatchObject({
       outcome: 'tax_id_registered',
     });
-    expect(h.steps).toEqual(['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer', 'policy', 'limit pre-check']);
+    expect(h.steps).toEqual(['country', 'custom fields:organization', 'custom fields:customer', 'email pre-check', 'policy', 'limit pre-check']);
   });
 });

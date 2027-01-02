@@ -652,6 +652,8 @@ export function registerModule(ctx: ModuleContext): void {
             const found = await settlementCatalog.findByIds(productIds);
             return new Map(found.map((product) => [product.id.toLowerCase(), { name: product.name, sku: product.sku }]));
           },
+          variantSkus: async (productIds) =>
+            new Map((await settlementCatalog.listVariantsByProductIds(productIds)).map((variant) => [variant.id.toLowerCase(), variant.sku])),
           warehouseNames: async () =>
             new Map((await settlementWarehouses.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
         });

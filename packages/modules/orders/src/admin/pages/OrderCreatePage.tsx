@@ -8,6 +8,7 @@ import type {
 } from '@endora-commerce/contracts';
 import {
   ApiError,
+  ApiNetworkError,
   apiClient,
   productVisibilityLineRefusalOf,
   readReturnTo,
@@ -811,6 +812,8 @@ export function OrderCreatePage(): ReactNode {
   const [pricedReply, setPricedReply] = useState<{ key: string; value: PreviewResponse } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewUnavailableKey, setPreviewUnavailableKey] = useState<string | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [previewCurrencyMismatch, setPreviewCurrencyMismatch] = useState(false);
   const [paymentCurrencyNotice, setPaymentCurrencyNotice] = useState(false);
   const [deliveryCurrencyNotice, setDeliveryCurrencyNotice] = useState(false);
@@ -940,6 +943,7 @@ export function OrderCreatePage(): ReactNode {
   useEffect(() => {
     setPricedReply(null);
     setPreviewError(null);
+    setPreviewUnavailableKey(null);
     if (!customerAccountId || !salesChannelId || validItems.length === 0) {
       setPreviewLoading(false);
       setPreviewCurrencyMismatch(false);
@@ -976,6 +980,11 @@ export function OrderCreatePage(): ReactNode {
             return;
           }
           setVisibilityRefusal(null);
+          // Only a transport failure or a 5xx means the preview was unavailable.
+          // A 4xx refusal (including auth) and an unrecognised exception keep Create blocked.
+          if (err instanceof ApiNetworkError || (err instanceof ApiError && err.status >= 500 && err.status < 600)) {
+            setPreviewUnavailableKey(previewKey);
+          }
           const currencyMismatch = err instanceof ApiError && err.envelope.error.code === 'ORDER_CURRENCY_MISMATCH';
           const details = err instanceof ApiError ? err.envelope.error.details as {
             code?: unknown; methodType?: unknown; orderCurrency?: unknown; deliveryMethodCurrency?: unknown;
@@ -1003,7 +1012,7 @@ export function OrderCreatePage(): ReactNode {
       alive = false;
       clearTimeout(handle);
     };
-  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, previewKey, t, tGroups]);
+  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, previewKey, previewAttempt, t, tGroups]);
 
   /**
    * Append products as lines, in the order given — a product already a line
@@ -1051,6 +1060,7 @@ export function OrderCreatePage(): ReactNode {
   const refusedOnForm = visibilityRefusal !== null && items.some((row) => visibilityRefusal.keys.has(row.key));
   // What the preview's alert says: its failure, or the sentence of a refused preview.
   const previewMessage = previewError ?? (visibilityRefusal?.source === 'preview' ? visibilityRefusal.message : null);
+  const previewUnavailable = previewUnavailableKey === previewKey && previewError !== null;
   const allQuantitiesValid = validItems.length === items.length;
   const allVariantsChosen = items.every((row) => !row.needsVariant || row.variantId !== null);
 
@@ -1071,8 +1081,8 @@ export function OrderCreatePage(): ReactNode {
     !hasUnavailable &&
     !refusedOnForm &&
     !previewLoading &&
-    !previewError &&
-    preview !== null &&
+    (preview !== null || previewUnavailable) &&
+    (previewError === null || previewUnavailable) &&
     !previewCurrencyMismatch;
 
   const addressPayload = (
@@ -1629,7 +1639,25 @@ export function OrderCreatePage(): ReactNode {
       <div role="status" data-preview-message="">
         {previewMessage !== null ? (
           <Alert variant="destructive" live="off" className="mb-4">
-            <AlertDescription>{previewMessage}</AlertDescription>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>{previewMessage}</span>
+              {previewUnavailable ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 sm:min-h-8"
+                  disabled={previewLoading || busy}
+                  onClick={(): void => {
+                    if (previewLoading || busy) return;
+                    setPreviewLoading(true);
+                    setPreviewAttempt((attempt) => attempt + 1);
+                  }}
+                >
+                  {t('common.action.retry')}
+                </Button>
+              ) : null}
+            </AlertDescription>
           </Alert>
         ) : null}
       </div>

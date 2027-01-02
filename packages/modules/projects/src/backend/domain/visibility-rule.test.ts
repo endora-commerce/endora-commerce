@@ -17,8 +17,8 @@ import {
  * applied first: nothing a Project or a setting says widens it.
  */
 
-const A = 'org-a';
-const B = 'org-b';
+const A = '10000000-0000-4000-8000-00000000000a';
+const B = '20000000-0000-4000-8000-00000000000b';
 
 const ALL: OrgReach = await orgReachOf({ kind: 'all' });
 const REACHES_A: OrgReach = await orgReachOf({ kind: 'allowed', organizationIds: [A] });

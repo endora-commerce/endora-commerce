@@ -6,6 +6,7 @@ import {
   type InvoiceDetail,
   type InvoiceDocumentData,
   type InvoicePdfBlockRegistration,
+  type TranslateOptions,
 } from '@endora-commerce/contracts';
 import { InvoicePdfBlockRegistry } from '../services/invoice-pdf-block-registry.js';
 import { createInvoiceDocumentType, type InvoicePrepared } from './invoice-document-type.js';
@@ -125,6 +126,50 @@ const text = (v: unknown) => JSON.stringify(v);
 const count = (v: unknown, needle: string) => text(v).split(needle).length - 1;
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('invoice document wording — record channel (#2444, FR-008 c)', () => {
+  const CHANNEL_A = '00000000-0000-4000-8000-0000000000a1';
+  const CHANNEL_B = '00000000-0000-4000-8000-0000000000b1';
+
+  // Omitted options model an admin request's instance scope. A non-null ambient
+  // channel in the last case detects accidentally inheriting a storefront scope.
+  function scopedType(ambient: string | null = null) {
+    return createInvoiceDocumentType({
+      contributed: new InvoicePdfBlockRegistry(() => true),
+      loadAssetImage: async () => null,
+      translate: async (key, language, _params, options?: TranslateOptions) => {
+        if (key !== 'pdf.label.seller') return translate(key, language);
+        const channel = options?.channel === undefined ? ambient : options.channel;
+        if (channel === CHANNEL_A) return 'Seller on channel A';
+        if (channel === CHANNEL_B) return 'Seller on channel B';
+        return 'Instance seller';
+      },
+    });
+  }
+
+  async function rendered(channel: string | null, ambient: string | null = null) {
+    const type = scopedType(ambient);
+    return text((await walk(type, builtIn(type), { invoice: invoice({ salesChannelId: channel }), amountLocale: 'pl' })).nodes);
+  }
+
+  it('uses the invoice channel when rendering from admin instance scope', async () => {
+    expect(await rendered(CHANNEL_A)).toContain('Seller on channel A');
+  });
+
+  it('renders different wording for two record channels in the same language', async () => {
+    const a = await rendered(CHANNEL_A);
+    const b = await rendered(CHANNEL_B);
+    expect([a.includes('Seller on channel A'), b.includes('Seller on channel B'), a !== b]).toEqual([true, true, true]);
+  });
+
+  it('falls back to instance wording for a channel with no override', async () => {
+    expect(await rendered('00000000-0000-4000-8000-0000000000c1')).toContain('Instance seller');
+  });
+
+  it('deliberately uses instance wording for a channel-less invoice despite an ambient channel', async () => {
+    expect(await rendered(null, CHANNEL_A)).toContain('Instance seller');
+  });
+});
 
 describe('the Invoice document type — registration', () => {
   it('ten own blocks, then present contributors; no core blocks; default-only; Polish only', () => {

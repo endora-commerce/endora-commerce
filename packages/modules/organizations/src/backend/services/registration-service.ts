@@ -229,14 +229,14 @@ export interface RegistrationServiceDeps {
  *
  * Everything that does not write runs first, outside any transaction, so no
  * slow or remote dependency holds one open (FR-009): the country dictionary,
- * the fast e-mail pre-check, the custom-field validation of both groups, the
- * tax-ID pre-check, the registry ticket read and the hash itself (FR-005).
+ * the custom-field validation of both groups, the tax ID's check digit, the
+ * fast e-mail pre-check, the tax-ID pre-check, the registry ticket read and the hash itself (FR-005).
  * Then one `organization.register` Command writes the whole registration on
  * one transaction (FR-001), recorded by the Command Bus. The ticket is
  * deleted after the commit, best effort.
  *
  * One answer for every tax ID: every refusal that does not depend on the tax
- * ID — the country, the e-mail, both custom-field groups — is asked first, in
+ * ID — the country, both custom-field groups, the e-mail — is asked first, in
  * the same order whatever the tax ID matches. A tax ID that cannot be
  * registered or joined is not a refusal: it resolves to `tax_id_registered`,
  * which the route tells the registrant by e-mail.
@@ -273,13 +273,11 @@ export class RegistrationService {
 
     // The refusals that do not depend on the tax ID come first, in one order
     // for every tax ID, so what the registrant is refused never says what the
-    // tax ID matched: the e-mail pre-check (before the ~50 ms of argon2; the
-    // account's unique index answers the race), then both custom-field groups
-    // (feature 175, research R-5, FR-024) — the organization group too when
-    // no company will be created from it.
-    if (await this.deps.accounts.read.findByEmail(req.firstUser.email)) {
-      throw new HttpError(409, ERROR_CODES.EMAIL_ALREADY_REGISTERED, 'An account with this email already exists.');
-    }
+    // tax ID matched. Every check of the input comes before the e-mail address
+    // is looked up, so a request with a value that is not valid is refused the
+    // same for a taken and a free address: both custom-field groups (feature
+    // 175, research R-5, FR-024) — the organization group too when no company
+    // will be created from it — then the tax ID's own form.
     const customFieldValues = await this.validateCustomFieldGroups(req, context.language);
     // Issue #3292 — from the input alone, before the tax ID is looked up, so a wrong last digit is
     // the same 422 whether a company holds that number, several do, none does, or joining is off
@@ -289,6 +287,11 @@ export class RegistrationService {
       { taxId: req.organization.taxId, country: req.organization.registeredAddress.country },
       'organization.taxId',
     );
+    // The e-mail pre-check, before the ~50 ms of argon2; the account's unique
+    // index answers the race.
+    if (await this.deps.accounts.read.findByEmail(req.firstUser.email)) {
+      throw new HttpError(409, ERROR_CODES.EMAIL_ALREADY_REGISTERED, 'An account with this email already exists.');
+    }
 
     // `specs/177-tax-id-scope/` FR-024 — through the one tax-ID lookup, which
     // normalises the input; D-290 / OD-11 — stored, checked and echoed in the
