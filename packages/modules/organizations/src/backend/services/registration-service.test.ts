@@ -132,9 +132,9 @@ describe('RegistrationService — validations first, one Command, cleanup after 
 
     expect(h.steps).toEqual([
       'country',
+      'custom fields',
+      'custom fields',
       'email pre-check',
-      'custom fields',
-      'custom fields',
       'taxId pre-check',
       'hash',
       'run:organization.register',

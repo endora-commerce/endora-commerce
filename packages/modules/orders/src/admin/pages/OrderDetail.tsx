@@ -38,6 +38,7 @@ import {
   type OrderCommentSystemNote,
   type OrderPendingEffect,
   type OrderAmountDue,
+  type OrderSecondPayment,
   type OrderStockOnCancel,
   type UnmatchedPayment,
 } from '@endora-commerce/contracts';
@@ -123,6 +124,8 @@ interface OrderDetail extends OrderAmounts {
   currency: string;
   /** Issue #3757 — what settled returns left to pay; absent when none lowered it. */
   amountDue?: OrderAmountDue;
+  /** Issue #3807 — more than one payment paid the order. */
+  secondPayment?: OrderSecondPayment;
   /** Issue #3765 — money a provider reported for an unpaid order that matched no amount due. */
   unmatchedPayments?: UnmatchedPayment[];
   customerNote: string | null;
@@ -1051,10 +1054,11 @@ export function OrderDetail(): ReactNode {
                 </Section>
 
                 <Section title={t('orderDetail.sections.status')}>
-                  {order.amountDue ? (
+                  {order.amountDue || order.secondPayment ? (
                     <Overpayment
                       orderId={order.id}
                       amountDue={order.amountDue}
+                      secondPayment={order.secondPayment}
                       currency={order.currency}
                       canWrite={canWrite}
                       confirm={confirm}

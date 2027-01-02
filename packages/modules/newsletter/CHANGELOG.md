@@ -1,5 +1,497 @@
 # @endora-commerce/mod-newsletter
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/cms-components@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/email-components@0.118.1
+  - @endora-commerce/mod-customer-accounts@0.118.1
+  - @endora-commerce/page-builder-admin@0.118.1
+  - @endora-commerce/page-builder-core@0.118.1
+  - @endora-commerce/platform@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- d8b2d73: New event `newsletter.subscriber_confirmed.v1`: a double opt-in subscriber followed the link and is now active (#1898). The payload has `subscriberId`, `email` and `salesChannelId`. It is emitted once, after the confirmation has committed; a link opened again emits nothing. `newsletter.subscribed.v1` is unchanged, so "is now subscribed" is that event with the status `active`, or this one.
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 6c75fd3: The newsletter subscribers CSV export starts with a UTF-8 byte order mark, so a spreadsheet opens letters such as `ą` and `ż` right. A program that reads the file finds the mark before the first column's name, and must read it as UTF-8 with a byte order mark (#3046).
+- 73880cd: The dialog that removes a member on the organization's page asks whether the member's newsletter subscription should end too, as the one that deletes a customer does (#3115). The new `newsletterAccountSubscriptionPort` answers an account's running subscription and the link that ends it.
+- 38e8f02: The confirmation e-mail of a newsletter sign-up is sent by the worker, through the new `newsletter.confirmation` queue (#3155). When the mail server does not take it, the worker tries again for about half an hour with the same link, which counts once against the address's limit. An e-mail the server refuses for good is not tried again. A sign-up that was confirmed, ended or replaced meanwhile is sent nothing. Without Redis the API sends the e-mail once, as before.
+- 31be10b: A subscriber belongs to the customer account that has verified its address, whichever way it signed up. It is linked at the signup, when the customer verifies the address, or by the daily maintenance check. Under double opt-in the consents, tags and custom fields of a form's signup are recorded when its link is followed. A customer manages the subscription on the account page after verifying the address, and can end one that still goes to an address the account used before. The dialog that deletes a customer also asks, not preselected, about a subscription that has only the customer's address, through the new `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions`.
+- 5a82c0c: Campaign and automation e-mails carry `List-Unsubscribe-Post` beside `List-Unsubscribe`, so a mail program can offer its own button that unsubscribes with one click (RFC 8058). `POST /api/v1/newsletter/unsubscribe?token=…` takes the form body the RFC describes, needs no session and answers an empty `200`. Mail programs show the button only for an e-mail whose DKIM signature covers both headers; the mail service that sends it signs it.
+- f7d0588: **Breaking.** Creating or changing a newsletter campaign with a `salesChannelId` the platform does not have is refused with `422 VALIDATION_FAILED` and `details` of `[{ path: 'salesChannelId', issue: 'unknown_channel' }]`; before, any id was stored. Send the id of an existing sales channel, or none. The new channel filter without a sales channel is refused the same way, with the issue `required`. `null` takes the channel off a campaign.
+
+  **Breaking.** A campaign no longer goes to subscribers whose active marketing consents were all given in other sales channels than its own (the default channel for a campaign without one). This holds for existing and scheduled campaigns too. Subscribers with no marketing consent recorded, or with one whose channel is not known, still get it.
+
+  A campaign can be narrowed to the subscribers who gave their marketing consent in its sales channel (`audienceByChannel`) and to those whose language is the campaign's (`audienceByLanguage`). Both are off by default. The editor shows how many subscribers the campaign reaches and how many are left out, and why (`audienceLeftOut`). `POST /api/v1/admin/newsletter/campaigns/audience-estimate` counts an audience before it is saved.
+
+  A filtered campaign is refused with `422 NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY` when nobody passes, and with `422 NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE` when its channel was deleted or is switched off: when it is sent or scheduled, and when a scheduled one is changed. A failed campaign says why on its page (`failureReason`).
+
+  A public sign-up form sets a subscriber's language when none is known, and changes a known one only once the confirmation link is followed; under single opt-in there is no such link, and it stays. A signed-in customer changes it as before.
+
+- f7b5faf: A newsletter consent record keeps the sales channel it was given in, and a subscriber keeps a language. Both come from the sign-up, or from `salesChannelId` and the new `language` of `POST /api/v1/admin/newsletter/subscribers`; a sales channel or a language the platform does not have is refused with `422`. The same consent text given in another sales channel is recorded as a consent of its own. The subscriber's page and the API show both, and in the CSV export `consents` has `salesChannelId` and a last column `language` is new. Consents and subscribers from before the upgrade keep both unknown. Who receives a campaign does not change.
+- a7fa278: The worker queues the steps of an automation again when their jobs were lost, for example after Redis lost its data (#3185). It looks every ten minutes, through the new `newsletter.automation.resume` queue. _Activate_ leaves the queueing of the waiting subscribers to the same worker, so it no longer depends on how many there are, or on the queue being reachable. An update whose steps have no ids keeps the id of a step that only moved. A step more than seven days late is not sent: the run ends as `expired`, and the automation's page counts the runs by how they stand. A suppressed address gets no further step. _Activate_ on a paused automation says beforehand how many subscribers get their next message at once.
+- 40c6236: The pages after confirming or leaving the newsletter open in the shop of the subscriber's sales channel (its _Storefront URL_, else `STOREFRONT_BASE_URL`). They opened on `STOREFRONT_BASE_URL` whatever the channel. For a channel that was deleted they open in the default channel's shop.
+- 93983c2: Links to products and categories in campaigns and automations open the page of their sales channel, in their language, and of the default channel when they have none. `NewsletterContentService.render` is asynchronous and takes `salesChannelId`. The links are looked up once a minute for a mailing and not for every recipient; `renderPreview` always looks them up.
+- 69274a5: A campaign checks each recipient again right before the e-mail is sent (#3436). A subscriber who left the newsletter, was deleted or whose address was suppressed since the campaign began gets nothing, and the send record ends as `skipped`. The campaign's statistics count them; they are no failure.
+- da2268d: A subscriber's page in the admin panel names the customer account the subscriber belongs to, and says when another account has verified the address and the subscription is still to go to it, with a link to that account (#3511). The audit entry of a subscribe or an unsubscribe that this customer makes until then is marked `byAddressHolder`.
+- 86a2863: **Breaking.** A newsletter automation no longer writes to subscribers whose active marketing consents were all given in other sales channels than its own: the rule of the campaigns. They do not enter it, and the consent is asked for again before each e-mail, so the run of a subscriber already inside ends there and counts as `cancelled`. An automation without a sales channel goes by the default one; in a shop with more than one active channel it holds the e-mails to the subscribers of the others until a channel is chosen. An e-mail held for seven days is not sent: that run ends as `expired`, and under the re-entry policy `once` the subscriber does not enter the automation again. Choose a channel for such automations within seven days of the upgrade. Subscribers with no marketing consent recorded, or with one whose channel is not known, still get the e-mails.
+
+  **Breaking.** Creating or changing an automation with a `salesChannelId` the platform does not have is refused with `422 VALIDATION_FAILED` and `details` of `[{ path: 'salesChannelId', issue: 'unknown_channel' }]`; before, any id was stored. Send the id of an existing sales channel, or none. `null` takes the channel off an automation.
+
+  An active subscriber who signs up in the automation's sales channel for the first time newly matches it, unless they were in it before. The automation builder has a field for the sales channel in a shop with more than one, and the list says which automations have none. The list of automations carries `salesChannelId`; `SalesChannelOption` and `useSalesChannelOptions` can say which channel is the default (`systemDefault`).
+
+- da84fb8: _Insert block_ in the e-mail editor of campaigns, automations and e-mail blocks lists the active e-mail blocks of the newsletter, and the canvas and the preview draw the chosen one (#3711). With no active block it is not offered.
+- d8246b9: Issue #3755 — a deleted subscriber's consents are kept as proof. Whether an operator deletes the
+  subscriber or the customer account it belonged to is anonymised, each of its consent records is kept in
+  `customer_accounts`' archive of e-mail consents, in the same transaction as the deletion: the wording as
+  shown, when and where it was given, the double opt-in confirmation, how it ended, the last newsletter
+  e-mail and the address, encrypted. The address then gets one new transactional e-mail,
+  `newsletter_erasure_notice` (English and Polish): it is off the list, no marketing e-mail follows, and a
+  record of the consent is kept in a separate archive until the date the archive stored, seen only by
+  authorised staff. It goes out although the address is suppressed for newsletters, but not to a
+  hard-bounced address, not for an unconfirmed sign-up, and not when no proof was kept. Once it is sent
+  or given up, its address is removed from the new `newsletter_erasure_notices` table and from its
+  delivery records. Without a usable `SETTINGS_SECRET_ENCRYPTION_KEY` the subscriber is still deleted,
+  nothing is kept, and the audit entry says how many consents were not kept and why. The delete dialog
+  says beforehand, for the subscriber, whether anything is kept and whether the address gets the e-mail
+  (`GET /api/v1/admin/newsletter/subscribers/:id/deletion-proof`). A notice goes out at most once: it is
+  claimed before it is handed to the mail server, and one whose attempt stopped after that is not sent
+  again. The daily erasure pass goes on past an account it cannot erase, and tries it again the next day.
+  The audit
+  entries `newsletter_subscriber.delete` and `newsletter_subscriber.erase_for_account` gain `archived`,
+  `alreadyArchived`, `notArchived`, `reason` and `notices`. The manifest declares a `refuses-without` edge
+  on `customer_accounts`' `consentProofArchivePort`, and `@endora-commerce/mod-customer-accounts` is a new peer
+  dependency, for the port's type.
+
+  **Upgrading:** subscribers deleted before this version have no proof; their consent records were
+  deleted with them.
+
+  Polish: Usunięty subskrybent zostawia dowód swoich zgód w archiwum zgód e-mailowych, a jego adres dostaje
+  jedną wiadomość o usunięciu z listy i o tym, do kiedy zapis zgody jest przechowywany. **Aktualizacja:**
+  subskrybenci usunięci przed tą wersją nie mają dowodu; ich rekordy zgód zostały usunięte razem z nimi.
+
+### Patch Changes
+
+- eb0726c: Daily newsletter maintenance clears proposals only after their recorded confirmation-link expiry, keeps pending signups and their IDs, and leaves proposals without a stored expiry untouched. It removes confirmation-send timestamps aged 24 hours or more.
+- 52fc862: The unsubscribe link of a newsletter e-mail ends the subscription also when it is opened in the browser of a customer who is signed in with an account that does not own the subscriber. Until now the shop confirmed the unsubscribe and the subscription went on. The confirmation link answered in the same case that it is no longer valid, and opens and clicks were not counted; both are put right too. An unsubscribe link of a subscriber that was deleted answers `ok: false` instead of a success, and the storefront's page says that it is no longer valid and points to the link in the latest e-mail.
+- 1daf041: The unsubscribe link in newsletter e-mails, and the one-click unsubscribe of mail programs that uses it, no longer expires after a year. This holds for e-mails sent before the upgrade too.
+- aff9a62: The account menu of the storefront leads to the customer's newsletter page while the module is on, and a customer who signs in from that page comes back to it.
+- cc92d64: The campaign and automation editors name a variable written without `var`, such as `{{subscriber.email}}`, which the e-mail would show as it stands (#3179).
+- f29b724: _Activate_ on a newsletter automation answers at once while Redis is away. It does not wait for the queue any more (#3185).
+- 37555fc: A customer's page in the panel, and the question before the customer is deleted, show the newsletter
+  subscription of an address the customer has verified at once, also while the subscription still names
+  the account that had the address before.
+- acf4486: A newsletter subscriber follows its address (#3413). When another customer account has verified the address of a subscriber, the subscriber goes to that account, with its status, tags and consent records unchanged and an audit entry that says `fromAnotherAccount`. The account that had the address before can no longer end the subscription, and deleting or anonymising it leaves the subscriber alone.
+- cf6e4e5: One worker at a time sends a campaign's e-mail to a recipient, only that worker writes the result, and a finished send record is neither sent nor written again. A recipient whose worker stopped gets the e-mail from a later job, once 15 minutes have passed. A campaign whose planning was interrupted queues the recipients it had already claimed when the plan runs again, so it no longer stays in _Sending_. An e-mail that could not be prepared in any attempt is marked failed with the reason, so its campaign ends. The migration adds two empty columns, `claim_token` and `claimed_until`, to `newsletter_send_records`.
+- 1e2f3f6: An automation no longer skips an e-mail when an error comes before it is sent (#3501). The step is tried again, by one worker at a time, and the subscriber moves on when the e-mail was sent or has failed for the last time. An e-mail given up is marked failed with the reason, and the log names it.
+- 4196b7b: A cancelled newsletter campaign is no longer sent at its scheduled time, and one that is scheduled again goes out once, at the new time. Campaigns scheduled before the upgrade are sent as planned.
+
+  `POST /api/v1/admin/newsletter/campaigns/:id/send` refuses a campaign that is neither a draft nor scheduled with `422 NEWSLETTER_CAMPAIGN_NOT_SENDABLE`. A campaign whose job was lost is queued again within ten minutes; one that is more than 24 hours late by then ends as `failed`.
+
+- e266b6b: A newsletter campaign no longer stays `sending` for good when its plan failed for the last time after it had reserved recipients, or when the queue lost the jobs of the recipients who still wait: it is planned again within ten minutes, and nobody gets the e-mail twice. If that does not succeed within 24 hours, the recipients still waiting are marked failed and the campaign ends.
+- 474bb84: Shorter admin field hints: every English `…Hint` text is now at most 80 characters, and its Polish counterpart is shortened to match. The keys and their interpolation placeholders are unchanged; the longer explanations remain on the modules' documentation pages (#3583).
+- f430163: _Preview email_ of a campaign, an automation step and an e-mail block shows the footer as the sent e-mail has it (#3736).
+- fd55519: A stored campaign in English (United States) opens with its content (#3829). It opened on an empty canvas, and a block added there and saved replaced the content. Nothing of a campaign can be edited, saved or sent before it has been read, and a failed read offers **Retry**.
+- 6a1e40f: The module declares that it keeps customers' personal data while it is switched off, so the switch-off confirmation on **Platform → Modules** says that the data of customers who delete their account stays until the module is switched on again. Its guide now points to the one statement of that rule, _Personal data in a switched-off module_ in the _Module lifecycle_ guide.
+- 4986978: Links and tokens are not kept in the delivery log: the invitation e-mail no longer passes its link as metadata, and the password-reset and newsletter confirmation e-mails are named by a digest.
+- 0c1d607: The Settings and newsletter screens no longer offer a read-only admin role controls the server
+  refuses (issue #3238).
+
+  - Settings: without `settings:write` the Settings tab says once that the settings can be viewed and
+    not changed, and every row is locked, even where the role holds the owning module's write code.
+    Nothing is staged, so no save bar appears and leaving asks nothing. A locked text field is
+    read-only rather than disabled, so it stays focusable and readable. A locked image or asset
+    setting offers no upload, picker or remove, and a file dropped on it is not uploaded. The Groups
+    tab offers no New group, rename or delete.
+  - Newsletter: without `newsletter:write` a campaign and an automation open with a read-only notice
+    and a read-only e-mail canvas, so the editor is never counted as changed and leaving asks
+    nothing. A saved campaign links to its statistics on `newsletter:read`. The e-mail blocks list
+    offers View, which opens a block read-only, in place of Edit and Delete.
+
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [d8e42da]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [185593d]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [88c9803]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [cc92d64]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [4c01712]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [da84fb8]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [fd55519]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [26f2f4d]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/mod-customer-accounts@0.118.0
+  - @endora-commerce/cms-components@0.118.0
+  - @endora-commerce/page-builder-admin@0.118.0
+  - @endora-commerce/page-builder-core@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

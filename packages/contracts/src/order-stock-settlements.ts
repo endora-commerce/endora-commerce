@@ -114,6 +114,14 @@ export const StockSettlementSchema = z.object({
    * offering to carry on. Optional: an older server does not send it.
    */
   consumeOnSent: z.boolean().optional(),
+  /**
+   * Issue #3964 — the shop's IANA time zone, in which the screen shows the moments above: a
+   * settlement spans every channel, so it is `sales_channels.time_zone` read for the system-default
+   * channel, the default store's zone, or `Europe/Warsaw` when that cannot be read. Optional, so an
+   * answer from a server older than the field still parses; a reader without it shows the moments
+   * in the browser's zone, unnamed, as before.
+   */
+  timeZone: z.string().min(1).optional(),
   /** Why the last apply batch failed; it rolled back, and applying again carries on. */
   lastError: z.string().nullable(),
   /** The preview's totals; `null` while it is being prepared. */
@@ -164,6 +172,11 @@ export const StockSettlementItemSchema = z.object({
   productName: z.string().nullable(),
   productSku: z.string().nullable(),
   variantId: z.uuid().nullable(),
+  /**
+   * The SKU of the line's variant; `null` for a line without one, and for a variant the catalogue
+   * no longer has (then `variantId` is set). Optional: an older release does not answer it.
+   */
+  variantSku: z.string().nullable().optional(),
   warehouseId: z.uuid(),
   warehouseName: z.string().nullable(),
   units: z.number().int().nonnegative(),

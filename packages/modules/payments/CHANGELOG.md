@@ -1,5 +1,520 @@
 # @endora-commerce/mod-payments
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/email-components@0.118.1
+  - @endora-commerce/mod-orders@0.118.1
+  - @endora-commerce/platform@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- a36bea7: **Breaking.** For authors of payment gateway modules: a refund handler answers `failed` only for a definite refusal before any money moved, and marks it with the new `nothingMoved: true` (issue #2903).
+
+  - `PaymentRefundResult.state` `failed` no longer covers an unknown result. A timeout, a lost connection or an error after the gateway accepted the refund is thrown. A handler that answers `failed` from a catch-all has to be changed.
+  - A handler that is not changed stays safe: a `failed` without `nothingMoved`, and any `failed` answer to a repeated request, leaves the refund unconfirmed. The return then cannot be settled another way until the gateway confirms the refund, the provider reports it on the payment, or the operator states, after checking with the provider, what became of it: that it was made (`refundMade`, with the provider's reference and the date), or that it was not (`refundNotMade`). Both are recorded in the audit log and need no installed gateway (issue #3342). The settlement read carries `refundUnconfirmed`, and says when the second is not taken; a statement that is not is refused with the new `409 RETURN_REFUND_STATEMENT_REFUSED`.
+  - `PaymentRefundPort` gains `stateNotMade(idempotencyKey)` and `stateMade(idempotencyKey, made)`, and `PaymentRefundRecordView` gains `reported` and `otherStatedMade`; a deployment that replaces the ports implements them.
+  - A gateway refund made before the order had a paid payment now counts against that payment.
+
+- 55f63ea: A return's settlement that failed half-way is finished with what it decided, and never pays twice (issue #2903).
+
+  - `returns` stores what a refund or credit settlement decided on the case right before its money moves. A retry repeats it: the same amounts, documents and day. Other choices are refused with `409 RETURN_SETTLEMENT_DECIDED`. Until it is finished, the order's other cases, the case's own changes and the workflow step it needs are refused with `409 RETURN_SETTLEMENT_UNFINISHED`. A stored decision that cannot be read is refused with `409 RETURN_SETTLEMENT_DECISION_UNREADABLE`.
+  - A case an earlier version left behind is finished with the amounts of the corrective invoice it issued, or as the refund or credit it recorded.
+  - While a module that would know of such an attempt is switched off, a case filed before the upgrade is settled only on the operator's statement that nothing was done (`nothingDoneEarlier`, else `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`), which the audit log records.
+  - The case page shows a started settlement read-only, says whether the refund may already have gone out, and offers _Finish the settlement_. The settlement read carries it as `decision`.
+  - `invoices` refuses an order's first VAT invoice while a return of it is being settled, with `409 INVOICE_RETURN_UNFINISHED`. An automatic invoice waits and is issued by itself once the return is finished; the order page and `GET /api/v1/admin/orders/:orderId/deferred-invoice` show the wait, and why it is still not issued once the return is finished. Its sale date is the day it was due.
+  - `contracts` adds the five error codes, `unfinishedSettlementReadPort`, `settlementDecisionViewSchema` and `deferredInvoiceSchema`.
+  - `payments` records a gateway refund also when the order has no paid payment row, so a retry with the same key is recognised. It is still not capped.
+
+- 2d89efd: Issue #2903: three new read ports answer what an unfinished return settlement did before it stopped. Nothing resolves them yet; the settlement that does follows. No existing port changes.
+
+  - `paymentRefundRecordReadPort` (`payments`): the gateway refund asked for under an idempotency key, with its amount and state. `pending` means that the gateway's answer is unknown. No record does not mean no refund: an offline order's refund is recorded by the return only.
+  - `creditTopupReadPort` (`credit_limits`): the credit a return case's settlement gave, whichever Organization received it.
+  - `issuedCorrectionReadPort` (`invoices`): the corrective invoice issued under an idempotency key, with the units and the gross amount it credits on each line.
+
+- 5ca35c2: New setting `payments.status_email_recipients`: up to 10 addresses of the shop that get a copy of every payment e-mail, also when the customer has no address. Empty by default, so an upgrade sends nothing new. These people see the customer's data. A deployment's own `paymentEmailSender` is called for the copies too, with `meta.copy` set to `true`; leave links that work without signing in out of them.
+- c9c67e8: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort` or `creditTopupPort`: they gain the required `stateNotMadeCommand` and `restoreDebtFromReturnCommand`. Code that only calls the port changes nothing.
+
+  A started settlement whose refund nothing confirms can be taken back, and what the provider reports afterwards is not lost (issue #3342).
+
+  - `POST /api/v1/admin/returns/:id/refund-statement` with `outcome: 'not_made'` also takes an open return whose settlement was started and not finished. The statement, the debt given back and the decision that goes are one transaction; the return stays open and can be settled, rejected or cancelled. `closedCaseRefundSchema` adds `open`.
+  - A refund the provider reports after the statement that none was made is unconfirmed again and shown on the return page, on one settled another way too: `reportedAfterStatement` on `closedCaseRefundSchema` and `PaymentRefundRecordView`. It counts against the payment. A settlement as a refund that states nothing about it is refused with `RETURN_REFUND_STATEMENT_REFUSED` (`reported_after_statement`), and no gateway is asked.
+  - The return page warns when the provider reports more refunded on a payment than the platform's refunds explain, as after a refund paid twice: `excess` on both, and the outcome `settled`.
+  - `paymentRefundPort.stateNotMadeCommand` and `creditTopupPort.restoreDebtFromReturnCommand` answer a Command (`SettlementChildCommand`) for `returns` to run as a child of its own. What to write in a replaced port: the write that `stateNotMade` or `restoreDebtFromReturn` does, as a Command on the transaction it is given; `stateNotMadeCommand` answers `null` when no refund is recorded under the key, and also takes a refund already known not to have been made: it keeps the statement and answers `true`. A decorator forwards the call with all its arguments, `statement` included: without it nothing records who stated it and why. A replaced `paymentRefundRecordReadPort` that leaves out the optional `reportedAfterStatement` and `excess` compiles, and the return page then gives neither warning.
+  - The documentation says to finish started settlements before uninstalling `payments`, `invoices` or `credit_limits`, and never to use `--hard` while one is started.
+
+- 8793642: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort`: `PaymentRefundPort` gains the required `statePaidByHand(input)`. Code that only calls the port changes nothing.
+
+  A started return settlement whose corrective invoice can no longer be issued can be finished without it (issue #3412). Before, every attempt to finish was refused, and the case held back the order's other returns and its first VAT invoice for good.
+
+  - The case page offers _Finish without the corrective invoice_ once the invoice is refused and the money has moved, or the operator states that they paid it by hand. It sends no money.
+  - The operator may enter the number and date of the document that replaces the correction; the case page and the audit log hold it. Without one the case stays marked _Correction to issue_, with a filter on the returns list and an entry in the command palette, until the correction is issued or the document is entered.
+  - New: `withoutCorrectiveInvoice` on the settlement request, `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement`, the list filter `correction=to_issue`, the outcome `replaced`, and the refusal `409 RETURN_CORRECTION_WAIVER_REFUSED`.
+  - **For clients that switch over the values:** the outcome of a corrective invoice can now be `replaced`, and `correctiveInvoice.reason` can now be `refused` or `replaced`.
+  - `paymentRefundPort.statePaidByHand(input)` records a refund the operator paid by hand as made, so nobody pays it again and it counts against what the payment can still refund. It takes the input of `refund`, sends no money and may be repeated. What to write in a replaced port: record the refund under `input.idempotencyKey` as `issued`, also when it was `pending_manual`, `failed` or never recorded, and answer `true`; answer `false`, changing nothing, while a gateway may have made it. A port that records no refunds answers `true`. A decorator forwards the call.
+
+- 6e2b3f5: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort`: `PaymentRefundPort` gains the required `eraseStatementReasons(idempotencyKeys)`. Code that only calls the port changes nothing. A decorator also has to pass on the new arguments of `stateMade` (`reason`) and `stateNotMade` (`statement`): one with the old signatures still compiles, and frees the money with no record of who said so and why.
+
+  A gateway refund nothing confirms counts against its payment until somebody confirms the outcome, one an earlier version stored as failed included (issue #3419).
+
+  - **Change of behaviour:** a later refund of the same payment can be refused `422 PAYMENT_REFUND_EXCEEDS_REMAINING` where it was let through. The refusal lists the returns to look at in `unconfirmedKeys`, and the return page links them.
+  - On a return that has ended, an operator states once, with a reason, whether such a refund was made: `GET` and `POST /api/v1/admin/returns/:id/refund-statement` (`closedCaseRefundSchema`, `closedCaseRefundStatementRequestSchema`).
+  - `paymentRefundPort.stateMade` and `stateNotMade` take an optional reason. With it, `stateNotMade` takes `despiteReported`, the unexplained amount the operator saw reported, and answers `false` when the provider reports another one by then; `PaymentRefundRecordView` adds `askedAt`, `statement` and `reportedOnOtherPayments`, the last also in `refundUnconfirmedSchema`.
+  - `paymentRefundPort.eraseStatementReasons` clears those reasons; `returns` calls it when a customer's data is erased (Command `payment.erase_refund_statement_reason`). What to write in a replaced port: clear the reasons kept under these keys and answer how many were cleared; a port that keeps none answers `0`. A decorator forwards the call. The new members of `PaymentRefundRecordView` are optional: a replaced `paymentRefundRecordReadPort` without `statement` shows no statement on the return, and without `askedAt` a refund's date is not checked against the day it was asked for (`before_request`).
+  - `RETURN_REFUND_STATEMENT_REFUSED` adds the codes `case_open`, `before_request` and `already_stated`.
+
+- 8e092e1: An order whose total is 0 is paid when it is placed, with every payment method (#3575). Its payment row is opened as `paid` with an amount of 0, the order stands at the method's `statusOnSuccess` when the lifecycle leads there from `statusOnPending`, no credit is reserved, and `PaymentAdapter.onStorefrontOrderCreated` is not called for it. `order.status_changed.v1` and `payment.received.v1` are emitted after the commit, so a subscriber of `payment.received.v1` can now meet a payment of 0. The payment-status e-mail is not sent for it.
+
+  The buyer can cancel such an order while it stands at the initial order status, as one they still owe. With the shipped payment methods it does not: `statusOnSuccess` is `paid`, and an order that moved on is cancelled by the shop.
+
+  `PaymentPlacementApplyPort.openForOrder` takes an optional `settled`: `true` opens the row as paid. A module that provides `paymentPlacementApplyPort` itself has to follow it.
+
+- 0823a44: **Breaking.** `PaymentPlacementApplyPort` in `@endora-commerce/mod-orders/ports` gains the required method `keepGatewayUrl`. A module of yours that provides this port must add it; no other module is affected.
+
+  A buyer who left the payment gateway's page can go back to it (#3796). While an attempt is open, `POST /api/v1/orders/:orderId/payments/retry` still answers `opened: false`, and `nextAction` is now `{ kind: 'redirect', url }` with the page the attempt was started on, instead of always `none`. It is `none` when the address is not known: an attempt started before this release, by an operator, or by an adapter that answers no address. If your storefront sends the buyer to a `redirect` whatever `opened` says, as ours does, it needs no change.
+
+  - The platform keeps the address a payment adapter answers, at placement and at a retry, in the new column `payments.gateway_url`, and clears it when the attempt or the order is over. Only the buyer who may pay the order is given it.
+  - The storefront does not offer to pay for a cancelled or completed order, and says what to do when the started payment cannot be opened again. The texts under `order.payment.retry.*` and `checkout.paymentFailure.retryHint` changed.
+
+- e74cc7f: The order page says what is true of the payment, the shipment and the invoice (#3838). _Payment & invoices_ names an order that was marked as paid or refunded without a payment attempt, with the date; a pending shipment explains that its status is the carrier's answer. _Issue invoice_ is no longer offered on an order that has an invoice, nor to a role that may not issue one, and the refusal behind it names the existing invoice (`409 VERSION_CONFLICT`, `details.code: "invoice_exists"`).
+
+  `GET /api/v1/admin/orders/:id/payments` answers `order: { paymentStatus, changedAt }` beside `data`.
+
+  The e-mail about an order staff placed for a buyer (`admin_created_order`) says who placed it and links to the order (new variable `order.url`) instead of sending the buyer to pay at checkout. A template the shop has edited keeps its text; _Reset to default_ brings the new one.
+
+- 8f93222: New port `paymentRefundRouteReadPort` (#905): how an order's payment can be given back, that is the way it came, by bank transfer, or not that way at all.
+- 2e3eea7: A refund that a person sends is confirmed on the return case once it is paid out (issue #905). Before, a refund by bank transfer was recorded as issued when the case was settled, and nothing said whether the money had gone out.
+
+  - A settled case shows _Refund payout_ with the amount to send, and _Mark as paid out_. The confirmation keeps its date and who made it, and may be taken back. The settlement state, the documents and the buyer's view do not change.
+  - A refund that a payment gateway made asks for nothing.
+  - Refunds settled before the upgrade ask for nothing either, except those recorded as `pending_manual`.
+  - New: `PUT /api/v1/admin/returns/:id/refund-payout`, the optional `refundPayout` of the admin's return detail, and the `details.code` values `no_payout_due` and `gateway_asked` of `RETURN_REFUND_STATEMENT_REFUSED`.
+  - **For a deployment that replaces `paymentRefundPort`:** the answer of `refund` may now carry `moneySent: true` beside `issued`. Set it when a gateway sent the money. Without it the case asks an operator to confirm the payout. A gateway's refund handler needs no change: the platform's `payments` sets it.
+
+- 7682b1b: A refund that a person sends counts as given back from the moment an operator marks it as paid out, on an invoice, a proforma and in the figures of the _refunded_ mark (issue #3819). For an order paid through a gateway it was counted nowhere; a bank transfer was counted from the settlement on, before the money went out. A refund settled before the platform recorded payouts counts as it did.
+
+  - `OrderReturnRefund` gains the optional `payout`: `due` or `paid_out`.
+  - `PaymentRecord` gains the optional `reportedOfPaidByHand`, given by `paymentReadPort.listByOrderId`: the part of `refundedAmount` that is the provider's report of a refund paid by hand. `refundedThroughPayments` and `refundsOutsidePayments` in the contracts count the same money once.
+
+- 7859271: An order whose returns lowered the amount to pay (issue #3765):
+
+  - An operator records on the order that the difference a customer paid above the lowered amount was returned: `POST /api/v1/admin/orders/:id/overpayment-returns` with `amount` and `returnedOn`, and `DELETE …/overpayment-returns/:returnId` to withdraw the record (`orders:write`). It lowers what is owed, and an invoice and the figures of the _refunded_ mark count it once. `OrderAmountDue` gains `overpaymentReturned` and `overpaymentReturns` for the admin; a refusal is `409 ORDER_OVERPAYMENT_RETURN_REFUSED`. The return's page only says that a difference is owed and links to the order: `owedAfterPayment` of a return is `true` in place of the amounts.
+  - Once a return of the order was settled as paid for (`payment_received`), a later one cannot be settled with `amount_due_lowered`: `409 RETURN_PAYMENT_STATED_RECEIVED`. The settlement read answers `paymentStatedReceivedBy`.
+  - A refund of a later return that a person sends is no longer taken for a part of what the gateway gave back.
+  - Money a payment provider reported in an amount other than the one due is kept in a list, `providerDetails.settlementMismatches` (the last twenty), and shown when an order is marked as paid and when its return is settled. `providerDetails.settlementMismatch` stays the latest one. The order's reads for the admin and the settlement read gain `unmatchedPayments`.
+  - The organization that pays for the order sees the lowered amount on the order, and the cancellation e-mail gets the variable `order.amountDue`. A text you saved yourself does not show it until you add it.
+  - The panel shows the amount to pay only until the order is paid.
+
+- 0798444: **Breaking.** A return of an order with no recorded payment (_awaiting payment_ or _failed_) is no longer paid out without asking (issue #3757). `POST /api/v1/admin/returns/:id/settlement` refuses its settlement as a refund or a credit with `422 RETURN_PAYMENT_NOT_RECORDED` until the request says `paymentNotRecorded`:
+
+  - `amount_due_lowered` (a refund only): nothing is paid out, and what the customer has to pay for the order goes down by the amount settled. It is refused with damages withheld (`422 RETURN_DAMAGES_WITHOUT_PAYOUT`), and when the order has been paid since (`409 RETURN_PAYMENT_RECORDED`).
+  - `payment_received`: the money did arrive, so it is refunded or credited as before. The order is not marked as paid by it. Ignored on an order whose payment is recorded.
+
+  The settlement read answers `paymentNotRecorded: true` for such an order, and the return's page in the panel offers the choice. An order on a credit limit, a paid order and cases settled before are not affected.
+
+  - An order carries `amountDue` (`lowered`, `due`, and for the admin `overpaid`, when a payment still took the full total), a return `amountDueLowered` and, for the admin, `owedAfterPayment`. `OrderReturnRefund` gains `amountDueLowered`, and `OrderReturnContext` gains the optional `paymentRecorded`.
+  - `orders` publishes `orderAmountDueReadPort`, and `orderPaymentStatusLockPort` in `@endora-commerce/mod-orders/ports`.
+  - An invoice and the figures of the _refunded_ mark count such a return as less received, never as a refund. A sum of `OrderReturnRefund.amount` of your own must leave out the rows with `amountDueLowered`; `totalLessLowered` in the contracts gives what an order marked as paid received.
+  - A payment reported for the lowered amount is applied, and the payment then holds that amount. A report of the first amount is still applied. Any other amount is a mismatch, whose `expectedAmount` is the lowered one.
+  - A started settlement that pays nothing out can be replaced by other choices, because no money has moved.
+  - A new payment of such an order is refused with `409 PAYMENT_AMOUNT_LOWERED`, because it would take the full total.
+  - The settlement e-mails get the variable `amountDueLowered`. A text you saved yourself does not show it until you add it.
+
+### Patch Changes
+
+- fce937b: The order's _Payments_ tab shows the date printed on an invoice.
+- 1ec3172: Small faults on the way through the shop (#3820).
+
+  - The payment-status e-mail tells the customer of a payment that did not go through in the shop's own words. `payment.failureReason` now holds the text `email.paymentFailureReason` in the e-mail's language, also in a template you saved yourself; the gateway's code stays on the payment, for the operator. If you want another sentence, override that text.
+  - An organization that may not order is told to contact its account manager, whether it is suspended or not active yet.
+  - Storefront: the checkout's address and company fields keep a visible name and offer the browser's saved address, and a field that needs an answer is no longer hidden behind the header. The sign-in page links to registration without a company and to the complaint without an account, where the shop has them on. "Add to cart" keeps the keyboard focus.
+
+- 601e63a: The payment line of the order confirmation writes its surcharge in the e-mail's language (#3822).
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [901c115]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [7ca0b99]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [6c75fd3]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [45d71ee]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [8e092e1]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [474bb84]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [edb08ac]
+- Updated dependencies [08626f9]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [e74cc7f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [abc224b]
+- Updated dependencies [d2fc964]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [c972972]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [a339cef]
+- Updated dependencies [d364b82]
+- Updated dependencies [cde2115]
+- Updated dependencies [dd161dd]
+- Updated dependencies [c73fc55]
+- Updated dependencies [9275328]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [8120aea]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [5884d47]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [387b3e5]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/mod-orders@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

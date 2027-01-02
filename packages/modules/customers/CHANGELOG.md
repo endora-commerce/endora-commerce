@@ -1,5 +1,463 @@
 # @endora-commerce/mod-customers
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/email-components@0.118.1
+  - @endora-commerce/platform@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- d9ae791: **Breaking.** `CommunicationConsentPort` gains the required method `history(customerAccountId, language)`. A deployment that replaces the port adds it: it returns every consent the account has given, withdrawn ones included, newest first, as `CommunicationConsentRecord[]`, and an empty list for an account the caller may not see. A decorator of the port forwards it. Without it the deployment no longer compiles, and the customer's record cannot load the consents. Code that only calls the port changes nothing.
+
+  The customer's record in the admin lists the customer's consents to e-mails, withdrawn ones included, on the _Activity_ tab: when and where each was given, for which shop and in which language, the exact text, and when and how it was withdrawn. The list is read only and needs `customers:read`. It is served by `GET /api/v1/admin/customers/:id/communication-consents`.
+
+- ca6dc79: A private registration asks the new account to verify its e-mail address, through `customerEmailVerificationPort`. The registration does not wait for the e-mail and succeeds without it.
+- 40c6236: The password reset an administrator starts is written for the customer's own sales channel, by `organizationMailChannelPort`: its default language, its template and its shop's address. It used the default channel and `STOREFRONT_BASE_URL`.
+- f9916d1: A customer's page has a **History** tab: what was changed on the account, by whom and when, with the first name, the last name and the custom fields before and after (#3627). New `GET /api/v1/admin/customers/:id/history`, under the page's own permission and reach; custom fields need `custom_fields:read`. The e-mail address, a block's reason, and every change recorded before this release are named without values. An operator who does not reach every organization sees changes from before the customer's last move without values.
+- 901a4bf: The confirmation of **Delete** on a customer's page says that a record of the customer's e-mail consents is
+  kept, for how many years counted from the end of the year, whether with the encrypted address, and that only
+  staff with access to consent proofs can see it (#3755). It takes both from
+  `GET /api/v1/admin/customers/:id/communication-consents`, which now also answers `proofKeeping` from
+  `customer_accounts`' `communicationConsentPort`, and says it only for a customer who gave any consent. The
+  fixed sentence about six more years is gone from `detail.confirm.delete.message`; a translation override of
+  that key keeps its own wording.
+
+  Polish: Potwierdzenie **Usuń** na stronie klienta mówi, że zapis jego zgód na e-maile jest przechowywany,
+  przez ile lat od końca roku, czy z zaszyfrowanym adresem i kto go widzi.
+
+- 5f2db03: `POST /api/v1/admin/customers/:id/impersonate` also answers `storefrontHandoff` (#3912), and the customer page's **Open storefront** link uses it, so the support session opens on the channel's storefront also when that is served from another host than the API.
+- ef8991f: **Breaking.** The personal address book of `customers` is removed (release 2 of 2, issue #762). Every customer has one address book, their Organization's, served by `organizations` at `/api/v1/organizations/mine/addresses`.
+
+  - `@endora-commerce/contracts`: `customerAddressSchema`, the type `CustomerAddress`, `CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS` and the error code `CUSTOMER_ADDRESS_BOOK_RETIRED` are removed. `customerAddressBookSchema` is `{ organization }`: the `personal` key is gone. `updateCustomerDefaultsRequestSchema` is strict and holds only `paymentMethodId` and `deliveryMethodId`, so a body with `billingAddressId`, `shippingAddressId` or any other key fails to parse.
+  - `@endora-commerce/mod-customers`: the migration `20261227T163343_customers_drop_customer_addresses` drops `customer_addresses`. It refuses while any live row is left, a row the release-1 job refused included, names both counts and the 0.118.0 upgrade note, and changes nothing. An instance older than 0.110.0 must first run one of 0.110.0 to 0.117.0 with `customers` switched on until the job has finished. The former `/api/v1/me/customer/addresses` routes and `POST /api/v1/admin/customers/:id/addresses` answer `404`. `GET /api/v1/admin/customers/:id/addresses` answers `{ organization }`. `PUT /api/v1/me/customer/defaults` with an address field answers `400 VALIDATION_FAILED`. The entity `CustomerAddress` is gone and `entities` is empty. At boot, a process that runs workers removes the `customers.address-book-retirement` queue from Redis. Audit entries about the removed rows stay readable.
+  - `@endora-commerce/mod-orders` and `@endora-commerce/mod-quick-order`: the admin order-create page and the default-preferences panel read the customer's Organization book only.
+  - `@endora-commerce/demo-composition`: the demo reset no longer deletes from `customer_addresses`.
+  - `@endora-commerce/platform`: a comment only.
+
+- 3728817: The consumer's withdrawal, from the shop's side (issue #905).
+
+  - The admin warns when private customers can order and no product is marked as returnable, because then nobody can withdraw from a contract in the shop: on the empty list of returns and on _Statuses_. New: `GET /api/v1/admin/returns/withdrawal-readiness`.
+  - The e-mail about an authorised return no longer asks for a parcel when the customer withdrew before the order was completed. New variables of that e-mail: `goodsExpected` and `goodsNotExpected`. A template you saved yourself keeps its text.
+  - After a customer's data was erased, an account number for the refund is recorded only while money is still owed to them.
+  - The storefront's footer keeps the link to withdraw from a contract while a private customer has an account, also when private registration is off. `GET /api/v1/storefront/settings/customer-registration` answers `personalAccountExists`.
+  - New ports: `catalogReturnableReadPort` and `personalOrganizationReadPort`.
+
+### Patch Changes
+
+- 64e5241: The addresses on a customer's page link to the organization, where they are edited (#1294).
+- c2dba55: The category editor and the customer detail hand the admin kit's custom-field panel the stored values beside the draft (`storedValues`), so the link of a field marked as a web address follows the saved address, not the text being typed, and moves after a save (`specs/223-project-value-and-parties/`).
+- b506a8e: The deletion dialog and the description of `customers.deletion_retention_days` say that the proof of a customer's e-mail consents is kept for six years after anonymisation (#3020).
+- 73880cd: The dialog that deletes a customer is built on `ConfirmWithChoicesDialog` of the admin kit. It looks and works as before (#3115).
+- 9559883: The password-reset e-mail an administrator starts goes to the address the reset link is bound to.
+- 8de0da1: The password reset an operator starts is written in the customer's own language when the sales channel offers it, else in the channel's default one, and its link opens the page in that language.
+- 20afdcc: Registering a customer account works when the request carries the session of another customer (#3397).
+- 8440cff: The API description publishes what the routes of this module accept where they parse the request themselves, among them every route of the partner API (`/api/v1/external/*`) (#3432). What they accept and answer has not changed.
+- f0dc4a9: Keyboard focus is no longer lost when the page redraws late (issue #3498). After a return was rejected, a customer deleted, or a former spelling of a category's URL key switched off or on again, the page looked for its next control one moment after it had read the record again. When the page had not been drawn by then, focus fell to the start of the page. It now moves once the control is there.
+- 474bb84: Shorter admin field hints: every English `…Hint` text is now at most 80 characters, and its Polish counterpart is shortened to match. The keys and their interpolation placeholders are unchanged; the longer explanations remain on the modules' documentation pages (#3583).
+- 1db4c9b: Customers anonymized before this release are re-redacted by the retention sweep (#3585). Each redaction now records `HISTORY_REDACTION_RULES_VERSION` (1) on the account through `CustomerAccountCommandPort.recordHistoryRedaction`, once `AuditRedactionPort.redact` has succeeded. Every tick also takes up at most `HISTORY_REDACTION_BATCH_SIZE` (500) anonymized accounts below that version, in id order, until none is left. For those, the sweep redacts the history again with the same input a new anonymization passes and then records the version. It runs no other step: no account or organization write, no address, cart or e-mail record scrub, and `customer_account.anonymized.v1` is not announced again. The personal organization is read through `organizationDetailsPort.findById`, so `AnonymizedHistoryDeps` gains a required `organizations`. If an account's redaction fails, it keeps its version, is named in the tick's error and is retried on a later tick. A pass that finds nothing to erase records the version and writes no second `audit.redacted` entry. `hasDue` answers yes while such accounts remain, and an idle tick still enters no scope. A later change of the redaction rules raises the constant.
+- 32ea4ec: The retention sweep now has the IP address and the user agent erased on every audit entry the anonymized customer caused, on whatever record the entry sits, including entries written before 0.110.0 and entries about the customer's orders (#3585). It passes the customer's personal organization and `networkDetailsOutsideTargets: 'subject-caused'` to `AuditRedactionPort.redact`. Those entries keep their state, action, object and time; an entry an operator wrote keeps the operator's address. Consents and withdrawal statements stay in their own stores.
+- d2fc964: An admin screen no longer offers what a switched-off module serves. The product editor has no _Inventory_ tab without Inventory; the order rules and the packaging units are then at the end of _Details_. The order page has no _Delivery_ tab without Shipments, no _Clone to quote_ without Quote Requests and no invoice action without Invoices. The customer page has no quote requests on _Activity_ without Quote Requests and no _Reset two-step verification_ without two-step verification (#3845).
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 5f08c88: The customer's history names the entries that Inventory, two-step verification and PWA write when they delete an anonymised customer's data.
+- 52251f1: The customer's history names the entries that shopping lists, comparisons and analytics write when they remove an anonymised customer's data.
+- 705d295: The customers guide says that, with the Returns module on, the dialog that deletes a customer tells the operator when a refund is still owed to that customer: the bank account number given for it is kept until 30 days after it is paid out (issue #905). A case where nothing is owed, because no payment was recorded for the order, keeps no number. The note comes from the Returns module, through the zone `customer.delete.choices`; nothing in `customers` changed.
+- 4986978: Links and tokens are not kept in the delivery log: the invitation e-mail no longer passes its link as metadata, and the password-reset and newsletter confirmation e-mails are named by a digest.
+- f9808e0: A read-only admin role can now read quote requests and is no longer offered controls the server
+  refuses (#3238).
+
+  - A new permission, **View quote requests** (`rfqs:read`), opens the quote request list, a quote
+    request's page, its history, the pending-quotes tile and quote requests in the global search.
+    Every admin `GET` route of the module accepts `rfqs:read` or `rfqs:handle`, except the quote PDF
+    and the three that serve only the create screen (`create-defaults`, `party-candidates`,
+    `branch-search`), which stay on `rfqs:handle`. A role holding only `rfqs:read` sees no write
+    controls on the list or the quote request page; it can choose and apply the shared saved views,
+    and cannot save or delete one. The command palette's quote request entry stays on
+    `rfqs:handle`. Existing roles made by an operator do not get `rfqs:read` automatically: add it on
+    the Roles screen.
+  - Product visibility treats `rfqs:read` as it treats `rfqs:handle`: an unmapped role holding
+    either sees no products, on the quote's line data too, and the roles overview says so.
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS` lists both codes; the single
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION` stays as it was.
+    The product visibility screens and the module's description now say "views or handles quote
+    requests".
+  - The CRM, Projects and Tasks panels and links on a quote request read it with `rfqs:read` or
+    `rfqs:handle`. Linking a quote request, the pickers that offer one to link, creating an
+    opportunity linked to one and adding a task from its panel stay on `rfqs:handle`. The task list's
+    filter by a linked record offers and names quote requests with `rfqs:read` or `rfqs:handle`:
+    `GET /api/v1/admin/tasks/lookups/records` takes `purpose=link` (the default, as before) or
+    `purpose=filter` (`TaskRecordLookupQuerySchema.purpose`).
+  - The saved-views control takes an `applyOnly` prop, `false` by default: the views are listed and
+    applied, with no Save view or Delete view.
+  - A customer's page offers block, unblock, password reset, delete and restore only with
+    `customers:manage`, Reset 2FA only with `mfa:reset`, and impersonation only with
+    `customers:impersonate`.
+  - The Modules screen disables the module switch, with a reason, without
+    `platform.modules.activate`, and no longer asks for the dashboard choices without it.
+  - A read-only CMS page editor no longer offers section presets, the row bar's layout and
+    add-column actions, or a content slider's add and remove slide.
+  - The shared e-mail editor pane takes a `readOnly` prop, `false` by default. The transactional
+    e-mail, block and template editors open it read-only, with a notice, for an operator without
+    `transactional_emails:write`: no block palette, drag and drop, field edits, row layout actions,
+    templates, Clear canvas, nor undo and redo shortcuts.
+
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

@@ -1,5 +1,516 @@
 # @endora-commerce/mod-carts
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/email-components@0.118.1
+  - @endora-commerce/platform@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- 16ce667: The lines a cart left out (from a quote request, a shopping list, a rejected basket or a former Organization) carry a translated `message` beside their reason (#2143).
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 22b0faa: Issue #3375: the cart in use belongs to the buyer's current organization. After a join request, an assignment or a detachment, the next cart read closes the cart of the organization the buyer left (`abandoned`, no notification) and opens one for the current organization with the same products, checked and priced again. A cart made from a quote is not carried over. A cart that is already in the wrong organization corrects itself on the next read.
+
+  - `GET /api/v1/cart` answers `previousOrganization`, `null` in every other case.
+  - An order placed from the old cart is refused with `409 VERSION_CONFLICT`, `details.code` `cart_organization_changed`.
+  - The cart history has two new actions, `closed_organization_changed` and `lines_carried_over`.
+
+  Issue #3378: the cart opened after a rejection and the restored lines are written together, so no read answers it empty first. The audit log has one `cart.lines_restored_from_rejection` entry for them instead of one more per line; the cart's own history still lists every line.
+
+- 880bfd9: **Breaking.** A bundle or a grouped product can no longer be put into a cart as one line of the set itself. `POST /api/v1/cart/items`, one-click buy, an order created in the admin and an order sent through the API answer `422 CART_PRODUCT_COMPOSITE` (`details.productId`, `details.productType`); until now the line was accepted and the order did not say what to ship. A client that sent the set sends a line for each product it contains, as the storefront's product page does. Lines already in a cart and lines from an accepted quote stay.
+
+  - Quick order reports the line as `refused` with this code and adds the others.
+  - A shopping list, a reorder and a quote turned into a cart leave the line out with the new reason `composite_product`; `CartWritePort.replaceItemsForCustomer` answers the reason `composite`.
+
+  A buyer whose role in their new organization does not allow creating a cart is told so on the cart page: `previousOrganization` has a new field `creationNotAllowed` (issue #3375).
+
+  Issue #3376.
+
+- 1db1070: **Breaking.** `CartPlacementApplyPort` gains the required method `closeForOrder(em, { judged, orderId })`. It locks the cart, compares it with `judged`, the cart as `readActiveForPlacement` or `readWorkingForPlacement` answered it, and closes it, or throws `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`) when the cart is another by now, or with `'cart_ordered'` when another order was placed from it. An implementation or a test double of the port outside this repository no longer compiles until it has the method. It replaces `completeForOrder`, which closes the cart without the comparison and is deprecated for one release. A caller of that one moves to `closeForOrder` and calls it before it starts a payment.
+
+  An order no longer fails with `500` after its payment was started because the cart changed while it was being placed, and two orders placed from one cart at once no longer start two payments (#3526). A product added meanwhile goes into the buyer's next cart. Any other change is refused with `409` before a payment is started, and the buyer can order again. A second order from the same cart is told that the order is already placed. The abandonment sweep skips a cart that is being ordered from.
+
+  For gateway adapters: `onStorefrontOrderCreated` is called after the cart was compared and locked, so never for a changed cart and never for two orders of one cart. The shipping adapter, the credit reservation, a `beforeCommit` hook and the commit still follow and can roll the order back. So a payment started for an order that then fails is still possible: that order does not exist, and the buyer's next attempt calls the adapter again with a new `orderId`. An adapter recognises it by that: a payment whose `orderId` has no order. The cart stays locked while the adapter runs. A buyer's or an operator's change of the cart waits for it for at most 10 seconds and is then refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`).
+
+- c3f2714: **Breaking.** A product sold in variants (`configurable`) is ordered as one of its variants. A line that names none is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to another product with `422 PRODUCT_VARIANT_NOT_FOUND`; until now both were accepted and the order did not say what to ship. This applies to the basket, the batch add, quick order, one-click buy, shopping lists, a customer's quote request, an order created in the admin and an order sent through the API. A client that sends `productId` alone sends `variantId` as well; an integration that orders through `POST /api/v1/external/orders` sends the variant's SKU. `details` names the product, its SKU and every such line.
+
+  - Lines already in a basket stay and are marked: `unavailableReason` has the new values `variant_required`, `variant_unavailable`, `no_variants` when the product has none left, and, on a line priced by a quote, `awaiting_seller`. Placing the order is refused until they are replaced.
+  - A shopping list and a reorder leave such a line out with the reason `variant_required` or `variant_unavailable`. In quick order, a file row with the SKU of the product alone takes its variant when the product has exactly one and is rejected as `variant_ambiguous` when it has several.
+  - The external order API finds a line's SKU among variants too, orders that variant and charges its price; the SKU of a product with exactly one variant orders that one. `POST /api/v1/external/catalog/prices` answers the price of a variant's SKU, which was `sku_not_in_assortment`.
+  - `POST /api/v1/cart/items/batch` adds several lines together or, when one of them cannot be ordered, none. The storefront adds a grouped product or a bundle with it. In-process, `CartWritePort.addItems` with `onLineError` and `onBelowMinimum` both `'throw'` refuses the batch before the first line is written also for a line without a price and for a full basket.
+  - A reorder says how many lines went into the basket (`addedCount`). A buyer's copy of an order to a quote request leaves such a line out and names it in the new `unavailableItems`; an operator's copy keeps it, and the quote waits for its variant.
+  - A grouped product or a bundle whose member is sold in variants asks for that member's variant on its page, and adds nothing while one is missing. In the storefront's product reply such a member carries `variants` and, when they have prices of their own, `priceVariesByVariant`. A required member with no variant left makes the set not for sale.
+  - The quick-order search marks a product sold in variants with `variantRequired`.
+  - A quote whose line has no variant cannot be shared, approved or put into the customer's basket by an operator (`409 QUOTE_LINE_VARIANT_MISSING`), nor ordered by the customer (`409 QUOTE_AWAITING_SELLER`). The operator sets the variant of such a line on the quote's detail screen, or with `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant`, also on a quote the customer already accepted; the price, the quantity and the status stay. With it they may move the validity date to a later one. The customer gets one message when the last variant is set (new e-mail template `quote_request_customer_variant_completed`).
+  - The quote replies carry `awaitingSeller` and, on each line, `needsVariant`.
+  - A new order in the admin asks for the variant of such a line.
+
+  **Closed sets that gain a member** (ruling D-307): code that switches over one of them without a default branch has to handle the new values.
+
+  | Set                                                                                                | New members                                                                 |
+  | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | Basket line `unavailableReason`                                                                    | `variant_required`, `variant_unavailable`, `no_variants`, `awaiting_seller` |
+  | Dropped basket line, and `reason` of a line a seeded basket leaves out (`CartSeedUnorderableLine`) | `variant_required`, `variant_unavailable`                                   |
+  | Reorder `unavailableItems[].reason`                                                                | `variant_required`, `variant_unavailable`                                   |
+  | Shopping list `skipped[].reason`                                                                   | `variant_required` (`variant_unavailable` was there)                        |
+  | Quote history entries                                                                              | `variant_completed`                                                         |
+  | Quote events and notification changes                                                              | `variant-completed`, `variant_completed`                                    |
+
+  `CatalogQuickSearchHit` gains the required `type`.
+
+  Issue #3558.
+
+- 3daab38: **Breaking.** An implementation of the port `CatalogProductReadPort` in an overlay adds the method `describeVariants(variantIds, languages)`, which is required; and `variantLabel` of a quote line reads `Colour: Red`, the names of the attributes and options, where it read their keys, `color=red`. An integration that takes the old form apart has to read `variantId` in its place. Lines stored before keep theirs.
+
+  An order line of a product sold in variants names the variant that was ordered, in the shop, in the admin, in the confirmation e-mail, on the invoice and in a return.
+
+  - `variantSnapshot` of an order line, until now always `null`, holds the `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`. `productSnapshot.sku` stays the product's.
+  - The details of one order answer `variantCurrent` on a line placed before: the SKU and the label the variant has today, or `null` when it was deleted.
+  - A cart line and a line of an organization's cart answer `variantSku` and `variantLabel`.
+  - The name of an invoice line and of a return line ends with the variant's label. In the order confirmation e-mail the name of a line ends with it too, and its SKU is the variant's.
+  - A line of the order confirmation's `order.items` has `productName`, `productSku` and `variantLabel` too, for a template of your own that prints them apart.
+
+  Issue #3558.
+
+- 167c9e6: **Breaking.** `CartPlacementApplyPort` gains the required method `dropUnusableCoupon({ cartId })`. It takes a coupon that no longer counts off the cart, moves the cart's approval back one step, and answers what it took off. Where the cart has no such coupon, it answers `null` and changes nothing. An implementation or a test double of the port outside this repository no longer compiles until it has the method. One that knows no coupons answers `null`.
+
+  An approved cart goes back to its approver, who gets the approval request by e-mail again, when the system takes its coupon off, because the coupon expired, was withdrawn or no longer reaches its minimum spend. A cart still awaiting its first decision goes back to `not_required`. Placement asks the same: `CartPlacementApplyPort.awaitsApproval` answers `true` for an approved cart whose coupon no longer counts, and `dropUnusableCoupon` takes the coupon off after such a refusal. A coupon that is gone when the approver approves comes off with the approval (#3610).
+
+- d243d97: **Breaking.** `CartPlacementApplyPort` gains the required method `judgeApproval(input, em)`. It answers `awaits`, whether the cart may not be ordered yet, and `automatic`, the approval the limit gave, or `null`. An implementation or a test double of the port outside this repository no longer compiles until it has the method. One that knows no limit answers `{ awaits, automatic: null }` with what its `awaitsApproval` answers. `awaitsApproval` is deprecated since 0.118.0: a caller calls `judgeApproval` instead and passes its `automatic` to `closeForOrder`.
+
+  An organization can set an amount up to which its members' carts need no approval. The net value of the goods after discounts is compared, on every read of the cart and again when the order is placed. A cart within the limit keeps `approvalStatus: "not_required"`, answers `primaryCta: "checkout"` and cannot be sent for approval. Its history gets `approval_auto_granted` when it is ordered. With no limit set, nothing changes.
+
+  Members who hold both `carts.approve` and `carts.order_without_approval` set the limit through `PUT /api/v1/organization/cart-approval-limit`. Members who hold `carts.approve` read it through `GET`. Operators who hold the new permission `carts:approval_limit:write` set it on the **Commerce** tab of the organization, or through `/api/v1/admin/organizations/:id/cart-approval-limit`.
+
+  `GET /api/v1/cart` answers the limit as `approvalLimit` to a buyer whose role needs approval (#3611).
+
+- 4214455: **Breaking.** An approved cart that its buyer changes, or whose payer can no longer be used, goes to `not_required`, no longer to `pending`. The buyer sees that the approval was withdrawn and sends the cart again when it is ready; the approver gets the request by e-mail then, and no longer finds a cart in the pending list that nobody sent. An integration that waited for `pending` after such a change reads `not_required` with `primaryCta: "submit_for_approval"` and `approvalReturn.cause: "cart_changed"`.
+
+  An approved cart whose prices the system brings up to date still goes to `pending`, and its approvers now get the request by e-mail at once, one for each change. The history names `system` and the cause. A change that leaves the cart as it was (the same coupon, the same payer, current prices) no longer withdraws an approval. Carts that wait for approval on the day of the upgrade stay as they are (#3633).
+
+- ffa8a0d: `GET /api/v1/organization/carts/:id` answers the coupon, the discount and the amount to pay of the cart (`discount`, `grandTotal`, `vat`), computed as on the cart of its buyer. `total` stays the net of the lines (#3634).
+- ee1c9ae: **Breaking.** `CartPlacementApplyPort` gains the required method `unusableCoupon(em, { cartId })`. It answers the cart's coupon and the reason when the coupon no longer counts, and `null` otherwise. An implementation or a test double of the port outside this repository no longer compiles until it has the method. One that knows no coupons answers `null`. `dropUnusableCoupon` answers the coupon's `code` and `reason` beside the approval status.
+
+  The cart takes off a coupon that is used up or that its sales channel no longer offers, and says so in `couponDroppedThisRead`. `POST /api/v1/cart/coupon` refuses such a coupon with `422 CART_COUPON_REJECTED` and the reason `usage_limit_reached` or `wrong_channel` (#3638).
+
+- 995642e: A coupon that is meant for another organization or customer group leaves the cart, and `couponDroppedThisRead` says why: `wrong_organization` or `wrong_customer_group`. This happens after an operator restricts the promotion, or after the buyer moves to another group or organization or chooses another payer. Until now the code stayed on the cart and gave nothing. An approved cart returns to its approver, as for any other coupon that no longer counts (#3663).
+- ee15f0a: `GET /api/v1/cart` answers `productThumbnailUrl` on every line: the picture a listing of the basket's sales channel and language shows of the product, or `null` when it has none or is not available there. The pictures of all lines are read at once. The answers to adding, changing and removing a line do not resolve it and carry `null`, as they do for the name (#3799).
+- abc224b: The cart says on each line whether it is sold out or asks for more than can be ordered, with and without variants (#3842). A reported batch (quick order, a saved list) and a basket seeded by ordering again leave a sold-out line out, name it and add the rest. While the inventory module is off, nothing is said and orders are placed as before.
+- a339cef: The product page shows what a one-click order costs before it is placed: the products, a discount, the delivery, a payment surcharge and the total, all gross, for the variant, quantity and unit chosen. The total is calculated by the code that places the order. The button of a private customer can be pressed only while the total is shown; the button of a company keeps working while it loads or when it cannot be calculated. An order that would cost more than the total shown is refused, and the page shows the new total.
+
+  - `GET /api/v1/quick-order/one-click/eligibility` takes `packagingUnitId`, and with a `quantity` its answer has the new `total`, or `total: null` and `totalRefusal` with the error code. Nothing is written or reserved.
+  - `POST /api/v1/quick-order/one-click` takes an optional `expectedTotal`, as `POST /api/v1/orders` does, and answers `409 ORDER_TOTAL_INCREASED` when the order costs more.
+  - The guide no longer advises shops that sell to consumers to leave `quick_order.one_click_buy_enabled` off.
+
+  Issue #3892.
+
+- c7bf6fa: **Breaking.** A coupon or a promotion now lowers the VAT of the goods it applies to (issue #926). A discount is a gross amount, as before, and the buyer pays the same total, except for a grosz where rounding allows no other. What changes is the VAT inside it: 10 % off goods of 100.00 net at 23 % and 50.00 net at 5 % leaves 90.00 and 45.00 net with 22.95 VAT, 157.95 together. Until now the whole VAT stayed on the order, and the invoice took the discount off on a line at 0 %.
+
+  **An integration that reads invoice lines has to change.** The separate discount line at 0 % is gone, and a goods line's `netValue` is now after the line's discount. One that sends `unitNetPrice x quantity` to an external system loses the discount, or sends lines that do not add up to the invoice. Send `netValue` as the line's net, with `discountNet` as its discount: `quantity x unitNetPrice - discountNet = netValue`. Example: 1 x 100.00 at 23 % with 10 % off is `unitNetPrice` 100.00, `discountNet` 10.00, `netValue` 90.00, `grossValue` 110.70.
+
+  An order placed before the upgrade keeps its discount without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` of an order is the VAT after the discount.
+  - **To add up the net rows, take off `discountNet`, not `discountTotal`.** `subtotal - discountNet + deliveryNet + paymentSurchargeNet + taxTotal` makes `total`. The gross rows still take off `discountTotal`. Every order reply and both total previews carry `discountNet`.
+  - Each order line carries `discountAmount` and `discountNet`, what the discount takes off it, gross and net. `lineTotal` stays the line's gross before the discount. `orders.vat_method` is `per_rate_discount`.
+  - An invoice of an order placed under the new rule has no line of the kind `discount`. One of an order placed before still has it.
+  - The delivery and the payment surcharge are split over the VAT rates by the goods' net **after** the discount.
+  - A discount never goes beyond the lines it applies to. A promotion on products that an earlier promotion made cheaper takes only what is left of them, and its amount in `appliedPromotions` is what it really took. It used to take the rest off other products. `DiscountResult.lineWeights` names the lines.
+  - A free unit's gross is computed on its line's net rounded to two places, as the order stores it. This can move a discount by 0.01 where unit prices have four places.
+  - The basket's `grandTotal` is the goods' net after the discount's net, and its `vat` carries `discountNet`. The basket used to take the gross discount off the net subtotal. The admin basket's `total` changes in the same way.
+  - In the orders CSV export `tax_total` is the VAT after the discount, and `vat_method` says `per_rate_discount`.
+  - `PromotionApplication` gains the optional `lineDiscounts`, the discount of each line of the snapshot, gross. An overlay's own promotion engine that does not answer it keeps working: the order spreads its discount over the lines by their gross. `DiscountResult` gains the optional `lineWeights`.
+
+  A buyer who sees net prices reads the discount net in the basket, the checkout, the order pages and the confirmation e-mail, with the coupon's gross amount beside its code. A buyer who sees gross prices reads it gross.
+
+- 194a67f: Changing and removing a basket line (`PATCH` and `DELETE /api/v1/cart/items/:itemId`) answer the basket as `GET /api/v1/cart` shows it: the discount, the applied promotions, the total and the VAT, each line at the price placement charges, with its name and its minimum flags (issue #3293). The reply used to carry a discount of 0 beside an applied code, no VAT and the stored prices. Adding a line (`POST /api/v1/cart/items`) keeps that short reply; read the basket for its discount.
+
+  A coupon that no longer applies after the change is dropped, as before, by the next `GET /api/v1/cart`, which says so in `couponDroppedThisRead`. The replies of the writes, those to the coupon included, leave that notice and the one in `buyingForReset` to it. Until then such a code is in the reply with no discount.
+
+- 387b3e5: **Breaking.** Orders and quote requests made from carts at the same time are handled in the order they came. Together they use at most 60 % of the database connections of one process, so the rest of the shop stays quick meanwhile. One that waits longer than 10 seconds is refused with `409 VERSION_CONFLICT` (`details.code: 'checkout_busy'`); nothing was ordered, sent or charged, and the buyer can try again.
+
+  `CartPlacementApplyPort` has a new required method, `inTurn(place)`, which runs a placement when its turn comes. A module that only calls the port needs no change. An implementation or a test double of the port adds it: `inTurn: (place) => place()`.
+
+### Patch Changes
+
+- ef874f0: A cart in approval that changes because of a coupon, a payer, a reorder, an accepted quote or a refreshed price goes back to its approver or its buyer through the Command `cart.approval_resubmission_required`, as a changed line already does. The change and the move are saved together or not at all. The audit entry and the cart's history read as before (#2474).
+- 087363d: The storefront stops waiting for the backend after 10 seconds on the cart page, its upsells and the list of the organization's carts, on product comparisons, on returns made without an account, and when a file attached to a return is opened; 30 seconds for the PDF of a comparison. The buyer then gets the page's usual error with a retry instead of a page that keeps loading. Changes the buyer makes have no limit. A storefront of your own takes over `lib/api/time-limit.ts`, `read-timeout.ts`, `cart.ts`, `comparisons.ts`, `returns.ts` and `returns-guest.ts`.
+- 50661cf: A search suggestion and a product of a comparison now carry `vatRate`, so a store that shows gross prices
+  shows them gross there too, and in the comparison PDF. An up-sell of the basket carries its price instead
+  of none. A product page reads the buyer's tax profile once instead of up to three times (issue #3195).
+- 60db89e: An empty column of a loaded record is compared in a way that also finds `undefined`, which is what the ORM puts there. No result changes (#3257).
+- 8de0da1: The basket approval e-mails are written in each recipient's own language when the store offers it, else in the store's default one.
+- d1d97bb: The e-mails about a cart sent for approval, approved or rejected have a button to that cart (template variable `cart.url`). A text you saved yourself is not changed.
+- ae21e58: Four writes of a cart are decided on the locked cart. A cart read no longer drops the coupon of a cart an order was just placed from. When a role or a member stops needing approval, each submitted cart is withdrawn on its own, so one that cannot be written no longer keeps the others in the approver's queue. A cart is submitted only with the lines that were checked, so it cannot be submitted empty. A product added once the order has closed the cart goes into the buyer's next cart instead of being refused with `409`.
+- 0f0a3a7: A cart gives one order or one quote request, never both (#3563). Converting a cart to a quote request while it was being ordered created the quote request as well and answered `500`; it now waits for the order and answers `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`), and no quote request is made. When the order is not done after 10 seconds, the answer is `cart_busy` and nothing is changed. A cart closed by the abandonment sweep or by a change of organization meanwhile is refused as well. One process converts at most two carts at a time; the others wait within the same 10 seconds. Converting the same cart twice at once gives one quote request, and both requests answer with it. When the quote request cannot be made, the cart stays open with its lines. The `cart_busy` message now names both reasons, an order and a quote request.
+- c6017f8: When the system takes a coupon off an approved cart or brings its prices up to date, the cart's value is worked out before the change is written and compared with the organization's approval limit. A cart whose contents change in between is valued again. A cart whose value cannot be worked out no longer counts as above the limit: it keeps its approval, sending it for approval fails, and no approver is asked (#3611).
+- edb08ac: A promotion with a usage limit per customer leaves the customer's cart once they have used it up, in the storefront and in the admin panel. The cart now tells the promotion engine whose it is (`CartSnapshot.customerAccountId`).
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 94684fb: Reading a basket whose prices are cached finds each line's price directly instead of searching the cached prices once for every line, so a basket of 1,000 lines reads faster (issue #943). The prices it answers are unchanged.
+- 8120aea: A cart's page aligns its amounts to the right, as an order's page does.
+- 4c29476: A cart's change and its approval are decided on the same locked cart: a coupon, a payer, replaced lines or refreshed prices that meet a submission or an approval send the cart back for approval, an approval that waited for a change is refused, and a cart that was ordered or rejected meanwhile is not changed.
+- fe5a24c: The documentation says that the cart and the order are in the sales channel's default currency, whatever currency the buyer chose in the header.
+- 77352a8: `POST` and `DELETE /api/v1/cart/coupon` answer the basket as `GET /api/v1/cart` shows it (issue #3293). The reply used to carry the code with a discount of 0 and a total without it, and no VAT. After clearing a code, the discount of an automatic promotion stays in the reply.
+- 6e0a100: A cart's page no longer runs each label into its value (_Ownerbuyer@…_): the value stands under its label.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

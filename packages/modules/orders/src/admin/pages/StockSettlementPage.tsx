@@ -363,7 +363,7 @@ export function StockSettlementPage(): ReactNode {
               <Alert variant="warning">
                 <AlertDescription>{t('stockSettlement.returns')}</AlertDescription>
               </Alert>
-              <p className="text-sm text-muted-foreground">{t('stockSettlement.asOf', { date: formatDateTime(settlement.asOf, language) })}</p>
+              <p className="text-sm text-muted-foreground">{t('stockSettlement.asOf', { date: formatDateTime(settlement.asOf, language, settlement.timeZone) })}</p>
               <OutcomeCards settlement={settlement} />
               <Orderable settlement={settlement} />
             </>
@@ -604,7 +604,7 @@ function Result({ settlement, language }: { settlement: StockSettlement; languag
       </CardHeader>
       <CardContent className="space-y-4">
         {settlement.finishedAt ? (
-          <p className="text-sm text-muted-foreground">{t('stockSettlement.result.finishedAt', { date: formatDateTime(settlement.finishedAt, language) })}</p>
+          <p className="text-sm text-muted-foreground">{t('stockSettlement.result.finishedAt', { date: formatDateTime(settlement.finishedAt, language, settlement.timeZone) })}</p>
         ) : null}
         <Alert variant={applied.differsFromPreview ? 'warning' : 'default'}>
           <AlertDescription>{t(applied.differsFromPreview ? 'stockSettlement.result.differs' : 'stockSettlement.result.same')}</AlertDescription>
@@ -631,7 +631,7 @@ function Result({ settlement, language }: { settlement: StockSettlement; languag
         </dl>
         <p className="text-sm">
           {settlement.digestSentAt
-            ? t('stockSettlement.result.digestSent', { date: formatDateTime(settlement.digestSentAt, language) })
+            ? t('stockSettlement.result.digestSent', { date: formatDateTime(settlement.digestSentAt, language, settlement.timeZone) })
             : t('stockSettlement.result.digestPending')}
         </p>
         {applied.products.length > 0 ? (

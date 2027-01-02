@@ -1,5 +1,58 @@
 # @endora-commerce/email-components
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/page-builder-core@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- cc92d64: The text part of an e-mail prints the address of every link in a rich-text block after its words (#3180). New exports: `linksAsWords`, and `strayDirectives`, which names what is written in double braces but is no directive (#3179). The address of a rich-text link or image with several parameters is no longer escaped twice.
+- 36b6296: _Insert template_ (`transactional_emails.EmailInsertTemplate`) is a block of the e-mail builder with a field for the template (#3198). An item of a table block with no text of its own names itself through `metadata.pageBuilder.itemText`, so an editor can number it in the administrator's language.
+- 93983c2: `withCatalogLinks`, `resolveCatalogLinks`, `catalogIdsIn` and `isAutomaticProductHref` (`tree/catalog-links`): the product and category links of an e-mail are set when it is rendered. A product card has the new optional `hrefTyped`, for a link the author typed.
+- b756dc9: The _Order summary_ e-mail block shows the first lines of a long order, how many more there are, and a link to the order, when the e-mail gives it `order.firstItems`, `order.moreItemsText`, `order.moreItemsLinkText` and `order.moreItemsUrl` (#3670). An e-mail that gives only `order.items` shows every line, as before.
+
+  An e-mail template's `{{if path}}` takes an `{{else}}`. A template that already had the text `{{else}}` inside an `{{if}}` sent it as written; now it separates the two parts.
+
+- f430163: `newsletterLayoutTexts` and `renderWithUnsubscribeLink` hold the footer texts of a newsletter e-mail, for its sending and for the editor's preview (#3736).
+- c25addc: **Breaking.** The delivery and the payment surcharge of a new order take the VAT rate of its goods (issue #904). Their prices do not change: they are gross, and the VAT is taken out of them. When the goods have several rates, each price is split in proportion to the net value of the goods at each rate. Goods sold without VAT are delivered without VAT. A promotion that makes the delivery free or cheaper now lowers the delivery itself, so there is no VAT on it.
+
+  An order placed before the upgrade keeps both without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` is the order's whole VAT. It used to leave out the delivery and the surcharge, because they carried none.
+  - `deliveryTotal` is what the buyer pays for the delivery, and `discountTotal` what was taken off the goods. A delivery discount used to be in `discountTotal`.
+  - **Add up the net rows or the gross rows, never a mix.** `subtotal + taxTotal + deliveryTotal + paymentSurcharge - discountTotal` no longer makes `total`. `subtotal + deliveryNet + paymentSurchargeNet + taxTotal - discountTotal` does, and so does `subtotalGross + deliveryTotal + paymentSurcharge - discountTotal`.
+  - Every order reply and both total previews carry `subtotalGross`, `deliveryNet`, `paymentSurchargeNet` and `vatRows`, the VAT per rate, so that a client computes none of them. `vatRows` is `null` on an order whose lines do not reproduce its VAT, one placed before 0.108.0.
+  - **The orders CSV export** follows the same meaning: `tax_total` holds the VAT of the delivery and the surcharge, `delivery_total` is what was charged and `discount_total` is without the delivery discount. Adding `subtotal`, `tax_total` and `delivery_total` counts the VAT of the charges twice. The new last column `vat_method` says which rule a row follows: `per_rate_charges` for this one.
+  - `appliedPromotions[].amount` still holds what each promotion took off, a free delivery included, so these amounts no longer add up to `discountTotal`.
+  - When the products are free, or cost too little to take a rounding difference, a charge can be lowered by it. The previews and the order carry the lowered amount.
+  - `chargeLines` holds the split of both charges as the order stored it, and `orders.vat_method` is `per_rate_charges`.
+  - An invoice, a proforma or a correction can hold several lines of the kind `delivery` or `payment_surcharge`, one per rate. Every line of a correction now records its `lineKind`; its goods, price reduction and discount lines used to carry `null`.
+  - `OrderRecord.vatMethod` is new and optional.
+  - `OrderReturnContext.chargeLines` is new and required: an overlay that builds this context must set it. `null` says the charges carry no VAT. `OrderReturnContext.vatMethod` stays `per_rate` for the new orders.
+
+  The checkout, the order pages and the confirmation e-mail show net rows to a buyer who sees net prices and gross rows to one who sees gross prices only, with the VAT per rate. The administration panel shows net rows. `OrderTotalsLabels` gains `subtotalGross`, `taxIncluded`, `net` and `gross`, with their `emailComponents.orderTotals.*` keys, and the `core` keys `orderCreate.summary.delivery`, `.discount`, `.paymentSurcharge`, `.subtotal`, `.tax` and `.total` are removed: the screen uses the `orderDetail.totals.*` keys.
+
+- a3e2976: An order says how much its payment surcharge is (issue #3253). The surcharge was part of the total and shown in no row, so the rows did not add up to it.
+
+  - `orderSchema` and `paidOrderDetailSchema` carry `paymentSurcharge`, a number: the payment method's additional price as the order stored it, `0` when there is none or when an older server does not send it. Every order reply carries it: the buyer's, the admin's, the external order API's, and the order an Organization pays for. No amount changes.
+  - The admin's order page and the order confirmation e-mail show it in a row of its own when it is above zero.
+  - The confirmation e-mail's summary now names the subtotal as net and the total as gross. `OrderTotalsLabels` gains `paymentSurcharge`, read from the new `core` key `emailComponents.orderTotals.paymentSurcharge`; the texts of `emailComponents.orderTotals.subtotal` and `emailComponents.orderTotals.total` change to "Subtotal net" and "Total gross". A shop's own text of either label is kept as it is.
+
+### Patch Changes
+
+- 601e63a: The default footer says "This is an automatic message from our store." It no longer speaks of an account, which a guest does not have (#3822). A shop set up before this release has the former default stored; it is still recognised as the default, so its e-mails get the new sentence in their language.
+- Updated dependencies [cc92d64]
+- Updated dependencies [36b6296]
+- Updated dependencies [4c01712]
+- Updated dependencies [f166b11]
+  - @endora-commerce/page-builder-core@0.118.0
+
 ## 0.117.0
 
 ### Patch Changes

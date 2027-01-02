@@ -728,6 +728,35 @@ bardzo dużą. Nie wyłączaj go: `BACKEND_RATE_LIMIT_DISABLED` służy do test�
 podaje twoją wartość. Jeśli nadal podaje 1000, poszukaj w dzienniku backendu ostrzeżenia o
 `BACKEND_RATE_LIMIT_MAX`: wartość, która nie jest dodatnią liczbą całkowitą, nie jest używana.
 
+### G5. Dopasuj pulę połączeń z bazą danych
+
+**Dlaczego.** Każdy proces backendu otwiera najwyżej 10 połączeń z PostgreSQL, jeśli nie ustawisz
+inaczej. Zamówienia i zapytania ofertowe tworzone z koszyków mogą jednocześnie zajmować najwyżej
+60 % z nich, więc reszta sklepu zawsze ma wolne. Zamówienie, które czeka dłużej niż 10 sekund,
+jest odrzucane z prośbą o ponowną próbę za chwilę, a każde żądanie, które czeka na połączenie dłużej
+niż 20 sekund, dostaje odpowiedź `503 DATABASE_BUSY`.
+
+**Zrób (inżynier).** Policz procesy backendu: wszystkie kontenery obsługujące żądania i zadania
+w tle, na wszystkich serwerach. Pomnóż przez wielkość puli. Wynik musi być mniejszy niż
+`max_connections` w PostgreSQL, domyślnie 100, z zapasem około 10 połączeń na migracje, kopie
+zapasowe i administrację. Cztery procesy po 20 połączeń potrzebują 80:
+
+```bash
+DATABASE_POOL_MAX=20
+```
+
+Wartość domyślna wystarcza na pierwsze wdrożenie. Podnieś ją, gdy kupujący czytają, że sklep jest
+bardzo obciążony, albo gdy w dzienniku pojawia się `DATABASE_BUSY`, ale najpierw poszukaj wolnych
+zapytań: większa pula ich nie przyspieszy. Nie schodź poniżej 3; backend ostrzega o tym przy każdym
+uruchomieniu.
+
+`compose.prod.yml` musi przekazać tę zmienną do kontenera backendu. Plik utworzony przed wersją
+0.118.0 tego nie robi: dodaj `DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}` obok
+`BACKEND_RATE_LIMIT_MAX`.
+
+**Weryfikacja.** Wynik `select count(*) from pg_stat_activity where datname = current_database()`
+pozostaje poniżej twojej sumy, gdy sklep jest używany.
+
 ---
 
 ## Świadomie poza tą listą

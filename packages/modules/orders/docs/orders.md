@@ -28,7 +28,7 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
 | `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
-| `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that the difference a customer paid above the lowered amount was returned: `amount`, `returnedOn` (`orders:write`, audited) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that what a customer paid above the lowered amount, or with a second payment, was returned: `amount`, `returnedOn` (`orders:write`, audited) |
 | `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | admin | Withdraws such a record (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
@@ -252,6 +252,9 @@ buyer can order again.
   10 seconds. An added product then goes into the next cart. After 10 seconds the
   change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
   nothing is saved. Reading the cart never waits.
+- **Many orders at the same time** are placed in turn. An order that waited 10 seconds
+  is refused with `409 VERSION_CONFLICT` (`details.code: 'checkout_busy'`): nothing was
+  ordered or charged, the cart is unchanged, and the buyer can try again.
 
 ## What checkout keeps after a refused order
 

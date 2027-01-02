@@ -286,4 +286,11 @@ describe('projects — a write and an Organization added out of the writer’s r
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().data).toMatchObject({ id: project.id, title: 'Made internal by the admin', organizations: [] });
   });
+
+  it('an Organization the Project already has stays on it when the set names it in the other letter case', async () => {
+    const project = await projectOfA('Same set, other spelling');
+    const response = await callProjects(h, 'PUT', `/${project.id}/organizations`, { payload: { organizationIds: [orgA.toUpperCase()] } });
+    expect(response.statusCode, response.body).toBe(200);
+    expect((response.json().data.organizations as Array<{ id: string }>).map((org) => org.id)).toEqual([orgA]);
+  });
 });

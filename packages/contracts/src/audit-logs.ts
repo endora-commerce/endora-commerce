@@ -56,6 +56,11 @@ export interface AuditReferenceLabel {
   readonly url: string | null;
 }
 
+/** The administrator a label is resolved for (issue #2585). */
+export interface AuditReferenceReader {
+  readonly adminUserId: string;
+}
+
 /**
  * One contributed "turn these ids into labels" resolver.
  *
@@ -85,8 +90,16 @@ export interface AuditReferenceResolver {
    * enabled translation language; absent when the caller has no reader. A
    * resolver naming its rows per language reads it, and one that does not may
    * leave it out of its signature.
+   *
+   * `reader` (issue #2585) is the administrator who reads the response; absent
+   * when the caller names nobody. An owner whose rows belong to one
+   * administrator answers only for that one, and for nobody without a reader.
    */
-  resolve(ids: readonly string[], language?: string): Promise<AuditReferenceLabel[]>;
+  resolve(
+    ids: readonly string[],
+    language?: string,
+    reader?: AuditReferenceReader,
+  ): Promise<AuditReferenceLabel[]>;
 }
 
 /**
@@ -124,12 +137,14 @@ export interface AuditReferenceRegistryPort {
    * not effectively present.
    *
    * `language` (issue #2602) is handed to the contributor's resolver
-   * unchanged: on a request, `await request.responseLanguage()`.
+   * unchanged: on a request, `await request.responseLanguage()`. `reader`
+   * (issue #2585) is handed on the same way.
    */
   resolve(
     referenceType: string,
     ids: readonly string[],
     language?: string,
+    reader?: AuditReferenceReader,
   ): Promise<ReadonlyMap<string, AuditReferenceLabel>>;
 }
 
