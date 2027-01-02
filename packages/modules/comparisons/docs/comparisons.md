@@ -112,7 +112,12 @@ layout is the **Product comparison** document template: an operator
 designs it in **Document templates** (the **PDF template** button on the
 **Comparisons** screen opens it), with a comparison header, the comparison
 table, a share link and general blocks such as a logo or a footer. Until a
-template is set as default, the built-in layout is used. The editor's
+template is set as default, the built-in layout is used: its title, captions
+and notes are the comparisons translations, with the wording set for the sales
+channel. It prints in English, in Polish and in every other language switched on
+for translation that has all its texts; while one is missing, the whole PDF is
+in English. A template you save
+keeps the words typed in it. The editor's
 sample comparison names its products and rows in the language being
 edited. While Document templates is switched off, the PDF keeps a fixed
 layout. Its title and mode caption use the comparisons translations for
@@ -121,8 +126,7 @@ each attribute row is named in the PDF's language, else in English.
 Removed-product columns use the same translation rules in the fixed PDF;
 the comparison page and template-backed PDFs keep their existing wording.
 The words *net* and *gross* beside a price come from the same translations
-in both layouts. A template-backed PDF uses an override made for all sales
-channels, but not one made for a single channel.
+in both layouts, with the wording set for the sales channel.
 
 ### 7. Tidy up
 

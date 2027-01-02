@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import coreEn from '../../../modules/_i18n/i18n/en.json' with { type: 'json' };
 import corePl from '../../../modules/_i18n/i18n/pl.json' with { type: 'json' };
 
+import { renderDirectives } from '../directives/directive-engine.js';
 import type { PuckDataTree } from '../schema/envelope.js';
 import { EMAIL_ORDER_LABELED_FIELDS } from '../schema/component-types.js';
 import {
@@ -51,6 +52,19 @@ function headers(html: string): string[] {
 }
 
 describe('order labels — a supplied field wins (issue #2457)', () => {
+  it('a label that opens a directive is printed, and the order lines after it stay', () => {
+    const html = renderDirectives(
+      renderEmailHtml(summaryTree, {
+        document: false,
+        language: 'en-US',
+        orderLabels: { summaryColumns: { item: 'Item {{if x}}' } },
+      }),
+      { order: { items: [{ sku: 'CH-1', name: 'Oak chair', quantity: 1, price: '10.00' }] } },
+    );
+    expect(headers(html)).toEqual(['SKU', 'Item { {if x}}', 'Qty', 'Price']);
+    expect(html).toContain('Oak chair');
+  });
+
   it('renders a supplied column label and keeps the code tier for the fields not supplied', () => {
     const html = renderEmailHtml(summaryTree, {
       document: false,

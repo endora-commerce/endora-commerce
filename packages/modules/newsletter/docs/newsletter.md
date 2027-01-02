@@ -193,8 +193,15 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   and is not offered when there are none. The module comes with
   `newsletter_default_header` and `newsletter_default_footer`.
 - **Unsubscribe link** — an email whose content holds no unsubscribe link gets a
-  line with one at its end, in Polish when the campaign or automation is in
-  Polish, otherwise in English. The preview shows it. The page the link opens
+  line with one at its end, in the language of the campaign or automation. Its
+  words, and those of the default footer, are the `core` texts
+  `emailComponents.newsletterFooter.reason` and
+  `emailComponents.defaultFooter.unsubscribe`: change them on the Translations
+  screen, for one sales channel if needed. A campaign without a sales channel uses
+  the wording set for all sales channels, and every email of one campaign has, as
+  a rule, the same words, also when they are changed while it goes out. English fills a language that is not
+  translated or not switched on. The preview shows them, with the wording set for
+  all sales channels. The page the link opens
   is in the language of the email, when the subscriber's channel has it.
 - **Unsubscribe button of the mail program** — every campaign and automation email
   carries `List-Unsubscribe` and `List-Unsubscribe-Post`, so a mail program can offer

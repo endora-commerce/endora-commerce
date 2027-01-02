@@ -447,6 +447,7 @@ export class I18nService {
     const namespace = storedBundleNamespace(moduleId);
     const chain = await this.layersFor(namespace, language, options);
     const resolved = resolveTranslation(chain, key);
+    if (options?.englishFallback === false && resolved?.language !== language) return `${moduleId}.${key}`;
     return this.answer(moduleId, key, language, resolved, params);
   }
 

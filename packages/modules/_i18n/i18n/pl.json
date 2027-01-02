@@ -3364,6 +3364,7 @@
   "translations.import.finding.surfaceUnknown": "Powierzchnia musi mieć wartość platform albo storefront, tak jak w wyeksportowanym pliku.",
   "emailComponents.defaultFooter.reason": "To automatyczna wiadomość z naszego sklepu.",
   "emailComponents.defaultFooter.unsubscribe": "Wypisz się",
+  "emailComponents.newsletterFooter.reason": "Otrzymujesz tę wiadomość, bo zapisano ten adres do naszego newslettera.",
   "emailComponents.orderSummary.column.sku": "SKU",
   "emailComponents.orderSummary.column.item": "Produkt",
   "emailComponents.orderSummary.column.qty": "Ilość",

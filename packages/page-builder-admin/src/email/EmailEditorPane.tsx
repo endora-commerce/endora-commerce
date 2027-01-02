@@ -15,6 +15,7 @@ import {
   filterEmailPaletteByVariables,
   findEmailRowById,
   isAutomaticProductHref,
+  NEWSLETTER_LAYOUT_TEXT_KEYS,
   newsletterLayoutTexts,
   replaceEmailRowInData,
   renderDirectives,
@@ -23,6 +24,7 @@ import {
   sampleOrderDiscountsText,
   sampleOrderSummaryText,
   useEmailBrandingPreview,
+  useEmailPreviewMessages,
   withCatalogLinks,
   type EmailBlockRenderers,
   type EmailCatalogLinks,
@@ -33,6 +35,7 @@ import {
   type EmailRowProps,
   type PuckDataTree,
 } from '@endora-commerce/email-components';
+import { LAYOUT_TEXT_KEYS } from '@endora-commerce/email-components/defaults/layout-texts';
 import {
   buildPaletteCategories,
   contextAdmits,
@@ -245,9 +248,24 @@ function previewUnsubscribeUrl(builderContext: PageBuilderContext): Record<strin
   return builderContext === 'newsletter' ? { unsubscribeUrl: PREVIEW_UNSUBSCRIBE_URL } : {};
 }
 
-/** The default footer's reason, which a newsletter send words for itself (issue #3736). */
-function previewLayoutTexts(builderContext: PageBuilderContext, language: string): { layoutTexts?: EmailLayoutTexts } {
-  return builderContext === 'newsletter' ? { layoutTexts: newsletterLayoutTexts(language) } : {};
+/**
+ * The default footer's texts as a send of this kind reads them: the edited language's `core` bundle,
+ * then the built-in ones. A newsletter words the reason for itself (issue #3736).
+ */
+function previewLayoutTexts(
+  builderContext: PageBuilderContext,
+  language: string,
+  messages: Readonly<Record<string, string>>,
+): { layoutTexts: EmailLayoutTexts } {
+  const newsletter = builderContext === 'newsletter';
+  const keys = newsletter ? NEWSLETTER_LAYOUT_TEXT_KEYS : LAYOUT_TEXT_KEYS;
+  const footerReason = messages[keys.footerReason]?.trim();
+  const footerUnsubscribe = messages[keys.footerUnsubscribe]?.trim();
+  const resolved: EmailLayoutTexts = {
+    ...(footerReason ? { footerReason } : {}),
+    ...(footerUnsubscribe ? { footerUnsubscribe } : {}),
+  };
+  return { layoutTexts: newsletter ? newsletterLayoutTexts(language, resolved) : resolved };
 }
 
 
@@ -288,6 +306,8 @@ function EmbedPreviewHtml({
   // or template may hold a module's block, and it has to draw here as it does
   // in the message.
   const blockRenderers = useEmailBlockRenderers();
+  // The `core` bundle of the edited language, which the pane provides; empty outside one.
+  const messages = useEmailPreviewMessages();
   // The language being edited (the pane names it to the canvas); outside a
   // pane, the admin's.
   const { language: adminLanguage } = useTranslationContext();
@@ -298,7 +318,7 @@ function EmbedPreviewHtml({
   const raw = renderEmailHtml(withCatalogLinks(tree, PREVIEW_LINKS), {
     document: false,
     language,
-    ...previewLayoutTexts(builderContext, language),
+    ...previewLayoutTexts(builderContext, language, messages),
     blockRenderers,
     ...(nested ? { embeds: withCatalogLinks(emailEmbedsIn(nested, language), PREVIEW_LINKS) } : {}),
   });
@@ -841,6 +861,8 @@ export function buildPreviewHtml(
   orderLabels?: PreviewOrderLabels,
   /** `EmailEditorPaneProps.fragment`. */
   fragment = false,
+  /** The edited language's `core` bundle, for the default footer (issue #2520); empty, the built-in texts. */
+  coreMessages: Readonly<Record<string, string>> = NO_PREVIEW_MESSAGES,
 ): string {
   const language = previewLanguage || 'en-US';
   const fromDescriptors = buildSampleVariableContext(
@@ -875,7 +897,7 @@ export function buildPreviewHtml(
         document: true,
         language,
         blockRenderers,
-        ...previewLayoutTexts(builderContext, language),
+        ...previewLayoutTexts(builderContext, language, coreMessages),
         ...(orderLabels ? { orderLabels: { summaryColumns: orderLabels.summaryColumns } } : {}),
         ...(embedTrees ? { embeds: withCatalogLinks(embedTrees, PREVIEW_LINKS) } : {}),
       }),
@@ -1264,6 +1286,7 @@ export function EmailEditorPane({
         builderContext,
         previewOrderLabels,
         fragment,
+        previewCoreMessages ?? NO_PREVIEW_MESSAGES,
       ),
     [
       data,
@@ -1276,6 +1299,7 @@ export function EmailEditorPane({
       builderContext,
       previewOrderLabels,
       fragment,
+      previewCoreMessages,
     ],
   );
 

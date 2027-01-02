@@ -1,3 +1,4 @@
+import { withVariablesOnly } from '../directives/variables-only.js';
 import { isPolishLocale } from '../render/order-labels.js';
 
 /**
@@ -35,16 +36,20 @@ export interface EmailLayoutTexts {
   shopName?: string;
 }
 
+/** A resolved text as words of a template: no directive but a variable, and no tag or comment. */
+function asWords(text: string): string {
+  return withVariablesOnly(text.replace(/</g, '&lt;'));
+}
+
 /** A footer's text in `language` when it is the untouched default, else as it is. */
 export function footerTextFor(text: string, language: string, texts: EmailLayoutTexts): string {
   if (text !== DEFAULT_FOOTER_TEXT && text !== FORMER_DEFAULT_FOOTER_TEXT) return text;
   const polish = isPolishLocale(language);
-  const reason =
+  const reason = asWords(
     texts.footerReason ??
-    (polish
-      ? 'To automatyczna wiadomość z naszego sklepu.'
-      : 'This is an automatic message from our store.');
-  const unsubscribe = texts.footerUnsubscribe ?? (polish ? 'Wypisz się' : 'Unsubscribe');
+      (polish ? 'To automatyczna wiadomość z naszego sklepu.' : 'This is an automatic message from our store.'),
+  );
+  const unsubscribe = asWords(texts.footerUnsubscribe ?? (polish ? 'Wypisz się' : 'Unsubscribe'));
   return `${reason}\n<a href="{{var unsubscribeUrl}}">${unsubscribe}</a>`;
 }
 

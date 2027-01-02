@@ -1,7 +1,7 @@
 import { renderDirectives } from '../directives/directive-engine.js';
 import { isPolishLocale } from '../render/order-labels.js';
 import type { PuckDataTree } from '../schema/envelope.js';
-import { DEFAULT_FOOTER_TEXT, type EmailLayoutTexts } from './layout-texts.js';
+import { DEFAULT_FOOTER_TEXT, LAYOUT_TEXT_KEYS, type EmailLayoutTexts } from './layout-texts.js';
 
 /**
  * What sets a newsletter e-mail's footer apart from a transactional one's. The
@@ -9,15 +9,27 @@ import { DEFAULT_FOOTER_TEXT, type EmailLayoutTexts } from './layout-texts.js';
  * preview reads as the sent e-mail does.
  */
 
-/** Content of the e-mail, so in the e-mail's language and not in a bundle. */
+/** The `core` bundle key of each text of a newsletter's default footer (issue #2520). */
+export const NEWSLETTER_LAYOUT_TEXT_KEYS = {
+  footerReason: 'emailComponents.newsletterFooter.reason',
+  footerUnsubscribe: LAYOUT_TEXT_KEYS.footerUnsubscribe,
+} as const;
+
+/** The bundle's English and Polish: the last answer, for a caller that cannot reach it. */
 const FOOTER_REASON = {
   en: 'You receive this e-mail because this address is subscribed to our newsletter.',
   pl: 'Otrzymujesz tę wiadomość, bo zapisano ten adres do naszego newslettera.',
 };
 
-/** The default footer's texts in a newsletter e-mail written in `language`. */
-export function newsletterLayoutTexts(language: string | null | undefined): EmailLayoutTexts {
-  return { footerReason: FOOTER_REASON[isPolishLocale(language ?? undefined) ? 'pl' : 'en'] };
+/**
+ * The default footer's texts in a newsletter e-mail written in `language`; the ones the caller
+ * resolved from the bundle win.
+ */
+export function newsletterLayoutTexts(
+  language: string | null | undefined,
+  resolved: EmailLayoutTexts = {},
+): EmailLayoutTexts {
+  return { footerReason: FOOTER_REASON[isPolishLocale(language ?? undefined) ? 'pl' : 'en'], ...resolved };
 }
 
 /**

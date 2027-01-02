@@ -759,7 +759,10 @@ PDFs are printed in the languages of the invoice (see *The languages of an invoi
 On an invoice in two languages every label is printed in both, `Data wystawienia / Issue date`.
 In the tables the second language stands on its own line under the first, in smaller type: the
 column headers, the items' names and the units. A text that is the same in both is printed once. The
-amount in words and the format of the numbers are the primary language's. A label typed in the template is printed as typed. The notes and the
+amount in words and the format of the numbers are the primary language's. The amount in words is
+written in Polish when the primary language is Polish and in English for any other, and the
+Translations screen does not change it: a number is spelled by the grammar of the language, not taken
+from a phrase, so each language needs rules of its own in the platform. A label typed in the template is printed as typed. The notes and the
 footer block have a *Text in the second language*, printed under their text on an invoice in two
 languages only; a typed footer without one is printed alone. The default footer says its sentence in
 both languages and the seller's line once.

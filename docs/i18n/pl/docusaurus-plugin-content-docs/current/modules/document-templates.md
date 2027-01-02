@@ -35,7 +35,13 @@ domyślny** i **Usuń** są w menu **⋮** wiersza, a menu układu wbudowanego z
 ## Układ wbudowany, szablony i szablon domyślny
 
 Każdy typ dokumentu ma **układ wbudowany**: układ dostarczany przez platformę. Jest używany zawsze,
-gdy nie ma pasującego szablonu, i od niego zaczyna się każdy nowy szablon.
+gdy nie ma pasującego szablonu, i od niego zaczyna się każdy nowy szablon. Układ wbudowany zapytania
+ofertowego i porównania produktów bierze słowa z tekstów tego modułu na ekranie Tłumaczenia,
+w brzmieniu ustawionym dla kanału sprzedaży dokumentu. Jest drukowany po angielsku, po polsku i w każdym
+innym języku włączonym do tłumaczeń, który ma wszystkie teksty układu. Gdy brakuje choć jednego, cały
+dokument jest po angielsku, razem z datami i liczbami, więc żaden nie jest przetłumaczony w połowie.
+Szablon utworzony na podstawie układu wbudowanego ma te same języki — swojego kanału sprzedaży albo
+wszystkich aktywnych kanałów — i słowa z dnia utworzenia; słowa szablonu nigdy nie zmieniają się same.
 
 Typ dokumentu może mieć dowolnie wiele **szablonów**. Każdy szablon dotyczy **wszystkich kanałów
 sprzedaży** albo **jednego kanału** — to jego zakres, wybierany przy tworzeniu i potem niezmienny. W
@@ -257,7 +263,12 @@ grupy, jej pozycje i sumy oraz pozycje bez grupy — otrzymuje *Grupy z dokument
 wskazuje pole kolekcji przechowujące jego stronę (`linkPath`), otrzymuje *Drukuj jako link* (lista sekcji,
 której tabela nie może użyć, jest jednorazowo logowana, a tabela drukuje się bez podziału i nigdy
 nie przerywa generowania dokumentu); typ z wyborem szablonu dla pojedynczego dokumentu pyta port
-`listChoices` o szablony, które można wybrać dla jednego dokumentu.
+`listChoices` o szablony, które można wybrać dla jednego dokumentu. Typ, którego układ wbudowany
+zawiera własne słowa, może też podać `builtInContentIn(language, { salesChannelId })`: ten sam układ
+w jednym języku, z tekstami z tłumaczeń modułu, albo `null`, dopóki w tym języku brakuje któregoś
+z tekstów układu (mówi o tym `translate` z `englishFallback: false`). Jest o niego pytany tylko dla
+włączonego języka; dla każdego innego, dla `null`, dla tekstu dłuższego, niż mieści szablon, oraz
+w razie błędu drukowany jest `defaultContent`.
 
 Pola bloku mają nazwy w języku administratora, z tekstów modułu, do którego blok
 należy. Przy `labelKey` bloku `blocks.note.label` pole `align` czyta

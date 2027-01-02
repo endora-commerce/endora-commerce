@@ -94,16 +94,19 @@ PDF jest drukowany w języku, w którym wyświetlany jest sklep, z tymi samymi w
 produktów**: operator projektuje go w **Szablonach dokumentów** (otwiera je przycisk **Szablon PDF**
 na ekranie **Porównania**), z nagłówkiem porównania, tabelą porównania, linkiem do udostępniania i
 blokami ogólnymi, takimi jak logo czy stopka. Dopóki żaden szablon nie jest ustawiony jako domyślny,
-używany jest układ wbudowany. Przykładowe porównanie w edytorze nazywa produkty i wiersze w
+używany jest układ wbudowany: jego tytuł, podpisy i uwagi pochodzą z tłumaczeń modułu Porównania,
+w brzmieniu ustawionym dla kanału sprzedaży. Jest drukowany po angielsku, po polsku i w każdym innym
+języku włączonym do tłumaczeń, który ma wszystkie jego teksty; gdy brakuje choć jednego, cały PDF jest
+po angielsku. Zapisany
+szablon zachowuje wpisane w nim słowa. Przykładowe porównanie w edytorze nazywa produkty i wiersze w
 edytowanym języku. Gdy moduł Szablony dokumentów jest wyłączony, PDF zachowuje stały układ.
 Tytuł i podpis trybu pochodzą z tłumaczeń modułu Porównania w języku eksportu, z uwzględnieniem
 zmian operatora i angielskiego jako języka zapasowego; każdy wiersz atrybutu nazywany jest
 w języku PDF, a gdy go brak — po angielsku.
 Kolumny usuniętych produktów w PDF o stałym układzie podlegają tym samym regułom tłumaczenia;
 strona porównania i PDF z szablonu zachowują dotychczasowe brzmienie.
-Słowa „netto” i „brutto” przy cenie pochodzą z tych samych tłumaczeń w obu układach. PDF z szablonu
-uwzględnia zmianę tłumaczenia wprowadzoną dla wszystkich kanałów sprzedaży, ale nie zmianę tylko dla
-jednego kanału.
+Słowa „netto” i „brutto” przy cenie pochodzą z tych samych tłumaczeń w obu układach,
+w brzmieniu ustawionym dla kanału sprzedaży.
 
 ### 7. Zakończ
 

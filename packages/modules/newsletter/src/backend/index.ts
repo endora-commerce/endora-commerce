@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CatalogStorefrontLinkPort, ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
+import type { AdminI18nTranslatePort, CatalogStorefrontLinkPort, ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { EmailBlockRendererRegistryPort } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +32,7 @@ import {
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { ConsentProofArchivePort } from '@endora-commerce/mod-customer-accounts/ports';
+import { newsletterFooterTexts } from './services/footer-texts.js';
 import { newsletterModule, type NewsletterModuleOptions } from './plugin.js';
 import { NewsletterAutomationRun } from './entities/newsletter-automation-run.entity.js';
 import { NewsletterAutomation } from './entities/newsletter-automation.entity.js';
@@ -465,6 +466,8 @@ export function registerModule(ctx: ModuleContext): void {
             // `transactional_emails`, so it needs no manifest line.
             catalogLinks: (input) =>
               lazyPort<CatalogStorefrontLinkPort>(ctx, 'catalogStorefrontLinkPort').links(input),
+            // Issue #2520 — `_i18n` is non-deactivatable: no absent state to describe.
+            footerTexts: newsletterFooterTexts(lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService')),
           },
           // Read per call, so a root may contribute branding at any point in
           // its own ordering.
