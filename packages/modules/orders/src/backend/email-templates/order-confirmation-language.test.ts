@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { SupportedLanguage, TranslateOptions } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { ORDERS_PROSE_EN } from '../orders-prose.js';
@@ -141,6 +141,25 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
 // addressed to its buyer: worded for the order's channel, named explicitly rather than taken
 // from whatever request (or none) the send runs in.
 describe("order confirmation — worded for the order's channel (spec 206)", () => {
+  it.each([
+    ['ch-order-a', 'Thanks from channel A'],
+    ['ch-order-b', 'Thanks from channel B'],
+    ['ch-without-override', 'Instance thanks'],
+    [null, 'Instance thanks'],
+  ])('resolves observable prose for record channel %s (#2444 control)', async (channel, expected) => {
+    const prose = await resolveOrderConfirmationProse(
+      async (key, _language, _params, options?: TranslateOptions) => {
+        if (key !== 'email.orderConfirmation.thanks') return `orders.${key}`;
+        // If options are omitted, a conflicting ambient channel would win.
+        const scope = options?.channel === undefined ? 'ch-order-a' : options.channel;
+        return scope === 'ch-order-a' ? 'Thanks from channel A' : scope === 'ch-order-b' ? 'Thanks from channel B' : 'Instance thanks';
+      },
+      'pl-PL',
+      channel,
+    );
+    expect(prose['email.orderConfirmation.thanks']).toBe(expected);
+  });
+
   it('asks for the channel it is given', async () => {
     const asked: unknown[] = [];
     const translate = async (key: string, _language: string, _params?: unknown, options?: unknown) => {

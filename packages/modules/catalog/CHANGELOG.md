@@ -1,5 +1,602 @@
 # @endora-commerce/mod-catalog
 
+## 0.118.0
+
+### Minor Changes
+
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- 6d038b3: `GET /api/v1/catalog/products?sort=-rating` lists the best rated products first, then those without a rating, newest first (#2678). The scores come from a source another module registers with the new `catalogListingRatingSourceRegistry`. Without a source, with its module off or on a channel that shows no ratings, the answer is in the default order and `capabilities.ratingOrdering` is false. The order is worked out in PostgreSQL at each request, so its cost grows with the number of rated products. No migration.
+- 19515e3: The assets library names a product and a category that uses a file in the administrator's language (#2730).
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 185593d: Page Builder blocks and e-mails that name a category by its Global key keep the category after the key changes. The catalog records the earlier key with every change — in the editor, through the API, by an import or an integration — and the category tree lists it in `formerSlugs`; `filter[category]` accepts it. A key that a category has now always wins, and deleting a category removes its earlier keys. The earlier key is not an address: what the storefront answers there does not change. Adds the table `category_former_slugs`, filled once from the audit log; keys changed earlier by a categories file are not covered.
+- 88c9803: Page Builder blocks and e-mail templates that name a product by its Global key keep the product after the key changes. The catalog records the earlier key with every change — in the editor, through the API, by an import or an integration. `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` finds a product by it, and `GET /api/v1/admin/catalog/products?slugs=a,b` lists the products of up to 50 stored slugs, with `formerSlugs`. A key that a product has now always wins, and deleting a product removes its earlier keys. The earlier key is not an address, and without the parameters nothing changes. Adds the table `product_former_slugs`, filled once from the audit log, together with `category_former_slugs`. A new product drops the storefront's cached reads of its key. `product.deleted.v1` also names the earlier keys in `formerUrlKeys`.
+- 26ac744: A product is no longer added to a sales channel where another product has its URL key, or where the key is another product's former address: a channel has one product per address. The product editor refuses it with `409 URL_KEY_TAKEN`, names the key and the other product, and lets the administrator set a key on that channel and add the product in one step. A bulk edit adds the others and reports each product it left off (`url_key_taken`). A URL key can now be set on a channel the product is not on. Products already sharing an address stay as they are; the page _URL keys and redirects_ has a read-only query that lists them. A new product and a copy get their sales channels in the same transaction as the product itself. A create, a join or a URL key write that waits 5 seconds for another one is refused with `409 PRODUCT_URL_KEYS_BUSY`, writes nothing and can be sent again.
+- fb771c8: A sales channel cannot take on a language in which one of its products would share a URL key with another product there, a key stored for that language included: the save is refused with `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`, which gives the number of products, names the first five and lists up to 50. A redirect of another product does not stop a language: it is removed where a product uses its key. Redirects now follow the channel's languages: a Channel or Global key that only a removed language used leads to its product instead of answering "not found", and a key a new language uses answers 307 instead of 308 in the other languages.
+- 93983c2: Serves the new `catalogStorefrontLinkPort`: the full addresses of product and category pages in a sales channel's shop.
+- 1026cbb: **Breaking.** `productPricedWithinCondition` (`ListingPriceRangePort`) can be asked with `amountRange.grossAtRate`, a VAT rate as a fraction. The two bounds are then gross prices at that rate, rounded as `grossUnitPriceHalfUp` rounds them. An implementation of your own still compiles, but one that ignores the field compares net prices and **drops products that belong in the list**. Compare the gross price when the field is there, or answer `null`, which keeps the old walk without a total. A caller, and a module that wraps the platform's own implementation, change nothing.
+
+  The storefront's price filter compares the prices the cards show (issue #3340). On a shop that shows gross prices, "from 100 to 200" now keeps the products whose gross price is in the range, and the filter is headed "Gross price". It used to compare the net prices under them. **A saved or shared link with a price range finds other products there**, because its two numbers are now read as gross. A shop that shows net prices, or both, compares net prices as before; where it shows both, the filter is now headed "Net price".
+
+  - `GET /api/v1/catalog/products`, `/product-count` and `/filters` take `priceBasis`: `displayed` compares the prices the caller is shown, gross at each product's own VAT rate where the shop shows gross ones only; `net` compares net ones. **Without the parameter the two bounds compare net prices, as they did**, so a storefront of your own changes nothing until it sends `priceBasis=displayed`. Another value is refused with `400 VALIDATION_FAILED`.
+  - The list names the basis in `capabilities.priceRangeBasis` (`net` or `gross`), with and without a range, so a page can label its fields.
+
+- d6360a5: **Breaking.** `pricingService` gains the required method `productPricedWithinCondition` (`ListingPriceRangePort`). An overlay that binds, fakes or wraps the whole pricing service in a class of its own no longer compiles until it has the method; one that wraps it with a spread or a proxy keeps it, and a caller needs no change. An implementation that has no stored prices answers `null`, which keeps the old walk.
+
+  A product listing under a price range answers full pages (issue #3437). It used to walk the newest products and drop those out of range, so a narrow range gave empty pages that said more follow. It now finds the matching products from the stored prices, and a range nothing matches says so on the first request.
+
+  - `GET /api/v1/catalog/product-count` and `GET /api/v1/catalog/filters` read `minPrice` and `maxPrice` as the listing does, over the caller's own prices. They used to ignore both, so **facet counts sent with a price range are now smaller**, and match the list. Both refuse a range on a page that hides prices (`400 PRICE_ORDERING_UNAVAILABLE`) and one whose minimum is above its maximum (`400 PRICE_RANGE_INVALID`).
+  - While a buyer's prices are not stored yet, right after the first visit to a new channel, currency or price book, the listing is walked as before, the total is `null` and the facet counts leave the range out.
+  - Stored prices are renewed within a minute or so of a change. Until then a product whose price has just moved into the range can be missing, and the total can differ from the list. When very many prices have just moved out, a page can hold no card and still name a next one.
+
+- 5761c03: Price sort follows the prices the cards show (issue #3438). On a shop that shows gross prices and sells at more than one VAT rate, "lowest price first" ordered by the net prices under them, so a card with 123.00 could stand before one with 115.50. **Only such a shop sees another order.** A shop with one VAT rate, and one that shows net prices or both, keeps the order it has. The order compares the gross before rounding, so two cards with the same price can have different places.
+
+  - `GET /api/v1/catalog/products` reads `priceBasis` for `sort=price` and `sort=-price` too. **Without the parameter the order is by net prices, as it was**, so a storefront of your own changes nothing until it sends `priceBasis=displayed`. Endora's storefront sends it.
+  - **After the upgrade the order stays by net prices until the stored prices are rebuilt.** The rebuild starts by itself within about five minutes of the start of the backend, and needs the queue worker, as every price refresh does. It rebuilds every price profile: 84 s for 202 profiles of 50 000 products when last measured. Prices are shown throughout, and sorting and filtering work.
+  - **An older backend that still serves the shop during the upgrade waits with every listing sorted or filtered by price.** The migration adds a column to `price_profile_prices` and one to `price_profiles`, which locks both tables for reads and writes, and the lock is held until all migrations of the same upgrade have committed. This one takes 1.7 s of that with 50 000 products and 202 price profiles (1.13 million rows); the later migrations of the upgrade come on top. Other pages are served as usual.
+  - `ListingPriceOrderPort.orderByUnitPrice` can be asked with `gross`: the rate of each product type and, for a price range, the gross bounds. An implementation of your own that ignores it keeps working and orders by net prices. `CatalogProductPricingRef` has the product's `type`, optional.
+
+- c3f2714: **Breaking.** A product sold in variants (`configurable`) is ordered as one of its variants. A line that names none is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to another product with `422 PRODUCT_VARIANT_NOT_FOUND`; until now both were accepted and the order did not say what to ship. This applies to the basket, the batch add, quick order, one-click buy, shopping lists, a customer's quote request, an order created in the admin and an order sent through the API. A client that sends `productId` alone sends `variantId` as well; an integration that orders through `POST /api/v1/external/orders` sends the variant's SKU. `details` names the product, its SKU and every such line.
+
+  - Lines already in a basket stay and are marked: `unavailableReason` has the new values `variant_required`, `variant_unavailable`, `no_variants` when the product has none left, and, on a line priced by a quote, `awaiting_seller`. Placing the order is refused until they are replaced.
+  - A shopping list and a reorder leave such a line out with the reason `variant_required` or `variant_unavailable`. In quick order, a file row with the SKU of the product alone takes its variant when the product has exactly one and is rejected as `variant_ambiguous` when it has several.
+  - The external order API finds a line's SKU among variants too, orders that variant and charges its price; the SKU of a product with exactly one variant orders that one. `POST /api/v1/external/catalog/prices` answers the price of a variant's SKU, which was `sku_not_in_assortment`.
+  - `POST /api/v1/cart/items/batch` adds several lines together or, when one of them cannot be ordered, none. The storefront adds a grouped product or a bundle with it. In-process, `CartWritePort.addItems` with `onLineError` and `onBelowMinimum` both `'throw'` refuses the batch before the first line is written also for a line without a price and for a full basket.
+  - A reorder says how many lines went into the basket (`addedCount`). A buyer's copy of an order to a quote request leaves such a line out and names it in the new `unavailableItems`; an operator's copy keeps it, and the quote waits for its variant.
+  - A grouped product or a bundle whose member is sold in variants asks for that member's variant on its page, and adds nothing while one is missing. In the storefront's product reply such a member carries `variants` and, when they have prices of their own, `priceVariesByVariant`. A required member with no variant left makes the set not for sale.
+  - The quick-order search marks a product sold in variants with `variantRequired`.
+  - A quote whose line has no variant cannot be shared, approved or put into the customer's basket by an operator (`409 QUOTE_LINE_VARIANT_MISSING`), nor ordered by the customer (`409 QUOTE_AWAITING_SELLER`). The operator sets the variant of such a line on the quote's detail screen, or with `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant`, also on a quote the customer already accepted; the price, the quantity and the status stay. With it they may move the validity date to a later one. The customer gets one message when the last variant is set (new e-mail template `quote_request_customer_variant_completed`).
+  - The quote replies carry `awaitingSeller` and, on each line, `needsVariant`.
+  - A new order in the admin asks for the variant of such a line.
+
+  **Closed sets that gain a member** (ruling D-307): code that switches over one of them without a default branch has to handle the new values.
+
+  | Set                                                                                                | New members                                                                 |
+  | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | Basket line `unavailableReason`                                                                    | `variant_required`, `variant_unavailable`, `no_variants`, `awaiting_seller` |
+  | Dropped basket line, and `reason` of a line a seeded basket leaves out (`CartSeedUnorderableLine`) | `variant_required`, `variant_unavailable`                                   |
+  | Reorder `unavailableItems[].reason`                                                                | `variant_required`, `variant_unavailable`                                   |
+  | Shopping list `skipped[].reason`                                                                   | `variant_required` (`variant_unavailable` was there)                        |
+  | Quote history entries                                                                              | `variant_completed`                                                         |
+  | Quote events and notification changes                                                              | `variant-completed`, `variant_completed`                                    |
+
+  `CatalogQuickSearchHit` gains the required `type`.
+
+  Issue #3558.
+
+- 3daab38: **Breaking.** An implementation of the port `CatalogProductReadPort` in an overlay adds the method `describeVariants(variantIds, languages)`, which is required; and `variantLabel` of a quote line reads `Colour: Red`, the names of the attributes and options, where it read their keys, `color=red`. An integration that takes the old form apart has to read `variantId` in its place. Lines stored before keep theirs.
+
+  An order line of a product sold in variants names the variant that was ordered, in the shop, in the admin, in the confirmation e-mail, on the invoice and in a return.
+
+  - `variantSnapshot` of an order line, until now always `null`, holds the `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`. `productSnapshot.sku` stays the product's.
+  - The details of one order answer `variantCurrent` on a line placed before: the SKU and the label the variant has today, or `null` when it was deleted.
+  - A cart line and a line of an organization's cart answer `variantSku` and `variantLabel`.
+  - The name of an invoice line and of a return line ends with the variant's label. In the order confirmation e-mail the name of a line ends with it too, and its SKU is the variant's.
+  - A line of the order confirmation's `order.items` has `productName`, `productSku` and `variantLabel` too, for a template of your own that prints them apart.
+
+  Issue #3558.
+
+- adde73b: **Breaking.** The stock of each variant can be set in the product editor and by a stock synchronisation from an ERP, so the SKUs of variants that an ERP already sends are used from this release on.
+
+  - **An ERP that already sends the SKUs of variants.** Until now they were reported as unknown and skipped. A run that names every variant of a product with shared stock now gives each variant its own stock, in every warehouse, and the quantity of the product itself then counts nowhere. It does so only when no other warehouse has stock of the product. Otherwise, and when the run names only some of the variants, the product goes on sharing its stock and has the sum of the variants named, or the quantity sent under its own SKU. If the variants should go on sharing the stock, leave their SKUs out of the synchronisation.
+  - **Products that count stock per variant.** The own quantity of such a product is no longer written. A quantity above 0 sent only for the product is not used and is reported. When the run leaves the product out, or sends it with 0, all its variants are set to 0 in that warehouse; before, they kept their quantity. A variant that is left out while others of its product are named is set to 0 as well.
+  - The summary of a synchronisation has the new `variantStock`, which names the products and variants that need attention. _Inventory_ shows them with the last synchronisation, and the new transactional e-mail `stock_sync_variants` tells the recipient of the low-stock alerts, and again when there is a SKU the run before did not report.
+  - The _Inventory_ tab of a product with variants has a section _Stock by variant_. _Give each variant its own stock_ takes the quantities of all variants and writes them in one go, and _Return to shared stock_ asks for the quantities the product has now. New: `GET /api/v1/admin/inventory/products/:productId/variant-levels` and `POST /api/v1/admin/inventory/products/:productId/split-stock`, with the event `inventory.product_stock_split.v1`.
+  - `PUT /api/v1/admin/inventory/levels` takes an optional `expectedStockMode` and answers `409 STOCK_MODE_CHANGED` when the product counts its stock another way by now.
+  - `split-stock` answers `409 STOCK_VARIANTS_CHANGED` and changes nothing when a variant of the product was created or deleted while the request was on its way.
+  - The product editor asks about quantities typed on the _Inventory_ tab and not applied before the product is left, and keeps them when the tab is switched.
+  - `inventory.adjusted.v1` for a variant changed by a synchronisation carries `cumulativeBefore`.
+  - Migration: `stock_sync_items.variant_id` and `stock_syncs.variant_stock`.
+
+  Issue #3558.
+
+- 09b04bd: **Breaking.** `structuredDataJsonLd.offers` of `GET /api/v1/catalog/products/:idOrSlug` no longer has `availability`. A storefront of its own that reads it takes the availability from `GET /api/v1/storefront/inventory/stock/:id` instead: `isOutOfStock`, and `backorderEnabled` for a product that may be ordered with no stock left. The catalogue does not know the stock and said `InStock` for every product. The reference storefront adds the availability its product page shows: `InStock`, `OutOfStock` or `BackOrder`; none while the module `inventory` is off (#3572). No migration.
+- f929574: A product listing that reaches its 5-second time limit in the database answers `503 CATALOG_LISTING_TIMED_OUT` with `Retry-After: 10` instead of `500 INTERNAL`: a numbered page, and a list with a `q` in the default ordering or by name. The filter counts (`GET /api/v1/catalog/filters`) are now under the same limit and answer the same way. They had none, so a slow count held a database connection until it finished. The answer carries `Cache-Control: private, no-store` (#3576).
+
+  A storefront of its own should show the products when only the counts were refused, and must not read either refusal as an empty list. No migration.
+
+- 7057cfc: **Breaking.** The values of a variant are checked when they are written, and a value the product does not have is refused.
+
+  - `POST` and `PATCH /api/v1/admin/catalog/products/:productId/variants` and `createVariant` / `updateVariant` of `catalogProductCommandPort` refuse a value whose key is no variant axis of the product, or that its axis does not have, such as an option that does not exist: `400 ATTRIBUTE_VALUE_REJECTED`, with the key or the value in the details. A client that sent other keys or free text sends the value of an existing option of a variant attribute instead, and creates a missing option first. A product whose attribute set has no variant attribute refuses every value. A number sent as text (`"42"`) is stored as the number on a number attribute, and a number as its text on a text attribute. A missing axis is still accepted, and so is a value that is already stored and sent back unchanged.
+  - The two endpoints refuse a second complete variant with the same values: `409 VARIANT_COMBINATION_EXISTS`. The port stores it, so that a connector can exchange the values of two variants in two writes.
+  - `GET /api/v1/admin/catalog/products/:productId/variants` answers `problems` for each variant, and the _Variants_ tab shows them: no value for an axis, a value that is gone, a key that is no variant attribute of the product, the same values as another variant.
+  - The shop no longer offers a variant that is incomplete or has the same values as another, unless the product has no other. Each variant of a product in `GET /api/v1/catalog/products/:slug` says so in the new field `offered`; it can still be ordered by its SKU.
+
+  Issue #3579.
+
+- e10b09b: **Breaking.** A product create or update writes every field it accepts or refuses it by name (#3600). This holds for `POST` and `PATCH /api/v1/admin/catalog/products`, for `PUT /api/v1/catalog/products/by-sku/:sku` and for `create` and `update` of `catalogProductCommandPort`:
+
+  - `assetIds` and `initialStock` are refused with `422 VALIDATION_FAILED`; `details.field` names the field and `details.endpoint` the endpoint to use. An empty `assetIds` and `null` are accepted and do nothing; `initialStock: 0` is refused.
+  - An update that sends a `type` other than the stored one is refused with `409 FIELD_IMMUTABLE`.
+  - An update writes `downloadAssetId` and `downloadUrl`, which it used to ignore. The product must have exactly one of them if it is virtual and none otherwise, checked only when the request sends one of them. In the upsert by SKU, naming one clears the other, and a request for a known virtual product may now leave out both, which keeps what is stored.
+  - A create writes `manageStock`, `backorderEnabled`, `lowStockThreshold`, `lowStockThresholdMode`, `fulfilmentStrategy` and `fulfilmentStrategyWarehouseOrder`, which it used to ignore.
+
+- 493b646: **Breaking.** `description: null` or an empty text in a product update removes the description; it used to keep the old one. This holds for `PATCH /api/v1/admin/catalog/products/:id`, `PUT /api/v1/catalog/products/by-sku/:sku` and `catalogProductCommandPort.update`. A request without the field leaves the description alone, and the `PUT` may now leave it out: a known product keeps its text, a new one is created without (#3601).
+
+  New in `@endora-commerce/contracts`: `upsertProductRequestSchema` and `UpsertProductRequest`, the body of that `PUT`.
+
+- 03417c4: A variant can have its own images. The Variants tab of the product editor has a section "Variant images": choose the variants an image shows, or all of them at once. The product page, a link preview of a variant's address and a feed with one item per variant show the images chosen for the variant; a variant without any shows all images of the product, as before.
+
+  - `PUT /api/v1/admin/catalog/products/:productId/gallery/:itemId/variants` writes the variants of an image. The variants of a product, in the admin and in the shop's product detail, answer `galleryItemIds`.
+  - In a feed with one item per variant the `link` is now the address of the variant, `…?variant=<sku>`.
+
+  Part of #377.
+
+- 82afc7d: A buyer chooses a variant by its attributes. The product page shows a group of options for each variant attribute, with its label in the language of the page, above the buttons to buy. Until the choice is complete it shows the lowest price the choice leaves; then the price, the stock, the SKU and "notify me" are the variant's. It works without JavaScript.
+
+  - `GET /api/v1/catalog/products/:slug` answers `variantAxes`, the attributes with the values that are offered, and for each variant its `values` and the `price` this buyer pays, `null` when prices are not shown.
+  - `GET /api/v1/storefront/inventory/stock/:id` answers `variants` when every variant has its own stock.
+  - A grouped product and a bundle answer `variantAxes` and `values` for a member that is sold in variants, too. The shop names variants by the labels of their attributes and values, or by the SKU, and no longer by keys and stored values.
+  - The structured data of the page says of a chosen variant whether that variant is available.
+
+  Part of #377.
+
+- 69e57c0: The quick search finds a product sold in variants by the SKU of a variant, or a part of it, in any letter case, and names the variants that matched (#3855). Which products a buyer finds is judged as before.
+- c73fc55: In a product's inventory tab, the _Sent, not yet taken off_ figure of a warehouse now links to the screen that settles the stock of orders sent before the 0.118.0 upgrade (#3898). The link shows where pieces are sent, for a role holding `inventory:write`, to an administrator who sees every customer.
+- 9031b0e: The strategy `defined_order` is not saved without a warehouse in its list (`422 FULFILMENT_WAREHOUSE_ORDER_REQUIRED`), in the settings, on an organization and on a product (issue #3920). One that is stored so already takes stock as `default_first` does instead of refusing every order.
+- 3728817: The consumer's withdrawal, from the shop's side (issue #905).
+
+  - The admin warns when private customers can order and no product is marked as returnable, because then nobody can withdraw from a contract in the shop: on the empty list of returns and on _Statuses_. New: `GET /api/v1/admin/returns/withdrawal-readiness`.
+  - The e-mail about an authorised return no longer asks for a parcel when the customer withdrew before the order was completed. New variables of that e-mail: `goodsExpected` and `goodsNotExpected`. A template you saved yourself keeps its text.
+  - After a customer's data was erased, an account number for the refund is recorded only while money is still owed to them.
+  - The storefront's footer keeps the link to withdraw from a contract while a private customer has an account, also when private registration is off. `GET /api/v1/storefront/settings/customer-registration` answers `personalAccountExists`.
+  - New ports: `catalogReturnableReadPort` and `personalOrganizationReadPort`.
+
+- ecf1624: The product editor and the products bulk edit honour a product attribute's admin access level (issue #1336).
+
+  - `@endora-commerce/contracts`: `scopedValuesDataSchema`'s attribute entry and `adminProductContentAttributeSchema` gain an optional `adminAccess` (`edit`, `read` or `hidden`; absent means `edit`).
+  - `@endora-commerce/mod-catalog`: `GET …/products/:id/scoped-values`, `GET …/products/:id/content` and `GET …/attributes/by-flag` answer each attribute's `adminAccess`. In the product editor a read-only attribute shows its value with no input and says "This attribute can only be read in the admin panel.", a read-only Page Builder card offers no Edit content, and a hidden attribute is left out of the Attributes tab, the content cards and the scope map. The product content screen, reached by URL, shows a read-only attribute's summary with that sentence and no editor or Save, and says a hidden attribute's content is neither shown nor edited there. When the only values that no longer apply belong to hidden attributes, the scope map says so instead of saying there are none. A required attribute stays editable whatever its level. Bulk edit offers only editable attributes. A save sends only the fields the operator changed, so read-only and hidden values are kept. Every write path, the product import and the API still accept values for read-only and hidden attributes. Variant axes are unaffected.
+  - `@endora-commerce/admin-kit`: `ScopedField` takes an optional `readOnlyReason`, said below the control and in its description at every scope.
+
+- 6c4ce1d: Issue #3410: the quick-order import matches a SKU regardless of letter case when only one product matches.
+
+  - `CatalogProductReadPort.findBySkus` and `findVariantsBySkus` take an optional `matchCase` (`CatalogSkuMatchOptions`). Without it, or with `'exact'`, the lookup is exact as before, so every existing caller answers what it did. With `'insensitive'` it answers every live product or variant whose SKU equals a requested one ignoring letter case, each with its stored SKU and not collapsed to one per SKU, so a caller can tell one match from several, and each row then carries `matchedSkus` (`CatalogSkuMatch`): the requested SKUs it matched as Postgres `lower()` compares them, which a caller groups by instead of JavaScript's `toLowerCase()`. An exact answer carries no new field. A SKU is still unique case-sensitively.
+  - A catalog migration indexes `lower("sku")` among live rows on `products` and `product_variants`. It builds them inside the migrate transaction; on a large catalogue they can be built beforehand with `create index concurrently if not exists` under the same names, which the migration's header gives, and the migration then skips them.
+  - The quick-order import, for the buyer and for the operator, asks exactly first. A SKU still unmatched is asked again ignoring letter case: one candidate is the match, and the recognised row shows the product's real SKU; two or more stay `product_not_found`, and the rejected row carries the new optional `ambiguousLetterCase: true` (`rejectedQuickOrderItemSchema`). A deleted product or variant holding the SKU as written, which only the operator's lookup answers, does not block the second pass: the row answers `product_archived` only when no single live candidate fits. A deleted variant named by its own SKU now answers `product_archived` in the operator's import, where it used to be recognised. The rejection reasons are unchanged. Only candidates the buyer or the administrator may see are counted.
+  - The operator's import preview names the reason for such a row: "More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.", in English and Polish. The storefront's quick-order page, which is not published as a package, says the same.
+
+### Patch Changes
+
+- d9a0e86: The audit log entry of a category edit now names the custom fields whose value changed, in `changedCustomFields`, without their values. Until now an edit of custom fields alone recorded an entry that showed no change.
+- c2dba55: The category editor and the customer detail hand the admin kit's custom-field panel the stored values beside the draft (`storedValues`), so the link of a field marked as a web address follows the saved address, not the text being typed, and moves after a save (`specs/223-project-value-and-parties/`).
+- 4263807: An `afterCommit` handler is no longer told about a write that did not happen (issue #2252). When a Command changes nothing, for example an edit that sets the values already stored, the Command Bus writes no outbox row for it. Until now it wrote one with an empty `changedFields`. The `beforeCommit` hooks still run, and when one of them notes a write of its own (`noteAuditChanges`), the handlers are told as before.
+
+  **If a deployment has its own `afterCommit` handlers:** one that relied on being called for an edit without changes is not called any more. This includes `product.update`, whose documentation promised such a call. A `beforeCommit` hook on the same action still sees every such edit. No handler that ships with the platform relied on it, and rows already waiting are delivered.
+
+- e3f494c: The product editor names a slot field by the operator's English label where the reader's language has none, as every other declared form does (#2599).
+- 0b1b3c4: Sorting a very large category by name is several times faster (#2851). The effective names are now read by one join instead of by subqueries for every product. The order and the page cursors stay as they were, so a page loaded before the upgrade goes on in the same order. No migration. A name sort combined with a price range is as slow as before.
+- 1d799cc: Assigning a category to a sales channel, or removing it, now checks the addresses for automatic redirects on that channel only, not on every channel. An address source's `changedIds` can answer `{ channelId }`, every entity of its type on one channel; the type of the answer is `ChangedAddresses`.
+- f469633: The _URL keys and redirects_ page describes how the reference storefront answers a category's other key without a language prefix: it asks `GET /api/v1/catalog/categories/resolve/:key` in the language the visitor is sent to, and answers one redirect to the category's address there, with the filters kept, instead of two. Nothing the package emits besides that page changes.
+- 50661cf: A search suggestion and a product of a comparison now carry `vatRate`, so a store that shows gross prices
+  shows them gross there too, and in the comparison PDF. An up-sell of the basket carries its price instead
+  of none. A product page reads the buyer's tax profile once instead of up to three times (issue #3195).
+- 6956eb4: The former addresses products and blog keep are shown as they work. While SEO is off they do not redirect, and the redirect list and the export now show them as off, with the health `kept_by_owner_inactive`; before, they were shown as working. The redirect tester's simulation follows them as the storefront does, and says when one does not redirect.
+
+  A redirect whose target is such an address is still refused, and the message now says what the address is and to choose the product or blog post as the target. The check before saving names a chain once.
+
+  In the redirect tester, a live row passes only when its final page answers with a status below 400: a redirect to the expected address that is not found was counted as passed. Both modes name the same result the same way: the live results gained `gone` and `not_an_address`, which were reported as `redirected` or `not_redirected`, and as `error`.
+
+  For module authors: `UrlAddressSource` gained two optional methods, `redirectsFormerKeys` and `formerKeyTargets`. A source without them behaves as before. A simulated row's `formerKey` also says whether the owner redirects it (`redirects`), and a hop of its `chain` can carry the id of a read-only former-address row.
+
+- ed24460: Listings link a renamed product's new address at once. A change of a product's URL key now drops the
+  storefront's cached listings; before, the first visitor after the change still got the old address,
+  however long ago it was made. An import that renames many products drops them at most once in 30
+  seconds, and once after its end.
+- 5a83c48: A product's page description that is derived from its description is cut at the end of a word, with an
+  ellipsis, and no longer in the middle of one. The same holds for the description a shared link shows,
+  and for the first words of the product content in the product editor.
+- 4ada2f5: The product editor lists a product's former addresses again after each save, so the address that a changed URL key replaced shows at once and not only after the page is reloaded.
+- 63ae3c6: A product's URL key for a whole sales channel no longer answers "not found" once every language of the channel has a key of its own. While `seo` is on, the old address leads to the product's new address with a permanent redirect, in every language of the channel. The same holds for the Global key when the languages get their own keys one save after another: until now only the language changed last kept a redirect. The key stays the product's, so no other product of the channel can use it.
+
+  **An address that already answers "not found" for this reason is not repaired by the upgrade.** For a Channel key that can be the case since 0.117.0, for a Global key also from earlier releases. To repair one, let one language of the channel use the shared key again ("Use value from _parent scope_"), save, then give it its own key again and save. The address then leads on in every language. A rule in URL redirects does it too. The upgrade does not add these redirects itself, because it cannot tell them from the ones an operator removed on purpose.
+
+- 42903d7: Where two products of a sales channel have the same URL key, the sitemap and the checks of URL redirects now name the product whose page opens. Until now it could be either of the two. This happens when one product has the key set for the channel and the other, with the same Global key, was assigned to the channel later. A product of the channel also opens again where a product outside the channel has its key set there: until now its page answered "not found". No other address changes with the upgrade. The page _URL keys and redirects_ of the catalog documentation has a read-only query that lists such products: give the hidden one its own URL key on that channel.
+- 3fbd7d0: Saving a product's texts, images, stock or attributes no longer recompiles the redirects of every sales channel. They are recompiled after a change that can move an address or change who may see it. A module that registers an address source can say the same for its own events through the optional `mayChangeCompiled`; without it, every change event compiles, as before.
+- d7d5ae9: A categories import that changes the name, parent, order or visibility of an existing category is now followed by the shop at once, as a save in the category editor is. Before, the category pages, the lists and the menus showed the old state for several minutes, and the search index kept it until the next full reindex. The import announces `category.updated.v1` once for each category that really changed; a file that repeats what the categories hold announces nothing. The search index, the price surface and the page directives answer the whole import once instead of once per category.
+- 899b3f0: A categories import now announces `category.created.v1` once for each category it creates, as the admin panel does. When two category changes are saved at the same moment, each save is answered only once its own prices are marked and its cached pages are dropped.
+- bae5e94: The price list editor no longer calls the line of a deleted category inactive. Such a price still applies to the products assigned to the category, so the line now says that and how to remove it. The dialog that deletes a category says it too. No price changes. In the API, `inactiveReason` of such a row is now `null`, while `targetDeleted` stays `true`.
+- a0c64ca: A categories import that also writes URL keys now announces a category that was saved in the admin panel while the import ran. The import could put such a category back to the value in the file without saying so, and menus, search and the storefront kept showing the other value.
+- 1e85c62: A bulk edit of sales channels or categories no longer offers an undo. The undo reported every product as restored and left all of them on the channel or in the category. The operation's page now says that such an edit cannot be undone, for operations finished before the upgrade too. An operation of this kind that was already undone put back only its other fields, such as the status: check its products and, where needed, take them off with another bulk edit.
+- 067c630: Packaging units in the product editor: the table stays on screen while it is read again after a save,
+  so a refused minimum stays in its field with its message, and the focus stays where it was. A refused
+  number of pieces is marked too, with a message of its own.
+- 8440cff: The API description publishes what the routes of this module accept where they parse the request themselves, among them every route of the partner API (`/api/v1/external/*`) (#3432). What they accept and answer has not changed.
+- 6a3a378: The number of products of a listing narrowed by an attribute no longer takes seconds in a large catalogue (issue #3480). Over 50,000 products, one attribute filter reached the 5-second limit and the page showed no number; it now takes 0.4 s. A category with two attribute filters took 2.5 s and now takes 0.6 s.
+- f0dc4a9: Keyboard focus is no longer lost when the page redraws late (issue #3498). After a return was rejected, a customer deleted, or a former spelling of a category's URL key switched off or on again, the page looked for its next control one moment after it had read the record again. When the page had not been drawn by then, focus fell to the start of the page. It now moves once the control is there.
+- 29045af: Deleting a product deletes its URL keys on sales channels, so another product can have them; before, giving one to another product was refused with `409 URL_KEY_TAKEN` and an empty `conflicts`. A migration deletes the keys that products deleted earlier left behind. An archived product keeps its keys, and a deleted product's Global key stays taken.
+- 9045a60: A text search inside a large category no longer takes a minute in PostgreSQL (#3552). It was slow whenever the search index did not answer: with the search engine down, with the Search module off, and always on `GET /api/v1/external/catalog/products`. The matching products of the category are now found first and the channel is joined to them after that. The filter counts beside a text search are found the same way, with or without a category. The products, their order, the counts and the page cursors stay as they were. No migration.
+
+  A product list with a `q`, in the default ordering or by name, now runs under the 5-second statement time limit a numbered page already has. One that reaches it answers `503 CATALOG_LISTING_TIMED_OUT` instead of holding a database connection. An integration that walks pages sends the same request with the same `cursor` again after a pause; the list ends only with a `200` answer whose `pagination.cursor` is `null`. A text search combined with a price range or a price ordering is unchanged.
+
+- 8ec73a1: The _Inventory_ tab of a product that counts stock per variant shows the totals of its variants and takes no quantity for the product itself, which would not count (#3558).
+- c5e5d64: The external catalogue API, the product feeds and the back-in-stock message go by the pieces an order can still take, on hand less reserved, in the warehouses that orders on the channel are placed against. The product page does so already.
+
+  **Other systems receive other values.** `availability` of the external catalogue API and the availability of a feed item turn to `out_of_stock` as soon as every piece is reserved, not when the pieces leave the warehouse, and back when a reservation is released. A warehouse that is switched off no longer counts, and a channel without a warehouse is answered for the default one, not for all. The fields and their possible values stay the same. An API key bound to an organization is answered by the warehouses that organization's orders take stock from. `inventoryAvailabilityPort` answers accordingly, and `resolveAvailabilityBands` takes an optional `organizationId`.
+
+  A customer who waits for a product is told when an order can take it again: after new stock, after a cancelled order and after a stock synchronisation that releases reservations. Nobody is told while every piece is reserved. `POST /api/v1/storefront/inventory/notify-when-available` asks the same warehouses as the product page, so every product whose page offers the message accepts a request.
+
+  `InventoryReservationApplyPort` gains `announceRelease({ productIds })`, called after the transaction of `releaseForOrderItems` has committed. An overlay that replaces the port has to add it.
+
+  Part of #377.
+
+- da8aa8d: The amount, percentage and rate fields of the admin take a comma and a dot as the decimal sign in every browser (#3817). They were the browser's own number field, which drops the sign the browser's language does not use, so `150,50` became `15050`. Text that is not a number, or has too many decimal places, is refused at the field.
+
+  `@endora-commerce/admin-kit/ui` gains `DecimalInput`, the field to use for an amount in a module's screen, and `focusInvalidDecimal` for a screen that saves without the browser's form validation. The controls `platform.number` and `platform.decimal`, a number in a custom field, a number setting and a product attribute of the type _number_ or _price_ use it.
+
+- 509d4d5: Six admin screens (#3838). `Combobox`, and with it every country field, takes text that names one option when the field is left ("PL"), and the only option left by the text on Tab; a list filtered by the server is unchanged. The refusal to issue an invoice names the one seller field that is missing (`details.fields`, and `details.code` when it is one). `/dictionary` asks for the translated languages of a whole list at once: `GET /api/v1/admin/dictionary/translations/:entryType`. The asset library puts an asset's details above the list on a narrow screen and moves the reader there. The new-product form no longer says that the SKU cannot be changed later. A structured setting whose default holds nothing says "Default: empty" instead of `{}`.
+- 781d05c: The product's _Inventory_ tab names the sent pieces it counts _Sent, not yet taken off_, and its hint says to type what is on the shelf plus the pieces already sent that on hand still counts, until their order is settled or the ERP's next stock run (#3841).
+- 79a5373: The product's _Inventory_ tab shows the reserved pieces not sent yet, those already sent or completed, and what can be ordered, for each warehouse and each variant. Where pieces are already sent, the quantity field says to type what is on the shelf plus that number, also in the two stock-mode dialogs (#3841).
+- d2fc964: An admin screen no longer offers what a switched-off module serves. The product editor has no _Inventory_ tab without Inventory; the order rules and the packaging units are then at the end of _Details_. The order page has no _Delivery_ tab without Shipments, no _Clone to quote_ without Quote Requests and no invoice action without Invoices. The customer page has no quote requests on _Activity_ without Quote Requests and no _Reset two-step verification_ without two-step verification (#3845).
+- efe9127: On a phone, the lists of redirects and of products have a box that selects the whole page, above the cards (#3869). The redirects list uses the admin kit's `selectionColumn` and `SelectionBar`; its texts `bulk.selected`, `bulk.selectPage`, `bulk.selectRow` and `bulk.clear` are gone.
+- 88be8e6: A value a path cannot name answers `400` or `404`, never `500` (issue #3870).
+
+  - `404`: an id that is not a UUID on a product's channel settings and values, a category's page content and an organization's credit limit and two-factor policy. A credit limit for an organization that does not exist answers the same. The two-factor policy of such an organization is no longer stored: it answers `404`, where it answered `200`.
+  - `400`: a language or currency code of another form than `en`, `en-GB` or `EUR` (`PUT`), and a display-mode override for a scope other than `organization`, `category` or `product`.
+  - An id that is not a UUID when coupons are switched on or off together changes none and answers `updated: 0`, as an unknown promotion does.
+  - Answers to a form whose id is not a UUID are refused with `409 FORM_NOT_ACCEPTING`, as for an unknown form, instead of `400`.
+  - The refund account of a return that does not exist answers `404` whatever number is sent.
+
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 0df88b9: The shop's stock answer, the basket check, the placement, the feeds and the external catalogue API use one rule for a product that may be ordered below zero (issue #3884). The external catalogue API marks such a product with `backorder: true` when nothing is left; `inStock` keeps its meaning.
+- d8c11f4: The _URL keys and redirects_ page describes how the reference storefront answers a product address it is about to redirect to a language, such as the `x-default` address `/p/<key>` on a channel whose default language carries a path prefix: it first asks `GET /api/v1/catalog/products/resolve/:key` in that language, and when the answer is a redirect with `permanent: true` it sends the visitor straight to the product's address with one `308`, instead of a language redirect followed by the product's own redirect. Nothing the package emits besides that page changes.
+- 325e04d: The audit log entry of a category edit now shows the main image before and after. Until now an edit that changed only the image recorded an entry that showed no change.
+- 6e0a100: In Polish, the note that ordering below stock is switched off names the setting and the _Ustawienia_ page as the panel does.
+- cc95d45: A product address with a character no product key can hold, such as a control character, now answers `404 PRODUCT_NOT_FOUND` on every public and external product read, as the category resolve does.
+- cac7c8f: The audit log entry of a product edit now shows every field the edit can write, before and after. Until now a changed SKU was missing from the state after the edit, and the attribute set, the categories, the stock settings and the fulfilment strategy were only named, without their values. The entry of a variant edit now shows the variant's attribute values after the edit too, and a variant edit that changes nothing records none.
+- dd8467c: A blog address, a tag, a content block or a content hook looked up with a control character in it is
+  answered as not found. Any other request with a character the database does not store is answered
+  with `400 VALIDATION_FAILED` and logged as a warning.
+- 25b730c: The fields for a warehouse code, a channel's theme code and an attribute option's value again check what is typed: browsers ignored their pattern. In the assets library the button that adds a folder to the root has a name and is no longer inside another button.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [4c01712]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/mod-custom-fields@0.118.0
+  - @endora-commerce/page-builder-core@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

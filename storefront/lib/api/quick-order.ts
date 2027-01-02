@@ -1,6 +1,6 @@
 import { apiGetAuthed, apiMutate } from './mutations';
 import type { RequestContext } from './client';
-import type { OneClickTotal } from '../oneClickState';
+import type { OneClickPurchase, OneClickTotal } from '../oneClickState';
 import type { QuickOrderBuildResponse } from '@endora-commerce/contracts';
 
 /**
@@ -220,20 +220,21 @@ export interface QuickOrderOneClickResult {
 /** Whether the one-click-buy button should show for the current buyer. */
 export async function getOneClickEligibility(
   sessionCookie: string,
-  productId: string,
   // Required: one-click buy is switched on per sales channel, so the question
   // has to be asked for the channel the buyer is on — see `placeOneClickOrder`.
   ctx: RequestContext,
-  variantId?: string | null,
-  /** With a quantity the answer holds the order's total too. */
-  amount?: { quantity: number; packagingUnitId?: string | undefined },
+  /** A purchase is needed only when asking for its quantity-based total. */
+  purchase?: OneClickPurchase,
 ): Promise<QuickOrderOneClickEligibility> {
-  const query = new URLSearchParams({ productId });
-  if (variantId) query.set('variantId', variantId);
-  if (amount) query.set('quantity', String(amount.quantity));
-  if (amount?.packagingUnitId) query.set('packagingUnitId', amount.packagingUnitId);
+  const query = new URLSearchParams();
+  if (purchase) {
+    query.set('productId', purchase.productId);
+    if (purchase.variantId) query.set('variantId', purchase.variantId);
+    query.set('quantity', String(purchase.quantity));
+    if (purchase.packagingUnitId) query.set('packagingUnitId', purchase.packagingUnitId);
+  }
   return apiGetAuthed<QuickOrderOneClickEligibility>({
-    path: `/api/v1/quick-order/one-click/eligibility?${query}`,
+    path: `/api/v1/quick-order/one-click/eligibility${query.size > 0 ? `?${query}` : ''}`,
     sessionCookie,
     ctx,
   });

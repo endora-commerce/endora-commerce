@@ -25,7 +25,7 @@ import { makeChangeOrganizationCommand, type ChangeOrganizationCommandDeps } fro
  */
 
 const FROM = '00000000-0000-4000-8000-000000140701';
-const TARGET = '00000000-0000-4000-8000-000000140702';
+const TARGET = '0000000a-0000-4000-8000-000000140702';
 const ACCOUNT = '00000000-0000-4000-8000-000000140703';
 const FROM_MEMBER = '00000000-0000-4000-8000-000000140704';
 const TARGET_MEMBER = '00000000-0000-4000-8000-000000140705';
@@ -245,6 +245,13 @@ describe('customer_account.organization.change — the mode move into a personal
     expect(w.account).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_MEMBER });
     expect(w.account.organizationRoleId).not.toBe(TARGET_ADMIN);
     expect(outcome.result).toMatchObject({ changed: false, organizationRoleId: TARGET_MEMBER });
+    expect(w.flushed()).toBe(0);
+  });
+
+  it('compares the Organization asked for in one spelling: the one the account is in stays a no-op', async () => {
+    const w = world({ owner: SOMEONE_ELSE, inTarget: true });
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: TARGET.toUpperCase() })).run(w.ctx));
+    expect(outcome.result).toMatchObject({ changed: false, toOrganizationId: TARGET });
     expect(w.flushed()).toBe(0);
   });
 

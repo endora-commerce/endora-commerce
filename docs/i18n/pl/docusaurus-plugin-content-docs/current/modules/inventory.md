@@ -44,7 +44,7 @@ Dziewięć kluczy w grupie `inventory`:
 | `inventory.global_threshold_high` | number | `100` | Łączny stan, od którego produkt ma „wysoki stan” |
 | `inventory.global_threshold_medium` | number | `20` | Od którego ma „średni stan” |
 | `inventory.global_threshold_low` | number | `1` | Od którego ma „niski stan”; poniżej jest niedostępny |
-| `inventory.low_stock_alert_recipient_email` | string | `''` | Gdy puste, używana jest zmienna środowiskowa `INVENTORY_LOW_STOCK_RECIPIENT` |
+| `inventory.low_stock_alert_recipient_email` | string | `''` | Dla wszystkich kanałów liczy się wartość domyślnego kanału sprzedaży. Gdy puste, używana jest zmienna środowiskowa `INVENTORY_LOW_STOCK_RECIPIENT` |
 | `inventory.allow_negative_stock` | boolean | `false` | Globalna zgoda na zamówienia poniżej stanu, dla kanału sprzedaży: dopóki jest `false`, żaden produkt nie przyjmuje zamówienia poniżej dostępnego stanu, niezależnie od flagi `backorderEnabled` |
 
 ## API publiczne
@@ -450,8 +450,12 @@ Klient zapisuje się przez `POST /api/v1/catalog/products/:id/notify-when-availa
 klienci; używany jest adres e-mail ich konta) albo przez
 `POST /api/v1/storefront/inventory/notify-when-available` (anonimowo lub po zalogowaniu; adres e-mail
 w treści żądania). Zapis jest
-odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis jest
-idempotentny i zwraca istniejący wiersz.
+odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis
+niczego nie zmienia we wcześniejszym.
+
+Obie trasy odpowiadają `202` z produktem, wariantem (albo `null`) i kodem kanału sprzedaży żądania
+(`productId`, `variantId`, `salesChannelCode`). Odpowiedź jest taka sama niezależnie od tego, czy
+adres był już zapisany.
 
 Zapis jest przyjmowany, gdy zamówienie nie może objąć ani jednej sztuki produktu: według tych samych sztuk i w
 tych samych magazynach, co odpowiedź o stanie dla sklepu w tym kanale i dla tej organizacji. Każdy produkt,
