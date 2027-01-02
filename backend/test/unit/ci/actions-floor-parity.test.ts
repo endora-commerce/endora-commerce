@@ -1,10 +1,15 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { gateCommands, readWorkflowJobs } from '../../helpers/actions-workflows.js';
+import {
+  gateCommands,
+  jobsBehindCheck,
+  readWorkflowJobs,
+  receivesBuiltPackages,
+} from '../../helpers/actions-workflows.js';
 import { readJobs } from '../../helpers/ci-jobs.js';
 
 /**
@@ -27,7 +32,8 @@ import { readJobs } from '../../helpers/ci-jobs.js';
  * reviewer would update to make a failing run pass. So nothing here enumerates
  * a command. `.gitlab-ci.yml` is the source, `.github/workflows/quality.yml` is
  * the port, and the assertion is that the two are the same set in the same
- * order.
+ * order. Actions spreads a check over several jobs, so its side is the union of
+ * the jobs behind the check (`jobsBehindCheck`).
  *
  * ## How a reader verifies the port, in one chain
  *
@@ -127,10 +133,19 @@ function gitlabGateCommands(name: string): readonly string[] {
   return gateCommands(`${job.beforeScript}\n${job.script}`);
 }
 
+/** Every job that installs runs this, so it is the one line jobs may repeat. */
+const INSTALL = 'pnpm install --frozen-lockfile';
+
+/**
+ * What a floor check runs on Actions: the commands of every job behind it, in
+ * file order. A check may be split over jobs, so the **union** is compared; a
+ * command two of its jobs both run stays twice and fails the comparison.
+ */
 function actionsGateCommands(name: string): readonly string[] {
-  const job = QUALITY_JOBS.find((candidate) => candidate.name === name);
-  if (job === undefined) return [];
-  return gateCommands(job.runLines.join('\n'));
+  const commands = jobsBehindCheck(QUALITY_JOBS, name).flatMap((job) =>
+    gateCommands(job.runLines.join('\n')),
+  );
+  return commands.filter((line, index) => line !== INSTALL || commands.indexOf(line) === index);
 }
 
 describe('the floor parsed a population that looks like both hosts', () => {
@@ -191,7 +206,14 @@ describe('the floor parsed a population that looks like both hosts', () => {
     expect(DOCS_PUBLICATION_JOBS).toHaveLength(2);
     // The shards, the deployment overlays and the per-tree-root organizations run (177).
     expect(BACKEND_SUITE_JOBS).toHaveLength(3);
-    expect(QUALITY_JOBS.map((job) => job.name)).toEqual([...FLOOR]);
+    expect(QUALITY_JOBS.map((job) => job.name)).toEqual(expect.arrayContaining([...FLOOR]));
+    const behindTheFloor = new Set(
+      FLOOR.flatMap((name) => jobsBehindCheck(QUALITY_JOBS, name).map((job) => job.id)),
+    );
+    expect(
+      QUALITY_JOBS.filter((job) => !behindTheFloor.has(job.id)).map((job) => job.name ?? job.id),
+      'a job of `quality.yml` that no floor check waits for can fail without failing a required check',
+    ).toEqual([]);
     expect(PUBLISH_JOBS.map((job) => job.name)).toEqual(['publish:build', 'publish:packages']);
     expect(
       GITLAB_JOBS.map((job) => job.name),
@@ -210,11 +232,68 @@ describe('the floor parsed a population that looks like both hosts', () => {
   });
 });
 
+/** The workspace members that have a `test` script, by package name. */
+const TESTED_MEMBERS: readonly string[] = ['backend', 'admin', 'storefront', 'docs']
+  .concat(
+    ['packages', 'packages/modules'].flatMap((parent) =>
+      readdirSync(join(REPO_ROOT, parent)).map((entry) => `${parent}/${entry}`),
+    ),
+  )
+  .filter((directory) => existsSync(join(REPO_ROOT, directory, 'package.json')))
+  .map(
+    (directory) =>
+      JSON.parse(readFileSync(join(REPO_ROOT, directory, 'package.json'), 'utf8')) as {
+        name: string;
+        scripts?: Record<string, string>;
+      },
+  )
+  .filter((manifest) => manifest.scripts?.['test'] !== undefined)
+  .map((manifest) => manifest.name);
+
+/** `pnpm --filter … run test`, whole or one shard of it. */
+const MEMBER_TESTS = /^pnpm((?: --filter '?!?[\w@/-]+'?)+) run test(?: --shard=(\S+|\$\{\{.*\}\}\/\d+))?$/;
+
+/**
+ * The members a list of `run test` commands runs, one entry per run of a
+ * member's suite. A sharded command counts as one run only when its job's
+ * matrix holds every shard from 1 to the count the command names; anything else
+ * throws, because the missing shard's files would run nowhere.
+ */
+function membersTested(jobs: ReadonlyArray<{ commands: readonly string[]; body: string }>): readonly string[] {
+  return jobs
+    .flatMap(({ commands, body }) =>
+      commands.flatMap((command) => {
+        const match = MEMBER_TESTS.exec(command);
+        if (match === null) return [];
+        const filters = [...match[1]!.matchAll(/--filter '?(!?)([\w@/-]+)'?/g)];
+        const named = filters.filter((filter) => filter[1] === '').map((filter) => filter[2]!);
+        const excluded = filters.filter((filter) => filter[1] === '!').map((filter) => filter[2]!);
+        for (const name of [...named, ...excluded]) {
+          if (!TESTED_MEMBERS.includes(name)) throw new Error(`\`${command}\` names no tested member: ${name}`);
+        }
+        if (match[2] !== undefined) {
+          const count = Number(/^\$\{\{ matrix\.shard \}\}\/(\d+)$/.exec(match[2])?.[1]);
+          const shards = /^ {8}shard: \[([\d, ]+)\]$/m.exec(body)?.[1]?.split(',').map(Number) ?? [];
+          const every = Array.from({ length: count || 0 }, (_, index) => index + 1);
+          if (every.length === 0 || shards.join() !== every.join()) {
+            throw new Error(`\`${command}\` runs shards [${shards.join()}], not every one it divides into`);
+          }
+        }
+        return (named.length > 0 ? named : TESTED_MEMBERS).filter((name) => !excluded.includes(name));
+      }),
+    )
+    .sort();
+}
+
+const isMemberTests = (command: string): boolean => MEMBER_TESTS.test(command);
+
 describe('every floor job runs exactly what its GitLab twin runs', () => {
   for (const name of FLOOR) {
     it(`holds for \`${name}\``, () => {
-      const gitlab = gitlabGateCommands(name);
-      const actions = actionsGateCommands(name);
+      // `run test` over a filter is compared by the suites it runs, below: one
+      // job may name them all and several may share them out.
+      const gitlab = gitlabGateCommands(name).filter((command) => !isMemberTests(command));
+      const actions = actionsGateCommands(name).filter((command) => !isMemberTests(command));
       expect(gitlab.length, `\`${name}\` runs nothing on GitLab, so this compared nothing`).
         toBeGreaterThan(0);
       expect(
@@ -228,6 +307,33 @@ describe('every floor job runs exactly what its GitLab twin runs', () => {
   }
 });
 
+describe('the split frontend tests run every suite the one job ran, once', () => {
+  const actionsJobs = jobsBehindCheck(QUALITY_JOBS, 'test:frontend').map((job) => ({
+    commands: gateCommands(job.runLines.join('\n')),
+    body: job.body,
+  }));
+
+  it('covers every member but `backend`, with none missing and none twice', () => {
+    const gitlab = membersTested([{ commands: gitlabGateCommands('test:frontend'), body: '' }]);
+    expect(gitlab.length, 'the GitLab job names no suite, so this compared nothing').toBeGreaterThan(50);
+    expect(gitlab).toEqual(TESTED_MEMBERS.filter((name) => name !== 'backend').sort());
+    expect(membersTested(actionsJobs)).toEqual(gitlab);
+  });
+
+  it('refuses a shard no job runs', () => {
+    const command = 'pnpm --filter admin run test --shard=${{ matrix.shard }}/3';
+    expect(() => membersTested([{ commands: [command], body: '        shard: [1, 2]' }])).toThrow(/not every one/);
+    expect(membersTested([{ commands: [command], body: '        shard: [1, 2, 3]' }])).toEqual(['admin']);
+  });
+
+  it('reads every test command of the check', () => {
+    // A spelling the pattern does not know would drop out of both comparisons.
+    for (const command of actionsJobs.flatMap((job) => job.commands).filter((line) => /\btest\b/.test(line))) {
+      expect(isMemberTests(command), command).toBe(true);
+    }
+  });
+});
+
 describe('the ported jobs are given what their scripts need', () => {
   /**
    * `toolchain-supply.test.ts`' rule, restated on the second host rather than
@@ -238,13 +344,13 @@ describe('the ported jobs are given what their scripts need', () => {
    */
   const runsWorkspaceCode = (line: string): boolean => /\bpnpm\s+(--filter\b|-r\b)/.test(line);
 
-  for (const job of [
-    ...QUALITY_JOBS,
-    ...PUBLISH_JOBS,
-    ...TRANCHE_ONE_JOBS,
-    ...DOCS_PUBLICATION_JOBS,
-    ...BACKEND_SUITE_JOBS,
-  ]) {
+  for (const { job, siblings } of [
+    QUALITY_JOBS,
+    PUBLISH_JOBS,
+    TRANCHE_ONE_JOBS,
+    DOCS_PUBLICATION_JOBS,
+    BACKEND_SUITE_JOBS,
+  ].flatMap((siblings) => siblings.map((job) => ({ job, siblings })))) {
     it(`holds for \`${job.name ?? job.id}\``, () => {
       const first = job.runLines.findIndex(runsWorkspaceCode);
       if (first === -1) return;
@@ -261,10 +367,10 @@ describe('the ported jobs are given what their scripts need', () => {
           'and it is what fails on an unrendered package manifest.',
       ).toBe(true);
       // A job may take the built packages from the job that built them rather
-      // than build them itself; `publish:packages` does, so the build never
-      // runs where the publish credential can be read.
-      const receivesBuild =
-        job.body.includes('actions/download-artifact@') && /^\s+name: package-dist\s*$/m.test(job.body);
+      // than build them itself: the jobs of `quality.yml` do, so one run builds
+      // once, and `publish:packages` does, so the build never runs where the
+      // publish credential can be read.
+      const receivesBuild = receivesBuiltPackages(siblings, job);
       expect(
         (build !== -1 && build < first) || receivesBuild,
         `\`${job.name ?? job.id}\` runs a workspace script with no earlier ` +
@@ -365,7 +471,7 @@ describe('the refusals survive the port', () => {
    * look", which is the one thing this estate refuses everywhere.
    */
   it('`release:changeset` still refuses an unresolvable base ref', () => {
-    const job = QUALITY_JOBS.find((candidate) => candidate.name === 'release:changeset')!;
+    const job = QUALITY_JOBS.find((candidate) => candidate.name === 'release:changeset:run')!;
     const refusals = job.runLines.filter((line) =>
       line.includes('refusing to report a pass measured against nothing'),
     );
