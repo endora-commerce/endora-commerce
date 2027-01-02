@@ -370,6 +370,7 @@ ponawiania opisuje [przegląd integracji](./README.md)). Dla partnerów istotne 
 |---|---|---|
 | `UNAUTHORIZED` | 401 | Brak klucza albo klucz nieprawidłowy, unieważniony lub wygasły |
 | `INTERNAL` | 500 | Serwer nie mógł odpowiedzieć. Odczyt można po przerwie wysłać ponownie bez zmian |
+| `DATABASE_BUSY` | 503 | Serwer był zbyt obciążony, by odpowiedzieć. Odczekaj czas podany w `Retry-After`. Odczyt wyślij ponownie bez zmian, zapis według zasad dla odpowiedzi `5xx` |
 | `CATALOG_LISTING_TIMED_OUT` | 503 | Lista produktów z `q` trwała ponad 5 sekund. Wyślij to samo żądanie ponownie po przerwie podanej w `Retry-After` |
 | `API_KEY_OUT_OF_SCOPE` | 403 | Kluczowi brakuje wymaganego zakresu (zapisywane w audycie) |
 | `API_KEY_NOT_BOUND` | 403 | Endpoint tylko dla kluczy powiązanych wywołany kluczem niepowiązanym |
