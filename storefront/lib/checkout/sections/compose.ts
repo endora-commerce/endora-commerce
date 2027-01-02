@@ -17,6 +17,7 @@ export const CORE_CHECKOUT_FIELDS: ReadonlySet<string> = new Set([
   'billingCompanyName',
   'billingTaxId',
   'billingMode',
+  'billingRegisteredAddress',
   'shippingMode',
   'companyInvoice',
   'promotionCode',
