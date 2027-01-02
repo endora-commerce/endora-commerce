@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgePercent, Plus } from 'lucide-react';
-import { ApiError, apiClient, formatDateTime, formatMoney, useAuth, formatPercent, formatNumber } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, formatDateTime, formatMoney, useAuth, formatNumber } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -16,24 +16,12 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { PromotionListResponse } from '@endora-commerce/contracts';
+import { ACTION_TYPES, effectValue } from '../lib/effect-value.js';
 
 type AdminPromotion = PromotionListResponse['data'][number];
 
 /** `GET /api/v1/admin/promotions` serves at most 200 rows a page (issue #1664). */
 const MAX_PAGE_SIZE = 200;
-
-/** The figure a promotion takes off, where it has one — the kind column says what it is. */
-function effectValue(p: AdminPromotion, language: string): string {
-  const a = p.action;
-  if (a) {
-    if (a.type === 'percentage_off_cart') return formatPercent(a.percent / 100, language);
-    if (a.type === 'amount_off_cart') return formatMoney(a.amount, a.currency, language);
-    return '—';
-  }
-  if (p.kind === 'percentage_off' && p.value !== null) return formatPercent(p.value / 100, language);
-  if (p.kind === 'amount_off' && p.value !== null) return p.currency ? formatMoney(p.value, p.currency, language) : formatNumber(p.value, language);
-  return '—';
-}
 
 /**
  * The promotions list (feature 045; issue #1664, UX audit SALES-24): the kit
@@ -92,8 +80,12 @@ export const PromotionsPage = (): ReactNode => {
     [refresh, t, confirm],
   );
 
-  const kindLabel = (p: AdminPromotion): string =>
-    p.action ? tp(`action.${p.action.type}`) : p.kind ? tp(`list.kind.${p.kind}`) : '—';
+  const kindLabel = (p: AdminPromotion): string => {
+    if (!p.action) return p.kind ? tp(`list.kind.${p.kind}`) : '—';
+    return ACTION_TYPES.includes(p.action.type)
+      ? tp(`action.${p.action.type}`)
+      : tp('edit.contributed.option', { type: p.action.type });
+  };
 
   const criterionLabel = (c: AdminPromotion['criteria'][number]): string => {
     switch (c.type) {

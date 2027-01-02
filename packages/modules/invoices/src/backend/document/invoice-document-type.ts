@@ -74,8 +74,9 @@ export function createInvoiceDocumentType(deps: {
   /** The labels an invoice was issued with, `null` for one that stores none. Absent, always live. */
   readonly issuedLabels?: (invoiceId: string) => Promise<StoredInvoiceLabels | null>;
 }): DocumentTypeRegistration<InvoiceDocumentData, InvoicePrepared> {
-  const liveLabels = (language: string): Promise<InvoicePdfLabels> =>
-    invoicesProseTable(deps.translate, INVOICE_PDF_LABEL_KEYS, messageLanguageOf(language));
+  // Prepared once per document render; never share live wording across record channels.
+  const liveLabels = (language: string, channel: string | null): Promise<InvoicePdfLabels> =>
+    invoicesProseTable(deps.translate, INVOICE_PDF_LABEL_KEYS, messageLanguageOf(language), { channel });
 
   const own: InvoiceBlock[] = INVOICE_COMPONENT_NAMES.map(
     (name): InvoiceBlock => ({
@@ -156,15 +157,15 @@ export function createInvoiceDocumentType(deps: {
           resolved.set(block.name, null);
         }
       }
-      const { id, primaryLanguage, secondaryLanguage } = data.invoice;
+      const { id, primaryLanguage, secondaryLanguage, salesChannelId } = data.invoice;
       // Not caught, unlike an enrichment: an invoice is not printed with other labels than its own.
       const stored = preview ? null : ((await deps.issuedLabels?.(id)) ?? null);
-      const labels = await printedLabels(stored?.primary, () => liveLabels(primaryLanguage ?? language));
+      const labels = await printedLabels(stored?.primary, () => liveLabels(primaryLanguage ?? language, salesChannelId ?? null));
       const second = primaryLanguage && secondaryLanguage ? secondaryLanguage : null;
       return {
         resolved,
         labels,
-        secondLabels: second === null ? null : await printedLabels(stored?.secondary, () => liveLabels(second)),
+        secondLabels: second === null ? null : await printedLabels(stored?.secondary, () => liveLabels(second, salesChannelId ?? null)),
         suppressKsefNumber: placed.some((block) => block.printsKsefReferenceNumber === true),
       };
     },

@@ -40,7 +40,7 @@ type QuoteRequestEventPayload = Record<string, unknown>;
 import { assertAssigneeEligible, type AssigneeEligibility } from '../services/assignee-eligibility.js';
 import { representativeKeptOnResubmit } from '../services/resubmit-representative.js';
 import type { RfqEventService } from '../services/rfq-event-service.js';
-import type { RfqNotificationService } from '../services/rfq-notification-service.js';
+import type { NotificationSides, RfqNotificationService } from '../services/rfq-notification-service.js';
 import type { RfqRevisionService } from '../services/rfq-revision-service.js';
 import { callerSourceOfHookModule } from './hook-caller-source.js';
 
@@ -118,7 +118,12 @@ export interface QuoteRequestBuyerCreateInput {
   readonly lines: readonly QuoteRequestBuyerLine[];
 }
 
-/** What the buyer's create asks of the world besides its own `em`. */
+/**
+ * What the buyer's create asks of the world besides its own `em`. The Command runs
+ * with its transaction open, so what these answer was read before (`RfqService`
+ * prepares them): a read on a second connection, from more buyers at once than the
+ * pool has connections, leaves every transaction waiting for one the others hold.
+ */
 export interface QuoteRequestBuyerCommandDeps {
   /** The next business Quote Request ID, or `undefined` (the entity's placeholder applies). */
   readonly generateBusinessId: (em: EntityManager) => Promise<string | undefined>;
@@ -134,6 +139,14 @@ export interface QuoteRequestBuyerCommandDeps {
    * takes: the branch's preset on its channel now, or none with several payer links.
    */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
+  /**
+   * The representative the new request keeps from the one submitted again
+   * (`resubmit-representative.ts`); `null` for none. Absent, it is asked inside
+   * the write, on another connection.
+   */
+  readonly keptRepresentative?: string | null;
+  /** Who the submission tells, when the request keeps {@link keptRepresentative}. */
+  readonly notificationSides?: NotificationSides;
 }
 
 const CREATE = QUOTE_REQUEST_HOOKABLE_ACTIONS.create;
@@ -300,7 +313,8 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         const source = await em.findOne(QuoteRequest, { id: submission.baseQuoteRequestId }, { lockMode: LockMode.PESSIMISTIC_READ });
         if (source?.organizationId === customer.organizationId) {
           baseQuoteRequestId = source.id;
-          keptAdminUserId = await representativeKeptOnResubmit(deps, source);
+          keptAdminUserId =
+            deps.keptRepresentative === undefined ? await representativeKeptOnResubmit(deps, source) : deps.keptRepresentative;
         }
       }
       const businessId = await deps.generateBusinessId(em);
@@ -347,6 +361,10 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         sourceEvent: submitted,
         rfq,
         actor: { customerAccountId: customer.customerAccountId },
+        // Resolved for the representative kept; a source that left the Organization meanwhile keeps none.
+        ...(deps.notificationSides && keptAdminUserId === (deps.keptRepresentative ?? null)
+          ? { sides: deps.notificationSides }
+          : {}),
       };
       await deps.notificationService.record(em, notified);
 

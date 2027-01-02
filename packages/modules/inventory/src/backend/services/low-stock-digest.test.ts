@@ -33,7 +33,7 @@ interface Stored {
 const bundle = (language: 'en' | 'pl'): Record<string, string> =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
 
-function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl'; perVariant?: string[] } = {}) {
+function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl'; perVariant?: string[]; settingsFail?: boolean } = {}) {
   const products = stored.map((p) => ({ manageStock: true, ...p }));
   const mails: EmailMailerSendInput[] = [];
   const templates: TemplateEmailSendInput[] = [];
@@ -63,8 +63,13 @@ function harness(stored: Stored[], options: { template?: boolean; language?: 'en
     () => em as unknown as EntityManager,
     mailer,
     catalog as unknown as CatalogProductReadPort,
-    { get: async () => 'stock@example.test' } as never,
-    'channel-default',
+    {
+      get: async () => {
+        if (options.settingsFail) throw new Error('settings down');
+        return 'stock@example.test';
+      },
+    } as never,
+    async () => 'channel-default',
     options.template
       ? {
           trySend: async (input) => {
@@ -304,5 +309,22 @@ describe('the message about the stock of variants (issue #3558)', () => {
     expect(text).not.toContain('{{');
     expect(text.match(/: CAP/g)).toHaveLength(1);
     expect(text).not.toContain(language === 'pl-PL' ? 'własny stan' : 'own stock');
+  });
+});
+
+describe('a recipient that cannot be read from Settings', () => {
+  it('goes to the environment variable, and the log says so once per e-mail', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', 'env@example.test');
+    try {
+      const h = harness([product(1, 4)], { settingsFail: true });
+      await h.service.sendDigest('run-1', [change(1, 9, 4)]);
+      expect(h.mails.map((mail) => mail.to)).toEqual(['env@example.test']);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not be read from Settings'), { error: 'settings down' });
+    } finally {
+      vi.unstubAllEnvs();
+      warn.mockRestore();
+    }
   });
 });
