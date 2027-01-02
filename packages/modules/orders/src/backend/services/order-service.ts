@@ -57,8 +57,7 @@ import {
 import { orderEmailLanguage } from './order-email-language.js';
 
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
-import type { CommandBus } from '@endora-commerce/platform/commands';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { announcePaymentStatusChange } from './payment-status-announcement.js';
 import { makeOrderPaymentStatusTransitionCommand } from '../commands/order-payment-status-transition.command.js';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -3776,7 +3775,10 @@ export class OrderService {
         };
       },
     }), options?.caller ?? {});
-    const { order } = await commandBus.run(placeCommand).catch(async (error: unknown) => {
+    // Every way to place an order comes through here, so this is where it takes its
+    // turn: a transaction opened without one could wait for a connection others hold.
+    const placed = this.neighbours.cartPlacementApply.inTurn(() => commandBus.run(placeCommand));
+    const { order } = await placed.catch(async (error: unknown) => {
       if (workingBasketId) await this.discardRefusedWorkingBasket(ctx, workingBasketId);
       if (repriceCartId !== null) {
         // The refusal travels whatever happens here: a basket left stale is

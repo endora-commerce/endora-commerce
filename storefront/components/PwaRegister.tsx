@@ -3,48 +3,60 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslator } from '../lib/i18n/translation-overrides';
 import { reloadOnUpdate } from '../lib/pwa/reload-on-update';
+import { workerRegistrationUrl, workerVersionOf } from '../lib/pwa/worker-version';
 
 /**
- * Registers the storefront service worker (feature 046) and surfaces a
- * non-blocking "new version available" prompt when an updated SW is waiting
- * (FR-027/028). Mounted from the root layout.
+ * Registers the storefront service worker (feature 046) under this build's version, and surfaces a
+ * non-blocking "new version available" prompt when the page is behind the worker (FR-027/028, issue
+ * #4017). Mounted from the root layout, which reads the version on the server (`buildVersion()`).
  *
  * The registration is fire-and-forget — failures (HTTPS required in production,
  * browser without SW support) degrade silently to a non-PWA experience.
  *
- * Update flow: the SW does NOT `skipWaiting` on its own; when a new worker
- * reaches the `waiting` state we show the prompt, and only on the user's click
- * do we post `pwa:skip-waiting` and reload — so an update never discards
- * in-progress work mid-task (FR-028). The first worker a browser gets takes the
- * page over without a reload (`reloadOnUpdate`).
+ * Update flow: each build registers the worker at its own address, so a deploy installs a new worker
+ * on the first page of the new build. That page is already current, and the worker takes it over
+ * silently. A tab still open on the build before is taken over too, and never reloaded: it keeps
+ * working on the chunks the worker kept of its build, and the prompt offers the reload
+ * (`reloadOnUpdate`). Behind a worker registered before the fix, whose pages reload on a takeover,
+ * the new worker waits: a page behind the waiting worker offers the update, and only on the visitor's
+ * click do we post `pwa:skip-waiting` and reload.
  */
-export function PwaRegister({ locale }: { locale: string }): React.ReactElement | null {
+export function PwaRegister({ locale, version }: { locale: string; version: string }): React.ReactElement | null {
   const t = useTranslator(locale);
-  const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  const [update, setUpdate] = useState<{ readonly waiting: ServiceWorker | null } | null>(null);
   const accepted = useRef(false);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
-    return reloadOnUpdate(navigator.serviceWorker, () => window.location.reload(), () => accepted.current);
-  }, []);
+    return reloadOnUpdate(navigator.serviceWorker, {
+      version,
+      reload: () => window.location.reload(),
+      stale: () => setUpdate({ waiting: null }),
+      accepted: () => accepted.current,
+    });
+  }, [version]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!('serviceWorker' in navigator)) return;
     if (process.env.NODE_ENV === 'development') return;
 
-    const version = process.env['NEXT_PUBLIC_BUILD_ID'] ?? 'v1';
+    // A waiting worker of this page's own build needs nothing from the visitor: it takes over once
+    // the tabs of the worker before it are closed.
+    const offer = (worker: ServiceWorker | null) => {
+      if (worker && workerVersionOf(worker.scriptURL) !== version) setUpdate({ waiting: worker });
+    };
 
     navigator.serviceWorker
-      .register(`/service-worker.js?v=${encodeURIComponent(version)}`)
+      .register(workerRegistrationUrl(version))
       .then((registration) => {
-        if (registration.waiting) setWaiting(registration.waiting);
+        offer(registration.waiting);
         registration.addEventListener('updatefound', () => {
           const installing = registration.installing;
           if (!installing) return;
           installing.addEventListener('statechange', () => {
             if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-              setWaiting(registration.waiting);
+              offer(registration.waiting);
             }
           });
         });
@@ -52,9 +64,9 @@ export function PwaRegister({ locale }: { locale: string }): React.ReactElement 
       .catch(() => {
         // Swallow — the user gets the non-PWA experience.
       });
-  }, []);
+  }, [version]);
 
-  if (!waiting) return null;
+  if (!update) return null;
 
   return (
     <div
@@ -69,7 +81,10 @@ export function PwaRegister({ locale }: { locale: string }): React.ReactElement 
         className="ml-[12px] underline"
         onClick={() => {
           accepted.current = true;
-          waiting.postMessage({ type: 'pwa:skip-waiting' });
+          // A worker already in control: the reload is all that is left. A waiting one reloads the
+          // page when it takes over (`reloadOnUpdate`).
+          if (update.waiting) update.waiting.postMessage({ type: 'pwa:skip-waiting' });
+          else window.location.reload();
         }}
       >
         {t('chrome.pwa.update.reload')}

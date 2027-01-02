@@ -75,6 +75,7 @@ import { CommandBus } from '../commands/index.js';
 import { CommandHookRegistry } from '../commands/hooks/registry.js';
 import { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import { ErasureGrantRegistry } from '../commands/erasure-grant.js';
+import { erasurePassDeclarationsFrom } from '../kernel/erasure-pass.js';
 import { BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 import { createCommandOutboxWake } from '../commands/outbox/wake.js';
 import { configuredEntitiesFrom } from '../db/configured-entities.js';
@@ -1133,6 +1134,8 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     erasureGrantRegistry,
     // 187 B1 — sealed after the middleware registry.
     entityExtensionLoaderRegistry,
+    // Issue #3915 — sealed after the grants, against the same manifest set.
+    erasurePasses: erasurePassDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest)),
     // 193 WP-B — sealed after the loader registry, against the same manifest
     // set and the deployment's grants.
     formRegistry,

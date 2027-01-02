@@ -21,7 +21,8 @@ import {
  * filtered by outcome, reason and state. Reads only.
  *
  * The names are other modules': the products' through `catalog`'s port, the warehouses' through
- * `inventory`'s. An item's order is named only for a reader who may read orders.
+ * `inventory`'s. An item's order is named only for a reader who may read orders. The moments are
+ * served with the shop's time zone to show them in.
  */
 export interface OrderStockSettlementReadDeps {
   readonly emFactory: () => EntityManager;
@@ -31,6 +32,11 @@ export interface OrderStockSettlementReadDeps {
   readonly variantSkus: (productIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   /** Name per warehouse id, lower case. */
   readonly warehouseNames: () => Promise<ReadonlyMap<string, string>>;
+  /**
+   * Issue #3964 — the shop's IANA time zone, in which the screen shows the settlement's moments: a
+   * settlement spans every channel, so it is the default store's zone, never one channel's.
+   */
+  readonly shopTimeZone: () => Promise<string>;
 }
 
 interface ItemRow {
@@ -168,6 +174,7 @@ export class OrderStockSettlementReadService {
       startedAt: iso(settlement.startedAt),
       finishedAt: iso(settlement.finishedAt),
       digestSentAt: iso(settlement.digestSentAt),
+      timeZone: await this.deps.shopTimeZone(),
       lastError: settlement.lastError ?? null,
       totals: totals
         ? {

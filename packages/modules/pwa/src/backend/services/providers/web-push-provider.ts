@@ -1,4 +1,4 @@
-import { sendNotification } from 'web-push';
+import { sendNotification } from './web-push.js';
 import { z } from 'zod';
 import {
   PWA_SETTING_CODES,

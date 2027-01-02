@@ -304,6 +304,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'sits in the platform block; its raiser is the HTTP error envelope. The Command Bus does not ' +
       'retry — hooks, the outbox and audit are not built to re-run. Lock order stays the primary fix.',
   },
+  DATABASE_BUSY: {
+    to: '_i18n',
+    reason:
+      'Minted for a request that got no database connection in time (503 with `Retry-After`). ' +
+      'One code for every module, so it sits in the platform block; its raiser is the HTTP error envelope.',
+  },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     to: '_i18n',
     reason:
@@ -2180,6 +2186,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #630 (#86) for a paid payment refused a retry (token `retry`) or marked ' +
       'failed by the `receive_payment` ingress (token `mark_failed`). Both were `409 ' +
       'VALIDATION_FAILED` with an English literal; one state seen from two callers, so one code.',
+  },
+  PAYMENT_ATTEMPT_ENDED: {
+    to: 'payments',
+    reason: 'Minted by issue #3807 for an operator who closes an attempt that is paid or failed already.',
+  },
+  PAYMENT_ATTEMPT_NOT_AT_GATEWAY: {
+    to: 'payments',
+    reason: 'Minted by issue #3807 for an operator who closes an attempt of a method without a gateway, such as a transfer.',
   },
   PAYMENT_REFUNDED: {
     to: 'payments',
@@ -5024,6 +5038,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A Postgres deadlock (`40P01`) or serialization failure (`40001`) (issue #2225), mapped at ' +
       'the HTTP error boundary to a retryable 409. The noun is a concurrent write no one module ' +
       'owns; the raiser is the error envelope. Lock order stays the primary fix; this is the safety net.',
+  },
+  DATABASE_BUSY: {
+    tier: 'T3',
+    reason:
+      'No database connection came free in time, mapped at the HTTP error boundary to a 503 with ' +
+      '`Retry-After`. The noun is the process\'s connection pool, which no one module owns; the ' +
+      'raiser is the error envelope.',
   },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     tier: 'T3',

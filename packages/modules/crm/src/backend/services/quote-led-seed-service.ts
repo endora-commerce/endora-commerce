@@ -9,6 +9,7 @@ import {
   type SeedPlan,
 } from '../domain/quote-led-seed.js';
 import { REORDER_WEIGHT_STEP } from './status-reorder.js';
+import { lockCrmWorkflow } from './workflow-lock.js';
 
 export interface QuoteLedSeedServiceDeps {
   commandBus: CommandBus;
@@ -22,8 +23,8 @@ export type SeedOutcome = 'seeded' | 'already-seeded' | 'mode-off';
  * Seeds the quote-led defaults once per installation (`specs/209-quote-led-crm/` FR-049,
  * research R-05): the stages, the trigger mapping and the edges `planQuoteLedSeed` plans.
  *
- * One Command, `crm.workflow.seed_quote_led`, under a transaction-level advisory lock; it
- * re-checks the mark `crm_seed_marks.quote_led_defaults` and does nothing when it exists — so a
+ * One Command, `crm.workflow.seed_quote_led`, under the lock every write
+ * to the workflow takes (`workflow-lock.ts`); it re-checks the mark `crm_seed_marks.quote_led_defaults` and does nothing when it exists — so a
  * seeded stage an operator deleted is never seeded again. Every insert is `on conflict do
  * nothing`, so an operator's row is never overwritten. Run on `settings.value_changed` and by
  * the sweep; never by a migration or a read route.
@@ -47,7 +48,7 @@ export class QuoteLedSeedService {
       objectType: 'crm_opportunity_status',
       objectId: QUOTE_LED_SEED_KEY,
       run: async ({ em }) => {
-        await em.execute(`select pg_advisory_xact_lock(hashtext('crm.${QUOTE_LED_SEED_KEY}'))`);
+        await lockCrmWorkflow(em);
         const marked = await em.execute<Array<{ key: string }>>(
           `select "key" from "crm_seed_marks" where "key" = ?`,
           [QUOTE_LED_SEED_KEY],

@@ -43,6 +43,7 @@ import { RetentionService } from './services/retention-service.js';
 import { PublicFormService } from './services/submission/submission-service.js';
 import {
   FORMS_COUNTER_REPAIR_SCOPE_REASON,
+  FORMS_ERASURE_PASS_ID,
   FORMS_ERASURE_SCOPE_REASON,
   FORMS_RETENTION_SCOPE_REASON,
   startFormsMaintenance,
@@ -264,31 +265,36 @@ export function registerModule(ctx: ModuleContext): void {
   // manifest lists in `erasureActions`, closed over by the erasure service below and never
   // registered in the container: the bus runs `forms.entries.erase_for_account` only with it.
   const erasure = ctx.erasureGrant(FORMS_ERASE_FOR_ACCOUNT_ACTION);
+  // Issue #3915 — the erasure is a pass: this module's tick runs it while the module is on, the
+  // platform's daily job while it is off.
+  const erasurePass = ctx.erasurePass({
+    id: FORMS_ERASURE_PASS_ID,
+    scopeReason: FORMS_ERASURE_SCOPE_REASON,
+    erasesAccountsWithoutRecord: true,
+    hasWork: () => ctx.cradle<FormsCradle>().formsErasureService.hasWork(),
+    accounts: (page) => ctx.cradle<FormsCradle>().formsErasureService.accounts(page),
+    erase: (customerAccountId) => ctx.cradle<FormsCradle>().formsErasureService.erase(customerAccountId),
+  });
   ctx.di.register({
     formsRetentionService: ctx
       .asFunction(({ emFactory, commandBus }: FormsCradle) => new RetentionService({ emFactory, commandBus }))
       .singleton(),
     formsErasureService: ctx
       .asFunction(
-        ({ emFactory, commandBus, formsPorts }: FormsCradle) =>
-          new ErasureService({ emFactory, commandBus, customerAccounts: formsPorts.customerAccounts, erasure }),
+        ({ emFactory, commandBus }: FormsCradle) => new ErasureService({ emFactory, commandBus, erasure }),
       )
       .singleton(),
     formsCounterRepair: ctx.asFunction(({ emFactory }: FormsCradle) => new CounterRepair(emFactory)).singleton(),
     formsMaintenanceDeps: ctx
       .asFunction(
-        ({ formsRetentionService, formsErasureService, formsCounterRepair }: FormsCradle): FormsMaintenanceJobDeps => ({
+        ({ formsRetentionService, formsCounterRepair }: FormsCradle): FormsMaintenanceJobDeps => ({
           isPresent: () => effectiveState.isPresent('forms'),
           retention: {
             scopeReason: FORMS_RETENTION_SCOPE_REASON,
             hasWork: () => formsRetentionService.hasWork(),
             run: (now) => formsRetentionService.run(now),
           },
-          erasure: {
-            scopeReason: FORMS_ERASURE_SCOPE_REASON,
-            hasWork: () => formsErasureService.hasWork(),
-            run: () => formsErasureService.reconcile(),
-          },
+          erasure: erasurePass,
           counters: {
             scopeReason: FORMS_COUNTER_REPAIR_SCOPE_REASON,
             hasWork: () => formsCounterRepair.hasWork(),
@@ -305,7 +311,7 @@ export function registerModule(ctx: ModuleContext): void {
    * entries and their notes are erased within the sweep step that anonymised it — `customer_accounts`
    * dispatches in a bus scope the sweep awaits. A failure is the bus's to log and never fails the
    * sweep; the maintenance reconciliation erases what it left. `ctx.subscribe` stops it with the
-   * module, and the reconciliation catches an anonymisation it missed while off.
+   * module, and the pass catches an anonymisation it missed while off.
    */
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
     const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;

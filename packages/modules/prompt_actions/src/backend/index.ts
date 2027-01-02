@@ -5,6 +5,8 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
+import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
+import { registerPromptActionAuditReferences } from './services/audit-references.js';
 import { registerPromptActionsAdminRoutes } from './routes.admin.js';
 import { InterpreterService } from './services/interpreter.service.js';
 import { PlanExecutorService } from './services/plan-executor.service.js';
@@ -214,6 +216,15 @@ export function registerModule(ctx: ModuleContext): void {
         },
       )
       .singleton(),
+  });
+
+  // A contribution hook: it pushes an inert resolver and asks nothing about presence. The
+  // registry skips it while this module is off.
+  ctx.onBoot(() => {
+    registerPromptActionAuditReferences(
+      lazyPort<AuditReferenceRegistryPort>(ctx, 'auditReferenceRegistry'),
+      ctx.cradle<PromptActionsCradle>().emFactory,
+    );
   });
 
   ctx.routes(async (app) => {

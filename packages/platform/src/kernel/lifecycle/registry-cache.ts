@@ -435,18 +435,21 @@ export class ModuleRegistryCache {
   /**
    * Test seam — replaces both axes without touching Redis or the database.
    * `ids` seeds platform availability; `opts.deactivated` seeds the operator
-   * axis to off, which is the axis an operator actually drives.
+   * axis to off, which is the axis an operator actually drives. `opts.disabled`
+   * names modules, not in `ids`, that the deployment disabled rather than never
+   * installed.
    *
    * It counts as a {@link load}: it is "the load, without a database", and a
    * harness that seeds it has answered the question the tri-state asks.
    */
   __setEnabledForTesting(
     ids: readonly string[],
-    opts?: { deactivated?: readonly string[] },
+    opts?: { deactivated?: readonly string[]; disabled?: readonly string[] },
   ): void {
     this.loaded = true;
     this.enabled = new Set(ids);
     this.platformStates = new Map(ids.map((id) => [id, 'installed' as RegistryState]));
+    for (const id of opts?.disabled ?? []) this.platformStates.set(id, 'disabled');
     this.activation = new Map(ids.map((id) => [id, true]));
     for (const id of opts?.deactivated ?? []) {
       this.activation.set(id, false);

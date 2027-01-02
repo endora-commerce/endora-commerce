@@ -1,5 +1,396 @@
 # @endora-commerce/admin-kit
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/contracts@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- 1a235b2: `Combobox` takes `openOnFocus` (default `true`, as before). With `false`, focusing the field does not open its list — for a field whose focus is given back to it after a choice or after a chip is removed, where a list opened by that focus would stand over the form (at 320 px it covers it) and take the first Escape. A click, typing and the arrow keys still open it. Every combobox that does not pass it behaves as before.
+- 33cb9fd: `WebAddressLink` (new, from `@endora-commerce/admin-kit/components`) is the one place a custom-field value becomes a link (`specs/223-project-value-and-parties/`). `<WebAddressLink value={stored} fallback={text} />` draws an anchor only when `webAddressHref(value)` accepts the value, with `target="_blank"`, `rel="noopener noreferrer nofollow"` and an accessible name saying it opens in a new tab; whenever the host the browser will visit differs from the host as typed — outside ASCII or percent-encoded — its `xn--` form follows the link and describes it (`aria-describedby`). The link wraps inside one focus ring and is 44 px tall on a small screen. Anything else, a stored `javascript:` value included, renders `fallback` (nothing when omitted).
+
+  `CustomFieldValuesPanel` uses it for definitions with `webAddress: true`: a read value that is an address is a link; in edit mode the input stays (URL keyboard, no capitalisation or spell check) and the stored address is linked beside it. A host that feeds its unsaved edits back through `values` passes the stored bag as the new optional `storedValues`, so the link never follows the text being typed; it defaults to `values`. A changed value that is not an address is refused at the field, in the reader's language, once the input is left, and that sentence takes the place of a host's refusal of the same field. Definitions without the mark render as before. The three new texts are in the `core` bundle of `@endora-commerce/mod-i18n`.
+
+- acce14b: Analytics figures can say more when they are empty and sit under a section heading of their own:
+
+  - `FigureCard` takes an optional `emptyAction`, drawn under the empty message and nowhere else — a link to where the figure is set up, for one — and an optional `headingLevel` (`2` by default, `3` for a figure under a section heading).
+  - `useChartColors()` also answers `surface` (the card colour, for the hairline between stacked segments) and `success`, `danger`, `warn` and `info`, read from the theme's status tokens, so a chart can colour outcomes without fixed colours. The five fields are required: code that builds a `ChartColors` object itself, rather than taking it from `useChartColors()`, has to add them.
+
+- d6d518d: The palette's icon map resolves `Hourglass`, the icon of CRM's _Stalled opportunities_ action (#381). `InlineEditTitle` takes `marks`: badges about the record's state drawn after the heading and outside it, before the pencil, so the heading's accessible name stays the title.
+- d8eb5d2: Row selection for list screens, exported from `@endora-commerce/admin-kit/components`:
+
+  - `useRowSelection({ rowIds, resetKey, max })` holds the ticked rows of the page on screen. `selectedIds` lists them in page order; a change of `resetKey` (pass whatever names the filter, sort and page) clears the selection, and a row that leaves `rowIds` is dropped. A row left out of `rowIds` gets no box. With `max`, no more rows can be ticked and the remaining boxes are disabled. A `clear()` or `toggle()` kept from an earlier `resetKey`, say after a slow request, is ignored.
+  - `selectionColumn({ selection, rowId, rowLabel })` is the column of boxes: a box per row named after `rowLabel`, and the page's box in the header, mixed while some rows are ticked, adding to the ticks up to `max` and clearing them when nothing more can be ticked, disabled when no row may be ticked. A click anywhere in a box's cell ticks it and never opens the row; a box keeps Enter and Space to itself and lets every other key, such as an app-wide shortcut, through. Put it first in the `columns` of `ResponsiveTable` and keep it out of any column list a user can hide, reorder or save; `SELECTION_COLUMN_ID` names it.
+  - `SelectionBar` shows the count, your actions as children and a Clear button. It announces the count, and the limit when `max` is reached, politely from a live region that is always mounted and takes no space while the bar shows nothing. Where the table draws no header box (cards, below the desktop tier) it holds the page's box with a short visible label as soon as the page has selectable rows, and keeps Clear on the count's line with the actions below. On Clear focus goes to `focusAfterClear`, else to the header's box, else to the bar's own box.
+  - `ResponsiveColumn` gains `structural`: such a column is drawn first in a phone card's headline, without its header, keeps its size while the rest of the headline wraps beside it, and is never used as the headline itself. A click in its table cell or header cell never opens the row and presses the cell's control. Cards of lists without one render as before.
+
+  The texts are in the core bundle (`common.rowSelection.*`) in English and Polish.
+
+- 7cb6474: `RecordHistory` shows "Source: {code}" beside the actor of an entry that carries a `callerSource` (#2720).
+- facefdb: `StatusChangeControl` takes an optional `confirmDetails(to)`: block content shown below the summary on the confirm step, for figures or a warning the operator should read before the change (#2904).
+- b7ef386: `CmsPagePicker` passes the chosen page to `onChange` as a second argument (#3044).
+- 73880cd: `ConfirmWithChoicesDialog`: the question before an action that ends something, with a zone of what other modules ask to end with it (#3115). It is the dialog that deletes a customer, made available to other screens.
+- 86a2863: **Breaking.** A newsletter automation no longer writes to subscribers whose active marketing consents were all given in other sales channels than its own: the rule of the campaigns. They do not enter it, and the consent is asked for again before each e-mail, so the run of a subscriber already inside ends there and counts as `cancelled`. An automation without a sales channel goes by the default one; in a shop with more than one active channel it holds the e-mails to the subscribers of the others until a channel is chosen. An e-mail held for seven days is not sent: that run ends as `expired`, and under the re-entry policy `once` the subscriber does not enter the automation again. Choose a channel for such automations within seven days of the upgrade. Subscribers with no marketing consent recorded, or with one whose channel is not known, still get the e-mails.
+
+  **Breaking.** Creating or changing an automation with a `salesChannelId` the platform does not have is refused with `422 VALIDATION_FAILED` and `details` of `[{ path: 'salesChannelId', issue: 'unknown_channel' }]`; before, any id was stored. Send the id of an existing sales channel, or none. `null` takes the channel off an automation.
+
+  An active subscriber who signs up in the automation's sales channel for the first time newly matches it, unless they were in it before. The automation builder has a field for the sales channel in a shop with more than one, and the list says which automations have none. The list of automations carries `salesChannelId`; `SalesChannelOption` and `useSalesChannelOptions` can say which channel is the default (`systemDefault`).
+
+- f9916d1: New `useRecordValueHistory` and `isNamesOnlyHistoryField`: a record history with values, its custom fields in the reader's language (#3627).
+- cb5fa7f: New component `DetailSidebarLayout`: a detail screen's tabs with a sidebar that may appear later, without mounting the tabs again (#3717).
+- b51913d: `ApiError` carries the refused response's `headers` (a `Headers`, empty for an error built by hand), so a screen can read the `Retry-After` of a `429` and wait as long as the server asks (issue #3742). The constructor takes them as an optional third argument; existing calls are unchanged.
+- f2a8165: `useLookupOptions` holds the options of a picker whose list is longer than one page: the first page, what a search on the server finds, and the chosen values by id. `RuleBuilder` takes `fieldSearches`, and `MultiSelect` takes `onSearchChange` and `searchState`, to search such a list (#3754).
+- ef69b26: `LocalizedTextFields` takes `fold`, which puts more than two languages behind a button that says how many are filled in, and `errors`, a refusal per language (#3775). `foldsLocalizedTexts` says whether an offer folds. Without the two nothing changes.
+- 7a8df9d: `CountrySelect` takes `required` (#3777): it marks the combobox input `aria-required`, so a screen reader announces a required country as required. It does not set native `required`. Leaving it out changes nothing.
+- e6d03c4: A value typed into a condition of a promotion, a saved promotion rule or a product feed is stored as it was written (#3808). `RuleBuilder` keeps the text until the field is left and says how it was read: a comma and a dot are both the decimal sign, _between_ has two fields, and only an operator that takes a list splits, at a semicolon, a new line, or a comma and a space. A stored condition with more values than its operator reads is shown with a warning and is saved after a decision; until then it works as before. An amount left empty, which never matches, is asked for.
+
+  `RuleBuilder` takes `onInvalidChange` and `singleValueOps`, `RuleAttributeField` takes `kind`, and `RuleBuilderLabels` takes `valuesListPlaceholder`; all are optional. Writes whose values do not fit their operator are refused with `400 PROMOTION_RULE_VALUES_INVALID` or `400 PRODUCT_FEED_RULE_VALUES_INVALID` (`promotionRuleValueProblem`, `productSelectionRuleValueProblem`); a stored rule sent back unchanged is accepted.
+
+- da8aa8d: The amount, percentage and rate fields of the admin take a comma and a dot as the decimal sign in every browser (#3817). They were the browser's own number field, which drops the sign the browser's language does not use, so `150,50` became `15050`. Text that is not a number, or has too many decimal places, is refused at the field.
+
+  `@endora-commerce/admin-kit/ui` gains `DecimalInput`, the field to use for an amount in a module's screen, and `focusInvalidDecimal` for a screen that saves without the browser's form validation. The controls `platform.number` and `platform.decimal`, a number in a custom field, a number setting and a product attribute of the type _number_ or _price_ use it.
+
+- 5a7e023: `useEditorRead(missing, read, apply)` in `./lib`, for a screen that reads what it edits after the operator chooses a record, a language or a sales channel (#3829). `missing` names what still has to be read and is `null` once the screen holds it. The hook applies only the answer of the last choice and returns `state` (`loading`, `ready`, `failed`), `error` and `retry`. Let the operator edit and save only when `state` is `ready`.
+- 509d4d5: Six admin screens (#3838). `Combobox`, and with it every country field, takes text that names one option when the field is left ("PL"), and the only option left by the text on Tab; a list filtered by the server is unchanged. The refusal to issue an invoice names the one seller field that is missing (`details.fields`, and `details.code` when it is one). `/dictionary` asks for the translated languages of a whole list at once: `GET /api/v1/admin/dictionary/translations/:entryType`. The asset library puts an asset's details above the list on a narrow screen and moves the reader there. The new-product form no longer says that the SKU cannot be changed later. A structured setting whose default holds nothing says "Default: empty" instead of `{}`.
+- 78b63f2: `useScopeRead(scope, read, apply)` in `./lib`, for a settings form that belongs to a chosen sales channel, language or tab and is read again after a write (#3839). `scope` names the choice. Show the form only while `state` is `ready`, and let the operator edit it while it is `current`; `reload` reads the scope again, and `retry` after a failure. `useEditorRead` now gives an API error's own message, without its code.
+- 3e7d693: `formatMoney(amount, currency, language, options?)` writes an amount in the language it is given, and a negative one with `−` in front in every language. New `formatNumber(value, language, digits?)` for counts and `formatPercent(share, language)` for rates. `formatMoney` without a language is deprecated: it still follows the currency (`1234,56 zł` in an English panel), and will be removed in a later release. Pass the admin UI language (`useTranslationContext().language`) (#3882).
+- 7069578: New hook `usePageBuilderSettingsPanelPreference()` in `./lib`: the signed-in administrator's choice about the page builder's settings panel, per width class.
+- e72f6ed: `ResponsiveTable` can sort by its column headers: name a `sortKey` on a column and pass `sort` and `onSortChange` to the table (new type `TableSort`). It is off unless a list passes `onSortChange`, so existing tables stay as they are.
+
+  `Combobox` takes `errorMessage`: why its options could not be loaded, shown under the options it still offers and announced instead of their number.
+
+- 1ec84f0: The dates of a consumer's withdrawal say what they are counted from (issue #905).
+
+  - The page of the order, the withdrawal form and the e-mail about a cancelled withdrawal say that the last day counts from the day the shop completed the order, and that a customer who received the goods later has longer and may contact the shop. The 7 extra days stay as they are.
+  - While the shop's own longer return period runs, the form names its last day and no longer says that the 14 days have ended. New: `shopPeriodEndsAt` in the availability of the withdrawal.
+  - The admin sees the date of filing, of the approval, of the payout and the refund deadline of a case in the time zone the shop counts in, with the zone named. New: `timeZone` in the admin's return detail and in the rows of the returns list that have a deadline.
+  - The sentence about a withdrawal sent after the 14 days says that one sent on the next working day after a public holiday is to be accepted.
+  - `formatDateTime` of the admin kit takes an optional time zone and names it after the time.
+
+- bfbcb1f: `ProductPicker` takes a new optional `knownLabels` prop (issue #943): the labels the host already holds, by product id. A selected product named there is shown with that label and is not looked up with `GET /api/v1/admin/catalog/products/:id`, so a screen with many pickers — a quote of 1,000 lines — does not send one request per picker. A selected product it does not name, and one the user picks from the search, are shown as before. Without the prop nothing changes.
+- 6356ab7: New: `DeclaredFormController.clearErrorsOf(keys)` clears the errors of the given field keys or slot wire keys only, for a host that writes those fields itself (the organization create form's _Fetch company data_ does). `clearErrors()` still clears every error. A class implementing `DeclaredFormController` outside the kit must add the method.
+- 1ac6ec7: `EditorSection` can fold: under `EditorSectionCollapseProvider` the outermost sections show their heading and open on it. A folded section stays mounted, says "Unsaved changes" while a save participant (`useSaveParticipant`) or an `EditorSectionWork` inside it reports unsaved work, opens by itself on refused work, and `revealEditorSections(element)` opens the folded sections around a control before it is focused.
+- ecf1624: The product editor and the products bulk edit honour a product attribute's admin access level (issue #1336).
+
+  - `@endora-commerce/contracts`: `scopedValuesDataSchema`'s attribute entry and `adminProductContentAttributeSchema` gain an optional `adminAccess` (`edit`, `read` or `hidden`; absent means `edit`).
+  - `@endora-commerce/mod-catalog`: `GET …/products/:id/scoped-values`, `GET …/products/:id/content` and `GET …/attributes/by-flag` answer each attribute's `adminAccess`. In the product editor a read-only attribute shows its value with no input and says "This attribute can only be read in the admin panel.", a read-only Page Builder card offers no Edit content, and a hidden attribute is left out of the Attributes tab, the content cards and the scope map. The product content screen, reached by URL, shows a read-only attribute's summary with that sentence and no editor or Save, and says a hidden attribute's content is neither shown nor edited there. When the only values that no longer apply belong to hidden attributes, the scope map says so instead of saying there are none. A required attribute stays editable whatever its level. Bulk edit offers only editable attributes. A save sends only the fields the operator changed, so read-only and hidden values are kept. Every write path, the product import and the API still accept values for read-only and hidden attributes. Variant axes are unaffected.
+  - `@endora-commerce/admin-kit`: `ScopedField` takes an optional `readOnlyReason`, said below the control and in its description at every scope.
+
+- 5dcdbf8: A column of `ResponsiveTable` takes `headerHidden`, for a column whose cells need no caption. Its header stays for a screen reader only, and on a phone the card no longer shows a lone colon above the buttons or the checkbox. The lists of URL redirects and of form entries use it.
+- b29438e: A folded `EditorSection` also opens on content carrying `data-section-attention` (exported as `SECTION_ATTENTION_ATTRIBUTE`), for a state to see on arrival that should not interrupt a screen reader the way `role="alert"` would. It opens when attention begins, not on every later change, so an operator who folds it again while the warning is still there keeps it folded. The README's _Folding sections_ states the contract.
+
+  The credit-limit summary marks its overdrawn line that way, so a folded Commerce section opens on a customer over its limit. The organization page opens the restrictions section when their write is refused without a field error.
+
+### Patch Changes
+
+- a7a9bd6: `RecordHistory` calls an entry made by a customer _Customer_ instead of _System_, and a long word without spaces wraps instead of running out of the card (#1031).
+- 5beb1b7: `CommentThread` (issue #2019): a custom field's refusal goes when the field changes. While a note's custom fields load, the thread says so and the note cannot be sent; when they cannot be loaded it offers to read them again, and the text already written stays. `CommentComposer` takes an optional `notReady` for this.
+- e3f494c: `effectiveTextOf` shows an operator's form layout text in English where the reader's language has none, instead of the deployment's or core's text (#2599).
+- 69618e9: While a confirmation dialog runs its action, keyboard focus stays on the button that was pressed instead of falling to the page. The buttons stay focusable and are announced as unavailable and busy; a second press, Cancel, Escape and a click outside the dialog do nothing until the action ends. When the action is refused, the dialog stays open with focus inside it, so the operator can retry or cancel from where they are. The busy look of the buttons does not change (#2996).
+- 68482aa: On a screen narrower than 1024 px, a form that shares the page with a wide table stays inside the screen. The grid columns the kit forces there can now be narrower than their content, so in _Dictionary_ the add and edit forms of countries, currencies and languages fit a phone and _Save_ can be reached; the table scrolls inside its card.
+- 2515c60: On a phone, controls no longer end outside the screen in _Tasks_, _My tasks_, _Assets library_, the blog categories and _Translations_. The actions in a page's header wrap to the next line, and a list's count has a line of its own there, so it no longer covers the filters.
+- 0f01448: The translation context also carries `shownLanguage`, the language of the texts on screen, which trails a newly chosen language until its texts have loaded.
+- d9337f5: A tab strip that is wider than the screen keeps its open tab in view: when the page opens on a tab further along, and when a link, the keyboard or the browser's back button opens one. Only the strip scrolls. This holds for `Tabs`, `RecordTabs` and `RouteTabs` (#3630).
+- 0316daf: Escape closes a `MultiSelect` and the value list of a push message's audience, and the focus returns to the button that opened them, as it now does after Apply and Cancel. A rule condition with several values reads "2 chosen" instead of "Any value (2)". A `MultiSelect` list stays within a narrow screen, and a failed search no longer says that there are no options as well. `MultiSelect` takes an optional `selectedSummary` (#3754).
+- 25bd7b2: The rule builder shows the fields of a promotion rule and every operator by name, in English and Polish: "Cart total" and "from" instead of `cartTotal` and `gte`. This covers the promotion editor, the rule library and the criteria of a product feed. Stored rules do not change (#3774).
+- b8adcac: On a phone nothing of these is cut off any more (#3882, #3869): a page's description wraps instead of ending in "…"; the lines of an order and of a quote request show the product and the amount, with the other figures under the product; the _Refresh_ button of the webhooks screen and the address buttons of a new order wrap. A table wider than the screen shows a shadow on the side where more columns are.
+- fc43ef6: On a phone the top bar shows the name of the current screen in full or on two lines, with its nearest linked parent shortened first, and the language switch shows the language code instead of an arrow (#3882). The CMS screens draw the breadcrumb like every other screen; the class `b2b-topbar__crumbs-inner` is gone from the theme.
+- fe32fc9: `BoardCardFieldsEditor` keeps the keyboard focus on the field when _Move_ or _Add_ is pressed right after the list has loaded. The focus could be lost to the page.
+- f6be176: The product browser moves the focus to the first invalid quantity also when _Add products_ is pressed at the moment a page of products appears.
+- 6e0a100: On a phone, a strip of tabs keeps the gap to what stands under it. The first field or sentence touched the strip.
+- f9808e0: A read-only admin role can now read quote requests and is no longer offered controls the server
+  refuses (#3238).
+
+  - A new permission, **View quote requests** (`rfqs:read`), opens the quote request list, a quote
+    request's page, its history, the pending-quotes tile and quote requests in the global search.
+    Every admin `GET` route of the module accepts `rfqs:read` or `rfqs:handle`, except the quote PDF
+    and the three that serve only the create screen (`create-defaults`, `party-candidates`,
+    `branch-search`), which stay on `rfqs:handle`. A role holding only `rfqs:read` sees no write
+    controls on the list or the quote request page; it can choose and apply the shared saved views,
+    and cannot save or delete one. The command palette's quote request entry stays on
+    `rfqs:handle`. Existing roles made by an operator do not get `rfqs:read` automatically: add it on
+    the Roles screen.
+  - Product visibility treats `rfqs:read` as it treats `rfqs:handle`: an unmapped role holding
+    either sees no products, on the quote's line data too, and the roles overview says so.
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS` lists both codes; the single
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION` stays as it was.
+    The product visibility screens and the module's description now say "views or handles quote
+    requests".
+  - The CRM, Projects and Tasks panels and links on a quote request read it with `rfqs:read` or
+    `rfqs:handle`. Linking a quote request, the pickers that offer one to link, creating an
+    opportunity linked to one and adding a task from its panel stay on `rfqs:handle`. The task list's
+    filter by a linked record offers and names quote requests with `rfqs:read` or `rfqs:handle`:
+    `GET /api/v1/admin/tasks/lookups/records` takes `purpose=link` (the default, as before) or
+    `purpose=filter` (`TaskRecordLookupQuerySchema.purpose`).
+  - The saved-views control takes an `applyOnly` prop, `false` by default: the views are listed and
+    applied, with no Save view or Delete view.
+  - A customer's page offers block, unblock, password reset, delete and restore only with
+    `customers:manage`, Reset 2FA only with `mfa:reset`, and impersonation only with
+    `customers:impersonate`.
+  - The Modules screen disables the module switch, with a reason, without
+    `platform.modules.activate`, and no longer asks for the dashboard choices without it.
+  - A read-only CMS page editor no longer offers section presets, the row bar's layout and
+    add-column actions, or a content slider's add and remove slide.
+  - The shared e-mail editor pane takes a `readOnly` prop, `false` by default. The transactional
+    e-mail, block and template editors open it read-only, with a notice, for an operator without
+    `transactional_emails:write`: no block palette, drag and drop, field edits, row layout actions,
+    templates, Clear canvas, nor undo and redo shortcuts.
+
+- a948973: On a phone, the _Add group_ button of an empty rule stays inside its card, and the _Add coupon_ button of a promotion is no longer cut off at the edge of the screen.
+- b617ea2: A rule condition keeps a stored value that is not among the options its editor lists, such as an organization the administrator has no access to. The rule builder and the push-message audience show it as "Not in the list" with the reasons it can have, picking another value leaves it in the condition, and it can be taken off like any other. `MultiSelect` takes a new optional `unlistedLabel` for this.
+- 71d789a: Distinguish failed API fetches from HTTP refusals in the admin client. Let administrators submit valid orders when the pricing preview is unavailable, with a retry option, while keeping server refusals blocking.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [16ce667]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [fa139d3]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [88be8e6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [94684fb]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [2c5e076]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/contracts@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

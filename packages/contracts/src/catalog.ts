@@ -2339,9 +2339,15 @@ export const notifyWhenAvailableRequestSchema = z.object({
 });
 export type NotifyWhenAvailableRequest = z.infer<typeof notifyWhenAvailableRequestSchema>;
 
+/**
+ * The confirmation of a back-in-stock request: what the caller sent, and the sales channel of the
+ * request. Nothing of the stored row, so the answer does not depend on earlier requests.
+ */
 export const notifyWhenAvailableResponseSchema = z.object({
-  subscriptionId: uuidSchema,
-  requestedAt: isoDateTimeSchema,
+  productId: uuidSchema,
+  variantId: uuidSchema.nullable(),
+  /** `null` when the request resolved to no sales channel. */
+  salesChannelCode: z.string().nullable(),
 });
 export type NotifyWhenAvailableResponse = z.infer<typeof notifyWhenAvailableResponseSchema>;
 

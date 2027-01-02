@@ -34,6 +34,7 @@ import {
   BuyerSelfServiceCallGrantRegistry,
   BuyerSelfServiceGrantRegistry,
   ErasureGrantRegistry,
+  ErasurePassRegistry,
   FormRegistry,
   containerPermissionChecker,
   createModuleContext,
@@ -139,6 +140,8 @@ export interface ComposedModule {
   readonly formRegistry: FormRegistry;
   /** The erasure-grant registry the module asked, unsealed unless the test sealed it. */
   readonly erasureGrantRegistry: ErasureGrantRegistry;
+  /** The module's erasure passes (issue #3915); `runWhileOff()` is what the platform does daily for a module that is off. */
+  readonly erasurePassRegistry: ErasurePassRegistry;
   /** The sealed buyer-self-service grant registry the module asked; hand it to a bus as `buyerSelfServiceGrants`. */
   readonly buyerSelfServiceGrantRegistry: BuyerSelfServiceGrantRegistry;
   /** The sealed buyer-self-service call grant registry the module asked. */
@@ -181,6 +184,7 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
   // writers composes here as it does there (D-300.30).
   const formRegistry = options.formRegistry ?? new FormRegistry({ permissionChecker: containerPermissionChecker(container) });
   registerValues(container, { eventBus, ...values });
+  const erasurePassRegistry = new ErasurePassRegistry({ container });
   const registrations = createModuleRegistrationSink();
   const context = createModuleContext({
     module: { id: module.id, version: module.version ?? '1.0.0' },
@@ -190,6 +194,7 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     log: SILENT_LOG,
     formRegistry,
     erasureGrantRegistry,
+    erasurePassRegistry,
     buyerSelfServiceGrantRegistry,
     buyerSelfServiceCallGrantRegistry,
   });
@@ -216,6 +221,7 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     registryCache: presence,
     formRegistry,
     erasureGrantRegistry,
+    erasurePassRegistry,
     buyerSelfServiceGrantRegistry,
     buyerSelfServiceCallGrantRegistry,
     dispose() {

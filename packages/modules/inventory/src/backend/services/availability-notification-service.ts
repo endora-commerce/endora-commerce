@@ -265,8 +265,9 @@ export class AvailabilityNotificationService {
    * Refuses with 404 PRODUCT_NOT_FOUND for every product this caller may not
    * acquire — see {@link #mayAcquire}; with 422 PRODUCT_IN_STOCK when
    * an order could take it now; with 409 PRODUCT_UNMANAGED_STOCK when the product
-   * opted out of stock tracking; and idempotently returns the existing row on a
-   * re-subscribe.
+   * opted out of stock tracking; and idempotently returns the existing row,
+   * unchanged, on a re-subscribe. That row may be another caller's: a route
+   * answers from its input, never from the returned row.
    */
   async subscribe(input: SubscribeInput): Promise<AvailabilityNotification> {
     // command-coverage-ignore: customer back-in-stock notification opt-in — a
