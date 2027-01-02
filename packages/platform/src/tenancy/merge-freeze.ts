@@ -57,8 +57,9 @@ class MergeFreezeState {
   #frozen = new Map<string, FrozenEntry>();
   #archived = new Map<string, ArchivedEntry>();
 
+  /** The id in lower case: a caller may hold it as a request spelled it, a snapshot as the row does. */
   #key(hostType: RecordMergeHostType, id: string): string {
-    return `${hostType}/${id}`;
+    return `${hostType}/${id.toLowerCase()}`;
   }
 
   /** Replace both sets whole (boot load, pub/sub refresh, periodic reload). */
@@ -92,7 +93,7 @@ class MergeFreezeState {
     this.#frozen.delete(this.#key(hostType, id));
     const prefix = this.#key(hostType, '');
     for (const [key, entry] of this.#archived) {
-      if (key.startsWith(prefix) && entry.survivorId === id) this.#archived.set(key, { ...entry, survivorId });
+      if (key.startsWith(prefix) && entry.survivorId.toLowerCase() === id.toLowerCase()) this.#archived.set(key, { ...entry, survivorId });
     }
     this.#archived.set(this.#key(hostType, id), { mergeId, survivorId });
   }

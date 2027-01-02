@@ -2727,9 +2727,12 @@ export interface OrderReturnedQuantity {
  * issue an invoice (review of PR #865, F3), so an invoice is never issued from
  * a case a settlement has moved money for but not yet recorded as resolved —
  * it waits, and then lists only the kept lines.
+ *
+ * One order has one key, whatever letter case its id arrived in: PostgreSQL
+ * reads both spellings as the same order, so both have to wait for each other.
  */
 export function returnCaseOrderLockKey(orderId: string): string {
-  return `return_cases:${orderId}`;
+  return `return_cases:${orderId.toLowerCase()}`;
 }
 
 /**

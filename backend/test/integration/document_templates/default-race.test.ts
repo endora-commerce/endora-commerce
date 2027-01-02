@@ -50,4 +50,41 @@ describe('document templates — set-default race (spec 152)', () => {
     )) as { n: number }[];
     expect(rows[0]!.n).toBe(1);
   });
+
+  it('a create as default waits for its channel, whatever letter case the channel id is in', async () => {
+    const [channel] = await h.em().getConnection().execute<Array<{ id: string }>>(
+      `select id::text as id from sales_channels where id::text <> upper(id::text) limit 1`,
+    );
+    const channelId = channel!.id;
+    const other = h.em().fork();
+    await other.begin();
+    let settled = false;
+    let creating: ReturnType<typeof create> | undefined;
+    const create = async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: API,
+        cookies: ADMIN,
+        payload: {
+          documentType: DOCUMENT_TYPE,
+          name: 'Race spelling',
+          salesChannelId: channelId.toUpperCase(),
+          source: { kind: 'built_in' },
+          setDefault: true,
+        },
+      });
+      settled = true;
+      return res;
+    };
+    try {
+      await other.execute('select pg_advisory_xact_lock(hashtext(?))', [`document_templates:${DOCUMENT_TYPE}:${channelId}`]);
+      creating = create();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(settled, 'the create did not wait').toBe(false);
+    } finally {
+      await other.rollback();
+    }
+    const res = await creating;
+    expect(res.statusCode, res.body).toBe(201);
+  });
 });
