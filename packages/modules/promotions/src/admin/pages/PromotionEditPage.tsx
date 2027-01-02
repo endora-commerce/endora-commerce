@@ -13,7 +13,7 @@ import {
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { PromotionAction, PromotionActionType, PromotionRule } from '@endora-commerce/contracts';
+import { isUuidShape, type PromotionAction, type PromotionActionType, type PromotionRule } from '@endora-commerce/contracts';
 import { promotionsClient, promotionRulesClient, type Coupon } from '../api/promotions-client.js';
 import { ACTION_TYPES, effectValue } from '../lib/effect-value.js';
 import { usePromotionTimeZone } from '../lib/use-promotion-time-zone.js';
@@ -1053,42 +1053,65 @@ function ActionProductField({
 }): ReactNode {
   const t = useTranslation('core');
   const tp = useTranslation('promotions');
-  const missingId = useId();
-  /** The names of the products held so far, read with the right to read promotions; the picker needs more. */
+  const noteId = useId();
+  /** The picker reads the catalogue; without that right the product is set by its id, as the API takes it. */
+  const picks = useAuth().hasPermission('catalog:read');
+  /** The name of the product held, read with the right to read promotions. */
   const [labels, setLabels] = useState<Readonly<Record<string, string>>>({});
+  /** The picker looks up by itself a product it has no name for, so it waits for the first answer. */
+  const [asked, setAsked] = useState(!isUuidShape(value));
   useEffect(() => {
-    if (value === '') return;
+    if (!isUuidShape(value)) return;
     let alive = true;
-    promotionsClient.ruleTargetProducts([value]).then(
-      ([product]) => {
-        if (alive) setLabels({ [value]: product ? product.name || product.sku : tp('edit.actionProduct.unavailable') });
-      },
-      () => undefined,
-    );
+    promotionsClient
+      .ruleTargetProducts([value])
+      .then(
+        ([product]) => {
+          if (alive) setLabels({ [value]: product ? product.name || product.sku : tp('edit.actionProduct.unavailable') });
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        if (alive) setAsked(true);
+      });
     return () => {
       alive = false;
     };
   }, [value, tp]);
+  const waiting = picks && !asked;
+  const note = missing ? tp('edit.actionProduct.missing') : picks ? undefined : labels[value];
+  const described = note === undefined ? undefined : noteId;
   return (
     <ActionField label={t('promotions.actionField.productId')}>
       {(id) => (
         <>
-          <ProductPicker
-            mode="select"
-            id={id}
-            value={value === '' ? null : value}
-            onChange={(next) => onChange(next ?? '')}
-            rules={ACTION_PRODUCT_RULES}
-            knownLabels={labels}
-            disabled={disabled}
-            invalid={missing}
-            {...(missing ? { ariaDescribedBy: missingId } : {})}
-          />
-          {missing ? (
-            <p id={missingId} className="text-xs text-destructive">
-              {tp('edit.actionProduct.missing')}
+          {picks && !waiting ? (
+            <ProductPicker
+              mode="select"
+              id={id}
+              value={value === '' ? null : value}
+              onChange={(next) => onChange(next ?? '')}
+              rules={ACTION_PRODUCT_RULES}
+              knownLabels={labels}
+              disabled={disabled}
+              invalid={missing}
+              ariaDescribedBy={described}
+            />
+          ) : (
+            <Input
+              id={id}
+              value={waiting ? tp('edit.restrictions.loading') : value}
+              onChange={(e) => onChange(e.target.value.trim())}
+              disabled={disabled || waiting}
+              aria-invalid={missing || undefined}
+              aria-describedby={described}
+            />
+          )}
+          {note === undefined ? null : (
+            <p id={noteId} className={missing ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+              {note}
             </p>
-          ) : null}
+          )}
         </>
       )}
     </ActionField>

@@ -261,9 +261,11 @@ export type PromotionKind = z.infer<typeof promotionKindSchema>;
 
 /**
  * Where a promotion stands now: `off` when it is switched off, whatever its dates; else `scheduled`
- * before its start, `ended` after its end and `active` between them, both moments included.
+ * before its start, `ended` after its end, and between them, both moments included, `used_up` when its
+ * total limit of uses is reached and `active` otherwise. A limit that each coupon or batch of the
+ * promotion has for itself does not use the promotion up.
  */
-export const promotionStatusSchema = z.enum(['scheduled', 'active', 'ended', 'off']);
+export const promotionStatusSchema = z.enum(['scheduled', 'active', 'used_up', 'ended', 'off']);
 export type PromotionStatus = z.infer<typeof promotionStatusSchema>;
 
 export const promotionSchema = z.object({

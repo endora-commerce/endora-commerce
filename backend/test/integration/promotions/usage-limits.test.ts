@@ -118,6 +118,40 @@ describe('promotion usage limits', () => {
     await expect(finalize(id, await seedOrderId(h.em(), ORG))).rejects.toBeInstanceOf(HttpError);
   });
 
+  // Issue #3990 — a promotion nobody can use any more read *Active*.
+  it('lists a promotion whose total limit is reached as used up, unless its coupons count for themselves', async () => {
+    const used = await makePromo({ usageLimitGlobal: 1 });
+    const open = await makePromo({ usageLimitGlobal: 2 });
+    const coupons = await makePromo({ usageLimitGlobal: 1 });
+    const ended = await makePromo({ usageLimitGlobal: 1 });
+    for (const id of [used, open, coupons, ended]) await finalize(id, await seedOrderId(h.em(), ORG));
+    await h.em().execute(`update promotions set valid_until = now() - interval '1 day' where id = ?`, [ended]);
+    await h.em().execute(
+      `insert into promotion_coupons (id, promotion_id, code, limit_scope, is_active, created_at)
+       values (gen_random_uuid(), ?, 'OWN-COUNT', 'per_coupon', true, now())`,
+      [coupons],
+    );
+    const list = async (query: string): Promise<Record<string, string>> => {
+      const res = await h.app.inject({
+        method: 'GET', url: `/api/v1/admin/promotions${query}`, cookies: { b2b_session: 'stub-admin-session' },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const { data } = res.json() as { data: Array<{ id: string; status: string }> };
+      return Object.fromEntries(data.map((row) => [row.id, row.status]));
+    };
+    const all = { [used]: 'used_up', [open]: 'active', [coupons]: 'active', [ended]: 'ended' };
+    expect(await list('')).toEqual(all);
+    for (const status of ['used_up', 'active', 'ended', 'scheduled']) {
+      expect(await list(`?status=${status}`), status).toEqual(
+        Object.fromEntries(Object.entries(all).filter(([, at]) => at === status)),
+      );
+    }
+    const one = await h.app.inject({
+      method: 'GET', url: `/api/v1/admin/promotions/${used}`, cookies: { b2b_session: 'stub-admin-session' },
+    });
+    expect((one.json() as { data: { status: string } }).data.status).toBe('used_up');
+  });
+
   it('enforces a per-customer limit independently per customer', async () => {
     const id = await makePromo({ usageLimitPerCustomer: 1 });
     const custA = '00000000-0000-4000-8000-0000000000c1';

@@ -47,6 +47,7 @@ import { makeCreatePromotionCommand, type PromotionInputValidator } from '../com
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
 import { makeDeletePromotionCommand, PromotionToDeleteMissingError } from '../commands/delete-promotion.command.js';
 import type { UpsertPromotionInput } from './promotion-data.js';
+import { codeTaken, refusingTakenCode } from './promotion-code-taken.js';
 import { promotionStatusWhere } from './promotion-status.js';
 import { assertRuleValues } from './rule-values-refusal.js';
 
@@ -228,17 +229,23 @@ export class PromotionService {
     limit?: number;
     status?: PromotionStatus | undefined;
     now?: Date;
-  }): Promise<{ rows: Promotion[]; total: number }> {
+  }): Promise<{ rows: Promotion[]; total: number; usedUp: ReadonlySet<string> }> {
+    const usedUp = await this.usedUp();
     const [rows, total] = await this.emFactory().findAndCount(
       Promotion,
-      page.status === undefined ? {} : promotionStatusWhere(page.status, page.now ?? new Date()),
+      page.status === undefined ? {} : promotionStatusWhere(page.status, page.now ?? new Date(), usedUp),
       {
         orderBy: { name: 'asc', id: 'asc' },
         offset: page.offset,
         ...(page.limit === undefined ? {} : { limit: page.limit }),
       },
     );
-    return { rows, total };
+    return { rows, total, usedUp };
+  }
+
+  /** The promotions whose total limit of uses is reached. */
+  usedUp(): Promise<ReadonlySet<string>> {
+    return this.usageService.usedUp();
   }
 
   async getById(id: string): Promise<Promotion> {
@@ -255,15 +262,17 @@ export class PromotionService {
    * (issue #4014).
    */
   async create(input: UpsertPromotionInput): Promise<Promotion> {
-    const row = await this.commandBus.run(makeCreatePromotionCommand({ input, validate: this.#validate }));
+    const row = await refusingTakenCode(input, () =>
+      this.commandBus.run(makeCreatePromotionCommand({ input, validate: this.#validate })),
+    );
     await this.salesChannelMembership.bindToDefaultIfEmpty('promotion', row.id);
     return row;
   }
 
   /** Feature 045 — update an existing promotion by id (admin edit path): the `promotion.update` Command. */
   async updateById(id: string, input: UpsertPromotionInput): Promise<Promotion> {
-    const { promotion } = await this.commandBus.run(
-      makeUpdatePromotionCommand({ promotionId: id, input, validate: this.#validate }),
+    const { promotion } = await refusingTakenCode(input, () =>
+      this.commandBus.run(makeUpdatePromotionCommand({ promotionId: id, input, validate: this.#validate })),
     );
     return promotion;
   }
@@ -285,10 +294,7 @@ export class PromotionService {
       );
     }
     if (input.code && input.code !== existing?.code && (await em.count(Promotion, { code: input.code })) > 0) {
-      // `promotionCode`, because `details.code` is the envelope's refusal-token slot (issue #628).
-      throw new HttpError(409, ERROR_CODES.PROMOTION_CODE_TAKEN, `Another promotion has the code ${input.code}.`, {
-        promotionCode: input.code,
-      });
+      throw codeTaken(input.code);
     }
     assertEndAfterStart(input, existing);
     assertRuleValues(input.rule, existing?.ruleDefinition);

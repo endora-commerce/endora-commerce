@@ -36,7 +36,7 @@ const CHAIR = '00000000-0000-4000-8000-0000000000a3';
 const GONE = '00000000-0000-4000-8000-0000000000a4';
 const LOOKUP = '/api/v1/admin/promotions/rule-targets/products';
 
-function open(path: string, productId = CHAIR, permissions = ['*']): void {
+function open(path: string, productId = CHAIR, permissions = ['*'], lookup?: () => Promise<unknown>): void {
   getSpy.mockImplementation((url: string) => {
     if (url === `/api/v1/admin/promotions/${ID}`) {
       return Promise.resolve({
@@ -50,6 +50,7 @@ function open(path: string, productId = CHAIR, permissions = ['*']): void {
       });
     }
     if (url.startsWith(LOOKUP)) {
+      if (lookup) return lookup();
       return Promise.resolve({ data: { items: url.includes(CHAIR) ? [{ id: CHAIR, sku: 'CH-1', name: 'Oak chair' }] : [] } });
     }
     if (url.startsWith('/api/v1/admin/catalog/products?')) {
@@ -101,10 +102,27 @@ it('asks for a product by name, and a save without one says so at the field', as
   expect((postSpy.mock.calls[0]![1] as { action: unknown }).action).toMatchObject({ productId: CHAIR });
 });
 
-it('names the product of a stored action, also for a role that may not open the catalogue', async () => {
-  open(`/promotions/${ID}`, CHAIR, ['promotions:read', 'promotions:write']);
-  await waitFor(async () => expect(await field()).toHaveValue('Oak chair'));
-  expect(await field()).toBeDisabled();
+it('a role that may not open the catalogue sets the product by its id, and reads its name', async () => {
+  const user = userEvent.setup();
+  open(`/promotions/${ID}`, GONE, ['promotions:read', 'promotions:write']);
+  const product = await screen.findByRole('textbox', { name: CORE['promotions.actionField.productId']! });
+  expect(product).toHaveValue(GONE);
+  await waitFor(() => expect(product).toHaveAccessibleDescription(TEXT['edit.actionProduct.unavailable']!));
+  fireEvent.change(product, { target: { value: CHAIR } });
+  await waitFor(() => expect(product).toHaveAccessibleDescription('Oak chair'));
+  await user.click(screen.getByRole('button', { name: CORE['promotions.edit.save']! }));
+  await waitFor(() => expect(putSpy).toHaveBeenCalled());
+  expect((putSpy.mock.calls[0]![1] as { action: unknown }).action).toMatchObject({ productId: CHAIR });
+});
+
+it('offers the picker once the name of the stored product is there', async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  open(`/promotions/${ID}`, CHAIR, ['*'], () => new Promise((done) => { answer = done; }));
+  const waiting = await screen.findByLabelText(CORE['promotions.actionField.productId']!);
+  expect(waiting).toBeDisabled();
+  expect(screen.queryByRole('combobox', { name: CORE['promotions.actionField.productId']! })).toBeNull();
+  answer({ data: { items: [{ id: CHAIR, sku: 'CH-1', name: 'Oak chair' }] } });
+  expect(await field()).toHaveValue('Oak chair');
 });
 
 it('says that the product is unavailable, and a save keeps it', async () => {

@@ -135,13 +135,13 @@ export async function registerPromotionRoutes(
     // names no `pageSize` keeps the whole list, as before.
     const query = adminPromotionListQuerySchema.parse(request.query ?? {});
     const now = new Date();
-    const { rows, total } = await promotionService.listPage(
+    const { rows, total, usedUp } = await promotionService.listPage(
       query.pageSize === undefined
         ? { offset: 0, status: query.status, now }
         : { offset: (query.page - 1) * query.pageSize, limit: query.pageSize, status: query.status, now },
     );
     return {
-      data: rows.map((row) => serialize(row, now)),
+      data: rows.map((row) => serialize(row, usedUp, now)),
       meta:
         query.pageSize === undefined
           ? { page: 1, pageSize: Math.max(total, 1), total }
@@ -154,7 +154,7 @@ export async function registerPromotionRoutes(
     { preHandler: readGate },
     async (request): Promise<{ data: PromotionView }> => {
       const row = await promotionService.getById(request.params.id);
-      return { data: serialize(row) };
+      return { data: serialize(row, await promotionService.usedUp()) };
     },
   );
 
@@ -230,7 +230,7 @@ export async function registerPromotionRoutes(
       const body = upsertPromotionRequestSchema.parse(request.body);
       const row = await promotionService.create(toUpsertInput(body));
       reply.status(201);
-      return { data: serialize(row) };
+      return { data: serialize(row, await promotionService.usedUp()) };
     },
   );
 
@@ -240,7 +240,7 @@ export async function registerPromotionRoutes(
     async (request): Promise<{ data: PromotionView }> => {
       const body = updatePromotionRequestSchema.parse(request.body);
       const row = await promotionService.updateById(request.params.id, toUpsertInput(body));
-      return { data: serialize(row) };
+      return { data: serialize(row, await promotionService.usedUp()) };
     },
   );
 
@@ -461,7 +461,7 @@ function serializeCoupon(c: PromotionCoupon): PromotionCouponDto {
 }
 
 /** The published `promotionSchema` (issue #599). */
-function serialize(row: Promotion, now: Date = new Date()): PromotionView {
+function serialize(row: Promotion, usedUp: ReadonlySet<string>, now: Date = new Date()): PromotionView {
   const action: PromotionAction | null = row.actionType
     ? ({ type: row.actionType, ...row.actionConfig } as PromotionAction)
     : null;
@@ -481,7 +481,7 @@ function serialize(row: Promotion, now: Date = new Date()): PromotionView {
     productId: row.productId ?? null,
     criteria: row.criteria ?? [],
     isActive: row.isActive,
-    status: promotionStatusAt(row, now),
+    status: promotionStatusAt(row, now, usedUp.has(row.id)),
     description: row.description ?? null,
     priority: row.priority,
     stopFurther: row.stopFurther,

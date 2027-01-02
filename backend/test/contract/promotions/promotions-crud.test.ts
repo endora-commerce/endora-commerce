@@ -199,6 +199,39 @@ describe('Promotions CRUD (feature 045)', () => {
       ['Second', null],
     ]);
 
+    // Another write takes the code after the check and before this one is written.
+    for (const [method, path] of [['POST', ''], ['PUT', `/${second}`]] as const) {
+      const code = `RACE-${method}`;
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let inserted = (): void => undefined;
+      const written = new Promise<void>((resolve) => { inserted = resolve; });
+      const other = h.em().transactional(async (tx) => {
+        await tx.execute(
+          `insert into promotions (id, name, code, is_active, created_at, updated_at) values (gen_random_uuid(), ?, ?, true, now(), now())`,
+          [`Holds ${code}`, code],
+        );
+        inserted();
+        await held;
+      });
+      await written;
+      const waiting = call(method, path, { name: 'Late', code, action });
+      // The write waits for the other transaction at the unique index.
+      for (;;) {
+        const blocked = (await h.em().execute(
+          `select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+        )) as unknown[];
+        if (blocked.length > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      release();
+      await other;
+      const late = await waiting;
+      expect(late.statusCode, late.body).toBe(409);
+      expect(late.json()).toMatchObject({ error: { code: 'PROMOTION_CODE_TAKEN', details: { promotionCode: code } } });
+      await h.em().execute('delete from promotions where code = ?', [code]);
+    }
+
     // Its own code, sent back, is not taken; a deleted promotion leaves its code free.
     expect((await call('PUT', `/${idOf(first)}`, { name: 'First', code: 'TAKEN' })).statusCode).toBe(200);
     await call('DELETE', `/${idOf(first)}`);

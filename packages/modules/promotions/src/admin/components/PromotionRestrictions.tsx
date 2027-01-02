@@ -14,6 +14,9 @@ export interface RestrictionsDraft extends PromotionLimits {
 export const hasOlderLimits = (limits: PromotionLimits): boolean =>
   limits.productId !== null || limits.categoryId !== null || limits.criteria.length > 0;
 
+/** Whether every one of `ids` has a name here. */
+const allNamed = (names: Names, ids: readonly string[]): boolean => names instanceof Map && ids.every((id) => names.has(id));
+
 type Criterion = PromotionLimits['criteria'][number];
 
 /**
@@ -83,13 +86,15 @@ export function PromotionRestrictions({
   const older = [
     ...(value.productId === null
       ? []
-      : [{ key: 'product', label: tp('edit.restrictions.product'), text: say('products', [value.productId]), remove: { productId: null } }]),
+      : [{ key: 'product', label: tp('edit.restrictions.product'), text: say('products', [value.productId]), fixed: false, remove: { productId: null } }]),
     ...(value.categoryId === null
       ? []
-      : [{ key: 'category', label: tp('edit.restrictions.category'), text: say('categories', [value.categoryId]), remove: { categoryId: null } }]),
+      : [{ key: 'category', label: tp('edit.restrictions.category'), text: say('categories', [value.categoryId]), fixed: false, remove: { categoryId: null } }]),
     ...value.criteria.map((criterion, index) => ({
       key: `criterion-${index}`,
       ...sayCriterion(criterion),
+      // An organization that has no name here is shown, not changed.
+      fixed: criterion.type === 'organization' && !allNamed(names.organizations, criterion.organizationIds),
       remove: { criteria: value.criteria.filter((_, other) => other !== index) },
     })),
   ];
@@ -115,11 +120,10 @@ export function PromotionRestrictions({
       ? { label: tp('edit.restrictions.nameNotLoaded'), hint: null }
       : { label: tp('edit.restrictions.unavailable'), hint: tp('edit.restrictions.unavailableHint') };
   };
-  const organization = unnamed(
-    'organizations',
-    value.organizationId,
-    organizations.options.some((option) => option.value === value.organizationId),
-  );
+  const organizationListed = organizations.options.some((option) => option.value === value.organizationId);
+  const organization = unnamed('organizations', value.organizationId, organizationListed);
+  const organizationFixed =
+    value.organizationId !== null && !organizationListed && !allNamed(names.organizations, [value.organizationId]);
   const group = unnamed('customerGroups', value.customerGroupId, false);
 
   return (
@@ -155,11 +159,11 @@ export function PromotionRestrictions({
             selectedLabel={organization.label}
             ariaDescribedBy={organization.hint === null ? undefined : `${id}-organization-hint`}
             clearable
-            disabled={disabled}
+            disabled={disabled || organizationFixed}
           />
           {organization.hint === null ? null : (
             <p id={`${id}-organization-hint`} className="text-xs text-muted-foreground">
-              {organization.hint}
+              {tp('edit.restrictions.organizationFixed')}
             </p>
           )}
         </div>
@@ -228,7 +232,7 @@ export function PromotionRestrictions({
                       </Badge>
                     )}
                   </div>
-                  {disabled ? null : (
+                  {disabled || limit.fixed ? null : (
                     <Button
                       type="button"
                       variant="outline"

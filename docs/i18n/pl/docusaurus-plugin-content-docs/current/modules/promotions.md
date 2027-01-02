@@ -47,15 +47,17 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   produktu, kategorii ani innych kryteriów: akcja czyta tylko regułę, a starszy
   rabat nigdy jej nie czyta.
 - **Daty** — początek i koniec, oba z godziną, w strefie czasowej domyślnego kanału
-  sprzedaży; formularz i lista podają jej nazwę. Promocja nie jest przypisana do
-  jednego kanału, więc jej daty też nie. Działa dokładnie od chwili początku do
+  sprzedaży, także gdy promocja jest przypisana do innego kanału; formularz i lista
+  podają jej nazwę. Działa dokładnie od chwili początku do
   chwili końca włącznie, a zaraz po niej przestaje: aby objąć cały ostatni dzień,
   wpisz 00:00 następnego dnia. Koniec, który nie jest późniejszy niż początek,
   zostaje odrzucony.
 - **Status** — lista pokazuje, na jakim etapie jest każda promocja, i można ją
   według tego filtrować: *Wyłączona*, gdy jest wyłączona, niezależnie od dat;
-  w pozostałych przypadkach *Zaplanowana* przed początkiem, *Zakończona* po końcu
-  i *Aktywna* pomiędzy nimi.
+  w pozostałych przypadkach *Zaplanowana* przed początkiem, *Zakończona* po końcu,
+  a pomiędzy nimi *Wykorzystana* od osiągnięcia łącznego limitu użyć i *Aktywna* do
+  tego momentu. Limit, który każdy kupon albo partia ma osobno, nie zmienia statusu
+  promocji na *Wykorzystana*.
 - **Ograniczenia** — poza regułą promocja może wymagać minimalnej wartości koszyka
   (towary z VAT, przed rabatami i bez dostawy, w walucie koszyka), jednej
   organizacji i jednej grupy klientów. Te trzy ograniczenia czyta każda promocja,
@@ -64,7 +66,7 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   usunąć; formularz informuje, gdy pomija je wybrana akcja albo darmowa dostawa.
   Nowe warunki tego rodzaju dodaje się do reguły. Rekord usunięty albo taki, do
   którego administrator nie ma dostępu, jest pokazany jako niedostępny, a zapis go
-  zachowuje.
+  zachowuje. Takiej organizacji nie można w formularzu zmienić ani usunąć.
 - **Powiązana zapisana reguła** — promocja utworzona przez API może wskazywać
   zapisaną regułę (`ruleId`). Formularz pokazuje tę regułę, a promocja zachowuje
   powiązanie, dopóki nie zmienisz reguły w formularzu. Gdy reguły nie da się
@@ -182,7 +184,7 @@ z kupującym porównuje je wywołujący.
 | --- | --- |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotions[/:id]` | Zarządzanie promocjami |
 | `GET /api/v1/admin/promotions?page=&pageSize=` | Jedna strona promocji według nazwy, z `meta: { page, pageSize, total }`; bez `pageSize` cała lista (issue #1664) |
-| `GET /api/v1/admin/promotions?status=` | Tylko promocje, które są teraz `scheduled`, `active`, `ended` albo `off`; każda promocja w odpowiedzi ma pole `status` |
+| `GET /api/v1/admin/promotions?status=` | Tylko promocje, które są teraz `scheduled`, `active`, `used_up`, `ended` albo `off`; każda promocja w odpowiedzi ma pole `status` |
 | `GET /api/v1/admin/promotions/time-zone` | Strefa czasowa, w której panel zapisuje daty promocji: strefa domyślnego kanału sprzedaży |
 | `GET /api/v1/admin/promotions/action-types` | Katalog akcji dla edytora |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Atrybuty, których można używać w promocjach |
@@ -296,7 +298,8 @@ Kupony w storefroncie realizuje się przez istniejące endpointy kuponu w koszyk
 
 - `promotions:read` — podgląd promocji, reguł, kuponów i statystyk.
 - `promotions:write` — tworzenie i edycja promocji i reguł, zarządzanie kuponami.
-  Wybór produktu w akcji wymaga też `catalog:read`.
+  Wybór produktu w akcji po nazwie wymaga też `catalog:read`; bez tego uprawnienia
+  formularz przyjmuje identyfikator produktu.
 - `promotions:delete` — usuwanie promocji i reguł.
 
 ## Wydajność

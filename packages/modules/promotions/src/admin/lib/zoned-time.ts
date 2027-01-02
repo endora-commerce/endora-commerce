@@ -1,3 +1,5 @@
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** The wall clock of `timeZone` at `at`, as the instant that reads the same in UTC. */
 function wallClock(at: number, timeZone: string): number {
   const parts = Object.fromEntries(
@@ -29,10 +31,13 @@ export function instantToField(iso: string | null, timeZone: string): string {
 /**
  * The instant a `datetime-local` value names in `timeZone`; `null` for an empty field. An hour the
  * clock skips in spring is moved past the gap; of an hour it repeats in autumn, the later is meant.
+ * Around a change the offsets of the day before and the day after each give an instant: the later one
+ * that reads as the value, or the later of both where neither does.
  */
 export function fieldToInstant(value: string, timeZone: string): string | null {
   const wall = Date.parse(`${value}Z`);
   if (Number.isNaN(wall)) return null;
-  const first = wall - (wallClock(wall, timeZone) - wall);
-  return new Date(wall - (wallClock(first, timeZone) - first)).toISOString();
+  const candidates = [wall - DAY_MS, wall + DAY_MS].map((near) => wall - (wallClock(near, timeZone) - near));
+  const exact = candidates.filter((at) => wallClock(at, timeZone) === wall);
+  return new Date(Math.max(...(exact.length > 0 ? exact : candidates))).toISOString();
 }

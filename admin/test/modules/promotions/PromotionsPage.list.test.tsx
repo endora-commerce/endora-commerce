@@ -107,6 +107,21 @@ describe('PromotionsPage (issue #1664)', () => {
     await waitFor(() => expect(listCalls().at(-1)!.get('page')).toBe('2'));
   });
 
+  it('says that the dates cannot be shown when the time zone did not come, and asks again on Retry', async () => {
+    answer([promotion(1, { validFrom: '2026-11-02T10:00:00.000Z' })]);
+    const served = api.get.getMockImplementation()!;
+    api.get.mockImplementation((path: string) =>
+      path.endsWith('/time-zone') ? Promise.reject(new Error('network')) : served(path),
+    );
+    render();
+    const notice = (await screen.findByText(promo['list.zoneFailed']!)).parentElement!;
+    expect(screen.getByText('Promo 1')).toBeInTheDocument();
+    api.get.mockImplementation(served);
+    await userEvent.click(within(notice).getByRole('button', { name: core['common.action.retry']! }));
+    expect(await screen.findByText(/Nov 2, 2026/)).toBeInTheDocument();
+    expect(screen.queryByText(promo['list.zoneFailed']!)).toBeNull();
+  });
+
   it('says what a promotion does in the admin language, never as a code', async () => {
     answer([
       promotion(1),
@@ -220,10 +235,10 @@ describe('PromotionsPage (issue #1664)', () => {
   // Issue #3990 — *Active: yes* stood beside a promotion that had ended and beside one still to start.
   it.each([false, true])('says where each promotion stands, on a phone too (mobile: %s)', async (mobile) => {
     setMobileViewport(mobile);
-    const statuses = ['scheduled', 'active', 'ended', 'off'];
+    const statuses = ['scheduled', 'active', 'used_up', 'ended', 'off'];
     answer(statuses.map((status, n) => promotion(n + 1, { status })));
     render();
-    await screen.findByText('Promo 4');
+    await screen.findByText('Promo 5');
     const filter = screen.getByRole('combobox', { name: promo['list.status.label']! });
     for (const status of statuses) {
       const shown = screen.getAllByText(promo[`list.status.${status}`]!).filter((node) => !filter.contains(node));

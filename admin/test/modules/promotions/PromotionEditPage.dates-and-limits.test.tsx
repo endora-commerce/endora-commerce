@@ -294,12 +294,32 @@ describe('the limits', () => {
     for (const field of ['organization', 'customerGroup']) {
       const picker = screen.getByLabelText(TEXT[`edit.restrictions.${field}`]!);
       await waitFor(() => expect(picker).toHaveValue(TEXT['edit.restrictions.unavailable']!));
-      expect(picker).toHaveAccessibleDescription(TEXT['edit.restrictions.unavailableHint']!);
+      expect(picker).toHaveAccessibleDescription(
+        TEXT[field === 'organization' ? 'edit.restrictions.organizationFixed' : 'edit.restrictions.unavailableHint']!,
+      );
     }
     fireEvent.change(screen.getByLabelText(CORE['promotions.field.description']!), { target: { value: 'New' } });
     const body = await saved();
     expect(body).not.toHaveProperty('organizationId');
     expect(body).not.toHaveProperty('customerGroupId');
+  });
+
+  it.each([
+    ['it has no name for', () => items([])],
+    ['whose name could not be read', () => Promise.reject(new Error('network'))],
+  ])('keeps an organization %s from being changed', async (_what, organizations) => {
+    await open(
+      { ...EVERY_LIMIT, criteria: [{ type: 'organization', organizationIds: [ORG] }, EVERY_LIMIT.criteria[1]] },
+      { 'rule-targets/organizations': organizations },
+    );
+    const picker = screen.getByLabelText(TEXT['edit.restrictions.organization']!);
+    await waitFor(() => expect(picker).not.toHaveValue(TEXT['edit.restrictions.loading']!));
+    expect(picker).toBeDisabled();
+    expect(within(picker.parentElement!).queryByRole('button', { name: CORE['common.combobox.clearSelection']! })).toBeNull();
+    // The product, the category and the attribute can go; the organizations of the older limit cannot.
+    const buttons = within(older()).getAllByRole('button');
+    expect(buttons).toHaveLength(3);
+    for (const button of buttons) expect(button).not.toHaveAccessibleName(expect.stringContaining(TEXT['edit.restrictions.organizations']!));
   });
 
   it('does not call a product deleted when its name could not be read', async () => {

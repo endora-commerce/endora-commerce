@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom';
 import { BadgePercent, Plus } from 'lucide-react';
 import { ApiError, apiClient, formatMoney, useAuth, formatNumber } from '@endora-commerce/admin-kit/lib';
-import { Badge, Button, EmptyState, Select } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, EmptyState, Select } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
   ListToolbar,
@@ -28,6 +28,7 @@ const MAX_PAGE_SIZE = 200;
 const STATUS_BADGE: Record<PromotionStatus, 'success' | 'warning' | 'secondary' | 'outline'> = {
   active: 'success',
   scheduled: 'warning',
+  used_up: 'secondary',
   ended: 'secondary',
   off: 'outline',
 };
@@ -49,7 +50,7 @@ export const PromotionsPage = (): ReactNode => {
   const { resetPage, syncTotal } = pager;
   const [status, setStatus] = useState<PromotionStatus | ''>('');
   const statusRef = useRef<HTMLSelectElement>(null);
-  const { timeZone } = usePromotionTimeZone();
+  const { timeZone, failed: zoneFailed, retry: retryZone } = usePromotionTimeZone();
   const [rows, setRows] = useState<AdminPromotion[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -238,6 +239,16 @@ export const PromotionsPage = (): ReactNode => {
         count={tp('list.count', { count: total })}
         pagination={pager.footer(total)}
       >
+        {zoneFailed ? (
+          <Alert variant="warning" className="mb-4">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              {tp('list.zoneFailed')}
+              <Button type="button" variant="outline" size="sm" onClick={retryZone}>
+                {t('common.action.retry')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <ResponsiveTable
           data={rows}
           keyExtractor={(p) => p.id}

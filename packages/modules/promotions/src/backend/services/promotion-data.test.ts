@@ -29,6 +29,7 @@ describe('promotionStatusAt', () => {
     ['off', { isActive: false, validUntil: before }],
     ['off', { isActive: false, validFrom: after }],
   ])('%s: %o', (status, promotion) => {
-    expect(promotionStatusAt(promotion, now)).toBe(status);
+    expect(promotionStatusAt(promotion, now, false)).toBe(status);
+    expect(promotionStatusAt(promotion, now, true)).toBe(status === 'active' ? 'used_up' : status);
   });
 });
