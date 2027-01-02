@@ -179,7 +179,9 @@ ręcznie.
 Niektórych zgłoszonych zwrotów nie da się po prostu zapisać. Każdy taki zwrot zostaje w płatności i
 pojawia się jako ostrzeżenie nad płatnościami w zakładce *Płatności i faktury* zamówienia: co zgłoszono, kiedy i
 co zrobić. Administratorzy z uprawnieniem `payments:read` dostają też wpis w dzwonku, który otwiera tę
-zakładkę. Na liście zamówień nie ma takiego filtra: lista należy do innego modułu, który musiałby
+zakładkę; wpis znika, gdy w płatności nie ma już nic do sprawdzenia. Administrator ograniczony do
+niektórych organizacji może dostać wpis o zamówieniu, którego nie może otworzyć: jego treść nie podaje ani
+zamówienia, ani kwoty. Na liście zamówień nie ma takiego filtra: lista należy do innego modułu, który musiałby
 pytać o płatności każdego pokazywanego zamówienia.
 
 | `reason` | Co się stało | Co zapisuje płatność |
@@ -200,8 +202,11 @@ sprawdzenia, a dziennik audytu mówi, kto je sprawdził. Nie zmienia to żadnej 
 panelowi dostaje zdanie ogólne. Podaj też `externalRefundId`, `reportedRefundedAmount` albo
 `reportedAt`, żeby powiadomienie wysłane dwa razy było jednym zgłoszeniem. Wszystkie zgłoszenia
 zostają w `refundAnomalies`, od najstarszego, ostatnie dwadzieścia; `refundAnomaly` to najnowsze.
-Moduł, który sam zapisuje tę listę, też niczego nie traci: nowe wpisy są dodawane do tych, które
-płatność już ma.
+Moduł, który sam prowadzi tę listę, zapisuje ją tak, jak ją odczytał, razem z `id`, i dodaje nowy wpis
+z jego `reportedAt` i `externalRefundId` operatora. Dodawane są tylko wpisy, których płatność jeszcze
+nie widziała: wpis usunięty przez limit nie wraca, a wpis listy bez `id`, czasu, kwoty i numeru zwrotu
+jest pomijany, gdy zgłoszenie z takim `reason` jest już znane. Powód, którego platforma nie zna, trafia
+do dziennika audytu jako `other`.
 
 ### O jaki zwrot można poprosić
 

@@ -23,7 +23,7 @@ import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { Payment } from '../entities/payment.entity.js';
-import { reportRefundAnomaly, withRefundAnomalies } from '../domain/refund-anomalies.js';
+import { refundReportsOf, reportRefundAnomaly, withRefundAnomalies } from '../domain/refund-anomalies.js';
 import type { RefundAnomalyAnnouncer } from './refund-anomaly-notifier.js';
 import { paymentsErrorCodes } from '../../manifest.js';
 /**
@@ -190,6 +190,13 @@ function settledDetails(payment: Payment, details: Record<string, unknown>): rea
   return written.added;
 }
 
+/** A settlement that is not applied writes none of its details, but a refund reported with them is kept. Answers the new ones. */
+function keepRefundReports(payment: Payment, details: Record<string, unknown> | undefined): readonly RefundAnomaly[] {
+  const written = withRefundAnomalies(payment.providerDetails, refundReportsOf(details));
+  if (written.added.length > 0) payment.providerDetails = { ...(payment.providerDetails ?? {}), ...written.details };
+  return written.added;
+}
+
 /** Whether the attempt already carries this very difference (a repeated notification). */
 function sameDifference(
   recorded: unknown,
@@ -337,8 +344,11 @@ export class ReceivePaymentHandler {
             { code: 'mark_failed', orderId: payment.orderId, paymentId: payment.id, status: payment.status },
           );
         }
+        const anomalies = keepRefundReports(payment, input.providerDetails);
+        if (anomalies.length > 0) await tx.flush();
         return {
           payment,
+          anomalies,
           orderStatus: null as string | null,
           idempotent: true,
           emit: false,
@@ -385,10 +395,12 @@ export class ReceivePaymentHandler {
             [SETTLEMENT_MISMATCH_KEY]: mismatch,
             [SETTLEMENT_MISMATCHES_KEY]: [...recorded, mismatch].slice(-SETTLEMENT_MISMATCHES_KEPT),
           };
-          await tx.flush();
         }
+        const anomalies = keepRefundReports(payment, input.providerDetails);
+        if (!repeat || anomalies.length > 0) await tx.flush();
         return {
           payment,
+          anomalies,
           orderStatus: null as string | null,
           idempotent: repeat,
           emit: false,
@@ -472,6 +484,8 @@ export class ReceivePaymentHandler {
       };
     });
 
+    await this.refundAnomalies?.announce(result.payment, result.anomalies);
+
     if (result.mismatch) {
       if (!result.idempotent) {
         this.log.warn(
@@ -497,8 +511,6 @@ export class ReceivePaymentHandler {
         settlementMismatch: result.mismatch,
       };
     }
-
-    if ('anomalies' in result) await this.refundAnomalies?.announce(result.payment, result.anomalies ?? []);
 
     if (result.refused) {
       this.log.warn(

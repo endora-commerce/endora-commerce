@@ -479,6 +479,7 @@ export function registerModule(ctx: ModuleContext): void {
       refundAnomalyCheck: new RefundAnomalyCheckService(
         lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
         () => ctx.cradle<PaymentsCradle>().commandBus,
+        refundAnomalyNotifier,
       ),
     });
     await registerPaymentsCustomerRoutes(app, {

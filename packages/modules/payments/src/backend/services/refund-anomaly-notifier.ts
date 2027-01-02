@@ -1,4 +1,6 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AdminNotificationRecordPort, RefundAnomaly } from '@endora-commerce/contracts';
+import { reasonForRecords } from '../domain/refund-anomalies.js';
 import type { Payment } from '../entities/payment.entity.js';
 
 /** What tells the staff of refund anomalies an attempt did not have before. */
@@ -43,10 +45,23 @@ export class RefundAnomalyNotifier implements RefundAnomalyAnnouncer {
         });
       } catch (error) {
         this.log.warn(
-          { paymentId: payment.id, orderId: payment.orderId, reason: anomaly.reason, error },
+          { paymentId: payment.id, orderId: payment.orderId, reason: reasonForRecords(anomaly.reason), error },
           'payments: the bell entry about a refund to check was not written; the order still shows it',
         );
       }
     }
+  }
+
+  /**
+   * Nothing of this payment is left to check: its entries go, for every administrator, with the
+   * caller's Command. An entry for all of them has a read mark per person and none for everyone.
+   */
+  async withdrawWithin(em: EntityManager, paymentId: string): Promise<void> {
+    await this.bell()?.removeBySubjectWithin(em, {
+      subjectType: 'payment',
+      subjectId: paymentId,
+      sourceModuleId: 'payments',
+      includeBroadcasts: true,
+    });
   }
 }

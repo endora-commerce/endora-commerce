@@ -319,8 +319,13 @@ export function unmatchedPaymentsOf(
  */
 export const REFUND_ANOMALY_KEY = 'refundAnomaly';
 /**
- * Every one of them, oldest first, the last twenty; the key above holds the latest. A module that keeps
- * the list itself may write it too: what the attempt already has stays, and only new entries are added.
+ * Every one of them, oldest first, the last twenty; the key above holds the latest.
+ *
+ * A module needs only the key above. One that keeps the list itself may write it too: the list as it
+ * read it, with the `id`s, plus its new entry, which should carry its `reportedAt` and the provider's
+ * `externalRefundId`. What the attempt already has stays, and only entries it has not seen are added:
+ * one that was dropped by the limit of twenty does not come back, and an entry of the list with no
+ * `id`, `reportedAt`, amount or reference is not added when a report with its `reason` is known.
  */
 export const REFUND_ANOMALIES_KEY = 'refundAnomalies';
 

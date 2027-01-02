@@ -191,7 +191,9 @@ operator checks the refund with the gateway and settles it by hand.
 Some reported refunds cannot simply be booked. Each of them is kept on the
 payment and shown as a warning above the payments in the order's *Payment & invoices* tab:
 what was reported, when, and what to do. Administrators with `payments:read`
-also get an entry in the bell that opens that tab. There is no filter for them
+also get an entry in the bell that opens that tab; it goes once the payment has
+nothing left to check. An administrator limited to some organizations may get the
+entry for an order they cannot open: its text names neither the order nor an amount. There is no filter for them
 in the order list: the list belongs to another module, which would have to ask
 for the payments of every order it shows.
 
@@ -215,8 +217,12 @@ required, and any text is allowed: one the panel does not know gets a general
 sentence. Give `externalRefundId`, `reportedRefundedAmount` or `reportedAt` as
 well, so that a notification sent twice is taken for one report. Every report is
 kept in `refundAnomalies`, oldest first, the last twenty; `refundAnomaly` is the
-latest. A module that writes that list itself loses nothing either: new entries
-are added to those the payment keeps.
+latest. A module that keeps the list itself writes it as it read it, with the
+`id`s, plus its new entry with its `reportedAt` and the provider's
+`externalRefundId`. Only entries the payment has not seen are added; one the limit
+dropped does not come back, and a list entry with no `id`, time, amount or
+reference is left out when a report with its `reason` is known. A reason the
+platform does not know is written to the audit log as `other`.
 
 ### What a refund may ask for
 

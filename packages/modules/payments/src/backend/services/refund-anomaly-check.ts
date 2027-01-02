@@ -2,19 +2,21 @@ import { LockMode } from '@mikro-orm/core';
 import { ERROR_CODES, isUuidShape, type OrderReadPort } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { checkRefundAnomaly } from '../domain/refund-anomalies.js';
+import { checkRefundAnomaly, reasonForRecords } from '../domain/refund-anomalies.js';
 import { Payment } from '../entities/payment.entity.js';
+import type { RefundAnomalyNotifier } from './refund-anomaly-notifier.js';
 
 /**
  * Issue #4036 — a member of staff compared a reported refund with the provider and marks it as
  * checked: it is no longer shown as open, and it stays on the payment. Nothing else about the payment
- * changes. Who did it, and when, is the audit entry's; it names ids and the reason, and no amount
- * (`specs/conventions/audit-state.md`).
+ * changes. Who did it, and when, is the audit entry's; it names ids and a known
+ * reason, and neither an amount nor a module's own text (`specs/conventions/audit-state.md`).
  */
 export class RefundAnomalyCheckService {
   constructor(
     private readonly orderRead: OrderReadPort,
     private readonly commandBus: () => CommandBus,
+    private readonly notifier: Pick<RefundAnomalyNotifier, 'withdrawWithin'>,
   ) {}
 
   async check(orderId: string, paymentId: string, anomalyId: string): Promise<Payment> {
@@ -38,7 +40,8 @@ export class RefundAnomalyCheckService {
         if (!checked.changed) return { result: payment, skipAudit: true };
         payment.providerDetails = checked.details;
         await em.flush();
-        const state = { refundAnomalyId: anomalyId, reason: checked.anomaly.reason };
+        if (checked.open === 0) await this.notifier.withdrawWithin(em, payment.id);
+        const state = { refundAnomalyId: checked.anomaly.id, reason: reasonForRecords(checked.anomaly.reason) };
         return { result: payment, before: { ...state, checked: false }, after: { ...state, checked: true } };
       },
     });

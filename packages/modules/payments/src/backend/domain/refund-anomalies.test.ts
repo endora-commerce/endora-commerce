@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { refundAnomaliesOf } from '@endora-commerce/contracts';
-import { checkRefundAnomaly, withRefundAnomalies } from './refund-anomalies.js';
+import { checkRefundAnomaly, reasonForRecords, withRefundAnomalies } from './refund-anomalies.js';
 
 /** Issue #4036 — what an attempt keeps of the refunds that were reported and could not simply be booked. */
 const FAILED = { reason: 'refund_failed_after_issue', externalRefundId: 're_1' };
@@ -77,6 +77,44 @@ describe('refund anomalies of a payment', () => {
     const kept = refundAnomaliesOf(details);
     expect(kept).toHaveLength(20);
     expect([kept[0]!.externalRefundId, kept[19]!.externalRefundId]).toEqual(['re_6', 're_25']);
+  });
+
+  it('does not bring back what the limit dropped, from a list a module keeps or from a repeat', () => {
+    let details: Details = {};
+    const all: Details[] = [];
+    for (let n = 1; n <= 23; n += 1) {
+      const report = { reason: 'acme', reportedAt: new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString() };
+      details = write(details, { refundAnomaly: report });
+      all.push({ ...refundAnomaliesOf(details).at(-1)! });
+    }
+    // With the ids as it read them, with the time alone, and the oldest one on its own.
+    expect(withRefundAnomalies(details, { refundAnomalies: all.map(({ id }) => ({ id, reason: 'acme' })) }).added).toEqual([]);
+    expect(withRefundAnomalies(details, { refundAnomalies: all.map(({ reportedAt }) => ({ reason: 'acme', reportedAt })) }).added).toEqual([]);
+    expect(withRefundAnomalies(details, { refundAnomaly: { reason: 'acme', reportedAt: all[0]!['reportedAt'] } }).added).toEqual([]);
+    // Neither a later write nor a module's own value for it makes it forget.
+    const later = write(write(details, { refundAnomaliesForgotten: [] }), { alias: 'A1' });
+    expect(withRefundAnomalies(later, { refundAnomalies: all }).added).toEqual([]);
+    expect(JSON.stringify(later['refundAnomaliesForgotten'])).not.toContain('acme');
+  });
+
+  it('adds no list entry that nothing tells apart from a known one, and adds a first one once', () => {
+    const list = [{ reason: 'acme' }];
+    const first = withRefundAnomalies(null, { refundAnomaly: list[0], refundAnomalies: list });
+    expect(first.added).toHaveLength(1);
+    for (let n = 0; n < 3; n += 1) {
+      expect(withRefundAnomalies(first.details, { refundAnomaly: list[0], refundAnomalies: list }).added).toEqual([]);
+    }
+    expect(withRefundAnomalies(first.details, { refundAnomalies: [...list, { reason: 'acme', externalRefundId: 're_7' }] }).added).toHaveLength(1);
+  });
+
+  it('tells two reports of the same moment apart by their reason', () => {
+    const at = '2026-12-08T10:00:00.000Z';
+    const legacy = { refundAnomaly: { reason: 'a', reportedAt: at } };
+    expect(withRefundAnomalies(legacy, { refundAnomaly: { reason: 'b', reportedAt: at } }).added).toHaveLength(1);
+  });
+
+  it('records a known reason, and never the text of a module', () => {
+    expect([reasonForRecords('refund_amount_missing'), reasonForRecords('Jan Kowalski asked twice')]).toEqual(['refund_amount_missing', 'other']);
   });
 
   it('shows a value of another shape as a report without a known reason', () => {

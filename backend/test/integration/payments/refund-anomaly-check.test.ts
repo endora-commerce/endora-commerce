@@ -99,11 +99,12 @@ describe('a reported refund to check', () => {
     const entries = () => h.em().fork().find(AuditLogEntry, { objectType: 'payment', objectId: paymentId, action: 'payment.check_refund_anomaly' });
     expect(await entries()).toMatchObject([
       {
-        stateBefore: { refundAnomalyId: anomaly!.id, reason: 'acme_chargeback', checked: false },
-        stateAfter: { refundAnomalyId: anomaly!.id, reason: 'acme_chargeback', checked: true },
+        stateBefore: { refundAnomalyId: anomaly!.id, reason: 'other', checked: false },
+        stateAfter: { refundAnomalyId: anomaly!.id, reason: 'other', checked: true },
       },
     ]);
-    expect(JSON.stringify(await entries())).not.toContain('77.77');
+    // Neither the amount nor the module's own reason, which is free text.
+    expect(JSON.stringify(await entries())).not.toMatch(/77\.77|acme/);
 
     // A second press, and the report repeated by the provider, change nothing.
     const first = (await shown())[0]!.checkedAt;
@@ -132,6 +133,30 @@ describe('a reported refund to check', () => {
     expect(all.map((entry) => entry.externalRefundId).sort()).toEqual([null, 're_1', 're_2', 're_3'].sort());
     expect(all.find((entry) => entry.id === anomaly!.id)!.checkedAt).not.toBeNull();
     expect(await bell()).toHaveLength(4);
+  });
+
+  it('takes the bell entries away with the last open report, and not before', async () => {
+    for (const n of [1, 2]) await references().mergeProviderDetails(paymentId, { refundAnomaly: { reason: 'refund_amount_missing', externalRefundId: `re_${n}` } });
+    const [first, second] = await shown();
+    await check(first!.id);
+    expect(await bell()).toHaveLength(2);
+    await check(second!.id);
+    expect(await bell()).toEqual([]);
+  });
+
+  it('keeps one that comes with a settlement that is not applied', async () => {
+    const report = (n: number) => ({ refundAnomaly: { reason: 'refund_failed_after_issue', externalRefundId: `re_${n}` }, session: 'not-kept' });
+    // Paid already.
+    expect(await receive().receive({ paymentId, outcome: 'success', providerDetails: report(1) })).toMatchObject({ idempotent: true });
+    // The amount differs, told twice.
+    await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { status: 'awaiting_payment' });
+    for (const n of [2, 3]) {
+      const answer = await receive().receive({ paymentId, outcome: 'success', amount: 1.11, currency: 'PLN', providerDetails: report(n) });
+      expect(answer).toMatchObject({ status: 'awaiting_payment', idempotent: n === 3, settlementMismatch: { notifiedAmount: '1.11' } });
+    }
+    expect((await shown()).map((entry) => entry.externalRefundId)).toEqual(['re_1', 're_2', 're_3']);
+    expect(await bell()).toHaveLength(3);
+    expect((await payment()).providerDetails).not.toHaveProperty('session');
   });
 
   it('refuses a report the payment does not keep, and a payment of another order', async () => {
