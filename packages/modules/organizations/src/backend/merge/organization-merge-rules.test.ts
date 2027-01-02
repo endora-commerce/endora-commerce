@@ -63,6 +63,13 @@ describe('organizationMergeRefusals', () => {
     ]);
   });
 
+  it('refuses it when the two ids differ in letter case only', () => {
+    const id = 'abcdef00-0000-4000-8000-00000000000a';
+    expect(organizationMergeRefusals(org(id), org(id), { survivorId: id, loserId: id.toUpperCase() }).map((r) => r.code)).toEqual([
+      'RECORD_MERGE_SAME_RECORD',
+    ]);
+  });
+
   it.each([
     ['a missing survivor', null, org(L)],
     ['a missing loser', org(S), null],

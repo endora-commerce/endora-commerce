@@ -54,6 +54,14 @@ function productLabel(t: Translate, item: StockSettlementItem): string {
 }
 
 /**
+ * What tells the line's article apart: a variant's line its variant's SKU — never the product's, which
+ * every variant shares and which would read as the line's own — and any other line the product's.
+ */
+function skuLabel(t: Translate, item: StockSettlementItem): string | null {
+  return item.variantId === null ? item.productSku : (item.variantSku ?? t('stockSettlement.unknownVariant'));
+}
+
+/**
  * Issue #3898, part 3 — a settlement's lines, a page at a time.
  *
  * `mode="all"` filters by outcome and by reason. `mode="listed"` shows the lines left to the operator:
@@ -276,12 +284,14 @@ export function SettlementItems({
             <TableBody>
               {items.map((item) => {
                 const product = productLabel(t, item);
+                const sku = skuLabel(t, item);
+                const named = item.variantId === null ? product : `${product}, ${sku}`;
                 return (
                   <TableRow key={item.id}>
                     {confirmable ? (
                       <TableCell>
                         <Checkbox
-                          aria-label={t('stockSettlement.listed.select', { product })}
+                          aria-label={t('stockSettlement.listed.select', { product: named })}
                           checked={selected.has(item.id)}
                           onChange={(): void => toggle(item.id)}
                         />
@@ -290,7 +300,7 @@ export function SettlementItems({
                     <TableCell>
                       <span className="grid">
                         <span>{product}</span>
-                        {item.productSku ? <span className="text-xs text-muted-foreground">{item.productSku}</span> : null}
+                        {sku ? <span className="text-xs text-muted-foreground">{sku}</span> : null}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -320,7 +330,7 @@ export function SettlementItems({
                           variant="ghost"
                           size="icon"
                           className="pointer-coarse:size-11"
-                          aria-label={t('stockSettlement.listed.confirmOne', { product })}
+                          aria-label={t('stockSettlement.listed.confirmOne', { product: named })}
                           aria-disabled={busy || undefined}
                           onClick={(): void => {
                             if (!busy) void confirm([item.id]);

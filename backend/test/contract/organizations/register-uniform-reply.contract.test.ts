@@ -84,6 +84,58 @@ describe('POST /api/v1/organizations/register — one reply for every tax ID', (
     await teardownBackendServer(h);
   });
 
+  describe('a request with a value that is not valid', () => {
+    const invalid: Array<[string, (payload: ReturnType<typeof body>) => object, number]> = [
+      [
+        'a tax ID with a wrong check digit',
+        (p) => ({ ...p, organization: { ...p.organization, taxId: 'PL0000000001' } }),
+        422,
+      ],
+      [
+        'a custom field of the organization that is not open for input',
+        (p) => ({ ...p, organization: { ...p.organization, customFieldValues: { not_a_field: 'x' } } }),
+        422,
+      ],
+      [
+        'a custom field of the first user that is not open for input',
+        (p) => ({ ...p, firstUser: { ...p.firstUser, customFieldValues: { not_a_field: 'x' } } }),
+        422,
+      ],
+      [
+        'a country that does not exist',
+        (p) => ({
+          ...p,
+          organization: { ...p.organization, registeredAddress: { ...p.organization.registeredAddress, country: 'XX' } },
+        }),
+        409,
+      ],
+      ['a password that is too short', (p) => ({ ...p, firstUser: { ...p.firstUser, password: 'short' } }), 400],
+      ['a missing company name', (p) => ({ ...p, organization: { ...p.organization, name: '' } }), 400],
+    ];
+
+    it.each(invalid)('is refused alike for a taken and a free e-mail address: %s', async (_what, spoil, status) => {
+      const holder = body(freeTaxId());
+      expect((await register(holder)).statusCode).toBe(202);
+      const payload = body(freeTaxId());
+      const send = (email: string) =>
+        h.app.inject({
+          method: 'POST',
+          url: REGISTER,
+          headers: { 'x-request-id': 'register-invalid' },
+          payload: spoil({ ...payload, firstUser: { ...payload.firstUser, email } }),
+        });
+
+      const free = await send(payload.firstUser.email);
+      const taken = await send(holder.firstUser.email);
+
+      expect(free.statusCode, free.body).toBe(status);
+      expect(taken.statusCode, taken.body).toBe(status);
+      expect(taken.body).toBe(free.body);
+      expect(stableHeaders(taken)).toEqual(stableHeaders(free));
+      expect(await accountsWith(payload.firstUser.email)).toBe('0');
+    });
+  });
+
   describe('when the store does not let registrants join an existing company', () => {
     beforeAll(async () => setPolicy('refuse'));
 

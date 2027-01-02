@@ -63,7 +63,7 @@ export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse
   const words =
     (language: TranslationLanguage, labels: Readonly<Record<string, string>> | null | undefined): Words =>
     (key, params) =>
-      printedLabel(labels, prose.translate, key, language, params);
+      printedLabel(labels, prose.translate, key, language, params, { channel: note.salesChannelId ?? null });
   const inBoth = async (compose: (text: Words) => Promise<string>): Promise<Text> => [
     await compose(words(languages.primary, prose.labels?.primary)),
     languages.secondary === null ? null : await compose(words(languages.secondary, prose.labels?.secondary)),

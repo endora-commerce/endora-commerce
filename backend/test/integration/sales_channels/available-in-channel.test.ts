@@ -121,6 +121,13 @@ describe('membership: which entities are offered in a channel', () => {
         expect((await svc.filterEntityIdsAvailableInChannel(b.id, entityType, all)).sort()).toEqual(
           [onB, onBoth, unbound].sort(),
         );
+        // Asked in the other letter case the answer is the same; an id in another form is offered nowhere.
+        const upper = all.map((id) => id.toUpperCase());
+        expect((await svc.filterEntityIdsAvailableInChannel(a.id, entityType, upper)).sort()).toEqual(
+          [onA, onBoth, unbound].map((id) => id.toUpperCase()).sort(),
+        );
+        const bare = all.map((id) => id.replaceAll('-', ''));
+        expect(await svc.filterEntityIdsAvailableInChannel(a.id, entityType, bare)).toEqual([]);
         // The plain bridge read is unchanged by the declaration: bound, or not.
         expect((await svc.filterEntityIdsInChannel(a.id, entityType, all)).sort()).toEqual(
           [onA, onBoth].sort(),

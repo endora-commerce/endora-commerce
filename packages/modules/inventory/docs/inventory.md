@@ -46,7 +46,7 @@ Nine keys under the `inventory` group:
 | `inventory.global_threshold_high` | number | `100` | Cumulative on-hand at-or-above which a product is "high stock" |
 | `inventory.global_threshold_medium` | number | `20` | At-or-above for "medium" |
 | `inventory.global_threshold_low` | number | `1` | At-or-above for "low"; below is out-of-stock |
-| `inventory.low_stock_alert_recipient_email` | string | `''` | Empty falls back to env `INVENTORY_LOW_STOCK_RECIPIENT` |
+| `inventory.low_stock_alert_recipient_email` | string | `''` | The default sales channel's value counts for every channel. Empty falls back to env `INVENTORY_LOW_STOCK_RECIPIENT` |
 | `inventory.allow_negative_stock` | boolean | `false` | The global backorder gate, per sales channel: while `false`, no product accepts an order below its available stock whatever its `backorderEnabled` flag |
 
 ## Public surface
@@ -411,7 +411,9 @@ and response shapes.
 
 ## Notify-when-available
 
-The customer subscribes through either `POST /api/v1/catalog/products/:id/notify-when-available` (signed-in customers; their account's e-mail address is used) or `POST /api/v1/storefront/inventory/notify-when-available` (anonymous or signed-in; the e-mail address is supplied in the body). Subscription is refused with `PRODUCT_UNMANAGED_STOCK` when the product has opted out of stock tracking, and idempotent re-subscribes return the existing row.
+The customer subscribes through either `POST /api/v1/catalog/products/:id/notify-when-available` (signed-in customers; their account's e-mail address is used) or `POST /api/v1/storefront/inventory/notify-when-available` (anonymous or signed-in; the e-mail address is supplied in the body). Subscription is refused with `PRODUCT_UNMANAGED_STOCK` when the product has opted out of stock tracking, and asking again leaves the earlier request as it is.
+
+Both routes answer `202` with the product, the variant (or `null`) and the code of the sales channel of the request (`productId`, `variantId`, `salesChannelCode`). The answer is the same whether or not the address had asked before.
 
 A request is accepted while an order can take none of the product: by the same pieces, in the same warehouses, as the shop's stock answer for that channel and Organization. So every product whose page offers *Notify me* accepts one.
 
