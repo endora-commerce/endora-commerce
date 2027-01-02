@@ -266,7 +266,10 @@ describe('projects dictionaries — concurrent writes (#453)', () => {
       }
     });
 
-    it('a delete waits behind a Stage write that holds the Role, then finds it in use', async () => {
+    it.each([
+      ['as stored', (id: string) => id],
+      ['in the other letter case', (id: string) => id.toUpperCase()],
+    ])('a delete waits behind a Stage write that holds the Role, then finds it in use: the id %s', async (_name, spelled) => {
       const roleId = await freshRole();
       const { stageId } = await freshStage();
       // The Stage write, played by hand: it holds the Role's lock shared and has
@@ -281,7 +284,7 @@ describe('projects dictionaries — concurrent writes (#453)', () => {
           stageId,
         ]);
 
-        const deleting = tracked(deleteRole(roleId));
+        const deleting = tracked(deleteRole(spelled(roleId)));
         await pause();
         expect(deleting.settled(), 'the delete did not wait for the Stage write').toBe(false);
         await other.commit();

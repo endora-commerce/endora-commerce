@@ -30,6 +30,7 @@ import {
   withChannelOrderRules,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import { representativeKeptOnResubmit } from './resubmit-representative.js';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { quoteVisibilityWhere, type QuoteVisibility } from './quote-visibility.js';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -41,6 +42,7 @@ import {
   makeBuyerPatchDraftCommand,
   makeBuyerRespondToRevisionCommand,
   makeBuyerResubmitQuoteRequestCommand,
+  type QuoteRequestBuyerCreateInput,
   type QuoteRequestBuyerCommandDeps,
   type QuoteRequestDraftRewrite,
   type QuoteRequestBuyerLine,
@@ -813,16 +815,18 @@ export class RfqService {
     // commit together, or none of them does
     // (`specs/179-rfq-and-customer-notifications/` FR-001); `rfq.created.v1`
     // is announced on the commit.
+    const customer = { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId };
+    // Only somebody the rule narrows: whoever sees every quote anyway leaves the request the
+    // customer's alone, so `crm` keeps giving its Opportunity to the Organization's owner.
+    const createdByAdminUserId = (await this.deps.quoteVisibility.current())?.adminUserId ?? null;
     const rfq = await this.deps.commandBus.run(
       makeBuyerCreateQuoteRequestCommand(
-        this.#buyerCommandDeps(),
+        await this.#buyerCommandDeps('submitted', { customer, salesChannelId, createdByAdminUserId }),
         {
-          customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
+          customer,
           salesChannelId,
           currency: lineCurrency,
-          // Only somebody the rule narrows: whoever sees every quote anyway leaves the request the
-          // customer's alone, so `crm` keeps giving its Opportunity to the Organization's owner.
-          createdByAdminUserId: (await this.deps.quoteVisibility.current())?.adminUserId ?? null,
+          createdByAdminUserId,
           headerNote: input.headerNote ?? null,
           lines,
         },
@@ -1169,9 +1173,10 @@ export class RfqService {
     // A re-submitted request is numbered like any other, never with the
     // entity's `QR-<uuid>` placeholder; it and everything naming it commit
     // together (FR-001). The source request is not written.
+    const customer = { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId };
     const newRfq = await this.deps.commandBus.run(
-      makeBuyerResubmitQuoteRequestCommand(this.#buyerCommandDeps(), {
-        customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
+      makeBuyerResubmitQuoteRequestCommand(await this.#buyerCommandDeps('resubmitted', { customer, salesChannelId }, sourceRfq), {
+        customer,
         salesChannelId,
         // `specs/199-quote-request-parties/` FR-020 — the source request's stored currency.
         currency: sourceRfq.currency,
@@ -1198,16 +1203,39 @@ export class RfqService {
     return this.serializeFull(this.deps.emFactory(), newRfq, this.customerReader(ctx));
   }
 
-  /** What the buyer's two submission Commands write through (issue #1906). */
-  #buyerCommandDeps(): QuoteRequestBuyerCommandDeps {
+  /**
+   * What the buyer's two submission Commands write through (issue #1906), read
+   * before their transaction opens: the number's prefix and suffix, the parties,
+   * the representative kept from the request submitted again and who is told. With the transaction open each of these would take a second
+   * connection, and as many submissions at once as the pool has connections
+   * would wait for each other.
+   */
+  async #buyerCommandDeps(
+    change: 'submitted' | 'resubmitted',
+    input: Pick<QuoteRequestBuyerCreateInput, 'customer' | 'salesChannelId' | 'createdByAdminUserId'>,
+    /** The request submitted again, whose representative the new one may keep. */
+    source?: Pick<QuoteRequest, 'organizationId' | 'assignedAdminUserId'>,
+  ): Promise<QuoteRequestBuyerCommandDeps> {
+    const { customer } = input;
+    const parties = await this.deps.partyCandidates.resolve(customer.organizationId, input.salesChannelId);
+    const drawBusinessId = await this.deps.businessId?.prepare();
+    const keptRepresentative =
+      source?.organizationId === customer.organizationId ? await representativeKeptOnResubmit(this.deps, source) : null;
+    const notificationSides = await this.deps.notificationService.sidesOf(change, {
+      ...customer,
+      createdByAdminUserId: input.createdByAdminUserId ?? null,
+      assignedAdminUserId: keptRepresentative,
+    });
     return {
-      generateBusinessId: (within) => this.generateBusinessId(within),
+      generateBusinessId: async (within) => drawBusinessId?.(within),
       revisionService: this.deps.revisionService,
       eventService: this.deps.eventService,
       notificationService: this.deps.notificationService,
       assigneeEligibility: this.deps.assigneeEligibility,
       salesRepAssignment: this.deps.salesRepAssignment,
-      partyCandidates: this.deps.partyCandidates,
+      partyCandidates: { resolve: async () => parties },
+      keptRepresentative,
+      notificationSides,
     };
   }
 

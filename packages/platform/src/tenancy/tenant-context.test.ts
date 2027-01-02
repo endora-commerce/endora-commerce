@@ -293,18 +293,18 @@ describe('rule-scoped visibility', () => {
   it('platform admin sees every rule', async () => {
     const ctx = resolveTenantContext({ kind: 'admin', adminUserId: 'a' }, { allowAll: true });
     await runWithTenantContext(ctx, async () => {
-      expect(await ruleInScope(['org-B'])).toBe(true);
+      expect(await ruleInScope(['30000000-0000-4000-8000-00000000000b'])).toBe(true);
     });
   });
 
   it('scoped admin sees a rule only if it targets an assigned org (or targets none)', async () => {
     const ctx = resolveTenantContext(
       { kind: 'admin', adminUserId: 'a' },
-      { allowAll: false, allowedOrganizationIds: ['org-A'] },
+      { allowAll: false, allowedOrganizationIds: ['10000000-0000-4000-8000-00000000000a'] },
     );
     await runWithTenantContext(ctx, async () => {
-      expect(await ruleInScope(['org-B'])).toBe(false);
-      expect(await ruleInScope(['org-A', 'org-B'])).toBe(true);
+      expect(await ruleInScope(['30000000-0000-4000-8000-00000000000b'])).toBe(false);
+      expect(await ruleInScope(['10000000-0000-4000-8000-00000000000a', '30000000-0000-4000-8000-00000000000b'])).toBe(true);
       expect(await ruleInScope([])).toBe(true);
     });
   });
