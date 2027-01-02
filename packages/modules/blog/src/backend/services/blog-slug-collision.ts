@@ -121,7 +121,7 @@ export async function assertSlugAvailable(
  * 8 bytes interpreted as a signed bigint (Postgres `bigint` range).
  */
 function advisoryLockKeyFor(channelId: string, slug: string): string {
-  const digest = createHash('sha256').update(`blog-slug:${channelId}:${slug}`).digest();
+  const digest = createHash('sha256').update(`blog-slug:${channelId.toLowerCase()}:${slug}`).digest();
   // Take the first 8 bytes as a 64-bit big-endian integer; force the
   // sign bit so the value fits in Postgres's signed bigint range. The
   // exact mapping doesn't matter — we just need a stable bigint.

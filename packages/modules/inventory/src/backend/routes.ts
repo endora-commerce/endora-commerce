@@ -11,13 +11,14 @@ import {
   type ChannelWarehouse,
   type CustomerAccountReadPort,
   type InventoryDisplayMode,
+  type NotifyWhenAvailableResponse,
   type StorefrontProductStock,
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AvailabilityNotificationService } from './services/availability-notification-service.js';
 import type { StockLevelService } from './services/stock-level-service.js';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
-import { getResolvedChannel } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { productAudienceOf } from '@endora-commerce/platform/http';
 import { resolveDisplayBand } from './services/display-band-resolver.js';
 import { resolveThresholds } from './services/threshold-resolver.js';
@@ -54,6 +55,15 @@ export interface InventoryRoutesDeps {
   settingsService?: SettingsReadPort;
   /** {@link InventoryStockReadPort.listOrderWarehouses} for the caller's organization (issue #3840). */
   listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => Promise<ChannelWarehouse[]>;
+}
+
+/**
+ * The confirmation of a back-in-stock request, built from the request alone:
+ * the stored row may be somebody else's earlier request, and the answer must
+ * not say that there was one.
+ */
+function notifyConfirmation(productId: string, variantId: string | null | undefined): NotifyWhenAvailableResponse {
+  return { productId, variantId: variantId ?? null, salesChannelCode: currentSalesChannel()?.code ?? null };
 }
 
 export async function registerInventoryRoutes(
@@ -96,7 +106,7 @@ export async function registerInventoryRoutes(
           error: { code: 'FORBIDDEN', message: 'Unknown customer account', requestId: request.id },
         };
       }
-      const subscription = await availabilityService.subscribe({
+      await availabilityService.subscribe({
         customerAccountId: ctx.customerAccountId,
         email: customerAccount.email,
         productId: request.params.id,
@@ -110,12 +120,7 @@ export async function registerInventoryRoutes(
         languageTag: channelLanguageOf(request),
       });
       reply.status(202);
-      return {
-        data: {
-          subscriptionId: subscription.id,
-          requestedAt: subscription.requestedAt.toISOString(),
-        },
-      };
+      return { data: notifyConfirmation(request.params.id, body.variantId) };
     },
   );
 
@@ -147,7 +152,7 @@ export async function registerInventoryRoutes(
       } catch {
         customerAccountId = null;
       }
-      const subscription = await availabilityService.subscribe({
+      await availabilityService.subscribe({
         productId: body.productId,
         email: body.email,
         variantId: body.variantId ?? null,
@@ -163,12 +168,7 @@ export async function registerInventoryRoutes(
         languageTag: channelLanguageOf(request),
       });
       reply.status(202);
-      return {
-        data: {
-          subscriptionId: subscription.id,
-          requestedAt: subscription.requestedAt.toISOString(),
-        },
-      };
+      return { data: notifyConfirmation(body.productId, body.variantId) };
     },
   );
 
