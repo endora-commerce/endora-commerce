@@ -157,7 +157,9 @@ Dwie listy wyboru statusu zamówienia podają statusy skonfigurowane dla zamówi
 kolejności cyklu życia zamówienia i pod nazwami, jakie sklep nadał im w języku panelu — także
 statusy dodane przez sklep — a lista metod tak samo nazywa statusy każdej metody. Formularz mówi to
 jednym zdaniem: stan magazynowy, kredyt kupiecki i termin na odstąpienie od umowy zależą od
-statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia.
+statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia. Do anulowania
+zamówienia używaj wbudowanego statusu *Anulowane*: własny status nie zwalnia stanu magazynowego ani
+kredytu kupieckiego, a klient nadal może zostać poproszony o zapłatę.
 
 - **Zapis sprawdza względem tej listy to, co zmienia.** Status wysłany i różny od zapisanego musi
   być statusem sklepu; w przeciwnym razie zapis zostaje odrzucony odpowiedzią

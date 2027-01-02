@@ -171,7 +171,9 @@ The two order-status pickers offer the statuses configured for orders in this sh
 lifecycle order and under the names the shop gives them in the admin's language — a status the
 shop added included — and the list of methods names each method's statuses the same way. The
 form says it in one sentence: stock, credit and the withdrawal period follow the sent,
-completed and cancelled statuses, so a status of your own does not trigger them.
+completed and cancelled statuses, so a status of your own does not trigger them. To cancel an
+order, use the built-in *Cancelled* status: a status of your own does not release stock or credit,
+and the customer can still be asked to pay.
 
 - **A save checks what it changes against that list.** A status sent that differs from the
   stored one must be one the shop has; otherwise the save is refused with
