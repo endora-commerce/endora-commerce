@@ -1,5 +1,832 @@
 # @endora-commerce/mod-orders
 
+## 0.118.0
+
+### Minor Changes
+
+- 80431b0: **Breaking.** `orderCommandPort.place`, and the deprecated `orderPlacementPort.placeOrder` that runs it, refuse an administrator who is not impersonating a customer with `403 FORBIDDEN`. A job that acts for an administrator (`withSystemScopeActingFor`) is refused as well, and naming the administrator in `impersonatorAdminUserId` does not lift the refusal. The method places whatever the basket holds and never checked the lines against the administrator's product visibility. Code of your own that places this way moves to `POST /api/v1/admin/orders`, which checks each line, or runs in an impersonation session of the customer. Buyers, API keys and workers under `withSystemScope` place as before (#2389).
+
+  `CartWritePort` now states what its caller owes: a module that writes basket lines for an administrator checks them first with `adminProductVisibilityPort.assertLinesInCategory`. The port itself refuses nobody, as before.
+
+- 5a03445: An order line records the product's name in every language of the order's sales channel, as it stood when the order was placed (`order_items.product_names`, `OrderItemRecord.productNames`, optional). So do the packaging unit (`packagingUnitSnapshot.names`) and the payment method (`paymentMethodSnapshot.names`). A line placed before this holds `null` and keeps its one name.
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- 901c115: `POST /api/v1/orders` takes an optional `extensions` and hands it to the `order.place` command hooks, each present hook module receiving its own module's slice inside the placement (#2681). A key no present hook module on `order.place` takes is refused with `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written, the basket intact; a body without `extensions` is placed exactly as before. The buyer writes these values: a hook on `order.place` parses its slice with its own schema and takes nothing in it as a price, a permission or the id of another organization. Who placed the order is still decided from the signed-in actor, never from the body.
+- 55f63ea: A return's settlement that failed half-way is finished with what it decided, and never pays twice (issue #2903).
+
+  - `returns` stores what a refund or credit settlement decided on the case right before its money moves. A retry repeats it: the same amounts, documents and day. Other choices are refused with `409 RETURN_SETTLEMENT_DECIDED`. Until it is finished, the order's other cases, the case's own changes and the workflow step it needs are refused with `409 RETURN_SETTLEMENT_UNFINISHED`. A stored decision that cannot be read is refused with `409 RETURN_SETTLEMENT_DECISION_UNREADABLE`.
+  - A case an earlier version left behind is finished with the amounts of the corrective invoice it issued, or as the refund or credit it recorded.
+  - While a module that would know of such an attempt is switched off, a case filed before the upgrade is settled only on the operator's statement that nothing was done (`nothingDoneEarlier`, else `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`), which the audit log records.
+  - The case page shows a started settlement read-only, says whether the refund may already have gone out, and offers _Finish the settlement_. The settlement read carries it as `decision`.
+  - `invoices` refuses an order's first VAT invoice while a return of it is being settled, with `409 INVOICE_RETURN_UNFINISHED`. An automatic invoice waits and is issued by itself once the return is finished; the order page and `GET /api/v1/admin/orders/:orderId/deferred-invoice` show the wait, and why it is still not issued once the return is finished. Its sale date is the day it was due.
+  - `contracts` adds the five error codes, `unfinishedSettlementReadPort`, `settlementDecisionViewSchema` and `deferredInvoiceSchema`.
+  - `payments` records a gateway refund also when the order has no paid payment row, so a retry with the same key is recognised. It is still not capped.
+
+- facefdb: An order marked _refunded_ by mistake can be put right. The order page has _Withdraw the refunded mark_ for whoever may set it (`orders:write`): the order is paid again, the audit log records who did it (`order.refund_mark_withdraw`), and `order.payment_status_changed.v1` is announced with `from: refunded`, `to: paid`. A handler of that event that assumed nothing follows `refunded` should allow for it. An order whose payment was refunded in full through the gateway is refused.
+
+  Before the mark is set, the dialog shows what was received, what was refunded, what a return kept as damages or a fee, and what the mark adds. It warns when something was kept or the goods were not all returned. The mark itself means what it did: the whole amount received was given back.
+
+  New routes: `GET` and `DELETE /api/v1/admin/orders/:id/refund-mark` (#2904).
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 7ca0b99: `orderReadPort.findIdsByBusinessId` answers the orders with exactly the given number, whatever its case (#3020).
+- 6c75fd3: The orders CSV export starts with a UTF-8 byte order mark, so a spreadsheet opens letters such as `ą` and `ż` right. A program that reads the file finds the mark before the first column's name, and must read it as UTF-8 with a byte order mark (#3046).
+- cbf8f61: **Breaking.** For a deployment that replaces or decorates `debitNotePort`: `DebitNotePort` gains the required `emailForReturn(input)`. Code that only calls the port changes nothing.
+
+  The buyer sees how a return or a complaint was settled, and is told by e-mail (issue #3284).
+
+  - `returns`: the storefront's read of a case carries what was withheld on each line with its reason, whether the parcel was refused, and the issued debit note; a guest's tracking view carries `resolutionType`. The reason typed for a refused parcel and the internal note stay with the shop.
+  - `returns`: settling a case sends one e-mail, `return_settled` or `return_guest_settled`, in place of the status e-mail of that transition. **Buyers begin to get it after the upgrade**; an operator edits or switches it off under Transactional emails.
+  - `invoices`: `invoices.email.send_on_issue` covers corrective invoices (`invoice_correction_issued`) and debit notes (`debit_note_issued`) too. Nothing is sent for documents issued before the upgrade. The debit note's e-mail leaves once the return is settled, and links the return only for a buyer who can open it; otherwise it carries the PDF.
+  - `debitNotePort.emailForReturn({ returnCaseId, buyerReadsReturn })` is asked once the return is settled. What to write in a replaced port: e-mail the return's note to the buyer of the order, once, and leave out the link to the return when `buyerReadsReturn` is `false`; a port that sends no e-mail returns without doing anything. A decorator forwards the call.
+  - `returns`: a credit for an organization without a credit limit promises the buyer no credit: the page and the e-mail (`outstandingCredit`) say that the shop settles it, and `creditDebt.restOutstanding` is set without a debt too.
+  - `invoices`: `GET /api/v1/orders/:id/debit-notes/:noteId/pdf` gives the debit note of a return to whoever may see the order.
+  - `orders`: the invoices of an order one pays for carry their `kind`, so the shop names a correction as a correction.
+
+- 02ea9ae: The confirmation e-mail of an order paid by bank transfer says how to pay, under the payment method: the ready proforma, or else the account from the _Seller company data_ setting of the order's sales channel with the order's number as the title of the transfer, or else that the shop sends the details. An edited template needs no change as long as it shows the payment method. `invoices` publishes `orderTransferDetailsPort` for it, and `@endora-commerce/contracts` has `orderAwaitsTransfer`.
+- 179b5a8: **Breaking.** An order placed from a quote is paid by the payer the quote names. An order naming another payer, or none, is refused with `422 QUOTE_PAYER_NOT_USABLE`, and so is every order whose quote names a payer that cannot pay any more: its payer link is gone, it is a head office named without a link, or _Related payers_ is off. A quote that names no payer is ordered as before. The checkout preview answers the payer as `quotePayer` (#3309).
+- 45d71ee: An order records the language it was placed in (`orders.language`), and its e-mails are written in it: the storefront pages' language at checkout; for an order an operator, an integration or a job places, the buyer's account language when the channel offers it, else the channel's default. The external order API also takes the language from `Accept-Language`. The names of the products and methods are stored in the same language. An order placed before this gets the account's language, by the same rule, when a message is sent.
+- 880bfd9: **Breaking.** A bundle or a grouped product can no longer be put into a cart as one line of the set itself. `POST /api/v1/cart/items`, one-click buy, an order created in the admin and an order sent through the API answer `422 CART_PRODUCT_COMPOSITE` (`details.productId`, `details.productType`); until now the line was accepted and the order did not say what to ship. A client that sent the set sends a line for each product it contains, as the storefront's product page does. Lines already in a cart and lines from an accepted quote stay.
+
+  - Quick order reports the line as `refused` with this code and adds the others.
+  - A shopping list, a reorder and a quote turned into a cart leave the line out with the new reason `composite_product`; `CartWritePort.replaceItemsForCustomer` answers the reason `composite`.
+
+  A buyer whose role in their new organization does not allow creating a cart is told so on the cart page: `previousOrganization` has a new field `creationNotAllowed` (issue #3375).
+
+  Issue #3376.
+
+- **Breaking.** A return of an order bought on a credit limit first lowers what is still owed for the order (issue #3377). Before, store credit raised the granted limit by an amount nobody had paid, and a refund to the credit limit left the whole order owed.
+
+  - Settled as store credit, the return raises the limit only by the part the customer has paid. Refunded to the credit limit the order was bought on, only that part is left to pay out.
+  - A return that leaves nothing owed releases the reservation with the new reason `returned`. Marking the order as paid later releases only the rest. Each return case counts once.
+  - `CreditTopupPort` gains `lowerDebtFromReturn`; `CreditTopupInput` gains the optional `owedOrderId`, `CreditTopupResult` gains `lowered`, and `OrderReturnContext` gains `owedOnCreditLimit`. A deployment that replaces these ports answers the new members.
+  - `ReturnCreditTopup` tells a credit from a refund (`resolution`) and says how much lowered the debt (`reservationLowered`).
+  - `credit_limit.adjusted.v1` is sent only when the granted limit rose.
+  - Returns settled before the upgrade are not changed.
+
+- cce7e16: Placing an order no longer writes an empty proforma. The order's _More_ menu has _Issue proforma_, which says before it issues that a number is used and whether the customer gets an e-mail. The menu names the proforma's PDF _Proforma PDF_; _Invoice PDF_ is always the VAT invoice.
+- 74aee09: The confirmation e-mail of an order paid by bank transfer names the proforma the shop has just issued, where the shop issues proformas by itself (issue #3448). The order's page says what the seller's data lacks when the shop could not issue the proforma by itself.
+- c3f2714: **Breaking.** A product sold in variants (`configurable`) is ordered as one of its variants. A line that names none is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to another product with `422 PRODUCT_VARIANT_NOT_FOUND`; until now both were accepted and the order did not say what to ship. This applies to the basket, the batch add, quick order, one-click buy, shopping lists, a customer's quote request, an order created in the admin and an order sent through the API. A client that sends `productId` alone sends `variantId` as well; an integration that orders through `POST /api/v1/external/orders` sends the variant's SKU. `details` names the product, its SKU and every such line.
+
+  - Lines already in a basket stay and are marked: `unavailableReason` has the new values `variant_required`, `variant_unavailable`, `no_variants` when the product has none left, and, on a line priced by a quote, `awaiting_seller`. Placing the order is refused until they are replaced.
+  - A shopping list and a reorder leave such a line out with the reason `variant_required` or `variant_unavailable`. In quick order, a file row with the SKU of the product alone takes its variant when the product has exactly one and is rejected as `variant_ambiguous` when it has several.
+  - The external order API finds a line's SKU among variants too, orders that variant and charges its price; the SKU of a product with exactly one variant orders that one. `POST /api/v1/external/catalog/prices` answers the price of a variant's SKU, which was `sku_not_in_assortment`.
+  - `POST /api/v1/cart/items/batch` adds several lines together or, when one of them cannot be ordered, none. The storefront adds a grouped product or a bundle with it. In-process, `CartWritePort.addItems` with `onLineError` and `onBelowMinimum` both `'throw'` refuses the batch before the first line is written also for a line without a price and for a full basket.
+  - A reorder says how many lines went into the basket (`addedCount`). A buyer's copy of an order to a quote request leaves such a line out and names it in the new `unavailableItems`; an operator's copy keeps it, and the quote waits for its variant.
+  - A grouped product or a bundle whose member is sold in variants asks for that member's variant on its page, and adds nothing while one is missing. In the storefront's product reply such a member carries `variants` and, when they have prices of their own, `priceVariesByVariant`. A required member with no variant left makes the set not for sale.
+  - The quick-order search marks a product sold in variants with `variantRequired`.
+  - A quote whose line has no variant cannot be shared, approved or put into the customer's basket by an operator (`409 QUOTE_LINE_VARIANT_MISSING`), nor ordered by the customer (`409 QUOTE_AWAITING_SELLER`). The operator sets the variant of such a line on the quote's detail screen, or with `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant`, also on a quote the customer already accepted; the price, the quantity and the status stay. With it they may move the validity date to a later one. The customer gets one message when the last variant is set (new e-mail template `quote_request_customer_variant_completed`).
+  - The quote replies carry `awaitingSeller` and, on each line, `needsVariant`.
+  - A new order in the admin asks for the variant of such a line.
+
+  **Closed sets that gain a member** (ruling D-307): code that switches over one of them without a default branch has to handle the new values.
+
+  | Set                                                                                                | New members                                                                 |
+  | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | Basket line `unavailableReason`                                                                    | `variant_required`, `variant_unavailable`, `no_variants`, `awaiting_seller` |
+  | Dropped basket line, and `reason` of a line a seeded basket leaves out (`CartSeedUnorderableLine`) | `variant_required`, `variant_unavailable`                                   |
+  | Reorder `unavailableItems[].reason`                                                                | `variant_required`, `variant_unavailable`                                   |
+  | Shopping list `skipped[].reason`                                                                   | `variant_required` (`variant_unavailable` was there)                        |
+  | Quote history entries                                                                              | `variant_completed`                                                         |
+  | Quote events and notification changes                                                              | `variant-completed`, `variant_completed`                                    |
+
+  `CatalogQuickSearchHit` gains the required `type`.
+
+  Issue #3558.
+
+- 3daab38: **Breaking.** An implementation of the port `CatalogProductReadPort` in an overlay adds the method `describeVariants(variantIds, languages)`, which is required; and `variantLabel` of a quote line reads `Colour: Red`, the names of the attributes and options, where it read their keys, `color=red`. An integration that takes the old form apart has to read `variantId` in its place. Lines stored before keep theirs.
+
+  An order line of a product sold in variants names the variant that was ordered, in the shop, in the admin, in the confirmation e-mail, on the invoice and in a return.
+
+  - `variantSnapshot` of an order line, until now always `null`, holds the `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`. `productSnapshot.sku` stays the product's.
+  - The details of one order answer `variantCurrent` on a line placed before: the SKU and the label the variant has today, or `null` when it was deleted.
+  - A cart line and a line of an organization's cart answer `variantSku` and `variantLabel`.
+  - The name of an invoice line and of a return line ends with the variant's label. In the order confirmation e-mail the name of a line ends with it too, and its SKU is the variant's.
+  - A line of the order confirmation's `order.items` has `productName`, `productSku` and `variantLabel` too, for a template of your own that prints them apart.
+
+  Issue #3558.
+
+- 8e092e1: An order whose total is 0 is paid when it is placed, with every payment method (#3575). Its payment row is opened as `paid` with an amount of 0, the order stands at the method's `statusOnSuccess` when the lifecycle leads there from `statusOnPending`, no credit is reserved, and `PaymentAdapter.onStorefrontOrderCreated` is not called for it. `order.status_changed.v1` and `payment.received.v1` are emitted after the commit, so a subscriber of `payment.received.v1` can now meet a payment of 0. The payment-status e-mail is not sent for it.
+
+  The buyer can cancel such an order while it stands at the initial order status, as one they still owe. With the shipped payment methods it does not: `statusOnSuccess` is `paid`, and an order that moved on is cancelled by the shop.
+
+  `PaymentPlacementApplyPort.openForOrder` takes an optional `settled`: `true` opens the row as paid. A module that provides `paymentPlacementApplyPort` itself has to follow it.
+
+- 167c9e6: An order from an approved cart whose coupon no longer counts is refused with `409 ORDER_CART_APPROVAL_REQUIRED` and the new `details.code` `cart_approval_coupon_dropped`, and the cart goes back to its approver (#3610).
+- ee1c9ae: **Breaking.** `orderCommandPort.place` and `POST /api/v1/orders` refuse an order from the customer's own cart when the cart's coupon no longer counts, with `409 ORDER_COUPON_REMOVED`. Until now the order went through at the higher price without a word. The coupon is off the cart by then. `details` carries `couponCode`, `reason`, `total`, `currency` and `cartId`. A caller, an overlay's included, reads the new total, and then places the order again: it goes through at that total.
+
+  The same answer replaces `409 PROMOTION_USAGE_LIMIT_REACHED` when another order takes the last use of the cart's coupon. An approved cart answers `409 ORDER_CART_APPROVAL_REQUIRED` as before (#3638).
+
+- 08626f9: New customer routes `GET`, `PUT` and `DELETE /api/v1/checkout/draft` (#3642). A signed-in buyer's session keeps one checkout draft (`checkoutDraftSchema`: methods, pickup point and carrier details, addresses, invoice data, payer) for one hour after it was written: a read does not extend or consume it, and it is scoped to the buyer's Organization and session. A body over 32 KiB is refused with `413`. The storefront writes it when an order is refused and clears it when one is placed.
+- 82e26a9: `POST /api/v1/orders` and `orderCommandPort.place` compare the order's total with `expectedTotal` when the request names one. An order that costs more, or is in another currency, is refused with `409 ORDER_TOTAL_INCREASED`, and `details` carries the total it costs now. Nothing is reserved or written, and the same request with the new total goes through. A lower total goes through. A request without the field is placed as before. A checkout of your own should send the total it shows (#3654).
+- 995642e: **Breaking.** `orderCommandPort.place` and `POST /api/v1/orders` also answer `409 ORDER_COUPON_REMOVED` when the coupon on the customer's own cart is meant for another organization or customer group, with the reason `wrong_organization` or `wrong_customer_group`. Until now the order went through without the discount. A caller, an overlay's included, reads `details.total`, and then places the order again (#3663).
+- b756dc9: The confirmation e-mail of a company's order with more than 100 lines is no longer cut off by mail programs that stop at about 102 KB (#3670). It shows the first 100 lines, how many more there are, and a link to the order in the buyer's account, then the totals and the addresses. An order of up to 100 lines, and any order placed on a personal account, shows every line.
+
+  Texts that were changed and use the _Order summary_ block do the same without being edited. A text with its own loop over `order.items` still gets every line. The new variables `order.firstItems`, `order.moreItemsCount`, `order.moreItemsText`, `order.moreItemsLinkText` and `order.moreItemsUrl` let it shorten a long order the same way.
+
+  On a consumer's order of more than 100 lines, the button to withdraw from the contract stands above the products instead of at the end, where a mail program may no longer show it. It is there once. **A shop that changed the text of the order confirmation places the button itself**, with `order.withdrawalUrl`, which is filled on every consumer's order. Two new variables hold the place of the shipped text: `order.withdrawalUrlAboveItems` on an order of more than 100 lines, `order.withdrawalUrlBelowItems` on any other.
+
+- 0823a44: **Breaking.** `PaymentPlacementApplyPort` in `@endora-commerce/mod-orders/ports` gains the required method `keepGatewayUrl`. A module of yours that provides this port must add it; no other module is affected.
+
+  A buyer who left the payment gateway's page can go back to it (#3796). While an attempt is open, `POST /api/v1/orders/:orderId/payments/retry` still answers `opened: false`, and `nextAction` is now `{ kind: 'redirect', url }` with the page the attempt was started on, instead of always `none`. It is `none` when the address is not known: an attempt started before this release, by an operator, or by an adapter that answers no address. If your storefront sends the buyer to a `redirect` whatever `opened` says, as ours does, it needs no change.
+
+  - The platform keeps the address a payment adapter answers, at placement and at a retry, in the new column `payments.gateway_url`, and clears it when the attempt or the order is over. Only the buyer who may pay the order is given it.
+  - The storefront does not offer to pay for a cancelled or completed order, and says what to do when the started payment cannot be opened again. The texts under `order.payment.retry.*` and `checkout.paymentFailure.retryHint` changed.
+
+- e74cc7f: The order page says what is true of the payment, the shipment and the invoice (#3838). _Payment & invoices_ names an order that was marked as paid or refunded without a payment attempt, with the date; a pending shipment explains that its status is the carrier's answer. _Issue invoice_ is no longer offered on an order that has an invoice, nor to a role that may not issue one, and the refusal behind it names the existing invoice (`409 VERSION_CONFLICT`, `details.code: "invoice_exists"`).
+
+  `GET /api/v1/admin/orders/:id/payments` answers `order: { paymentStatus, changedAt }` beside `data`.
+
+  The e-mail about an order staff placed for a buyer (`admin_created_order`) says who placed it and links to the order (new variable `order.url`) instead of sending the buyer to pay at checkout. A template the shop has edited keeps its text; _Reset to default_ brings the new one.
+
+- f8c2122: **Breaking.** The warehouses assigned to an organization bind its orders (issue #3840). Before, they changed only the stock shown on the product page, and an order took its stock from any warehouse of the sales channel.
+
+  - An order takes stock from the channel's warehouses that are assigned to the organization, whoever places it: checkout, one-click buy, an accepted quote, an administrator, the external API. No warehouse assigned: as before.
+  - A list with none of the channel's warehouses leaves nothing that tracks stock to order there. The organization's page warns about it, and an administrator who places such an order reads the reason (`details.code`: `no_warehouse_for_organization`).
+  - `InventoryStockReadPort` gains `listOrderWarehouses(salesChannelId, organizationId)`. A deployment that replaces this port answers the new method.
+  - Orders already placed, and their reservations, are not changed.
+
+- 0a6235e: **Breaking.** A sent order's pieces now leave the stock by default (#3841). When an order enters the status in the new setting `orders.stock.sent_status` (default `shipment_sent`), or `completed`, which always counts, from a status that is not sent, its follow-up `stock.consume` takes its pieces off `on_hand` and `reserved` in `inventory`; moving between sent statuses takes nothing. Cancelling an order whose pieces were taken off, also one moved back from sent first, gives nothing back to the stock, and the admin cancel dialog lists what to add back by hand when the parcel returns. An order in a sent status whose pieces were never taken off (sent before the upgrade, created straight in a sent status, or sent while the switch was off) keeps its reservation until it is sent again from a status that is not sent, and a cancellation releases it as before. Where the dialog has nothing to list, as for such an order or one a source system confirmed, it says in one sentence that the pieces do not come back by themselves. An order a source system confirmed is left to that system's stock synchronisation in the warehouses it synchronises: neither sending nor cancelling it takes off or releases those allocations, and the system's next completed run releases them. With the switch off, a cancellation releases the reservation as before, whatever status the order is cancelled from. The new setting `orders.stock.consume_on_sent` (default on) turns all of this off: switch it off before the upgrade's first order is sent to keep the old behaviour. The sent status cannot be `cancelled`: saving it is refused, and a stored `cancelled` counts as `shipment_sent`. While `inventory` is off, an order sent meanwhile is taken off when the module is back; until then its waiting follow-up is not shown as outstanding work on the admin order, and the cancel dialog lists nothing.
+
+  Orders sent before the upgrade are not taken off by themselves: moving one to `completed` takes nothing, and cancelling it releases its reservation. Settle them once after the upgrade on the screen `/orders/stock-settlement` (#3898). Nothing is settled until an operator applies it there.
+
+  Also new: `orders.sent_at`, the first entry into a sent status from one that is not, stamped once (an order moving only between sent statuses stays unstamped); `orderReadPort.listSentLines` now also answers the lines of an order with `sent_at` set; and the refund mark reads the sent status from the setting. A cancellation that releases stock still tells who waits for the product (#377).
+
+- 79a5373: **Breaking.** `orderReadPort` implements the new `listSentLines`, which answers the lines of orders in _Shipment Sent_ or _Completed_ of the products asked for, in one statement. An overlay that replaces `orderReadPort` must implement it too. The refunded mark reads the same two statuses as before (#3841).
+- abc224b: The `STOCK_UNAVAILABLE` refusal of an order names the variant of the line in its details (`variantId`), and ordering again reports a sold-out line as `out_of_stock` (#3842).
+- a339cef: The product page shows what a one-click order costs before it is placed: the products, a discount, the delivery, a payment surcharge and the total, all gross, for the variant, quantity and unit chosen. The total is calculated by the code that places the order. The button of a private customer can be pressed only while the total is shown; the button of a company keeps working while it loads or when it cannot be calculated. An order that would cost more than the total shown is refused, and the page shows the new total.
+
+  - `GET /api/v1/quick-order/one-click/eligibility` takes `packagingUnitId`, and with a `quantity` its answer has the new `total`, or `total: null` and `totalRefusal` with the error code. Nothing is written or reserved.
+  - `POST /api/v1/quick-order/one-click` takes an optional `expectedTotal`, as `POST /api/v1/orders` does, and answers `409 ORDER_TOTAL_INCREASED` when the order costs more.
+  - The guide no longer advises shops that sell to consumers to leave `quick_order.one_click_buy_enabled` off.
+
+  Issue #3892.
+
+- d364b82: A stored stock settlement of sent orders can now be applied (#3898). `pnpm run cli orders stock-settlement --apply --settlement=<id>` executes that preview and nothing else, then prints what it wrote. It cannot be undone, so read the preview first.
+
+  **What it writes.** For each batch it reads the orders, the systems that confirmed them and when they were sent after locking them, then asks `inventory` again, under the locks, and writes what it finds at that moment, not what the preview stored. An item whose order was cancelled or moved out of a sent status, or whose row was counted or synchronised since the preview, is left as it is and marked `changed_since_preview`. The same goes for a consume whose row now holds too few pieces. For each order it settles it records a completed `stock.consume` follow-up of origin `repair`, with the lines taken and the settlement's id, so the cancel dialog lists them. It sets `sent_at` once the order holds no open allocation but those left to a stock run, and never overwrites one already set.
+
+  **What it reports.** The result and the stored totals hold what was written per outcome, what changed since the preview, what was no longer open, and the change per product. Where the result differs from the preview, they hold the difference per outcome and say so.
+
+  **How it runs.** It runs in batches of up to 200 orders or 2,000 items, each in one transaction. A batch that fails rolls back whole and records its error. Running the command again carries on, and never takes anything twice. On a finished settlement it changes nothing.
+
+  **When it refuses or pauses.** It refuses while `orders.stock.consume_on_sent` is off and while `inventory` is switched off. If either turns off during a run, it pauses before the next batch.
+
+  **At the finish.** One low-stock digest for the products the settlement took to their threshold, and none on a rerun. Whoever waits for a product that a freed reservation made orderable again is told once, as after a cancellation.
+
+  The preview now ends with a reminder: goods that came back and were not entered into stock have to be entered by hand after the settling.
+
+  Also new:
+
+  - the queue `orders.stock_settlement`, with a consumer of concurrency 1 in processes that run workers, for the admin screen to start an apply;
+  - the audited action `order.stock_settlement.apply`, at the start and at the finish of an apply.
+
+- cde2115: Orders sent before their pieces were taken off the stock can now be previewed for settling (#3898). `pnpm run cli orders stock-settlement` prepares the preview, stores it and prints it. It writes no stock.
+
+  **What it selects.** The selection is per allocation: every open allocation of an order in a sent status. That covers orders sent before 0.118.0, orders sent while `orders.stock.consume_on_sent` was off, and orders placed straight into a sent status. A partly consumed order is selected for its open lines only. An order whose consume is still owed is not selected.
+
+  **When it takes each order to have been sent.**
+
+  - An order sent once is dated by its `sent_at`.
+  - Where `sent_at` is not set, it is dated by its recorded entry into a sent status.
+  - With no such entry, the sending is a window from the placement to the first completion or the 0.118.0 upgrade.
+  - An order moved back out of a sent status and sent again gets a window from its first sending to its last.
+
+  **What it stores.** It asks `inventory` what settling each allocation would do, and stores the answer as a settlement in `previewed`. The settlement holds one item per allocation, and totals per outcome and per product, including how much _can be ordered_ rises where a reservation is freed.
+
+  **How it runs.** The preview is built in batches of up to 200 orders or 2,000 order lines. A preview that broke off is carried on by running the command again, and two runs at once share one preview. Only one settlement is open at a time. `--abandon` closes the open preview, whether it is finished or broken off, so that another can be prepared.
+
+  **When it refuses.** It refuses while `orders.stock.consume_on_sent` is off and while `inventory` is switched off.
+
+  Also new:
+
+  - the tables `order_stock_settlements` and `order_stock_settlement_items`;
+  - the audited actions `order.stock_settlement.preview` and `order.stock_settlement.abandon`;
+  - the `./test-support` export, whose `volatileTables` names the two tables.
+
+- c73fc55: A screen now settles the stock of orders sent before the 0.118.0 upgrade (#3898), at `/orders/stock-settlement`. It is not in the sidebar. The command palette's _Settle stock of orders sent before the upgrade_ (`stock-settlement`) opens it, the _Sent, not yet taken off_ figure of a product's inventory tab links to it, and so does a notice beside `orders.stock.consume_on_sent`. The notice shows while that switch is on, `inventory` is on, an order sent before the upgrade exists and no settlement has finished. Every route needs `inventory:write`, which this module now declares as well. An item names its order only for a role that also holds `orders:read`.
+
+  **Preview.** **Prepare a preview** queues the preview on `orders.stock_settlement`; the worker now builds previews as well as applies. The screen shows the totals per outcome, the products whose _can be ordered_ rises, and the sentence that goods which came back and were not entered into stock have to be entered by hand after the settling. It also lists every line, filterable by outcome and by reason. On the _Listed_ tab, **Free the reservation (on hand matches the shelf)** stores a listed line, or a selection, as `free` with reason `operator_confirmed` and its moment. It never consumes. The apply frees such a line while the rules still list it, on the same rows, and nothing counted the row since the confirmation; otherwise it leaves it as `changed_since_preview`.
+
+  **Apply.** **Apply…** says how many pieces on hand loses, how many reserved loses and across how many products, that listed lines not confirmed and lines left to the ERP keep their reservation, and that it cannot be undone. A preview that would write nothing says so and offers no apply. It refuses until its box is ticked, then queues the apply and shows a progress bar. After a failed batch, **Continue applying** carries on. The result shows what was written, what changed since the preview, whether anything differs from the preview, and when the low-stock e-mail went.
+
+  **Refusals.** While `inventory` is off, every route answers `503 MODULE_DISABLED`. While the switch is off, a start, a confirm and an apply answer `409 STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF`. A second open settlement answers `409 STOCK_SETTLEMENT_OPEN`, and acting on one that is not previewed answers `409 STOCK_SETTLEMENT_NOT_PREVIEWED`. Where no queue runs, a start answers `503 STOCK_SETTLEMENT_QUEUE_UNAVAILABLE` and opens nothing. A settlement covers every customer's orders, so every route answers `403 STOCK_SETTLEMENT_SCOPE_REFUSED` to an administrator who sees only some customers, and the notice beside `orders.stock.consume_on_sent` is not shown to them. A confirmed line keeps the reason it was listed for (`listed_reason`).
+
+- ef8991f: **Breaking.** The personal address book of `customers` is removed (release 2 of 2, issue #762). Every customer has one address book, their Organization's, served by `organizations` at `/api/v1/organizations/mine/addresses`.
+
+  - `@endora-commerce/contracts`: `customerAddressSchema`, the type `CustomerAddress`, `CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS` and the error code `CUSTOMER_ADDRESS_BOOK_RETIRED` are removed. `customerAddressBookSchema` is `{ organization }`: the `personal` key is gone. `updateCustomerDefaultsRequestSchema` is strict and holds only `paymentMethodId` and `deliveryMethodId`, so a body with `billingAddressId`, `shippingAddressId` or any other key fails to parse.
+  - `@endora-commerce/mod-customers`: the migration `20261227T163343_customers_drop_customer_addresses` drops `customer_addresses`. It refuses while any live row is left, a row the release-1 job refused included, names both counts and the 0.118.0 upgrade note, and changes nothing. An instance older than 0.110.0 must first run one of 0.110.0 to 0.117.0 with `customers` switched on until the job has finished. The former `/api/v1/me/customer/addresses` routes and `POST /api/v1/admin/customers/:id/addresses` answer `404`. `GET /api/v1/admin/customers/:id/addresses` answers `{ organization }`. `PUT /api/v1/me/customer/defaults` with an address field answers `400 VALIDATION_FAILED`. The entity `CustomerAddress` is gone and `entities` is empty. At boot, a process that runs workers removes the `customers.address-book-retirement` queue from Redis. Audit entries about the removed rows stay readable.
+  - `@endora-commerce/mod-orders` and `@endora-commerce/mod-quick-order`: the admin order-create page and the default-preferences panel read the customer's Organization book only.
+  - `@endora-commerce/demo-composition`: the demo reset no longer deletes from `customer_addresses`.
+  - `@endora-commerce/platform`: a comment only.
+
+- 850941a: A consumer's withdrawal is refunded the way they paid, and waits only for goods that were sent (issue #905).
+
+  - A refund by another payment method than the order was paid with needs the consumer's consent, given in the shop or recorded by an operator with its date and source. Without it the settlement answers `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED`; an id that names no payment method answers `422 RETURN_REFUND_METHOD_UNKNOWN`. The settlement form says what is missing and records the consent. When the order's own method cannot carry money back, the form says that choosing it means cash handed back in person. A settlement already started can be finished.
+  - The refund deadline waits for the goods unless nothing had left the shop: nobody had worked on the order and it had no shipment. Before, it did not wait on any order that was not completed yet, also when its parcel was on the way.
+  - _No goods are coming back_ on the case, with a reason, and _Goods are coming back_ correct it. New: `PUT /api/v1/admin/returns/:id/goods-not-expected`, `reimbursement.goodsStatement` of the admin's return detail, and the action `return_case.goods_not_expected.set` in the audit log.
+  - Two days before the deadline the bell asks once whether goods are coming back, while nobody has said and none are recorded as received.
+  - The customer sees on the page of the case that they have nothing to send back (`nothingToSendBack`), and the e-mail about its approval follows the same fact.
+  - The order's return context answers `notStartedByShop`.
+
+- 180a4cd: The confirmation e-mail of a consumer's order has a button that opens the form to withdraw from the contract for that order (#905). Its address is the new variable `order.withdrawalUrl`, empty for a company's order.
+
+  **A shop that changed the text of the order confirmation adds the button itself:** a _Button_ block labelled _Withdraw from contract here_ (_Odstąp od umowy tutaj_) with the address `{{var order.withdrawalUrl}}`. The button is left out while the variable is empty.
+
+  An order records whether a personal account placed it and whether a tax ID was given. Nothing is filled in for older orders.
+
+- c25addc: **Breaking.** The delivery and the payment surcharge of a new order take the VAT rate of its goods (issue #904). Their prices do not change: they are gross, and the VAT is taken out of them. When the goods have several rates, each price is split in proportion to the net value of the goods at each rate. Goods sold without VAT are delivered without VAT. A promotion that makes the delivery free or cheaper now lowers the delivery itself, so there is no VAT on it.
+
+  An order placed before the upgrade keeps both without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` is the order's whole VAT. It used to leave out the delivery and the surcharge, because they carried none.
+  - `deliveryTotal` is what the buyer pays for the delivery, and `discountTotal` what was taken off the goods. A delivery discount used to be in `discountTotal`.
+  - **Add up the net rows or the gross rows, never a mix.** `subtotal + taxTotal + deliveryTotal + paymentSurcharge - discountTotal` no longer makes `total`. `subtotal + deliveryNet + paymentSurchargeNet + taxTotal - discountTotal` does, and so does `subtotalGross + deliveryTotal + paymentSurcharge - discountTotal`.
+  - Every order reply and both total previews carry `subtotalGross`, `deliveryNet`, `paymentSurchargeNet` and `vatRows`, the VAT per rate, so that a client computes none of them. `vatRows` is `null` on an order whose lines do not reproduce its VAT, one placed before 0.108.0.
+  - **The orders CSV export** follows the same meaning: `tax_total` holds the VAT of the delivery and the surcharge, `delivery_total` is what was charged and `discount_total` is without the delivery discount. Adding `subtotal`, `tax_total` and `delivery_total` counts the VAT of the charges twice. The new last column `vat_method` says which rule a row follows: `per_rate_charges` for this one.
+  - `appliedPromotions[].amount` still holds what each promotion took off, a free delivery included, so these amounts no longer add up to `discountTotal`.
+  - When the products are free, or cost too little to take a rounding difference, a charge can be lowered by it. The previews and the order carry the lowered amount.
+  - `chargeLines` holds the split of both charges as the order stored it, and `orders.vat_method` is `per_rate_charges`.
+  - An invoice, a proforma or a correction can hold several lines of the kind `delivery` or `payment_surcharge`, one per rate. Every line of a correction now records its `lineKind`; its goods, price reduction and discount lines used to carry `null`.
+  - `OrderRecord.vatMethod` is new and optional.
+  - `OrderReturnContext.chargeLines` is new and required: an overlay that builds this context must set it. `null` says the charges carry no VAT. `OrderReturnContext.vatMethod` stays `per_rate` for the new orders.
+
+  The checkout, the order pages and the confirmation e-mail show net rows to a buyer who sees net prices and gross rows to one who sees gross prices only, with the VAT per rate. The administration panel shows net rows. `OrderTotalsLabels` gains `subtotalGross`, `taxIncluded`, `net` and `gross`, with their `emailComponents.orderTotals.*` keys, and the `core` keys `orderCreate.summary.delivery`, `.discount`, `.paymentSurcharge`, `.subtotal`, `.tax` and `.total` are removed: the screen uses the `orderDetail.totals.*` keys.
+
+- c7bf6fa: **Breaking.** A coupon or a promotion now lowers the VAT of the goods it applies to (issue #926). A discount is a gross amount, as before, and the buyer pays the same total, except for a grosz where rounding allows no other. What changes is the VAT inside it: 10 % off goods of 100.00 net at 23 % and 50.00 net at 5 % leaves 90.00 and 45.00 net with 22.95 VAT, 157.95 together. Until now the whole VAT stayed on the order, and the invoice took the discount off on a line at 0 %.
+
+  **An integration that reads invoice lines has to change.** The separate discount line at 0 % is gone, and a goods line's `netValue` is now after the line's discount. One that sends `unitNetPrice x quantity` to an external system loses the discount, or sends lines that do not add up to the invoice. Send `netValue` as the line's net, with `discountNet` as its discount: `quantity x unitNetPrice - discountNet = netValue`. Example: 1 x 100.00 at 23 % with 10 % off is `unitNetPrice` 100.00, `discountNet` 10.00, `netValue` 90.00, `grossValue` 110.70.
+
+  An order placed before the upgrade keeps its discount without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` of an order is the VAT after the discount.
+  - **To add up the net rows, take off `discountNet`, not `discountTotal`.** `subtotal - discountNet + deliveryNet + paymentSurchargeNet + taxTotal` makes `total`. The gross rows still take off `discountTotal`. Every order reply and both total previews carry `discountNet`.
+  - Each order line carries `discountAmount` and `discountNet`, what the discount takes off it, gross and net. `lineTotal` stays the line's gross before the discount. `orders.vat_method` is `per_rate_discount`.
+  - An invoice of an order placed under the new rule has no line of the kind `discount`. One of an order placed before still has it.
+  - The delivery and the payment surcharge are split over the VAT rates by the goods' net **after** the discount.
+  - A discount never goes beyond the lines it applies to. A promotion on products that an earlier promotion made cheaper takes only what is left of them, and its amount in `appliedPromotions` is what it really took. It used to take the rest off other products. `DiscountResult.lineWeights` names the lines.
+  - A free unit's gross is computed on its line's net rounded to two places, as the order stores it. This can move a discount by 0.01 where unit prices have four places.
+  - The basket's `grandTotal` is the goods' net after the discount's net, and its `vat` carries `discountNet`. The basket used to take the gross discount off the net subtotal. The admin basket's `total` changes in the same way.
+  - In the orders CSV export `tax_total` is the VAT after the discount, and `vat_method` says `per_rate_discount`.
+  - `PromotionApplication` gains the optional `lineDiscounts`, the discount of each line of the snapshot, gross. An overlay's own promotion engine that does not answer it keeps working: the order spreads its discount over the lines by their gross. `DiscountResult` gains the optional `lineWeights`.
+
+  A buyer who sees net prices reads the discount net in the basket, the checkout, the order pages and the confirmation e-mail, with the coupon's gross amount beside its code. A buyer who sees gross prices reads it gross.
+
+- 7859271: An order whose returns lowered the amount to pay (issue #3765):
+
+  - An operator records on the order that the difference a customer paid above the lowered amount was returned: `POST /api/v1/admin/orders/:id/overpayment-returns` with `amount` and `returnedOn`, and `DELETE …/overpayment-returns/:returnId` to withdraw the record (`orders:write`). It lowers what is owed, and an invoice and the figures of the _refunded_ mark count it once. `OrderAmountDue` gains `overpaymentReturned` and `overpaymentReturns` for the admin; a refusal is `409 ORDER_OVERPAYMENT_RETURN_REFUSED`. The return's page only says that a difference is owed and links to the order: `owedAfterPayment` of a return is `true` in place of the amounts.
+  - Once a return of the order was settled as paid for (`payment_received`), a later one cannot be settled with `amount_due_lowered`: `409 RETURN_PAYMENT_STATED_RECEIVED`. The settlement read answers `paymentStatedReceivedBy`.
+  - A refund of a later return that a person sends is no longer taken for a part of what the gateway gave back.
+  - Money a payment provider reported in an amount other than the one due is kept in a list, `providerDetails.settlementMismatches` (the last twenty), and shown when an order is marked as paid and when its return is settled. `providerDetails.settlementMismatch` stays the latest one. The order's reads for the admin and the settlement read gain `unmatchedPayments`.
+  - The organization that pays for the order sees the lowered amount on the order, and the cancellation e-mail gets the variable `order.amountDue`. A text you saved yourself does not show it until you add it.
+  - The panel shows the amount to pay only until the order is paid.
+
+- 966adf5: An order keeps the names of its delivery and payment method in the language it was placed in, the one its product names are kept in. Before, it kept the first name in the record, so a Polish order said _Courier_ and _Cash on delivery_ on its page, in its e-mails and on its invoice. A method without a name in that language falls back as at checkout: its `default` name, then English, then any other. Orders already placed keep the names they have.
+
+  `@endora-commerce/contracts` gains `pickMethodName`, the rule that checkout, the buyer's preferences and placement now share.
+
+- a3e2976: An order says how much its payment surcharge is (issue #3253). The surcharge was part of the total and shown in no row, so the rows did not add up to it.
+
+  - `orderSchema` and `paidOrderDetailSchema` carry `paymentSurcharge`, a number: the payment method's additional price as the order stored it, `0` when there is none or when an older server does not send it. Every order reply carries it: the buyer's, the admin's, the external order API's, and the order an Organization pays for. No amount changes.
+  - The admin's order page and the order confirmation e-mail show it in a row of its own when it is above zero.
+  - The confirmation e-mail's summary now names the subtotal as net and the total as gross. `OrderTotalsLabels` gains `paymentSurcharge`, read from the new `core` key `emailComponents.orderTotals.paymentSurcharge`; the texts of `emailComponents.orderTotals.subtotal` and `emailComponents.orderTotals.total` change to "Subtotal net" and "Total gross". A shop's own text of either label is kept as it is.
+
+- bae1050: **Breaking.** `PaidOrderReadPort` gains a required `numbersByIds`: an overlay that implements the port adds it. A payer's credit-limit table shows an order a related buyer placed on that limit by its number, and names the buyer.
+
+  - `PaidOrderReadPort` gains `numbersByIds(payerOrganizationId, orderIds)`, which returns the number and the buyer of each asked order that names the payer. An implementation of the port adds this method.
+  - `GET /api/v1/me/credit-limit` answers such an order's `orderBusinessId`, which was `null` before, and a new `placedByOrganizationName` on each listed reservation (`null` for the Organization's own orders). Only a member whose role holds `orders.view_organization` sees these rows.
+  - The storefront opens such an order under _Orders we pay for_ for a member who may read those. Anyone else sees its number without a link.
+
+- 1eebf22: Requests that were accepted until now are refused with 422 when they carry a new Polish tax ID whose last digit does not match the other nine, through the HTTP routes and through the ports and Commands alike. The refusal says "Check the tax ID: the last digit does not match." at the field: at registration, in New organization (also a connector's `create`), Convert to company, Change tax ID and a new payer organization (`422 ORGANIZATION_TAX_ID_INVALID`); as the billing tax ID typed at checkout (`422 ORDER_BILLING_TAX_ID_INVALID`); and in a buyer's payer request or a payer's invitation (`422 RELATED_PAYER_TAX_ID_INVALID`). At registration and in a payer request the digit is checked from what was sent alone, before the tax ID is looked up, so the reply is the same whether a company holds that number or not. A tax ID that is already stored is never checked, nor is another country's, nor a branch's tax ID that is its parent's stored one.
+- 0798444: **Breaking.** A return of an order with no recorded payment (_awaiting payment_ or _failed_) is no longer paid out without asking (issue #3757). `POST /api/v1/admin/returns/:id/settlement` refuses its settlement as a refund or a credit with `422 RETURN_PAYMENT_NOT_RECORDED` until the request says `paymentNotRecorded`:
+
+  - `amount_due_lowered` (a refund only): nothing is paid out, and what the customer has to pay for the order goes down by the amount settled. It is refused with damages withheld (`422 RETURN_DAMAGES_WITHOUT_PAYOUT`), and when the order has been paid since (`409 RETURN_PAYMENT_RECORDED`).
+  - `payment_received`: the money did arrive, so it is refunded or credited as before. The order is not marked as paid by it. Ignored on an order whose payment is recorded.
+
+  The settlement read answers `paymentNotRecorded: true` for such an order, and the return's page in the panel offers the choice. An order on a credit limit, a paid order and cases settled before are not affected.
+
+  - An order carries `amountDue` (`lowered`, `due`, and for the admin `overpaid`, when a payment still took the full total), a return `amountDueLowered` and, for the admin, `owedAfterPayment`. `OrderReturnRefund` gains `amountDueLowered`, and `OrderReturnContext` gains the optional `paymentRecorded`.
+  - `orders` publishes `orderAmountDueReadPort`, and `orderPaymentStatusLockPort` in `@endora-commerce/mod-orders/ports`.
+  - An invoice and the figures of the _refunded_ mark count such a return as less received, never as a refund. A sum of `OrderReturnRefund.amount` of your own must leave out the rows with `amountDueLowered`; `totalLessLowered` in the contracts gives what an order marked as paid received.
+  - A payment reported for the lowered amount is applied, and the payment then holds that amount. A report of the first amount is still applied. Any other amount is a mismatch, whose `expectedAmount` is the lowered one.
+  - A started settlement that pays nothing out can be replaced by other choices, because no money has moved.
+  - A new payment of such an order is refused with `409 PAYMENT_AMOUNT_LOWERED`, because it would take the full total.
+  - The settlement e-mails get the variable `amountDueLowered`. A text you saved yourself does not show it until you add it.
+
+### Patch Changes
+
+- 6595548: **Breaking.** When `PUT /api/v1/admin/payment-methods/:code` writes a positive `additionalPrice`, API callers must now send its configured `currency` (for example, `"PLN"`) in the same request. A currency-only update is validated against the saved amount, and unknown currency codes are refused. The same denomination requirement applies to callers of `PaymentMethodSeedApi.ensureMethodForAdapter` when creating a method with a positive surcharge. Legacy zero-surcharge callers can still omit `currency`; free methods have no denomination. An admin update that omits both surcharge fields leaves the existing pair unchanged.
+
+  Checkout and payment-method preferences use the resolved sales channel's `defaultCurrency`; free methods remain currency-independent, subject to the existing eligibility rules. Order preview and placement refuse a directly submitted paid method whose surcharge currency mismatches the channel before financial effects with `409 ORDER_CURRENCY_MISMATCH` and `details.code: "payment_surcharge_currency_mismatch"`; off-currency basket lines and incompatible delivery retain their existing refusals. The admin editors display surcharge currencies and use the payment-method currency options when configuring a positive surcharge.
+
+- 22b0faa: Issue #3375: the cart in use belongs to the buyer's current organization. After a join request, an assignment or a detachment, the next cart read closes the cart of the organization the buyer left (`abandoned`, no notification) and opens one for the current organization with the same products, checked and priced again. A cart made from a quote is not carried over. A cart that is already in the wrong organization corrects itself on the next read.
+
+  - `GET /api/v1/cart` answers `previousOrganization`, `null` in every other case.
+  - An order placed from the old cart is refused with `409 VERSION_CONFLICT`, `details.code` `cart_organization_changed`.
+  - The cart history has two new actions, `closed_organization_changed` and `lines_carried_over`.
+
+  Issue #3378: the cart opened after a rejection and the restored lines are written together, so no read answers it empty first. The audit log has one `cart.lines_restored_from_rejection` entry for them instead of one more per line; the cart's own history still lists every line.
+
+- 8440cff: The API description publishes what the routes of this module accept where they parse the request themselves, among them every route of the partner API (`/api/v1/external/*`) (#3432). What they accept and answer has not changed.
+- 1db1070: **Breaking.** `CartPlacementApplyPort` gains the required method `closeForOrder(em, { judged, orderId })`. It locks the cart, compares it with `judged`, the cart as `readActiveForPlacement` or `readWorkingForPlacement` answered it, and closes it, or throws `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`) when the cart is another by now, or with `'cart_ordered'` when another order was placed from it. An implementation or a test double of the port outside this repository no longer compiles until it has the method. It replaces `completeForOrder`, which closes the cart without the comparison and is deprecated for one release. A caller of that one moves to `closeForOrder` and calls it before it starts a payment.
+
+  An order no longer fails with `500` after its payment was started because the cart changed while it was being placed, and two orders placed from one cart at once no longer start two payments (#3526). A product added meanwhile goes into the buyer's next cart. Any other change is refused with `409` before a payment is started, and the buyer can order again. A second order from the same cart is told that the order is already placed. The abandonment sweep skips a cart that is being ordered from.
+
+  For gateway adapters: `onStorefrontOrderCreated` is called after the cart was compared and locked, so never for a changed cart and never for two orders of one cart. The shipping adapter, the credit reservation, a `beforeCommit` hook and the commit still follow and can roll the order back. So a payment started for an order that then fails is still possible: that order does not exist, and the buyer's next attempt calls the adapter again with a new `orderId`. An adapter recognises it by that: a payment whose `orderId` has no order. The cart stays locked while the adapter runs. A buyer's or an operator's change of the cart waits for it for at most 10 seconds and is then refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`).
+
+- 8ec73a1: An order for a variant takes it from the product's stock while the variants share it, and two variants of one product in an order are counted together (#3558).
+- 474bb84: Shorter admin field hints: every English `…Hint` text is now at most 80 characters, and its Polish counterpart is shortened to match. The keys and their interpolation placeholders are unchanged; the longer explanations remain on the modules' documentation pages (#3583).
+- d243d97: Placement accepts a cart within the organization's approval limit, judged inside the order's transaction (#3611).
+- 4214455: The refusal `cart_approval_not_submitted` also says that a cart changed after it was approved must be sent for approval again (#3633).
+- edb08ac: A customer who has used up a promotion's limit per customer can order again, at the price without the promotion. Until now every further order was refused with `409 PROMOTION_USAGE_LIMIT_REACHED` while the promotion ran, also an order placed by an operator, over the order API or in one click.
+
+  An order that loses the last use of a promotion without a coupon to another order is still refused once. The refusal now carries what the order costs without the promotion, in `details.total` (a decimal string) and `details.currency`; placed again, the order goes through at that total.
+
+- cb5fa7f: The tabs of the order detail page stay mounted when the sidebar appears: their requests go out once and typed text is kept (#3717).
+- c5e5d64: The external catalogue API, the product feeds and the back-in-stock message go by the pieces an order can still take, on hand less reserved, in the warehouses that orders on the channel are placed against. The product page does so already.
+
+  **Other systems receive other values.** `availability` of the external catalogue API and the availability of a feed item turn to `out_of_stock` as soon as every piece is reserved, not when the pieces leave the warehouse, and back when a reservation is released. A warehouse that is switched off no longer counts, and a channel without a warehouse is answered for the default one, not for all. The fields and their possible values stay the same. An API key bound to an organization is answered by the warehouses that organization's orders take stock from. `inventoryAvailabilityPort` answers accordingly, and `resolveAvailabilityBands` takes an optional `organizationId`.
+
+  A customer who waits for a product is told when an order can take it again: after new stock, after a cancelled order and after a stock synchronisation that releases reservations. Nobody is told while every piece is reserved. `POST /api/v1/storefront/inventory/notify-when-available` asks the same warehouses as the product page, so every product whose page offers the message accepts a request.
+
+  `InventoryReservationApplyPort` gains `announceRelease({ productIds })`, called after the transaction of `releaseForOrderItems` has committed. An overlay that replaces the port has to add it.
+
+  Part of #377.
+
+- da8aa8d: The amount, percentage and rate fields of the admin take a comma and a dot as the decimal sign in every browser (#3817). They were the browser's own number field, which drops the sign the browser's language does not use, so `150,50` became `15050`. Text that is not a number, or has too many decimal places, is refused at the field.
+
+  `@endora-commerce/admin-kit/ui` gains `DecimalInput`, the field to use for an amount in a module's screen, and `focusInvalidDecimal` for a screen that saves without the browser's form validation. The controls `platform.number` and `platform.decimal`, a number in a custom field, a number setting and a product attribute of the type _number_ or _price_ use it.
+
+- 601e63a: The order confirmation writes its amounts as the shop does in the e-mail's language: `246,00 zł` in Polish, `PLN 246.00` in English (#3822). The Polish refusal of a credit limit in another currency uses the name the shop uses, _Limit kredytowy_.
+- d2fc964: An admin screen no longer offers what a switched-off module serves. The product editor has no _Inventory_ tab without Inventory; the order rules and the packaging units are then at the end of _Details_. The order page has no _Delivery_ tab without Shipments, no _Clone to quote_ without Quote Requests and no invoice action without Invoices. The customer page has no quote requests on _Activity_ without Quote Requests and no _Reset two-step verification_ without two-step verification (#3845).
+- 0358cd9: The order's return context names the kind of the payment method the order stored (`paymentMethodKind`), so a return's settlement can say who pays a refund out (issue #3859).
+- c972972: On a phone, each card of the returns list and of the orders list has one check box, named after its case or order. The box that selects the whole page stands once above the cards instead of on every card (#3869). Both lists use the admin kit's `selectionColumn` and `SelectionBar`; the texts `list.selection.selectAll` and `list.selection.selectRow` of `returns` and `orders`, and `returns.bulk.selected` and `orders.bulk.selected`, are gone.
+- 930e959: A module's check of a setting refuses in the language of the panel (#3869). Until now a refusal under `VALIDATION_FAILED`, such as the one for the address of the privacy policy, the sender's legal name or a time zone, was answered in English. `localizableError` of `@endora-commerce/platform/http` marks an `HttpError` with a sentence of the module's own bundle, and the error envelope answers `message` in the response language. The refusal of a setting whose module is switched off is answered the same way. The status, the code and `details` stay as they were; a refusal without the mark, also one of a module outside this repository, is answered as before.
+- b8adcac: On a phone nothing of these is cut off any more (#3882, #3869): a page's description wraps instead of ending in "…"; the lines of an order and of a quote request show the product and the amount, with the other figures under the product; the _Refresh_ button of the webhooks screen and the address buttons of a new order wrap. A table wider than the screen shows a shadow on the side where more columns are.
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 0df88b9: The shop's stock answer, the basket check, the placement, the feeds and the external catalogue API use one rule for a product that may be ordered below zero (issue #3884). The external catalogue API marks such a product with `backorder: true` when nothing is left; `inStock` keeps its meaning.
+- 072dedb: A return or a complaint of an order with no recorded payment no longer names an expected refund. The buyer's list and case page and the admin's list say that no payment was received, as they do for a consumer's withdrawal, until the case is settled (issue #3889).
+- 9275328: The stock settlement routes now answer an unknown settlement id, or a value that is not a uuid, with `404 NOT_FOUND` before anything else about it (#3898). `POST /api/v1/admin/orders/stock-settlement/:id/apply` used to answer `503 STOCK_SETTLEMENT_QUEUE_UNAVAILABLE` for such an id where no queue runs. An apply now refuses a settlement in a state no apply starts from with `409 STOCK_SETTLEMENT_NOT_PREVIEWED`, and only then asks whether a queue runs. A confirm answers an unknown id with its 404 while `orders.stock.consume_on_sent` is off, too.
+- 8120aea: A finished stock settlement says that the settlement is finished, not that the orders were settled: the lines it left as they were may still hold their reservation.
+- f6be176: In the admin panel the keyboard focus is no longer lost when a control is pressed at the moment its data appears: removing a refused filter from the lists of orders and quote requests, adding a condition to a form's rule, removing the last condition of a website rule, saving a translation with errors, _Use all-channels value_ on the e-mail branding screen, and moving a task to another status.
+- 6e0a100: The screen that settles the stock of orders sent before the 0.118.0 upgrade says what it did with the lines it left alone (#3898).
+
+  - On a finished settlement, the _Listed_ tab shows the lines nobody confirmed. It counted them and showed none. The tab is read again when the apply ends.
+  - Such a line, and a line left to the ERP, now reads _Left as it was_. It read _No longer open_, although it may still hold its pieces.
+  - The result says when low stock was checked, and that an e-mail is sent only when a product fell to its threshold. It said the e-mail was sent even when none was due.
+  - On a phone, the button that frees the selected lines no longer runs off the screen.
+
+- 7682b1b: A refund that a person sends counts as given back from the moment an operator marks it as paid out, on an invoice, a proforma and in the figures of the _refunded_ mark (issue #3819). For an order paid through a gateway it was counted nowhere; a bank transfer was counted from the settlement on, before the money went out. A refund settled before the platform recorded payouts counts as it did.
+
+  - `OrderReturnRefund` gains the optional `payout`: `due` or `paid_out`.
+  - `PaymentRecord` gains the optional `reportedOfPaidByHand`, given by `paymentReadPort.listByOrderId`: the part of `refundedAmount` that is the provider's report of a refund paid by hand. `refundedThroughPayments` and `refundsOutsidePayments` in the contracts count the same money once.
+
+- 5884d47: A new invoice or proforma lists the products in the order's own order, as the order page does: group by group, each group's lines by their position, then the lines in no group. Before, lines saved in the same moment came out in a random order. An invoice already issued keeps the order it was issued with.
+- 0202451: An order bought on a credit limit, returned in part before its VAT invoice and then paid, is invoiced with what the customer paid (issue #3764). The invoice stated the full total as paid. The figures of the _refunded_ mark count the same way.
+
+  - `OrderReturnRefund` gains the optional `creditDebtLowered`: the part of `amount` that lowered a debt on a credit limit. A sum of the refunds of your own must leave it out; `amountGivenBack` in the contracts gives the rest.
+  - On a return whose settlement was started and not finished, focus moves to the form with _Settle again with other choices_, and back to the started settlement with _Back to the started settlement_.
+
+- 387b3e5: Orders placed at the same time are handled in the order they came, whether it comes from the storefront, an operator, the order API or `orderCommandPort.place`. A buyer whose order waits longer than 10 seconds reads that nothing was ordered or charged and can try again.
+- db53a97: A quote shows each line at the VAT rate an order placed now would charge for its product, so the gross a customer accepts is the gross the order charges. Before, an open quote used one rate, that of a simple product, for every line. The agreed net prices do not change and nothing stored is rewritten, but the gross of an open or accepted quote that holds products at other rates changes on the quote page, in the administration panel and in the PDF.
+
+  In the API an open quote can now answer `taxRateStatus: 'mixed'`: `taxRate` is then `0` and each line carries its own rate. Until now only a quote that became an order did. A client that computes a gross as `total × (1 + taxRate)` must read the status first.
+
+  `@endora-commerce/contracts` gains `taxRatesByProductType` and `createProductTypeRateReader`, the one rule that placement, the order previews, the basket, the catalogue and quotes now share. `QuoteRequestsModuleOptions.resolveTaxRate` is replaced by `productTaxRates`.
+
+- 9f6ddef: A return refunds the discount of the line that comes back (issue #3406). A line paid in full is refunded in full, a free one refunds nothing, and a coupon on the whole order counts on each line in proportion to the units returned. Example: 3 x 312.34 net free and 1 x 9.53 net paid, both at 23 %. Returning the paid item refunds 11.72, and returning a free one 0.00. It was 0.12 and up to 11.61.
+
+  The refund, the corrective invoice and a proforma issued after the return now agree, with several VAT rates and with the VAT of the delivery and the payment surcharge. So does the first invoice of an order with a refused parcel. Where only the delivery and the payment surcharge are left at a VAT rate, that rate's VAT is counted from the gross: 5.27 at 23 % is 4.28 net and 0.99 VAT. An integration has to take a rate's VAT from `vatSummary` and not work it out from the net.
+
+  An amount withheld on a return is now placed on the proforma beside the delivery and the surcharge of its VAT rate. The total could be 0.01 off.
+
+  A free line that comes back refunds 0.00, and a proforma issued afterwards stays at what was paid. It could be 0.01 more.
+
+  An order placed before the upgrade is refunded as before: its record does not say which products a discount came from.
+
+  `OrderReturnContextLine` gains the optional `discountAmount`, what the discount took off the line, gross. An overlay that builds this context and does not set it keeps the old split by value. `OrderReturnedQuantity` gains the optional `refund`, the default refund of the line; without it a proforma after a return can be 0.01 more than the money kept.
+
+- 38a4e8b: _Stock of orders sent before the upgrade_ shows the SKU of a line's variant. Before, the lines of all variants of a product looked the same, so it was not visible which one a confirmation frees.
+- 71d789a: Distinguish failed API fetches from HTTP refusals in the admin client. Let administrators submit valid orders when the pricing preview is unavailable, with a retry option, while keeping server refusals blocking.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [ef874f0]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [087363d]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [6c75fd3]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [60db89e]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [8de0da1]
+- Updated dependencies [d1d97bb]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [921c262]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [0f0a3a7]
+- Updated dependencies [711c615]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [b7210f3]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [167c9e6]
+- Updated dependencies [c6017f8]
+- Updated dependencies [d243d97]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [edb08ac]
+- Updated dependencies [edb08ac]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [995642e]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [146e19c]
+- Updated dependencies [92cb2cd]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [d27354f]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [eac2002]
+- Updated dependencies [79a5373]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [abc224b]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [853d460]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [a339cef]
+- Updated dependencies [07ee6ed]
+- Updated dependencies [2058b59]
+- Updated dependencies [28c2b68]
+- Updated dependencies [dd161dd]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [9031b0e]
+- Updated dependencies [5f08c88]
+- Updated dependencies [15656a5]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [8120aea]
+- Updated dependencies [8120aea]
+- Updated dependencies [343da23]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [4c29476]
+- Updated dependencies [fe5a24c]
+- Updated dependencies [c25addc]
+- Updated dependencies [77352a8]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [194a67f]
+- Updated dependencies [c99c368]
+- Updated dependencies [f168d4f]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [387b3e5]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [76a2ca2]
+- Updated dependencies [48398d5]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [850f583]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+- Updated dependencies [25b730c]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/mod-promotions@0.118.0
+  - @endora-commerce/mod-carts@0.118.0
+  - @endora-commerce/mod-credit-limits@0.118.0
+  - @endora-commerce/email-components@0.118.0
+  - @endora-commerce/mod-inventory@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

@@ -1,5 +1,972 @@
 # @endora-commerce/contracts
 
+## 0.118.0
+
+### Minor Changes
+
+- a7a9bd6: **Breaking.** `history` is now a reserved id of the `organization.detail.tabs` zone, because the organization page has a **History** tab of its own (#1031). A tab your module contributes there under that id is no longer drawn: choose another id for it. Also new: `ShortenedHistoryValue` and `isShortenedHistoryValue`, a long value a record history kept in part.
+- 6aebc20: **Breaking.** `q` is now a protected first segment of the storefront (`PROTECTED_STOREFRONT_SEGMENTS`), because `/q/<code>` is the address a printed QR code of a file holds (#1237). A URL redirect rule whose old address is `/q` or starts with `/q/` is refused when you save it, and one you already have no longer redirects: give it another old address or delete it. A blog cannot take `q` as its URL prefix (`BLOG_RESERVED_URL_PREFIXES`); one that has it already needs another prefix. Also new: the schemas and constants of an asset's QR code and access counts (`assetQrCodeStateSchema`, `assetAccessCountsSchema`, `ASSET_QR_CODE_HEADER` and others) and the error codes `ASSET_QR_CODE_NOT_PUBLIC`, `ASSET_QR_CODE_NOT_FOUND` and `ASSET_QR_CODE_NO_SHOP_ADDRESS`.
+- 64e5241: **Breaking.** `UpdateAddressInput.phone` may now be `null`, which removes the phone number. A class that implements `AddressServicePort` gets that value and the compiler does not warn: its `updateAddress` must store no phone number for `null`, and leave the stored one for `undefined`.
+
+  `AddressServicePort.updateAddress` takes an optional `expectedUpdatedAt`, which refuses the write with `409 VERSION_CONFLICT` when the address was changed since. An implementation that ignores it overwrites the other change. New: `adminUpdateAddressRequestSchema` and the type `AdminOrganizationAddress`. The zone props of an organization's page have an optional `addressesRevision` (#1294).
+
+- 144eadd: For the automatic repeat of a tax-ID lookup the registry did not answer (#1878): an organization's `vatValidation` has an optional `retry` (next attempt, attempts made, their limit, and since when), a validation record's `origin` may be `retry`, and `VatValidator.validate` takes an optional `timeoutMs`. A client that lists the values of `origin` must accept the new one.
+- 288ff0b: A module can take part in the removal of a promotion and in switching coupons on or off (issue #1886). `PROMOTION_HOOKABLE_ACTIONS` gains two refs, both with the `beforeCommit` and `afterCommit` phases, and the `promotions` manifest declares them:
+
+  - `delete` (`promotion.delete`), with the hook data `PromotionDeleteHookData`: `promotionId`, `kind`, `actionType` and `couponCount`. A hook can refuse the removal, for example while an external system still refers to the promotion. It runs after the removal on the same transaction, so the promotion and its coupons can no longer be read there. Removing a promotion that does not exist runs no hook.
+  - `setCouponsActive` (`coupon.set_active_bulk`), with the hook data `CouponSetActiveBulkHookData`: `promotionId`, `isActive`, `count` and `couponIds`. It is one call for the whole selection. The stored `afterCommit` data (`CouponSetActiveBulkOutbox`) leaves the coupon ids out.
+
+  Removing a promotion locks its row now. Of two removals at the same moment one is recorded and reported to hooks, and the other answers `204` and does nothing; before, both were recorded. Apart from that, the audit entries of both writes stay as they were. The named-rule writes are still not hookable.
+
+- d8b2d73: New `NEWSLETTER_EVENTS`, the names of the newsletter's events, and `NewsletterSubscriberConfirmedEventV1`, the payload of the new `newsletter.subscriber_confirmed.v1` (#1898). Nothing existing changes.
+- bf8f9f4: `analyseMergeCoverage` takes `sideTables` and counts the key of a side table on a merge host as a reference. New: `MergeSideTable`, `MergeUndeclaredReference`, `RECORD_MERGE_HOST_ENTITIES`, `MERGE_UNATTRIBUTED_MODULE`, `undeclaredReferencesOf`, `describeUndeclaredReferences` and `mergeIncompleteMessage`, and the finding `unmapped-side-table` (#1984).
+- 16ce667: A line left out of a cart, a skipped shopping-list item and a quick-order line that was not added take an optional `message`: the reason as a sentence in the response's language. The reason codes stay (#2143).
+- 8b66036: Organization roles of a project (`specs/223-project-value-and-parties/`). All additive; a client that sends and reads none of it works as before.
+
+  - `ProjectOrganizationRoleSchema` (the dictionary entry shape of `ProjectRoleSchema`), `CreateProjectOrganizationRoleBodySchema`, `UpdateProjectOrganizationRoleBodySchema`, `ProjectOrganizationRoleResponseSchema` and `ProjectOrganizationRoleListResponseSchema`, for `…/projects/organization-roles`.
+  - `ProjectOrganizationRoleInputSchema` (`{ organizationId, roleId | null }`) and an optional `roles` array on `CreateProjectBodySchema` and `SetProjectOrganizationsBodySchema`, at most 50, one entry per Organization; `refineProjectOrganizationRoles` refuses an entry whose Organization is not one of `organizationIds`, comparing ids without regard to case. `CreateProjectRequestBodySchema` is `CreateProjectBodySchema` refined by it — the body `POST /projects` validates with, published by name so the route's custom-field write can declare it; derive from `CreateProjectBodySchema`, which a refined object no longer allows.
+  - `ProjectOrganizationRoleRefSchema` (`{ id, name, archived }`) and the optional, nullable `role` on each entry of `ProjectSummary.organizations` (and so `ProjectDetail.organizations`).
+  - The error code `PROJECT_ORGANIZATION_ROLE_INVALID`.
+
+- 33cb9fd: A text custom field can be marked as a web address (`specs/223-project-value-and-parties/`). All additions:
+
+  - `webAddressHref(value: unknown): string | null` — the one rule for what a web address is: the value itself when it is a whole `http` or `https` address of at most `WEB_ADDRESS_MAX` (2048) characters, with a host, no user name or password, no whitespace or backslash and no control, format, line separator or default-ignorable character (`\p{Cc}`, `\p{Cf}`, `\p{Zl}`, `\p{Zp}`, `\p{Default_Ignorable_Code_Point}` — bidirectional overrides, zero-width characters and variation selectors among them) anywhere in it; `null` for anything else, a value that is not a string included. A host outside ASCII is accepted. Use it before drawing any custom-field value as a link.
+  - `customFieldDefinitionSchema` gains `webAddress: boolean`, defaulting to `false` when an answer lacks it. `CustomFieldDefinitionDto` carries it as the optional `webAddress?: boolean`, so a definition built without it still compiles. `createCustomFieldDefinitionSchema` and `updateCustomFieldDefinitionSchema` accept it as optional; the update schema declares it without a default, so a patch that leaves it out leaves it alone.
+  - `CustomFieldDefinitionRecord` gains the optional `webAddress?: boolean`, always filled by `custom_fields`.
+  - `CUSTOM_FIELD_DEFINITION_ERROR_CODES` gains `web_address_unsupported` (the mark on a field that is not text, refused by the definition apply seam).
+
+  `httpUrlSchema` is unchanged: it now shares its address pattern with `webAddressHref`.
+
+- 6231a3e: Stall analytics for CRM opportunities (#382). New, and additive:
+
+  - `OpportunityTimeInStatusRowSchema` carries `thresholdDays` (the status's alert threshold now, or `null`) and `overThresholdCount` (how many of the measured stays lasted longer than it, or `null`). Both are optional, so earlier answers still parse.
+  - `OpportunityStallValueSchema` (`currency`, `total`, `weighted` — `null` when no status in the set has a win probability — and `unweightedCount`), `OpportunityStallBucketSchema`, `OpportunityStallGroupKeySchema` and `stallGroupBySchema` (`status`, `assignee`, `source`, `organization`).
+  - `OpportunityStalledNowQuerySchema` / `OpportunityStalledNowResponseSchema` — the stalled, overdue and both-at-once opportunities now, per group.
+  - `OpportunityStallTrendQuerySchema` / `OpportunityStallTrendResponseSchema` — stalls recorded per day or month, crossed apart from silent, with `firstRecordedAt`.
+  - `OpportunityStallOutcomesQuerySchema` / `OpportunityStallOutcomesResponseSchema` — what became of the opportunities that stalled in a range: won, lost, closed, moved on or still stalled.
+
+- 4b0fc24: Stalled CRM opportunities (#381). New, all optional so earlier answers still parse:
+
+  - `CreateOpportunityStatusRequestSchema` / `UpdateOpportunityStatusRequestSchema` take `stallThresholdDays` (an integer from 1 to 365, or `null` to clear it) and `winProbability` (an integer from 0 to 100, or `null`). Both are accepted only on an open status.
+  - `OpportunityWorkflowStatusSchema` carries `stallThresholdDays`, `stallThresholdSetAt` and `winProbability`.
+  - `OpportunitySummarySchema` carries `stall` (`OpportunityStallMarkSchema`: `enteredAt`, `thresholdDays`, `stalledSince`) while an opportunity is stalled, and `overdue: true` while its expected close date has passed.
+  - `OpportunityListQuerySchema` and `OpportunityBoardQuerySchema` take `stalled` and `overdue` (`'true'` / `'false'`, parsed to booleans). Their `createdFrom` / `createdTo` now name days of the reporting time zone.
+  - `OpportunityBoardColumnSchema` carries `stalledCount` for a status with an idle threshold.
+  - `KnownIconNameSchema` accepts `Hourglass`.
+
+- f93e636: The customer quote list's sections (spec 225). New exports: `CUSTOMER_QUOTE_REQUEST_SECTIONS` (`'current' | 'closed'`) with its type `CustomerQuoteRequestSection`; `CLOSED_SECTION_QUOTE_REQUEST_STATUSES` (`Canceled`, `Expired`, `Superseded` — _current_ is every other status, a status added later included); `customerQuoteRequestListQuerySchema` (`{ section?: CustomerQuoteRequestSection }`, not strict); `customerQuoteRequestSectionCountsSchema` (`{ current, closed }`, non-negative integers); and `customerQuoteRequestListResponseSchema` (`{ data, pagination, counts? }`, `counts` present exactly when a `section` was asked for), with their inferred types. No existing type changes.
+- 869a9c4: **Breaking.** `QuoteRequestCommandPort` gains the required method `reassign(…)`. A class that implements the port itself has to add it.
+
+  New `record-handovers` exports, the shared terms of a change of the responsible person: `HandoverReason` and `ReassignmentOutcome` (both `@extensible`: an unknown reason reads as "could not be changed, try again", an unknown outcome counts as skipped), `HandoverMoveResult`, `HandoverJournal<EM>` with `HandoverJournalEntry`, the selection requests `recordSelectionAssignRequestSchema` and `recordSelectionReplaceRequestSchema` (1 to `RECORD_SELECTION_MAX` = 200 records, each named once; the recipient is never among the people replaced; every id is read lower-case before those checks), the answer `reassignmentResultSchema` with `reassignmentResult()`, and `planReassignmentDigest()`, which turns the records an action moved into at most one bell entry for the recipient and one per person replaced.
+
+  `QuoteRequestCommandPort` gains `reassign<EM>(id, { toAdminUserId, operationId, expectedAdminUserId, orUnassigned?, requireOpen?, journal?: HandoverJournal<EM> }, options?)`, answering `HandoverMoveResult` per quote instead of refusing, under the calling actor's sight; the caller checks `rfqs:handle` itself.
+
+  `quoteRequestHistoryEntryKindSchema` gains `assigned`, and a history entry the optional `assignment: { from, to, operationId }`: who held the quote, who holds it now (`null` = nobody), and the bulk change it was part of.
+
+- 6595548: **Breaking.** When `PUT /api/v1/admin/payment-methods/:code` writes a positive `additionalPrice`, API callers must now send its configured `currency` (for example, `"PLN"`) in the same request. A currency-only update is validated against the saved amount, and unknown currency codes are refused. The same denomination requirement applies to callers of `PaymentMethodSeedApi.ensureMethodForAdapter` when creating a method with a positive surcharge. Legacy zero-surcharge callers can still omit `currency`; free methods have no denomination. An admin update that omits both surcharge fields leaves the existing pair unchanged.
+
+  Checkout and payment-method preferences use the resolved sales channel's `defaultCurrency`; free methods remain currency-independent, subject to the existing eligibility rules. Order preview and placement refuse a directly submitted paid method whose surcharge currency mismatches the channel before financial effects with `409 ORDER_CURRENCY_MISMATCH` and `details.code: "payment_surcharge_currency_mismatch"`; off-currency basket lines and incompatible delivery retain their existing refusals. The admin editors display surcharge currencies and use the payment-method currency options when configuring a positive surcharge.
+
+- 61a0340: `InvoiceDetail` names the languages the document was issued in (`primaryLanguage`, `secondaryLanguage`) and carries its texts in the second one (`secondaryPaymentMethod`, `secondaryCorrectionReason`, and `secondaryName` and `secondaryUnit` on a line). All are optional and `null` on a document in one language.
+- 5a03445: An order line records the product's name in every language of the order's sales channel, as it stood when the order was placed (`order_items.product_names`, `OrderItemRecord.productNames`, optional). So do the packaging unit (`packagingUnitSnapshot.names`) and the payment method (`paymentMethodSnapshot.names`). A line placed before this holds `null` and keeps its one name.
+- d7c3468: Issue #2583: a task status's or priority's name may be written in any translation language, not only English and Polish.
+
+  - `TaskLocalizedNameSchema`, and so the `name` of `CreateTaskStatusBodySchema`, `UpdateTaskStatusBodySchema`, `CreateTaskPriorityBodySchema` and `UpdateTaskPriorityBodySchema`, takes a name per translation language: a lower-case primary subtag such as `de`, as the Languages screen lists them. English is required, because the record's default name is its English name. Polish is no longer required. Each name is trimmed, from 1 to 120 characters. A key that is not a lower-case primary subtag (`DE`, `de-DE`) is refused.
+  - Every body the old schema accepted is still accepted. `TaskLocalizedName` is now `{ en: string; [language: string]: string }`.
+
+- e3f494c: The texts of a form layout (`labels`, `helps`, `placeholders` of `FormLayoutFieldInput`) take any translation language, not only `en` and `pl` (#2599). Their type is now `Record<string, string>`.
+- c7fbaf3: New `CUSTOMER_ACCOUNT_CREATED_EVENT` (`customer_account.created.v1`) with `CustomerAccountCreatedEventV1Schema` and its type. The payload is the one the event has always carried.
+- 6d038b3: `productListSortSchema` accepts `-rating`, the best rated products first, and the capabilities of `GET /api/v1/catalog/products` may say `ratingOrdering`, whether the listing offers that order (#2678). An own storefront that shows the order as a choice reads `ratingOrdering`; an exhaustive `switch` over `ProductListSort` needs the new value. New `CatalogListingRatingSourceRegistryPort`, `ListingRatingSource` and `ListingRatedProducts`: a module that owns ratings registers where the order's scores come from.
+- 9115b56: New `checkoutExtensionsSchema` and `CheckoutExtensions`: what the storefront checkout's sections hand an order placement, per module id an object of the section's local names to values, at most 16 KiB as JSON (`CHECKOUT_EXTENSIONS_MAX_BYTES`) (#2681). New `placeOrderRouteRequestSchema`, the body of `POST /api/v1/orders`: `placeOrderRequestSchema` with an optional `extensions`. `PlaceOrderRequest` does not change.
+- a5afebc: `demo reset` removes the files of the demo organization's return-case attachments and unclaimed uploads from object storage, after its transaction has committed. The report says how many files were removed and names each one it could not remove, with the reason. A demo composition may return `storedFiles` in its result, naming the module and the port that remove them; `@endora-commerce/mod-returns` publishes `returnStoredFilePort` for this.
+- 560a377: `parseStorefrontPathLanguage` reads the language a storefront path names: a channel prefix, a split alias, a `lang` parameter, or none. With it come the storefront's language-neutral segments and its rule for what is a document and what is a file. The subpath `@endora-commerce/contracts/storefront-locale-path` carries them without the Zod schemas (#2707).
+- 7cb6474: `RecordHistoryEntrySchema` and `OpportunityHistoryEntrySchema` take an optional `callerSource`: the code the caller of a write named itself with (#2720).
+- 19515e3: `AssetReferenceHit` takes an optional `message` (`AssetReferenceMessage`): the key of a sentence in the contributing module's own bundle, with its parameters. The assets library writes the reference in the administrator's language from it; a hit without one keeps its English `label` (#2730).
+- a36bea7: **Breaking.** For authors of payment gateway modules: a refund handler answers `failed` only for a definite refusal before any money moved, and marks it with the new `nothingMoved: true` (issue #2903).
+
+  - `PaymentRefundResult.state` `failed` no longer covers an unknown result. A timeout, a lost connection or an error after the gateway accepted the refund is thrown. A handler that answers `failed` from a catch-all has to be changed.
+  - A handler that is not changed stays safe: a `failed` without `nothingMoved`, and any `failed` answer to a repeated request, leaves the refund unconfirmed. The return then cannot be settled another way until the gateway confirms the refund, the provider reports it on the payment, or the operator states, after checking with the provider, what became of it: that it was made (`refundMade`, with the provider's reference and the date), or that it was not (`refundNotMade`). Both are recorded in the audit log and need no installed gateway (issue #3342). The settlement read carries `refundUnconfirmed`, and says when the second is not taken; a statement that is not is refused with the new `409 RETURN_REFUND_STATEMENT_REFUSED`.
+  - `PaymentRefundPort` gains `stateNotMade(idempotencyKey)` and `stateMade(idempotencyKey, made)`, and `PaymentRefundRecordView` gains `reported` and `otherStatedMade`; a deployment that replaces the ports implements them.
+  - A gateway refund made before the order had a paid payment now counts against that payment.
+
+- 55f63ea: A return's settlement that failed half-way is finished with what it decided, and never pays twice (issue #2903).
+
+  - `returns` stores what a refund or credit settlement decided on the case right before its money moves. A retry repeats it: the same amounts, documents and day. Other choices are refused with `409 RETURN_SETTLEMENT_DECIDED`. Until it is finished, the order's other cases, the case's own changes and the workflow step it needs are refused with `409 RETURN_SETTLEMENT_UNFINISHED`. A stored decision that cannot be read is refused with `409 RETURN_SETTLEMENT_DECISION_UNREADABLE`.
+  - A case an earlier version left behind is finished with the amounts of the corrective invoice it issued, or as the refund or credit it recorded.
+  - While a module that would know of such an attempt is switched off, a case filed before the upgrade is settled only on the operator's statement that nothing was done (`nothingDoneEarlier`, else `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`), which the audit log records.
+  - The case page shows a started settlement read-only, says whether the refund may already have gone out, and offers _Finish the settlement_. The settlement read carries it as `decision`.
+  - `invoices` refuses an order's first VAT invoice while a return of it is being settled, with `409 INVOICE_RETURN_UNFINISHED`. An automatic invoice waits and is issued by itself once the return is finished; the order page and `GET /api/v1/admin/orders/:orderId/deferred-invoice` show the wait, and why it is still not issued once the return is finished. Its sale date is the day it was due.
+  - `contracts` adds the five error codes, `unfinishedSettlementReadPort`, `settlementDecisionViewSchema` and `deferredInvoiceSchema`.
+  - `payments` records a gateway refund also when the order has no paid payment row, so a retry with the same key is recognised. It is still not capped.
+
+- 2d89efd: Issue #2903: three new read ports answer what an unfinished return settlement did before it stopped. Nothing resolves them yet; the settlement that does follows. No existing port changes.
+
+  - `paymentRefundRecordReadPort` (`payments`): the gateway refund asked for under an idempotency key, with its amount and state. `pending` means that the gateway's answer is unknown. No record does not mean no refund: an offline order's refund is recorded by the return only.
+  - `creditTopupReadPort` (`credit_limits`): the credit a return case's settlement gave, whichever Organization received it.
+  - `issuedCorrectionReadPort` (`invoices`): the corrective invoice issued under an idempotency key, with the units and the gross amount it credits on each line.
+
+- facefdb: **Breaking.** `409 ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED` has two new values of `details.code`: `payment_not_refunded` and `payment_refund_recorded`. Only the new `DELETE /api/v1/admin/orders/:id/refund-mark` answers them. Code that switches over `OrderPaymentStatusRefusalDetails['code']` exhaustively adds the two cases.
+
+  New: `orderRefundMarkSchema` and the type `OrderRefundMark`, the figures behind an order's _refunded_ mark; `refundsOutsidePayments(refunds, paymentKind)`, what settled returns gave back outside `payments` (#2904).
+
+- e14e252: `RecordAdminNotificationInput` accepts `requiredPermission`: an `all_admins` entry of the notification bell for the administrators who hold that permission code, asked when the bell is read (#2909). `AdminNotificationRecord` answers it. Both fields are optional, and an entry without one behaves as before.
+- 57753f7: A product feed's cron schedule is checked against the scheduler BullMQ 6 runs (its `cron-parser` 5), which reads cron differently from the one in BullMQ 5 in two ways. Where this note and the one on `PRODUCT_FEED_SCHEDULE_INVALID` (issue #3271) disagree, this one describes the release.
+
+  - **A field that names one value twice is refused.** BullMQ 6 refuses such a schedule outright, so it would be saved and then never run. Examples: `0,0 3 * * *`, `*/15,0 * * * *`, `*,5 * * * *`, `0 0 1-5,3 * *`, `0 0 * 2,2 *`, and `0 0 * * 0,7` or `1-7,0`, where 0 and 7 are both Sunday. A range through 7 on its own, such as `0-7`, is still accepted, and with a single month the days it does not have are left out first, so `0 0 30,30,1 2 *` is accepted too. `cronExpressionProblem` in `@endora-commerce/contracts` answers these with five new `CronExpressionProblemCode`s, `minute_value_repeated`, `hour_value_repeated`, `day_of_month_value_repeated`, `month_value_repeated` and `weekday_value_repeated`, each with its English sentence in `CRON_EXPRESSION_PROBLEM_MESSAGES`; the admin API refuses them with `400 PRODUCT_FEED_SCHEDULE_INVALID` and that code as `details.code`, with a sentence naming the field in English or Polish. `isValidCronExpression` returns `false` for them and `describeCronExpression` returns `null`. The `product_feeds.taxonomy_fetch_cron` setting is checked with the same function, so such a value is refused when it is saved, and one already stored is replaced by the default schedule, with a log line saying so.
+  - **A day of week other than `*` always makes a day of the month that never occurs reachable.** `0 0 30 2 1` runs on the Mondays of February, `0 0 31 4 0-7` every day of April, and `0 0 31 4,6 0-7`, `1-7` or `*/1` every day of April and June, so all of them are accepted. The note on issue #3271 says the last three never ran and are refused from this release; that holds for BullMQ 5 only. With the day of week `*`, a day that none of the chosen months has (`0 0 30 2 *`, `0 0 31 4,6 *`) is still refused as `date_never_occurs`. A feed already saved with a schedule of this kind, which BullMQ 5 never ran, starts running on BullMQ 6 on the days its day of week names.
+
+  A feed already saved with a repeated value no longer runs on BullMQ 6. Its Settings tab in the Admin UI now says so, as it does for a schedule that can never run: the schedule is shown as not valid, the sentence under it names the field that repeats a value, and in place of the next run it says that the schedule used to run, that the scheduler no longer accepts a repeated value and that the feed is not generated on schedule (the new `feeds.schedule.storedRepeated` text, in English and Polish). The rest of the form saves without it. The schedule has to be saved again without the repeat, before or after the upgrade.
+
+- 1d799cc: Assigning a category to a sales channel, or removing it, now checks the addresses for automatic redirects on that channel only, not on every channel. An address source's `changedIds` can answer `{ channelId }`, every entity of its type on one channel; the type of the answer is `ChangedAddresses`.
+- 0561938: New `productReviewsListingSchema` and `productReviewsListingResponseSchema`, with the types `ProductReviewsListing` and `ProductReviewsListingResponse`: the answer of `GET /api/v1/product-reviews/listing`, `{ data: { listingStars: boolean } }` (#2973).
+- d9ae791: **Breaking.** `CommunicationConsentPort` gains the required method `history(customerAccountId, language)`. A deployment that replaces the port adds it: it returns every consent the account has given, withdrawn ones included, newest first, as `CommunicationConsentRecord[]`, and an empty list for an account the caller may not see. A decorator of the port forwards it. Without it the deployment no longer compiles, and the customer's record cannot load the consents. Code that only calls the port changes nothing.
+
+  The customer's record in the admin lists the customer's consents to e-mails, withdrawn ones included, on the _Activity_ tab: when and where each was given, for which shop and in which language, the exact text, and when and how it was withdrawn. The list is read only and needs `customers:read`. It is served by `GET /api/v1/admin/customers/:id/communication-consents`.
+
+- afb6d87: **Breaking.** `DocumentRenderContext` has a new required member, `timeZone`: the zone a document type
+  prints its dates in. The document engine always gives it. Code that builds such a context itself, for
+  example a test of a document block, has to add it. `QuoteRequestDocumentData.quote` has a new required
+  `issuedAt` (issue #3423).
+
+  A sales channel has a time zone (issue #2991): the setting `sales_channels.time_zone`, read with
+  `salesChannelTimeZoneFor`. `formatMoment` writes a moment in a language and a zone, and
+  `PublicSalesChannel` carries `timeZone`.
+
+- b506a8e: **Breaking.** `OrderReadPort` gains a required method, `findIdsByBusinessId(businessId)`: the ids of the orders with exactly that number, whatever its case. A hand-written implementation of the port adds it (#3020).
+
+  `secretReencryptionRegistry` lets a module have the values it keeps under `SETTINGS_SECRET_ENCRYPTION_KEY` re-encrypted by `settings reencrypt-secrets`. New schemas and error codes describe the search for the proof of an anonymised customer's e-mail consents.
+
+- 03d26a4: `TransactionalEmailSendInput` and `EmailMailerSendInput` take an optional `listUnsubscribe: { url }`, the address of a mail program's own unsubscribe button, typed as `EmailListUnsubscribe`. New constants: `LIST_UNSUBSCRIBE_ONE_CLICK_BODY` (`List-Unsubscribe=One-Click`, RFC 8058) and `COMMUNICATION_CONSENT_ONE_CLICK_PATH` (`/consent/withdraw/one-click`), the storefront address that withdraws a consent on a one-click POST (#3029).
+- b7ef386: `GET /api/v1/cms/pages/by-channel` takes `footer=1` and then also answers `footer`: the pages an operator chose for the footer, in two groups, each with its name and address in every language. Without the parameter the answer is unchanged (#3044).
+- 4b8e9e2: `serializeCsv` writes a UTF-8 byte order mark before the first row. A program that reads its text without `parseCsv` finds the mark before the first column's name, and must read it as UTF-8 with a byte order mark. New: `csvDownload`, which puts the mark before a CSV file written another way (#3046).
+- 88c9803: `productDetailQuerySchema` takes `formerSlug: 'accept'` and `adminProductListFiltersSchema` takes `slugs` (at most `ADMIN_PRODUCT_SLUGS_MAX`). New `productHasSlug` matches a stored slug to a product by its Global key or by one in `formerSlugs`.
+- 73880cd: New for #3115: the admin zone `organization.member.remove.choices`, `NewsletterAccountSubscriptionPort`, and `offAfterUpgrade` on a manifest's `transactionalEmails` entry, for an e-mail that starts switched off in an installation that already had the module's e-mails.
+- 5ca35c2: New `emailRecipientListOf` and `EMAIL_RECIPIENTS_MAX`: the valid addresses that a `string_list` setting names, each once, at most 10.
+- b437d46: `describeEmailFailure`: the name, code and SMTP status of an error met while an e-mail was sent, and whether the mail server refused it for good, for a queue or a log to keep (#3155).
+- 31be10b: **Breaking.** `CustomerAccountReadPort` gains the required method `findVerifiedByEmails(emails)`, which answers the live accounts that have verified the given addresses. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change. New event `customer_account.email_verified.v1` (`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) with ids only. The customer's newsletter status says whether the customer can manage the subscription (`canManage`) and whether the newsletter still goes to an address the account used before (`earlierAddress`) or to the current one that is not verified (`unverifiedAddress`); the unsubscribe request takes `earlierAddress` to end the former. New schema `publicUnsubscribeResponseSchema`: `ok: false` says that an unsubscribe link is no longer valid. New schema `customerNewsletterSubscriptionsSchema`.
+- ca6dc79: New port `customerEmailVerificationPort` (`CustomerEmailVerificationPort`, `CustomerEmailVerificationRequest`), served by `organizations`: `request({ customerAccountId, salesChannelId, language })` queues the e-mail that asks a customer to verify their address. `CustomerAccountMemberCommandPort.markEmailVerifiedCommand` takes an optional `expectedEmail`; an account with another address by then is refused with `400 TOKEN_INVALID_OR_EXPIRED`.
+- 9559883: **Breaking.** `CustomerPasswordResetPort` gains the required method `redeemReset(rawToken, newPassword)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change. It sets the password as `confirmReset` does and answers `CustomerPasswordResetResult` (`{ customerAccountId, provenEmail }`), where `provenEmail` is the address the reset link was sent to. A link works only while the account has that address; otherwise it is refused with `400 TOKEN_INVALID_OR_EXPIRED`. `issueResetTokenForAccount` also answers `recipientEmail`, the address the link belongs to, and `CustomerAccountEmailVerifiedResult` has the optional `alreadyVerified`.
+- f7d0588: **Breaking.** Creating or changing a newsletter campaign with a `salesChannelId` the platform does not have is refused with `422 VALIDATION_FAILED` and `details` of `[{ path: 'salesChannelId', issue: 'unknown_channel' }]`; before, any id was stored. Send the id of an existing sales channel, or none. The new channel filter without a sales channel is refused the same way, with the issue `required`. `null` takes the channel off a campaign.
+
+  **Breaking.** A campaign no longer goes to subscribers whose active marketing consents were all given in other sales channels than its own (the default channel for a campaign without one). This holds for existing and scheduled campaigns too. Subscribers with no marketing consent recorded, or with one whose channel is not known, still get it.
+
+  A campaign can be narrowed to the subscribers who gave their marketing consent in its sales channel (`audienceByChannel`) and to those whose language is the campaign's (`audienceByLanguage`). Both are off by default. The editor shows how many subscribers the campaign reaches and how many are left out, and why (`audienceLeftOut`). `POST /api/v1/admin/newsletter/campaigns/audience-estimate` counts an audience before it is saved.
+
+  A filtered campaign is refused with `422 NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY` when nobody passes, and with `422 NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE` when its channel was deleted or is switched off: when it is sent or scheduled, and when a scheduled one is changed. A failed campaign says why on its page (`failureReason`).
+
+  A public sign-up form sets a subscriber's language when none is known, and changes a known one only once the confirmation link is followed; under single opt-in there is no such link, and it stays. A signed-in customer changes it as before.
+
+- f7b5faf: A newsletter consent record keeps the sales channel it was given in, and a subscriber keeps a language. Both come from the sign-up, or from `salesChannelId` and the new `language` of `POST /api/v1/admin/newsletter/subscribers`; a sales channel or a language the platform does not have is refused with `422`. The same consent text given in another sales channel is recorded as a consent of its own. The subscriber's page and the API show both, and in the CSV export `consents` has `salesChannelId` and a last column `language` is new. Consents and subscribers from before the upgrade keep both unknown. Who receives a campaign does not change.
+- 4a45acc: The detail of a newsletter automation has `runs`, the number of its runs by how they stand (`automationRunCountsSchema`), with the new `expired` for a run whose step was more than seven days late (#3185). The list and the detail have `sendsOnActivation`, how many waiting subscribers get their next e-mail at once when a paused automation is activated.
+- 50661cf: `createBuyerTaxRateReader`: the rule of `createProductTaxRateResolver` for a request that asks more than
+  once; it reads the buyer's tax profile once. A product of a comparison carries the optional
+  `priceDisplayMode` and `vatRate`, and an up-sell of the basket the optional `priceVariesByVariant`.
+- a58ab17: `GET /api/v1/blog/resolve/:key` says whether a key of a post or a category is current or was replaced, without the entry's content. The storefront asks it before it sends a blog address to a language, so a former address without a language prefix takes one permanent redirect instead of two.
+- 40c6236: `configuredStorefrontAddress({ setting, env })` and `storefrontLinkBaseOf(address)`: the address links to a sales channel's shop start with, path kept, and `null` when none can be used. New port `organizationMailChannelPort` (`OrganizationMailChannelPort`), served by `organizations`: `mailChannelIdFor(organizationId)` answers the channel an e-mail to a customer is written on when no request names one.
+- 6956eb4: The former addresses products and blog keep are shown as they work. While SEO is off they do not redirect, and the redirect list and the export now show them as off, with the health `kept_by_owner_inactive`; before, they were shown as working. The redirect tester's simulation follows them as the storefront does, and says when one does not redirect.
+
+  A redirect whose target is such an address is still refused, and the message now says what the address is and to choose the product or blog post as the target. The check before saving names a chain once.
+
+  In the redirect tester, a live row passes only when its final page answers with a status below 400: a redirect to the expected address that is not found was counted as passed. Both modes name the same result the same way: the live results gained `gone` and `not_an_address`, which were reported as `redirected` or `not_redirected`, and as `error`.
+
+  For module authors: `UrlAddressSource` gained two optional methods, `redirectsFormerKeys` and `formerKeyTargets`. A source without them behaves as before. A simulated row's `formerKey` also says whether the owner redirects it (`redirects`), and a hop of its `chain` can carry the id of a read-only former-address row.
+
+- 5a83c48: New `shortenAtWord(text, max)`: a text of at most `max` characters, the ellipsis included, cut at the
+  end of a word. A text without a space is cut where the room ends.
+- 79e93a5: The URL redirect screens show sales channels by their names instead of their codes, and a rule's card on a phone shows its channel. The search box says what it searches. `GET /api/v1/admin/url-redirects/channels` returns each channel's `name` by language (`UrlRedirectChannelStatus.name`).
+- e8b4e1c: A document template refused for a number outside the values its field takes now says which field it is and which values it takes (#3240). The `422 DOCUMENT_TEMPLATE_INVALID` answer carries `details.code` `value_out_of_range` with `field`, `min` and `max`, beside `path` as before. The page settings in the editor are named in the administrator's language, show the values each number takes, and hold no larger one. `GET /api/v1/admin/document-templates/types/:code/builder-config` gives `min` and `max` of those fields.
+- 82b1746: New: `RecordProjectResponseSchema`, the answer of `GET /api/v1/admin/projects/records/:kind/:recordId/project` (#3242).
+- 3a09150: A redirect rule for one language whose target path already carries a language prefix, such as `/en/c/tools` in an English rule, now gets the warning `TARGET_REPEATS_LANGUAGE_PREFIX`, in the rule form and in an import. The storefront adds the prefix itself, so such a rule leads to `/en/en/c/tools`. The warning names the path to write; the rule is still accepted. `URL_REDIRECT_WARNING_CODES` gains the code, with `salesChannelId`, `targetPath` and `languageCode` in its `details`.
+- 26ac744: `urlKeyTakenDetailsSchema` also describes a product that cannot join a sales channel (`code`, `key`, `language`, `channel`, `product`, and `kind` and `claimLanguageCode` of a conflict). A bulk edit's product result has the reason `url_key_taken` with `details.urlKeyConflicts`. New error code `PRODUCT_URL_KEYS_BUSY` (409, retryable).
+- fb771c8: New `SALES_CHANNEL_HOOKABLE_ACTIONS.update` with its hook data, the error code `CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` and `channelLanguageUrlKeyConflictsDetailsSchema`.
+- 93983c2: New port `catalogStorefrontLinkPort` (`CatalogStorefrontLinkPort`), served by `catalog`: `links({ productIds, categoryIds, salesChannelId, language })` answers the full address of each product and category page in one sales channel's shop, for a message that leaves the platform.
+- 5c59e90: A product feed's schedule that can never run is refused with `400 PRODUCT_FEED_SCHEDULE_INVALID`, and the message names the field that is wrong, in English or Polish, for example "The hour must be between 0 and 23.". `details` carries `field: "schedule.cron"`, `code` (such as `hour_out_of_range`, `minute_step_below_one`, `month_range_reversed`, `date_never_occurs` or `invalid_cron_expression`) and `cronField`. Refused are a field out of range (minute 0–59, hour 0–23, day of month 1–31, month 1–12, day of week 0–7, where both 0 and 7 are Sunday), a step of 0 (`*/0`), a range whose start is above its end (`5-1`), a day of the month that none of the chosen months has (`0 0 30 2 *`), and anything that is not five numeric fields. Until now the admin API refused these as `400 VALIDATION_FAILED` with an English `schedule: …` text that named no field; an API client that handles that code for a schedule should handle `PRODUCT_FEED_SCHEDULE_INVALID` instead.
+
+  One schedule that never runs was accepted until now and is refused from this release: a day of the month that none of the chosen months has, beside a day of week that expands to eight values, such as `0 0 31 4,6 0-7`, `1-7` or `*/1`. The scheduler reads such a day of week as every day, so the day of the month decides alone and the feed never ran. `0-6`, `1` or `1-5` there are a real alternative and keep running.
+
+  Every schedule that runs today is still accepted, including day of week 7, steps on `*`, on a value and on a range (`*/15`, `5/10`, `1-23/5`), lists, and steps larger than the field (`*/90`). Month and day names (`JAN`, `MON`) stay refused, as before.
+
+  A feed already stored with a schedule that can never run still loads and lists, and a `PATCH` that leaves the schedule out, or sends it back unchanged, is accepted. Its Settings tab in the Admin UI shows the schedule as not valid, with the reason, and says the feed is not generated on schedule; the rest of the form saves without it. A refusal of the schedule is shown under the schedule field.
+
+  In `@endora-commerce/contracts`, `createProductFeedRequestSchema` and `updateProductFeedRequestSchema` now refuse such a schedule themselves; until now they checked only the shape of each field. They take the new `feedScheduleWriteSchema`, whose `cron` is the new `cronExpressionWriteSchema`; a refusal is one issue whose message is the English sentence and whose `params` are `{ code: 'PRODUCT_FEED_SCHEDULE_INVALID', token, cronField }`. `cronExpressionSchema`, `feedScheduleSchema` and `productFeedSchema` read a stored schedule as before. New exports: `cronExpressionProblem(expression)`, which returns the first reason a schedule can never run or `null`, the types `CronExpressionProblem`, `CronExpressionProblemCode` and `CronFieldName`, `CRON_EXPRESSION_PROBLEM_MESSAGES`, and `ERROR_CODES.PRODUCT_FEED_SCHEDULE_INVALID`. `isValidCronExpression` refuses the day-of-week case above too, and so does the `product_feeds.taxonomy_fetch_cron` setting, which is checked with it.
+
+- 485b5cb: The channel status of URL redirects now says since when the redirects of a channel could not be applied, that the ones applied before keep working, and what to do. Before, the failure was only in the backend's log. A failed channel is tried again every 15 minutes instead of waiting for its next change. The admin API carries the time as `failedSince`.
+- 3fbd7d0: Saving a product's texts, images, stock or attributes no longer recompiles the redirects of every sales channel. They are recompiled after a change that can move an address or change who may see it. A module that registers an address source can say the same for its own events through the optional `mayChangeCompiled`; without it, every change event compiles, as before.
+- 5dc86af: A redirect loop that forms without a save, for example when a product moves to another address, now costs one redirect instead of every redirect in it. The compile leaves out one rule and keeps the others in force: a rule at the address of a live page first, so the page is shown to everyone who may see it, then a rule that only applies to signed-in buyers, then an automatic rule before one an operator wrote, then a single address before a pattern and a pattern before a prefix, then the rule changed last. It also finds loops it missed before: through captures (`$1`), a kept rest, absolute addresses of the channel's own host and any of its languages.
+
+  The rule list and the channel status name the redirects a dropped rule loops with. The admin API carries them as the optional `loopWith` on a rule and on a channel warning.
+
+- 57bfb3d: Deleting or switching off URL redirects now warns first when another old address would then take two redirects, and names that address. The warning never blocks the change. An import's dry run says the same on the row that causes it. The admin API answers the check at `POST /rules/bulk/validate`, and the warning `KEEP_REMAINDER_CHAIN_LEFT` carries the address as `details.source`.
+- a4b5bfe: Issue #3282: a corrective invoice names the invoice it corrects and states a reduction instead of an amount to pay.
+
+  - The PDF of a correction issued from this release on prints the corrected invoice's number and issue date, its KSeF number once recorded, and _Kwota zmniejszenia (na korzyść nabywcy)_ in place of the paid, amount due, overpayment and total rows. The payment date and method are left out when the correction has none. A correction issued earlier keeps its print: the new column `invoices.correction_wording` is `null` on it, and nothing is backfilled.
+  - `InvoiceDetail.amountDue` is 0 on every correction that lowers the amount, earlier ones included. A platform correction always does; an imported one does when its total is negative. Stored amounts and their signs do not change.
+  - `InvoiceDetail` has three new optional fields: `correctedInvoice` (`id`, `number`, `issuedAt`, `ksefReferenceNumber`), `reductionAmount` and `correctionWording`. `@endora-commerce/contracts` exports `correctedInvoiceRefSchema` and `correctionWordingSchema` with their types.
+  - Invoice templates have the merge fields `invoice.correctedNumber`, `invoice.correctedIssuedAt`, `invoice.correctedKsefNumber` and `invoice.reduction`. A template that uses the header and totals blocks needs no change.
+  - The admin invoice screen links the corrected invoice and shows the reduction in place of _Paid_ and _Amount due_.
+
+- cbf8f61: **Breaking.** For a deployment that replaces or decorates `debitNotePort`: `DebitNotePort` gains the required `emailForReturn(input)`. Code that only calls the port changes nothing.
+
+  The buyer sees how a return or a complaint was settled, and is told by e-mail (issue #3284).
+
+  - `returns`: the storefront's read of a case carries what was withheld on each line with its reason, whether the parcel was refused, and the issued debit note; a guest's tracking view carries `resolutionType`. The reason typed for a refused parcel and the internal note stay with the shop.
+  - `returns`: settling a case sends one e-mail, `return_settled` or `return_guest_settled`, in place of the status e-mail of that transition. **Buyers begin to get it after the upgrade**; an operator edits or switches it off under Transactional emails.
+  - `invoices`: `invoices.email.send_on_issue` covers corrective invoices (`invoice_correction_issued`) and debit notes (`debit_note_issued`) too. Nothing is sent for documents issued before the upgrade. The debit note's e-mail leaves once the return is settled, and links the return only for a buyer who can open it; otherwise it carries the PDF.
+  - `debitNotePort.emailForReturn({ returnCaseId, buyerReadsReturn })` is asked once the return is settled. What to write in a replaced port: e-mail the return's note to the buyer of the order, once, and leave out the link to the return when `buyerReadsReturn` is `false`; a port that sends no e-mail returns without doing anything. A decorator forwards the call.
+  - `returns`: a credit for an organization without a credit limit promises the buyer no credit: the page and the e-mail (`outstandingCredit`) say that the shop settles it, and `creditDebt.restOutstanding` is set without a debt too.
+  - `invoices`: `GET /api/v1/orders/:id/debit-notes/:noteId/pdf` gives the debit note of a return to whoever may see the order.
+  - `orders`: the invoices of an order one pays for carry their `kind`, so the shop names a correction as a correction.
+
+- b804746: `GET /api/v1/orders/:id/transfer-details` tells a buyer how to pay an order they placed with a bank transfer: the ready proforma, or else the account from the _Seller company data_ setting of the order's sales channel with the order's number as the title of the transfer, or else that the shop sends the details. Only the person who placed the order gets it, and only while the order awaits payment. `@endora-commerce/contracts` holds the reply as `orderTransferDetailsResponseSchema`.
+- 02ea9ae: The confirmation e-mail of an order paid by bank transfer says how to pay, under the payment method: the ready proforma, or else the account from the _Seller company data_ setting of the order's sales channel with the order's number as the title of the transfer, or else that the shop sends the details. An edited template needs no change as long as it shows the payment method. `invoices` publishes `orderTransferDetailsPort` for it, and `@endora-commerce/contracts` has `orderAwaitsTransfer`.
+- 179b5a8: **Breaking.** Placing an order from a quote has a new refusal, `422 QUOTE_PAYER_NOT_USABLE`, with `details.code` `mismatch`, `not_usable`, `not_permitted` or `choose_in_cart`. A client that places orders from quotes sends the payer the quote names, or none when the quote names the buyer; `quotePayer` of `POST /api/v1/orders/preview-total` says which.
+
+  New: `orderPreviewTotalResponseSchema.quotePayer`, `quotePayerRefusalSchema`, the type `QuotePayerRefusal`. The payer candidate kind `root` stays readable and is no longer answered: a head office without a payer link is not a candidate (#3309).
+
+- dff033e: `ProductTaxRateResolver` and `createBuyerTaxRateReader` take an optional `country`, the one the purchase is billed to; without it the Organization's registered country counts, as before (#3309).
+- 1026cbb: **Breaking.** `productPricedWithinCondition` (`ListingPriceRangePort`) can be asked with `amountRange.grossAtRate`, a VAT rate as a fraction. The two bounds are then gross prices at that rate, rounded as `grossUnitPriceHalfUp` rounds them. An implementation of your own still compiles, but one that ignores the field compares net prices and **drops products that belong in the list**. Compare the gross price when the field is there, or answer `null`, which keeps the old walk without a total. A caller, and a module that wraps the platform's own implementation, change nothing.
+
+  The storefront's price filter compares the prices the cards show (issue #3340). On a shop that shows gross prices, "from 100 to 200" now keeps the products whose gross price is in the range, and the filter is headed "Gross price". It used to compare the net prices under them. **A saved or shared link with a price range finds other products there**, because its two numbers are now read as gross. A shop that shows net prices, or both, compares net prices as before; where it shows both, the filter is now headed "Net price".
+
+  - `GET /api/v1/catalog/products`, `/product-count` and `/filters` take `priceBasis`: `displayed` compares the prices the caller is shown, gross at each product's own VAT rate where the shop shows gross ones only; `net` compares net ones. **Without the parameter the two bounds compare net prices, as they did**, so a storefront of your own changes nothing until it sends `priceBasis=displayed`. Another value is refused with `400 VALIDATION_FAILED`.
+  - The list names the basis in `capabilities.priceRangeBasis` (`net` or `gross`), with and without a range, so a page can label its fields.
+
+- c9c67e8: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort` or `creditTopupPort`: they gain the required `stateNotMadeCommand` and `restoreDebtFromReturnCommand`. Code that only calls the port changes nothing.
+
+  A started settlement whose refund nothing confirms can be taken back, and what the provider reports afterwards is not lost (issue #3342).
+
+  - `POST /api/v1/admin/returns/:id/refund-statement` with `outcome: 'not_made'` also takes an open return whose settlement was started and not finished. The statement, the debt given back and the decision that goes are one transaction; the return stays open and can be settled, rejected or cancelled. `closedCaseRefundSchema` adds `open`.
+  - A refund the provider reports after the statement that none was made is unconfirmed again and shown on the return page, on one settled another way too: `reportedAfterStatement` on `closedCaseRefundSchema` and `PaymentRefundRecordView`. It counts against the payment. A settlement as a refund that states nothing about it is refused with `RETURN_REFUND_STATEMENT_REFUSED` (`reported_after_statement`), and no gateway is asked.
+  - The return page warns when the provider reports more refunded on a payment than the platform's refunds explain, as after a refund paid twice: `excess` on both, and the outcome `settled`.
+  - `paymentRefundPort.stateNotMadeCommand` and `creditTopupPort.restoreDebtFromReturnCommand` answer a Command (`SettlementChildCommand`) for `returns` to run as a child of its own. What to write in a replaced port: the write that `stateNotMade` or `restoreDebtFromReturn` does, as a Command on the transaction it is given; `stateNotMadeCommand` answers `null` when no refund is recorded under the key, and also takes a refund already known not to have been made: it keeps the statement and answers `true`. A decorator forwards the call with all its arguments, `statement` included: without it nothing records who stated it and why. A replaced `paymentRefundRecordReadPort` that leaves out the optional `reportedAfterStatement` and `excess` compiles, and the return page then gives neither warning.
+  - The documentation says to finish started settlements before uninstalling `payments`, `invoices` or `credit_limits`, and never to use `--hard` while one is started.
+
+- 45d71ee: `OrderRecord.language` (optional): the language an order was placed in, `null` on an order placed before it was recorded. New `accountMessageLanguage(channel, preferredLanguage)`, the one rule for the language of a message to a customer account, and `requestLanguageNamed(channel, header)`, the channel language an `Accept-Language` header names or `undefined`. `orderEmailLanguagePort.languageOf` answers the order's language, else that rule.
+- 22b0faa: Issue #3375: the cart in use belongs to the buyer's current organization. After a join request, an assignment or a detachment, the next cart read closes the cart of the organization the buyer left (`abandoned`, no notification) and opens one for the current organization with the same products, checked and priced again. A cart made from a quote is not carried over. A cart that is already in the wrong organization corrects itself on the next read.
+
+  - `GET /api/v1/cart` answers `previousOrganization`, `null` in every other case.
+  - An order placed from the old cart is refused with `409 VERSION_CONFLICT`, `details.code` `cart_organization_changed`.
+  - The cart history has two new actions, `closed_organization_changed` and `lines_carried_over`.
+
+  Issue #3378: the cart opened after a rejection and the restored lines are written together, so no read answers it empty first. The audit log has one `cart.lines_restored_from_rejection` entry for them instead of one more per line; the cart's own history still lists every line.
+
+- 880bfd9: **Breaking.** A bundle or a grouped product can no longer be put into a cart as one line of the set itself. `POST /api/v1/cart/items`, one-click buy, an order created in the admin and an order sent through the API answer `422 CART_PRODUCT_COMPOSITE` (`details.productId`, `details.productType`); until now the line was accepted and the order did not say what to ship. A client that sent the set sends a line for each product it contains, as the storefront's product page does. Lines already in a cart and lines from an accepted quote stay.
+
+  - Quick order reports the line as `refused` with this code and adds the others.
+  - A shopping list, a reorder and a quote turned into a cart leave the line out with the new reason `composite_product`; `CartWritePort.replaceItemsForCustomer` answers the reason `composite`.
+
+  A buyer whose role in their new organization does not allow creating a cart is told so on the cart page: `previousOrganization` has a new field `creationNotAllowed` (issue #3375).
+
+  Issue #3376.
+
+- **Breaking.** A return of an order bought on a credit limit first lowers what is still owed for the order (issue #3377). Before, store credit raised the granted limit by an amount nobody had paid, and a refund to the credit limit left the whole order owed.
+
+  - Settled as store credit, the return raises the limit only by the part the customer has paid. Refunded to the credit limit the order was bought on, only that part is left to pay out.
+  - A return that leaves nothing owed releases the reservation with the new reason `returned`. Marking the order as paid later releases only the rest. Each return case counts once.
+  - `CreditTopupPort` gains `lowerDebtFromReturn`; `CreditTopupInput` gains the optional `owedOrderId`, `CreditTopupResult` gains `lowered`, and `OrderReturnContext` gains `owedOnCreditLimit`. A deployment that replaces these ports answers the new members.
+  - `ReturnCreditTopup` tells a credit from a refund (`resolution`) and says how much lowered the debt (`reservationLowered`).
+  - `credit_limit.adjusted.v1` is sent only when the granted limit rose.
+  - Returns settled before the upgrade are not changed.
+
+- df57155: `GET /api/v1/checkout/payers` answers `creditCurrency` beside `creditAvailable`. The storefront's checkout compares the payer's credit with the total and stops an order it does not cover before it is sent, as it does with the buyer's own limit (issue #3380).
+- eb771b2: Linking a buyer and a payer settles every other pending request between them, whichever side sent it and whether the link came from an acceptance, the operator or `relatedPayerWritePort`: it becomes `active` with the same link, an audit entry `related_payers.request.settle` and no further e-mail. A request or an invitation that names the sender's own tax ID is refused with `422 RELATED_PAYER_OWN_TAX_ID` (issue #3381).
+- f30aa02: The e-mail with an invoice, or a corrective invoice, of an order paid by a related payer also goes to the payer: to its active members whose role holds _View orders we pay for_, one message each, with a link to the order among _Orders we pay for_. Somebody who is also the buyer gets one. It does not depend on the link's switch for order e-mails. `related_payers` publishes `paidOrderRecipientsPort` for it; with that module off, the buyer alone is written to, as before (issue #3387).
+- fc367e3: `DebitNote` names the languages the note was issued in (`primaryLanguage`, `secondaryLanguage`), and a line carries its text in the second one (`secondaryName`). All are optional and `null` on a note in one language.
+- c3ee7fe: **Breaking.** A refund of an order bought on a credit limit and not marked as paid first lowers what is owed for the order, whichever payment method it is made by (issue #3395). Before, a refund by bank transfer paid out money the shop had never received, and the order stayed owed.
+
+  - Only what the return is worth above the debt is paid out. The settlement form shows both amounts and asks for no payment method when nothing is paid out.
+  - A settlement request may state the `payoutAmount` it expects. Another amount than the one to be paid out is refused with the new `422 RETURN_PAYOUT_MISMATCH`, before anything moves. `refundPaymentMethodId` is needed only when something is paid out.
+  - The settlement read carries `creditDebt` (what is still owed), and a settled case `creditDebt` (what it lowered, and the rest), which the buyer's page shows as well.
+  - When the order is paid for between the decision and the money, nothing is lowered or paid out: the settlement is refused with `RETURN_PAYOUT_MISMATCH` and the new amounts, and the operator decides again. `lowerDebtFromReturn` takes the `expectedRemainder` for this and answers `unexpected`.
+  - `return.refund.settled.v1` carries the new optional `paidOutAmount`: the part of a refund that is paid out. `amount` stays the whole refund, so an accounting integration that books money going out has to read `paidOutAmount`.
+  - A settled credit whose rest raised no limit, because the organization has none, says `creditDebt.restOutstanding`, and the buyer's page says that the shop settles it.
+  - For a deployment that replaces `paymentRefundPort`: when it definitely declines the rest, the debt is owed again and the case can be settled another way. The platform's own port asks a gateway only for orders paid through one.
+  - `CreditTopupPort` gains `restoreDebtFromReturn` and `CreditTopupReadPort` gains `owedForOrder`; a deployment that replaces the ports implements them.
+  - Returns settled before the upgrade are not changed.
+
+- 8793642: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort`: `PaymentRefundPort` gains the required `statePaidByHand(input)`. Code that only calls the port changes nothing.
+
+  A started return settlement whose corrective invoice can no longer be issued can be finished without it (issue #3412). Before, every attempt to finish was refused, and the case held back the order's other returns and its first VAT invoice for good.
+
+  - The case page offers _Finish without the corrective invoice_ once the invoice is refused and the money has moved, or the operator states that they paid it by hand. It sends no money.
+  - The operator may enter the number and date of the document that replaces the correction; the case page and the audit log hold it. Without one the case stays marked _Correction to issue_, with a filter on the returns list and an entry in the command palette, until the correction is issued or the document is entered.
+  - New: `withoutCorrectiveInvoice` on the settlement request, `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement`, the list filter `correction=to_issue`, the outcome `replaced`, and the refusal `409 RETURN_CORRECTION_WAIVER_REFUSED`.
+  - **For clients that switch over the values:** the outcome of a corrective invoice can now be `replaced`, and `correctiveInvoice.reason` can now be `refused` or `replaced`.
+  - `paymentRefundPort.statePaidByHand(input)` records a refund the operator paid by hand as made, so nobody pays it again and it counts against what the payment can still refund. It takes the input of `refund`, sends no money and may be repeated. What to write in a replaced port: record the refund under `input.idempotencyKey` as `issued`, also when it was `pending_manual`, `failed` or never recorded, and answer `true`; answer `false`, changing nothing, while a gateway may have made it. A port that records no refunds answers `true`. A decorator forwards the call.
+
+- c5385c8: A column of a document's Line items table takes `under`: up to eight entries (field, label, rule) printed below the column's value in the same cell (`itemsTableColumnSchema`). Empty by default, so a stored layout prints as it did (#3418).
+- 6e2b3f5: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort`: `PaymentRefundPort` gains the required `eraseStatementReasons(idempotencyKeys)`. Code that only calls the port changes nothing. A decorator also has to pass on the new arguments of `stateMade` (`reason`) and `stateNotMade` (`statement`): one with the old signatures still compiles, and frees the money with no record of who said so and why.
+
+  A gateway refund nothing confirms counts against its payment until somebody confirms the outcome, one an earlier version stored as failed included (issue #3419).
+
+  - **Change of behaviour:** a later refund of the same payment can be refused `422 PAYMENT_REFUND_EXCEEDS_REMAINING` where it was let through. The refusal lists the returns to look at in `unconfirmedKeys`, and the return page links them.
+  - On a return that has ended, an operator states once, with a reason, whether such a refund was made: `GET` and `POST /api/v1/admin/returns/:id/refund-statement` (`closedCaseRefundSchema`, `closedCaseRefundStatementRequestSchema`).
+  - `paymentRefundPort.stateMade` and `stateNotMade` take an optional reason. With it, `stateNotMade` takes `despiteReported`, the unexplained amount the operator saw reported, and answers `false` when the provider reports another one by then; `PaymentRefundRecordView` adds `askedAt`, `statement` and `reportedOnOtherPayments`, the last also in `refundUnconfirmedSchema`.
+  - `paymentRefundPort.eraseStatementReasons` clears those reasons; `returns` calls it when a customer's data is erased (Command `payment.erase_refund_statement_reason`). What to write in a replaced port: clear the reasons kept under these keys and answer how many were cleared; a port that keeps none answers `0`. A decorator forwards the call. The new members of `PaymentRefundRecordView` are optional: a replaced `paymentRefundRecordReadPort` without `statement` shows no statement on the return, and without `askedAt` a refund's date is not checked against the day it was asked for (`before_request`).
+  - `RETURN_REFUND_STATEMENT_REFUSED` adds the codes `case_open`, `before_request` and `already_stated`.
+
+- fce937b: **Breaking.** The date part of `issuedAt` is no longer the date an invoice, a proforma, a correction or a debit note has printed: the document is dated by the day in its sales channel's time zone, and `issuedAt` names the day in UTC. The types only grow, so the compiler does not warn. Code that takes the day out of `issuedAt`, such as an accounting export or an e-invoice, reads `issuedOn` instead, or `documentDayOf(document)`.
+
+  `issuedOn` is new on `Invoice`, `DebitNote`, `InvoiceRecord`, `CorrectedInvoiceRef` and the lists of invoices and debit notes. `documentDayOf` answers it, and for a document issued before the day was stored the one it has printed.
+
+- 8440cff: Fields that take any value, such as custom-field values, attribute values and the values of fields other modules add, say in one sentence what belongs in them; the API description shows it (#3432). What the schemas accept has not changed. Also new: `resolveAssetCodeQuerySchema`, the query of the route that says where a printed QR code leads.
+- 69274a5: `campaignStatsSchema` has `skipped`, the e-mails of a newsletter campaign that were not sent because the subscriber had left by then, and `sendRecordStatusSchema` the status `skipped` (#3436).
+- d6360a5: **Breaking.** `pricingService` gains the required method `productPricedWithinCondition` (`ListingPriceRangePort`). An overlay that binds, fakes or wraps the whole pricing service in a class of its own no longer compiles until it has the method; one that wraps it with a spread or a proxy keeps it, and a caller needs no change. An implementation that has no stored prices answers `null`, which keeps the old walk.
+
+  A product listing under a price range answers full pages (issue #3437). It used to walk the newest products and drop those out of range, so a narrow range gave empty pages that said more follow. It now finds the matching products from the stored prices, and a range nothing matches says so on the first request.
+
+  - `GET /api/v1/catalog/product-count` and `GET /api/v1/catalog/filters` read `minPrice` and `maxPrice` as the listing does, over the caller's own prices. They used to ignore both, so **facet counts sent with a price range are now smaller**, and match the list. Both refuse a range on a page that hides prices (`400 PRICE_ORDERING_UNAVAILABLE`) and one whose minimum is above its maximum (`400 PRICE_RANGE_INVALID`).
+  - While a buyer's prices are not stored yet, right after the first visit to a new channel, currency or price book, the listing is walked as before, the total is `null` and the facet counts leave the range out.
+  - Stored prices are renewed within a minute or so of a change. Until then a product whose price has just moved into the range can be missing, and the total can differ from the list. When very many prices have just moved out, a page can hold no card and still name a next one.
+
+- 5761c03: Price sort follows the prices the cards show (issue #3438). On a shop that shows gross prices and sells at more than one VAT rate, "lowest price first" ordered by the net prices under them, so a card with 123.00 could stand before one with 115.50. **Only such a shop sees another order.** A shop with one VAT rate, and one that shows net prices or both, keeps the order it has. The order compares the gross before rounding, so two cards with the same price can have different places.
+
+  - `GET /api/v1/catalog/products` reads `priceBasis` for `sort=price` and `sort=-price` too. **Without the parameter the order is by net prices, as it was**, so a storefront of your own changes nothing until it sends `priceBasis=displayed`. Endora's storefront sends it.
+  - **After the upgrade the order stays by net prices until the stored prices are rebuilt.** The rebuild starts by itself within about five minutes of the start of the backend, and needs the queue worker, as every price refresh does. It rebuilds every price profile: 84 s for 202 profiles of 50 000 products when last measured. Prices are shown throughout, and sorting and filtering work.
+  - **An older backend that still serves the shop during the upgrade waits with every listing sorted or filtered by price.** The migration adds a column to `price_profile_prices` and one to `price_profiles`, which locks both tables for reads and writes, and the lock is held until all migrations of the same upgrade have committed. This one takes 1.7 s of that with 50 000 products and 202 price profiles (1.13 million rows); the later migrations of the upgrade come on top. Other pages are served as usual.
+  - `ListingPriceOrderPort.orderByUnitPrice` can be asked with `gross`: the rate of each product type and, for a price range, the gross bounds. An implementation of your own that ignores it keeps working and orders by net prices. `CatalogProductPricingRef` has the product's `type`, optional.
+
+- cce7e16: New error codes `PROFORMA_ALREADY_ISSUED` and `PROFORMA_ORDER_CANCELLED`, and `invoiceEmailOnIssueResponseSchema` for `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue`.
+- 74aee09: `OrderTransferDetailsPort.forOrder` takes an optional second argument, `{ placed: true }`: the order has just been placed, so its proforma is issued first where the shop does so by itself (issue #3448). New: `proformaMissingDataSchema` and `proformaOnOrderResponseSchema`.
+- 38637b4: A notice beside a setting may carry `params` for its translated sentence, as a write confirmation does, and its provider is told the reader's `language` (issue #3448).
+- 1cd3bc8: **Breaking.** `ModuleActionSchema.requiredPermission` takes one permission code or a non-empty list of codes; a list offers the palette action to an operator who holds any one of them. Code that reads the field from a `ModuleAction` now also gets a list and must handle both shapes, for example with `[value].flat()`. A manifest that sets one code still parses as before. An empty list is refused (#3451).
+- 442f3fd: The website-rules page says how many products a rule could not add to its sales channel, most often because
+  another product has their URL key there. The list names each product, its key and the other product, and links
+  to where the key is changed. A product the administrator may not see is counted but not named. The page says
+  when the products were last checked, and "not checked yet" until the first check after the upgrade, which
+  runs within the hour (#3495).
+
+  New in the API: `GET /api/v1/admin/product-visibility/website-rules/attachments/:salesChannelId/left-off`
+  (`websiteRuleLeftOffQuerySchema`, `websiteRuleLeftOffResponseSchema`; permission `product_visibility:read`), and
+  `leftOff` (`{ count, checkedAt }` or `null`) on each entry of `websiteRuleAttachments` in the overview.
+  `Migration20261228T081119ProductVisibilityRulesWebsiteRuleLeftOffs` adds the table `website_rule_left_offs` and
+  the column `website_rule_attachments.left_offs_checked_at`; neither is filled by the upgrade.
+
+- da2268d: `SubscriberDetail` has `verifiedBy`: the account that has verified the subscriber's address while the subscriber is still to be given to it, `null` when there is none (#3511). Its `customerAccountId` is `null` for a reader who does not reach that account.
+- 4196b7b: A cancelled newsletter campaign is no longer sent at its scheduled time, and one that is scheduled again goes out once, at the new time. Campaigns scheduled before the upgrade are sent as planned.
+
+  `POST /api/v1/admin/newsletter/campaigns/:id/send` refuses a campaign that is neither a draft nor scheduled with `422 NEWSLETTER_CAMPAIGN_NOT_SENDABLE`. A campaign whose job was lost is queued again within ten minutes; one that is more than 24 hours late by then ends as `failed`.
+
+- c3f2714: **Breaking.** A product sold in variants (`configurable`) is ordered as one of its variants. A line that names none is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to another product with `422 PRODUCT_VARIANT_NOT_FOUND`; until now both were accepted and the order did not say what to ship. This applies to the basket, the batch add, quick order, one-click buy, shopping lists, a customer's quote request, an order created in the admin and an order sent through the API. A client that sends `productId` alone sends `variantId` as well; an integration that orders through `POST /api/v1/external/orders` sends the variant's SKU. `details` names the product, its SKU and every such line.
+
+  - Lines already in a basket stay and are marked: `unavailableReason` has the new values `variant_required`, `variant_unavailable`, `no_variants` when the product has none left, and, on a line priced by a quote, `awaiting_seller`. Placing the order is refused until they are replaced.
+  - A shopping list and a reorder leave such a line out with the reason `variant_required` or `variant_unavailable`. In quick order, a file row with the SKU of the product alone takes its variant when the product has exactly one and is rejected as `variant_ambiguous` when it has several.
+  - The external order API finds a line's SKU among variants too, orders that variant and charges its price; the SKU of a product with exactly one variant orders that one. `POST /api/v1/external/catalog/prices` answers the price of a variant's SKU, which was `sku_not_in_assortment`.
+  - `POST /api/v1/cart/items/batch` adds several lines together or, when one of them cannot be ordered, none. The storefront adds a grouped product or a bundle with it. In-process, `CartWritePort.addItems` with `onLineError` and `onBelowMinimum` both `'throw'` refuses the batch before the first line is written also for a line without a price and for a full basket.
+  - A reorder says how many lines went into the basket (`addedCount`). A buyer's copy of an order to a quote request leaves such a line out and names it in the new `unavailableItems`; an operator's copy keeps it, and the quote waits for its variant.
+  - A grouped product or a bundle whose member is sold in variants asks for that member's variant on its page, and adds nothing while one is missing. In the storefront's product reply such a member carries `variants` and, when they have prices of their own, `priceVariesByVariant`. A required member with no variant left makes the set not for sale.
+  - The quick-order search marks a product sold in variants with `variantRequired`.
+  - A quote whose line has no variant cannot be shared, approved or put into the customer's basket by an operator (`409 QUOTE_LINE_VARIANT_MISSING`), nor ordered by the customer (`409 QUOTE_AWAITING_SELLER`). The operator sets the variant of such a line on the quote's detail screen, or with `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant`, also on a quote the customer already accepted; the price, the quantity and the status stay. With it they may move the validity date to a later one. The customer gets one message when the last variant is set (new e-mail template `quote_request_customer_variant_completed`).
+  - The quote replies carry `awaitingSeller` and, on each line, `needsVariant`.
+  - A new order in the admin asks for the variant of such a line.
+
+  **Closed sets that gain a member** (ruling D-307): code that switches over one of them without a default branch has to handle the new values.
+
+  | Set                                                                                                | New members                                                                 |
+  | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | Basket line `unavailableReason`                                                                    | `variant_required`, `variant_unavailable`, `no_variants`, `awaiting_seller` |
+  | Dropped basket line, and `reason` of a line a seeded basket leaves out (`CartSeedUnorderableLine`) | `variant_required`, `variant_unavailable`                                   |
+  | Reorder `unavailableItems[].reason`                                                                | `variant_required`, `variant_unavailable`                                   |
+  | Shopping list `skipped[].reason`                                                                   | `variant_required` (`variant_unavailable` was there)                        |
+  | Quote history entries                                                                              | `variant_completed`                                                         |
+  | Quote events and notification changes                                                              | `variant-completed`, `variant_completed`                                    |
+
+  `CatalogQuickSearchHit` gains the required `type`.
+
+  Issue #3558.
+
+- 8ec73a1: New for stock shared by the variants of a product (#3558): `productStockModeSchema`, `shareProductStockRequestSchema`, `shareProductStockResponseSchema`, the optional `stockMode` of a stock levels row, the optional `counted` of a `StockLevelRecord` and the import warning `stock_counted_per_variant`. All additive.
+- 3daab38: **Breaking.** An implementation of the port `CatalogProductReadPort` in an overlay adds the method `describeVariants(variantIds, languages)`, which is required; and `variantLabel` of a quote line reads `Colour: Red`, the names of the attributes and options, where it read their keys, `color=red`. An integration that takes the old form apart has to read `variantId` in its place. Lines stored before keep theirs.
+
+  An order line of a product sold in variants names the variant that was ordered, in the shop, in the admin, in the confirmation e-mail, on the invoice and in a return.
+
+  - `variantSnapshot` of an order line, until now always `null`, holds the `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`. `productSnapshot.sku` stays the product's.
+  - The details of one order answer `variantCurrent` on a line placed before: the SKU and the label the variant has today, or `null` when it was deleted.
+  - A cart line and a line of an organization's cart answer `variantSku` and `variantLabel`.
+  - The name of an invoice line and of a return line ends with the variant's label. In the order confirmation e-mail the name of a line ends with it too, and its SKU is the variant's.
+  - A line of the order confirmation's `order.items` has `productName`, `productSku` and `variantLabel` too, for a template of your own that prints them apart.
+
+  Issue #3558.
+
+- adde73b: **Breaking.** The stock of each variant can be set in the product editor and by a stock synchronisation from an ERP, so the SKUs of variants that an ERP already sends are used from this release on.
+
+  - **An ERP that already sends the SKUs of variants.** Until now they were reported as unknown and skipped. A run that names every variant of a product with shared stock now gives each variant its own stock, in every warehouse, and the quantity of the product itself then counts nowhere. It does so only when no other warehouse has stock of the product. Otherwise, and when the run names only some of the variants, the product goes on sharing its stock and has the sum of the variants named, or the quantity sent under its own SKU. If the variants should go on sharing the stock, leave their SKUs out of the synchronisation.
+  - **Products that count stock per variant.** The own quantity of such a product is no longer written. A quantity above 0 sent only for the product is not used and is reported. When the run leaves the product out, or sends it with 0, all its variants are set to 0 in that warehouse; before, they kept their quantity. A variant that is left out while others of its product are named is set to 0 as well.
+  - The summary of a synchronisation has the new `variantStock`, which names the products and variants that need attention. _Inventory_ shows them with the last synchronisation, and the new transactional e-mail `stock_sync_variants` tells the recipient of the low-stock alerts, and again when there is a SKU the run before did not report.
+  - The _Inventory_ tab of a product with variants has a section _Stock by variant_. _Give each variant its own stock_ takes the quantities of all variants and writes them in one go, and _Return to shared stock_ asks for the quantities the product has now. New: `GET /api/v1/admin/inventory/products/:productId/variant-levels` and `POST /api/v1/admin/inventory/products/:productId/split-stock`, with the event `inventory.product_stock_split.v1`.
+  - `PUT /api/v1/admin/inventory/levels` takes an optional `expectedStockMode` and answers `409 STOCK_MODE_CHANGED` when the product counts its stock another way by now.
+  - `split-stock` answers `409 STOCK_VARIANTS_CHANGED` and changes nothing when a variant of the product was created or deleted while the request was on its way.
+  - The product editor asks about quantities typed on the _Inventory_ tab and not applied before the product is left, and keeps them when the tab is switched.
+  - `inventory.adjusted.v1` for a variant changed by a synchronisation carries `cumulativeBefore`.
+  - Migration: `stock_sync_items.variant_id` and `stock_syncs.variant_stock`.
+
+  Issue #3558.
+
+- 711c615: **Breaking.** `InventoryAvailabilityPort` gains the required method `resolveVariantAvailability(variants, salesChannelId)` (#3571). It answers `inStock` by variant id, for every variant asked for: the product's stock while its variants share it, the variant's own once the product counts stock per variant. An implementation or a decorator of `inventoryAvailabilityPort` outside this repository adds the method; a caller needs no change.
+- f929574: New error code `CATALOG_LISTING_TIMED_OUT` (503): a product listing, or its filter counts, needed more than 5 seconds in the database (#3576).
+- 7057cfc: **Breaking.** The values of a variant are checked when they are written, and a value the product does not have is refused.
+
+  - `POST` and `PATCH /api/v1/admin/catalog/products/:productId/variants` and `createVariant` / `updateVariant` of `catalogProductCommandPort` refuse a value whose key is no variant axis of the product, or that its axis does not have, such as an option that does not exist: `400 ATTRIBUTE_VALUE_REJECTED`, with the key or the value in the details. A client that sent other keys or free text sends the value of an existing option of a variant attribute instead, and creates a missing option first. A product whose attribute set has no variant attribute refuses every value. A number sent as text (`"42"`) is stored as the number on a number attribute, and a number as its text on a text attribute. A missing axis is still accepted, and so is a value that is already stored and sent back unchanged.
+  - The two endpoints refuse a second complete variant with the same values: `409 VARIANT_COMBINATION_EXISTS`. The port stores it, so that a connector can exchange the values of two variants in two writes.
+  - `GET /api/v1/admin/catalog/products/:productId/variants` answers `problems` for each variant, and the _Variants_ tab shows them: no value for an axis, a value that is gone, a key that is no variant attribute of the product, the same values as another variant.
+  - The shop no longer offers a variant that is incomplete or has the same values as another, unless the product has no other. Each variant of a product in `GET /api/v1/catalog/products/:slug` says so in the new field `offered`; it can still be ordered by its SKU.
+
+  Issue #3579.
+
+- 1db4c9b: **Breaking.** `CustomerAccountReadPort` gains two required methods, `listDueForHistoryRedaction(version, limit)` and `hasDueForHistoryRedaction(version)`, and `CustomerAccountCommandPort` gains one, `recordHistoryRedaction(id, version, options?)` (#3585). With them, the retention sweep redacts the history of accounts anonymized under older redaction rules again. A hand-written implementation of either port must add the methods. A replacement port that keeps no version answers an empty list from `listDueForHistoryRedaction`, `false` from `hasDueForHistoryRedaction`, and the account record unchanged from `recordHistoryRedaction`; the sweep then redacts no older account again. `CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS` also keeps `communicationConsentCount` and `historyRedactionVersion`, two numbers a `customer_account` audit entry records after the account's history is redacted. A later re-redaction therefore keeps them.
+- 86a2863: **Breaking.** A newsletter automation no longer writes to subscribers whose active marketing consents were all given in other sales channels than its own: the rule of the campaigns. They do not enter it, and the consent is asked for again before each e-mail, so the run of a subscriber already inside ends there and counts as `cancelled`. An automation without a sales channel goes by the default one; in a shop with more than one active channel it holds the e-mails to the subscribers of the others until a channel is chosen. An e-mail held for seven days is not sent: that run ends as `expired`, and under the re-entry policy `once` the subscriber does not enter the automation again. Choose a channel for such automations within seven days of the upgrade. Subscribers with no marketing consent recorded, or with one whose channel is not known, still get the e-mails.
+
+  **Breaking.** Creating or changing an automation with a `salesChannelId` the platform does not have is refused with `422 VALIDATION_FAILED` and `details` of `[{ path: 'salesChannelId', issue: 'unknown_channel' }]`; before, any id was stored. Send the id of an existing sales channel, or none. `null` takes the channel off an automation.
+
+  An active subscriber who signs up in the automation's sales channel for the first time newly matches it, unless they were in it before. The automation builder has a field for the sales channel in a shop with more than one, and the list says which automations have none. The list of automations carries `salesChannelId`; `SalesChannelOption` and `useSalesChannelOptions` can say which channel is the default (`systemDefault`).
+
+- e10b09b: **Breaking.** `assetIds` and `initialStock` are no longer members of `createProductRequestSchema`, `updateProductRequestSchema`, `CatalogProductCreateInput` and `CatalogProductUpdateInput`. They were accepted and never written. Add files with `POST /api/v1/admin/catalog/products/:productId/gallery` and set stock with `PUT /api/v1/admin/inventory/levels`. New: `PRODUCT_FIELDS_WRITTEN_ELSEWHERE` names the two with their endpoints (#3600).
+
+  `updateProductRequestSchema` and `CatalogProductUpdateInput` take `type`: the stored one may be sent again, another one is refused.
+
+- 493b646: **Breaking.** `description: null` or an empty text in a product update removes the description; it used to keep the old one. This holds for `PATCH /api/v1/admin/catalog/products/:id`, `PUT /api/v1/catalog/products/by-sku/:sku` and `catalogProductCommandPort.update`. A request without the field leaves the description alone, and the `PUT` may now leave it out: a known product keeps its text, a new one is created without (#3601).
+
+  New in `@endora-commerce/contracts`: `upsertProductRequestSchema` and `UpsertProductRequest`, the body of that `PUT`.
+
+- 167c9e6: `GET /api/v1/cart` and `GET /api/v1/organization/carts/:id` answer `approvalReturn` (`cartApprovalReturnSchema`): the coupon, the reason and the time, while a cart awaits approval again because its coupon stopped applying. `null` otherwise, and for a reply without the key (#3610).
+- d243d97: `cartApprovalLimitSchema`, `setCartApprovalLimitRequestSchema` and `cartApprovalLimitViewSchema`: an organization's limit up to which its members' carts need no approval. `GET /api/v1/cart` answers it as `approvalLimit` to a buyer whose role needs approval, and `null` otherwise (#3611).
+- f9916d1: **Breaking.** `history` is now a reserved id of the `customer.detail.tabs` zone, because the customer page has a **History** tab of its own (#3627). A tab your module contributes there under that id is no longer drawn: choose another id for it. Also new: `CustomerAccountValueChangeReadPort` with its record types.
+- 4214455: **Breaking.** `cartApprovalReturnSchema` (`approvalReturn` of `GET /api/v1/cart` and `GET /api/v1/organization/carts/:id`) is a union told apart by `cause`: `coupon_dropped`, with `code` and `reason`, and the new `prices_updated` and `cart_changed`, with `returnedAt` alone. Code that reads `code` or `reason` checks `cause` first. `cart_changed` comes with a cart whose `approvalStatus` is `not_required`; the others come with `pending` (#3633).
+- ffa8a0d: `orgCartDetailViewSchema` gains `discount`, `grandTotal` and `vat`, `null` where a reply has none (#3634).
+- ee1c9ae: `couponDropReasonSchema` gains `usage_limit_reached`: the coupon has been used the maximum number of times. A client that words each reason needs a sentence for it, and a default for a reason it does not know.
+
+  `PromotionCodePort.resolveByCode` takes an optional second argument, `PromotionCodeBuyer` (`organizationId`, `customerAccountId`, `salesChannelId`). With it, the answer carries `refusal`: `wrong_channel`, `usage_limit_reached` or `null`. `ERROR_CODES` gains `ORDER_COUPON_REMOVED` (#3638).
+
+- 08626f9: New `checkoutDraftSchema` and `CheckoutDraft`: what a buyer chose at checkout, kept after a refused order so that checkout can reopen as the buyer left it (#3642). It holds the note (at most 4000 characters), the delivery and payment methods, the pickup point and a carrier's `shippingAdapterData`, each with the delivery method it was chosen for, the delivery and billing address ids, whether billing is the same as delivery, the invoice company name and tax ID and a personal account's `companyInvoice` choice, the payer and its billing address, and the names of the chosen methods and payer. With it, `CHECKOUT_DRAFT_TTL_SECONDS` (one hour) and `CHECKOUT_DRAFT_MAX_BYTES` (32 KiB).
+- 82e26a9: `placeOrderRequestSchema` takes an optional `expectedTotal` (`amount` as a decimal string, `currency`): the total the buyer was shown. `ERROR_CODES` gains `ORDER_TOTAL_INCREASED` (#3654).
+- 995642e: `PromotionCodePort.resolveByCode` answers `customerGroupId` beside `organizationId`: the customer group the promotion is meant for, `null` for everybody. The field is optional, so an implementation outside this repository compiles unchanged; one that leaves it out is not judged by the group (#3663).
+- fa139d3: The list of URL redirects marks a rule that can never redirect, because its old address lies in an area the storefront itself needs, and says what to do (#3689). It marks rules saved before a release protected the area, too, and changes none of them. The rule's `health` is then `source_protected`, a new value of `UrlRedirectHealth`, by which the list can be filtered.
+- 2c680f0: `SecretReencryptionCommandPort` (container name `secretReencryptionCommand`, owned by `settings`) runs `settings reencrypt-secrets` for a module whose own command of that name stands in for it (#3721).
+- 0941166: An operator can mark a return as a consumer's withdrawal when the statement reached the shop by e-mail or letter, for example about a company's order (issue #3722).
+
+  - _Mark as a consumer withdrawal_ on the case asks for the day the statement was received and a reason. From then on the case has the refund deadline and its notifications, is listed under _Refunds due to consumers_, needs the consumer's consent to another resolution, and refunds the delivery and the payment surcharge by default when the whole order is withdrawn from in time.
+  - The mark can be corrected, and undone until the case is settled or money has moved for it. It sends the customer no e-mail.
+  - The audit log records that a reason was given, not its text. Anonymising the customer's account clears the reason; the day stays as a date alone.
+  - New: `PUT` and `DELETE /api/v1/admin/returns/:id/consumer-withdrawal-mark`, and `withdrawalMark` of the admin's return detail. `reimbursement.receivedAt` of that detail can be `null`.
+
+- f2a8165: `ruleTargetLookupQuerySchema` describes what the pickers of a rule ask for: `search`, or at most `RULE_TARGET_MAX_IDS` comma-separated `ids` (#3754).
+- 901a4bf: **Breaking.** `CommunicationConsentPort` gains a required method, `proofKeeping()`: an implementation of the
+  port, or a test double that implements the whole interface, has to add it and answer `{ years, addressKept }`.
+  Issue #3755 — `communicationConsentProofKeepingSchema` (`{ years, addressKept }`) and the optional
+  `proofKeeping` field it fills in `myCommunicationConsentsSchema` (`GET /api/v1/me/communication-consents`)
+  and `adminCustomerCommunicationConsentsResponseSchema`, which now also exports its type
+  `AdminCustomerCommunicationConsentsResponse`. `CommunicationConsentPort` gains `proofKeeping()`: for how
+  many years an account's consents are kept as proof once it is anonymised, and whether with the address.
+  `customer_accounts` is the port's only provider.
+- d8246b9: Issue #3755 — `EmailDeliveryMessageErasurePort` (owned by `email`) and `subscriberDeletionProofSchema`,
+  the answer of `GET /api/v1/admin/newsletter/subscribers/:id/deletion-proof`: `none`, `kept`,
+  `kept_without_email` or `not_kept`.
+- c0e7d38: **Breaking.** The proof archive of e-mail consents holds newsletter consents as well as an account's (#3755). `CommunicationConsentProof` has `kind` (`account` or `newsletter`), `consentType`, `textRich` and `confirmedAt`, all `null` for an account's proof. For a newsletter proof `salesChannelId`, `senderName`, `notice` and `privacyPolicyUrl` may be `null`, `purposeCode` holds the consent's code and `source` is one of the newsletter's sources: a client that reads these fields as always set has to accept `null` now. `CommunicationConsentProofEnding` adds `unsubscribed` and `subscriber_deleted`. New: `communicationConsentProofKindSchema`, `communicationConsentProofSourceSchema`, and the types `CommunicationConsentProofRecord`, `CommunicationConsentProofArchiveOutcome` and `CommunicationConsentProofNotArchivedReason` that `consentProofArchivePort` in `@endora-commerce/mod-customer-accounts/ports` takes and answers.
+- c5e5d64: The external catalogue API, the product feeds and the back-in-stock message go by the pieces an order can still take, on hand less reserved, in the warehouses that orders on the channel are placed against. The product page does so already.
+
+  **Other systems receive other values.** `availability` of the external catalogue API and the availability of a feed item turn to `out_of_stock` as soon as every piece is reserved, not when the pieces leave the warehouse, and back when a reservation is released. A warehouse that is switched off no longer counts, and a channel without a warehouse is answered for the default one, not for all. The fields and their possible values stay the same. An API key bound to an organization is answered by the warehouses that organization's orders take stock from. `inventoryAvailabilityPort` answers accordingly, and `resolveAvailabilityBands` takes an optional `organizationId`.
+
+  A customer who waits for a product is told when an order can take it again: after new stock, after a cancelled order and after a stock synchronisation that releases reservations. Nobody is told while every piece is reserved. `POST /api/v1/storefront/inventory/notify-when-available` asks the same warehouses as the product page, so every product whose page offers the message accepts a request.
+
+  `InventoryReservationApplyPort` gains `announceRelease({ productIds })`, called after the transaction of `releaseForOrderItems` has committed. An overlay that replaces the port has to add it.
+
+  Part of #377.
+
+- 5e0ca61: `GET /api/v1/storefront/inventory/stock/:id` answers by the pieces an order can still take, on hand less reserved, in the warehouses that orders on the channel are placed against. It answered by the pieces on hand, so a product whose pieces were all reserved looked available and its order was refused.
+
+  A client of the API sees the same fields with other values: `displayBand`, `exactOnHand`, `isOutOfStock` and `showNotifyButton` change as soon as pieces are reserved, not when they leave the warehouse. A warehouse that is switched off no longer counts, and a channel without a warehouse is answered for the default one. Products that may be ordered below zero, or whose stock is not managed, are answered as before.
+
+  `POST /api/v1/storefront/inventory/notify-when-available` accepts an address while every piece is reserved.
+
+  Part of #377.
+
+- 03417c4: A variant can have its own images. The Variants tab of the product editor has a section "Variant images": choose the variants an image shows, or all of them at once. The product page, a link preview of a variant's address and a feed with one item per variant show the images chosen for the variant; a variant without any shows all images of the product, as before.
+
+  - `PUT /api/v1/admin/catalog/products/:productId/gallery/:itemId/variants` writes the variants of an image. The variants of a product, in the admin and in the shop's product detail, answer `galleryItemIds`.
+  - In a feed with one item per variant the `link` is now the address of the variant, `…?variant=<sku>`.
+
+  Part of #377.
+
+- 82afc7d: A buyer chooses a variant by its attributes. The product page shows a group of options for each variant attribute, with its label in the language of the page, above the buttons to buy. Until the choice is complete it shows the lowest price the choice leaves; then the price, the stock, the SKU and "notify me" are the variant's. It works without JavaScript.
+
+  - `GET /api/v1/catalog/products/:slug` answers `variantAxes`, the attributes with the values that are offered, and for each variant its `values` and the `price` this buyer pays, `null` when prices are not shown.
+  - `GET /api/v1/storefront/inventory/stock/:id` answers `variants` when every variant has its own stock.
+  - A grouped product and a bundle answer `variantAxes` and `values` for a member that is sold in variants, too. The shop names variants by the labels of their attributes and values, or by the SKU, and no longer by keys and stored values.
+  - The structured data of the page says of a chosen variant whether that variant is available.
+
+  Part of #377.
+
+- 7fa14f1: An e-mail block's and e-mail template's detail (`EmailBlockDetail`, `EmailTemplateDetail`) now carries `editableLanguages`: the languages it may be written in, taken from the content languages of the sales channels it can be used in, as an e-mail's are (#3776). `languages` is now optional when you create a block or template (`CreateEmailBlockRequest`, `CreateEmailTemplateRequest`); leave it out and the server picks the languages. A request that names them still works as before. New: `emailEmbedPreviewQuerySchema` and `emailEmbedPreviewSchema` (`EmailEmbedPreviewQuery`, `EmailEmbedPreview`), which describe the blocks and templates an e-mail preview shows and the language each one is shown in.
+- b543368: How the goods of a return travel back (#3777, #3896). New: `returnShippingSchema` / `ReturnShipping` (`address?: ReturnAddressSnapshot; costBearer?: 'shop' | 'customer'`), and `RETURN_SHIPPING_COST_SETTINGS`, `returnShippingCostSettingSchema` and `ReturnShippingCostSetting` (`'unstated' | 'customer' | 'shop'`). `returnCaseDetailSchema` and `guestCaseViewSchema` gain an optional `returnShipping`, filled in the customer's and the guest's view only; `withdrawalAvailabilitySchema` gains an optional `returnCostBearer`. All three are optional, so an older producer still parses.
+- d3ee019: A new admin zone, `settings.setting.editor` (#3777): the form that edits one `json` setting on the Settings screen in place of its JSON text, contributed by the module that declared the setting and narrowed with `match: { settingCode: '…' }`. Its props are `SettingsSettingEditorZoneProps`: `settingCode`, `ownerModule`, `channelCode` (the sales channel being viewed, or `null`), `value` (the parsed draft, a JSON object or `null`), `onChange(next)`, `readOnly`, `describedById`, `errors` (the last refused save's `details[].path` → `issue`) and `onUnsupportedValue()`. The contributor reports, the Settings page saves. `settings.setting.input` is unchanged.
+- 4fcbe37: An e-mail's detail (`TransactionalEmailDetail`) now says which language its text is in, and which languages have text (#3779). `effective.language` (on `ResolvedEmailContent`, so also in the answer to saving or resetting an e-mail's content) is the language of the returned text. It differs from `scope.language` when the asked language has no text and the text a send falls back to was returned instead. `contentLanguages` lists the languages the e-mail has text in at the scope asked for. Both fields are new; nothing was removed or renamed.
+- 9269990: The admin shows everything a return or complaint holds (#3791). The case page has the reason, the description and the serial number under each product, and names the customer and the organization, as links for an administrator who may open them. The _Customer_ and _Organization_ columns of the returns list are filled. `ReturnCaseDetail` has two new optional members for this, `customer` (`id`, `name`) and `organization` (`id`, `name`, `hasPage`), in the admin's view only; `customerName` and `organizationName` of `AdminReturnRow` are no longer always `null` for a customer with an account.
+- 146e19c: `stockImportErrorSchema.reason` has a new value, `stock_kept_per_variant`: the warehouse stock file refuses a row for a product that counts stock per variant (#3792). A consumer that handles every reason has to handle this one. `StockLevelImportRow`'s description now says which rows `importStockLevels` refuses, and with which `code`.
+- 0823a44: **Breaking.** `PaymentPlacementApplyPort` in `@endora-commerce/mod-orders/ports` gains the required method `keepGatewayUrl`. A module of yours that provides this port must add it; no other module is affected.
+
+  A buyer who left the payment gateway's page can go back to it (#3796). While an attempt is open, `POST /api/v1/orders/:orderId/payments/retry` still answers `opened: false`, and `nextAction` is now `{ kind: 'redirect', url }` with the page the attempt was started on, instead of always `none`. It is `none` when the address is not known: an attempt started before this release, by an operator, or by an adapter that answers no address. If your storefront sends the buyer to a `redirect` whatever `opened` says, as ours does, it needs no change.
+
+  - The platform keeps the address a payment adapter answers, at placement and at a retry, in the new column `payments.gateway_url`, and clears it when the attempt or the order is over. Only the buyer who may pay the order is given it.
+  - The storefront does not offer to pay for a cancelled or completed order, and says what to do when the started payment cannot be opened again. The texts under `order.payment.retry.*` and `checkout.paymentFailure.retryHint` changed.
+
+- 8ed48ca: The lists of returns no longer show a refund of 0.00 for a case that is not settled (#3800). The buyer's list and the admin's list show the expected amount, named as such, or a dash where there is none, and the CSV export leaves `totalRefundAmount` empty until the settlement. `ReturnCaseSummary` has two new optional members for this, `resolutionType` and `expectedRefundAmount`. `GET /api/v1/returns/:id` names the reason of each line in the buyer's language in the new optional `reasonLabel`, and the buyer's case page shows it with the description and the serial number.
+- e6d03c4: A value typed into a condition of a promotion, a saved promotion rule or a product feed is stored as it was written (#3808). `RuleBuilder` keeps the text until the field is left and says how it was read: a comma and a dot are both the decimal sign, _between_ has two fields, and only an operator that takes a list splits, at a semicolon, a new line, or a comma and a space. A stored condition with more values than its operator reads is shown with a warning and is saved after a decision; until then it works as before. An amount left empty, which never matches, is asked for.
+
+  `RuleBuilder` takes `onInvalidChange` and `singleValueOps`, `RuleAttributeField` takes `kind`, and `RuleBuilderLabels` takes `valuesListPlaceholder`; all are optional. Writes whose values do not fit their operator are refused with `400 PROMOTION_RULE_VALUES_INVALID` or `400 PRODUCT_FEED_RULE_VALUES_INVALID` (`promotionRuleValueProblem`, `productSelectionRuleValueProblem`); a stored rule sent back unchanged is accepted.
+
+- 1f37cb9: One-click buying orders in packaging units (issue #3810).
+
+  - `POST /api/v1/quick-order/one-click` takes an optional `packagingUnitId`; `quantity` counts units of it then, with the unit's minimum checked, as in `POST /api/v1/cart/items`. Without it nothing changes.
+  - The guide says which quantity the button on the product page orders, and that a shop selling to consumers should leave one-click buying off.
+
+- 6823cea: `returnCaseDetailSchema` takes an optional `settlesWithoutGoods: true`: an authorized consumer's withdrawal for which no goods are expected, which the settlement takes to `resolved` without `received` (#3824). The operator's view only.
+- 470fd2f: On `/platform/modules` a module that others need, or that needs one that is off, has a disabled switch with the reason beside it, instead of a confirmation that always ended in `409` (#3838). `ModulePresence` gains the optional `activationBlockedBy`: the modules a flip would be refused for, by the rule the refusal uses.
+- 509d4d5: Six admin screens (#3838). `Combobox`, and with it every country field, takes text that names one option when the field is left ("PL"), and the only option left by the text on Tab; a list filtered by the server is unchanged. The refusal to issue an invoice names the one seller field that is missing (`details.fields`, and `details.code` when it is one). `/dictionary` asks for the translated languages of a whole list at once: `GET /api/v1/admin/dictionary/translations/:entryType`. The asset library puts an asset's details above the list on a narrow screen and moves the reader there. The new-product form no longer says that the SKU cannot be changed later. A structured setting whose default holds nothing says "Default: empty" instead of `{}`.
+- f8c2122: **Breaking.** The warehouses assigned to an organization bind its orders (issue #3840). Before, they changed only the stock shown on the product page, and an order took its stock from any warehouse of the sales channel.
+
+  - An order takes stock from the channel's warehouses that are assigned to the organization, whoever places it: checkout, one-click buy, an accepted quote, an administrator, the external API. No warehouse assigned: as before.
+  - A list with none of the channel's warehouses leaves nothing that tracks stock to order there. The organization's page warns about it, and an administrator who places such an order reads the reason (`details.code`: `no_warehouse_for_organization`).
+  - `InventoryStockReadPort` gains `listOrderWarehouses(salesChannelId, organizationId)`. A deployment that replaces this port answers the new method.
+  - Orders already placed, and their reservations, are not changed.
+
+- 0a6235e: **Breaking.** `ORDER_TRANSITION_EFFECTS` gains `stock.consume`, the follow-up that takes a sent order's pieces off the stock (#3841), so `OrderTransitionEffectKind` and `orderPendingEffectSchema.effect` accept it. Code with a `Record<OrderTransitionEffectKind, …>` no longer compiles until it adds an entry for `stock.consume`; an exhaustive `switch` over the kind has to handle it. Ruled under D-307.
+
+  Also new: `orderStockOnCancelSchema` (`OrderStockOnCancel`), and `stockOnCancel` on the admin order response, present only for a sent order whose cancellation gives nothing back to the stock: the order lines and the pieces to add back by hand when the parcel returns, or no lines and `unlisted: true` when which pieces left the stock is not known here.
+
+- 79a5373: **Breaking.** `OrderReadPort` has a new required method, `listSentLines(productIds)`: the lines of these products, or of their variants, whose order is already sent or completed, each as an order line id, a product id and a variant id (`OrderSentLine`), in one statement. The line ids are for the caller's own reads inside the server; `inventory` answers sums only. An overlay that replaces `orderReadPort` must implement it (#3841).
+
+  Also new, for the admin stock screens: `stockLevelRowSchema.perWarehouse[]` and the variant levels of `productVariantLevelsResponseSchema` carry `reservedNotSent`, `reservedSent` and `available`; a roster row carries `cumulativeReserved`, `cumulativeReservedNotSent`, `cumulativeReservedSent` and `cumulativeAvailable`; and each variant carries `sentByWarehouse`.
+
+- abc224b: A cart line says when an order would be refused for its stock (#3842). `unavailableReason` gains `insufficient_stock` beside `out_of_stock`, and a line may carry `orderableQuantity`, only where the shop shows exact stock numbers. A new port, `InventoryOrderabilityPort` (`inventoryOrderabilityPort`), answers which basket lines an order would be refused for. A saved list's skip and a seeded basket's left-out line gain the reason `out_of_stock`. A client that lists the reasons exhaustively has to add these values.
+- 224d6c3: `PwaAdminConfigSchema` gains `channelsWithOwnValues`: the ids of the sales channels with a value of their own for any PWA setting (#3849). `GET /api/v1/admin/pwa/config` always answers it.
+- 69e57c0: The quick order finds a variant by its SKU (#3855). A hit of `CatalogQuickSearchPort` may carry `matchedVariants`, and a result of `GET /api/v1/quick-order/search` `variants`: at most ten variants whose own SKU matched, each with its SKU and, in the API, its label. `matchedOn` says `sku` for them too. A recognised line of `GET /api/v1/quick-order/preview` may carry `variantLabel`. All of it is optional.
+- 0358cd9: The sum of a return's settlement before it is made (issue #3859).
+
+  - `settlementPreviewSchema`, `settlementMissingSchema` and `settlementMissingCodeSchema`: the answer of the new `POST /api/v1/admin/returns/:id/settlement/preview`, which takes the settlement's own body and writes nothing.
+  - `paymentMethodKind`, optional, in `OrderReturnContext`: the kind of the payment method as the order stored it. Without it the preview tells who pays a refund out by the payment method as it is now.
+
+- 7c930a2: _Settings → Groups_ lists the groups by the names the Settings page uses, and a rename of a module's group shows on both pages and stays after a restart (#3869). The operator's name is kept in the new column `setting_groups.custom_name`; `name` stays the declared one. The setting group answers of the admin API carry the name in force in `name` and, only while a module's group is renamed, the module's own name in the new optional field `declaredName`. An empty `name` in the update of a module's group gives the module's names back.
+- 88be8e6: `languageCodeParamsSchema` and `currencyCodeParamsSchema`: the code in the path of `PUT /api/v1/admin/languages/:code` and `PUT /api/v1/admin/currencies/:code` (issue #3870). `scopeVersionTokenSchema` refuses text that is no number instead of throwing on it.
+- 0df88b9: `availability` of the external catalogue API has a new optional field, `backorder: true`: nothing is left, and the product can be ordered all the same (issue #3884). `InventoryAvailabilityPort` answers it for products and variants. `mayOrderBelowZero` is the one rule for it: the product's `backorderEnabled` and the channel's `inventory.allow_negative_stock`, both.
+- 566b963: `ReturnReimbursement` may carry `differenceOwed`, the part of a difference a late payment left owed to a consumer whose withdrawal was settled with nothing paid out, and the case's `ReturnReimbursementDetail` also `differencePaidAt`, the day its deadline counts from (#3887). Both are optional.
+- 072dedb: **Breaking.** `OrderReturnContextPort` has a new required method, `ordersWithoutPayment(orderIds)`: of these orders, the ones with no recorded payment that no credit limit stands for, read together. An overlay with its own implementation of the port adds it (issue #3889). `ReturnCaseSummary.nothingOwed` is set on every open case of such an order, not only on a consumer's withdrawal.
+- 9b3460e: **Breaking.** Two ports have a new required method (issue #3892): `CartWritePort.previewItem`, the working basket `addItems` would write for one line, and `OrderCommandPort.previewTotal`, what `place` would charge for a basket. Neither writes anything. An overlay or a test that implements one of these interfaces in full adds the method; callers need no change.
+
+  `quickOrderOneClickEligibilitySchema` gains the optional `total` and `totalRefusal`, and `quickOrderOneClickRequestSchema` the optional `expectedTotal`.
+
+- dd161dd: Schemas for the admin screen that settles the stock of orders sent before the 0.118.0 upgrade (#3898): `StockSettlementSchema` (status, totals per outcome and per product, what was applied, progress per state, reasons), `StockSettlementItemSchema` and its query `StockSettlementItemsQuerySchema` (outcome, reason, state, cursor), `StockSettlementConfirmBodySchema` and the response envelopes. `ERROR_CODES` gains `STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF`, `STOCK_SETTLEMENT_OPEN`, `STOCK_SETTLEMENT_NOT_PREVIEWED` `STOCK_SETTLEMENT_QUEUE_UNAVAILABLE` and `STOCK_SETTLEMENT_SCOPE_REFUSED`. `SettingNoticeSchema` gains an optional `href`, an admin path the notice leads to.
+- 300377d: **Breaking.** `ImpersonationPort.start` must now return `storefrontHandoff`: a module implementing the port itself returns `{ url, expiresAt }` beside the fields it returned before. A support session can now be opened on a storefront served from another host than the API (#3912). `impersonationStartResponseSchema` gains a required `storefrontHandoff: { url, expiresAt }`, and `ImpersonationStartResult` of `ImpersonationPort.start` gains `storefrontHandoff: ImpersonationStorefrontHandoff`; `ImpersonationStartInput` gains an optional `salesChannelId`. New: `IMPERSONATION_STOREFRONT_COMPLETE_PATH`, `IMPERSONATION_STOREFRONT_END_PATH`, `IMPERSONATION_HANDOFF_EXCHANGE_PATH`, `IMPERSONATION_HANDOFF_TTL_SECONDS`, `impersonationHandoffExchangeRequestSchema` / `impersonationHandoffExchangeResponseSchema`, `impersonationEndResponseSchema`, `SalesChannelStorefrontUrlSettingSchema` and the error code `IMPERSONATION_HANDOFF_INVALID`. `isStorefrontDocumentPath` answers `false` for `/auth/impersonation/complete` and `/auth/impersonation/end`.
+- 584cd38: `QuoteRequestRecord` gains the optional `canceledByCustomerAccountId`: the customer account that cancelled the quote request, `null` for an administrator's cancellation (#3914).
+- b65617f: **Breaking.** Two published ports gain a required member (#3914). A replacement of `customerAccountReadPort` must add `listFullyAnonymizedOrganizations(organizationIds)`: of the given organizations, the ones that have an account and whose accounts are all anonymised, each with its oldest account. A replacement of `adminNotificationRecordPort` must add `rewordBySubjectWithin(em, input)`: it puts another sentence in place of what the entries of one kind say about a subject. Callers need no change. `UpdateOpportunityEventRequestSchema` gains the optional `expectedUpdatedAt`.
+- 9031b0e: `resolveAllocations` takes stock as `default_first` does when the strategy is `defined_order` and its list of warehouses is empty (issue #3920); a list with none of the order's warehouses still refuses the order. `definedOrderWithoutWarehouses` says whether a strategy lacks its list, and `FULFILMENT_WAREHOUSE_ORDER_REQUIRED` is the answer where one is saved so.
+- 2fae849: Request schemas for the saved views of the price-book list, and the error code `PRICE_BOOK_SAVED_VIEW_NAME_TAKEN`.
+- 2b235ff: Product feeds: `earlyRunOnChange` on the feed and in its create and update bodies (`false` when not sent), and `waitingChange` on the feed: since when a change waits, when the run that brings it starts at the earliest, and whether that run is early or scheduled. New schema `productFeedWaitingChangeSchema` with its type `ProductFeedWaitingChange`.
+
+  A run's `trigger` can now be `early`. A reader that handles only `manual` and `scheduled` must accept the third value (#439).
+
+- 7069578: The administrator's preferences gain `pageBuilderSettingsPanel`: `open` or `closed` for the width classes `wide` and `narrow`. `PATCH /api/v1/admin/me/preferences` merges it per class, and `null` forgets one.
+- f4d4643: `TaskPersonLookupQuerySchema` and `TaskPersonLookupResponseSchema` for `GET /api/v1/admin/tasks/lookups/people`.
+- 59253be: The task list, the board and _My tasks_ can be filtered by the record tasks belong to, by a linked opportunity, order or quote request, and by the parent task. Before, such a filter could only come from a link. Everybody who may view tasks can use them, and is offered only the records they may see.
+
+  `GET /api/v1/admin/tasks/lookups/records` is now open to `tasks:read` and takes `?id=`; a kind of record the caller may not read is still answered empty. New route `GET /api/v1/admin/tasks/lookups/context-filters` (`tasks:read`).
+
+- ef8991f: **Breaking.** The personal address book of `customers` is removed (release 2 of 2, issue #762). Every customer has one address book, their Organization's, served by `organizations` at `/api/v1/organizations/mine/addresses`.
+
+  - `@endora-commerce/contracts`: `customerAddressSchema`, the type `CustomerAddress`, `CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS` and the error code `CUSTOMER_ADDRESS_BOOK_RETIRED` are removed. `customerAddressBookSchema` is `{ organization }`: the `personal` key is gone. `updateCustomerDefaultsRequestSchema` is strict and holds only `paymentMethodId` and `deliveryMethodId`, so a body with `billingAddressId`, `shippingAddressId` or any other key fails to parse.
+  - `@endora-commerce/mod-customers`: the migration `20261227T163343_customers_drop_customer_addresses` drops `customer_addresses`. It refuses while any live row is left, a row the release-1 job refused included, names both counts and the 0.118.0 upgrade note, and changes nothing. An instance older than 0.110.0 must first run one of 0.110.0 to 0.117.0 with `customers` switched on until the job has finished. The former `/api/v1/me/customer/addresses` routes and `POST /api/v1/admin/customers/:id/addresses` answer `404`. `GET /api/v1/admin/customers/:id/addresses` answers `{ organization }`. `PUT /api/v1/me/customer/defaults` with an address field answers `400 VALIDATION_FAILED`. The entity `CustomerAddress` is gone and `entities` is empty. At boot, a process that runs workers removes the `customers.address-book-retirement` queue from Redis. Audit entries about the removed rows stay readable.
+  - `@endora-commerce/mod-orders` and `@endora-commerce/mod-quick-order`: the admin order-create page and the default-preferences panel read the customer's Organization book only.
+  - `@endora-commerce/demo-composition`: the demo reset no longer deletes from `customer_addresses`.
+  - `@endora-commerce/platform`: a comment only.
+
+- 6052e83: What an operator sees of a withdrawal's acknowledgement, and the two admin routes around it (#905). All additive:
+
+  - `withdrawalStatementSchema` gains the optional `acknowledgementDelivery` (`withdrawalAcknowledgementDeliverySchema`): how many tries failed, when it was last tried, the last failure (`withdrawalAcknowledgementFailureSchema`), whether there is an address and whether it was erased. Only the operator's view carries it.
+  - `withdrawalAcknowledgementSendResultSchema` answers `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send`: whether it went out, and why not.
+  - `withdrawalAcknowledgementTextSchema` answers `GET /api/v1/admin/returns/:id/withdrawal-acknowledgement/text`: the language, the subject and the text of the acknowledgement, for the shop to send itself.
+
+- dd308c9: The customer's page of a return says what is expected in total, and why a complaint left less of a product (issue #905).
+
+  - Under the lines, the delivery and the surcharge stands the total that is expected, the same amount as on the list.
+  - A line whose refund an earlier complaint lowered says what was paid, how much the complaint already settled, and its number. New: `earlierComplaints` of an item of `ReturnCaseDetail`, in the buyer's view only.
+
+- 705d295: Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept until 30 days after payout).
+
+  - `refundAccountViewSchema` gains an optional `keptAfterErasure: { until: string | null }`. The returns module fills it only in the operator's view, on the case of a customer who deleted their account and whose number is kept. `until` is 30 days after the payout, or `null` while the payout is still to come.
+  - `returnCaseDetailSchema` gains an optional `refundAccountWritable: boolean`, the operator's view only: whether `PUT /api/v1/admin/returns/:id/refund-account` takes a number now, which it does only while a refund is owed or can still be owed.
+  - New `refundAccountsKeptSchema` / `RefundAccountsKept` (`{ count }`): the answer of `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept`.
+  - `withdrawalAvailabilitySchema` gains an optional `nothingPaid: boolean` (issue #905): `true` when no payment is recorded for the order, so a withdrawal owes nothing yet. The withdrawal form then does not say that money comes back; the account number stays optional and can still be given.
+
+- 8f93222: The bank account a consumer's refund goes to (#905): `refundDetails` in the withdrawal's availability, an optional `refund` (`accountNumber`, `transferConsent`) in its request, an optional `refundAccount` in a case detail, `recordRefundAccountRequestSchema` and `refundAccountSchema` for `/api/v1/admin/returns/:id/refund-account`, and the port `paymentRefundRouteReadPort`. `normalizeBankAccountNumber` checks an IBAN of any country or a Polish number of 26 digits; `maskBankAccountNumber` keeps the country and the last four characters.
+- 850941a: A consumer's withdrawal is refunded the way they paid, and waits only for goods that were sent (issue #905).
+
+  - A refund by another payment method than the order was paid with needs the consumer's consent, given in the shop or recorded by an operator with its date and source. Without it the settlement answers `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED`; an id that names no payment method answers `422 RETURN_REFUND_METHOD_UNKNOWN`. The settlement form says what is missing and records the consent. When the order's own method cannot carry money back, the form says that choosing it means cash handed back in person. A settlement already started can be finished.
+  - The refund deadline waits for the goods unless nothing had left the shop: nobody had worked on the order and it had no shipment. Before, it did not wait on any order that was not completed yet, also when its parcel was on the way.
+  - _No goods are coming back_ on the case, with a reason, and _Goods are coming back_ correct it. New: `PUT /api/v1/admin/returns/:id/goods-not-expected`, `reimbursement.goodsStatement` of the admin's return detail, and the action `return_case.goods_not_expected.set` in the audit log.
+  - Two days before the deadline the bell asks once whether goods are coming back, while nobody has said and none are recorded as received.
+  - The customer sees on the page of the case that they have nothing to send back (`nothingToSendBack`), and the e-mail about its approval follows the same fact.
+  - The order's return context answers `notStartedByShop`.
+
+- 974f6fd: The admin shows by when a consumer who withdrew has to be refunded (issue #905): 14 days after the shop received the withdrawal.
+
+  - The case has a _Refund deadline_ card, and the returns list a _Refund due_ column, a filter and a sort. _Refunds due to consumers_ in the command palette opens the list on what needs attention.
+  - The refund may be withheld until the goods or the proof of sending arrive, so such a case waits and is not overdue. A case withdrawn before its order was completed does not wait: the goods may never have been sent. A refund that a person sends is due until its payout is confirmed.
+  - An operator can set an earlier date on which the withdrawal was received, and can take a case out of the deadline with a reason, which is kept.
+  - The admin bell tells whoever may view returns when such a refund is due soon and when its date has passed.
+  - Open returns filed before the upgrade get their deadline from the new hourly job `returns-housekeeping`, without a bell for what is late already.
+  - Anonymising a customer account now also clears the notes an operator wrote about a withdrawal, the evidence note of a consent included. Cases erased earlier lose that note in the migration.
+  - New: `PUT /api/v1/admin/returns/:id/withdrawal-received-at`, `PUT /api/v1/admin/returns/:id/reimbursement-exclusion`, the optional `reimbursement` of the admin's return detail and list row, and the list query `reimbursement`.
+
+- 2e3eea7: A refund that a person sends is confirmed on the return case once it is paid out (issue #905). Before, a refund by bank transfer was recorded as issued when the case was settled, and nothing said whether the money had gone out.
+
+  - A settled case shows _Refund payout_ with the amount to send, and _Mark as paid out_. The confirmation keeps its date and who made it, and may be taken back. The settlement state, the documents and the buyer's view do not change.
+  - A refund that a payment gateway made asks for nothing.
+  - Refunds settled before the upgrade ask for nothing either, except those recorded as `pending_manual`.
+  - New: `PUT /api/v1/admin/returns/:id/refund-payout`, the optional `refundPayout` of the admin's return detail, and the `details.code` values `no_payout_due` and `gateway_asked` of `RETURN_REFUND_STATEMENT_REFUSED`.
+  - **For a deployment that replaces `paymentRefundPort`:** the answer of `refund` may now carry `moneySent: true` beside `issued`. Set it when a gateway sent the money. Without it the case asks an operator to confirm the payout. A gateway's refund handler needs no change: the platform's `payments` sets it.
+
+- 850941a: **Breaking.** `ShipmentReadPort` has a new required method, `hasShipmentOf(orderId)`: whether an order has a shipment other than a failed one (issue #905). A module that implements the port adds it; one that only calls the port changes nothing.
+- ef03383: A consumer can withdraw from units a complaint was about (issue #905).
+
+  - Units whose complaint was settled by a replacement, a repair or a price reduction can be withdrawn from, and count towards the whole order, so delivery and the payment surcharge are given back with the last of them. Before, no unit of a live complaint could ever be withdrawn from.
+  - A price reduction already paid, in money or as store credit, is left out of the refund the settlement proposes: it is shared evenly over its units, and units without a reduction are taken first. The operator can change the amount up to the line's ceiling, as before (`maxRefundAmount` of the settlement form's lines).
+  - Units a complaint refunded in full are not offered again, and count as given back when the rest of the order is withdrawn from.
+  - The withdrawal form names the products in a complaint that is not settled yet and asks the customer to contact the shop. New in its availability: `underComplaintQty` and `refundedQty` of a line.
+  - Any other return, a company's too, counts units as before.
+
+- 1ec84f0: The dates of a consumer's withdrawal say what they are counted from (issue #905).
+
+  - The page of the order, the withdrawal form and the e-mail about a cancelled withdrawal say that the last day counts from the day the shop completed the order, and that a customer who received the goods later has longer and may contact the shop. The 7 extra days stay as they are.
+  - While the shop's own longer return period runs, the form names its last day and no longer says that the 14 days have ended. New: `shopPeriodEndsAt` in the availability of the withdrawal.
+  - The admin sees the date of filing, of the approval, of the payout and the refund deadline of a case in the time zone the shop counts in, with the zone named. New: `timeZone` in the admin's return detail and in the rows of the returns list that have a deadline.
+  - The sentence about a withdrawal sent after the 14 days says that one sent on the next working day after a public holiday is to be accepted.
+  - `formatDateTime` of the admin kit takes an optional time zone and names it after the time.
+
+- 53de46f: The consumer's withdrawal function (#905). New: `withdrawalAvailabilitySchema`, `submitWithdrawalRequestSchema`, `submitWithdrawalResultSchema`, `withdrawalStatementSchema` and their enums, for `GET` and `POST /api/v1/orders/:orderId/withdrawal`, and the error codes `RETURN_WITHDRAWAL_UNAVAILABLE`, `RETURN_WITHDRAWAL_CANCELLED`, `RETURN_WITHDRAWAL_SUBMISSION_ID_USED`, `RETURN_WITHDRAWAL_CUSTOMER_ONLY` and `RETURN_WITHDRAWAL_RATE_LIMITED`.
+
+  `reasonId` of a line becomes optional in `CreateOrderReturnCaseRequest`: a consumer gives no reason. Code that reads it from that type has to allow for its absence. The server still refuses a complaint, and a return that is not a withdrawal, without one (`422 VALIDATION_FAILED`, `details.code: 'reason_required'`). A case detail has an optional `withdrawalStatement`.
+
+- 180a4cd: What an order knew of its buyer when it was placed (#905): an optional `buyerAtPlacement` in `OrderReturnContext`, an optional `buyerTaxId` in the operator's view of a consumer withdrawal, and the port `withdrawalFunctionReadPort`.
+- c237dff: No refund deadline while nothing was paid, and no receipt of goods that never left (issue #905).
+
+  - A consumer's withdrawal from an order with no recorded payment has no refund deadline: it is not on the overdue list and the bell does not ring. When money arrives, the deadline is back, still counted from the day of the withdrawal. Both lists and the customer's page of the case say that no payment was received, instead of an expected refund. New: `reimbursement.nothingOwed` of the admin's return detail and `nothingOwed` of `ReturnCaseSummary`.
+  - Both lists no longer show a refund where a settlement paid out nothing: they say that the amount to pay, or the debt on a credit limit, is lower. Where a part was given back, they show that part. New: `refundLowered` of `ReturnCaseSummary`.
+  - Setting such a case to _Received_ when no goods come back records no date of receipt and sends no status e-mail, and the customer goes on reading that there is nothing to send back.
+  - The settlement form of a complaint says when a full refund would give the whole order back without delivery and the surcharge (`chargesNotReturned`); the guide says how to give them back.
+
+- d95825c: After a withdrawal the storefront's page of the order says when the consumer withdrew, the status of the case and leads to it (issue #905). `GET /api/v1/orders/:orderId/withdrawal` answers the withdrawals the account sent for the order in `sent`.
+- e4a91f0: The withdrawal's availability says in which `timeZone` its dates are counted (#905). `withdraw` is a storefront area no URL redirect rule may start in.
+- 3728817: The consumer's withdrawal, from the shop's side (issue #905).
+
+  - The admin warns when private customers can order and no product is marked as returnable, because then nobody can withdraw from a contract in the shop: on the empty list of returns and on _Statuses_. New: `GET /api/v1/admin/returns/withdrawal-readiness`.
+  - The e-mail about an authorised return no longer asks for a parcel when the customer withdrew before the order was completed. New variables of that e-mail: `goodsExpected` and `goodsNotExpected`. A template you saved yourself keeps its text.
+  - After a customer's data was erased, an account number for the refund is recorded only while money is still owed to them.
+  - The storefront's footer keeps the link to withdraw from a contract while a private customer has an account, also when private registration is off. `GET /api/v1/storefront/settings/customer-registration` answers `personalAccountExists`.
+  - New ports: `catalogReturnableReadPort` and `personalOrganizationReadPort`.
+
+- 0612654: Three fixes to the consumer's withdrawal (issue #905).
+
+  - _Record inbound shipment_ asks for the tracking number in a dialog before anything is recorded. The number may be left out, and the dialog then says that the reimbursement deadline goes on waiting for the goods. One confirmation records one shipment.
+  - The customer's case read (`GET /api/v1/returns/:id`) and the answer of `POST /api/v1/returns/:id/cancel` carry the optional `customerCancellable`: whether the cancel route takes the case from the reader now, by its own rule.
+  - A consumer withdrawal is refunded to a credit-limit payment method only when the order was paid by a credit limit. Otherwise the settlement answers `422 RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE`, whatever consent is on record, and the settlement form does not offer it. Company returns and complaints are unchanged.
+
+- 563a5a6: The settlement form of a return names, under the product, each earlier complaint that paid money back on the same order line, with the amount and a link, so the operator can lower the amount when the same unit comes back (issue #921). `settlementPrefillSchema` adds the optional `items[].earlierComplaints`. No amount changes by itself.
+- 5575762: New `ORDER_LINE_ITEMS_MAX` (1,000): the most lines one order can hold, now that a quote request of up to 1,000 lines becomes one order (#943). A request that names lines of one platform order takes that many: `createOrderReturnCaseRequestSchema` (the order branch of `createReturnCaseRequestSchema`) accepts up to 1,000 `lines` and an attachment `line` index up to 999, and `submitWithdrawalRequestSchema` accepts up to 1,000 `lines`. Each was 200 (`REQUEST_LINE_ITEMS_MAX`); one line more is still `400 VALIDATION_FAILED`. A complaint without a platform order (`createOffPlatformComplaintRequestSchema`, `createGuestComplaintRequestSchema`, `guestTrackingAttachmentFieldsSchema`) keeps 200.
+- 5a41cdd: `quickOrderPreviewSchema` takes an optional `stepVerdictLines`: the file lines the last step of a quick-order cart build gave a verdict, at most 200 positive whole numbers (issue #943). The storefront writes it with the preview after a step, so the step's report names those lines and no others, and drops it on any other write. A preview without it reads as before.
+- 94684fb: A quote request holds up to 1,000 lines (issue #943). New: `QUOTE_REQUEST_LINE_ITEMS_MAX` (`1000`). `createQuoteRequestSchema`, `patchQuoteRequestSchema`, `adminCreateQuoteRequestSchema` and `adminPatchQuoteRequestSchema` now accept up to that many `items`; one more is refused as before. `REQUEST_LINE_ITEMS_MAX` stays `200`, and so do the basket, the order intakes, returns and every other line array that uses it.
+
+  New for quick order: `QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS` (`1000`), the most items a build to a quote request accepts, and `quickOrderBuildMaxItems(target)`, which answers the bound of a build target. `QUICK_ORDER_BUILD_MAX_ITEMS` stays `200` and is now the bound of a build to the cart only.
+
+  New: `QUOTE_REQUEST_NOTE_MAX` (`2000`) and `QUOTE_PACKAGING_UNIT_NAME_MAX` (`160`), the caps the quote request schemas already applied to a note and a packaging unit name, now named.
+
+  New error code: `QUOTE_REQUEST_TOO_LARGE` (`413`), a quote request write that carries lines past its body limit.
+
+- 760094a: New: `adminRegistryLookupRequestSchema`, `adminRegistryLookupResponseSchema` and `adminRegistryLookupCompanySchema`, with the types `AdminRegistryLookupRequest`, `AdminRegistryLookupResponse` and `AdminRegistryLookupCompany` — the shapes of `POST /api/v1/admin/organizations/registry-lookup`, the company registry lookup of the admin _New organization_ form. The request is the registration lookup's; the answer names the company in the form's fields (`name`, `street`, `postalCode`, `city`, `country`, `vatStatus`, `activityStatus`) and carries no `lookupId`.
+- 343da23: **Breaking.** `notifyWhenAvailableResponseSchema` and `NotifyWhenAvailableResponse` hold `productId`, `variantId` and `salesChannelCode` in place of `subscriptionId` and `requestedAt`.
+- c25addc: **Breaking.** The delivery and the payment surcharge of a new order take the VAT rate of its goods (issue #904). Their prices do not change: they are gross, and the VAT is taken out of them. When the goods have several rates, each price is split in proportion to the net value of the goods at each rate. Goods sold without VAT are delivered without VAT. A promotion that makes the delivery free or cheaper now lowers the delivery itself, so there is no VAT on it.
+
+  An order placed before the upgrade keeps both without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` is the order's whole VAT. It used to leave out the delivery and the surcharge, because they carried none.
+  - `deliveryTotal` is what the buyer pays for the delivery, and `discountTotal` what was taken off the goods. A delivery discount used to be in `discountTotal`.
+  - **Add up the net rows or the gross rows, never a mix.** `subtotal + taxTotal + deliveryTotal + paymentSurcharge - discountTotal` no longer makes `total`. `subtotal + deliveryNet + paymentSurchargeNet + taxTotal - discountTotal` does, and so does `subtotalGross + deliveryTotal + paymentSurcharge - discountTotal`.
+  - Every order reply and both total previews carry `subtotalGross`, `deliveryNet`, `paymentSurchargeNet` and `vatRows`, the VAT per rate, so that a client computes none of them. `vatRows` is `null` on an order whose lines do not reproduce its VAT, one placed before 0.108.0.
+  - **The orders CSV export** follows the same meaning: `tax_total` holds the VAT of the delivery and the surcharge, `delivery_total` is what was charged and `discount_total` is without the delivery discount. Adding `subtotal`, `tax_total` and `delivery_total` counts the VAT of the charges twice. The new last column `vat_method` says which rule a row follows: `per_rate_charges` for this one.
+  - `appliedPromotions[].amount` still holds what each promotion took off, a free delivery included, so these amounts no longer add up to `discountTotal`.
+  - When the products are free, or cost too little to take a rounding difference, a charge can be lowered by it. The previews and the order carry the lowered amount.
+  - `chargeLines` holds the split of both charges as the order stored it, and `orders.vat_method` is `per_rate_charges`.
+  - An invoice, a proforma or a correction can hold several lines of the kind `delivery` or `payment_surcharge`, one per rate. Every line of a correction now records its `lineKind`; its goods, price reduction and discount lines used to carry `null`.
+  - `OrderRecord.vatMethod` is new and optional.
+  - `OrderReturnContext.chargeLines` is new and required: an overlay that builds this context must set it. `null` says the charges carry no VAT. `OrderReturnContext.vatMethod` stays `per_rate` for the new orders.
+
+  The checkout, the order pages and the confirmation e-mail show net rows to a buyer who sees net prices and gross rows to one who sees gross prices only, with the VAT per rate. The administration panel shows net rows. `OrderTotalsLabels` gains `subtotalGross`, `taxIncluded`, `net` and `gross`, with their `emailComponents.orderTotals.*` keys, and the `core` keys `orderCreate.summary.delivery`, `.discount`, `.paymentSurcharge`, `.subtotal`, `.tax` and `.total` are removed: the screen uses the `orderDetail.totals.*` keys.
+
+- f98209f: The wait for a database connection has a limit: 20 seconds. A request that reaches it is answered with the new `503 DATABASE_BUSY` and `Retry-After: 10`; a buyer reads that the shop is very busy and can try again. A background job that reaches it fails and is tried again as its queue says. Connecting to a database that does not answer ends after the same time.
+- c7bf6fa: **Breaking.** A coupon or a promotion now lowers the VAT of the goods it applies to (issue #926). A discount is a gross amount, as before, and the buyer pays the same total, except for a grosz where rounding allows no other. What changes is the VAT inside it: 10 % off goods of 100.00 net at 23 % and 50.00 net at 5 % leaves 90.00 and 45.00 net with 22.95 VAT, 157.95 together. Until now the whole VAT stayed on the order, and the invoice took the discount off on a line at 0 %.
+
+  **An integration that reads invoice lines has to change.** The separate discount line at 0 % is gone, and a goods line's `netValue` is now after the line's discount. One that sends `unitNetPrice x quantity` to an external system loses the discount, or sends lines that do not add up to the invoice. Send `netValue` as the line's net, with `discountNet` as its discount: `quantity x unitNetPrice - discountNet = netValue`. Example: 1 x 100.00 at 23 % with 10 % off is `unitNetPrice` 100.00, `discountNet` 10.00, `netValue` 90.00, `grossValue` 110.70.
+
+  An order placed before the upgrade keeps its discount without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` of an order is the VAT after the discount.
+  - **To add up the net rows, take off `discountNet`, not `discountTotal`.** `subtotal - discountNet + deliveryNet + paymentSurchargeNet + taxTotal` makes `total`. The gross rows still take off `discountTotal`. Every order reply and both total previews carry `discountNet`.
+  - Each order line carries `discountAmount` and `discountNet`, what the discount takes off it, gross and net. `lineTotal` stays the line's gross before the discount. `orders.vat_method` is `per_rate_discount`.
+  - An invoice of an order placed under the new rule has no line of the kind `discount`. One of an order placed before still has it.
+  - The delivery and the payment surcharge are split over the VAT rates by the goods' net **after** the discount.
+  - A discount never goes beyond the lines it applies to. A promotion on products that an earlier promotion made cheaper takes only what is left of them, and its amount in `appliedPromotions` is what it really took. It used to take the rest off other products. `DiscountResult.lineWeights` names the lines.
+  - A free unit's gross is computed on its line's net rounded to two places, as the order stores it. This can move a discount by 0.01 where unit prices have four places.
+  - The basket's `grandTotal` is the goods' net after the discount's net, and its `vat` carries `discountNet`. The basket used to take the gross discount off the net subtotal. The admin basket's `total` changes in the same way.
+  - In the orders CSV export `tax_total` is the VAT after the discount, and `vat_method` says `per_rate_discount`.
+  - `PromotionApplication` gains the optional `lineDiscounts`, the discount of each line of the snapshot, gross. An overlay's own promotion engine that does not answer it keeps working: the order spreads its discount over the lines by their gross. `DiscountResult` gains the optional `lineWeights`.
+
+  A buyer who sees net prices reads the discount net in the basket, the checkout, the order pages and the confirmation e-mail, with the coupon's gross amount beside its code. A buyer who sees gross prices reads it gross.
+
+- 2c5e076: New optional manifest field `activation.keepsPersonalDataWhileOff: true`, for a module that can be switched off and keeps customers' personal data while it is off: its erasure work waits until it is switched on again. `defineModuleManifest` refuses it on a `nonDeactivatable` activation. `ModuleListItem` gains the optional `keepsPersonalDataWhileOff` boolean that `GET /api/v1/admin/modules` reports for each module.
+- 7682b1b: A refund that a person sends counts as given back from the moment an operator marks it as paid out, on an invoice, a proforma and in the figures of the _refunded_ mark (issue #3819). For an order paid through a gateway it was counted nowhere; a bank transfer was counted from the settlement on, before the money went out. A refund settled before the platform recorded payouts counts as it did.
+
+  - `OrderReturnRefund` gains the optional `payout`: `due` or `paid_out`.
+  - `PaymentRecord` gains the optional `reportedOfPaidByHand`, given by `paymentReadPort.listByOrderId`: the part of `refundedAmount` that is the provider's report of a refund paid by hand. `refundedThroughPayments` and `refundsOutsidePayments` in the contracts count the same money once.
+
+- 70590d2: **Breaking.** A sales representative gets an organization above the one they look at by its name alone when they do not reach it. Answers to a platform administrator, and to a representative who reaches the whole tree, do not change.
+
+  - `GET /api/v1/admin/organizations/:id/ancestors`: such an organization is `{ name, outOfReach: true }`, in its place in the chain. It has no `id`, `parentId`, `depth` or `status`.
+  - `GET /api/v1/admin/organizations/:id/subtree` and `/ancestors`: an organization whose parent is out of reach has `parentId: null` and `parentOutOfReach: true`. A root has `parentId: null` alone.
+  - `GET /api/v1/admin/quote-requests/branch-search`: the `root` of a branch is `{ name, outOfReach: true }` in place of `{ organizationId, name, taxId }`. A search that matches an organization out of reach lists only the branches in reach below it.
+
+  A client that reads these answers checks for `outOfReach` before it uses an id. In `@endora-commerce/contracts` the items of `OrganizationAncestorsResponse` and the `root` of `AdminQuoteRequestBranchSearchResponse` are unions of the two shapes, so code that reads an id from them compiles only with that check.
+
+  The hierarchy on the organization page shows such an organization as plain text.
+
+- fbe8f7e: Issue #3411: `POST /api/v1/organizations/invitations/inspect` says whether an invitation link can still be redeemed, so the invitation page can say on first opening that a link is no longer valid.
+
+  - The body is `{ token }`, as on `accept`; the answer is `{ data: { usable } }` and nothing else.
+  - `usable` is `false` alike for a used, expired, revoked or unknown token, so the answer tells nothing that submitting the form would not.
+  - The route is open whatever the sales-channel access rule, and limited to 60 requests per 10 minutes per visitor address (the one the storefront forwards when trusted as a proxy) (`429 RATE_LIMITED`).
+  - It only reads, and answers `Cache-Control: no-store`; an inspected invitation stays redeemable.
+  - `inspectInvitationRequestSchema` and `inspectInvitationResponseSchema` are new in `@endora-commerce/contracts`.
+
+  The storefront's invitation page asks this before it shows its form: a link that can no longer be redeemed shows the "no longer valid" view at once, and any other outcome (a refusal, no answer within 3 seconds, an error) shows the form as before, so accept decides.
+
+- 0202451: An order bought on a credit limit, returned in part before its VAT invoice and then paid, is invoiced with what the customer paid (issue #3764). The invoice stated the full total as paid. The figures of the _refunded_ mark count the same way.
+
+  - `OrderReturnRefund` gains the optional `creditDebtLowered`: the part of `amount` that lowered a debt on a credit limit. A sum of the refunds of your own must leave it out; `amountGivenBack` in the contracts gives the rest.
+  - On a return whose settlement was started and not finished, focus moves to the form with _Settle again with other choices_, and back to the started settlement with _Back to the started settlement_.
+
+- 7859271: An order whose returns lowered the amount to pay (issue #3765):
+
+  - An operator records on the order that the difference a customer paid above the lowered amount was returned: `POST /api/v1/admin/orders/:id/overpayment-returns` with `amount` and `returnedOn`, and `DELETE …/overpayment-returns/:returnId` to withdraw the record (`orders:write`). It lowers what is owed, and an invoice and the figures of the _refunded_ mark count it once. `OrderAmountDue` gains `overpaymentReturned` and `overpaymentReturns` for the admin; a refusal is `409 ORDER_OVERPAYMENT_RETURN_REFUSED`. The return's page only says that a difference is owed and links to the order: `owedAfterPayment` of a return is `true` in place of the amounts.
+  - Once a return of the order was settled as paid for (`payment_received`), a later one cannot be settled with `amount_due_lowered`: `409 RETURN_PAYMENT_STATED_RECEIVED`. The settlement read answers `paymentStatedReceivedBy`.
+  - A refund of a later return that a person sends is no longer taken for a part of what the gateway gave back.
+  - Money a payment provider reported in an amount other than the one due is kept in a list, `providerDetails.settlementMismatches` (the last twenty), and shown when an order is marked as paid and when its return is settled. `providerDetails.settlementMismatch` stays the latest one. The order's reads for the admin and the settlement read gain `unmatchedPayments`.
+  - The organization that pays for the order sees the lowered amount on the order, and the cancellation e-mail gets the variable `order.amountDue`. A text you saved yourself does not show it until you add it.
+  - The panel shows the amount to pay only until the order is paid.
+
+- e8f2069: Issue #3384: the quick-order import reads a semicolon- or tab-separated file, and says when a file has no header row.
+
+  - A file's cells may be separated by commas, semicolons or tabs. The import uses the separator with which the header row names both `sku` and `quantity`, so a spreadsheet saved as CSV with semicolons is no longer refused row by row. A comma-separated file reads as before.
+  - `QuickOrderImportSummary` gains an optional `missingHeader`, `true` when the file has no usable `sku,quantity` header row. Its rows, if any, are still each rejected as `malformed_row`. A one-line paste, which was read as a header with nothing under it and answered with an empty preview, now answers `missingHeader: true`. The operator's import preview asks for the header row in place of "No rows matched the catalog".
+
+- 966adf5: An order keeps the names of its delivery and payment method in the language it was placed in, the one its product names are kept in. Before, it kept the first name in the record, so a Polish order said _Courier_ and _Cash on delivery_ on its page, in its e-mails and on its invoice. A method without a name in that language falls back as at checkout: its `default` name, then English, then any other. Orders already placed keep the names they have.
+
+  `@endora-commerce/contracts` gains `pickMethodName`, the rule that checkout, the buyer's preferences and placement now share.
+
+- a3e2976: An order says how much its payment surcharge is (issue #3253). The surcharge was part of the total and shown in no row, so the rows did not add up to it.
+
+  - `orderSchema` and `paidOrderDetailSchema` carry `paymentSurcharge`, a number: the payment method's additional price as the order stored it, `0` when there is none or when an older server does not send it. Every order reply carries it: the buyer's, the admin's, the external order API's, and the order an Organization pays for. No amount changes.
+  - The admin's order page and the order confirmation e-mail show it in a row of its own when it is above zero.
+  - The confirmation e-mail's summary now names the subtotal as net and the total as gross. `OrderTotalsLabels` gains `paymentSurcharge`, read from the new `core` key `emailComponents.orderTotals.paymentSurcharge`; the texts of `emailComponents.orderTotals.subtotal` and `emailComponents.orderTotals.total` change to "Subtotal net" and "Total gross". A shop's own text of either label is kept as it is.
+
+- 8e6737d: **Breaking.** `parentId` and `path` of an organization name only the organizations the sales representative reaches, in the answers of the list, of `GET /api/v1/admin/organizations/:id` and of every write on an organization. Answers to a platform administrator, and to a representative who reaches the whole tree, do not change.
+
+  - An organization whose parent is out of reach has `parentId: null` and `parentOutOfReach: true`. A root has `parentId: null` alone.
+  - `path` leaves out the organizations out of reach, so it starts at the topmost organization the representative reaches and always ends with the organization itself.
+
+  A client that tells a root by `parentId: null`, or reads the depth or the root of the tree off `path`, checks `parentOutOfReach` first. `GET /api/v1/admin/organizations/:id/ancestors` names the organizations above that are out of reach.
+
+- bae1050: **Breaking.** `PaidOrderReadPort` gains a required `numbersByIds`: an overlay that implements the port adds it. A payer's credit-limit table shows an order a related buyer placed on that limit by its number, and names the buyer.
+
+  - `PaidOrderReadPort` gains `numbersByIds(payerOrganizationId, orderIds)`, which returns the number and the buyer of each asked order that names the payer. An implementation of the port adds this method.
+  - `GET /api/v1/me/credit-limit` answers such an order's `orderBusinessId`, which was `null` before, and a new `placedByOrganizationName` on each listed reservation (`null` for the Organization's own orders). Only a member whose role holds `orders.view_organization` sees these rows.
+  - The storefront opens such an order under _Orders we pay for_ for a member who may read those. Anyone else sees its number without a link.
+
+- 1eebf22: New `taxIdProblem`, `polishTaxIdChecksumValid` and `sameTaxId`: the check of a Polish tax ID's last digit, shared by the backend and the forms; spaces, hyphens, dots, case and a `PL` prefix do not count. New error codes `ORGANIZATION_TAX_ID_INVALID`, `ORDER_BILLING_TAX_ID_INVALID` and `RELATED_PAYER_TAX_ID_INVALID` (422, `details: { field, problem: 'tax_id_checksum' }`).
+- ecf1624: The product editor and the products bulk edit honour a product attribute's admin access level (issue #1336).
+
+  - `@endora-commerce/contracts`: `scopedValuesDataSchema`'s attribute entry and `adminProductContentAttributeSchema` gain an optional `adminAccess` (`edit`, `read` or `hidden`; absent means `edit`).
+  - `@endora-commerce/mod-catalog`: `GET …/products/:id/scoped-values`, `GET …/products/:id/content` and `GET …/attributes/by-flag` answer each attribute's `adminAccess`. In the product editor a read-only attribute shows its value with no input and says "This attribute can only be read in the admin panel.", a read-only Page Builder card offers no Edit content, and a hidden attribute is left out of the Attributes tab, the content cards and the scope map. The product content screen, reached by URL, shows a read-only attribute's summary with that sentence and no editor or Save, and says a hidden attribute's content is neither shown nor edited there. When the only values that no longer apply belong to hidden attributes, the scope map says so instead of saying there are none. A required attribute stays editable whatever its level. Bulk edit offers only editable attributes. A save sends only the fields the operator changed, so read-only and hidden values are kept. Every write path, the product import and the API still accept values for read-only and hidden attributes. Variant axes are unaffected.
+  - `@endora-commerce/admin-kit`: `ScopedField` takes an optional `readOnlyReason`, said below the control and in its description at every scope.
+
+- a6ba23e: `updatePromotionRequestSchema`: the body of `PUT /api/v1/admin/promotions/:id`. A body with neither `action` nor `kind` is accepted now and keeps the stored discount; it was refused with `400`. Creating a promotion still needs one of the two.
+- 6c4ce1d: Issue #3410: the quick-order import matches a SKU regardless of letter case when only one product matches.
+
+  - `CatalogProductReadPort.findBySkus` and `findVariantsBySkus` take an optional `matchCase` (`CatalogSkuMatchOptions`). Without it, or with `'exact'`, the lookup is exact as before, so every existing caller answers what it did. With `'insensitive'` it answers every live product or variant whose SKU equals a requested one ignoring letter case, each with its stored SKU and not collapsed to one per SKU, so a caller can tell one match from several, and each row then carries `matchedSkus` (`CatalogSkuMatch`): the requested SKUs it matched as Postgres `lower()` compares them, which a caller groups by instead of JavaScript's `toLowerCase()`. An exact answer carries no new field. A SKU is still unique case-sensitively.
+  - A catalog migration indexes `lower("sku")` among live rows on `products` and `product_variants`. It builds them inside the migrate transaction; on a large catalogue they can be built beforehand with `create index concurrently if not exists` under the same names, which the migration's header gives, and the migration then skips them.
+  - The quick-order import, for the buyer and for the operator, asks exactly first. A SKU still unmatched is asked again ignoring letter case: one candidate is the match, and the recognised row shows the product's real SKU; two or more stay `product_not_found`, and the rejected row carries the new optional `ambiguousLetterCase: true` (`rejectedQuickOrderItemSchema`). A deleted product or variant holding the SKU as written, which only the operator's lookup answers, does not block the second pass: the row answers `product_archived` only when no single live candidate fits. A deleted variant named by its own SKU now answers `product_archived` in the operator's import, where it used to be recognised. The rejection reasons are unchanged. Only candidates the buyer or the administrator may see are counted.
+  - The operator's import preview names the reason for such a row: "More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.", in English and Polish. The storefront's quick-order page, which is not published as a package, says the same.
+
+- b007882: In quote-led mode the CRM names a quote's opportunity "Quote #2" on the board, the organization and order panels, the calendar and the analytics, says that number once, and no longer shows the opportunity's own number beside it. The quote page's sales panel follows the quote without a reload after it is shared, changed, approved or cancelled. The `quote_request.detail.sidebar` admin zone hands its contributions the request's version as the optional `quoteRequestVersion`.
+- db5257d: In quote-led mode an operator can no longer move a quote's opportunity by hand to the stage the `shared` quote trigger is mapped to: only sharing the quote, or first answering a customer's request, sets it. The move is refused with `409 CRM_QUOTE_LED_MANAGED` and the new token `shared_stage`, also through `opportunityCommandPort.transition`, and the quotes board no longer offers it. Opportunities that are not a quote's are unaffected. `GET /api/v1/admin/crm/workflow` answers the stage as `quoteSharedStatusCode`.
+- db53a97: A quote shows each line at the VAT rate an order placed now would charge for its product, so the gross a customer accepts is the gross the order charges. Before, an open quote used one rate, that of a simple product, for every line. The agreed net prices do not change and nothing stored is rewritten, but the gross of an open or accepted quote that holds products at other rates changes on the quote page, in the administration panel and in the PDF.
+
+  In the API an open quote can now answer `taxRateStatus: 'mixed'`: `taxRate` is then `0` and each line carries its own rate. Until now only a quote that became an order did. A client that computes a gross as `total × (1 + taxRate)` must read the status first.
+
+  `@endora-commerce/contracts` gains `taxRatesByProductType` and `createProductTypeRateReader`, the one rule that placement, the order previews, the basket, the catalogue and quotes now share. `QuoteRequestsModuleOptions.resolveTaxRate` is replaced by `productTaxRates`.
+
+- f9808e0: A read-only admin role can now read quote requests and is no longer offered controls the server
+  refuses (#3238).
+
+  - A new permission, **View quote requests** (`rfqs:read`), opens the quote request list, a quote
+    request's page, its history, the pending-quotes tile and quote requests in the global search.
+    Every admin `GET` route of the module accepts `rfqs:read` or `rfqs:handle`, except the quote PDF
+    and the three that serve only the create screen (`create-defaults`, `party-candidates`,
+    `branch-search`), which stay on `rfqs:handle`. A role holding only `rfqs:read` sees no write
+    controls on the list or the quote request page; it can choose and apply the shared saved views,
+    and cannot save or delete one. The command palette's quote request entry stays on
+    `rfqs:handle`. Existing roles made by an operator do not get `rfqs:read` automatically: add it on
+    the Roles screen.
+  - Product visibility treats `rfqs:read` as it treats `rfqs:handle`: an unmapped role holding
+    either sees no products, on the quote's line data too, and the roles overview says so.
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS` lists both codes; the single
+    `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION` stays as it was.
+    The product visibility screens and the module's description now say "views or handles quote
+    requests".
+  - The CRM, Projects and Tasks panels and links on a quote request read it with `rfqs:read` or
+    `rfqs:handle`. Linking a quote request, the pickers that offer one to link, creating an
+    opportunity linked to one and adding a task from its panel stay on `rfqs:handle`. The task list's
+    filter by a linked record offers and names quote requests with `rfqs:read` or `rfqs:handle`:
+    `GET /api/v1/admin/tasks/lookups/records` takes `purpose=link` (the default, as before) or
+    `purpose=filter` (`TaskRecordLookupQuerySchema.purpose`).
+  - The saved-views control takes an `applyOnly` prop, `false` by default: the views are listed and
+    applied, with no Save view or Delete view.
+  - A customer's page offers block, unblock, password reset, delete and restore only with
+    `customers:manage`, Reset 2FA only with `mfa:reset`, and impersonation only with
+    `customers:impersonate`.
+  - The Modules screen disables the module switch, with a reason, without
+    `platform.modules.activate`, and no longer asks for the dashboard choices without it.
+  - A read-only CMS page editor no longer offers section presets, the row bar's layout and
+    add-column actions, or a content slider's add and remove slide.
+  - The shared e-mail editor pane takes a `readOnly` prop, `false` by default. The transactional
+    e-mail, block and template editors open it read-only, with a notice, for an operator without
+    `transactional_emails:write`: no block palette, drag and drop, field edits, row layout actions,
+    templates, Clear canvas, nor undo and redo shortcuts.
+
+- 9f6ddef: A return refunds the discount of the line that comes back (issue #3406). A line paid in full is refunded in full, a free one refunds nothing, and a coupon on the whole order counts on each line in proportion to the units returned. Example: 3 x 312.34 net free and 1 x 9.53 net paid, both at 23 %. Returning the paid item refunds 11.72, and returning a free one 0.00. It was 0.12 and up to 11.61.
+
+  The refund, the corrective invoice and a proforma issued after the return now agree, with several VAT rates and with the VAT of the delivery and the payment surcharge. So does the first invoice of an order with a refused parcel. Where only the delivery and the payment surcharge are left at a VAT rate, that rate's VAT is counted from the gross: 5.27 at 23 % is 4.28 net and 0.99 VAT. An integration has to take a rate's VAT from `vatSummary` and not work it out from the net.
+
+  An amount withheld on a return is now placed on the proforma beside the delivery and the surcharge of its VAT rate. The total could be 0.01 off.
+
+  A free line that comes back refunds 0.00, and a proforma issued afterwards stays at what was paid. It could be 0.01 more.
+
+  An order placed before the upgrade is refunded as before: its record does not say which products a discount came from.
+
+  `OrderReturnContextLine` gains the optional `discountAmount`, what the discount took off the line, gross. An overlay that builds this context and does not set it keeps the old split by value. `OrderReturnedQuantity` gains the optional `refund`, the default refund of the line; without it a proforma after a return can be 0.01 more than the money kept.
+
+- 48b15cd: New: `quoteRequestSourceSchema`, `QUOTE_REQUEST_SOURCES` and the type `QuoteRequestSource` (`admin` | `customer`) — who made a quote request. `adminQuoteRequestListQuerySchema` takes an optional `source` filter, and `quoteRequestSummarySchema` an optional `source` field, which the admin list answers on every row.
+- 007c233: The role editor no longer steers a read-only quote request role away from `rfqs:see_all`, and says
+  when ticking a quote request code hides every product (#3238).
+
+  - A permission declaration may carry `requiresAnyOf`: groups of codes of which a role holding the
+    permission needs one each. `GET /api/v1/admin/permissions` returns it, `missingPermissionRequirements`
+    advises the first offered code of a group the role holds none of, the role editor says on the
+    permission's row that it needs one of them, and the module reference lists it under _Also needs_.
+  - `rfqs:see_all` needs `rfqs:read` or `rfqs:handle`, where it needed `rfqs:handle`. A role holding
+    `rfqs:read` and `rfqs:see_all` is advised nothing; a role holding `rfqs:see_all` alone is advised
+    `rfqs:read`.
+  - The role editor hosts a new read-only zone, `admin_users.roles.editor.permissions`, beside its
+    permission list, with the codes the role holds before it is saved (`AdminRolePermissionsZoneProps`).
+    Product visibility rules uses it to say, while `rfqs:read` or `rfqs:handle` is ticked, that a role
+    not mapped there sees no products.
+
+- 38a4e8b: A line of a stock settlement (`GET /api/v1/admin/orders/stock-settlement/{id}/items`) may carry `variantSku`, the SKU of its variant; it is `null` when the catalogue no longer has the variant.
+- 0798444: **Breaking.** A return of an order with no recorded payment (_awaiting payment_ or _failed_) is no longer paid out without asking (issue #3757). `POST /api/v1/admin/returns/:id/settlement` refuses its settlement as a refund or a credit with `422 RETURN_PAYMENT_NOT_RECORDED` until the request says `paymentNotRecorded`:
+
+  - `amount_due_lowered` (a refund only): nothing is paid out, and what the customer has to pay for the order goes down by the amount settled. It is refused with damages withheld (`422 RETURN_DAMAGES_WITHOUT_PAYOUT`), and when the order has been paid since (`409 RETURN_PAYMENT_RECORDED`).
+  - `payment_received`: the money did arrive, so it is refunded or credited as before. The order is not marked as paid by it. Ignored on an order whose payment is recorded.
+
+  The settlement read answers `paymentNotRecorded: true` for such an order, and the return's page in the panel offers the choice. An order on a credit limit, a paid order and cases settled before are not affected.
+
+  - An order carries `amountDue` (`lowered`, `due`, and for the admin `overpaid`, when a payment still took the full total), a return `amountDueLowered` and, for the admin, `owedAfterPayment`. `OrderReturnRefund` gains `amountDueLowered`, and `OrderReturnContext` gains the optional `paymentRecorded`.
+  - `orders` publishes `orderAmountDueReadPort`, and `orderPaymentStatusLockPort` in `@endora-commerce/mod-orders/ports`.
+  - An invoice and the figures of the _refunded_ mark count such a return as less received, never as a refund. A sum of `OrderReturnRefund.amount` of your own must leave out the rows with `amountDueLowered`; `totalLessLowered` in the contracts gives what an order marked as paid received.
+  - A payment reported for the lowered amount is applied, and the payment then holds that amount. A report of the first amount is still applied. Any other amount is a mismatch, whose `expectedAmount` is the lowered one.
+  - A started settlement that pays nothing out can be replaced by other choices, because no money has moved.
+  - A new payment of such an order is refused with `409 PAYMENT_AMOUNT_LOWERED`, because it would take the full total.
+  - The settlement e-mails get the variable `amountDueLowered`. A text you saved yourself does not show it until you add it.
+
+- d427a17: Two imports of redirects undone one after the other, the newer first, are now undone completely, and so is an import whose redirects a bulk delete removed and its undo put back. A redirect that says exactly what the import wrote no longer counts as changed since. An import applied before this release keeps the old rule. The list of redirects an undo left as they are names each by its old address instead of an id: `POST /api/v1/admin/url-redirects/imports/:id/revert` answers a `sourceDisplay` with each conflict. Once a file of redirects, product reviews or filter landing pages is applied, the counters of the import centre say _Created_ and _Changed_ instead of _To create_ and _To change_.
+
+### Patch Changes
+
+- 4263807: An `afterCommit` handler is no longer told about a write that did not happen (issue #2252). When a Command changes nothing, for example an edit that sets the values already stored, the Command Bus writes no outbox row for it. Until now it wrote one with an empty `changedFields`. The `beforeCommit` hooks still run, and when one of them notes a write of its own (`noteAuditChanges`), the handlers are told as before.
+
+  **If a deployment has its own `afterCommit` handlers:** one that relied on being called for an edit without changes is not called any more. This includes `product.update`, whose documentation promised such a call. A `beforeCommit` hook on the same action still sees every such edit. No handler that ships with the platform relied on it, and rows already waiting are delivered.
+
+- c73778c: The manifest fields `fieldSets`, `adminForms`, `formOverrides` and `inputControls` are now held to the deprecation rule by the release check. A module author who writes one of them sees its removal, or a narrower schema, announced a release ahead with the replacement named, as for `hookableActions`; before, such a change could ship unreported (#2305).
+- 80431b0: **Breaking.** `orderCommandPort.place`, and the deprecated `orderPlacementPort.placeOrder` that runs it, refuse an administrator who is not impersonating a customer with `403 FORBIDDEN`. A job that acts for an administrator (`withSystemScopeActingFor`) is refused as well, and naming the administrator in `impersonatorAdminUserId` does not lift the refusal. The method places whatever the basket holds and never checked the lines against the administrator's product visibility. Code of your own that places this way moves to `POST /api/v1/admin/orders`, which checks each line, or runs in an impersonation session of the customer. Buyers, API keys and workers under `withSystemScope` place as before (#2389).
+
+  `CartWritePort` now states what its caller owes: a module that writes basket lines for an administrator checks them first with `adminProductVisibilityPort.assertLinesInCategory`. The port itself refuses nobody, as before.
+
+- 185593d: `formerSlugs` of a category also lists the Global keys it had before, not only the spellings the 0.117.0 upgrade replaced. Description only: the shape is the same.
+- ed24460: Listings link a renamed product's new address at once. A change of a product's URL key now drops the
+  storefront's cached listings; before, the first visitor after the change still got the old address,
+  however long ago it was made. An import that renames many products drops them at most once in 30
+  seconds, and once after its end.
+- 3bd8666: Removing an entity from its last sales channel with `fallbackToDefault` moves it to the default channel, and `sales_channels.membership_changed` is now emitted for the default channel (`add`) as well as for the channel it left. Search, menus, sitemaps and redirects of the default channel no longer wait for their next periodic pass.
+
+  In the redirect tester, a hop through a former product or blog address names the row of the redirect list whatever the letter case or percent-encoding of the tested address.
+
+- 65a48a9: Issue #3306: a "paid" message from the accounting vendor no longer records a correction that lowers the amount as paid.
+
+  - `invoicePaidHostPort.recordPaidFromLedger` leaves `paidTotal` alone on a correction that lowers the amount, logs a warning and records the audit entry `invoice.vendor_paid_not_applied` on the document. A message sent again adds no second entry. An invoice, and an imported correction that raises the amount, are recorded as paid as before.
+  - A migration sets `paid_total` back to 0 on the corrections issued by the platform whose whole amount was recorded as paid. No other code wrote that value. The migration prints how many it changed. Imported corrections are not changed.
+  - The PDF of a correction issued before issue #3282 prints its paid amount, so it reads again as it did on the day it was issued.
+
+- fe6ec4d: Saving a category with many products no longer waits while each of them is marked for every price profile: a category's name, parent, order and visibility change no price. Only products assigned to two categories with different price display modes, one of them "no price", are still worked out again; a shop with more than 200 display modes set on categories keeps the old behaviour. `price_lists.catalogue_prices_changed` no longer announces a changed category; listen to `category.updated.v1` for that.
+- bae5e94: The price list editor no longer calls the line of a deleted category inactive. Such a price still applies to the products assigned to the category, so the line now says that and how to remove it. The dialog that deletes a category says it too. No price changes. In the API, `inactiveReason` of such a row is now `null`, while `targetDeleted` stays `true`.
+- 8de0da1: `accountMessageLanguage` accepts any channel that names its languages and its default one, and always answers a language the channel offers, spelled as the channel spells it.
+- `unfinishedSettlementReadPort` no longer has `timeZoneFor`: the day an invoice that waited for a return was due is read in the time zone its other days are read in. No release carried the method.
+- a3e3b4d: `NewsletterSendProvider.send` states that it has to end or time out well within 15 minutes (#3471). No type changes.
+- ae21e58: Four writes of a cart are decided on the locked cart. A cart read no longer drops the coupon of a cart an order was just placed from. When a role or a member stops needing approval, each submitted cart is withdrawn on its own, so one that cannot be written no longer keeps the others in the approver's queue. A cart is submitted only with the lines that were checked, so it cannot be submitted empty. A product added once the order has closed the cart goes into the buyer's next cart instead of being refused with `409`.
+- 9af5841: The e-mails about an issued document are no longer lost when the backend restarts or the mail server does not answer for a moment (issue #3513).
+
+  - `invoices`: the e-mail about an invoice issued automatically, an invoice whose number the accounting system assigned, and a correction leaves from the new queue `invoices.issued.email`. A failed sending is tried up to five times; whoever was already told is left out, except when the process stops right after the mail server took the message. A process that stops between storing the document and queuing its e-mail sends none; for an invoice numbered by the accounting system, the system's repeated report of the number then sends it, within seven days of the invoice's creation. `invoices.email.send_on_issue` is read when the job runs. Without a queue connection the e-mail is sent at once, as before.
+  - `returns`: the debit note's e-mail is a job of `returns-notifications`, which decides at each attempt whether the buyer may open the return. Without a queue connection, or while `invoices` is off when the job runs, the e-mail is not sent and the log says so.
+  - `debitNotePort.emailForReturn` is asked from that job. It answers once the e-mail is sent and fails when the sending is worth another attempt; in a replaced port, let the mail server's error through.
+
+- 1db1070: **Breaking.** `CartPlacementApplyPort` gains the required method `closeForOrder(em, { judged, orderId })`. It locks the cart, compares it with `judged`, the cart as `readActiveForPlacement` or `readWorkingForPlacement` answered it, and closes it, or throws `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`) when the cart is another by now, or with `'cart_ordered'` when another order was placed from it. An implementation or a test double of the port outside this repository no longer compiles until it has the method. It replaces `completeForOrder`, which closes the cart without the comparison and is deprecated for one release. A caller of that one moves to `closeForOrder` and calls it before it starts a payment.
+
+  An order no longer fails with `500` after its payment was started because the cart changed while it was being placed, and two orders placed from one cart at once no longer start two payments (#3526). A product added meanwhile goes into the buyer's next cart. Any other change is refused with `409` before a payment is started, and the buyer can order again. A second order from the same cart is told that the order is already placed. The abandonment sweep skips a cart that is being ordered from.
+
+  For gateway adapters: `onStorefrontOrderCreated` is called after the cart was compared and locked, so never for a changed cart and never for two orders of one cart. The shipping adapter, the credit reservation, a `beforeCommit` hook and the commit still follow and can roll the order back. So a payment started for an order that then fails is still possible: that order does not exist, and the buyer's next attempt calls the adapter again with a new `orderId`. An adapter recognises it by that: a payment whose `orderId` has no order. The cart stays locked while the adapter runs. A buyer's or an operator's change of the cart waits for it for at most 10 seconds and is then refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`).
+
+- 00f2d65: What a full stock synchronisation leaves out counts as nothing, for a variant as for a product. A variant left out while others of its product are named is set to 0 in that warehouse and reported. A product that goes on sharing its stock although the run named variants of it has the sum of those variants, or the quantity sent under its own SKU. The e-mail about variants is sent again when there is a SKU the run before did not report.
+
+  The history of a quote names a variant as the lines do, `Colour: Red · Size: M`, where it read `colour=red, size=m`.
+
+  Issue #3558.
+
+- ee15f0a: `cartViewLineSchema.productThumbnailUrl` was declared and never answered; `GET /api/v1/cart` now answers it, and its description says so. The shape is unchanged (#3799).
+- 601e63a: `formatEmailMoney` writes an amount for the text of an e-mail in the e-mail's language, and the contexts of the payment and shipping lines carry an optional `language` (#3822).
+- 04c84fe: The operator's return case detail may carry `orderToCancel: true`: the settled case left its order open with nothing on it to deliver (#3864). The member is optional and never on the buyer's view.
+- 9275328: `StockSettlementIdParamsSchema` now accepts any string as the settlement id (#3898). A value that is not a uuid names no settlement, so the stock settlement routes answer it with the same `404 NOT_FOUND` as a well-formed id that names nothing, not with `400 VALIDATION_FAILED` (issue #781).
+- aa4820c: An order below zero goes through with the strategies `lowest_stock_first` and `highest_stock_first` too (issue #3917). When no warehouse has enough, the whole line goes to the one with the most available pieces, ties by warehouse code.
+- 39685e7: The `timeZone` of a row of the admin returns list is described as the zone every time of the row is shown in, `submittedAt` included, and no longer as present only beside `reimbursement`. The schema is unchanged: the field stays optional, and an older server still sends it only beside `reimbursement`.
+
+  Issue #905.
+
+- c99c368: Writes about one record wait for each other whatever letter case its id arrived in.
+- b6755ca: Organization detail: an active organization's Overview tab opens on the panels other modules add and closes with the moderation section; one awaiting verification, blocked or rejected still opens on it, so the decision or the reason comes first. The page header shows the status read-only. An Approve leaves the section in place.
+- 37669bb: The organization tree (`GET /api/v1/admin/organizations/:id/subtree`) and the organization pickers of the promotion and push-message rule builders hold the organizations the administrator reaches, as the documentation says. In the tree, a branch in reach below one that is not is listed under its nearest listed ancestor: its `parentId` names that ancestor and its `depth` is one more.
+- 2cfd4ee: The admin list of quote requests takes `convertedOrderId`: the quote an order was placed from.
+- dd8467c: A blog address, a tag, a content block or a content hook looked up with a control character in it is
+  answered as not found. Any other request with a character the database does not store is answered
+  with `400 VALIDATION_FAILED` and logged as a warning.
+- 2867b5c: A quote request a customer submits again keeps the representative of the quote it is submitted from, instead of arriving unassigned, and in quote-led mode its opportunity belongs to the same person. When the Organization has representatives of its own who handle quotes and that person is not one of them, the request stays unassigned as before, for them or a routing module to take. A representative who is no longer active, may no longer handle quotes or no longer reaches the Organization is not kept. A `beforeCommit` hook on `quote_request.resubmit` still decides through `assign`; it may now find `assignedAdminUserId` already set.
+
 ## 0.117.0
 
 ### Minor Changes
