@@ -221,6 +221,6 @@ describe('the anonymous notify-when-available endpoint answers one refusal for t
       payload: { productId: probe.acquirableId, email: 'notify-oracle-ok@example.com' },
     });
     expect(res.statusCode).toBe(202);
-    expect((res.json() as { data: { subscriptionId: string } }).data.subscriptionId).toBeTruthy();
+    expect(res.json()).toMatchObject({ data: { productId: probe.acquirableId, salesChannelCode: probe.channelCode } });
   });
 });

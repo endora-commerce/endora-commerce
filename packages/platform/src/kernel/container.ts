@@ -6,6 +6,7 @@ import {
   type AwilixContainer,
 } from 'awilix';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
+import { installModuleWriteGuard } from '../db/module-write-guard.js';
 import { forkScopedEm } from '../tenancy/scoped-em.js';
 
 /**
@@ -75,6 +76,7 @@ export function createRootContainer(): KernelContainer {
  * which is what makes a bare fork correct.
  */
 export function registerOrm(container: KernelContainer, orm: MikroORM): void {
+  installModuleWriteGuard(orm);
   container.register({
     orm: asValue(orm),
     emFactory: asValue((): EntityManager => forkScopedEm(orm)),

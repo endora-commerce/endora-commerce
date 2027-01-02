@@ -117,7 +117,7 @@ const settings = defineModuleSettingsManifest({
       code: INVENTORY_SETTING_CODES.LOW_STOCK_ALERT_RECIPIENT_EMAIL,
       name: 'Low-stock alert recipient email',
       description:
-        'Receives low-stock alerts. While empty, INVENTORY_LOW_STOCK_RECIPIENT is used; without it no alert is sent.',
+        'Gets low-stock alerts; the default channel’s value counts. If empty: INVENTORY_LOW_STOCK_RECIPIENT, else no alerts.',
       groupCode: 'inventory',
       valueType: 'string',
       defaultValue: '',

@@ -216,7 +216,7 @@ describe('the total of a one-click order', () => {
     eligibility = { enabled: true, total: TOTAL };
     expect(await action(purchase)).toEqual({ total: TOTAL });
     expect(eligibilityAsked).toEqual([
-      ['session', 'p1', { locale: 'en-US', salesChannelCode: 'web' }, 'v1', { quantity: 3, packagingUnitId: 'u1' }],
+      ['session', { locale: 'en-US', salesChannelCode: 'web' }, purchase],
     ]);
   });
 
@@ -241,6 +241,13 @@ describe('the total of a one-click order', () => {
     const action = await oneClickAction();
     await redirectOf(() => action(ONE_CLICK_IDLE, form({ productId: 'p1', quantity: '1', expectedTotal: '115.00', expectedTotalCurrency: 'PLN' })));
     expect(ordered).toEqual([{ productId: 'p1', quantity: 1, expectedTotal: { amount: '115.00', currency: 'PLN' } }]);
+  });
+});
+
+describe('basic one-click eligibility', () => {
+  it('does not send product or variant data when asking whether to offer the button', async () => {
+    await ProductPage({ params: Promise.resolve({ slug: 'bolt' }) });
+    expect(eligibilityAsked).toEqual([['session', { locale: 'en-US', salesChannelCode: 'web' }]]);
   });
 });
 

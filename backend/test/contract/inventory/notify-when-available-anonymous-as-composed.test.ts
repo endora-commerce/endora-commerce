@@ -1,3 +1,4 @@
+import { notifyWhenAvailableResponseSchema } from '@endora-commerce/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
@@ -29,6 +30,7 @@ import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actor
 describe('the notify-when-available guest path, with the anonymous actor resolved as composed', () => {
   let h: BackendServerHandle;
   let productId: string;
+  let channelCode: string;
 
   beforeAll(async () => {
     h = await setupBackendServer({ anonymousAsComposed: true });
@@ -53,6 +55,7 @@ describe('the notify-when-available guest path, with the anonymous actor resolve
     // `subscribe` narrows against the request's channel (issue #259), so the
     // product is bound to the default channel the way production binds it.
     const systemDefault = await em.findOneOrFail(SalesChannel, { systemDefault: true });
+    channelCode = systemDefault.code;
     await em
       .getConnection()
       .execute(
@@ -66,17 +69,37 @@ describe('the notify-when-available guest path, with the anonymous actor resolve
     await teardownBackendServer(h);
   });
 
-  const subscribe = async (cookies: Record<string, string>): Promise<AvailabilityNotification> => {
-    const res = await h.app.inject({
+  let seq = 0;
+  const freshEmail = (): string => `anon-as-composed-${Date.now()}-${seq++}@example.com`;
+
+  const request = (email: string, cookies: Record<string, string> = {}) =>
+    h.app.inject({
       method: 'POST',
       url: '/api/v1/storefront/inventory/notify-when-available',
+      // Pinned, so two whole answers can be compared.
+      headers: { 'x-request-id': 'notify-when-available' },
       cookies,
-      payload: { productId, email: `anon-as-composed-${Date.now()}@example.com` },
+      payload: { productId, email },
     });
-    expect(res.statusCode, res.body).toBe(202);
-    const { subscriptionId } = (res.json() as { data: { subscriptionId: string } }).data;
+
+  const rowsOf = async (email: string): Promise<AvailabilityNotification[]> => {
     h.em().clear();
-    return h.em().findOneOrFail(AvailabilityNotification, { id: subscriptionId });
+    return h.em().find(AvailabilityNotification, { productId, email });
+  };
+
+  const subscribe = async (cookies: Record<string, string>): Promise<AvailabilityNotification> => {
+    const email = freshEmail();
+    const res = await request(email, cookies);
+    expect(res.statusCode, res.body).toBe(202);
+    const rows = await rowsOf(email);
+    expect(rows).toHaveLength(1);
+    return rows[0]!;
+  };
+
+  /** Status, body and headers; `date` is the one header that differs by definition. */
+  const wholeAnswer = (res: Awaited<ReturnType<typeof request>>) => {
+    const { date: _date, ...headers } = res.headers as Record<string, unknown>;
+    return { statusCode: res.statusCode, body: res.body, headers };
   };
 
   it('writes an anonymous subscription owned by nobody, as production does', async () => {
@@ -93,5 +116,38 @@ describe('the notify-when-available guest path, with the anonymous actor resolve
 
     expect(row.customerAccountId).toBe(TEST_CUSTOMER_ID);
     expect(row.organizationId).toBe(TEST_ORGANIZATION_ID);
+  });
+
+  it('confirms the request with what the caller sent, and nothing else', async () => {
+    const res = await request(freshEmail());
+
+    expect(res.statusCode, res.body).toBe(202);
+    const { data } = res.json() as { data: unknown };
+    expect(data).toEqual({ productId, variantId: null, salesChannelCode: channelCode });
+    expect(notifyWhenAvailableResponseSchema.strict().parse(data)).toEqual(data);
+  });
+
+  it.each([
+    ['a guest', {}],
+    ['a signed-in customer', { b2b_session: 'stub-customer-session' }],
+  ])('answers a guest the same whether or not %s asked for that address before', async (_who, cookies: Record<string, string>) => {
+    const asked = freshEmail();
+    expect((await request(asked, cookies)).statusCode).toBe(202);
+    const [before] = await rowsOf(asked);
+
+    const repeated = await request(asked);
+    const first = await request(freshEmail());
+
+    expect(first.statusCode, first.body).toBe(202);
+    expect(wholeAnswer(repeated)).toEqual(wholeAnswer(first));
+    // The earlier request stands as it was: not doubled, not refreshed, not handed over.
+    const after = await rowsOf(asked);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({
+      id: before!.id,
+      requestedAt: before!.requestedAt,
+      customerAccountId: before!.customerAccountId,
+      status: 'queued',
+    });
   });
 });

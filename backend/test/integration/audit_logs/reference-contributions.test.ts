@@ -91,6 +91,7 @@ describe('audit reference registry — contributions on a composed platform', ()
       'product_visibility_rules',
       'product_visibility_rules',
       'projects',
+      'prompt_actions',
       'tasks',
     ]);
   });

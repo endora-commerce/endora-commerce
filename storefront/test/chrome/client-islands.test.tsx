@@ -106,11 +106,11 @@ describe('PwaRegister', () => {
   it('announces an update in English and in Polish', () => {
     const waiting = { postMessage: () => {} };
     seeded.push(waiting);
-    const en = renderToString(<PwaRegister locale="en-US" />);
+    const en = renderToString(<PwaRegister locale="en-US" version="B" />);
     expect(en).toContain('A new version is available.');
     expect(en).toContain('>Reload</button>');
     seeded.push(waiting);
-    const pl = renderToString(<PwaRegister locale="pl-PL" />);
+    const pl = renderToString(<PwaRegister locale="pl-PL" version="B" />);
     expect(pl).toContain('Dostępna jest nowa wersja.');
     expect(pl).toContain('>Odśwież</button>');
   });

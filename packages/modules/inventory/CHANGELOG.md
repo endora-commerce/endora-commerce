@@ -1,5 +1,510 @@
 # @endora-commerce/mod-inventory
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/email-components@0.118.1
+  - @endora-commerce/platform@0.118.1
+
+## 0.118.0
+
+### Minor Changes
+
+- 8ec73a1: **Breaking.** The variants of a product share its stock until one of them gets a quantity of its own; from then on each variant uses only its own (#3558). Until now a variant without a row was out of stock, although the page and the lists showed the product's quantity. **First, `errors` of `inventoryStockImportPort` no longer means that nothing was stored.** The call stores every row it can and names the others; until now one bad row refused the whole call. A caller that repeated or gave up on any error has to read `imported`, and to correct and send only the rows named in `errors`. The same holds for `POST /api/v1/admin/import/stock`. A large call is stored in several transactions, a product always whole. If the database fails part-way, what is stored stays, `errors` names every row that may not be, and sending the same file again is safe: quantities are absolute, so a row that is stored already changes nothing. After a call that fails outright, send the file again too.
+
+  More to check in an integration:
+
+  - A quantity written for one variant, 0 included, makes every variant of the product count on its own, so send all of them. The quantity of the product itself then counts in no total.
+  - `PUT /api/v1/admin/inventory/levels` and the stock file refuse a variant id that is not one of the product's variants.
+  - A product that has a variant row in `stock_levels` before the upgrade keeps counting per variant, unless a backorder made every one of its variant rows. The migration prints how many products count per variant and have a quantity of their own left.
+
+  New: `POST /api/v1/admin/inventory/products/:productId/share-stock` returns a product to shared stock with the quantities it is given, and the levels list answers `stockMode`. A reservation is released on the row it was made on. The quantity of a deleted variant no longer counts, and an order line without a variant finds no stock on a product that counts per variant. `inventory.adjusted.v1` carries `cumulativeBefore` when the write made the product count per variant, and is then sent also for a quantity of 0. Migration: `inventory_per_variant_products`, `stock_allocations.stock_level_id` and `variant_id`, `stock_levels.retired_at`.
+
+- adde73b: **Breaking.** The stock of each variant can be set in the product editor and by a stock synchronisation from an ERP, so the SKUs of variants that an ERP already sends are used from this release on.
+
+  - **An ERP that already sends the SKUs of variants.** Until now they were reported as unknown and skipped. A run that names every variant of a product with shared stock now gives each variant its own stock, in every warehouse, and the quantity of the product itself then counts nowhere. It does so only when no other warehouse has stock of the product. Otherwise, and when the run names only some of the variants, the product goes on sharing its stock and has the sum of the variants named, or the quantity sent under its own SKU. If the variants should go on sharing the stock, leave their SKUs out of the synchronisation.
+  - **Products that count stock per variant.** The own quantity of such a product is no longer written. A quantity above 0 sent only for the product is not used and is reported. When the run leaves the product out, or sends it with 0, all its variants are set to 0 in that warehouse; before, they kept their quantity. A variant that is left out while others of its product are named is set to 0 as well.
+  - The summary of a synchronisation has the new `variantStock`, which names the products and variants that need attention. _Inventory_ shows them with the last synchronisation, and the new transactional e-mail `stock_sync_variants` tells the recipient of the low-stock alerts, and again when there is a SKU the run before did not report.
+  - The _Inventory_ tab of a product with variants has a section _Stock by variant_. _Give each variant its own stock_ takes the quantities of all variants and writes them in one go, and _Return to shared stock_ asks for the quantities the product has now. New: `GET /api/v1/admin/inventory/products/:productId/variant-levels` and `POST /api/v1/admin/inventory/products/:productId/split-stock`, with the event `inventory.product_stock_split.v1`.
+  - `PUT /api/v1/admin/inventory/levels` takes an optional `expectedStockMode` and answers `409 STOCK_MODE_CHANGED` when the product counts its stock another way by now.
+  - `split-stock` answers `409 STOCK_VARIANTS_CHANGED` and changes nothing when a variant of the product was created or deleted while the request was on its way.
+  - The product editor asks about quantities typed on the _Inventory_ tab and not applied before the product is left, and keeps them when the tab is switched.
+  - `inventory.adjusted.v1` for a variant changed by a synchronisation carries `cumulativeBefore`.
+  - Migration: `stock_sync_items.variant_id` and `stock_syncs.variant_stock`.
+
+  Issue #3558.
+
+- 711c615: `inventoryAvailabilityPort` answers whether each variant of a product is in stock on a sales channel, with `resolveVariantAvailability` (#3571).
+- b7210f3: **Breaking.** A stock file tells what it changed, and code of yours that listens to `inventory.adjusted.v1` and sends messages has to leave out events with an `importId`. The low-stock e-mail per product of a single warehouse's file is gone, one per file takes its place, and the messages to waiting customers need a process that runs module workers.
+
+  - Both stock files, the one of _Import / Export_ and the one of a single warehouse, send **one** low-stock e-mail for the whole file. Until now the first sent none, and the second sent one per product.
+  - The customers who wait for a product that a file brings back are told, once each. Until now the file of _Import / Export_ told nobody. The messages are sent from the queue `inventory.stock-import-notices`, so the import does not wait for them; a deployment without a worker for module queues sends none until one runs.
+  - The transactional e-mail _Low stock after a stock synchronisation_ (`low_stock_digest`) is now called _Low stock after a stock update_, and its default text names a stock file as well. An edited template keeps its text.
+  - `inventory.adjusted.v1` of a warehouse's file carries `importId`. A subscriber that sends messages per event leaves those out, as it does those with a `syncId`.
+  - New peer dependencies: `bullmq` `^6` and `ioredis` `^6`, the ranges the other modules with a queue have.
+  - A back-in-stock message that cannot be sent no longer keeps the other customers of that product from theirs, and each customer is marked as told right after their message.
+
+  Issue #3589.
+
+- c5e5d64: The external catalogue API, the product feeds and the back-in-stock message go by the pieces an order can still take, on hand less reserved, in the warehouses that orders on the channel are placed against. The product page does so already.
+
+  **Other systems receive other values.** `availability` of the external catalogue API and the availability of a feed item turn to `out_of_stock` as soon as every piece is reserved, not when the pieces leave the warehouse, and back when a reservation is released. A warehouse that is switched off no longer counts, and a channel without a warehouse is answered for the default one, not for all. The fields and their possible values stay the same. An API key bound to an organization is answered by the warehouses that organization's orders take stock from. `inventoryAvailabilityPort` answers accordingly, and `resolveAvailabilityBands` takes an optional `organizationId`.
+
+  A customer who waits for a product is told when an order can take it again: after new stock, after a cancelled order and after a stock synchronisation that releases reservations. Nobody is told while every piece is reserved. `POST /api/v1/storefront/inventory/notify-when-available` asks the same warehouses as the product page, so every product whose page offers the message accepts a request.
+
+  `InventoryReservationApplyPort` gains `announceRelease({ productIds })`, called after the transaction of `releaseForOrderItems` has committed. An overlay that replaces the port has to add it.
+
+  Part of #377.
+
+- 5e0ca61: `GET /api/v1/storefront/inventory/stock/:id` answers by the pieces an order can still take, on hand less reserved, in the warehouses that orders on the channel are placed against. It answered by the pieces on hand, so a product whose pieces were all reserved looked available and its order was refused.
+
+  A client of the API sees the same fields with other values: `displayBand`, `exactOnHand`, `isOutOfStock` and `showNotifyButton` change as soon as pieces are reserved, not when they leave the warehouse. A warehouse that is switched off no longer counts, and a channel without a warehouse is answered for the default one. Products that may be ordered below zero, or whose stock is not managed, are answered as before.
+
+  `POST /api/v1/storefront/inventory/notify-when-available` accepts an address while every piece is reserved.
+
+  Part of #377.
+
+- 82afc7d: A buyer chooses a variant by its attributes. The product page shows a group of options for each variant attribute, with its label in the language of the page, above the buttons to buy. Until the choice is complete it shows the lowest price the choice leaves; then the price, the stock, the SKU and "notify me" are the variant's. It works without JavaScript.
+
+  - `GET /api/v1/catalog/products/:slug` answers `variantAxes`, the attributes with the values that are offered, and for each variant its `values` and the `price` this buyer pays, `null` when prices are not shown.
+  - `GET /api/v1/storefront/inventory/stock/:id` answers `variants` when every variant has its own stock.
+  - A grouped product and a bundle answer `variantAxes` and `values` for a member that is sold in variants, too. The shop names variants by the labels of their attributes and values, or by the SKU, and no longer by keys and stored values.
+  - The structured data of the page says of a chosen variant whether that variant is available.
+
+  Part of #377.
+
+- 146e19c: **Breaking.** `inventoryStockImportPort.importStockLevels` and the warehouse file of `POST /api/v1/admin/inventory/import` no longer store a row that changes no stock where it counts (#3792). What now fails, and what to send instead:
+
+  - `importStockLevels`: two rows of one call for the same product, variant and warehouse are both refused, with `code` `repeated_stock_row`, or `repeated_stock_row_no_warehouse` when neither names a warehouse. Until now the later row replaced the earlier one. Send one row per level.
+  - `importStockLevels`: a row whose `warehouseCode` names a switched-off warehouse is accepted, and writes nothing, when its `onHand` is the quantity stored there (0 when none is, and no level is made); any other quantity is refused (`inactive_warehouse`). Switch the warehouse on before changing its stock. An unknown code keeps its refusal and now carries `code` `unknown_warehouse`.
+  - Both: a row without a variant for a product that counts stock per variant is refused (`code` `stock_kept_per_variant` on the port; `reason` `stock_kept_per_variant` in the warehouse file, in a dry run too). It used to be stored on the product's own row and reported as applied, while that row counts in no total. Send each variant's quantity, through the port with `variantId`, or in the product editor.
+
+  A call that changes no quantity, makes no level and switches no product to stock per variant no longer records an entry in the audit log; as before, it sends no low-stock or back-in-stock message.
+
+- f8c2122: **Breaking.** The warehouses assigned to an organization bind its orders (issue #3840). Before, they changed only the stock shown on the product page, and an order took its stock from any warehouse of the sales channel.
+
+  - An order takes stock from the channel's warehouses that are assigned to the organization, whoever places it: checkout, one-click buy, an accepted quote, an administrator, the external API. No warehouse assigned: as before.
+  - A list with none of the channel's warehouses leaves nothing that tracks stock to order there. The organization's page warns about it, and an administrator who places such an order reads the reason (`details.code`: `no_warehouse_for_organization`).
+  - `InventoryStockReadPort` gains `listOrderWarehouses(salesChannelId, organizationId)`. A deployment that replaces this port answers the new method.
+  - Orders already placed, and their reservations, are not changed.
+
+- eac2002: **Breaking.** `InventoryReservationApplyPort` has two new required methods, `consumeForOrderItems(em, { orders })` and `announceConsumed({ changes })` (#3841). A module that only calls the port is not affected. A class that implements it outside this package, such as an overlay's own `inventoryReservationApplyPort` or a test double, no longer compiles until it adds both. An implementation that keeps no stock answers `{ orders: <each order with consumed, units and leftToStockRun 0 and no lines>, changes: [] }` and announces nothing. Ruled under D-307.
+
+  `consumeForOrderItems` takes the pieces of a sent order off the stock: `on_hand` and `reserved` go down by each open allocation's quantity, both clamped at 0 — `reserved` on the row the allocation was reserved on, `on_hand` on the row the product's stock mode counts, so an order reserved on a variant's row before the upgrade is taken off the product's shared stock — and the allocation is stamped `consumed_at` and `released_at` with one instant, so what can be ordered never rises and a release skips it. An allocation of an order that a source system confirmed is left to that system's stock synchronisation in each warehouse the system has synchronised. `releaseForOrderItems` takes an optional `syncedSystems`, passed for a sent order: an allocation left to a system's stock synchronisation is then not released either, and is counted in the new optional `leftToStockRun` of the answer. Without it, every allocation still held is released, as before. `announceConsumed` sends one `inventory.adjusted.v1` per product, with `cumulativeBefore`, after the caller's commit, so a low-stock alert fires once per sending.
+
+  Also new: `stock_allocations.consumed_at`, and `stock_sync_sources`, which records each source system that completed a synchronisation of a warehouse, seeded from the completed runs kept. A synchronisation neither releases nor takes `reserved` off an allocation already taken off.
+
+- abc224b: Provides `inventoryOrderabilityPort`, which says which lines of a basket an order would be refused for, counted as the order placement counts: reservations taken off, the warehouses of the channel, the fulfilment strategy in force (#3842).
+- 07ee6ed: **Breaking.** `InventoryReservationApplyPort` has two more required methods, `settleSentBeforeUpgrade(em, { orders, plan, asOf, runKey? })` and `announceSettled(em, { settlementId, changes })` (#3898). A module that only calls the port is not affected. A class that implements it outside this package, such as an overlay's own `inventoryReservationApplyPort` or a test double, no longer compiles until it adds them. An implementation that keeps no stock answers `{ items: [], orders: [], products: [] }` and does nothing on `announceSettled`. Ruled under D-307.
+
+  `settleSentBeforeUpgrade` applies one batch of a stored settlement of sent orders, on the caller's transaction, which has locked the batch's orders first.
+
+  - **Locks.** It takes the products' stock mode shared, then the allocations by id, then the products' stock rows in the allocations' warehouses, in the order every stock writer takes them. A live sending, cancellation or stock file of the same rows waits for the batch, or the batch for it.
+  - **Classified again.** Under the locks it classifies the orders again and writes only what it finds. An item is applied when its allocation is still open, the rules give the stored outcome on the same rows, no count write and no synchronisation reached the row after the preview, and a consume's row still holds the pieces. Anything else is left as it is and answered `changed_since_preview`, or `skipped` when the allocation is no longer open.
+  - **Writes.** A consume takes on hand and reserved, both clamped at 0. A free takes reserved only. Both end the allocation. It emits no event.
+  - **Answer.** Per item its state and what was found; per order its allocations still open, those left to a stock run not counted; per product its figures before and after the batch.
+
+  `announceSettled` sends one low-stock digest for a finished settlement, naming the products it took to their threshold or below. Its message id is `inventory.low-stock-digest:<settlementId>`, so a second call sends nothing new. A product whose on hand did not fall is left out, so a settlement that only freed reservations sends none.
+
+  `classifySentBeforeUpgrade` takes an optional `runKey`. The stock files and imports of the audit log are read once per key, and then only from the newest entry on, so a settlement's batches no longer read the whole history each. A file written during the run is still seen by the next batch.
+
+  New published types: `SentStockSettlementPlanItem`, `SentStockSettlementApplied`, `SentStockSettlementApplyAnswer`, `SentStockSettlementChange` and `SentStockSettlementRunKey`.
+
+- 28c2b68: **Breaking.** `InventoryReservationApplyPort` has two new required methods, `classifySentBeforeUpgrade(em, { orders })` and `totalSentBeforeUpgrade(em, { moves })` (#3898). A module that only calls the port is not affected. A class that implements it outside this package, such as an overlay's own `inventoryReservationApplyPort` or a test double, no longer compiles until it adds them. An implementation that keeps no stock answers `{ items: [] }` and `{ shortLevelIds: [], products: [] }`. Ruled under D-307.
+
+  `classifySentBeforeUpgrade` classifies the open allocations of orders sent without their pieces being taken off the stock, by what the stock has been told since each order was sent:
+
+  - **Left to the run.** An allocation is left to the stock synchronisation of a system that confirmed the order.
+  - **Listed after a count.** It is listed when a quantity was written by hand, by a stock file or by a stock import after the order could have been sent and after the warehouse's last completed synchronisation. For a variant's row of a product counted per variant, it is listed whatever the synchronisation did, because a run that names only the product's own SKU leaves such a row alone.
+  - **After a later synchronisation.** When the warehouse's last synchronisation completed after the sending, the reservation is freed only if the run read the stock after the pieces left. For such a variant's row this is listed instead, with the new reason `run_may_have_left_row`. A run that read the stock before the sending gives a consume, and one that read it during the window gives a listing.
+  - **Nothing since.** With nothing written since, it is consumed, or listed when the order may have been sent before stock files were recorded.
+  - **Missing row.** A consume whose counted row is missing is listed.
+
+  Each item answers its outcome and reason, and the two `stock_levels` rows it takes from: `countedLevelId` and `reservedLevelId`.
+
+  `totalSentBeforeUpgrade` takes a settlement's classified allocations, summed per product, row pair and outcome. It answers which counted rows hold fewer pieces than their consumes take (`shortLevelIds`; those consumes are listed). It also answers what on hand, reserved and what can be ordered would become per product. Both methods read only and take no lock, and the count history is read through the kernel's audit log.
+
+  New published types: `SentStockSettlementOrder`, `SentStockSettlementItem`, `SentStockSettlementMove`, `SentStockSettlementTotal`, `SentStockSettlementProduct`, `SentStockSettlementOutcome`, `SentStockSettlementReason` (marked `@extensible`: show an unknown reason as listed) and `SentStockSettlementState`.
+
+- dd161dd: A settlement item the operator confirmed as a free (#3898, reason `operator_confirmed`) can now be applied. `SentStockSettlementPlanItem` gains an optional `confirmedAt` and an optional `listedReason`, the reason the item was listed for. `settleSentBeforeUpgrade` frees such an item while the rules still list it, on the same rows, and no count or stock run reached the row after the confirmation. An item listed as `on_hand_short` is found as a consume under the lock, because that rule weighs the whole settlement, and this counts as still listed. Otherwise it leaves the item as `changed_since_preview`. It never takes the item's pieces off on hand.
+
+  The inventory guide now has a section on settling the orders sent before the upgrade. It covers the screen, the outcomes, confirming listed lines, applying, and entering returned goods by hand afterwards.
+
+- 9031b0e: The strategy `defined_order` is not saved without a warehouse in its list (`422 FULFILMENT_WAREHOUSE_ORDER_REQUIRED`), in the settings, on an organization and on a product (issue #3920). One that is stored so already takes stock as `default_first` does instead of refusing every order.
+- 5f08c88: When a customer account is anonymised, the back-in-stock requests the customer made while signed in are deleted, and a daily pass does the same for accounts anonymised earlier. Requests of guests stay. The manifest declares `keepsPersonalDataWhileOff`: while the module is off, nothing is deleted.
+- 343da23: **Breaking.** `POST /api/v1/storefront/inventory/notify-when-available` and `POST /api/v1/catalog/products/:id/notify-when-available` answer `202` with `productId`, `variantId` and `salesChannelCode` in place of `subscriptionId` and `requestedAt`.
+
+### Patch Changes
+
+- 8440cff: The API description publishes what the routes of this module accept where they parse the request themselves, among them every route of the partner API (`/api/v1/external/*`) (#3432). What they accept and answer has not changed.
+- 00f2d65: What a full stock synchronisation leaves out counts as nothing, for a variant as for a product. A variant left out while others of its product are named is set to 0 in that warehouse and reported. A product that goes on sharing its stock although the run named variants of it has the sum of those variants, or the quantity sent under its own SKU. The e-mail about variants is sent again when there is a SKU the run before did not report.
+
+  The history of a quote names a variant as the lines do, `Colour: Red · Size: M`, where it read `colour=red, size=m`.
+
+  Issue #3558.
+
+- 921c262: A process start writes one entry to the audit log again. The check for the stock of deleted variants, which `inventory` makes at every start, wrote a second one, "inventory retired variants". It is now part of the entry of the start, "boot: process start"; a check made because `inventory` was switched on, or because a variant was deleted, keeps an entry of its own.
+
+  Issue #3558.
+
+- 92cb2cd: A deleted variant no longer leaves stock or back-in-stock requests that look live.
+
+  - When a product starts counting stock per variant, a reservation for a variant that was deleted meanwhile moves to a row that counts nowhere once the write is stored. It is in no total and not in the stock export, and cancelling the order still gives the pieces back. A row such a variant kept from an earlier time stops counting then too. If that step fails, the write is stored all the same, and the module does it at its next start.
+  - A quantity written for a variant whose row already counts nowhere, because the variant was deleted while the write waited, is refused: `PUT /api/v1/admin/inventory/levels` answers `422`, and a stock file reports the row as `unknown variant_id` and stores the others.
+  - A back-in-stock request for a variant the product no longer has is cancelled without an e-mail: when the variant is deleted, when the module starts after a deletion it missed, and when the product's shared stock returns, which now tells only those waiting for a variant the product still has, or for none. A message already being sent is finished; a cancelled request is never sent.
+
+  Issue #3793.
+
+- d27354f: The cart counts what can be ordered in the warehouses an order of the same organization draws from (#3840). A line whose pieces are only in a warehouse the organization is not assigned is shown as sold out before the order is placed, as the order would be refused.
+- 79a5373: The stock list and the stock figures of a product show, per warehouse, the reserved pieces not sent yet, the reserved pieces of orders already sent or completed, and what can still be ordered. The figures count the orders of every organization, and a reservation made before 0.118.0, which records no stock row, on its line's own row. The sent pieces are read in two statements, however many reservations a warehouse holds. When the orders cannot be read, `GET /api/v1/admin/inventory/levels` and `…/variant-levels` answer `503`. The guide explains that a sent order keeps its reservation until a stock synchronisation with a source system releases it, and what to type after counting the shelf (#3841).
+- 853d460: The hint of the empty low-stock list no longer names the technical field `lowStockThreshold` (#3869).
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 0df88b9: The shop's stock answer, the basket check, the placement, the feeds and the external catalogue API use one rule for a product that may be ordered below zero (issue #3884). The external catalogue API marks such a product with `backorder: true` when nothing is left; `inStock` keeps its meaning.
+- 2058b59: Applying a stock settlement takes off every piece a row holds (#3898). A batch counted the pieces it had already taken twice, so it stopped at about half of what the row held: the rest of the lines kept their reservation and read _Changed since the preview_, although nothing had changed. No piece was ever taken twice.
+- aa4820c: An order below zero goes through with the strategies `lowest_stock_first` and `highest_stock_first` too (issue #3917). When no warehouse has enough, the whole line goes to the one with the most available pieces, ties by warehouse code.
+- 15656a5: The daily erasure for anonymised customers goes on to the next account when one fails, and logs how many failed.
+- f168d4f: The low-stock e-mails go to the address set in the panel. _Low-stock alert recipient email_ was never read, so only the environment variable `INVENTORY_LOW_STOCK_RECIPIENT` had an effect: with the address set in the panel alone, the alert for one product, the digest of a stock file, a synchronisation or a settlement, and the report on the stock of variants were sent to nobody.
+
+  - The value of the default sales channel counts, for every channel. While it is empty, the environment variable is used as before; when both are set, the panel's address is used.
+  - A shop that filled in this address starts to get low-stock e-mails after the upgrade, without doing anything.
+  - When the setting cannot be read, the environment variable is used and one warning is written to the log.
+
+- 25b730c: The fields for a warehouse code, a channel's theme code and an attribute option's value again check what is typed: browsers ignored their pattern. In the assets library the button that adds a folder to the root has a name and is no longer inside another button.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

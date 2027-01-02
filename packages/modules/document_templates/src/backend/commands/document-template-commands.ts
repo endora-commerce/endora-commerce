@@ -80,11 +80,12 @@ async function loadVersioned(ctx: CommandContext, id: string, expectedVersion: n
 /**
  * Serialise every default change of one (type, scope) — two concurrent
  * set-defaults end with exactly one default rather than a unique-index error
- * for the second (FR-005). Transaction-scoped: released at commit or rollback.
+ * for the second (FR-005). One channel is one scope, whatever letter case its
+ * id arrived in. Transaction-scoped: released at commit or rollback.
  */
 async function lockScope(em: EntityManager, documentType: string, salesChannelId: string | null): Promise<void> {
   await em.execute('select pg_advisory_xact_lock(hashtext(?))', [
-    `document_templates:${documentType}:${salesChannelId ?? 'global'}`,
+    `document_templates:${documentType}:${salesChannelId?.toLowerCase() ?? 'global'}`,
   ]);
 }
 

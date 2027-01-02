@@ -57,7 +57,9 @@ missing permissions are reported plainly, and nothing changes.
   number of operations, the tools, the provider and the model — and never
   record the prompt, an operation's values or the refusal message; those
   stay on the request. Executions and completions also appear on the
-  dashboard's Recent activity card, titled "prompt action".
+  dashboard's Recent activity card. There the administrator who submitted the
+  prompt sees its first 80 characters; everybody else sees "prompt action",
+  and so does everybody while this module is off.
 
 ## Configuration (platform administrator)
 

@@ -66,21 +66,35 @@ export async function registerQuickOrderOneClickRoutes(
     async (request) => {
       const channel = currentSalesChannel();
       const query = request.query as Record<string, unknown>;
-      const languageTag = channelLanguageOf(request);
-      const parsed = purchaseSchema.safeParse({
-        ...query,
-        quantity: typeof query.quantity === 'string' ? Number(query.quantity) : query.quantity,
-      });
+      // Basic eligibility has no purchase to price. Parse a purchase and resolve
+      // its content language only for the quantity-based total preview.
+      const parsed = query.quantity === undefined
+        ? null
+        : purchaseSchema.safeParse({
+            ...query,
+            quantity: typeof query.quantity === 'string' ? Number(query.quantity) : query.quantity,
+          });
+      const purchase = parsed?.success
+        ? {
+            productId: parsed.data.productId,
+            variantId: parsed.data.variantId ?? null,
+            ...(parsed.data.quantity !== undefined ? { quantity: parsed.data.quantity } : {}),
+            ...(parsed.data.packagingUnitId ? { packagingUnitId: parsed.data.packagingUnitId } : {}),
+          }
+        : undefined;
+      let options: { language?: string; languageTag?: string } = {};
+      if (purchase) {
+        const languageTag = channelLanguageOf(request);
+        options = {
+          language: await request.responseLanguage(),
+          ...(languageTag !== undefined ? { languageTag } : {}),
+        };
+      }
       return { data: await service.eligibility(
         buyerOf(request, deps),
         channel?.id ?? null,
-        parsed.success ? {
-          productId: parsed.data.productId,
-          variantId: parsed.data.variantId ?? null,
-          ...(parsed.data.quantity !== undefined ? { quantity: parsed.data.quantity } : {}),
-          ...(parsed.data.packagingUnitId ? { packagingUnitId: parsed.data.packagingUnitId } : {}),
-        } : undefined,
-        { language: await request.responseLanguage(), ...(languageTag !== undefined ? { languageTag } : {}) },
+        purchase,
+        options,
       ) };
     },
   );

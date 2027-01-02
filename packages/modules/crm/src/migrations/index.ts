@@ -24,6 +24,7 @@ import { Migration20261208T130308CrmQuoteLedMode } from './20261208T130308_crm_q
 import { Migration20261227T120509CrmCommentsNotesWalkIndex } from './20261227T120509_crm_comments_notes_walk_index.js';
 import { Migration20261227T170946CrmOpportunityStalls } from './20261227T170946_crm_opportunity_stalls.js';
 import { Migration20261231T123449CrmPersonalTextsErased } from './20261231T123449_crm_personal_texts_erased.js';
+import { Migration20270102T094533CrmRemoveTransitionsWithoutStatus } from './20270102T094533_crm_remove_transitions_without_status.js';
 
 export const migrations = [
   Migration20261005T132439CrmInit,
@@ -40,6 +41,7 @@ export const migrations = [
   Migration20261227T120509CrmCommentsNotesWalkIndex,
   Migration20261227T170946CrmOpportunityStalls,
   Migration20261231T123449CrmPersonalTextsErased,
+  Migration20270102T094533CrmRemoveTransitionsWithoutStatus,
 ];
 
 export {
@@ -57,4 +59,5 @@ export {
   Migration20261227T120509CrmCommentsNotesWalkIndex,
   Migration20261227T170946CrmOpportunityStalls,
   Migration20261231T123449CrmPersonalTextsErased,
+  Migration20270102T094533CrmRemoveTransitionsWithoutStatus,
 };
