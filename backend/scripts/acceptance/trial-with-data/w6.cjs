@@ -1,0 +1,6 @@
+const {run}=require('./w2.cjs');const I=require('./ids.json');const B='http://localhost:3002';const [,,lang,w]=process.argv;(async()=>{await run(lang,+w,async({p,log,shot})=>{
+await p.goto(B+'/');await p.waitForTimeout(1500);await p.fill('input[type=email]','admin@example.com');await p.fill('input[type=password]','Trial-pass-2027');await p.locator('button[type=submit]').click();await p.waitForTimeout(3000);
+await p.evaluate(async l=>{},lang);
+const L=[['dash','/'],['orders','/orders'],['o-open','/orders/'+I.open],['o-hg','/orders/'+I.hg],['o-proc','/orders/'+I.proc],['o-low','/orders/'+I.low],['statuses','/orders/statuses'],['returns','/returns'],['ret','/returns/'+I.ret],['pm','/payment-methods'],['dm','/delivery-methods'],['promos','/promotions'],['promo','/promotions/'+I.promo],['promo2','/promotions/'+I.promo2],['modules','/platform/modules'],['feeds','/product-feeds'],['crm','/crm/board'],['settle','/orders/stock-settlement'],['credit','/credit-limits']];
+for(const [n,u] of L){await p.goto(B+u);await p.waitForLoadState('networkidle').catch(()=>{});await p.waitForTimeout(700);await shot('a-'+n);log(n+' '+p.url().slice(21)+' | '+(await p.locator('h1').allTextContents()).join(' ; ').slice(0,80))}
+})})()

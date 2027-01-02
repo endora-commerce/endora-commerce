@@ -1,0 +1,20 @@
+from p8lib import *
+gwm={'name':{'en-US':'Old payment','pl-PL':'Stara płatność'},'kind':'gateway','adapter':'payment_trial','status':'inactive','statusOnPending':'new','statusOnSuccess':'paid','statusOnFailure':'pending'}
+a('PUT','/admin/payment-methods/old_gateway',gwm); print('pm',a.st)
+st('pending','processing'); a('DELETE','/admin/orders/statuses/pending'); print('delete pending',a.st); a('DELETE','/admin/orders/statuses/obsolete2')
+f=a('GET','/admin/forms/'+G['form'])
+df=f['definition']; df['sections'][0]['fields']=[{'type':'text','id':'f_name','key':'name','required':True},{'type':'email','id':'f_mail','key':'email','required':True,'submitterEmail':True}]
+df['texts']['pl-PL'].update({'field.f_name.label':'Imię','field.f_mail.label':'E-mail'})
+r=a('PUT','/admin/forms/'+G['form'],{'expectedRevision':f['revision'],'definition':df}); print('def',a.st,str(r.get('warnings'))[:400] if isinstance(r,dict) else r)
+r=a('POST','/admin/forms/'+G['form']+'/publish',{'expectedRevision':r.get('revision')}); print('publish',a.st)
+b=buyer('forgotten@example.com')
+for v in(['Ewa','forgotten@example.com'],): r=b('POST','/storefront/forms/'+G['form']+'/entries',{'values':{'name':v[0],'email':v[1]}}); print('entry',b.st,str(r)[:200])
+al=buyer('alfa@example.com'); al('POST','/storefront/forms/'+G['form']+'/entries',{'values':{'name':'Jan Alfa','email':'alfa@example.com'}}); print(al.st)
+print('entries',a('GET','/admin/forms/entries') and str(a('GET','/admin/forms/entries'))[:500])
+G['orgs']['F']={**G['orgs']['Gamma SA'],'mail':'forgotten@example.com'}; place('of the forgotten','F',[(2,1)],note='Ring Ewa')
+save()
+a('POST','/admin/modules/forms/activation',{'active':False}); print('forms off',a.st)
+a('POST','/admin/modules/blog/activation',{'active':False}); print('blog off',a.st)
+a('DELETE','/admin/customers/'+G['forgotten']); print('delete customer',a.st); print(str(a('GET','/admin/customers/'+G['forgotten'],ok=False))[:500])
+w=a('GET','/admin/crm/workflow'); print(str(w)[:900])
+o=a('POST','/admin/crm/opportunities',{'title':'Spring order','organizationId':G['orgs']['Alfa Sp. z o.o.']['id'],'currency':'PLN','valueMode':'manual','manualValue':'12000.00'}); print('crm',a.st,str(o)[:200])

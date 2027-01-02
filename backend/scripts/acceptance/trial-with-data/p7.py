@@ -1,0 +1,20 @@
+from p6 import *
+A='Alfa Sp. z o.o.';B='Beta GmbH';C_='Gamma SA';D='Delta SA'
+# every status
+place('new',A,[(2,1)]); inv('new','proforma')
+place('pending',A,[(3,2)],note='Please call before delivery'); st('pending','pending')
+place('paid',A,[(4,2)],pm='trial_gateway'); gw('paid')
+place('processing',A,[(5,1),(6,2)],pm='trial_gateway',code='TENOFF'); gw('processing'); st('processing','processing')
+place('ready',C_,[(7,1)],pm='trial_gateway'); gw('ready'); st('ready','processing','shipment_ready')
+place('sent',C_,[(8,3)]); paid('sent'); st('sent','paid','processing','shipment_ready','shipment_sent')
+place('completed',C_,[(9,1)],dm='in_person_pickup',pm='trial_gateway'); gw('completed'); st('completed','completed')
+place('on_hold',C_,[(10,1)]); st('on_hold','on_hold')
+place('cancelled',D,[(11,1)]); st('cancelled','cancelled')
+place('gwfailed',C_,[(12,1)],pm='trial_gateway'); gw('gwfailed','failure')
+place('short',C_,[(13,2)],pm='trial_gateway'); gw('short',amount=10)
+place('credit',A,[(14,4)],pm='credit_limit')
+place('creditdelta',D,[(15,1)],pm='credit_limit')
+place('beta',B,[(16,1)],pm='credit_limit')
+place('beta2',B,[(16,1)])
+place('big',A,[(17,60)],code='FREEDEL')
+save()
