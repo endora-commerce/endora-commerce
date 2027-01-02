@@ -512,7 +512,7 @@ whose address another account has verified since is in the `owned` of that accou
 The newsletter hears an anonymisation as it happens. A daily check deletes the
 subscribers of accounts whose anonymisation it missed, and of accounts that no
 longer exist. While the newsletter is switched off, the platform does the same
-once a day; expired sign-ups wait until it is on again. **The first daily check after
+once a day; expired sign-ups, and a subscriber that goes to another account, wait until it is on again. **The first daily check after
 upgrading to this version also deletes the subscribers of accounts anonymised
 before it** — they kept their addresses until now. That cannot be undone, and is
 what the GDPR asks for.

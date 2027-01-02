@@ -9,11 +9,11 @@ import type { PaymentRefundLedger } from './payment-refund-ledger.js';
 export class StatementReasonErasure implements PaymentStatementReasonErasurePort {
   constructor(
     private readonly accounts: Pick<CustomerAccountReadPort, 'findById'>,
-    private readonly ledger: Pick<PaymentRefundLedger, 'eraseStatementReasons' | 'listStated'>,
+    private readonly ledger: Pick<PaymentRefundLedger, 'eraseStatementReasons' | 'keysWithReasons'>,
   ) {}
 
-  listStated(page: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
-    return this.ledger.listStated(page);
+  withReasons(idempotencyKeys: readonly string[]): Promise<readonly string[]> {
+    return this.ledger.keysWithReasons(idempotencyKeys);
   }
 
   async eraseForAccount(customerAccountId: string, idempotencyKeys: readonly string[]): Promise<number> {

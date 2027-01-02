@@ -2382,8 +2382,8 @@ export interface SettlementChildCommand<TResult> {
  * in the system scope.
  */
 export interface PaymentStatementReasonErasurePort {
-  /** The next page of the keys that still have a stated reason, in the database's order, after `after`. */
-  listStated(page: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]>;
+  /** Which of these keys still have a stated reason. */
+  withReasons(idempotencyKeys: readonly string[]): Promise<readonly string[]>;
   /** Answers how many reasons were cleared; a repeat clears none. */
   eraseForAccount(customerAccountId: string, idempotencyKeys: readonly string[]): Promise<number>;
 }

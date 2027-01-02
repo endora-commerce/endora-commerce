@@ -57,8 +57,6 @@ export const ERASED_FIELDS = [
  * deleted.
  */
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
 export const RETURNS_ERASE_FOR_ACCOUNT_REASON = 'returns: erase the personal data of an anonymised customer account';
 
 /**
@@ -157,7 +155,7 @@ export class ReturnErasureService {
   async eraseRefundReasons(customerAccountId: string, refundReasons: PaymentStatementReasonErasurePort): Promise<void> {
     const cases = await this.deps
       .emFactory()
-      .find(ReturnCase, { customerAccountId, personalDataErasedAt: { $ne: null }, orderId: { $ne: null } }, { fields: ['id'] });
+      .find(ReturnCase, { customerAccountId, personalDataErasedAt: { $ne: null } }, { fields: ['id'] });
     if (cases.length > 0) await refundReasons.eraseForAccount(customerAccountId, cases.map((c) => c.id));
   }
 
@@ -166,9 +164,9 @@ export class ReturnErasureService {
     return this.#any(`"personal_data_erased_at" is null`);
   }
 
-  /** Whether any erased case can have a refund. */
+  /** Whether any case was erased. */
   hasErasedCases(): Promise<boolean> {
-    return this.#any(`"personal_data_erased_at" is not null and "order_id" is not null`);
+    return this.#any(`"personal_data_erased_at" is not null`);
   }
 
   async #any(condition: string): Promise<boolean> {
@@ -207,25 +205,24 @@ export class ReturnErasureService {
   }
 
   /**
-   * The accounts with an erased case whose refund still has a stated reason, paged by what `payments`
-   * still has: a case done is not offered again, and a reason stated after the erasure is.
+   * The accounts with an erased case whose refund still has a stated reason. It pages by the erased
+   * cases and asks `payments` about those only, so a reason stated after the erasure is found, and a
+   * shop's other refunds are never read.
    */
   async accountsWithStatedReasons(
     { after, limit }: Pick<ErasurePassPage, 'after' | 'limit'>,
-    refundReasons: Pick<PaymentStatementReasonErasurePort, 'listStated'> | null,
+    refundReasons: Pick<PaymentStatementReasonErasurePort, 'withReasons'> | null,
   ): Promise<ErasurePassAccounts> {
-    const keys = refundReasons === null ? [] : await refundReasons.listStated({ after, limit });
-    // A refund's key is the case's id where this module asked for it; another caller's may be anything.
-    const ids = keys.filter((key) => UUID.test(key));
-    const cases =
-      ids.length === 0
-        ? []
-        : await this.deps
-            .emFactory()
-            .find(ReturnCase, { id: { $in: ids }, customerAccountId: { $ne: null }, personalDataErasedAt: { $ne: null } }, { fields: ['customerAccountId'] });
+    if (refundReasons === null) return { accounts: [], next: null };
+    const erased = await this.deps.emFactory().find(
+      ReturnCase,
+      { customerAccountId: { $ne: null }, personalDataErasedAt: { $ne: null }, ...(after === null ? {} : { id: { $gt: after } }) },
+      { fields: ['id', 'customerAccountId'], orderBy: { id: 'asc' }, limit, disableIdentityMap: true },
+    );
+    const stated = new Set(erased.length === 0 ? [] : await refundReasons.withReasons(erased.map((c) => c.id)));
     return {
-      accounts: [...new Set(cases.map((c) => c.customerAccountId!))],
-      next: keys.length < limit ? null : keys[keys.length - 1]!,
+      accounts: [...new Set(erased.filter((c) => stated.has(c.id)).map((c) => c.customerAccountId!))],
+      next: erased.length < limit ? null : erased[erased.length - 1]!.id,
     };
   }
 

@@ -3,7 +3,7 @@ import { StatementReasonErasure } from './statement-reason-erasure.js';
 
 /** Issue #3915 — what `payments` lets the erasure pass of `returns` do, and checks for itself. */
 const build = (account: { anonymizedAt: Date | null } | null) => {
-  const ledger = { eraseStatementReasons: vi.fn(async () => 1), listStated: vi.fn(async () => ['case-1']) };
+  const ledger = { eraseStatementReasons: vi.fn(async () => 1), keysWithReasons: vi.fn(async () => ['case-1']) };
   return { port: new StatementReasonErasure({ findById: async () => account } as never, ledger), ledger };
 };
 
