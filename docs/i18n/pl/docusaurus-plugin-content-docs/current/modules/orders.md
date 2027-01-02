@@ -372,9 +372,30 @@ Kod statusu trafia do `details.statusCode`, bo `details.code` jest miejscem na t
 | `ORDER_STATUS_CODE_TAKEN` | `409` | `POST …/statuses` — inny status ma już ten kod | `statusCode` |
 | `ORDER_STATUS_TERMINAL_HAS_TRANSITIONS` | `409` / `422` | `PATCH …/statuses/:code` oznaczający status z przejściami wychodzącymi jako końcowy (`code` `mark_terminal`) albo `PUT …/transitions` dodający przejście ze statusu końcowego (`code` `add_transition`) | `statusCode` oraz `outgoingCount` albo `toStatusCode` |
 | `ORDER_STATUS_NOT_DELETABLE` | `409` | `DELETE …/statuses/:code` statusu początkowego (`code` `initial`) albo systemowego (`code` `system`) | `statusCode` |
-| `ORDER_STATUS_IN_USE` | `409` | `DELETE …/statuses/:code`, gdy są w nim zamówienia | `statusCode`, `orderCount` |
+| `ORDER_STATUS_IN_USE` | `409` | `DELETE …/statuses/:code`, gdy są w nim zamówienia albo gdy metody płatności lub dostawy przenoszą do niego zamówienia (`code` `methods`) | `statusCode` oraz `orderCount` albo `methodCount`, `methodCodes` i `references` |
 
 Przejście wskazujące nieistniejący status nadal daje `VALIDATION_FAILED`.
+
+### Status wskazany przez metodę
+
+Statusu, do którego zamówienia przenosi metoda płatności (płatność oczekująca, udana albo
+nieudana) lub metoda dostawy (wysyłka udana albo nieudana), nie można usunąć (zgłoszenie #3976).
+`details.references` zawiera po jednej pozycji na każde pole, które go wskazuje — `moduleId`,
+`recordType`, `id`, `code` i `name` metody oraz `field` — a ekran statusów zamówień wymienia je pod
+komunikatem. Najpierw wybierz w tych metodach inny status. Liczą się też metody nieaktywne.
+`orders` nie importuje żadnego z tych modułów: każdy dodaje czytnik do należącego do `orders`
+rejestru `orderStatusReferenceRegistry`, a wyłączony moduł nie dodaje niczego, więc jego metody
+nie blokują żadnego statusu.
+
+Status, w którym zaczyna się nowe zamówienie, jest odczytywany ponownie przy zapisie zamówienia,
+więc status usunięty w międzyczasie, także w innym procesie serwera, nie zostanie użyty: zamówienie
+zaczyna się w `new`. Usunięcie i złożenie zamówienia w tej samej chwili nie mogą obu się udać —
+jedno czeka na drugie, a potem albo zamówienie zaczyna się w `new`, albo usunięcie jest odrzucane,
+bo w statusie jest zamówienie.
+
+Metoda płatności, której status płatności oczekującej jest statusem końcowym — zapisana, zanim
+zapis zaczął takie odrzucać — składa zamówienia w `new`, a nie w tym statusie, więc nie pomijają
+one kroków, które przesuwają stan magazynowy i kredyt kupiecki. Lista metod nadal o tym ostrzega.
 
 `OrderTransitionService.apply()` to jedyne miejsce, które rozstrzyga o przejściach: odrzuca
 przejście, dla którego nie skonfigurowano krawędzi, albo przejście ze statusu końcowego, uruchamia

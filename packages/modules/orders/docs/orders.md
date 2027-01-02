@@ -393,9 +393,28 @@ and Polish, read in the operator's language. Until issue #627 these were
 | `ORDER_STATUS_CODE_TAKEN` | `409` | `POST …/statuses` — another status has the code | `statusCode` |
 | `ORDER_STATUS_TERMINAL_HAS_TRANSITIONS` | `409` / `422` | `PATCH …/statuses/:code` marking a status with outgoing transitions terminal (`code` `mark_terminal`), or `PUT …/transitions` adding one from a terminal status (`code` `add_transition`) | `statusCode`, and `outgoingCount` or `toStatusCode` |
 | `ORDER_STATUS_NOT_DELETABLE` | `409` | `DELETE …/statuses/:code` of the initial (`code` `initial`) or a system (`code` `system`) status | `statusCode` |
-| `ORDER_STATUS_IN_USE` | `409` | `DELETE …/statuses/:code` while orders are in it | `statusCode`, `orderCount` |
+| `ORDER_STATUS_IN_USE` | `409` | `DELETE …/statuses/:code` while orders are in it, or while payment or delivery methods move orders to it (`code` `methods`) | `statusCode`, and `orderCount`, or `methodCount`, `methodCodes` and `references` |
 
 A transition naming a status that does not exist stays `VALIDATION_FAILED`.
+
+### A status a method names
+
+A status a payment method (pending, success or failure) or a delivery method (success or
+failure) moves orders to is not deleted (issue #3976). `details.references` lists one entry
+per field naming it — `moduleId`, `recordType`, the method's `id`, `code` and `name`, and the
+`field` — and the Order statuses screen lists them under the sentence. Choose another status on
+those methods first. Inactive methods count too. `orders` imports neither module: each
+contributes a reader to the `orderStatusReferenceRegistry` it owns, and a module that is
+switched off contributes nothing, so its methods hold no status.
+
+The status a new order starts in is read again when the order is written, so a status deleted
+meanwhile, from another server process too, is not used: the order starts in `new`. A delete
+and a placement at the same moment cannot both win — one waits for the other, and then either
+the order starts in `new` or the delete is refused because an order is in the status.
+
+A payment method whose pending status is final — saved before the save refused one — places
+its orders in `new`, not in that status, so they do not skip the steps that move stock and
+credit. The method list still warns about it.
 
 `OrderTransitionService.apply()` is the single authoritative state machine:
 it rejects transitions with no configured edge or out of a terminal status,
