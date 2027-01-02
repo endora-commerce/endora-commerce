@@ -131,6 +131,9 @@ export function makeRecordStockSettlementBatchCommand(input: {
         });
       }
       settlement.previewCursor = input.cursor;
+      // Issue #3964 — the progress the screen reads, kept here rather than counted from the items.
+      settlement.itemsTotal = (settlement.itemsTotal ?? 0) + input.items.length;
+      settlement.lastProgressAt = new Date();
       await em.flush();
       return { result: { recorded: true }, skipAudit: true };
     },
@@ -186,9 +189,13 @@ export function makeFinishStockSettlementPreviewCommand(input: {
         allocations: OUTCOMES.reduce((sum, outcome) => sum + byOutcome[outcome].allocations, 0),
         byOutcome,
         products: [...input.products],
+        reasons: await reasonsOfSettlement(em, settlement.id),
       };
       settlement.status = 'previewed';
       settlement.totals = totals;
+      // Every item is still `pending`: the count is the one the totals just made.
+      settlement.itemsTotal = totals.allocations;
+      settlement.lastProgressAt = new Date();
       await em.flush();
       return {
         result: { recorded: true, totals },
@@ -263,6 +270,7 @@ export function makeStartStockSettlementApplyCommand(
       }
       settlement.status = 'applying';
       settlement.startedAt = new Date();
+      settlement.lastProgressAt = settlement.startedAt;
       await em.flush();
       return { result: { started: true }, before: { status: 'previewed' }, after: { status: settlement.status } };
     },
@@ -458,10 +466,14 @@ export function makeApplyStockSettlementBatchCommand(input: {
           [settlement.id, JSON.stringify(changed)],
         );
       }
-      if (settlement.lastError !== null && settlement.lastError !== undefined) {
-        settlement.lastError = null;
-        await em.flush();
-      }
+      // Issue #3964 — the progress the screen reads: each item this batch took out of `pending`, by the
+      // state it left it in.
+      settlement.itemsDone = (settlement.itemsDone ?? 0) + items.filter((item) => item.state === 'done').length;
+      settlement.itemsChanged = (settlement.itemsChanged ?? 0) + items.filter((item) => item.state === 'changed_since_preview').length;
+      settlement.itemsSkipped = (settlement.itemsSkipped ?? 0) + items.filter((item) => item.state === 'skipped').length;
+      settlement.lastProgressAt = new Date();
+      settlement.lastError = null;
+      await em.flush();
       return { result: { applied: true, items: items.length, ...counts }, skipAudit: true };
     },
   };
@@ -510,6 +522,13 @@ export function makeFinishStockSettlementApplyCommand(
       settlement.status = 'finished';
       settlement.finishedAt = new Date();
       settlement.lastError = null;
+      // Issue #3964 — counted once, here: the progress as the items end, whatever the batches kept.
+      const countOf = (state: SentStockSettlementState): number => Number(byState.find((row) => row.state === state)?.allocations ?? 0);
+      settlement.itemsTotal = byState.reduce((sum, row) => sum + Number(row.allocations), 0);
+      settlement.itemsDone = countOf('done');
+      settlement.itemsChanged = countOf('changed_since_preview');
+      settlement.itemsSkipped = countOf('skipped');
+      settlement.lastProgressAt = settlement.finishedAt;
       await em.flush();
       return {
         result: { finished: true, applied },
@@ -601,6 +620,55 @@ export function makeRecordStockSettlementErrorCommand(settlementId: string, mess
 }
 
 /**
+ * Issue #3964 — a new run of a failed apply has started: the failure it recorded is cleared before its
+ * first batch, so that the screen stops showing it. Run by the queued run itself, never by the start
+ * that queues it: a job that was never queued leaves the failure on the screen. A new failure is
+ * recorded again. Only for a settlement still `applying` whose failure is still `read`, the one the
+ * run read: a failure another run recorded since is kept, as one conditional update.
+ */
+export function makeClearStockSettlementErrorCommand(settlementId: string, read: string): Command<void> {
+  return {
+    action: STOCK_SETTLEMENT_APPLY_ACTION,
+    objectType: STOCK_SETTLEMENT_OBJECT_TYPE,
+    objectId: settlementId,
+    run: async ({ em }) => {
+      await em.nativeUpdate(OrderStockSettlement, { id: settlementId, status: 'applying', lastError: read }, { lastError: null });
+      return { result: undefined, skipAudit: true };
+    },
+  };
+}
+
+/**
+ * Issue #3964 — records that the settlement moved, just before a step that writes nothing while it
+ * runs and may take long on a large shop: the preview's totals and the apply's finish. The screen
+ * measures a stall from this moment. Only while the settlement is still in `status`.
+ */
+export function makeRecordStockSettlementProgressCommand(
+  settlementId: string,
+  status: Extract<OrderStockSettlementStatus, 'previewing' | 'applying'>,
+): Command<void> {
+  return {
+    action: status === 'previewing' ? STOCK_SETTLEMENT_PREVIEW_ACTION : STOCK_SETTLEMENT_APPLY_ACTION,
+    objectType: STOCK_SETTLEMENT_OBJECT_TYPE,
+    objectId: settlementId,
+    run: async ({ em }) => {
+      await em.nativeUpdate(OrderStockSettlement, { id: settlementId, status }, { lastProgressAt: new Date() });
+      return { result: undefined, skipAudit: true };
+    },
+  };
+}
+
+/** The reasons among a settlement's items, with their counts, in reason order (issue #3964). */
+export async function reasonsOfSettlement(em: EntityManager, settlementId: string): Promise<Array<{ reason: string; allocations: number }>> {
+  const rows = await em.execute<Array<{ reason: string; allocations: number }>>(
+    `select "reason", count(*)::int as "allocations" from "order_stock_settlement_items" where "settlement_id" = ?
+      group by "reason" order by "reason"`,
+    [settlementId],
+  );
+  return rows.map((row) => ({ reason: row.reason, allocations: Number(row.allocations) }));
+}
+
+/**
  * `order.stock_settlement.confirm` — the operator's answer to listed items of a `previewed`
  * settlement: "On hand is now the shelf count: free the reservation". Each becomes `free`, reason
  * `operator_confirmed`, stamped with the moment; it never consumes, and the apply frees it only while
@@ -650,7 +718,7 @@ export function makeConfirmStockSettlementItemsCommand(input: {
       >;
       for (const row of counted) byOutcome[row.outcome] = { allocations: Number(row.allocations), units: Number(row.units) };
       const totals = settlement.totals as OrderStockSettlementTotals;
-      settlement.totals = { ...totals, byOutcome, products: [...(await input.total(moves))] };
+      settlement.totals = { ...totals, byOutcome, products: [...(await input.total(moves))], reasons: await reasonsOfSettlement(em, settlement.id) };
       await em.flush();
       return {
         result: { confirmed: updated.length },

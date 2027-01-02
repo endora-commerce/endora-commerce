@@ -100,6 +100,21 @@ export const StockSettlementSchema = z.object({
   finishedAt: z.iso.datetime().nullable(),
   digestSentAt: z.iso.datetime().nullable(),
   /**
+   * Issue #3964 — when a step of the settlement last moved: a batch of its preview recorded (even one
+   * that recorded no line), its preview finished, its apply started, a batch of it applied, or it
+   * finished, and just before its totals and its finish, which write nothing while they run.
+   * `null` for a settlement written before 0.119.0 that has not moved since. The screen says that
+   * the settlement is slow or has stopped when this and the progress stand still. Optional: an
+   * older server does not send it.
+   */
+  lastProgressAt: z.iso.datetime().nullable().optional(),
+  /**
+   * Issue #3964 — whether `orders.stock.consume_on_sent` is on. While it is off nothing is written:
+   * a preview is not built, an apply pauses before its next batch, and the screen says so instead of
+   * offering to carry on. Optional: an older server does not send it.
+   */
+  consumeOnSent: z.boolean().optional(),
+  /**
    * Issue #3964 — the shop's IANA time zone, in which the screen shows the moments above: a
    * settlement spans every channel, so it is `sales_channels.time_zone` read for the system-default
    * channel, the default store's zone, or `Europe/Warsaw` when that cannot be read. Optional, so an
@@ -119,8 +134,15 @@ export const StockSettlementSchema = z.object({
       products: z.array(StockSettlementProductSchema),
     })
     .nullable(),
+  /**
+   * What the apply wrote, counted once, at its finish (issue #3964): `null` until the settlement is
+   * `finished`, so that reading it while it is applied counts nothing.
+   */
   applied: StockSettlementAppliedSchema.nullable(),
-  /** The items so far, per state: while previewing, those recorded; while applying, how far it got. */
+  /**
+   * The items so far, per state: while previewing, those recorded; while applying, how far it got.
+   * Kept on the settlement by each batch (issue #3964), so a read counts no items.
+   */
   progress: z.object({
     items: z.number().int().nonnegative(),
     pending: z.number().int().nonnegative(),
@@ -128,7 +150,10 @@ export const StockSettlementSchema = z.object({
     changedSincePreview: z.number().int().nonnegative(),
     skipped: z.number().int().nonnegative(),
   }),
-  /** The reasons among the items, with their counts, for the filter. */
+  /**
+   * The reasons among the items, with their counts, for the filter. Counted when the preview
+   * finishes and again after a confirmation (issue #3964); empty while the preview is prepared.
+   */
   reasons: z.array(z.object({ reason: StockSettlementReasonSchema, allocations: z.number().int().nonnegative() })),
 });
 export type StockSettlement = z.infer<typeof StockSettlementSchema>;
@@ -189,6 +214,20 @@ export const StockSettlementIdParamsSchema = z.object({ id: z.string() });
  * "On hand is now the shelf count: free the reservation", for listed items of a `previewed`
  * settlement: each becomes `free` with the reason `operator_confirmed`. It never consumes.
  */
+/**
+ * Issue #3997 — the optional body of `POST /api/v1/admin/orders/stock-settlement`. With
+ * `settlementId`, the call carries on that preview only (*Continue preparing*): if it is no longer
+ * the open settlement — abandoned, or finished meanwhile — nothing is opened, and the call is refused
+ * (`STOCK_SETTLEMENT_NOT_PREVIEWED` when none is open, `STOCK_SETTLEMENT_OPEN` when another is).
+ * Without it, a first start opens a new settlement, as before.
+ */
+export const StockSettlementPrepareBodySchema = z
+  .object({
+    settlementId: z.uuid().optional(),
+  })
+  .strict();
+export type StockSettlementPrepareBody = z.infer<typeof StockSettlementPrepareBodySchema>;
+
 export const StockSettlementConfirmBodySchema = z.object({
   itemIds: z.array(z.uuid()).min(1).max(200),
 });

@@ -472,6 +472,25 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.importStock.keywords',
       weight: 234,
     },
+    // Issue #3898 (Principle XVI) — the stock settlement screen has no sidebar row, so the palette
+    // is how it is found besides its two links. The screen is `orders`', which cannot be switched
+    // off; the action is declared here so that the palette drops it while `inventory` is off, as it
+    // drops the Inventory tab and the low-stock entry (issue #3997). `inventory:write`, the code its
+    // routes enforce.
+    {
+      id: 'stock-settlement',
+      labelKey: 'actions.stockSettlement.label',
+      descriptionKey: 'actions.stockSettlement.description',
+      icon: 'Boxes',
+      targetRoute: '/orders/stock-settlement',
+      requiredPermission: 'inventory:write',
+      keywords: ['stock', 'settle', 'sent', 'reserved', 'upgrade'],
+      keywordsKey: 'actions.stockSettlement.keywords',
+      weight: 226,
+      // Issue #3964 — every route of the screen refuses an administrator who sees only some
+      // customers (`STOCK_SETTLEMENT_SCOPE_REFUSED`), so the palette does not offer it to them.
+      audience: 'all-customers',
+    },
   ],
   /**
    * `specs/192-organization-merge/` T051 — in an Organization merge the loser's back-in-stock

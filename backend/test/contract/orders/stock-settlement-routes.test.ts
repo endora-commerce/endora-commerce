@@ -38,6 +38,8 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
   const BOTH = { b2b_session: `stub-settle-both-${run}` };
   const jobs: StockSettlementJobData[] = [];
   let queueRuns = true;
+  /** The queue answers that it runs, then fails to take the job. */
+  let enqueueFails = false;
   const made: string[] = [];
 
   const asAdmin = async (key: string, permissions: string[]) => {
@@ -72,6 +74,7 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
         available: () => queueRuns,
         enqueue: async (job: StockSettlementJobData) => {
           if (!queueRuns) return false;
+          if (enqueueFails) throw new Error('the queue refused the job');
           jobs.push(job);
           await runStockSettlementJob(
             {
@@ -93,6 +96,7 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
 
   beforeEach(async () => {
     queueRuns = true;
+    enqueueFails = false;
     jobs.length = 0;
     await setSetting('orders.stock.consume_on_sent', true);
     await setSetting('orders.stock.sent_status', 'shipment_sent');
@@ -351,7 +355,7 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
       const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/admin-actions?language=${language}`, cookies });
       expect(res.statusCode, res.body).toBe(200);
       return (res.json() as { data: { data: Array<{ moduleId: string; actionId: string }> } }).data.data
-        .filter((action) => action.moduleId === 'orders')
+        .filter((action) => action.moduleId === 'inventory')
         .map((action) => action.actionId);
     };
     expect(await paletteIds(STOCK_ONLY)).toContain('stock-settlement');
@@ -374,7 +378,8 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     ADMIN_COOKIES[cookie] = { adminUserId: rep.id };
     try {
       // Before the reach is restricted the entry is offered; once it is, the next read leaves it
-      // out, in every language the palette asks in, while the module's other entries stay.
+      // out, in every language the palette asks in, while inventory's other entries stay. The
+      // entry is `inventory`'s since issue #3997.
       await f.sql(`update "admin_users" set "admin_role_id" = ? where "id" = ?`, [
         (await em.findOneOrFail(AdminRole, { code: `settle_both_${run}` })).id,
         rep.id,
@@ -461,6 +466,39 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(await prepare()).not.toBe(id);
   });
 
+  it('continues only the preview it names: abandoned meanwhile, it opens none (issue #3997)', async () => {
+    await twoOrders();
+    const id = await prepare();
+    const openCount = async () =>
+      (await f.sql<{ n: number }>(`select count(*)::int as "n" from "order_stock_settlements" where "status" in ('previewing', 'previewed', 'applying')`))[0]!.n;
+
+    // Still being prepared: carried on, the same settlement.
+    await f.sql(`update "order_stock_settlements" set "status" = 'previewing' where "id" = ?`, [id]);
+    jobs.length = 0;
+    const carried = await h.app.inject({ method: 'POST', url: BASE, cookies: STOCK_ONLY, payload: { settlementId: id } });
+    expect(carried.statusCode, carried.body).toBe(202);
+    expect(carried.json().data.settlementId).toBe(id);
+    expect(jobs).toEqual([{ kind: 'preview' }]);
+
+    // Another settlement named while this one is open: refused as open.
+    const other = await h.app.inject({ method: 'POST', url: BASE, cookies: STOCK_ONLY, payload: { settlementId: randomUUID() } });
+    expect(other.statusCode, other.body).toBe(409);
+    expect(other.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_OPEN);
+
+    // Abandoned by someone else: no new settlement with a new day, and no job.
+    const abandoned = await h.app.inject({ method: 'POST', url: `${BASE}/${id}/abandon`, cookies: STOCK_ONLY });
+    expect(abandoned.statusCode, abandoned.body).toBe(200);
+    jobs.length = 0;
+    const res = await h.app.inject({ method: 'POST', url: BASE, cookies: STOCK_ONLY, payload: { settlementId: id } });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_NOT_PREVIEWED);
+    expect(await openCount()).toBe(0);
+    expect(jobs).toEqual([]);
+
+    // Named nothing: a first start opens a new one, as before.
+    expect(await prepare()).not.toBe(id);
+  });
+
   it('refuses every write while the switch is off, and keeps the settlement readable', async () => {
     await twoOrders();
     const id = await prepare();
@@ -474,8 +512,21 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
       expect(res.statusCode, route.url).toBe(409);
       expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF);
     }
-    expect((await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER })).statusCode).toBe(200);
+    const read = await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER });
+    expect(read.statusCode).toBe(200);
+    // Issue #3964 — the screen is told why nothing moves, rather than left to wait.
+    expect(StockSettlementResponseSchema.parse(read.json()).data.consumeOnSent).toBe(false);
     expect(jobs).toEqual([{ kind: 'preview' }]);
+  });
+
+  it('says the switch is on, and when a step of the settlement last moved (issue #3964)', async () => {
+    await twoOrders();
+    const before = Date.now();
+    const id = await prepare();
+    const read = StockSettlementResponseSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: SUPER })).json()).data;
+    expect(read.consumeOnSent).toBe(true);
+    expect(read.lastProgressAt).not.toBeNull();
+    expect(Date.parse(read.lastProgressAt!)).toBeGreaterThanOrEqual(before - 1000);
   });
 
   it('refuses every route while inventory is off', async () => {
@@ -497,6 +548,20 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
       }
     });
     expect(jobs).toEqual([{ kind: 'preview' }]);
+  });
+
+  it('offers the palette entry while inventory is on, and none while it is off (issue #3997)', async () => {
+    const paletteIds = async (): Promise<string[]> => {
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/admin-actions?language=en', cookies: SUPER });
+      expect(res.statusCode, 'the palette registry must answer').toBe(200);
+      return (res.json() as { data: { data: { actionId: string }[] } }).data.data.map((action) => action.actionId);
+    };
+    // The positive control first: a registry answering nothing would pass the off case alone.
+    expect(await paletteIds()).toContain('stock-settlement');
+    await withModuleOff('inventory', 'deactivated', async () => {
+      expect(await paletteIds()).not.toContain('stock-settlement');
+    });
+    expect(await paletteIds()).toContain('stock-settlement');
   });
 
   it('says so when no queue runs, and opens nothing', async () => {
@@ -561,5 +626,16 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     expect(res.json().error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE);
     const [row] = await f.sql<{ status: string }>(`select "status" from "order_stock_settlements" where "id" = ?`, [id]);
     expect(row!.status).toBe('previewed');
+  });
+
+  it('keeps a failed batch on the screen when Continue applying cannot queue the run (issue #3964)', async () => {
+    await twoOrders();
+    const id = await prepare();
+    await f.sql(`update "order_stock_settlements" set "status" = 'applying', "started_at" = now(), "last_error" = 'deadlock detected' where "id" = ?`, [id]);
+    enqueueFails = true;
+    const res = await h.app.inject({ method: 'POST', url: `${BASE}/${id}/apply`, cookies: SUPER });
+    expect(res.statusCode, res.body).toBe(500);
+    const [row] = await f.sql<{ last_error: string | null }>(`select "last_error" from "order_stock_settlements" where "id" = ?`, [id]);
+    expect(row!.last_error).toBe('deadlock detected');
   });
 });

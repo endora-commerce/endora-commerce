@@ -35,10 +35,39 @@ import { SettlementItems } from '../stock-settlement/SettlementItems.js';
 /** How often a settlement being prepared or applied is read again. */
 export const STOCK_SETTLEMENT_POLL_MS = 2000;
 
+/**
+ * Issue #3964 — how long a settlement being prepared or applied may stand still before the screen
+ * says that it is slow or has stopped and offers to carry on. A minute: the preview's totals and the
+ * apply's finish write nothing while they run, and either can take well over 20 s on a large shop.
+ */
+export const STOCK_SETTLEMENT_STALL_MS = 60_000;
+
+/**
+ * Issue #3964 — what *Continue* may meet when the run finished meanwhile: the settlement is read
+ * again rather than shown as an error. A first start still shows them.
+ */
+const CONTINUE_OVERTAKEN: ReadonlySet<string> = new Set(['STOCK_SETTLEMENT_OPEN', 'STOCK_SETTLEMENT_NOT_PREVIEWED']);
+
 const OUTCOMES: readonly StockSettlementOutcome[] = ['consume', 'free', 'left_to_run', 'listed'];
 
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.envelope.error.message : fallback;
+}
+
+/**
+ * Issue #3964 — whether a settlement being prepared or applied has stood still for
+ * {@link STOCK_SETTLEMENT_STALL_MS}: the wait starts again whenever `moved` changes — the settlement,
+ * its status, its progress, its last step or its last failure — and after any action.
+ */
+function useStalled(active: boolean, moved: string): boolean {
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (!active) return;
+    const timer = setTimeout(() => setStalled(true), STOCK_SETTLEMENT_STALL_MS);
+    return (): void => clearTimeout(timer);
+  }, [active, moved]);
+  return stalled;
 }
 
 /** Codes a second try cannot change: the administrator's reach, and `inventory` being off. */
@@ -66,6 +95,10 @@ function nothingToWrite(settlement: StockSettlement): 'none' | 'listedOnly' | 'l
  *     sentence, the lines (filterable by outcome and reason) and the listed lines with the
  *     operator's confirmation. **Apply…** is the one primary action; abandoning is in "More";
  *   - applying: a progress bar, and **Continue applying** when a batch failed;
+ *   - previewing or applying and standing still for about a minute: that it is slow or has stopped,
+ *     and **Continue preparing** or **Continue applying**; while `orders.stock.consume_on_sent` is
+ *     off, that instead, with no button, and the button as soon as it is back on; while the reads
+ *     fail, that the reading failed, and no stall (issue #3964);
  *   - finished: what was written, what changed since the preview, whether anything differs from it,
  *     and the low-stock e-mail.
  *
@@ -88,6 +121,8 @@ export function StockSettlementPage(): ReactNode {
   const [tab, setTab] = useState<'items' | 'listed'>('items');
   const [override, setOverride] = useState<StockSettlement | null>(null);
   const [preparingAgain, setPreparingAgain] = useState(false);
+  // Moves on every action, so that the wait for a stalled settlement starts again after it.
+  const [acted, setActed] = useState(0);
   useBreadcrumbTrail([{ label: t('stockSettlement.title') }]);
 
   const resource = useDetailResource<StockSettlement | null>('current', () => stockSettlementApi.readCurrent());
@@ -117,6 +152,42 @@ export function StockSettlementPage(): ReactNode {
     return (): void => clearInterval(timer);
   }, [moving, refresh]);
 
+  // Issue #3964 — slow or stopped. Not while the switch is off, which the screen says instead; not
+  // after a failed batch, which already offers to carry on; and not while the reads themselves fail,
+  // which is no sign of the run: the screen says the reading failed, and waits again once it reads.
+  const readFailed = resource.error !== null && resource.data !== null;
+  const switchedOff = moving && settlement?.consumeOnSent === false;
+  const moved = settlement
+    ? [settlement.id, settlement.status, settlement.progress.items, settlement.progress.pending, settlement.lastProgressAt ?? '', settlement.lastError, acted].join('|')
+    : '';
+  const stalled = useStalled(moving && !switchedOff && settlement?.lastError === null && !readFailed, moved);
+  // The switch back on: nothing runs until the job is queued again, so the button is offered at once
+  // rather than after a minute, until the settlement moves or an action runs.
+  const wasOff = useRef(false);
+  const [resumedAt, setResumedAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (switchedOff) {
+      wasOff.current = true;
+      return;
+    }
+    if (wasOff.current && moving) {
+      wasOff.current = false;
+      setResumedAt(moved);
+    }
+  }, [switchedOff, moving, moved]);
+  const offerContinue = stalled || (resumedAt !== null && resumedAt === moved && !readFailed);
+  // Announced once each time it stalls, as a warning; the polls that follow announce nothing, and the
+  // sentence leaves the header once the run moves again.
+  const { clear } = status;
+  const stallSentence = t('stockSettlement.announce.stalled');
+  const stallShown = status.props.children === stallSentence;
+  useEffect(() => {
+    if (stalled) show(stallSentence, 'warning');
+  }, [stalled, show, stallSentence]);
+  useEffect(() => {
+    if (!stalled && stallShown) clear();
+  }, [stalled, stallShown, clear]);
+
   if (resource.initialLoading) return <DetailSkeleton label={t('stockSettlement.loading')} tabs={false} />;
   if (resource.data === null && resource.error !== null) {
     const code = codeOf(resource.error);
@@ -128,7 +199,9 @@ export function StockSettlementPage(): ReactNode {
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             {code === 'STOCK_SETTLEMENT_SCOPE_REFUSED'
               ? t('errors.STOCK_SETTLEMENT_SCOPE_REFUSED')
-              : messageOf(resource.error, t('stockSettlement.loadError'))}
+              : code === 'MODULE_DISABLED'
+                ? t('stockSettlement.inventoryOff')
+                : messageOf(resource.error, t('stockSettlement.loadError'))}
             {final ? null : (
               <Button variant="outline" size="sm" onClick={(): void => void refresh()}>
                 {core('common.action.retry')}
@@ -140,16 +213,23 @@ export function StockSettlementPage(): ReactNode {
     );
   }
 
-  const act = async (run: () => Promise<unknown>, done?: string): Promise<boolean> => {
+  const act = async (run: () => Promise<unknown>, done?: string, overtaken?: ReadonlySet<string>): Promise<boolean> => {
     setBusy(true);
     setActionError(null);
+    setActed((n) => n + 1);
     try {
       await run();
       if (done) status.show(done);
       await refresh();
       return true;
     } catch (err) {
-      setActionError(messageOf(err, t('stockSettlement.actionFailed')));
+      const code = codeOf(err);
+      if (code !== null && overtaken?.has(code)) {
+        // The run finished meanwhile: what the screen needs is the settlement as it now is.
+        await refresh();
+        return true;
+      }
+      setActionError(codeOf(err) === 'MODULE_DISABLED' ? t('stockSettlement.inventoryOff') : messageOf(err, t('stockSettlement.actionFailed')));
       await refresh();
       return false;
     } finally {
@@ -158,6 +238,12 @@ export function StockSettlementPage(): ReactNode {
   };
 
   const prepare = (): void => void act(() => stockSettlementApi.prepareSettlement(), t('stockSettlement.announce.preparing'));
+  // Issue #3997 — names the preview on screen: one abandoned or finished meanwhile is read again, not
+  // replaced by a new settlement.
+  const continuePreparing = (): void => {
+    const onScreen = settlement?.id;
+    void act(() => stockSettlementApi.prepareSettlement(onScreen), t('stockSettlement.announce.preparing'), CONTINUE_OVERTAKEN);
+  };
   const fresh = settlement === null || settlement.status === 'abandoned';
   const nothing = settlement ? nothingToWrite(settlement) : null;
 
@@ -166,14 +252,20 @@ export function StockSettlementPage(): ReactNode {
       <Button type="button" disabled={busy} onClick={(): void => setApplying(true)}>
         {t('stockSettlement.action.apply')}
       </Button>
-    ) : settlement?.status === 'applying' && settlement.lastError !== null ? (
+    ) : settlement?.status === 'applying' && !switchedOff && (settlement.lastError !== null || offerContinue) ? (
       <Button
         type="button"
         disabled={busy}
         aria-busy={busy || undefined}
-        onClick={(): void => void act(() => stockSettlementApi.applySettlement(settlement.id), t('stockSettlement.announce.applying'))}
+        onClick={(): void =>
+          void act(() => stockSettlementApi.applySettlement(settlement.id), t('stockSettlement.announce.applying'), CONTINUE_OVERTAKEN)
+        }
       >
         {t('stockSettlement.action.continue')}
+      </Button>
+    ) : settlement?.status === 'previewing' && !switchedOff && offerContinue ? (
+      <Button type="button" disabled={busy} aria-busy={busy || undefined} onClick={continuePreparing}>
+        {t('stockSettlement.action.continuePreparing')}
       </Button>
     ) : settlement?.status === 'finished' ? (
       <Button type="button" variant="outline" disabled={busy} aria-busy={busy || undefined} onClick={prepare}>
@@ -202,6 +294,26 @@ export function StockSettlementPage(): ReactNode {
       {actionError !== null ? (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {readFailed ? (
+        <Alert variant="warning" className="mb-4">
+          <AlertDescription>
+            {codeOf(resource.error) === 'MODULE_DISABLED' ? t('stockSettlement.inventoryOff') : t('stockSettlement.readFailed')}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {switchedOff ? (
+        <Alert variant="warning" className="mb-4">
+          <AlertTitle>{t('stockSettlement.switchedOff.title')}</AlertTitle>
+          <AlertDescription>{t('stockSettlement.switchedOff.body')}</AlertDescription>
+        </Alert>
+      ) : stalled ? (
+        <Alert variant="warning" className="mb-4">
+          <AlertTitle>{t('stockSettlement.stalled.title')}</AlertTitle>
+          <AlertDescription>{t('stockSettlement.stalled.body')}</AlertDescription>
         </Alert>
       ) : null}
 

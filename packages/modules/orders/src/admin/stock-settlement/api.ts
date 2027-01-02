@@ -3,6 +3,7 @@ import type {
   StockSettlementItem,
   StockSettlementItemState,
   StockSettlementOutcome,
+  StockSettlementPrepareBody,
 } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 
@@ -46,8 +47,14 @@ export const stockSettlementApi = {
     }>(`${BASE}/${settlementId}/items?${search}`);
     return { lines: res.data, total: res.total, cursor: res.pagination.cursor, hasMore: res.pagination.hasMore };
   },
-  async prepareSettlement(): Promise<{ settlementId: string }> {
-    return (await apiClient.post<{ data: { settlementId: string } }>(BASE)).data;
+  /**
+   * Opens a preview, or — given `continues`, the preview on screen — carries on that one only: the
+   * server refuses rather than open a new settlement when it is no longer the open one (issue #3997).
+   */
+  async prepareSettlement(continues?: string): Promise<{ settlementId: string }> {
+    if (continues === undefined) return (await apiClient.post<{ data: { settlementId: string } }>(BASE)).data;
+    const body: StockSettlementPrepareBody = { settlementId: continues };
+    return (await apiClient.post<{ data: { settlementId: string } }>(BASE, body)).data;
   },
   async confirmItems(id: string, itemIds: readonly string[]): Promise<{ confirmed: number; settlement: StockSettlement }> {
     return (await apiClient.post<{ data: { confirmed: number; settlement: StockSettlement } }>(`${BASE}/${id}/confirm`, { itemIds })).data;

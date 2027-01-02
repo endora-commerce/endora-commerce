@@ -14,6 +14,7 @@ import { stockSettlement } from '../../../../packages/modules/orders/dist/backen
 import { OrderStockSettlementApplyService } from '../../../../packages/modules/orders/dist/backend/services/order-stock-settlement-apply-service.js';
 import { OrderStockSettlementPreviewService } from '../../../../packages/modules/orders/dist/backend/services/order-stock-settlement-preview-service.js';
 import { runStockSettlementJob } from '../../../../packages/modules/orders/dist/backend/workers/stock-settlement-worker.js';
+import { OrderStockSettlementReadService } from '../../../../packages/modules/orders/dist/backend/services/order-stock-settlement-read-service.js';
 
 /**
  * Issue #3898, part 2 — `orders stock-settlement --apply` executes a stored preview: what it writes,
@@ -554,6 +555,202 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect((await settlement(id)).status).toBe('finished');
   });
 
+  it('runs a second worker on a settlement whose first worker is alive but slow: nothing is taken twice (issue #3964)', async () => {
+    const orders: string[] = [];
+    const products = [];
+    for (let n = 0; n < 3; n += 1) {
+      const product = await stocked(10);
+      products.push(product);
+      orders.push(await sentOrder(product.productId, 2));
+    }
+    const id = await prepare();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let entered!: () => void;
+    const inFirstBatch = new Promise<void>((resolve) => (entered = resolve));
+    const slow = applyOf(1, {
+      port: portAround(async (call, settle) => {
+        if (call === 1) {
+          entered();
+          await held;
+        }
+        return settle();
+      }),
+    });
+    const first = inScope(() => slow.apply(id));
+    await inFirstBatch;
+    // The operator's "Continue applying" while the first job is stuck in its batch: answered at once, as it stands.
+    expect(await inScope(() => applyOf(1).begin(id))).toEqual({ settlementId: id, status: 'applying' });
+    // And the job it queues, on a second worker, while the first still holds its batch.
+    const second = inScope(() => applyOf(1).apply(id));
+    setTimeout(release, 300);
+    const [a, b] = await Promise.all([first, second]);
+    expect('refused' in a).toBe(false);
+    expect('refused' in b).toBe(false);
+    for (const product of products) expect(await row(product.productId)).toEqual({ onHand: 8, reserved: 0 });
+    for (const orderId of orders) expect(await repairs(orderId)).toHaveLength(1);
+    expect((await items(id)).map((item) => item.state)).toEqual(['done', 'done', 'done']);
+    expect((await settlement(id)).totals.applied).toMatchObject({ done: { consume: { allocations: 3, units: 6 } }, differsFromPreview: false });
+  });
+
+  /**
+   * Issue #3964 — the screen's read, with every statement it sends recorded: the raw SQL through
+   * `execute`, and the entities it finds.
+   */
+  function watchedReads(): { reads: OrderStockSettlementReadService; sql: string[]; found: string[] } {
+    const sql: string[] = [];
+    const found: string[] = [];
+    const emFactory = (h.container.cradle as Record<string, unknown>)['emFactory'] as () => Record<string | symbol, unknown>;
+    const reads = new OrderStockSettlementReadService({
+      emFactory: () => {
+        const em = emFactory();
+        return new Proxy(em, {
+          get(target, key) {
+            const value = Reflect.get(target, key) as unknown;
+            if (typeof value !== 'function') return value;
+            if (key === 'execute') {
+              return (query: unknown, ...rest: unknown[]) => {
+                sql.push(String(query));
+                return (value as (...args: unknown[]) => unknown).call(target, query, ...rest);
+              };
+            }
+            if (key === 'find' || key === 'findOne' || key === 'count' || key === 'findAndCount') {
+              return (entity: { name?: string } | string, ...rest: unknown[]) => {
+                found.push(typeof entity === 'string' ? entity : (entity.name ?? String(entity)));
+                return (value as (...args: unknown[]) => unknown).call(target, entity, ...rest);
+              };
+            }
+            return (value as (...args: unknown[]) => unknown).bind(target);
+          },
+        }) as never;
+      },
+      productNames: async () => new Map(),
+      warehouseNames: async () => new Map(),
+      consumeOnSent: async () => true,
+      shopTimeZone: async () => 'Europe/Warsaw',
+    } as never);
+    return { reads, sql, found };
+  }
+
+  /** The figures of `id` counted from its items, as a full count gives them. */
+  async function fullCount(id: string) {
+    const byState = await f.sql<{ state: string; n: number }>(
+      `select "state", count(*)::int as "n" from "order_stock_settlement_items" where "settlement_id" = ? group by "state"`,
+      [id],
+    );
+    const of = (state: string) => byState.filter((r) => r.state === state).reduce((t, r) => t + Number(r.n), 0);
+    const reasons = await f.sql<{ reason: string; allocations: number }>(
+      `select "reason", count(*)::int as "allocations" from "order_stock_settlement_items" where "settlement_id" = ? group by "reason" order by "reason"`,
+      [id],
+    );
+    const sums = await f.sql<{ state: string; outcome: string; allocations: number; units: number }>(
+      `select "state", "outcome", count(*)::int as "allocations", coalesce(sum("units"), 0)::int as "units"
+         from "order_stock_settlement_items" where "settlement_id" = ? group by "state", "outcome"`,
+      [id],
+    );
+    const sum = (match: (r: (typeof sums)[number]) => boolean) =>
+      sums.filter(match).reduce((t, r) => ({ allocations: t.allocations + Number(r.allocations), units: t.units + Number(r.units) }), { allocations: 0, units: 0 });
+    return {
+      progress: {
+        items: byState.reduce((t, r) => t + Number(r.n), 0),
+        pending: of('pending'),
+        done: of('done'),
+        changedSincePreview: of('changed_since_preview'),
+        skipped: of('skipped'),
+      },
+      reasons: reasons.map((r) => ({ reason: r.reason, allocations: Number(r.allocations) })),
+      done: { consume: sum((r) => r.state === 'done' && r.outcome === 'consume'), free: sum((r) => r.state === 'done' && r.outcome === 'free') },
+      changedSincePreview: sum((r) => r.state === 'changed_since_preview'),
+      skipped: sum((r) => r.state === 'skipped' && (r.outcome === 'consume' || r.outcome === 'free')),
+    };
+  }
+  const touchesItems = (sql: readonly string[], found: readonly string[]) =>
+    sql.some((query) => /order_stock_settlement_(items|products)/.test(query)) ||
+    found.some((name) => /OrderStockSettlement(Item|Product)/.test(name));
+
+  it('reads an apply`s progress from the settlement row alone while it runs, and counts the figures once, at the finish (issue #3964)', async () => {
+    const products = [];
+    for (let n = 0; n < 3; n += 1) {
+      const product = await stocked(10);
+      products.push(product);
+      await sentOrder(product.productId, 2);
+    }
+    const id = await prepare();
+    const watched = watchedReads();
+    const previewed = (await inScope(() => watched.reads.byId(id)))!;
+    expect(previewed.progress).toEqual((await fullCount(id)).progress);
+    expect(previewed.reasons).toEqual((await fullCount(id)).reasons);
+    expect(previewed.lastProgressAt).not.toBeNull();
+
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let entered!: () => void;
+    const inSecondBatch = new Promise<void>((resolve) => (entered = resolve));
+    const slow = applyOf(1, {
+      port: portAround(async (call, settle) => {
+        if (call === 2) {
+          entered();
+          await held;
+        }
+        return settle();
+      }),
+    });
+    const running = inScope(() => slow.apply(id));
+    await inSecondBatch;
+    watched.sql.length = 0;
+    watched.found.length = 0;
+    // A poll while the second batch holds its locks: the row, and nothing counted from the items.
+    const polled = (await inScope(() => watched.reads.byId(id)))!;
+    expect(polled.status).toBe('applying');
+    expect(polled.progress).toEqual({ items: 3, pending: 2, done: 1, changedSincePreview: 0, skipped: 0 });
+    expect(touchesItems(watched.sql, watched.found), [...watched.sql, ...watched.found].join('\n')).toBe(false);
+    const current = (await inScope(() => watched.reads.current()))!;
+    expect(current.progress).toEqual(polled.progress);
+    expect(touchesItems(watched.sql, watched.found)).toBe(false);
+    release();
+    await running;
+
+    const full = await fullCount(id);
+    const finished = (await inScope(() => watched.reads.byId(id)))!;
+    expect(finished.status).toBe('finished');
+    expect(finished.progress).toEqual(full.progress);
+    expect(finished.reasons).toEqual(full.reasons);
+    expect(finished.applied).toMatchObject({ done: full.done, changedSincePreview: full.changedSincePreview, skipped: full.skipped });
+  });
+
+  it('keeps the figures equal to a full count in every state: previewing, previewed, after a confirm, abandoned (issue #3964)', async () => {
+    const r = await stocked(10);
+    await sentOrder(r.productId, 3);
+    await handCount(r.productId, r.warehouseId, 7);
+    const other = await stocked(10);
+    await sentOrder(other.productId, 2);
+    const previews = (h.container.cradle as Record<string, unknown>)['orderStockSettlementPreviewService'] as OrderStockSettlementPreviewService;
+    const opened = await inScope(() => previews.open());
+    expect('refused' in opened).toBe(false);
+    const id = (opened as { settlementId: string }).settlementId;
+    const { reads } = watchedReads();
+    const previewing = (await inScope(() => reads.byId(id)))!;
+    expect(previewing.status).toBe('previewing');
+    expect(previewing.progress).toEqual((await fullCount(id)).progress);
+
+    await inScope(() => previews.preview());
+    const previewed = (await inScope(() => reads.byId(id)))!;
+    expect(previewed.progress).toEqual((await fullCount(id)).progress);
+    expect(previewed.reasons).toEqual((await fullCount(id)).reasons);
+    expect(previewed.reasons.map((reason) => reason.reason)).toContain('counted_by_hand_after_sent');
+
+    await confirmListed(id);
+    const confirmed = (await inScope(() => reads.byId(id)))!;
+    expect(confirmed.reasons).toEqual((await fullCount(id)).reasons);
+    expect(confirmed.reasons.map((reason) => reason.reason)).toContain('operator_confirmed');
+
+    await inScope(() => previews.abandon(id));
+    const abandoned = (await inScope(() => reads.byId(id)))!;
+    expect(abandoned.status).toBe('abandoned');
+    expect(abandoned.progress).toEqual((await fullCount(id)).progress);
+    expect(abandoned.reasons).toEqual((await fullCount(id)).reasons);
+  });
+
   /** The listed items of `id` confirmed by the operator, through the preview service. */
   async function confirmListed(id: string): Promise<number> {
     const listed = (await items(id)).filter((item) => item.outcome === 'listed');
@@ -725,12 +922,123 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect((await settlement(id)).last_error).toBe('injected after the write');
     expect((await settlement(id)).status).toBe('applying');
 
-    const resumed = await inScope(() => applyOf(1).apply(id));
+    // Issue #3964 — "Continue applying" answers the start and leaves the failure: it is the queued run
+    // that clears it, when it starts and before any batch, so a job that never got queued leaves the
+    // failure on the screen; a new failure would be recorded again.
+    expect(await inScope(() => applyOf(1).begin(id))).toEqual({ settlementId: id, status: 'applying' });
+    expect((await settlement(id)).last_error).toBe('injected after the write');
+    expect((await settlement(id)).status).toBe('applying');
+
+    let atFirstBatch: string | null | undefined;
+    const resumed = await inScope(() =>
+      applyOf(1, {
+        port: portAround(async (call, settle) => {
+          if (call === 1) atFirstBatch = (await settlement(id)).last_error;
+          return settle();
+        }),
+      }).apply(id),
+    );
+    expect(atFirstBatch).toBeNull();
     expect('refused' in resumed).toBe(false);
     for (const product of products) expect(await row(product.productId)).toEqual({ onHand: 8, reserved: 0 });
     for (const orderId of orders) expect(await repairs(orderId)).toHaveLength(1);
     expect((await settlement(id)).totals.applied).toMatchObject({ done: { consume: { allocations: 3, units: 6 } }, differsFromPreview: false });
     expect((await settlement(id)).last_error).toBeNull();
+  });
+
+  it('clears only the failure it read: one recorded after the read survives the clearing (issue #3964)', async () => {
+    await sentOrder((await stocked(10)).productId, 2);
+    await sentOrder((await stocked(10)).productId, 2);
+    const id = await prepare();
+    await inScope(() => applyOf(1).begin(id));
+    await f.sql(`update "order_stock_settlements" set "last_error" = 'the failure read' where "id" = ?`, [id]);
+
+    // A run still alive records a failure of its own after this run read the settlement, and before it clears.
+    const commandBus = busAround(async (call) => {
+      if (call === 1) await f.sql(`update "order_stock_settlements" set "last_error" = 'a newer failure' where "id" = ?`, [id]);
+    });
+    let atFirstBatch: string | null | undefined;
+    await inScope(() =>
+      applyOf(1, {
+        commandBus,
+        port: portAround(async (call, settle) => {
+          if (call === 1) atFirstBatch = (await settlement(id)).last_error;
+          return settle();
+        }),
+      }).apply(id),
+    );
+    expect(atFirstBatch).toBe('a newer failure');
+  });
+
+  /** When the settlement's last step was recorded, as the database holds it. */
+  const progressAt = async (id: string): Promise<Date | null> =>
+    (await f.sql<{ at: string | null }>(`select "last_progress_at"::text as "at" from "order_stock_settlements" where "id" = ?`, [id])).map((r) => (r.at === null ? null : new Date(r.at)))[0]!;
+  const LONG_AGO = '2000-01-01T00:00:00.000Z';
+
+  it('records a step just before the preview counts its totals, which writes nothing while it runs (issue #3964)', async () => {
+    await sentOrder((await stocked(10)).productId, 2);
+    const cradle = h.container.cradle as Record<string, unknown>;
+    let failOnce = true;
+    let atTotal: Date | null | undefined;
+    let settlementId = '';
+    const preview = new OrderStockSettlementPreviewService({
+      emFactory: cradle['emFactory'] as never,
+      commandBus: cradle['commandBus'] as never,
+      history: cradle['auditLogService'] as never,
+      stockSettings: cradle['orderStockSettings'] as never,
+      isPresent: (moduleId: string) => effectiveState.isPresent(moduleId),
+      reservationApply: () => ({
+        classifySentBeforeUpgrade: realPort().classifySentBeforeUpgrade.bind(realPort()),
+        totalSentBeforeUpgrade: async (em: Parameters<InventoryReservationApplyPort['totalSentBeforeUpgrade']>[0], input: Parameters<InventoryReservationApplyPort['totalSentBeforeUpgrade']>[1]) => {
+          if (failOnce) {
+            failOnce = false;
+            throw new Error('injected before the totals');
+          }
+          atTotal = await progressAt(settlementId);
+          return realPort().totalSentBeforeUpgrade(em, input);
+        },
+      }),
+      batch: { orders: 1, lines: 2000 },
+    });
+    // Every batch recorded, then the totals failed: a preview left with nothing but its totals to count.
+    await expect(inScope(() => preview.preview())).rejects.toThrow('injected before the totals');
+    settlementId = (await f.sql<{ id: string }>(`select "id" from "order_stock_settlements" where "status" = 'previewing'`))[0]!.id;
+    await f.sql(`update "order_stock_settlements" set "last_progress_at" = ? where "id" = ?`, [LONG_AGO, settlementId]);
+
+    const before = Date.now();
+    const prepared = await inScope(() => preview.preview());
+    expect('refused' in prepared).toBe(false);
+    expect(atTotal, 'the moment the totals began to be counted').toBeInstanceOf(Date);
+    expect(atTotal!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it('records a step just before the apply finishes, which writes nothing while it counts (issue #3964)', async () => {
+    const orders = [await sentOrder((await stocked(10)).productId, 2), await sentOrder((await stocked(10)).productId, 2)];
+    const id = await prepare();
+    // An apply whose every batch is written and whose finish has not run: only the finish is left.
+    await inScope(() => applyOf(1).begin(id));
+    await f.sql(
+      `update "order_stock_settlement_items" set "state" = 'skipped' where "settlement_id" = ? and "order_id" = any(?::uuid[])`,
+      [id, `{${orders.join(',')}}`],
+    );
+    await f.sql(`update "order_stock_settlements" set "last_progress_at" = ? where "id" = ?`, [LONG_AGO, id]);
+
+    // What the finish found when it began: the moment before the Command after which it is finished.
+    let atFinish: Date | null | undefined;
+    const bus = (h.container.cradle as Record<string, unknown>)['commandBus'] as CommandBus;
+    const commandBus = {
+      run: async (command: Parameters<CommandBus['run']>[0]) => {
+        const at = await progressAt(id);
+        const result = await bus.run(command);
+        if (atFinish === undefined && (await settlement(id)).status === 'finished') atFinish = at;
+        return result;
+      },
+    } as unknown as CommandBus;
+    const before = Date.now();
+    await inScope(() => applyOf(1, { commandBus }).apply(id));
+    expect((await settlement(id)).status).toBe('finished');
+    expect(atFinish, 'the moment the finish began').toBeInstanceOf(Date);
+    expect(atFinish!.getTime()).toBeGreaterThanOrEqual(before - 1000);
   });
 
   it('races a live cancel, a live consume and a stock file on the same rows without taking anything twice or deadlocking', async () => {

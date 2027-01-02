@@ -61,6 +61,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `open-low-stock` | `/inventory/low-stock` | `inventory:read` |
 | `open-stock-notifications` | `/inventory/notifications` | `inventory:read` |
 | `open-warehouses` | `/warehouses` | `inventory:read` |
+| `stock-settlement` | `/orders/stock-settlement` | `inventory:write` |
 
 ## Settings
 

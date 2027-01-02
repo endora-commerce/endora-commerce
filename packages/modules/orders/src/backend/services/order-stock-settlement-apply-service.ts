@@ -3,6 +3,8 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import {
   makeApplyStockSettlementBatchCommand,
+  makeClearStockSettlementErrorCommand,
+  makeRecordStockSettlementProgressCommand,
   makeFinishStockSettlementApplyCommand,
   makeRecordStockSettlementErrorCommand,
   makeAnnounceStockSettlementCommand,
@@ -118,6 +120,11 @@ export class OrderStockSettlementApplyService {
       if ('recorded' in started && started.status !== 'applying') {
         return started.status === 'finished' ? this.announce(settlementId) : { refused: 'not_previewed', settlementId, status: started.status };
       }
+    } else if (first.lastError) {
+      // Issue #3964 — this run carries on after a failed batch: the failure is no longer what the
+      // screen shows. Cleared here, by the run, so that a start whose job was never queued keeps it;
+      // and only while it is the failure read, so that one a run still alive recorded since is kept.
+      await this.deps.commandBus.run(makeClearStockSettlementErrorCommand(settlementId, first.lastError));
     }
 
     const sentCodes = await this.deps.stockSettings.sentStatusCodes();
@@ -131,6 +138,9 @@ export class OrderStockSettlementApplyService {
 
       const orderIds = await this.nextBatch(em, settlementId);
       if (orderIds.length === 0) {
+        // Issue #3964 — the finish counts every item and writes only at its end: it starts from a moment
+        // recorded now, so that a long finish is not taken for a stall.
+        await this.deps.commandBus.run(makeRecordStockSettlementProgressCommand(settlementId, 'applying'));
         await this.deps.commandBus.run(makeFinishStockSettlementApplyCommand(settlementId));
         continue;
       }
