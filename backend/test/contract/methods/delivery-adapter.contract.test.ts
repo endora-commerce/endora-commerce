@@ -70,7 +70,7 @@ describe('Delivery-method adapter framework — routes', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('rejects an invalid statusOnSuccess reference (400) — T055', async () => {
+  it('rejects an invalid statusOnSuccess reference with a 422 field error — T055, #3976', async () => {
     const res = await h.app.inject({
       method: 'PUT',
       url: '/api/v1/admin/delivery-methods/in_person_pickup',
@@ -83,7 +83,10 @@ describe('Delivery-method adapter framework — routes', () => {
         statusOnSuccess: 'not_a_real_status',
       },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode, res.body).toBe(422);
+    expect((res.json() as { error: { details: Array<{ path: string }> } }).error.details.map((d) => d.path)).toEqual([
+      'statusOnSuccess',
+    ]);
   });
 
   it('persists valid status mappings on the seeded (adapter-backed) method', async () => {

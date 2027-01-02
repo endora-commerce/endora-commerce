@@ -17,6 +17,7 @@ import {
 } from '../../../../packages/modules/payments/src/backend/services/receive-payment-handler.js';
 import { seedCreditLimitWithActiveReservation, SEED_CREDIT_LIMIT_ORDER_ID } from '../../helpers/seed-credit-limit.js';
 import type { OrderPaymentStatusApplyPort, OrderPaymentSettlementEffectsPort } from '../../../../packages/modules/orders/src/ports/index.js';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import { PaymentService } from '../../../../packages/modules/payments/src/backend/services/payment-service.js';
 import { CreditLimitReservation, PaymentMethod, Order, Payment, type PaymentMethodRow } from '../../helpers/package-entities.js';
 
@@ -120,7 +121,11 @@ describe('ReceivePaymentHandler', () => {
    * port answers for every order.
    */
   const paymentService = (): PaymentService =>
-    new PaymentService(h.em, h.container.resolve<OrderReadPort>('orderReadPort'));
+    new PaymentService(
+      h.em,
+      h.container.resolve<OrderReadPort>('orderReadPort'),
+      h.container.resolve<OrderPaymentStatusLockPort>('orderPaymentStatusLockPort'),
+    );
 
   beforeAll(async () => {
     h = await setupBackendServer();

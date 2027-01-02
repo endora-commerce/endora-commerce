@@ -117,10 +117,9 @@ export type AddressSnapshot = z.infer<typeof addressSnapshotSchema>;
 
 /**
  * Default order lifecycle statuses (feature 038). The lifecycle is now
- * admin-configurable; this enum is the seeded default set and the fallback the
- * `EnumOrderStatusRegistry` validates payment/shipping `statusOn*` references
- * against. Runtime-added statuses are validated against the configurable graph,
- * not this enum.
+ * admin-configurable; this enum is the seeded default set. What a status
+ * reference is validated against is the configured graph
+ * (`OrderReadPort.listStatusDefinitions`, issue #3976), never this enum.
  */
 export const orderStatusSchema = z.enum([
   'new',

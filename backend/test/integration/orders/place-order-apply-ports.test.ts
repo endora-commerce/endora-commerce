@@ -23,7 +23,6 @@ import {
 
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
 
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 
@@ -73,7 +72,6 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
       neighbours: { ...orderServiceNeighbours(h.em), ...over },
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
     });
   }
 

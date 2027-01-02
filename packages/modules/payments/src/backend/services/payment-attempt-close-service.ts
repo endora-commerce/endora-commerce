@@ -1,5 +1,5 @@
 import { LockMode } from '@mikro-orm/core';
-import { ERROR_CODES, isUuidShape, type OrderReadPort, type PaymentMethodReadPort, type PaymentReadPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, isUuidShape, settlementMismatchesOf, type OrderReadPort, type PaymentMethodReadPort, type PaymentReadPort } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
@@ -45,7 +45,20 @@ export class PaymentAttemptCloseService {
     return this.deps.commandBus().run(this.#command(orderId, paymentId));
   }
 
-  #command(orderId: string, paymentId: string): Command<Payment> {
+  /**
+   * Issue #3886 — ends the attempt a return made outdated, because the buyer starts one for the lower
+   * amount. Its caller has checked that the order is the buyer's. Money the provider reported for the
+   * attempt in the meantime keeps it open: it may be the buyer's payment.
+   */
+  async closeOutdated(orderId: string, paymentId: string): Promise<void> {
+    await this.deps.commandBus().run(
+      this.#command(orderId, paymentId, (payment) => {
+        if (settlementMismatchesOf(payment.providerDetails).length > 0) throw amountLowered();
+      }),
+    );
+  }
+
+  #command(orderId: string, paymentId: string, assertClosable?: (payment: Payment) => void): Command<Payment> {
     return {
       action: PAYMENT_ATTEMPT_CLOSE_ACTION,
       objectType: 'order',
@@ -66,6 +79,7 @@ export class PaymentAttemptCloseService {
             { orderId, paymentId, status: payment.status },
           );
         }
+        assertClosable?.(payment);
         payment.status = 'failed';
         payment.closedAt = new Date();
         await em.flush();
@@ -79,5 +93,26 @@ export class PaymentAttemptCloseService {
   }
 }
 
+/** Issue #3757 — a return lowered what is left to pay, and the rest cannot be taken online. */
+export const amountLowered = (): HttpError =>
+  new HttpError(
+    409,
+    paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
+    'A return lowered what is left to pay for this order, and the rest cannot be paid online.',
+  );
+/** The money term of both retries: nothing is left for the buyer to pay. */
+export const notDue = (): HttpError =>
+  new HttpError(409, paymentsErrorCodes.PAYMENT_NOT_DUE, 'This order is not awaiting payment.');
+/** Issue #3886 — the operator's retry leaves an open attempt of another amount to the operator. */
+export const openAttemptOfAnotherAmount = (orderId: string, paymentId: string): HttpError =>
+  new HttpError(
+    409,
+    paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
+    'An open attempt still asks for the amount before the return. Close it first.',
+    { code: 'close_first', orderId, paymentId },
+  );
+/** Issue #3886 — what is left to pay is not what the payment was being started for. */
+export const amountChanged = (): HttpError =>
+  new HttpError(409, paymentsErrorCodes.PAYMENT_AMOUNT_CHANGED, 'The amount to pay has changed, so no payment was started.');
 const orderNotFound = (): HttpError => new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
 const paymentNotFound = (): HttpError => new HttpError(404, ERROR_CODES.NOT_FOUND, 'The order has no such payment.');

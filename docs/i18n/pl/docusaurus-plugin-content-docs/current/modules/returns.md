@@ -1047,9 +1047,8 @@ zmieniają się.
   formularza a końcem rozliczenia, nic nie jest rozliczane: `409 RETURN_PAYMENT_RECORDED`, a operator
   rozlicza sprawę ponownie jak przy opłaconym zamówieniu. Sprawa już rozliczona zachowuje swój wynik,
   a późniejszy zwrot tego samego zamówienia jest wypłacany.
-- **Reszty nie można zapłacić online.** Nowa płatność online objęłaby pełną sumę, więc *Zapłać
-  ponownie* nie jest dostępne, a `payments` jej odmawia (`PAYMENT_AMOUNT_LOWERED`); sklep uzgadnia z
-  klientem, jak zapłacić resztę. Płatność otwarta przed rozliczeniem może jeszcze objąć pełną sumę.
+- **Resztę można zapłacić online**, gdy bramka przyjmuje niższą kwotę: zob. [Zapłata reszty po
+  zwrocie](payments.md#paying-the-rest). W przeciwnym razie sklep uzgadnia z klientem, jak ją zapłacić. Płatność otwarta przed rozliczeniem może jeszcze objąć pełną sumę.
   Strona zamówienia mówi wtedy, ile klient zapłacił i ile mu się należy, według kwoty samej płatności, i tam
   zapisujesz, że różnicę oddano (zob. [Kwota do zapłaty po
   zwrocie](orders.md#the-amount-to-pay-after-a-return)). Strona sprawy mówi tylko, że klientowi należy się

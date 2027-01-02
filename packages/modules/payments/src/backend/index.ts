@@ -179,7 +179,11 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(
         ({ emFactory }: PaymentsCradle) =>
-          new PaymentService(emFactory, lazyPort<OrderReadPort>(ctx, 'orderReadPort')),
+          new PaymentService(
+            emFactory,
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
+          ),
       )
       .singleton(),
   );
@@ -209,6 +213,7 @@ export function registerModule(ctx: ModuleContext): void {
             // singleton is a gate that keeps answering after an operator
             // switches the owner off.
             paymentService: lazyPort<PaymentService>(ctx, 'paymentService'),
+            attemptClose: lazyPort<PaymentAttemptCloseService>(ctx, 'paymentAttemptCloseService'),
             paymentAdapterRegistry: () =>
               ctx.cradle<PaymentsCradle>().paymentAdapterRegistry,
             // No `catch` around the port call, for the reason `orders` and
@@ -507,6 +512,7 @@ export function registerModule(ctx: ModuleContext): void {
         refundAnomalyNotifier,
       ),
       attemptClose: ctx.cradle<PaymentsCradle>().paymentAttemptCloseService,
+      retryService: ctx.cradle<PaymentsCradle>().paymentRetryService,
       paymentMethodRead: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
     });
     await registerPaymentsCustomerRoutes(app, {

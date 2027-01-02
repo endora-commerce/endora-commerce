@@ -23,6 +23,8 @@ export const paymentsErrorCodes = defineModuleErrorCodes([
   'PAYMENT_ORDER_CLOSED',
   // Issue #3757 — settled returns lowered what is left to pay.
   'PAYMENT_AMOUNT_LOWERED',
+  // Issue #3886 — what is left to pay changed while the payment was being started.
+  'PAYMENT_AMOUNT_CHANGED',
   'PAYMENT_ADAPTER_UNAVAILABLE',
   // Issue #630 (#86) — a payment whose own state refuses the request, at the
   // admin retry (`PaymentService.openRetry`) and the `receive_payment` ingress.
@@ -212,7 +214,9 @@ export const manifest = defineModuleManifest({
   errorCodes: [
     { code: paymentsErrorCodes.PAYMENT_NOT_DUE },
     { code: paymentsErrorCodes.PAYMENT_ORDER_CLOSED },
-    { code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED },
+    // The token is the operator's retry, which never ends an open attempt by itself (issue #3886).
+    { code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED, tokens: ['close_first'] },
+    { code: paymentsErrorCodes.PAYMENT_AMOUNT_CHANGED },
     { code: paymentsErrorCodes.PAYMENT_ADAPTER_UNAVAILABLE },
     // Issue #630 (#86) — the payment's own state refuses the request; they were
     // `409 VALIDATION_FAILED` with an English literal. A retry of a paid order

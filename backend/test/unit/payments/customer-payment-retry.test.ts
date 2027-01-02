@@ -11,6 +11,7 @@ import {
   type StartPaymentResult,
 } from '@endora-commerce/contracts';
 import { paymentsErrorCodes } from '@endora-commerce/mod-payments';
+import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import { PaymentRetryService } from '../../../../packages/modules/payments/src/backend/services/payment-retry-service.js';
 import type { PaymentService } from '../../../../packages/modules/payments/src/backend/services/payment-service.js';
@@ -110,6 +111,9 @@ function build(over: {
   adapter?: PaymentAdapter | undefined;
   /** Issue #3757 — what settled returns left to pay. */
   amountDue?: OrderAmountDue;
+  /** The attempts the order has. */
+  attempts?: Payment[];
+  closeOutdated?: (orderId: string, paymentId: string) => Promise<void>;
   assertCanTransact?: (organizationId: string) => Promise<void>;
   /** What the configured graph says about the order's status (feature 085 D). */
   terminal?: boolean | null;
@@ -117,11 +121,12 @@ function build(over: {
   const failAttempt = over.failAttempt ?? vi.fn(async () => undefined);
   const keepGatewayUrl = over.keepGatewayUrl ?? vi.fn(async () => undefined);
   const warn = vi.fn();
+  const closeOutdated = over.closeOutdated ?? vi.fn(async () => undefined);
   const paymentService = {
     openRetry: over.openRetry ?? (async () => ({ payment: attempt(), opened: true })),
     failAttempt,
     keepGatewayUrl,
-    listForOrder: async () => [],
+    listForOrder: async () => over.attempts ?? [],
   } as unknown as PaymentService;
   const service = new PaymentRetryService({
     log: { warn },
@@ -130,10 +135,12 @@ function build(over: {
     orderRead: {
       findById: async () => ('order' in over ? over.order : orderRecord()) ?? null,
       isTerminal: async () => ('terminal' in over ? (over.terminal ?? null) : false),
+      findStatusDefinition: async (code: string) => ({ code, name: {}, defaultName: code }),
     } as unknown as OrderReadPort,
     orderAmountDue: { findByOrderId: async () => over.amountDue ?? null },
     customerAccountRead: buyerRead,
     paymentService,
+    attemptClose: { closeOutdated },
     paymentAdapterRegistry: () =>
       registryWith('adapter' in over ? over.adapter : adapterReturning({ kind: 'none' })),
     assertOrganizationCanTransact: over.assertCanTransact ?? (async () => undefined),
@@ -147,6 +154,41 @@ describe('customer payment retry (#264)', () => {
     await expect(
       service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER }),
     ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('opens an attempt for what is left when a second press closed the outdated one first (#3886)', async () => {
+    const openRetry = vi.fn(async () => ({ payment: attempt({ amount: '200.00' }), opened: false }));
+    const closeOutdated = vi.fn(async () => {
+      throw new HttpError(409, paymentsErrorCodes.PAYMENT_ATTEMPT_ENDED, 'ended');
+    });
+    const { service } = build({
+      amountDue: { lowered: 100, due: 200 },
+      attempts: [attempt({ id: 'outdated', amount: '300.00' })],
+      adapter: { ...adapterReturning({ kind: 'none' }), takesAmountDue: true },
+      closeOutdated,
+      openRetry,
+    });
+    expect(await service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER })).toMatchObject({ opened: false });
+    expect(closeOutdated).toHaveBeenCalledWith(ORDER_ID, 'outdated');
+    const [, terms] = openRetry.mock.calls[0] as unknown as [string, { amountDue: () => Promise<number | null> }];
+    await expect(terms.amountDue()).resolves.toBe(200);
+  });
+
+  it('opens no attempt when the outdated one cannot be closed (#3886)', async () => {
+    const openRetry = vi.fn();
+    const { service } = build({
+      amountDue: { lowered: 100, due: 200 },
+      attempts: [attempt({ amount: '300.00' })],
+      adapter: { ...adapterReturning({ kind: 'none' }), takesAmountDue: true },
+      closeOutdated: async () => {
+        throw new HttpError(409, paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED, 'reported meanwhile');
+      },
+      openRetry,
+    });
+    await expect(service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER })).rejects.toMatchObject({
+      code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
+    });
+    expect(openRetry).not.toHaveBeenCalled();
   });
 
   it('opens no attempt of the full total once a return lowered what is left to pay (#3757)', async () => {

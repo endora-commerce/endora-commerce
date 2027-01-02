@@ -57,6 +57,34 @@ zmiany statusu płatności w panelu administracyjnym przechodzą przez
 Ponowienie płatności przez kupującego (`POST /api/v1/orders/:orderId/payments/retry`) to trasa
 klienta i jest autoryzowane przez `requireCustomer`, a nie przez uprawnienie.
 
+### Zapłata reszty po zwrocie {#paying-the-rest}
+
+Zwrot nieopłaconego zamówienia obniża kwotę do zapłaty. Nowa próba płatności obejmuje wtedy tę
+kwotę, u kupującego i u operatora. Sklep pokazuje ją na przycisku (*Zapłać 120,00 zł*), a pole
+`restPayableOnline` w odpowiedzi zamówienia dla kupującego mówi, czy przycisk jest dostępny.
+Potrzebne są wszystkie te warunki:
+
+- zamówienie *oczekuje na płatność* albo płatność się *nie powiodła*, a złożyło je konto, które pyta;
+- zamówienie nie jest anulowane. Żaden inny status nie przeszkadza, także *Zakończone* i dodany przez Ciebie
+  status końcowy, bo towar zwraca się dopiero wtedy;
+- adapter bramki deklaruje `takesAmountDue` (zob. [Metody
+  płatności](payment_methods.md#taking-the-rest));
+- dostawca nie zgłosił dla zamówienia pieniędzy, których nie zaksięgowano. Taką wpłatę najpierw
+  sprawdź u dostawcy: może pochodzić od klienta.
+
+W pozostałych przypadkach ponowienie zwraca `409 PAYMENT_AMOUNT_LOWERED`, a sklep prosi klienta o
+kontakt z Tobą. Gdy nie ma już nic do zapłaty, zwraca `409 PAYMENT_NOT_DUE`.
+
+Kwota jest odczytywana ponownie przy zablokowanym zamówieniu, więc zwrot rozliczony w tej samej
+chwili też się liczy. Żądanie może zawierać `shownAmount`, czyli kwotę z przycisku. Gdy do zapłaty
+jest więcej albo kwota zmieniła się w inny sposób, który trzeba sprawdzić, odpowiedzią jest
+`409 PAYMENT_AMOUNT_CHANGED`, a płatność się nie rozpoczyna.
+
+Otwartą próbę na inną kwotę zamyka naciśnięcie przycisku przez kupującego, tak samo jak robi to
+operator, a dziennik audytu wskazuje kupującego. Platforma nie może wycofać strony, którą bramka już
+otworzyła, więc klient może tam jeszcze zapłacić. Taka płatność jest zapisywana, a zamówienie mówi,
+ile należy się klientowi. Ponowienie przez operatora nigdy samo nie zamyka próby: prosi, aby najpierw ją zamknąć.
+
 ### Powrót do rozpoczętej płatności
 
 Dopóki próba jest otwarta, ponowienie przez kupującego niczego nie rozpoczyna w bramce. Zwraca
@@ -68,8 +96,8 @@ decyduje bramka.
 
 - Adres dostaje tylko kupujący, który może rozpocząć nową próbę, po tych samych sprawdzeniach. Nie
   ma go w odpowiedziach panelu, zdarzeniach, dzienniku audytu ani logach.
-- Gdy zwrot obniżył kwotę do zapłaty, ponowienie jest odrzucane z kodem `PAYMENT_AMOUNT_LOWERED`,
-  więc kupujący nie trafia na stronę, która żąda pierwotnej kwoty.
+- Gdy zwrot obniżył kwotę do zapłaty, kupujący nie wraca na stronę, która żąda pierwotnej kwoty:
+  zob. wyżej.
 - `nextAction.kind = 'none'` przy `opened: false` oznacza, że adres nie jest znany: próbę rozpoczęto
   przed tym wydaniem, rozpoczął ją operator albo adapter nie zwraca adresu. Sklep prosi wtedy
   kupującego o dokończenie płatności na otwartej jeszcze stronie albo o kontakt.
@@ -128,7 +156,7 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | `PAYMENT_ATTEMPT_NOT_AT_GATEWAY` | `409` | operator zamyka próbę metody bez bramki, na przykład przelewu | `orderId`, `paymentId` |
 | `PAYMENT_REFUNDED` | `409` | ponowienie płatności zwróconej w całości lub w części | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | ponowienie płatności zamówienia rozliczanego poza bramką (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty (zgłoszenie #3757): próba obejmuje pełną sumę zamówienia | — |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty, gdy reszty [nie można zapłacić online](#paying-the-rest) | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency`, a gdy zmieściłby się bez zwrotów, których nic nie potwierdza, także `unconfirmedKeys` |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
 | `PAYMENT_REFUND_REPORTED_AGAIN` | `409` | oznaczenie [zwrotu do sprawdzenia](#refund-anomalies) jako sprawdzonego z `seenCount` mniejszym niż liczba jednakowych zgłoszeń; bez `seenCount` nic nie jest porównywane | `seen`, `current` |

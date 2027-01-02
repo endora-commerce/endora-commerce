@@ -60,6 +60,14 @@ export const paymentRetryNextActionSchema = z.discriminatedUnion('kind', [
 export type PaymentRetryNextAction = z.infer<typeof paymentRetryNextActionSchema>;
 
 /**
+ * The body of `POST /api/v1/orders/:orderId/payments/retry`, all of it optional. `shownAmount` is the
+ * amount on the button the buyer pressed: a payment of more than that is refused with
+ * `PAYMENT_AMOUNT_CHANGED` (issue #3886).
+ */
+export const paymentRetryRequestSchema = z.object({ shownAmount: z.number().finite().nonnegative().optional() });
+export type PaymentRetryRequest = z.infer<typeof paymentRetryRequestSchema>;
+
+/**
  * The reply to `POST /api/v1/orders/:orderId/payments/retry` (issue #264).
  *
  * `opened` is the difference between the two things the buyer's click can
@@ -433,6 +441,44 @@ export function refundAnomaliesOf(providerDetails: Record<string, unknown> | nul
       seen.add(id);
       return { ...entry, id };
     });
+}
+
+/** What decides whether the rest of an order, lowered by a return, can be paid online (issue #3886). */
+export interface RestPayableOnlineInput {
+  readonly paymentStatus: string;
+  /** See {@link isOrderOverForPayment}. */
+  readonly orderOver: boolean;
+  readonly methodKind: string | null | undefined;
+  readonly due: number;
+  /** `PaymentAdapter.takesAmountDue` of the order's method, `undefined` without an adapter. */
+  readonly takesAmountDue: boolean | undefined;
+  /** Money a provider reported for the order that was not booked: see {@link unmatchedPaymentsOf}. */
+  readonly hasUnmatchedPayments: boolean;
+}
+
+/**
+ * Whether an order takes no payment of its rest any more: it is cancelled, which alone releases the
+ * stock and the credit, or its status has no definition (`OrderReadPort.findStatusDefinition`). Every
+ * other status leaves it owed, a final one of the shop's own as well as *completed*: goods come back
+ * after an order is done.
+ */
+export function isOrderOverForPayment(definition: { readonly code: string } | null): boolean {
+  return definition === null || definition.code === 'cancelled';
+}
+
+/**
+ * The one rule behind the buyer's capability on the order reply and the refusal of the retry, so a
+ * button is never shown that the platform then refuses.
+ */
+export function isRestPayableOnline(input: RestPayableOnlineInput): boolean {
+  return (
+    (input.paymentStatus === 'awaiting_payment' || input.paymentStatus === 'failed') &&
+    !input.orderOver &&
+    input.methodKind === 'gateway' &&
+    input.due > 0 &&
+    input.takesAmountDue === true &&
+    !input.hasUnmatchedPayments
+  );
 }
 
 export interface ReceivePaymentResult {

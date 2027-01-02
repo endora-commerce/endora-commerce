@@ -5,7 +5,6 @@ import { EventBus } from '@endora-commerce/platform/events';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { Cart } from '../../../../packages/modules/carts/dist/backend/entities/cart.entity.js';
 import { CartConversionService } from '../../../../packages/modules/carts/dist/backend/services/cart-conversion-service.js';
@@ -65,7 +64,6 @@ describe('placeOrder — a cart changed meanwhile', () => {
       neighbours: orderServiceNeighbours(h.em),
       paymentAdapters: () => registry,
       resolveTaxRate: async () => 0.23,
-      orderStatusRegistry: () => new EnumOrderStatusRegistry(),
     });
     return service.placeOrder(
       { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID },
