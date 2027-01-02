@@ -86,11 +86,11 @@ export class NewsletterErasureService {
    */
   async eraseInPass(
     customerAccountId: string,
-    pass: Pick<NewsletterErasureServiceDeps, 'links' | 'proofs'> & { readonly sendsNotices: boolean },
+    pass: Pick<NewsletterErasureServiceDeps, 'links' | 'proofs'>,
   ): Promise<number> {
     try {
       const result = await this.#run(customerAccountId, pass);
-      if (pass.sendsNotices) await this.deps.notices.queue(result.noticeIds);
+      await this.deps.notices.queue(result.noticeIds);
       return result.deletedSubscribers;
     } catch (error) {
       rethrowIfModuleDisabled(error);

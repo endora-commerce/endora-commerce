@@ -23,28 +23,26 @@ function harness(run: () => Promise<unknown>) {
     proofs,
     notices,
   });
-  return { notices, erase: (sendsNotices: boolean) => service.eraseInPass(ACCOUNT, { links, proofs, sendsNotices }) };
+  return { notices, erase: () => service.eraseInPass(ACCOUNT, { links, proofs }) };
 }
 
 describe('newsletter — one account of the erasure pass (#3755, #3915)', () => {
-  it('queues its notices while the module is on, and leaves them to the daily tick while it is off', async () => {
+  it('queues its notices and sends none itself', async () => {
     const { erase, notices } = harness(async () => ({ deletedSubscribers: 2, deletedConsentRecords: 1, noticeIds: ['n1'] }));
-    await expect(erase(false)).resolves.toBe(2);
-    expect(notices.queue).not.toHaveBeenCalled();
-    await expect(erase(true)).resolves.toBe(2);
+    await expect(erase()).resolves.toBe(2);
     expect(notices.queue).toHaveBeenCalledWith(['n1']);
     expect(notices.dispatch).not.toHaveBeenCalled();
   });
 
   it('fails with a code and without the address', async () => {
     const { erase } = harness(() => Promise.reject(Object.assign(new Error(`duplicate key (email)=(${EMAIL})`), { code: '23505' })));
-    const error = await erase(true).catch((caught: unknown) => caught as Error);
+    const error = await erase().catch((caught: unknown) => caught as Error);
     expect(String(error)).toContain('23505');
     expect(String(error)).not.toContain(EMAIL);
   });
 
   it('hands on that the module was switched off meanwhile', async () => {
     const { erase } = harness(() => Promise.reject(new ModuleDisabledError('newsletter')));
-    await expect(erase(true)).rejects.toBeInstanceOf(ModuleDisabledError);
+    await expect(erase()).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });

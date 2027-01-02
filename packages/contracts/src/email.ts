@@ -167,7 +167,8 @@ export interface EmailSentAbout {
  *
  * Each record it changed gets one `email_delivery.anonymized` audit entry, with a null actor and no
  * payload. Answers how many records it changed; idempotent, since a changed record holds no address. The
- * sender calls it once the message has reached its last state — sent, or given up.
+ * sender calls it once the message has reached its last state — sent, or given up. Called by a module's
+ * erasure pass, it takes only message ids that begin with that module's id and a hyphen.
  *
  * **Owner off:** there is no such state. `email` declares `activation.nonDeactivatable`, which is why this
  * name is an ordinary `ctx.di.register`.

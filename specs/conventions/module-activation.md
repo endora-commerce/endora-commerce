@@ -242,7 +242,7 @@ live, or deleted and still restorable, is never handed over. Nor is one that has
 unless the pass declares `erasesAccountsWithoutRecord: true`: nothing in the product deletes an
 account's row, so a missing one means an import or a partial restore, and an erasure cannot be undone.
 Declare it only where the rows mean nothing without the account; `customer_accounts` is then asked for
-that very id, and an error leaves it for the next run. A failure of one account or one pass is logged and the others go on. What the module owes:
+that very id, and an error leaves it for the next run. A failure of one account or one pass is logged, by its code and never by its text, which can quote an address, and the others go on. What the module owes:
 
 - `accounts` offers **every** account whose data the module still holds, not only those it was told
   about, and `erase` is safe to repeat. It pages in the query, by the account's id or by a cursor of its
@@ -251,6 +251,9 @@ that very id, and an error leaves it for the next run. A failure of one account 
   period, a guest's record or a stale upload stays with the module's own clock and waits until the
   module is on;
 - it writes through the module's own declared erasure Commands, sends nothing and queues nothing;
+- what it wrote for work of its own that waits while it is off, and that holds a customer's data (a
+  queued message with an address), goes in `clearWaiting`, which runs after the accounts only while the
+  module is off; `hasWork` answers for it too;
 - the manifest declares it, as the next paragraphs say, and its off-state test runs the daily job with
   the module off: the anonymised customer's data goes, a live customer's stays, nothing else is written.
 

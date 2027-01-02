@@ -501,7 +501,8 @@ e-mailowych* w module Konta klientów).
   *E-mailach transakcyjnych*; wyłączyć go nie można.
 - **Wiadomość nie zostawia adresu.** Czeka w kolejce wiadomości newslettera tylko do wysłania albo do
   rezygnacji z wysyłki; potem znika stamtąd, a jej wpisy w dzienniku dostarczeń e-maili nie zachowują
-  adresu, tematu ani treści błędu.
+  adresu, tematu ani treści błędu. Gdy newsletter jest wyłączony, nic nie jest wysyłane: subskrybent usunięty
+  w tym czasie nie dostaje wiadomości, a wiadomości, które jeszcze czekają, usuwa codzienne zadanie.
 
 Usunięcie przez operatora subskrybenta, którego konto klienta nadal istnieje, zachowuje dowód tylko zgód
 subskrybenta; własne zgody konta zostają na koncie.

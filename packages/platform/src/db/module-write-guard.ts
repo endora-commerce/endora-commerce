@@ -26,8 +26,8 @@ import { sqlWriteTargets, unaccountedStatement, type SqlWriteTarget } from './sq
 export interface ErasureCaller {
   /** The module whose pass it is. */
   readonly moduleId: string;
-  /** The account being erased, which the platform has checked. */
-  readonly customerAccountId: string;
+  /** The account being erased, which the platform has checked; `null` in `clearWaiting`, which belongs to none. */
+  readonly customerAccountId: string | null;
 }
 
 interface Guarded {

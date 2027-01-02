@@ -283,7 +283,7 @@ export const manifest = defineModuleManifest({
    */
   erasureActions: ['newsletter_subscriber.erase_for_account'],
   // Issue #3915 — the erasure pass asks whether another account has verified an address since.
-  erasurePorts: { uses: ['consentProofArchivePort', 'customerAccountReadPort'] },
+  erasurePorts: { uses: ['consentProofArchivePort', 'customerAccountReadPort', 'emailDeliveryMessageErasurePort'] },
   /**
    * Feature 163 (US7, FR-029, research R-17) — the sign-up block that
    * subscribes through this module. Declared here, by the module whose data it
