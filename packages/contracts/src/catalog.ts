@@ -4272,6 +4272,10 @@ export interface CatalogProductCommandPort {
    * `integration` mode — a key another product holds is reported in `urlKeys`, a redirect is
    * never taken over (FR-093). Allowlist: `integrationWritableField`.
    *
+   * A `urlKey` cell may name a channel the product is not on yet (issue #4033), so that a product
+   * whose key is taken there gets one of its own first and then joins. Every other cell of such a
+   * channel is refused `SCOPE_INVALID`.
+   *
    * The call itself is refused — nothing written — with `404 PRODUCT_NOT_FOUND` for an unknown
    * or deleted product, and `422 VALIDATION_FAILED` `details.field = 'cells'` for more than
    * `PRODUCT_SCOPED_WRITE_CELLS_MAX` cells or the same (field, scope) twice.
