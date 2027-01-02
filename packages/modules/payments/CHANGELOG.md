@@ -1,5 +1,15 @@
 # @endora-commerce/mod-payments
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/email-components@0.118.1
+  - @endora-commerce/mod-orders@0.118.1
+  - @endora-commerce/platform@0.118.1
+
 ## 0.118.0
 
 ### Minor Changes
