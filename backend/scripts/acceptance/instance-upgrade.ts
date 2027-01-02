@@ -75,6 +75,8 @@ import { armExitWatchdog, stopProcessGroup, trackProcessGroup } from './process-
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const UPSTREAM = 'https://registry.npmjs.org';
 const FRONT_DOOR = 'create-endora-commerce';
+/** The first release whose `endora upgrade` installs with `--no-frozen-lockfile`. */
+const UPGRADES_IN_A_PIPELINE = '0.119.0';
 const INSTALL_TIMEOUT_MS = 40 * 60_000;
 const BOOT_TIMEOUT_MS = 5 * 60_000;
 
@@ -174,9 +176,14 @@ async function main(): Promise<number> {
       `${Object.entries(answers).map(([name, value]) => `${name}=${value}`).join('\n')}\n`,
       'utf8',
     );
-    // A client types this in a terminal. Under `CI` pnpm refuses to change a lockfile, which is
-    // what an upgrade does.
-    const { CI: _ci, ...env } = strangerEnvironment(registry.url, scratch);
+    // In a pipeline pnpm refuses to change a lockfile, which is what an upgrade does. The CLI says
+    // otherwise itself since UPGRADES_IN_A_PIPELINE, so from there on this runs as in one. An
+    // earlier release is upgraded as the upgrade page says: with `CI=false`. To leave `CI` out is
+    // not enough, for pnpm also knows a pipeline by `GITHUB_ACTIONS` and others.
+    const env = {
+      ...strangerEnvironment(registry.url, scratch),
+      CI: compareVersions(from, UPGRADES_IN_A_PIPELINE) < 0 ? 'false' : 'true',
+    };
 
     // ── the instance a client has: the published release, from npmjs ───────
     const choices = ['--yes', `${FRONT_DOOR}@${from}`, 'shop', '--non-interactive', '--no-storefront', '--no-services', '--no-demo'];

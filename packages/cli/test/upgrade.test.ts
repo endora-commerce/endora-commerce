@@ -370,17 +370,17 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
     expect(read(join(t.storefront, 'pnpm-lock.yaml'))).not.toContain('@0.1.0');
 
     expect(runner.ran.map((step) => [step.id, step.bin, step.argv.join(' '), step.cwd])).toEqual([
-      ['install', 'pnpm', 'install', t.instance],
+      ['install', 'pnpm', 'install --no-frozen-lockfile', t.instance],
       // Handed to the CLI the install just put there (#1848): it re-renders the wiring
       // with its own template, then runs `setup`.
       ['setup', 'pnpm', 'exec endora upgrade --finish', t.instance],
-      ['storefront-install', 'pnpm', 'install', t.storefront],
+      ['storefront-install', 'pnpm', 'install --no-frozen-lockfile', t.storefront],
     ]);
     // FR-006: each is printed before it runs, as a person types it.
     const printed = result.lines.join('\n');
-    expect(printed).toContain('[1/3] pnpm install');
+    expect(printed).toContain('[1/3] pnpm install --no-frozen-lockfile');
     expect(printed).toContain('[2/3] pnpm exec endora upgrade --finish');
-    expect(printed).toContain(`[3/3] pnpm install   # in ${t.storefront}`);
+    expect(printed).toContain(`[3/3] pnpm install --no-frozen-lockfile   # in ${t.storefront}`);
     expect(printed).toContain(`${SCOPE}mod-inpost ^0.10.0 — not part of this release`);
   });
 
@@ -417,7 +417,7 @@ describe('runUpgrade — moves the release, installs, runs `setup` (FR-001, FR-0
       'pnpm exec endora upgrade --finish failed (exit 70). Remaining steps, in order:',
     );
     expect(printed).toContain(`cd ${t.instance} && pnpm exec endora upgrade --finish`);
-    expect(printed).toContain(`cd ${t.storefront} && pnpm install`);
+    expect(printed).toContain(`cd ${t.storefront} && pnpm install --no-frozen-lockfile`);
   });
 
   it('`--no-storefront` leaves the storefront exactly as it was', async () => {
@@ -878,7 +878,7 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
       write(join(t.instance, 'pnpm-lock.yaml'), stale);
       const { result, ran } = finish(t, moved);
       expect((await result).exitCode).toBe(0);
-      expect(ran).toEqual(['pnpm install', 'pnpm run setup']);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile', 'pnpm run setup']);
     });
 
     it('stops before the build and the migrations when the old version is still there', async () => {
@@ -887,7 +887,7 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
       const { result, ran } = finish(t, stale);
       const { exitCode, lines } = await result;
       expect(exitCode).toBe(1);
-      expect(ran).toEqual(['pnpm install']);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile']);
       expect(lines.join('\n')).toContain("run `pnpm pkg set \"dependencies.web-push=^4\"`, then `pnpm exec endora upgrade --finish`");
       expect(lines.join('\n')).toContain('the database is as it was');
     });
@@ -915,10 +915,10 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
         });
       expect((await again()).exitCode).toBe(1);
       expect((await again()).exitCode).toBe(1);
-      expect(ran).toEqual(['pnpm install', 'pnpm install']);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile', 'pnpm install --no-frozen-lockfile']);
       registryUp = true;
       expect((await again()).exitCode).toBe(0);
-      expect(ran.slice(2)).toEqual(['pnpm install', 'pnpm run setup']);
+      expect(ran.slice(2)).toEqual(['pnpm install --no-frozen-lockfile', 'pnpm run setup']);
     });
 
     it('judges what is installed, not only what the lockfile asks for', async () => {
@@ -928,7 +928,7 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
       const { result, ran } = finish(t, moved);
       // This install answers 0 and changes nothing that is installed.
       expect((await result).exitCode).toBe(1);
-      expect(ran).toEqual(['pnpm install']);
+      expect(ran).toEqual(['pnpm install --no-frozen-lockfile']);
     });
 
     it('names an entry that holds the library back instead of a command that would not help', async () => {

@@ -73,6 +73,7 @@ import {
   rewriteRange,
 } from '../lib/release-index.js';
 import { askedPeers, lockedPackages, stalePeers, type LockedPackage, type PeerRanges, type StalePeer } from '../lib/lockfile-peers.js';
+import { INSTALL_AFTER_CHANGE, INSTALL_AFTER_CHANGE_COMMAND } from '../lib/pnpm-install.js';
 import { catalogPin, pnpmPins, type PnpmPin } from '../lib/pnpm-pins.js';
 import { compareVersions, plainRange, reaches } from '../lib/version-range.js';
 import { workspaceGlobs } from '../new-module/host.js';
@@ -864,10 +865,10 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
     steps.push(
       {
         id: 'install',
-        command: 'pnpm install',
+        command: INSTALL_AFTER_CHANGE_COMMAND,
         purpose: `the instance's packages, at ${to}`,
         bin: 'pnpm',
-        argv: ['install'],
+        argv: INSTALL_AFTER_CHANGE,
         cwd: instanceDir,
       },
       // Handed over (#1848): the CLI this install just put in the instance re-renders the
@@ -888,10 +889,10 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
   if (storefrontMoves && storefrontDir !== null) {
     steps.push({
       id: 'storefront-install',
-      command: 'pnpm install',
+      command: INSTALL_AFTER_CHANGE_COMMAND,
       purpose: `the storefront's release packages, at ${to}; its own files are yours and are not touched`,
       bin: 'pnpm',
-      argv: ['install'],
+      argv: INSTALL_AFTER_CHANGE,
       cwd: storefrontDir,
     });
   }
@@ -1064,17 +1065,17 @@ async function settlePeers(
   for (const peer of stale) say(`  ${peer.name} ${peer.version} → ${peer.wanted} — what ${peer.by} needs`);
   if (stale.length === 0) say('  an earlier install did not go through, so it runs again');
   if (dry) {
-    say('  It would then run: pnpm install');
+    say(`  It would then run: ${INSTALL_AFTER_CHANGE_COMMAND}`);
     return true;
   }
   if (stale.length > 0) writeFileSync(lockfile, pruneLockfile(before, release, null, stale).text, 'utf8');
-  say('[install] pnpm install');
+  say(`[install] ${INSTALL_AFTER_CHANGE_COMMAND}`);
   const code = await run({
     id: 'install',
-    command: 'pnpm install',
+    command: INSTALL_AFTER_CHANGE_COMMAND,
     purpose: 'the libraries pnpm had kept at an older version',
     bin: 'pnpm',
-    argv: ['install'],
+    argv: INSTALL_AFTER_CHANGE,
     cwd: instanceDir,
   });
   if (code !== 0) return stop([`\`pnpm install\` failed (exit ${String(code)}). Run \`${again}\` again.`]);
