@@ -73,6 +73,7 @@ import { outageLocale } from './service-unavailable/page';
 import './globals.css';
 import { REFERENCE_BRAND_NAME } from '../lib/theme/reference-brand';
 import { layoutTitle } from '../lib/seo/page-title';
+import { buildVersion } from '../lib/pwa/build-version';
 
 /**
  * Did the reachability gate rewrite this request to the unavailable notice?
@@ -467,7 +468,7 @@ export default async function RootLayout({
           />
         </PageShell>
       </DictionaryProvider>
-      <PwaRegister locale={locale} />
+      <PwaRegister locale={locale} version={buildVersion()} />
       <SpeculationRules enabled={speculation.enabled} eagerness={speculation.eagerness} />
       {trackers ? (
         <>

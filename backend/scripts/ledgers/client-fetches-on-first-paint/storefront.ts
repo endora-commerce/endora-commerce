@@ -145,6 +145,15 @@ export const entries: Readonly<Record<string, ClientFetchLedgerEntry>> = {
       'model-name input, so nothing behind this gate is on the first paint.',
     retiredBy: NOT_PAGE_CONTENT,
   },
+  'storefront/components/PwaRegister.tsx#update': {
+    firstPaint: false,
+    reason:
+      'Issue #4017 — the "new version available" strip. It exists only after a service worker of a ' +
+      'newer build has taken the page over or is waiting behind it, which never happens on a first ' +
+      'paint and never for a crawler, which runs no service worker; the effect reads nothing, it ' +
+      'registers the worker and compares build versions.',
+    retiredBy: NOT_PAGE_CONTENT,
+  },
   'storefront/components/pwa/PushNotificationsToggle.tsx#state': {
     firstPaint: false,
     reason:

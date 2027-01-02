@@ -25,8 +25,12 @@ import type { KernelContainer, KernelCradle } from '../container.js';
  * can never close is a gate nobody can reason about.
  */
 
-/** The private name the ungated resolver keeps, so the gate wraps rather than replaces. */
-function ungatedNameFor(name: string): string {
+/**
+ * The private name the ungated resolver keeps, so the gate wraps rather than
+ * replaces. Read in one other place: an erasure pass's named ports
+ * (`../erasure-pass.ts`, issue #3915).
+ */
+export function ungatedNameFor(name: string): string {
   return `${name}$ungated$`;
 }
 

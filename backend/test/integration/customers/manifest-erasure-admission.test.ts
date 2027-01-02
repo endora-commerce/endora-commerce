@@ -11,7 +11,9 @@ import { COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL } from '../../../src/apps/example
 /** What each module's composed erasure service offers its two triggers. */
 interface ErasureTriggers {
   eraseForAccount(customerAccountId: string): Promise<number>;
-  reconcile(): Promise<number>;
+  reconcile?(): Promise<number>;
+  /** A service whose reconciliation is an erasure pass (issue #3915): the platform calls this one. */
+  erase?(customerAccountId: string): Promise<number>;
 }
 
 /**
@@ -302,7 +304,10 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
       const accountId = await anonymisedAccount(`reconcile-${subject.service}`);
       await subject.seed(accountId, 'reconcile');
 
-      await expect(refusingAll(() => reconcilingOnly(subject.service, accountId).reconcile())).resolves.toBe(1);
+      await expect(refusingAll(() => {
+          const service = reconcilingOnly(subject.service, accountId);
+          return service.reconcile === undefined ? service.erase!(accountId) : service.reconcile();
+        })).resolves.toBe(1);
 
       expect(await subject.left(accountId)).toBe(0);
       expect(await auditCount(subject.action, accountId)).toBe(1);

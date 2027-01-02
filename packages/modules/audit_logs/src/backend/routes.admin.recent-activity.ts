@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   KnownIconNameSchema,
@@ -12,7 +12,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { makeSetRecentActivityVisibilityCommand } from './commands/recent-activity-visibility.commands.js';
 import type { RecentActivityCatalog } from './services/recent-activity-catalog.js';
-import type { RecentActivityService } from './services/recent-activity-service.js';
+import type { ListRecentActivityInput, RecentActivityService } from './services/recent-activity-service.js';
 import type { RecentActivityVisibility } from './services/recent-activity-visibility.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
@@ -44,6 +44,8 @@ export interface RecentActivityAdminDeps {
   recentActivityCatalog: RecentActivityCatalog;
   recentActivityVisibility: RecentActivityVisibility;
   requireAdmin: RequireAdminFactory;
+  /** Who reads the card (issue #2585): a prompt titles its row for its own author only. */
+  resolveAdminContext: (request: FastifyRequest) => { adminUserId: string };
   /**
    * Omitted in a composition with no Command Bus — the card still renders,
    * because reading the dashboard must not depend on being able to reconfigure
@@ -108,6 +110,7 @@ export async function registerRecentActivityRoutes(
     recentActivityCatalog,
     recentActivityVisibility,
     requireAdmin,
+    resolveAdminContext,
   } = deps;
 
   app.get(
@@ -117,9 +120,10 @@ export async function registerRecentActivityRoutes(
       // A failed parse throws a ZodError, which the platform's error envelope
       // answers as `400 VALIDATION_FAILED` like every other route (issue #1339).
       const query = querySchema.parse(request.query ?? {});
-      const input: { limit?: number; language: string } = {
+      const input: ListRecentActivityInput = {
         // Issue #2602 — the rows are named in the language the reader is answered in.
         language: await request.responseLanguage(),
+        reader: { adminUserId: resolveAdminContext(request).adminUserId },
       };
       if (query.limit !== undefined) input.limit = query.limit;
       return recentActivityService.list(input);

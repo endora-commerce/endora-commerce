@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * After `changeset publish`: one line per package npm published, saying which
- * npm did it and whether npm trusted publishing (the OIDC exchange) or the
- * token in `.npmrc` authenticated it, then one summary line.
+ * npm did it and whether npm trusted publishing (the OIDC exchange)
+ * authenticated it, then one summary line. There is no other credential, so a
+ * package the exchange did not authenticate reads `auth=none`.
  *
  *     node scripts/npm-publish-auth-report.mjs <npm logs-dir>
  *
@@ -30,14 +31,14 @@
  *
  * ## A first publish
  *
- * A trusted publisher is set on a package that already exists, so a package's
- * first version is expected to use the token. npm 11 asks the registry for the
- * package's packument before the PUT (`lib/commands/publish.js`, the
- * `#registryVersions` lookup) and logs the answer: a 404 there is the registry
- * saying, in the same process and moments before the publish, that the name
- * has no version yet. That is read instead of asking the registry again,
- * which would need the network and would race the publish itself. npm 10 makes
- * no such lookup, so its packages read `first-publish=unknown`.
+ * A trusted publisher is set on a package that already exists, so a package
+ * with no version on npm cannot be published this way. npm 11 asks the registry
+ * for the package's packument before the PUT (`lib/commands/publish.js`, the
+ * `#registryVersions` lookup) and logs the answer: a 404 there says that the
+ * name has no version yet. Without a credential npm stops before that lookup,
+ * and the line reads `first-publish=unknown`;
+ * `scripts/npm-trusted-publishing-check.mjs`, which runs before the publish,
+ * names new packages itself.
  *
  * Exit status: 0 whenever the directory could be read, whatever the logs say;
  * the publish step's own status is the publish's, not this report's.
@@ -109,7 +110,7 @@ function readPublishLog(file, text) {
 
   const tarball = /"([^"]+\.tgz)"/.exec(argv[0].message)?.[1]?.split('/').at(-1) ?? null;
   let npm = null;
-  let auth = 'token';
+  let auth = 'none';
   let first = 'unknown';
   let exit = null;
   let pkg = null;
@@ -162,12 +163,12 @@ function list(title, labels) {
 
 function formatSummary(entries) {
   const read = entries.filter((entry) => !entry.unreadable);
-  const token = read.filter((entry) => entry.auth === 'token');
+  const none = read.filter((entry) => entry.auth === 'none');
   return (
-    `summary: ${read.filter((entry) => entry.auth === 'oidc').length} via OIDC, ${token.length} via token; ` +
+    `summary: ${read.length - none.length} via OIDC, ${none.length} not authenticated; ` +
     [
-      list('first publishes, token expected', token.filter((entry) => entry.first === 'yes').map((e) => e.label)),
-      list('token on an existing package', token.filter((entry) => entry.first !== 'yes').map((e) => e.label)),
+      list('no exchange, package new on npm', none.filter((entry) => entry.first === 'yes').map((e) => e.label)),
+      list('no exchange, other', none.filter((entry) => entry.first !== 'yes').map((e) => e.label)),
       list('npm exited non-zero', read.filter((entry) => entry.exit !== 0).map((e) => e.label)),
       list('unreadable', entries.filter((entry) => entry.unreadable).map((e) => e.file)),
     ].join('; ')

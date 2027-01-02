@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { outsideGuard } from '../../db/module-write-guard.js';
 import { AUDIT_ERASED_MARKER, isUuidShape } from '@endora-commerce/contracts';
 import type { AuditPort } from '../ports/audit.js';
 import {
@@ -235,7 +236,12 @@ export class AuditRedactionService implements AuditRedactionPort {
     private readonly auditLog: AuditPort,
   ) {}
 
-  async redact(input: AuditRedactionInput): Promise<AuditRedactionResult> {
+  /** The platform's own work, also when an erasure pass asks for it (issue #3915). */
+  redact(input: AuditRedactionInput): Promise<AuditRedactionResult> {
+    return outsideGuard(() => this.#redact(input));
+  }
+
+  async #redact(input: AuditRedactionInput): Promise<AuditRedactionResult> {
     const { targets, rule, outside } = validate(input);
     const subjectId = input.subject.objectId.toLowerCase();
     const base = {
