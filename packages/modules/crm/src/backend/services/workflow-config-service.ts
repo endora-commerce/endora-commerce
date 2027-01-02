@@ -22,6 +22,7 @@ import { CrmOrderStatusMapping } from '../entities/crm-order-status-mapping.enti
 import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';
 import { CrmValueCountingStatus } from '../entities/crm-value-counting-status.entity.js';
 import { REORDER_WEIGHT_STEP, assertCompleteOrder } from './status-reorder.js';
+import { lockCrmWorkflow } from './workflow-lock.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 type AuditState = Record<string, unknown> | null;
@@ -130,8 +131,9 @@ function snapshot(status: CrmOpportunityStatus): Record<string, unknown> {
  * co-transactional with it, and **every write re-validates the whole workflow
  * before it commits**: the change is flushed, the graph is read back on the
  * same transaction and held to its structural rules, and a broken rule rolls
- * the whole Command back as 422 `CRM_WORKFLOW_INVALID` naming the rule. So no
- * sequence of calls can leave a workflow without a start status, or without a
+ * the whole Command back as 422 `CRM_WORKFLOW_INVALID` naming the rule. The
+ * writes take turns (`workflow-lock.ts`), so each is checked against what the
+ * others left. So no sequence of calls can leave a workflow without a start status, or without a
  * way to close an Opportunity as won or as lost.
  */
 export class WorkflowConfigService {
@@ -165,6 +167,7 @@ export class WorkflowConfigService {
     await this.commandBus.run({
       ...command,
       run: async ({ em }) => {
+        await lockCrmWorkflow(em);
         const { before, after } = await write(em);
         await em.flush();
         await this.#assertValid(em);

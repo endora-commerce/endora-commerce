@@ -15,6 +15,7 @@ function service(flushError: unknown) {
     find: vi.fn(async (entity: unknown) => (entity === CrmOpportunityStatus ? [{ code: 'quoted' }] : [])),
     remove: vi.fn(),
     create: vi.fn(),
+    execute: vi.fn(async () => []),
     flush: vi.fn(async () => {
       flushes += 1;
       // The first flush removes the old set; the second inserts the new one.

@@ -238,7 +238,7 @@ export function queryText(query: unknown, platform?: FormattingPlatform): string
 }
 
 /** `query` with `params`, as `execute(query, params)` sends it: only a string takes `params`. */
-function statementText(query: unknown, params: readonly unknown[] | undefined, platform: FormattingPlatform | undefined): string {
+export function statementText(query: unknown, params: readonly unknown[] | undefined, platform: FormattingPlatform | undefined): string {
   return typeof query === 'string' ? renderedForVerdict(query, params, platform) : queryText(query, platform);
 }
 

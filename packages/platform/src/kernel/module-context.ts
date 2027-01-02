@@ -28,6 +28,7 @@ import type { CommandHookEntry } from '../commands/hooks/types.js';
 import type { RecordMergeRegistry } from './merge/registry.js';
 import type { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import type { ErasureGrant, ErasureGrantRegistry } from '../commands/erasure-grant.js';
+import type { ErasurePass, ErasurePassHandle, ErasurePassRegistry } from './erasure-pass.js';
 import type { BuyerSelfServiceGrant, BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 import type { BuyerSelfServiceCallGrantRegistry } from '../commands/buyer-self-service-call-grant.js';
 import type { AnyPolicyPointRef, BuyerSelfServiceCallGrant, PolicyPointRef } from '@endora-commerce/contracts';
@@ -925,6 +926,32 @@ export interface ModuleContext {
   erasureGrant(action: string): ErasureGrant;
 
   /**
+   * Register the erasure of anonymised accounts' data as a pass (issue #3915),
+   * and get the handle this module's own clock runs it through. While the
+   * module is off the platform runs the pass once a day, and nothing else of
+   * the module: this is the one exception to "off means absent".
+   *
+   * Register it while registering, exactly when the manifest declares
+   * `keepsPersonalDataWhileOff`; the composition refuses a pass without that
+   * declaration, and a named port that is not marked in both manifests'
+   * `erasurePorts` (`ErasurePassCompositionError`). On or off, a pass writes
+   * only its own module's tables: the platform refuses any other write. An
+   * account without a record is left alone unless the pass says otherwise
+   * (`erasesAccountsWithoutRecord`).
+   *
+   * ```ts
+   * const erasure = ctx.erasurePass({
+   *   id: 'entries',
+   *   scopeReason: 'forms: erase the entries of anonymised customer accounts',
+   *   hasWork: () => cradle().formsErasureService.hasWork(),
+   *   accounts: (page) => cradle().formsErasureService.accounts(page),
+   *   erase: (customerAccountId) => cradle().formsErasureService.erase(customerAccountId),
+   * });
+   * ```
+   */
+  erasurePass(pass: ErasurePass): ErasurePassHandle;
+
+  /**
    * The buyer-self-service grant of one of this module's own
    * `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.14,
    * FR-065): the frozen token the kernel mints per action a manifest lists.
@@ -1147,6 +1174,11 @@ export interface ModuleContextOptions {
    * hand, where `erasureGrant` then refuses.
    */
   readonly erasureGrantRegistry?: ErasureGrantRegistry;
+  /**
+   * The composition's erasure passes (issue #3915). `composeModules` always
+   * passes them; absent in a context built by hand, where `erasurePass` refuses.
+   */
+  readonly erasurePassRegistry?: ErasurePassRegistry;
   /**
    * The composition's buyer-self-service grant registry
    * (`specs/189-command-middleware/` D-296.14). `composeModules` always passes
@@ -1676,6 +1708,15 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
       }
       // The module id is stamped here, never taken from the caller.
       return options.erasureGrantRegistry.grant(module.id, action);
+    },
+
+    erasurePass(pass) {
+      if (!options.erasurePassRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' registered the erasure pass '${pass.id}', but this context has no erasure-pass registry.`,
+        );
+      }
+      return options.erasurePassRegistry.register(module.id, pass, moduleLogger(module.id, log));
     },
 
     buyerSelfServiceGrant(action) {

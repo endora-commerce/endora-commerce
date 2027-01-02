@@ -212,6 +212,12 @@ export const SEAM_CLASSIFICATION: Readonly<Record<string, SeamClassification>> =
     verdict: 'not-a-seam',
     why: "an accessor for the kernel's grant of an erasure the module itself declares; another module's erasure is refused at composition",
   },
+  // Issue #3915 — the module's own erasure, run by the platform while the module
+  // is off. It reaches another module only through a port the manifest declares.
+  erasurePass: {
+    verdict: 'own-surface',
+    why: "the module's own erasure of anonymised customers' data, which the platform also runs while the module is off; a port its manifest does not declare is refused at composition",
+  },
   // `specs/189-command-middleware/` D-296.14 — an accessor, for the reason
   // above: the kernel's grant for a buyer-self-service action the module's own
   // manifest lists. Another module's is refused at composition.

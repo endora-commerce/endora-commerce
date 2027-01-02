@@ -167,6 +167,7 @@ and the facts only a running instance can answer.
 | Seam | Why it is not a divergence |
 | --- | --- |
 | `ctx.entityExtensionLoaders` | the module's own side table, read only for a caller that names this module in `include`; without it the host's read answers exactly as core does |
+| `ctx.erasurePass` | the module's own erasure of anonymised customers' data, which the platform also runs while the module is off; a port its manifest does not declare is refused at composition |
 | `ctx.fieldFormats` | a validator for a format in the module's own namespace, which only a control the module itself declares can require |
 | `ctx.fieldSets` | the writers of the module's own field set, which only its owner may register; the field-rule check they enable enforces rules other modules declare, and those are recorded where they are declared |
 | `ctx.merge.host` | the module's own record type made mergeable; the runner calls it for that record type only |

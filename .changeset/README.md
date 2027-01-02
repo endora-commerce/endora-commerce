@@ -162,16 +162,16 @@ gh workflow run boot-gate.yml --ref master   # build-docs.yml, acceptance-instan
 
 **Publishing is a CI workflow, not a script here.** `publish:packages`
 (`.github/workflows/publish.yml`, `workflow_dispatch` only, in the `npm-publish` environment,
-which carries the credentials and the required reviewer) runs `changeset publish` against the
-registry `ENDORA_NPM_REGISTRY` names, with npm provenance and with the token as an environment
-reference in an `.npmrc` written outside the checkout. The packages it publishes are built by
-`publish:build`, a job that never sees the token; the publish job installs without install
-scripts and sets the token on the publish step alone. It derives the scope from
-`--print-publish-scope`, refuses an unset registry or token rather than falling through to
-`registry.npmjs.org` or publishing anonymously, refuses a registry/licence pair or a D-267
+which carries the registry and the required reviewer) runs `changeset publish` against the
+registry `ENDORA_NPM_REGISTRY` names, with npm provenance and through npm trusted publishing:
+there is no npm token. The packages it publishes are built by `publish:build`, a job that cannot
+publish; the publish job installs without install scripts. It derives the scope from
+`--print-publish-scope`, refuses an unset registry rather than falling through to
+`registry.npmjs.org`, refuses to start when npm does not accept it as the trusted publisher of
+every package to be published, refuses a registry/licence pair or a D-267
 exemption that public npmjs cannot take, and refuses a run whose publish plan turns out to be
-empty. There is still no `release` script in `package.json`: the credential belongs to CI and
-a script that cannot reach it is worse than its absence.
+empty. There is still no `release` script in `package.json`: only CI can publish, and
+a script that cannot is worse than its absence.
 
 ## Tags
 

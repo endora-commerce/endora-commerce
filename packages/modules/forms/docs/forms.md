@@ -302,9 +302,10 @@ address: the platform does not link an entry to a person by a typed address. To 
 request for such entries, search the entries list for the address and delete what you find by
 hand.
 
-If the account was anonymised while Forms was switched off, *Personal data in a switched-off
-module* in the *Module lifecycle* guide applies. For Forms, the pass that deletes the entries is the
-background job, which runs every 15 minutes once Forms is on again.
+This also happens while Forms is switched off: once a day the platform deletes the entries of
+accounts anonymised in the meantime. While Forms is on, a background job looks for such entries every
+15 minutes. Entries past their form's retention period are different: they wait until Forms is on
+again.
 
 A deployment rule that refuses every write for a while — a maintenance switch, a read-only weekend,
 written as a `'*'` or prefix `admit` command middleware — does not stop this deletion. Only a rule

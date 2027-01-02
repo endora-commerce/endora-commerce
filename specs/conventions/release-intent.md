@@ -158,10 +158,10 @@ the same.
 (2026-09-29) it is `.github/workflows/publish.yml` (`specs/129-github-canonical-migration/`
 T041), written to replace `.gitlab-ci.yml`'s `publish:packages` — a job that file still carries
 and that no longer runs anywhere canonical. `workflow_dispatch` is the deliberate act, the
-`npm-publish` environment holds the registry and token and its required reviewer, and the job
-requests npm provenance and refuses to publish without it. The publish credential it holds is
-an npm token, not a push credential, so it changes nothing in the paragraph above. The workflow's
-own header lists every fail-closed refusal it carries; they are not restated here.
+`npm-publish` environment holds the registry and its required reviewer, and the job requests npm
+provenance and refuses to publish without it. It publishes through npm trusted publishing and
+holds no npm token; what it can do is publish, not push, so it changes nothing in the paragraph
+above. The workflow's own header lists every fail-closed refusal it carries; they are not restated here.
 
 **A release is tried as a client takes it before the publish is dispatched**: on an instance
 installed from npm at the last published release, moved to the release commit with that
@@ -175,25 +175,78 @@ the versions its own lockfile holds. 0.118.0 was published past green gates and 
 step by hand before the upgrade makes the test red: its upgrade page then names the step, and the
 publish waits for the release owner's decision rather than for a green run.
 
-**The packages are built where the publish credential cannot be read.** `publish:build` installs
-with dependency install scripts, builds, and hands the `dist` directories on as an artefact; it
-names no environment and reads no secret. `publish:packages` installs with `--ignore-scripts`,
-takes that artefact, and sets `ENDORA_NPM_TOKEN` on the publish step alone.
-`backend/test/unit/ci/publish-credential-scope.test.ts` holds it: no step that installs or builds
-can read the token, and a job that can read it runs no install script and no build. A workflow
-step that needs a new credential follows the same shape — on the step, never on the job or the
-workflow.
+**The packages are built where nothing can publish.** `publish:build` installs with dependency
+install scripts, builds, and hands the `dist` directories on as an artefact; it names no
+environment and has no `id-token: write`. `publish:packages` has it, so every one of its steps
+could publish: it installs with `--ignore-scripts`, builds nothing and takes that artefact.
+`backend/test/unit/ci/publish-credential-scope.test.ts` holds both halves, and that no workflow
+reads an npm token. A workflow step that needs a credential of its own gets it on the step, never
+on the job or the workflow.
 
-**npm trusted publishing is wired and waits on npmjs.** The publish job has `id-token: write`
-and installs a pinned npm 11 (trusted publishing needs 11.5.1 or later; Node 22 ships 10), so
-npm exchanges the job's OIDC token for a short-lived publish credential for every package that
-names this workflow as its trusted publisher, and falls back to `ENDORA_NPM_TOKEN` for every
-package that does not. Registering is the package owner's step on npmjs, once per package — on
-each package's *Settings → Trusted publishing*, choose GitHub Actions and enter the organisation
-`endora-commerce`, the repository `endora-commerce`, the workflow file name `publish.yml` and the
-environment `npm-publish`. The token stays required by the workflow until every published package
-is registered; removing it, and its unset-token refusal, is a change to `publish.yml` made after
-that, not before. Provenance is requested either way.
+**npm trusted publishing is the only way in.** npm exchanges the job's OIDC token for a
+short-lived credential for one package, when that package names this workflow as its trusted
+publisher (npm 11.5.1 or later; the job installs a pinned npm 11, Node 22 ships 10). Before the
+first publish `scripts/npm-trusted-publishing-check.mjs` asks npm about every package whose version
+is not on the registry yet, and the run stops with nothing published when one is refused. The entry
+is the package owner's step, once per package: on npmjs, *Settings → Trusted publishing*, GitHub
+Actions, organisation `endora-commerce`, repository `endora-commerce`, workflow file name
+`publish.yml`, environment `npm-publish`, with `npm publish` allowed. Renaming the workflow file,
+the environment or the repository needs a new entry on **every** package.
+
+- **An entry that published nothing within 2 days of its creation expires**, and then counts as
+  none: create it again. Create it on the day of the release, after the release pull request is
+  merged and before the dispatch. An entry that has published once stays.
+- **The registry shows a version only about 5 minutes after the publish** (0.118.0: the job ended
+  at 11:46:49, the last version appeared at 11:51:39). Until then `npm view` does not find it, an
+  install of the release fails, and a second dispatch takes the package for unpublished. Wait
+  before confirming, tagging or dispatching again.
+
+**A package that is new on npm** gets its first version by hand, because a trusted publisher can
+only be set on a package that exists. The owner does this on the day of the release, before the
+dispatch, on their own computer, signed in to npm with two-factor authentication, with npm 11.15 or
+later. Without it the check above stops the release and names the package.
+
+1. Stage a placeholder from an empty directory. It is not the package's code, so nothing built
+   outside CI is ever published:
+
+   ```bash
+   npm init --yes
+   ```
+
+   ```bash
+   npm pkg set name=@endora-commerce/<name> version=0.0.0-placeholder.0 license=MIT \
+     description='Placeholder. Install the latest release instead.'
+   ```
+
+   ```bash
+   npm stage publish --access public --tag placeholder
+   ```
+
+   Nobody can install a staged version. `npm stage list` shows it, and approving it creates the
+   package:
+
+   ```bash
+   npm stage approve <stage-id>
+   ```
+
+2. Register this workflow, or enter the same on npmjs:
+
+   ```bash
+   npm trust github @endora-commerce/<name> --repo endora-commerce/endora-commerce \
+     --file publish.yml --env npm-publish --allow-publish
+   ```
+
+3. Dispatch `publish.yml`, within 2 days. It publishes the release version with provenance and moves
+   `latest` to it. Then deprecate the placeholder:
+
+   ```bash
+   npm deprecate @endora-commerce/<name>@0.0.0-placeholder.0 'Install the latest release instead.'
+   ```
+
+Do not publish the **release version** by hand instead: it would carry no provenance, the workflow
+would skip the package as already published, and the new entry would expire before the next release.
+Staging from the workflow is not an option either: npm accepts OIDC only for a package that exists,
+so it would need a token in CI again.
 
 **The first public version is a floor, and one instrument holds it for every release** (D-234;
 123 §6a; `specs/137-open-source-launch/` N4). The first npmjs publish was `max(0.100.0, the highest

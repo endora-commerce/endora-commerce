@@ -15,21 +15,17 @@ import {
 } from '../../helpers/actions-workflows.js';
 
 /**
- * The publish credential reaches the publish step and nothing else, the
- * workflows request only the permissions they use, and every action is pinned
- * to a commit.
+ * Only the publish job can publish, and it runs no dependency's install script;
+ * no workflow reads an npm token; the workflows request only the permissions
+ * they use, and every action is pinned to a commit.
  *
- * A dependency's install script runs with whatever environment the install
- * step has. So the question asked here is per **step**, over the environment a
- * step actually sees — the workflow's `env:`, its job's and its own — and not
- * per file: a token declared on the job reaches the install step as surely as
- * one declared on the install step itself.
- *
- * And per **job**: a step that installs with scripts can leave behind code a
- * later step of the same job runs (a binary on `PATH`, a file in the
- * checkout), so a job in which any step sees the credential installs with
- * `--ignore-scripts` and builds nothing. What it publishes is built by a job
- * that never sees the credential.
+ * npm trusted publishing turns `id-token: write` into the publish credential,
+ * and that permission reaches every step of its job. A dependency's install
+ * script runs with whatever its step has, and a step that installs with scripts
+ * can leave behind code a later step of the same job runs (a binary on `PATH`, a
+ * file in the checkout). So a job with that permission installs with
+ * `--ignore-scripts` and builds nothing; what it publishes is built by a job
+ * without it.
  */
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -89,57 +85,43 @@ const where = (entry: StepInJob): string =>
   `${entry.workflow} › ${entry.job.name ?? entry.job.id} › step ${entry.index + 1}` +
   (entry.step.name === null ? '' : ` (${entry.step.name})`);
 
-describe('the publish credential reaches the publish step and nothing else', () => {
-  it('reads the steps of every workflow, and finds the one that publishes', () => {
+const canPublish = (job: WorkflowJob): boolean => /^ {6}id-token:\s*write\s*$/m.test(job.body);
+
+describe('only the publish job can publish, and it runs no install script', () => {
+  it('reads the steps of every workflow, and finds the job that publishes', () => {
     // Every assertion below is "no step does X", which is also what a reader
     // that stopped finding steps would say.
     expect(STEPS.length, 'the step reader found no step').toBeGreaterThan(50);
     expect(
-      STEPS.filter((entry) => entry.credentials.length > 0).map(where),
-      'no step can read the publish credential, so the publish cannot authenticate — or the ' +
-        'reader stopped seeing it',
-    ).not.toEqual([]);
+      WORKFLOWS.flatMap(({ file, jobs }) => jobs.filter(canPublish).map((job) => `${file} › ${job.name ?? job.id}`)),
+    ).toEqual(['publish.yml › publish:packages']);
   });
 
-  it('is declared on no workflow as a whole', () => {
-    const declared = WORKFLOWS.filter(({ source }) => credentialsIn(readWorkflowEnv(source)).length > 0).map(
-      ({ file }) => file,
-    );
-    expect(declared, 'a workflow-level `env:` reaches every step of every job').toEqual([]);
-  });
-
-  it('is declared on no job as a whole', () => {
-    const declared = WORKFLOWS.flatMap(({ file, jobs }) =>
-      jobs.filter((job) => credentialsIn(readJobEnv(job)).length > 0).map((job) => `${file} › ${job.id}`),
-    );
-    expect(declared, 'a job-level `env:` reaches the install and the build steps too').toEqual([]);
-  });
-
-  it('is not readable by any step that installs dependencies or builds the packages', () => {
-    const offenders = STEPS.filter(
-      (entry) =>
-        entry.credentials.length > 0 &&
-        entry.step.runLines.some((line) => INSTALL.test(line) || BUILD.test(line)),
-    ).map(where);
+  it('hands an npm token to no step, job or workflow', () => {
     expect(
-      offenders,
-      'an install runs every dependency install script with the environment the step has',
+      STEPS.filter((entry) => entry.credentials.length > 0).map(where),
+      'the packages are published through npm trusted publishing; a token would publish from ' +
+        'outside the npm-publish environment as well',
+    ).toEqual([]);
+    expect(
+      WORKFLOWS.filter(({ source }) => CREDENTIAL_VALUE.test(source) || source.includes('_authToken')).map(
+        ({ file }) => file,
+      ),
     ).toEqual([]);
   });
 
-  it('is readable only in jobs that install without scripts and build nothing', () => {
-    const holding = new Set(STEPS.filter((entry) => entry.credentials.length > 0).map((entry) => entry.job));
-    const offenders = STEPS.filter((entry) => holding.has(entry.job)).flatMap((entry) =>
+  it('installs without scripts and builds nothing in the job that can publish', () => {
+    const inJob = STEPS.filter((entry) => canPublish(entry.job));
+    expect(inJob.flatMap((entry) => entry.step.runLines).filter((line) => INSTALL.test(line))).not.toEqual([]);
+    const offenders = inJob.flatMap((entry) =>
       entry.step.runLines
-        .filter(
-          (line) => (INSTALL.test(line) && !line.includes('--ignore-scripts')) || BUILD.test(line),
-        )
+        .filter((line) => (INSTALL.test(line) && !line.includes('--ignore-scripts')) || BUILD.test(line))
         .map((line) => `${where(entry)}: ${line}`),
     );
     expect(
       offenders,
       'a step that runs install scripts or the build can leave code behind that a later step ' +
-        'of the same job runs with the credential; build in a job that never sees it',
+        'of the same job runs with the permission to publish; build in a job without it',
     ).toEqual([]);
   });
 });

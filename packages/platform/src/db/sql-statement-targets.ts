@@ -232,6 +232,40 @@ function statementHead(text: string, from: number): string {
     .slice(0, 120);
 }
 
+/** Statements that write no row and no schema. `explain` is not one: with `analyze` it runs what it explains. */
+const READS = /^(?:select|values|table|show|set|reset|lock|begin|start|commit|rollback|savepoint|release)\b/i;
+
+/** Each write keyword beside the verb its recogniser reports, so a form no recogniser reads is noticed. */
+const WRITE_KEYWORDS: ReadonlyArray<readonly [SqlWriteVerb, RegExp]> = [
+  ['insert', /\binsert\b/gi],
+  // `for [no key] update` locks, and `do update` belongs to its `insert`.
+  ['update', /(?<!\bfor\s)(?<!\bkey\s)(?<!\bdo\s)\bupdate\b/gi],
+  ['delete', /\bdelete\b/gi],
+  ['merge', /\bmerge\b/gi],
+];
+
+/**
+ * The first statement of `sql` this reader cannot account for, or `null`: one
+ * that starts with none of the statements above, a data change in a form no
+ * recogniser reads, or a `select … into`. For a caller that refuses what it
+ * cannot judge. A function a `select` calls is not looked into.
+ */
+export function unaccountedStatement(sql: string): string | null {
+  // A quoted name can spell a keyword.
+  for (const raw of normalise(sql).split(';')) {
+    const text = raw.replace(/"[^"]*"/g, '"q"').replace(/\s+/g, ' ').replace(/^[\s(]+/, '').trim();
+    if (text === '') continue;
+    const head = text.slice(0, 40);
+    const targets = sqlWriteTargets(raw);
+    const counted = (verb: SqlWriteVerb): number => targets.filter((target) => target.verb === verb).length;
+    if (WRITE_KEYWORDS.some(([verb, keyword]) => (text.match(keyword) ?? []).length !== counted(verb))) return head;
+    if (/\binto\b/i.test(text.replace(/\b(?:insert|merge) into\b/gi, ''))) return head;
+    if (READS.test(text) || /^(?:with|insert|update|delete|merge)\b/i.test(text)) continue;
+    if (targets.length === 0) return head;
+  }
+  return null;
+}
+
 /** Every write target of `sql`, in the order the statements name them. */
 export function sqlWriteTargets(sql: string): SqlWriteTarget[] {
   const text = normalise(sql);
