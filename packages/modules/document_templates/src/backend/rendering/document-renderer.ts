@@ -205,39 +205,47 @@ export class DocumentRenderer implements DocumentRenderPort {
     const renderable = (node: PlacedNode): boolean =>
       blocks.has(node.type) || core.has(node.type) || dataBlocks.has(node.type);
 
-    let candidates: readonly (LayoutCandidate | { source: 'canvas'; templateId: null; templateVersion: null; language: string; tree: unknown })[];
+    type Candidate = LayoutCandidate | { source: 'canvas'; templateId: null; templateVersion: null; language: string; tree: unknown };
+    const builtIn = () => builtInContentFor(registration, [input.language], input.salesChannelId);
+    let candidates: readonly Candidate[];
+    let last: () => Promise<LayoutCandidate | null>;
     let requestedTemplateMissing = false;
     if (input.tree !== undefined) {
       // The admin preview of an unsaved canvas: the canvas, and when it places
       // nothing printable, what a document of this type falls back to.
-      candidates = [
-        { source: 'canvas', templateId: null, templateVersion: null, language: input.language, tree: input.tree },
-        ...(registration.renderBuiltIn
-          ? []
+      candidates = [{ source: 'canvas', templateId: null, templateVersion: null, language: input.language, tree: input.tree }];
+      last = async () =>
+        registration.renderBuiltIn
+          ? null
           : (
               await this.deps.resolver.resolve({
                 documentType: input.documentType,
                 salesChannelId: null,
                 language: input.language,
                 selection: 'default_only',
-                builtIn: await builtInContentFor(registration, [input.language], input.salesChannelId),
+                builtIn,
               })
-            ).candidates.filter((candidate) => candidate.source === 'built_in')),
-      ];
+            ).builtIn();
     } else {
       const resolved = await this.deps.resolver.resolve({
         documentType: input.documentType,
         salesChannelId: input.salesChannelId,
         language: input.language,
         selection: registration.selection,
-        builtIn: await builtInContentFor(registration, [input.language], input.salesChannelId),
+        builtIn,
         ...(input.templateId !== undefined ? { templateId: input.templateId } : {}),
       });
       candidates = resolved.candidates;
+      last = resolved.builtIn;
       requestedTemplateMissing = resolved.requestedTemplateMissing;
     }
 
-    const chosen = candidates.find((candidate) => nodesOf(candidate.tree).some(renderable)) ?? null;
+    const prints = (candidate: Candidate | null): boolean => candidate !== null && nodesOf(candidate.tree).some(renderable);
+    let chosen: Candidate | null = candidates.find(prints) ?? null;
+    if (chosen === null) {
+      const builtInLayout = await last();
+      if (prints(builtInLayout)) chosen = builtInLayout;
+    }
     const placed = chosen ? nodesOf(chosen.tree).filter(renderable) : null;
     const language = chosen?.language ?? input.language;
 

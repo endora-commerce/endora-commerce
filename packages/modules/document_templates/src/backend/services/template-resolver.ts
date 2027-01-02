@@ -5,7 +5,8 @@ import { HttpError } from '@endora-commerce/platform/http';
  * Which layout a document is produced from
  * (`specs/152-compare-pdf-template/contracts/document-type-registry.md` §4).
  *
- * The resolver answers an **ordered list of candidates** and leaves "does this
+ * The resolver answers an **ordered list of candidates**, the last of them built only when asked
+ * for, and leaves "does this
  * candidate place anything printable" to the renderer, which alone knows the
  * type's palette and which block owners are present (FR-031's "a layout
  * placing nothing printable counts as absent"):
@@ -53,7 +54,10 @@ export interface LayoutCandidate {
 }
 
 export interface ResolvedLayouts {
+  /** The stored templates, in order. */
   readonly candidates: readonly LayoutCandidate[];
+  /** What comes after them: the built-in layout, or `null` where an explicitly named template is used. */
+  readonly builtIn: () => Promise<LayoutCandidate | null>;
   readonly requestedTemplateMissing: boolean;
 }
 
@@ -134,7 +138,8 @@ export class TemplateResolver {
     readonly salesChannelId: string | null;
     readonly language: string;
     readonly selection: 'default_only' | 'per_document';
-    readonly builtIn: DocumentTemplateContent;
+    /** Called only when no stored template is used: its wording is read from a bundle. */
+    readonly builtIn: () => Promise<DocumentTemplateContent>;
     readonly templateId?: string;
   }): Promise<ResolvedLayouts> {
     let requestedTemplateMissing = false;
@@ -159,7 +164,7 @@ export class TemplateResolver {
           );
         }
         const explicit = candidateOf('explicit', chosen.content, input.language, chosen);
-        if (explicit) return { candidates: [explicit], requestedTemplateMissing: false };
+        if (explicit) return { candidates: [explicit], builtIn: async () => null, requestedTemplateMissing: false };
       } else {
         requestedTemplateMissing = true;
       }
@@ -177,8 +182,10 @@ export class TemplateResolver {
       const candidate = candidateOf('default', row.content, input.language, row);
       if (candidate) candidates.push(candidate);
     }
-    const builtIn = candidateOf('built_in', input.builtIn, input.language, null);
-    if (builtIn) candidates.push(builtIn);
-    return { candidates, requestedTemplateMissing };
+    return {
+      candidates,
+      builtIn: async () => candidateOf('built_in', await input.builtIn(), input.language, null),
+      requestedTemplateMissing,
+    };
   }
 }

@@ -135,6 +135,21 @@ export async function invoicesProse(
   return fillPlaceholders(INVOICES_PROSE_EN[key], params);
 }
 
+/** The language {@link invoicesProse} answers `key` in: `language`, or English when it has no text for it. */
+export async function invoicesProseLanguage(
+  translate: InvoicesTranslate | undefined,
+  key: InvoicesProseKey,
+  language: TranslationLanguage,
+  options?: TranslateOptions,
+): Promise<TranslationLanguage> {
+  try {
+    const own = await translate?.(key, language, undefined, { ...options, englishFallback: false });
+    return own === undefined || own === `invoices.${key}` ? 'en' : language;
+  } catch {
+    return 'en'; // `invoicesProse` answers in English then.
+  }
+}
+
 /** Every key at once, for a renderer that draws synchronously. */
 export async function invoicesProseTable<K extends InvoicesProseKey>(
   translate: InvoicesTranslate | undefined,

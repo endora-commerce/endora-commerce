@@ -44,7 +44,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { labelsAtIssue } from '../document/issued-labels.js';
 import { isGoodsLine, proseLanguages, secondText, storedLanguages } from './invoice-languages.js';
-import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
+import { invoicesProse, invoicesProseLanguage, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
 import { NEW_CORRECTION_WORDING } from './correction-direction.js';
 import { correctionCauseOf, joinCorrectionReasons, PRODUCT_SLOT, REASON_ELLIPSIS, reasonWithoutProduct } from './correction-reason.js';
 
@@ -1124,9 +1124,11 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     if (named.length > 0) params['complaints'] = named.join(', ');
     const fee = line.fee && line.fee.amount > 0 ? line.fee : null;
     let reasonFeeReason: string | undefined;
+    const key = `lines.returnedGoods${complaints.length > 0 ? 'AfterComplaint' : ''}${fee ? 'Fee' : ''}${undated}${rma ? '' : 'Unreferenced'}` as InvoicesProseKey;
     if (fee) {
-      // Two places, the document language's decimal mark, no grouping.
-      params['amount'] = withDecimalMark(roundHalfUp(fee.amount), language);
+      // Two places, the decimal mark of the language the sentence is in, no grouping.
+      const sentenceIn = await invoicesProseLanguage(this.lineProse.translate, key, language, { channel: salesChannelId });
+      params['amount'] = withDecimalMark(roundHalfUp(fee.amount), sentenceIn);
       params['currency'] = input.currency;
       const generic = await prose('lines.returnFeeReason', {});
       params['feeReason'] = fee.reason ?? generic;
@@ -1138,7 +1140,6 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     for (let k = named.length - 1; k >= 0; k -= 1) {
       shorter.push({ ...params, complaints: [...named.slice(0, k), REASON_ELLIPSIS].join(', ') });
     }
-    const key = `lines.returnedGoods${complaints.length > 0 ? 'AfterComplaint' : ''}${fee ? 'Fee' : ''}${undated}${rma ? '' : 'Unreferenced'}` as InvoicesProseKey;
     return {
       key,
       params,
