@@ -54,8 +54,10 @@ export interface SubscribeInput {
 }
 
 export interface AdminListFilter {
-  productId?: string;
-  status?: 'queued' | 'notified' | 'cancelled';
+  /** One id, or the rows of any of several. */
+  productId?: string | string[];
+  /** One status, or any of several. One no row has finds nothing. */
+  status?: string | string[];
   page?: number;
   pageSize?: number;
   /** Spec 202 (T052, FR-083) — the caller's product predicate over `"n"."product_id"`. */
