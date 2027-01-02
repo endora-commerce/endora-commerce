@@ -1,5 +1,392 @@
 # @endora-commerce/mod-url-redirects
 
+## 0.118.0
+
+### Minor Changes
+
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 1d799cc: Assigning a category to a sales channel, or removing it, now checks the addresses for automatic redirects on that channel only, not on every channel. An address source's `changedIds` can answer `{ channelId }`, every entity of its type on one channel; the type of the answer is `ChangedAddresses`.
+- 6c75fd3: The CSV report of a redirect test, live or simulated, starts with a UTF-8 byte order mark, so a spreadsheet opens letters such as `ą` and `ż` right. A program that reads the file finds the mark before the first column's name, and must read it as UTF-8 with a byte order mark (#3046).
+- 6956eb4: The former addresses products and blog keep are shown as they work. While SEO is off they do not redirect, and the redirect list and the export now show them as off, with the health `kept_by_owner_inactive`; before, they were shown as working. The redirect tester's simulation follows them as the storefront does, and says when one does not redirect.
+
+  A redirect whose target is such an address is still refused, and the message now says what the address is and to choose the product or blog post as the target. The check before saving names a chain once.
+
+  In the redirect tester, a live row passes only when its final page answers with a status below 400: a redirect to the expected address that is not found was counted as passed. Both modes name the same result the same way: the live results gained `gone` and `not_an_address`, which were reported as `redirected` or `not_redirected`, and as `error`.
+
+  For module authors: `UrlAddressSource` gained two optional methods, `redirectsFormerKeys` and `formerKeyTargets`. A source without them behaves as before. A simulated row's `formerKey` also says whether the owner redirects it (`redirects`), and a hop of its `chain` can carry the id of a read-only former-address row.
+
+- 79e93a5: The URL redirect screens show sales channels by their names instead of their codes, and a rule's card on a phone shows its channel. The search box says what it searches. `GET /api/v1/admin/url-redirects/channels` returns each channel's `name` by language (`UrlRedirectChannelStatus.name`).
+- 3a09150: A redirect rule for one language whose target path already carries a language prefix, such as `/en/c/tools` in an English rule, now gets the warning `TARGET_REPEATS_LANGUAGE_PREFIX`, in the rule form and in an import. The storefront adds the prefix itself, so such a rule leads to `/en/en/c/tools`. The warning names the path to write; the rule is still accepted. `URL_REDIRECT_WARNING_CODES` gains the code, with `salesChannelId`, `targetPath` and `languageCode` in its `details`.
+- 485b5cb: The channel status of URL redirects now says since when the redirects of a channel could not be applied, that the ones applied before keep working, and what to do. Before, the failure was only in the backend's log. A failed channel is tried again every 15 minutes instead of waiting for its next change. The admin API carries the time as `failedSince`.
+- 5dc86af: A redirect loop that forms without a save, for example when a product moves to another address, now costs one redirect instead of every redirect in it. The compile leaves out one rule and keeps the others in force: a rule at the address of a live page first, so the page is shown to everyone who may see it, then a rule that only applies to signed-in buyers, then an automatic rule before one an operator wrote, then a single address before a pattern and a pattern before a prefix, then the rule changed last. It also finds loops it missed before: through captures (`$1`), a kept rest, absolute addresses of the channel's own host and any of its languages.
+
+  The rule list and the channel status name the redirects a dropped rule loops with. The admin API carries them as the optional `loopWith` on a rule and on a channel warning.
+
+- 57bfb3d: Deleting or switching off URL redirects now warns first when another old address would then take two redirects, and names that address. The warning never blocks the change. An import's dry run says the same on the row that causes it. The admin API answers the check at `POST /rules/bulk/validate`, and the warning `KEEP_REMAINDER_CHAIN_LEFT` carries the address as `details.source`.
+- fa139d3: The list of URL redirects marks a rule that can never redirect, because its old address lies in an area the storefront itself needs, and says what to do (#3689). It marks rules saved before a release protected the area, too, and changes none of them. The rule's `health` is then `source_protected`, a new value of `UrlRedirectHealth`, by which the list can be filtered.
+
+### Patch Changes
+
+- 6aebc20: An address under `/q` is no longer given a language prefix when the target of a redirect is followed: the storefront serves `/q/<code>`, the address of a printed QR code, without one (#1237).
+- 560a377: The redirect checks and the URL checker read the language of an address with the function the storefront uses, not with a copy of it. An operator may notice this for a rule whose path starts with `/gone` or `/seo-sitemaps`: the checks now read such an address without a language, as the storefront does. The URL checker follows it once instead of once per language, and a rule bound to one language does not apply to it. `/sitemap.xml` was already read this way (#2707).
+- ce0a634: A categories import no longer does the same work once per new category in _URL redirects_ and in the menus. Both modules collect what the import changed: _URL redirects_ asks once for the channels' redirect maps to be compiled and once for moved addresses to be checked, and the cached menus are dropped once. The import answers sooner; what the shop shows afterwards is the same.
+- b89c87f: Texts that were cut off in the admin now fit, on a phone too: the product search's placeholder, shown in every product picker, and three hints of the redirect form. How the old address is normalised is now said in the help beside its label. The product picker on the SEO screen has a name for screen readers instead of its placeholder.
+- a11f655: The module page says that a page number a list does not have, such as `/c/lamps?page=999`, is not kept in the not-found log.
+- 3778376: The form of a URL redirect shows that a deletion is being checked: the _More_ menu is busy until the confirmation opens.
+- 3fbd7d0: Saving a product's texts, images, stock or attributes no longer recompiles the redirects of every sales channel. They are recompiled after a change that can move an address or change who may see it. A module that registers an address source can say the same for its own events through the optional `mayChangeCompiled`; without it, every change event compiles, as before.
+- 3bd8666: Removing an entity from its last sales channel with `fallbackToDefault` moves it to the default channel, and `sales_channels.membership_changed` is now emitted for the default channel (`add`) as well as for the channel it left. Search, menus, sitemaps and redirects of the default channel no longer wait for their next periodic pass.
+
+  In the redirect tester, a hop through a former product or blog address names the row of the redirect list whatever the letter case or percent-encoding of the tested address.
+
+- 899b3f0: A categories import now announces `category.created.v1` once for each category it creates, as the admin panel does. When two category changes are saved at the same moment, each save is answered only once its own prices are marked and its cached pages are dropped.
+- 474bb84: Shorter admin field hints: every English `…Hint` text is now at most 80 characters, and its Polish counterpart is shortened to match. The keys and their interpolation placeholders are unchanged; the longer explanations remain on the modules' documentation pages (#3583).
+- efe9127: On a phone, the lists of redirects and of products have a box that selects the whole page, above the cards (#3869). The redirects list uses the admin kit's `selectionColumn` and `SelectionBar`; its texts `bulk.selected`, `bulk.selectPage`, `bulk.selectRow` and `bulk.clear` are gone.
+- 930e959: A module's check of a setting refuses in the language of the panel (#3869). Until now a refusal under `VALIDATION_FAILED`, such as the one for the address of the privacy policy, the sender's legal name or a time zone, was answered in English. `localizableError` of `@endora-commerce/platform/http` marks an `HttpError` with a sentence of the module's own bundle, and the error envelope answers `message` in the response language. The refusal of a setting whose module is switched off is answered the same way. The status, the code and `details` stay as they were; a refusal without the mark, also one of a module outside this repository, is answered as before.
+- 5dcdbf8: A column of `ResponsiveTable` takes `headerHidden`, for a column whose cells need no caption. Its header stays for a screen reader only, and on a phone the card no longer shows a lone colon above the buttons or the checkbox. The lists of URL redirects and of form entries use it.
+- ad9a0e4: The import of URL redirects says what to write in the `query` column when an old address has a query, such as `/old.php?id=7`, and the column is not `match`, or the other way round. It used to say that the address was not a valid path.
+- 5dcdbf8: The redirect form says what to change when an old address has a query, such as `/old-page?cat=3`, and _Query string_ is not set to _Require these parameters_, or the other way round. It opens _Advanced matching_ and marks _Query string_. It used to say that the address was not a valid path.
+- d427a17: Two imports of redirects undone one after the other, the newer first, are now undone completely, and so is an import whose redirects a bulk delete removed and its undo put back. A redirect that says exactly what the import wrote no longer counts as changed since. An import applied before this release keeps the old rule. The list of redirects an undo left as they are names each by its old address instead of an id: `POST /api/v1/admin/url-redirects/imports/:id/revert` answers a `sourceDisplay` with each conflict. Once a file of redirects, product reviews or filter landing pages is applied, the counters of the import centre say _Created_ and _Changed_ instead of _To create_ and _To change_.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

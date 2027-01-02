@@ -1,5 +1,390 @@
 # @endora-commerce/platform
 
+## 0.118.0
+
+### Minor Changes
+
+- a7a9bd6: New `readRecordHistory` and `withoutCustomFields` on `@endora-commerce/platform/kernel`: one record's history from the audit log, with the values its module's own store kept for each entry (#1031, `specs/conventions/audit-state.md` §3). Nothing existing changes.
+- bf8f9f4: **Breaking.** A merge of two organizations or two projects is refused with `409 RECORD_MERGE_PARTICIPATION_INCOMPLETE` ("nothing says what a merge does with …") while a module that is on holds an undeclared reference in a table of an overlay module, or in a side table (`extends`) on the merged record whose key has another name than `organizationId` or `projectId`. Both were left out before, and their rows stayed on the archived record without a word. The refusal's `details.references` names the module, the entity and the property of each (#1984).
+
+  Declare the table in `merge.participates` of the module's `manifest.ts`. For a table of an organization:
+
+  ```ts
+  merge: {
+    participates: [
+      { host: 'organization', key: 'my-notes', references: [{ entity: 'MyNote', property: 'organizationId', disposition: 'kept' }] },
+    ],
+  },
+  ```
+
+  For a table of a project:
+
+  ```ts
+  merge: {
+    participates: [
+      { host: 'project', key: 'my-project-notes', references: [{ entity: 'MyProjectNote', property: 'projectId', disposition: 'kept' }] },
+    ],
+  },
+  ```
+
+  `kept` leaves the rows on the archived record, as before. A disposition that moves them also needs a `phase` and a participant registered with `ctx.merge.participate`.
+
+- 16ce667: `request.responseMessage()` answers a sentence of a module's bundle for a successful response, in the language the response is answered in: by key and parameters, or by a refusal code. It answers `null` when there is no such sentence, never a key (#2143).
+- ec5cb3b: **Breaking.** The checker that decides a field's `writePermission` and a module's `readPermission` is now a required input of a composition. Without it a composition used to look the checker up in the current scope, found none inside a request, and refused every administrator as if they lacked the permission. An instance that composes through `composeApp` changes nothing. Code that builds these itself passes `permissionChecker: containerPermissionChecker(container)`, from `@endora-commerce/platform/composition`:
+
+  - `new FormRegistry({ permissionChecker })` and `createSchemaExtensionReads({ permissionChecker, … })` throw when they are built without it;
+  - a `FieldRuleCheckSource` of your own must carry `permissionChecker`;
+  - registering a `fieldSlotHook` with `writePermissions` in a composition that mounts no form registry throws while the module registers, and a Command Bus that runs such a hook without a checker answers an error that names the hook's module, not `403 FIELD_WRITE_FORBIDDEN`.
+
+  A checker that answers `undefined` because `admin_roles` is off still refuses a guarded write and leaves out a guarded read (#2202).
+
+  `composeModuleForTest` asks the test's own container, so a test that supplies `permissionService` in `values` gets its answer.
+
+- 4263807: An `afterCommit` handler is no longer told about a write that did not happen (issue #2252). When a Command changes nothing, for example an edit that sets the values already stored, the Command Bus writes no outbox row for it. Until now it wrote one with an empty `changedFields`. The `beforeCommit` hooks still run, and when one of them notes a write of its own (`noteAuditChanges`), the handlers are told as before.
+
+  **If a deployment has its own `afterCommit` handlers:** one that relied on being called for an edit without changes is not called any more. This includes `product.update`, whose documentation promised such a call. A `beforeCommit` hook on the same action still sees every such edit. No handler that ships with the platform relied on it, and rows already waiting are delivered.
+
+- e3f494c: A form layout text needs English only; any other translation language is optional, and each is held to its length (#2599). Layouts already stored stay valid.
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- a5afebc: `demo reset` removes the files of the demo organization's return-case attachments and unclaimed uploads from object storage, after its transaction has committed. The report says how many files were removed and names each one it could not remove, with the reason. A demo composition may return `storedFiles` in its result, naming the module and the port that remove them; `@endora-commerce/mod-returns` publishes `returnStoredFilePort` for this.
+- 7cb6474: `readRecordHistory` serves each entry's `callerSource`, the code the caller of the write named itself with. An entry recorded before 0.116.0 carries it as `stateAfter.source`; it is served from there, and the same value is not listed again as a changed field (#2720).
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 5ca35c2: New `sendOfficeEmailCopies` in `@endora-commerce/platform/kernel`: sends the addresses of a `string_list` setting their copies of an e-mail to a customer.
+- 40c6236: `createStorefrontAddressResolver(readSetting, storefrontBaseUrl)` and `storefrontAddressFor(readSetting, salesChannelId)` on `./kernel`: one rule for the address of a channel's shop, `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`. A setting that is not a usable `http(s)` address is passed over and logged once per channel; an unusable `STOREFRONT_BASE_URL` is logged once too and never put into a link.
+- 26ac744: **Breaking.** `salesChannelMembershipPort.addToChannel` can leave a product off a sales channel: it answers `{ changed: false, admissionRefusals: [...] }` when another product of that channel has its URL key. `changed: false` alone still means that the product was a member already, so a module or connector that adds products to channels has to read `admissionRefusals`, or pass `onAdmissionRefused: 'refuse'` to get `409 URL_KEY_TAKEN` instead. `addManyToChannel` and `copyMemberships` answer the same field. `replaceChannelsForEntity` can now throw `409 URL_KEY_TAKEN`, and then changes nothing.
+
+  The owner of an entity type can refuse single entities that would join a sales channel: a module registers a check on `salesChannelMembershipAdmissionChecks` from a boot hook. `salesChannelMembershipPort` has a new method `admissionRefusals` that asks without writing, and `listChannelsForEntity` takes `{ em }` to read in the caller's transaction. A move to the default channel is refused with `409` when that channel does not accept the entity.
+
+- A membership admission check can have a `prepare` method. The kernel calls it once, before `refusals`, when one transaction adds entities to several sales channels, so that the check takes the locks of all of them in one order.
+- 20afdcc: New `runAsAnonymous` in `@endora-commerce/platform/kernel`: the `preHandler` of a route that serves whoever a token, a password or a new account names, not whoever is signed in where the request is made (#3397). It drops the request's actor and derives the tenant context again. Declare it on such a route of your own module.
+- 8440cff: The API description (`GET /api/v1/_openapi.json`) lists the parameters and the request body of a route, taken from the Zod schemas the route checks the request with (#3432). It used to list the address and the method alone. Path parameters are listed for every route. Default values and examples are never written out. A route the document cannot describe in full is marked `x-request-described: false`: it may accept more than it lists.
+
+  New for the author of a module: the route option `config: { request: { body, query, params } }` names the schemas a handler parses by itself, so that the document can publish them. Nothing is validated with it, and a route without it works as before.
+
+- 32ea4ec: `AuditRedactionPort.redact` takes two optional inputs, `subjectPersonalOrganizationId` and `networkDetailsOutsideTargets: 'subject-caused'` (#3585). With them, the IP address and the user agent are erased on every audit row the subject caused, on whatever record the row sits, by one rule: no administrator named as the actor, and the subject as the acting customer, as the impersonated customer, or as the customer actor of a `tenant.escape_hatch` row; or, on a row naming nobody, the subject's account or its personal organization. Rows beyond the named targets are found by equality on the subject's id, and on them only `ip_address` and `user_agent` are rewritten; their state, action, object and time stay byte-identical. This covers `tenant.escape_hatch` rows recorded from 0.102.0 until 0.116.0, rows a customer's own Commands recorded from 0.111.0 until 0.116.0, and rows written before 0.110.0, which name no acting customer. Either input is refused unless `subjectActorAccountId` is the subject; the personal organization must be one of the `organization` target's ids. Without them, `redact` behaves as before. `AuditRedactionResult` is unchanged, and `rowsChanged` counts both selections; the `audit.redacted` row gains `outsideTargets: { rowsInScope, rowsChanged }`. The redaction writes `audit_log_entries` only.
+
+  A new core migration adds the partial index `audit_log_entries_customer_network_idx`. It holds a `share` lock on `audit_log_entries` while it builds, so writes to that table wait; stop every API and worker process first. On a large table, build it beforehand under the same name, and the migration takes it over:
+
+  ```sql
+  create index concurrently if not exists "audit_log_entries_customer_network_idx" on "audit_log_entries" ((coalesce(
+    "actor_customer_account_id"::text, "impersonated_customer_account_id"::text,
+    case when "action" = 'tenant.escape_hatch' and "state_after"->'actor'->>'kind' = 'customer' then "state_after"->'actor'->>'id' end)))
+  where "actor_admin_user_id" is null
+    and ("actor_customer_account_id" is not null or "impersonated_customer_account_id" is not null or "action" = 'tenant.escape_hatch')
+    and (("ip_address" is not null and "ip_address" <> '[erased]') or ("user_agent" is not null and "user_agent" <> '[erased]'));
+  ```
+
+  A concurrent build that fails leaves an invalid index under that name: drop it and build it again.
+
+- f9916d1: New `changedRecordValues` and `recordedNamesOnly` on `@endora-commerce/platform/kernel`: what a module needs to keep the values of a change in a table of its own and to serve only names from the audit entry (#3627, `specs/conventions/audit-state.md` §3). Nothing existing changes.
+- 88e2273: `readRecordHistory` serves every record history in the platform's own modules, so it takes three things more, all optional: `shows` (entries a reader is not shown at all, left out before paging), `nameAdmins` (what the administrators who acted are called) and `RecordValueChange.holdsEveryName` (a store row that holds a value for every name of its entry). A stored side without values no longer turns an absent state into an empty one (#3628).
+- 470fd2f: On `/platform/modules` a module that others need, or that needs one that is off, has a disabled switch with the reason beside it, instead of a confirmation that always ended in `409` (#3838). `ModulePresence` gains the optional `activationBlockedBy`: the modules a flip would be refused for, by the rule the refusal uses.
+- 7c930a2: _Settings → Groups_ lists the groups by the names the Settings page uses, and a rename of a module's group shows on both pages and stays after a restart (#3869). The operator's name is kept in the new column `setting_groups.custom_name`; `name` stays the declared one. The setting group answers of the admin API carry the name in force in `name` and, only while a module's group is renamed, the module's own name in the new optional field `declaredName`. An empty `name` in the update of a module's group gives the module's names back.
+- 930e959: A module's check of a setting refuses in the language of the panel (#3869). Until now a refusal under `VALIDATION_FAILED`, such as the one for the address of the privacy policy, the sender's legal name or a time zone, was answered in English. `localizableError` of `@endora-commerce/platform/http` marks an `HttpError` with a sentence of the module's own bundle, and the error envelope answers `message` in the response language. The refusal of a setting whose module is switched off is answered the same way. The status, the code and `details` stay as they were; a refusal without the mark, also one of a module outside this repository, is answered as before.
+- ef8991f: **Breaking.** The personal address book of `customers` is removed (release 2 of 2, issue #762). Every customer has one address book, their Organization's, served by `organizations` at `/api/v1/organizations/mine/addresses`.
+
+  - `@endora-commerce/contracts`: `customerAddressSchema`, the type `CustomerAddress`, `CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS` and the error code `CUSTOMER_ADDRESS_BOOK_RETIRED` are removed. `customerAddressBookSchema` is `{ organization }`: the `personal` key is gone. `updateCustomerDefaultsRequestSchema` is strict and holds only `paymentMethodId` and `deliveryMethodId`, so a body with `billingAddressId`, `shippingAddressId` or any other key fails to parse.
+  - `@endora-commerce/mod-customers`: the migration `20261227T163343_customers_drop_customer_addresses` drops `customer_addresses`. It refuses while any live row is left, a row the release-1 job refused included, names both counts and the 0.118.0 upgrade note, and changes nothing. An instance older than 0.110.0 must first run one of 0.110.0 to 0.117.0 with `customers` switched on until the job has finished. The former `/api/v1/me/customer/addresses` routes and `POST /api/v1/admin/customers/:id/addresses` answer `404`. `GET /api/v1/admin/customers/:id/addresses` answers `{ organization }`. `PUT /api/v1/me/customer/defaults` with an address field answers `400 VALIDATION_FAILED`. The entity `CustomerAddress` is gone and `entities` is empty. At boot, a process that runs workers removes the `customers.address-book-retirement` queue from Redis. Audit entries about the removed rows stay readable.
+  - `@endora-commerce/mod-orders` and `@endora-commerce/mod-quick-order`: the admin order-create page and the default-preferences panel read the customer's Organization book only.
+  - `@endora-commerce/demo-composition`: the demo reset no longer deletes from `customer_addresses`.
+  - `@endora-commerce/platform`: a comment only.
+
+- f98209f: The wait for a database connection has a limit: 20 seconds. A request that reaches it is answered with the new `503 DATABASE_BUSY` and `Retry-After: 10`; a buyer reads that the shop is very busy and can try again. A background job that reaches it fails and is tried again as its queue says. Connecting to a database that does not answer ends after the same time.
+- b5bf885: The number of database connections one backend process may open is a setting of the deployment: `DATABASE_POOL_MAX`, 10 when it is empty, as before. Multiply it by the number of backend processes and keep the result below `max_connections` of PostgreSQL. A `compose.prod.yml` made before 0.118.0 has to pass the variable to the backend container: add `DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}` beside `BACKEND_RATE_LIMIT_MAX`.
+- 2c5e076: `GET /api/v1/admin/modules` now says for each module whether its manifest declares `activation.keepsPersonalDataWhileOff` (`keepsPersonalDataWhileOff`, `false` when it does not).
+- 8b10357: New `EventBus.waitFor(work, { eventName, subscriber })`: an event handler that leaves work running after it returns hands it to the bus, and `composition.dispose()` waits for that work as it waits for a running handler, for at most 10 seconds. A handler that leaves no work behind changes nothing.
+
+### Patch Changes
+
+- 611d440: `migrate` says which deployment's extension columns it is about to mark orphaned. A run without `DEPLOYMENT`, or under another one, does not see the overlay modules of the deployment the database belongs to, and marks the `x_*` columns they declared as orphaned. It now prints a notice before it does: the deployment, its modules and how many columns and indexes each has. What the run does is unchanged: it drops nothing, and a `migrate` under that deployment attaches the columns again.
+- dfb73a8: A record merge's answer holds every field its contract names: `source` and `lastErrorCode` of a merge, and `deferredReason` and `lastErrorCode` of a step, are `null` when empty instead of missing.
+- a786e58: `StorefrontRevalidator`: a storefront that does not answer a revalidation call in time is paused for 30 seconds (`pauseMs`), so the calls that follow return at once instead of each waiting out its own timeout. Pauses are kept per storefront base URL. The pause holds the tags of the timed-out call and of the calls it skipped, once each and up to 2,000, and sends them in one call when it ends. If that call times out too, a new pause keeps those tags for one more send; after that, and beyond 2,000 tags, they refresh at their own cache time. A pause logs one warning when it starts and, if it skipped or dropped anything, a second when it ends with the counts. Every revalidation warning now carries the tag count and at most five example tags instead of every tag (#3014).
+- 384e954: `sendOfficeEmailCopies` sends the office's copies without the customer's `listUnsubscribe` address, so a copy never offers a button that would withdraw the customer's consent (#3029).
+- 3bd8666: Removing an entity from its last sales channel with `fallbackToDefault` moves it to the default channel, and `sales_channels.membership_changed` is now emitted for the default channel (`add`) as well as for the channel it left. Search, menus, sitemaps and redirects of the default channel no longer wait for their next periodic pass.
+
+  In the redirect tester, a hop through a former product or blog address names the row of the redirect list whatever the letter case or percent-encoding of the tested address.
+
+- b51913d: The server's CORS configuration exposes `Retry-After`, so a browser client on another origin, such as the admin, can read the pause a `429` or a `503 MODULE_DISABLED` asks for (issue #3742). Before, the browser hid it, and a client that retried had to guess. The rate limit itself is unchanged.
+- aaabbde: Organization ids in requests are compared in one spelling.
+- f166b11: The production dependencies moved to newer patch and minor versions. `@endora-commerce/platform` now depends on `@fastify/cookie` ^11.1.6, `@fastify/helmet` ^13.2.1, `argon2` ^0.45.3 and `@asteasolutions/zod-to-openapi` ^9.3.0; `@endora-commerce/page-builder-core` bundles `postcss` ^8.5.35; `@endora-commerce/cms-components` depends on `lucide-react` ^1.95.0. The module packages' development ranges follow the applications: Fastify ^5.12.10, MikroORM ^7.2.16, `@fastify/multipart` ^10.1.10, `pdfmake` ^0.3.16, `file-type` ^22.4.0, the AWS S3 client ^3.1195.0, `react-router-dom` ^7.18.8 and `lucide-react` ^1.95.0. Their peer ranges are unchanged. Tiptap and Meilisearch stay where they were.
+
+  **A malformed `Content-Type` is refused.** From Fastify 5.12.10, a request whose `Content-Type` header carries a parameter outside the HTTP grammar is answered `415 Unsupported Media Type` instead of being read as if the parameter were absent. `application/json; charset=utf-8` and `application/json;charset=UTF-8` are accepted as before; `application/json; charset = utf-8` (spaces around `=`), `application/json; charset` (a parameter with no value) and `application/json; charset=utf-8, text/plain` are refused. An ERP, PIM or API-key client that sends such a header has to correct it.
+
+  **PDF layout, in one case.** `pdfmake` 0.3.16 no longer lets long text in a cell that spans the whole row widen the automatic columns of a table that also has a fill column. Invoices are unaffected: their tables have no such row, and an invoice renders identically. A quote whose items table has spare width, such as one with no discounts, now gives that width to the product column, a few points wider, instead of spreading it over the other columns; wrapping, page breaks and figures are unchanged. A quote whose columns already fill the page, such as one with discount columns, renders identically. The update also moves line breaking to Unicode 18 and corrects breaking across differently styled runs of text, so a long line can wrap at a different word.
+
+  **Narrower ones.** Uploads to the assets library are typed by `file-type` 22.4.0, which recognises `newc` and `crc` cpio archives and no longer reports an IFF `FORM` file other than AIFF or AIFC as `audio/aiff`; such a file is stored with the type its upload declared. A cookie given a fractional `maxAge` is rounded down to whole seconds by `@fastify/cookie` 11.1.6 rather than refused.
+
+  No other change a shop or an operator would notice was found: cookie parsing, the response headers `@fastify/helmet` sends, multipart size limits and password hashing are unchanged, the OpenAPI document is byte-for-byte the same, no `lucide-react` icon the packages import was removed or renamed, and none of the MikroORM 7.2.14–7.2.16 corrections touches a query shape the platform was found to use.
+
+- dd8467c: A blog address, a tag, a content block or a content hook looked up with a control character in it is
+  answered as not found. Any other request with a character the database does not store is answered
+  with `400 VALIDATION_FAILED` and logged as a warning.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [16ce667]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [fa139d3]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [88be8e6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [94684fb]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [2c5e076]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/contracts@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

@@ -1,4 +1,0 @@
----
----
-
-The checkout has one place for sections other modules add, between the customer note and the order summary (#2681). A shop lists its own in `storefront/lib/checkout/local-sections.tsx`, which the scaffold writes empty, and removes one the template ships with `hiddenSections`; each section is `<moduleId>.<localName>`, shown in `order` and then `id`, gone while its module is off, left out when its read fails or takes longer than half a second, and hands what the buyer entered to its module's `order.place` hook under `extensions`. A module's refusal is worded by its section. What a section's fields held is not kept after a refused order. The box for e-mails asking for a review is now such a section, `product_reviews.requestConsent`, and behaves as before. The storefront publishes no package.
