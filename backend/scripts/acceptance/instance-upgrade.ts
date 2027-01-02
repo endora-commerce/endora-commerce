@@ -152,7 +152,9 @@ async function main(): Promise<number> {
       `${Object.entries(answers).map(([name, value]) => `${name}=${value}`).join('\n')}\n`,
       'utf8',
     );
-    const env = strangerEnvironment(registry.url, scratch);
+    // A client types this in a terminal. Under `CI` pnpm refuses to change a lockfile, which is
+    // what an upgrade does.
+    const { CI: _ci, ...env } = strangerEnvironment(registry.url, scratch);
 
     // ── the instance a client has: the published release, from npmjs ───────
     const choices = ['--yes', `${FRONT_DOOR}@${from}`, 'shop', '--non-interactive', '--no-storefront', '--no-services', '--no-demo'];
