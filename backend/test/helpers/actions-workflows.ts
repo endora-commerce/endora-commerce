@@ -28,7 +28,8 @@ export interface WorkflowJob {
   readonly id: string;
   /**
    * The job's `name:`, which is what a required status check is listed by and
-   * therefore what carries the GitLab job's name across.
+   * therefore what carries the GitLab job's name across. Without the suffix a
+   * draft pull request adds ({@link DRAFT_NAME_SUFFIX}).
    */
   readonly name: string | null;
   /** Every line of the job's own block. */
@@ -38,6 +39,13 @@ export interface WorkflowJob {
   /** Every `uses:` value the job names, in order. */
   readonly uses: readonly string[];
 }
+
+/**
+ * What a job left out of a draft pull request adds to its `name:`, so that its
+ * skipped result is not taken for the required check of that name
+ * (`test/unit/ci/draft-pull-requests.test.ts`).
+ */
+export const DRAFT_NAME_SUFFIX = "${{ github.event.pull_request.draft && ' (draft)' || '' }}";
 
 const INDENT = /^(\s*)/;
 
@@ -98,7 +106,7 @@ export function readWorkflowJobs(source: string): readonly WorkflowJob[] {
       const name = /^\s{4}name:\s*(.+)$/m.exec(body.join('\n'));
       jobs.push({
         id,
-        name: name === null ? null : name[1]!.trim(),
+        name: name === null ? null : name[1]!.trim().replace(DRAFT_NAME_SUFFIX, ''),
         body: body.join('\n'),
         // The version comment a pin carries (`@<sha> # v7.0.1`) is not part of
         // the reference.
@@ -173,9 +181,19 @@ export function pushPaths(source: string): readonly string[] {
   return triggerPaths(source, 'push');
 }
 
-function triggerPaths(source: string, event: 'pull_request' | 'push'): readonly string[] {
+/** A workflow's `on.pull_request.types`, written inline; empty when it names none. */
+export function pullRequestTypes(source: string): readonly string[] {
+  const types = /^ {4}types:\s*\[([^\]]*)\]\s*$/m.exec(triggerBlock(source, 'pull_request'))?.[1] ?? '';
+  return types.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '');
+}
+
+function triggerBlock(source: string, event: 'pull_request' | 'push'): string {
   const on = /^on:\s*\n((?:[ \t]+.*\n|\s*\n)*)/m.exec(source)?.[1] ?? '';
-  const block = new RegExp(`^ {2}${event}:\\s*\\n((?: {4}.*\\n|\\s*\\n)*)`, 'm').exec(on)?.[1] ?? '';
+  return new RegExp(`^ {2}${event}:\\s*\\n((?: {4}.*\\n|\\s*\\n)*)`, 'm').exec(on)?.[1] ?? '';
+}
+
+function triggerPaths(source: string, event: 'pull_request' | 'push'): readonly string[] {
+  const block = triggerBlock(source, event);
   const paths = /^ {4}paths:\s*\n((?: {6}.*\n|\s*\n)*)/m.exec(block)?.[1] ?? '';
   return paths
     .split('\n')

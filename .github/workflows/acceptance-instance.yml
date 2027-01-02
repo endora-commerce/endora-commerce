@@ -46,6 +46,7 @@ name: acceptance-instance
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'packages/cli/src/new-instance/**/*'
       - 'packages/cli/src/bin/endora.ts'
@@ -85,7 +86,8 @@ permissions:
 
 jobs:
   acceptance-instance:
-    name: acceptance:instance
+    name: acceptance:instance${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     # One run measured 8 minutes after the build on a 4 vCPU machine; the
     # install and the build come first.

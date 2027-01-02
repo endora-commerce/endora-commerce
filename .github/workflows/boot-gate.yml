@@ -44,6 +44,7 @@ name: boot-gate
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'backend/**/*'
       - 'packages/**/*'
@@ -83,7 +84,8 @@ permissions:
 
 jobs:
   boot-gate:
-    name: boot-gate
+    name: boot-gate${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

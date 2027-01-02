@@ -43,6 +43,7 @@ name: build:docs
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'docs/**/*'
       - 'docs/static/**/*'
@@ -101,7 +102,8 @@ permissions:
 jobs:
   build-docs:
     # The job id cannot hold a colon; the name keeps the GitLab job's name.
-    name: build:docs
+    name: build:docs${{ github.event.pull_request.draft && ' (draft)' || '' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

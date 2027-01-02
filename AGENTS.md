@@ -223,7 +223,8 @@ thing it is about.
   you only as a citation. Leave such a citation in place, as provenance; a change is judged
   against `specs/conventions/` and the constitution, both of which travel.
 - **Commits**: never add `Co-Authored-By: Claude` or any other AI/LLM trailer. Deliver through a
-  merge request from a branch — never commit straight to `master`.
+  pull request from a branch — never commit straight to `master`; when to leave draft is in
+  `CONTRIBUTING.md` § *Before you send a change*.
 - **Do not touch**: generated files, another module's migrations, or the auto-generated
   appendix at the bottom of this file.
 
