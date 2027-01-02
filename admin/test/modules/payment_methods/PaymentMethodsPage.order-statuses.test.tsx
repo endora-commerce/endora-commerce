@@ -126,7 +126,7 @@ describe('payment methods — order statuses by their names (#3976)', () => {
     let dialog = await openEdit('transfer');
     expect(
       within(dialog).getByText(
-        'Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them. To cancel an order, use the built-in Cancelled status: a status of your own does not release stock or credit, and the customer can still be asked to pay.',
+        'Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them. To cancel an order, use the built-in Cancelled: your own status releases no stock or credit, and the customer can still be asked to pay.',
       ),
     ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));

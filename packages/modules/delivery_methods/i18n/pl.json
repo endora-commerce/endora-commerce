@@ -32,7 +32,7 @@
   "methods.columns.statuses": "Status zamówienia po sukcesie / porażce",
   "methods.statusGroup": "Zmiany statusu zamówienia",
   "settingLabels.delivery_methods.enabled.name": "Metody dostawy włączone",
-  "methods.orderStatus.help": "Stan magazynowy, kredyt kupiecki i termin na odstąpienie od umowy zależą od statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia. Do anulowania zamówienia używaj wbudowanego statusu Anulowane: własny status nie zwalnia stanu magazynowego ani kredytu kupieckiego, a klient nadal może zostać poproszony o zapłatę.",
+  "methods.orderStatus.help": "Stan magazynowy, kredyt kupiecki i termin na odstąpienie od umowy zależą od statusów wysłania, zakończenia i anulowania, więc własny status ich nie uruchamia. Do anulowania używaj wbudowanego statusu Anulowane: własny status nie zwalnia stanu magazynowego ani kredytu, a klient nadal może zostać poproszony o zapłatę.",
   "methods.orderStatus.deleted": "Usunięty status ({code})",
   "methods.orderStatus.deletedWarning": "Status zamówienia „{code}” został usunięty, więc metoda nie może przenieść do niego zamówienia. Wybierz inny status.",
   "methods.orderStatus.unavailable": "Nie można teraz odczytać statusów zamówień. Statusy pozostają bez zmian; aby zmienić któryś, spróbuj ponownie później.",

@@ -7,7 +7,7 @@
   "errors.PAYMENT_METHOD_IN_USE": "Payment method \"{paymentMethodCode}\" cannot be deleted: {paymentCount} payment(s) reference it. Set its status to \"inactive\" instead.",
   "errors.PAYMENT_METHOD_USAGE_UNKNOWN": "This payment method cannot be deleted: the \"{module}\" module is switched off, so the platform cannot tell whether any payment references it. Switch the module on and try again, or set the method's status to \"inactive\".",
   "settingLabels.payment_methods.enabled.name": "Payment methods enabled",
-  "methods.orderStatus.help": "Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them. To cancel an order, use the built-in Cancelled status: a status of your own does not release stock or credit, and the customer can still be asked to pay.",
+  "methods.orderStatus.help": "Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them. To cancel an order, use the built-in Cancelled: your own status releases no stock or credit, and the customer can still be asked to pay.",
   "methods.orderStatus.deleted": "Deleted status ({code})",
   "methods.orderStatus.deletedWarning": "The order status \"{code}\" has been deleted, so the method cannot move an order there. Choose another status.",
   "methods.orderStatus.unavailable": "The order statuses cannot be read right now. The statuses are kept as they are; to change one, try again later.",
