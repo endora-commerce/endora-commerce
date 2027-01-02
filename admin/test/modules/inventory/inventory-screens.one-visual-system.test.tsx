@@ -89,7 +89,7 @@ describe('low-stock list (#1492)', () => {
     expect(screen.getByRole('status')).toHaveTextContent(k('inventory.loading'));
     release({
       items: [
-        { productId: 'p-1', productSku: 'SKU-1', productName: 'Bolt', cumulativeOnHand: 2, lowStockThreshold: 5 },
+        { productId: 'p-1', productSku: 'SKU-1', productName: 'Bolt', cumulativeOnHand: 2, lowStockThreshold: 5, warehouses: [] },
       ],
     });
     const table = await screen.findByRole('table');
@@ -98,6 +98,18 @@ describe('low-stock list (#1492)', () => {
     const link = within(row).getByRole('link', { name: k('inventory.action.editStock') });
     // The row's action edits stock, so it lands on the Inventory tab (as the inventory list does).
     expect(link.getAttribute('href')).toBe('/catalog/products/p-1?tab=inventory');
+  });
+
+  it('names the warehouses of a product with a threshold per warehouse (#4013)', async () => {
+    const warehouses = [
+      { warehouseId: 'w-1', code: 'main', name: 'Main', onHand: 4, threshold: 5 },
+      { warehouseId: 'w-2', code: 'east', name: 'East', onHand: 0, threshold: 2 },
+    ];
+    get.mockResolvedValue({ items: [{ productId: 'p-1', productSku: 'SKU-1', productName: 'Bolt', cumulativeOnHand: 104, lowStockThreshold: null, warehouses }] });
+    mount(<LowStockPage />, '/inventory/low-stock');
+    const row = (await screen.findByText('Bolt')).closest('tr') as HTMLElement;
+    expect(within(row).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Main: 4', 'East: 0', 'Main: 5', 'East: 2']);
+    expect(row).not.toHaveTextContent('104');
   });
 
   it('shows a load failure as an alert, not a card painted red', async () => {

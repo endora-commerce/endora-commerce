@@ -104,7 +104,14 @@ export interface CartSummary {
   /** Feature 027 — applied discount (code null for automatic promotions). */
   discount?: { code: string | null; amount: number; currency: string } | null;
   /** Feature 045 — per-promotion breakdown of the cart discount. */
-  appliedPromotions?: Array<{ promotionId: string; couponId: string | null; amount: number; currency: string }>;
+  appliedPromotions?: Array<{
+    promotionId: string;
+    couponId: string | null;
+    /** Issue #4015 — the coupon code it applied by, `null` for an automatic promotion; absent on an older backend. */
+    code?: string | null;
+    amount: number;
+    currency: string;
+  }>;
   /** Feature 027 — grand total after the optional discount. */
   grandTotal?: { amount: number; currency: string };
   /** `specs/182-related-payers/` FR-110 — the payer this cart is bought for; absent on an older backend. */
@@ -666,6 +673,8 @@ export interface OrgCartDetail extends Omit<OrgCartSummary, 'ownerCustomerAccoun
   approvalReturn?: CartApprovalReturn | null;
   /** Issue #3634 — as on {@link CartSummary}, for the prices stored on the lines; an older backend answers none. */
   discount?: { code: string | null; amount: number; currency: string } | null;
+  /** Issue #4015 — what the discount is made of, as on {@link CartSummary}. */
+  appliedPromotions?: CartSummary['appliedPromotions'];
   grandTotal?: { amount: number; currency: string } | null;
   vat?: CartVat | null;
   items: OrgCartDetailLine[];

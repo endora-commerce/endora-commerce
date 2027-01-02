@@ -10,6 +10,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
+import { lowStockSql } from './low-stock-rule.js';
 import { countedRows, perVariantProducts, productStockMode } from './stock-scope.js';
 import {
   DEFAULT_WAREHOUSE_CODE,
@@ -231,26 +232,19 @@ export class InventoryStockReadService implements InventoryStockReadPort {
    */
   stockStatePredicate(
     state: 'low' | 'out',
-    columns: { productId: string; manageStock: string; lowStockThreshold: string },
+    columns: { productId: string; manageStock: string; lowStockThreshold: string; lowStockThresholdMode?: string },
   ): { sql: string; params: string[] } {
     const productId = quotedColumn(columns.productId);
     const manageStock = quotedColumn(columns.manageStock);
     const threshold = quotedColumn(columns.lowStockThreshold);
+    if (state === 'low') {
+      const mode = columns.lowStockThresholdMode === undefined ? null : quotedColumn(columns.lowStockThresholdMode);
+      return { sql: lowStockSql({ productId, manageStock, threshold, mode }), params: [] };
+    }
     // `count(*) > 0`: an aggregate without `group by` answers one row even over
     // no rows, and a product with no stock row is neither low nor out.
     const stocked = `select 1 from stock_levels sl where sl.product_id = ${productId} and ${countedRows('sl')} having count(*) > 0`;
-    if (state === 'out') {
-      return {
-        sql: `(${manageStock} is not false and exists (${stocked} and coalesce(sum(sl.on_hand), 0) <= 0))`,
-        params: [],
-      };
-    }
-    return {
-      sql:
-        `(${manageStock} is not false and ${threshold} is not null and exists (${stocked} ` +
-        `and sum(sl.on_hand) > 0 and sum(sl.on_hand) <= ${threshold}))`,
-      params: [],
-    };
+    return { sql: `(${manageStock} is not false and exists (${stocked} and coalesce(sum(sl.on_hand), 0) <= 0))`, params: [] };
   }
 }
 

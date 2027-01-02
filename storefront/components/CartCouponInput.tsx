@@ -11,6 +11,10 @@ import type { ReactNode } from 'react';
 
 interface CartCouponInputProps {
   appliedCode: string | null;
+  /** What the coupon takes off alone, as text. */
+  appliedAmount?: string | null;
+  /** Issue #4015 — the line of the promotions without a code: nothing here removes them. */
+  promotion?: string | null;
   /** Set when the GET handler silently dropped a previously-valid code. */
   droppedOnRead: {
     code: string;
@@ -46,6 +50,8 @@ interface CartCouponInputProps {
 
 export function CartCouponInput({
   appliedCode,
+  appliedAmount = null,
+  promotion = null,
   droppedOnRead,
   applyError,
   applyAction,
@@ -66,6 +72,7 @@ export function CartCouponInput({
           <span>
             <code className="font-mono font-semibold text-ok">{appliedCode}</code> ·{' '}
             {strings.activeCode(appliedCode)}
+            {appliedAmount ? ` — ${appliedAmount}` : null}
           </span>
           <button type="submit" className="btn btn--ghost btn--sm">
             {strings.clearButton}
@@ -85,6 +92,8 @@ export function CartCouponInput({
           </button>
         </form>
       )}
+
+      {promotion ? <p className="m-0 mt-2 text-[12px] text-fg">{promotion}</p> : null}
 
       {droppedOnRead ? (
         <p className="mt-2 rounded-sm border border-[#fde68a] bg-[#fef7e7] px-[10px] py-[8px] text-[12px] text-[#b45309]">

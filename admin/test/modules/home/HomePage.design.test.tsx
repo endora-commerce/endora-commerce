@@ -101,6 +101,20 @@ describe('HomePage — the dashboard draws no filler (issue #1556)', () => {
     expect(within(region).queryAllByRole('button')).toEqual([]);
   });
 
+  it('shows the lowest warehouse of a product with a threshold per warehouse (#4013)', async () => {
+    const warehouses = [{ name: 'Main', onHand: 4 }, { name: 'East', onHand: 1 }];
+    getSpy.mockImplementation(async (path: string) =>
+      path.startsWith('/api/v1/admin/inventory/low-stock')
+        ? { items: [{ productId: 'p1', productSku: 'SKU-1', productName: 'Cable', cumulativeOnHand: 105, lowStockThreshold: null, warehouses }] }
+        : { data: [], items: [], counts: {} },
+    );
+    renderHome(['*']);
+    const row = await screen.findByRole('link', { name: /Cable/ });
+    expect(row).toHaveTextContent(/East/);
+    expect(row).not.toHaveTextContent(/Main/);
+    expect(row).not.toHaveTextContent('105');
+  });
+
   it('gives the stock-alert thumbnails the sunken-surface token, not a hex gradient', async () => {
     getSpy.mockImplementation(async (path: string) =>
       path.startsWith('/api/v1/admin/inventory/low-stock')

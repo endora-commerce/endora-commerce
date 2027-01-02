@@ -600,6 +600,8 @@ export const promotionApplicationSchema = z.object({
       actionType: promotionActionTypeSchema.nullable().default(null),
       /** Feature 045 — coupon that gated this application, if any. */
       couponId: uuidSchema.nullable().default(null),
+      /** The code it applied by, `null` for an automatic promotion. Absent when an older engine answered. */
+      code: z.string().nullable().optional(),
       amount: z.number().finite().nonnegative(),
     }),
   ),

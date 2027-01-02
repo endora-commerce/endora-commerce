@@ -71,8 +71,8 @@ const PRODUCTS = '/api/v1/admin/catalog/products?pageSize=1';
 const QUOTES = '/api/v1/admin/quote-requests?status=Pending&pageSize=1';
 // Issue #1358 — the same for the orders list: one row, and the total read.
 const ORDERS = '/api/v1/admin/orders?status=new&pageSize=1';
-const INVENTORY = '/api/v1/admin/inventory';
-const LOW_STOCK = '/api/v1/admin/inventory/low-stock';
+const INVENTORY = '/api/v1/admin/inventory?recent=true';
+const LOW_STOCK = '/api/v1/admin/inventory/low-stock?recent=true&limit=5';
 
 const BUNDLE = passthroughBundle('core', [
   'home.welcomeBack',

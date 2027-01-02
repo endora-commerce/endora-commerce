@@ -115,6 +115,8 @@ export interface ConsumedStockChange {
   readonly before: number;
   readonly after: number;
   readonly cumulativeBefore: number;
+  /** What counted in each warehouse before (issue #4013). */
+  readonly warehousesBefore?: ReadonlyArray<{ readonly warehouseId: string; readonly onHand: number }>;
 }
 
 /**
@@ -300,6 +302,11 @@ export interface SentStockSettlementApplyAnswer {
 export interface SentStockSettlementChange {
   readonly productId: string;
   readonly onHandTaken: number;
+  /**
+   * The same pieces per warehouse (issue #4013). Without it a product whose low-stock thresholds are
+   * per warehouse is left out of the low-stock message.
+   */
+  readonly warehouses?: ReadonlyArray<{ readonly warehouseId: string; readonly onHandTaken: number }>;
 }
 
 /**

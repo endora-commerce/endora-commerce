@@ -17,12 +17,20 @@ export const LOW_STOCK_ALERT_DEFAULT = {
       'en-US': simpleEmailBodyTree({
         idPrefix: 'low-stock',
         heading: 'Low stock alert',
-        text: 'Cumulative on-hand for "{{var product.name}}" (SKU {{var product.sku}}) has crossed the low-stock threshold.\n\n  Current cumulative on-hand: {{var cumulativeOnHand}}\n  Threshold: {{var threshold}}',
+        text:
+          '{{if warehouses}}The stock of "{{var product.name}}" (SKU {{var product.sku}}) has reached the low-stock threshold in these warehouses:\n' +
+          '{{for warehouse in warehouses}}\n  {{var warehouse.name}}: {{var warehouse.onHand}}, threshold {{var warehouse.threshold}}{{/for}}\n\n' +
+          'In all warehouses together: {{var cumulativeOnHand}}{{else}}' +
+          'Cumulative on-hand for "{{var product.name}}" (SKU {{var product.sku}}) has crossed the low-stock threshold.\n\n  Current cumulative on-hand: {{var cumulativeOnHand}}\n  Threshold: {{var threshold}}{{/if}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'low-stock',
         heading: 'Alert niskiego stanu',
-        text: 'Łączny stan magazynowy dla "{{var product.name}}" (SKU {{var product.sku}}) spadł poniżej progu niskiego stanu.\n\n  Bieżący łączny stan: {{var cumulativeOnHand}}\n  Próg: {{var threshold}}',
+        text:
+          '{{if warehouses}}Stan produktu „{{var product.name}}” (SKU {{var product.sku}}) spadł do progu niskiego stanu w tych magazynach:\n' +
+          '{{for warehouse in warehouses}}\n  {{var warehouse.name}}: {{var warehouse.onHand}}, próg {{var warehouse.threshold}}{{/for}}\n\n' +
+          'Razem we wszystkich magazynach: {{var cumulativeOnHand}}{{else}}' +
+          'Łączny stan magazynowy produktu „{{var product.name}}” (SKU {{var product.sku}}) spadł do progu niskiego stanu.\n\n  Bieżący łączny stan: {{var cumulativeOnHand}}\n  Próg: {{var threshold}}{{/if}}',
       }),
     },
   } as Record<string, unknown>,
@@ -53,7 +61,9 @@ function lowStockDigestTree(opts: { heading: string; count: string; threshold: s
     text: opts.count,
     html:
       '{{for product in digest.products}}' +
-      `{{var product.name}} (SKU {{var product.sku}}): {{var product.cumulativeOnHand}}, ${opts.threshold} {{var product.threshold}}<br />` +
+      '{{var product.name}} (SKU {{var product.sku}}){{if product.warehouses}}<br />' +
+      `{{for warehouse in product.warehouses}}– {{var warehouse.name}}: {{var warehouse.onHand}}, ${opts.threshold} {{var warehouse.threshold}}<br />{{/for}}` +
+      `{{else}}: {{var product.cumulativeOnHand}}, ${opts.threshold} {{var product.threshold}}<br />{{/if}}` +
       '{{/for}}' +
       `{{if digest.moreCount}}${opts.more}{{/if}}`,
   });

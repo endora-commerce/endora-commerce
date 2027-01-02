@@ -157,7 +157,7 @@ export interface CatalogStockFilterSource {
   available(): boolean;
   predicate(
     state: ProductStockFilter,
-    columns: { productId: string; manageStock: string; lowStockThreshold: string },
+    columns: { productId: string; manageStock: string; lowStockThreshold: string; lowStockThresholdMode: string },
   ): { sql: string; params: string[] };
 }
 
@@ -2400,6 +2400,7 @@ export class CatalogAdminService {
         productId: '"products"."id"',
         manageStock: '"products"."manage_stock"',
         lowStockThreshold: '"products"."low_stock_threshold"',
+        lowStockThresholdMode: '"products"."low_stock_threshold_mode"',
       });
     }
 

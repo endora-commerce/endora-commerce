@@ -228,7 +228,16 @@ export class StockSyncService {
       ...outcome.switched,
       ...outcome.releasedProducts,
     ]);
-    this.deps.lowStockAlerts?.sendDigest(id, [...outcome.changes.filter((change) => change.variantId === null), ...outcome.variantTotals]).catch((err: unknown) => {
+    const lowered = [...outcome.changes.filter((change) => change.variantId === null), ...outcome.variantTotals].map(
+      ({ productId, warehouseId, before, after, ...change }) => ({
+        productId,
+        before,
+        after,
+        warehouses: [{ warehouseId, before, after }],
+        ...('ofVariants' in change ? { ofVariants: true as const } : {}),
+      }),
+    );
+    this.deps.lowStockAlerts?.sendDigest(id, lowered).catch((err: unknown) => {
       console.warn(
         JSON.stringify({ level: 'warn', msg: 'stock synchronisation low-stock digest failed', syncId: id, error: String(err) }),
       );

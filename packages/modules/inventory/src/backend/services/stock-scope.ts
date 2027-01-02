@@ -103,13 +103,41 @@ export function lockProductsForRun(em: EntityManager, products: { toSwitch: read
   return lockProducts(em, [...exclusive, ...products.toRead], (id) => exclusive.has(id));
 }
 
-/** The pieces of a product that count, over all warehouses. */
-export async function countedOnHand(em: EntityManager, productId: string): Promise<number> {
-  const rows = (await em.execute(
-    `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
-    [productId],
-  )) as Array<{ on_hand: string | null }>;
-  return Number(rows[0]?.on_hand ?? 0);
+/** The pieces of one product in one warehouse. */
+export interface WarehouseOnHand {
+  warehouseId: string;
+  onHand: number;
+}
+
+/**
+ * The pieces of each product that count, per warehouse it has a row in. With `rows` `'shared'`, those
+ * of the product's own rows, whether they count or not: for a product that has just been switched to
+ * stock per variant they still hold what counted until then.
+ */
+export async function onHandByWarehouse(
+  em: EntityManager,
+  productIds: readonly string[],
+  rows: 'counted' | 'shared' = 'counted',
+): Promise<Map<string, WarehouseOnHand[]>> {
+  const byProduct = new Map<string, WarehouseOnHand[]>();
+  if (productIds.length === 0) return byProduct;
+  const which = rows === 'counted' ? countedRows('sl') : 'sl.variant_id is null and sl.retired_at is null';
+  for (const row of (await em.execute(
+    `select sl.product_id, sl.warehouse_id, sum(sl.on_hand) as on_hand from stock_levels sl
+      where sl.product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) and ${which}
+      group by sl.product_id, sl.warehouse_id`,
+    [JSON.stringify([...new Set(productIds)])],
+  )) as Array<{ product_id: string; warehouse_id: string; on_hand: string }>) {
+    const list = byProduct.get(row.product_id) ?? [];
+    list.push({ warehouseId: row.warehouse_id, onHand: Number(row.on_hand) });
+    byProduct.set(row.product_id, list);
+  }
+  return byProduct;
+}
+
+/** The pieces of a product over its warehouses. */
+export function sumOnHand(warehouses: readonly WarehouseOnHand[] | undefined): number {
+  return (warehouses ?? []).reduce((sum, one) => sum + one.onHand, 0);
 }
 
 export interface OrderableStock {

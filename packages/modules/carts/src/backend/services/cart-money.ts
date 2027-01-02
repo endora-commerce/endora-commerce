@@ -6,7 +6,9 @@ import {
   moneyDifference,
   moneySum,
   vatByRate,
+  type CartAppliedPromotion,
   type CartFullPayload,
+  type PromotionApplication,
 } from '@endora-commerce/contracts';
 
 /**
@@ -169,6 +171,23 @@ export function cartAmountsView(input: {
         }
       : null,
   };
+}
+
+/**
+ * What the discount is made of, for the same two reads. It names no promotion: an operator writes the
+ * name for the team, in one language (issue #4015).
+ */
+export function appliedPromotionsView(
+  application: Pick<PromotionApplication, 'appliedPromotions'> | null,
+  currency: string,
+): CartAppliedPromotion[] {
+  return (application?.appliedPromotions ?? []).map((applied) => ({
+    promotionId: applied.promotionId,
+    couponId: applied.couponId ?? null,
+    ...(applied.code !== undefined ? { code: applied.code } : {}),
+    amount: applied.amount,
+    currency,
+  }));
 }
 
 /**

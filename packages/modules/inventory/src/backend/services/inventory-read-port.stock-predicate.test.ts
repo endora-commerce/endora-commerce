@@ -27,7 +27,9 @@ describe('InventoryStockReadService.stockStatePredicate (issue #1624)', () => {
       expect(sql).not.toMatch(/\bfrom\s+"?products"?/i);
       expect(params).toEqual([]);
     }
-    expect(service.stockStatePredicate('low', columns).sql).toContain('<= "products"."low_stock_threshold"');
+    const { sql } = service.stockStatePredicate('low', { ...columns, lowStockThresholdMode: '"products"."low_stock_threshold_mode"' });
+    expect(sql).toContain('coalesce("products"."low_stock_threshold", ');
+    expect(sql).toContain(`"products"."low_stock_threshold_mode" = 'per_warehouse'`);
   });
 
   it.each(['products.id', '"id"; drop table products', 'id', '"Products"."id"'])(
@@ -35,6 +37,7 @@ describe('InventoryStockReadService.stockStatePredicate (issue #1624)', () => {
     (ref) => {
       expect(() => quotedColumn(ref)).toThrow(/quoted column reference/);
       expect(() => service.stockStatePredicate('out', { ...columns, productId: ref })).toThrow();
+      expect(() => service.stockStatePredicate('low', { ...columns, lowStockThresholdMode: ref })).toThrow();
     },
   );
 });

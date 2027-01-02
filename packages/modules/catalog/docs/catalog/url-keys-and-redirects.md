@@ -326,6 +326,7 @@ another product has there. So write a free `urlKey` at that channel, or at its l
 Each write has its own audit entry. Every other field of a channel the product is not on is still
 refused with `SCOPE_INVALID`, and so is a key for a channel that does not exist or a language the
 channel does not offer. The products CSV takes keys only for the channels the product is on.
+A key stored for a product that never joins the channel stays taken there until staff remove it.
 
 **No completeness check runs** on an integration's write; the operator's warnings about missing
 names and keys in a scope are an editor feature.

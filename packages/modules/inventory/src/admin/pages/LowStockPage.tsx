@@ -11,7 +11,10 @@ interface LowStockRow {
   productSku: string;
   productName: string;
   cumulativeOnHand: number;
-  lowStockThreshold: number;
+  /** `null` for a product with a threshold per warehouse. */
+  lowStockThreshold: number | null;
+  /** The warehouses at their threshold or below it, for such a product. */
+  warehouses: Array<{ warehouseId: string; name: string; onHand: number; threshold: number }>;
 }
 
 interface LowStockResponse {
@@ -21,8 +24,8 @@ interface LowStockResponse {
 /**
  * LowStockPage — feature 010 / US4 (T054).
  *
- * Lists every product whose cumulative on-hand has reached or fallen
- * below its `lowStockThreshold`. Mirrors what the Home page Stock
+ * Lists every product at its low-stock threshold or below it: its total, or, with a threshold per
+ * warehouse, one of its warehouses, which the row names (issue #4013). Mirrors what the Home page Stock
  * Alerts panel surfaces but with no row cap.
  */
 export function LowStockPage(): ReactNode {
@@ -95,13 +98,15 @@ export function LowStockPage(): ReactNode {
               id: 'onHand',
               header: t('inventory.column.cumulativeOnHand'),
               className: 'text-right font-semibold tabular-nums',
-              render: (r) => formatNumber(r.cumulativeOnHand, language),
+              render: (r) =>
+                r.warehouses.length > 0 ? <PerWarehouse row={r} value="onHand" /> : formatNumber(r.cumulativeOnHand, language),
             },
             {
               id: 'threshold',
               header: t('inventory.column.threshold'),
               className: 'text-right tabular-nums',
-              render: (r) => formatNumber(r.lowStockThreshold, language),
+              render: (r) =>
+                r.lowStockThreshold === null ? <PerWarehouse row={r} value="threshold" /> : formatNumber(r.lowStockThreshold, language),
             },
           ]}
           renderActions={(r) => (
@@ -113,6 +118,20 @@ export function LowStockPage(): ReactNode {
         />
       </ListPage>
     </div>
+  );
+}
+
+/** One line per warehouse that reached its threshold; the two columns list them in the same order. */
+function PerWarehouse({ row, value }: { row: LowStockRow; value: 'onHand' | 'threshold' }): ReactNode {
+  const { language } = useTranslationContext();
+  return (
+    <ul className="space-y-1">
+      {row.warehouses.map((one) => (
+        <li key={one.warehouseId}>
+          <span className="font-normal text-muted-foreground">{one.name}:</span> {formatNumber(one[value], language)}
+        </li>
+      ))}
+    </ul>
   );
 }
 

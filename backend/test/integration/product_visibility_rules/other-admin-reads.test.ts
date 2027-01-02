@@ -282,6 +282,19 @@ describe('other admin product reads — narrowed by the visibility category (spe
       expect((await stockOf(fx.hidden.id, ADMIN)).status).toBe(200);
     });
 
+    it('the home page`s kept stock figures are those of the reader`s own products (#4013)', async () => {
+      const none = await roleWith(h, ['rfqs:handle', 'inventory:read'], 'cvk');
+      const readers = [ADMIN, reader.cookies, none.cookies];
+      for (const path of [INV, `${INV}/low-stock`]) {
+        const kept = [];
+        // The one who sees every product asks first.
+        for (const cookies of readers) kept.push((await get(`${path}?recent=true`, cookies)).body);
+        for (const [at, cookies] of readers.entries()) expect(kept[at], path).toEqual((await get(path, cookies)).body);
+        expect(JSON.stringify(kept[0])).not.toBe(JSON.stringify(kept[2]));
+        for (const mark of marks()) for (const body of kept.slice(1)) expect(JSON.stringify(body)).not.toContain(mark);
+      }
+    });
+
     it('a role with no category sees no stock at all', async () => {
       const none = await roleWith(h, ['rfqs:handle', 'inventory:read'], 'cvi');
       const kpis = (await get(INV, none.cookies)).body.data;

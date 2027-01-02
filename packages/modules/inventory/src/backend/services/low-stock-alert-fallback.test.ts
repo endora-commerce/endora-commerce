@@ -60,6 +60,7 @@ const PRODUCT = {
   name: 'Screws M4',
   manageStock: true,
   lowStockThreshold: 5,
+  lowStockThresholdMode: 'cumulative',
 };
 
 /** A service whose threshold crossing fires once: cumulative on-hand goes 10 → 3 against 5. */
@@ -70,7 +71,10 @@ function harness(options: {
 }) {
   // No product counts stock per variant (issue #3558).
   const em = {
-    execute: async (sql: string) => (sql.includes('on_hand') ? [{ on_hand: '3' }] : []),
+    execute: async (sql: string) => 
+      sql.includes('on_hand')
+        ? [{ product_id: PRODUCT.id, warehouse_id: 'wh-1', code: 'main', name: 'Main', on_hand: '3', explicit_threshold: null, default_threshold: null }]
+        : [],
   };
   const mails: EmailMailerSendInput[] = [];
   const templateSends: TemplateEmailSendInput[] = [];
@@ -202,6 +206,12 @@ describe('low-stock alert — the fallback text follows the default channel’s 
       'Cumulative on-hand for "{name}" (SKU {sku}) has crossed the low-stock threshold.\n\n' +
         '  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n',
     );
+    // Issue #4013 — the lines about warehouses.
+    expect(en['lowStockAlert.email.warehousesText']).toBe(
+      'The stock of "{name}" (SKU {sku}) has reached the low-stock threshold in these warehouses:\n\n{list}\n\nIn all warehouses together: {cumulative}\n',
+    );
+    expect(en['lowStockAlert.email.warehouseLine']).toBe('{warehouse}: {onHand}, threshold {threshold}');
+    expect(en['lowStockDigest.email.warehousesLine']).toBe('{name} (SKU {sku}), per warehouse:');
     expect(pl['lowStockAlert.email.subject']).toBeTypeOf('string');
     expect(pl['lowStockAlert.email.text']).toBeTypeOf('string');
   });

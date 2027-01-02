@@ -562,6 +562,24 @@ export async function appliedOfSettlement(em: EntityManager, settlementId: strin
 }
 
 /**
+ * The pieces a settlement took off on hand, per product and warehouse. An item whose units the counted
+ * row no longer held was not written, so a written one took all of its units.
+ */
+export async function takenByWarehouse(em: EntityManager, settlementId: string): Promise<Map<string, Array<{ warehouseId: string; onHandTaken: number }>>> {
+  const rows = await em.execute<Array<{ product_id: string; warehouse_id: string; units: number }>>(
+    `select "product_id", "warehouse_id", sum("units")::int as "units" from "order_stock_settlement_items"
+      where "settlement_id" = ? and "state" = 'done' and "outcome" = 'consume' group by "product_id", "warehouse_id"`,
+    [settlementId],
+  );
+  const taken = new Map<string, Array<{ warehouseId: string; onHandTaken: number }>>();
+  for (const row of rows) {
+    const productId = row.product_id.toLowerCase();
+    taken.set(productId, [...(taken.get(productId) ?? []), { warehouseId: row.warehouse_id, onHandTaken: Number(row.units) }]);
+  }
+  return taken;
+}
+
+/**
  * Announces a finished settlement once: `announce` runs under the settlement's row lock and
  * `digest_sent_at` is stamped in the same transaction. A second run — the CLI and the worker at once —
  * waits for the lock and finds it stamped; an announcement that throws rolls the stamp back, and the

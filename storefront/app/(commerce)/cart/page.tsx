@@ -61,6 +61,7 @@ import { urlErrorText } from '../../../lib/url-error-figures';
 import { readMoney, writeAmount, writeCurrency } from '../../../lib/url-typed-values';
 import { droppedBelowMinimumReason } from '../../../lib/batchReport';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { cartDiscounts } from '../../../lib/cart-discounts';
 import { format } from '../../../lib/i18n/format';
 import { shoppingListDisplayName } from '../../../lib/shopping-list-name';
 import { formatMoney } from '../../../lib/i18n/money';
@@ -163,6 +164,7 @@ export default async function CartPage({
     );
   }
   const cart = result.cart;
+  const discounts = cartDiscounts(cart);
 
   const session = await getSessionCookie();
   const me = session
@@ -449,7 +451,7 @@ export default async function CartPage({
 
             <CartTotals
               subtotal={cart.subtotal}
-              discount={cart.discount ?? null}
+              discount={discounts.total}
               grandTotal={cart.grandTotal ?? cart.subtotal}
               vat={cart.vat ?? null}
               itemCount={cart.items.length}
@@ -460,7 +462,17 @@ export default async function CartPage({
 
             {abilities.editCart ? (
               <CartCouponInput
-                appliedCode={cart.discount?.code ?? null}
+                appliedCode={discounts.coupon?.code ?? null}
+                appliedAmount={
+                  discounts.coupon ? `−${formatMoney(discounts.coupon.amount, discounts.coupon.currency, locale)}` : null
+                }
+                promotion={
+                  discounts.promotion
+                    ? format(tForLocale(locale)('checkout.coupon.promotion'), {
+                        amount: `−${formatMoney(discounts.promotion.amount, discounts.promotion.currency, locale)}`,
+                      })
+                    : null
+                }
                 droppedOnRead={cart.couponDroppedThisRead ?? null}
                 applyError={
                   params.couponError

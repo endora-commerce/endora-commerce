@@ -269,7 +269,7 @@ function makeStockLevelsImportCommand(
           continue;
         }
         written.push(row);
-        quantities.push({ productId, variantId, before: existing?.onHand ?? 0, after: onHand });
+        quantities.push({ productId, warehouseId, variantId, before: existing?.onHand ?? 0, after: onHand });
         if (existing) {
           existing.onHand = onHand;
           continue;

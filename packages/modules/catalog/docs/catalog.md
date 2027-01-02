@@ -608,8 +608,10 @@ Beside the search box, the product list's toolbar has up to four filters:
 - **Stock** — **Low stock** or **Out of stock**, with the same meaning as on the
   Inventory list. *Out of stock* is a product whose stock is tracked and whose total
   on-hand quantity across warehouses is 0. *Low stock* is a product whose stock is
-  tracked, which has a low-stock threshold, and whose total on-hand quantity is above 0
-  and at or below that threshold. A product with no stock record is neither. Shown only
+  tracked and whose total on-hand quantity is above 0 and at or below its low-stock
+  threshold, or the default threshold of its warehouses when it has none. With a threshold
+  per warehouse, one warehouse at or below its own is enough. A product with no stock
+  record is neither. Shown only
   while the Inventory module is on.
 
 The filters combine with each other, with the status tabs and with the search.

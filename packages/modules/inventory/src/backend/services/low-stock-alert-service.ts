@@ -10,10 +10,11 @@ import type {
 import { messageLanguageOf, type SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
-import { NO_PRODUCT_PREDICATE, clauseSql } from './admin-product-visibility.js';
+import { NO_PRODUCT_PREDICATE } from './admin-product-visibility.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { INVENTORY_SETTING_CODES } from '../../manifest.js';
-import { countedOnHand, countedRows, perVariantProducts, productStockMode } from './stock-scope.js';
+import { lowStockOf, loweredBy, readWarehouseStock, type LowStockAnswer, type LowStockWarehouse, type StockBefore } from './low-stock-rule.js';
+import { perVariantProducts, productStockMode, sumOnHand, type WarehouseOnHand } from './stock-scope.js';
 
 /**
  * Feature 047 — sending via the admin-editable templates: `transactional_emails`'
@@ -33,10 +34,14 @@ const LOW_STOCK_PROSE_EN = {
   'lowStockAlert.email.text':
     'Cumulative on-hand for "{name}" (SKU {sku}) has crossed the low-stock threshold.\n\n' +
     '  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n',
+  'lowStockAlert.email.warehousesText':
+    'The stock of "{name}" (SKU {sku}) has reached the low-stock threshold in these warehouses:\n\n{list}\n\nIn all warehouses together: {cumulative}\n',
+  'lowStockAlert.email.warehouseLine': '{warehouse}: {onHand}, threshold {threshold}',
   'lowStockDigest.email.subject': 'Low stock after a stock update: {count}',
   'lowStockDigest.email.text':
     'Products a stock synchronisation or a stock file took to their low-stock threshold or below it: {count}\n\n{list}\n',
   'lowStockDigest.email.line': '{name} (SKU {sku}): {cumulative}, threshold {threshold}',
+  'lowStockDigest.email.warehousesLine': '{name} (SKU {sku}), per warehouse:',
   'lowStockDigest.email.more': '…and {count} more. The Low stock screen in the admin panel lists every product.',
   'stockSyncVariants.email.subject': 'Stock of variants after a synchronisation: {warehouse}',
   'stockSyncVariants.email.text': 'A stock synchronisation of the warehouse {warehouse} named products with variants that need your attention:\n\n{list}\n\nThe Inventory screen in the admin panel shows the last synchronisation.\n',
@@ -78,7 +83,30 @@ export interface LowStockSummaryRow {
   productSku: string;
   productName: string;
   cumulativeOnHand: number;
-  lowStockThreshold: number;
+  /** The threshold of the total; `null` for a product with a threshold per warehouse (issue #4013). */
+  lowStockThreshold: number | null;
+  lowStockThresholdMode: CatalogProductRecord['lowStockThresholdMode'];
+  /** For a product with a threshold per warehouse: the warehouses at theirs or below it. */
+  warehouses: readonly LowStockWarehouse[];
+}
+
+/** What a run changed of one product in one warehouse. */
+export interface LowStockWarehouseChange {
+  warehouseId: string;
+  before: number;
+  after: number;
+}
+
+/** What a run changed of one product, for {@link LowStockAlertService.sendDigest}: only the differences count. */
+export interface LowStockChange {
+  productId: string;
+  /** The product's total. */
+  before: number;
+  after: number;
+  /** The total is that of the product's variants (issue #3558). */
+  ofVariants?: true;
+  /** The same per warehouse (issue #4013). Without it a product with a threshold per warehouse is left out. */
+  warehouses?: readonly LowStockWarehouseChange[];
 }
 
 /**
@@ -114,6 +142,8 @@ export interface AdjustedPayload {
   importId?: string;
   /** The product's total before, on the write that made it count stock per variant (issue #3558). */
   cumulativeBefore?: number;
+  /** The same per warehouse (issue #4013). */
+  warehousesBefore?: readonly WarehouseOnHand[];
 }
 
 /** One alert, in both the forms it can be sent in. */
@@ -126,12 +156,40 @@ interface AlertMessage {
   fallback: (language: TranslationLanguage) => Promise<{ subject: string; text: string }>;
 }
 
+function summaryOf(product: CatalogProductRecord, answer: LowStockAnswer): LowStockSummaryRow {
+  return {
+    productId: product.id,
+    productSku: product.sku,
+    productName: String(product.name || product.sku),
+    cumulativeOnHand: answer.onHand,
+    lowStockThreshold: answer.threshold,
+    lowStockThresholdMode: product.lowStockThresholdMode,
+    warehouses: answer.warehouses,
+  };
+}
+
+/** What puts a product first in the digest: its total, or its lowest warehouse. */
+function lowestOf(row: LowStockSummaryRow): number {
+  return row.warehouses.length === 0 ? row.cumulativeOnHand : Math.min(...row.warehouses.map((one) => one.onHand));
+}
+
+/** The `threshold` of a template edited before thresholds per warehouse were in the e-mails. */
+function thresholdText(row: LowStockSummaryRow): number | string {
+  return row.lowStockThreshold ?? row.warehouses.map((one) => `${one.threshold} (${one.name})`).join(', ');
+}
+
+/** A warehouse as a template reads it. */
+function mailWarehouse({ code, name, onHand, threshold }: LowStockWarehouse): Record<string, unknown> {
+  return { code, name, onHand, threshold };
+}
+
 /**
  * LowStockAlertService (US4 / FR-013).
  *
  * Listens for `inventory.adjusted.v1` and fires a single email per
- * crossing — that is, when *cumulative* on-hand for a product drops
- * from above the threshold to at-or-below it. The crossing detector
+ * crossing — that is, when the stock of a product drops from above its
+ * threshold to at-or-below it, in total or, with thresholds per
+ * warehouse, in a warehouse (`low-stock-rule.ts`, issue #4013). The crossing detector
  * is platform-wide (not per-channel) because the recipient is a
  * single platform-side mailbox configured by
  * `inventory.low_stock_alert_recipient_email`.
@@ -166,39 +224,12 @@ export class LowStockAlertService {
    * `"sl"."product_id"`: the report lists the products it lets through.
    */
   async listLowStock(visible: VisibilityPredicate = NO_PRODUCT_PREDICATE): Promise<LowStockSummaryRow[]> {
-    const em = this.emFactory();
-    const only = clauseSql(visible, 'where');
-    // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
-    // connection, so the report would answer from outside a transaction the
-    // caller holds open (issue #207).
-    const rows = (await em.execute(
-      `select sl.product_id, sum(sl.on_hand) filter (where ${countedRows('sl')}) as on_hand from stock_levels sl${only.sql} group by sl.product_id`,
-      [...only.params],
-    )) as Array<{ product_id: string; on_hand: string | null }>;
-    if (rows.length === 0) return [];
-
-    const productIds = rows.map((r) => r.product_id);
-    const products = await this.catalogProducts.findByIds(productIds);
-    const productById = new Map(products.map((p) => [p.id, p]));
-    const result: LowStockSummaryRow[] = [];
-    for (const row of rows) {
-      const p = productById.get(row.product_id);
-      if (!p) continue;
-      if (!p.manageStock) continue;
-      const threshold = p.lowStockThreshold;
-      if (threshold === null) continue;
-      const cumulative = Number(row.on_hand ?? 0);
-      if (cumulative > threshold) continue;
-      const productName = p.name || p.sku;
-      result.push({
-        productId: p.id,
-        productSku: p.sku,
-        productName: String(productName),
-        cumulativeOnHand: cumulative,
-        lowStockThreshold: threshold,
-      });
-    }
-    return result;
+    const stock = await readWarehouseStock(this.emFactory(), { visible });
+    const products = await this.catalogProducts.findByIds([...stock.keys()]);
+    return products.flatMap((product) => {
+      const answer = lowStockOf(product, stock.get(product.id)!);
+      return answer.isReached ? [summaryOf(product, answer)] : [];
+    });
   }
 
   /**
@@ -213,39 +244,42 @@ export class LowStockAlertService {
     const em = this.emFactory();
     const product = await this.catalogProducts.findById(payload.productId);
     if (!product || !product.manageStock) return;
-    const threshold = product.lowStockThreshold;
-    if (threshold === null) return;
     // Issue #3558 — a quantity that does not count crosses nothing: the product's own row once the
     // product counts stock per variant.
     if ((payload.variantId === null) !== ((await productStockMode(em, product.id)) === 'shared')) return;
-
-    // Recompute cumulative across all warehouses (the event payload only
-    // carries one warehouse's delta). before/after for the cumulative
-    // crossing is `cumulativeBefore = (newCumulative - delta)`.
-    // `em.execute`, not `em.getKnex()` — same reason as the report above.
-    const sumRows = (await em.execute(
-      `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
-      [product.id],
-    )) as Array<{ on_hand: string | null }>;
-    const cumulativeAfter = Number(sumRows[0]?.on_hand ?? 0);
-    const cumulativeBefore = payload.cumulativeBefore ?? cumulativeAfter - (payload.after - payload.before);
-
-    if (cumulativeBefore > threshold && cumulativeAfter <= threshold) {
-      await this.fireEmail(product, cumulativeAfter, threshold);
-    }
+    await this.alert(product, { ...payload, delta: payload.after - payload.before });
   }
 
   /**
    * `inventory.product_stock_shared.v1` and `inventory.product_stock_split.v1` — the quantities an
    * operator gave may be less than what counted before.
    */
-  async handleProductStockModeChanged(payload: { productId: string; cumulativeBefore: number }): Promise<void> {
+  async handleProductStockModeChanged(payload: {
+    productId: string;
+    cumulativeBefore: number;
+    warehousesBefore?: readonly WarehouseOnHand[];
+  }): Promise<void> {
     const product = await this.catalogProducts.findById(payload.productId);
-    if (!product || !product.manageStock || product.lowStockThreshold === null) return;
-    const after = await countedOnHand(this.emFactory(), product.id);
-    if (payload.cumulativeBefore > product.lowStockThreshold && after <= product.lowStockThreshold) {
-      await this.fireEmail(product, after, product.lowStockThreshold);
-    }
+    if (product?.manageStock) await this.alert(product, payload);
+  }
+
+  /**
+   * Sends the e-mail when the change took `product` to its threshold. An event that does not say what
+   * counted before changed `delta` pieces of one warehouse.
+   */
+  private async alert(
+    product: CatalogProductRecord,
+    change: { warehouseId?: string; delta?: number; cumulativeBefore?: number; warehousesBefore?: readonly WarehouseOnHand[] },
+  ): Promise<void> {
+    const stock = (await readWarehouseStock(this.emFactory(), { productIds: [product.id] })).get(product.id) ?? [];
+    const delta = change.delta ?? 0;
+    const byWarehouse = new Map(
+      change.warehousesBefore
+        ? [...stock.map((one) => [one.warehouseId, 0] as const), ...change.warehousesBefore.map((one) => [one.warehouseId, one.onHand] as const)]
+        : stock.filter((one) => one.warehouseId === change.warehouseId).map((one) => [one.warehouseId, one.onHand - delta] as const),
+    );
+    const lowered = loweredBy(product, { onHand: change.cumulativeBefore ?? sumOnHand(stock) - delta, byWarehouse }, stock);
+    if (lowered) await this.fireEmail(summaryOf(product, lowered));
   }
 
   /**
@@ -258,17 +292,17 @@ export class LowStockAlertService {
    */
   async sendDigest(
     runId: string,
-    changes: readonly { productId: string; before: number; after: number; ofVariants?: true }[],
+    changes: readonly LowStockChange[],
   ): Promise<void> {
-    // Only a decrease can cross.
-    const lowered = changes.filter((change) => change.after < change.before);
+    // Only a decrease can cross, of the total or of one warehouse.
+    const lowered = changes.filter((change) => change.after < change.before || change.warehouses?.some((one) => one.after < one.before));
     if (lowered.length === 0) return;
     const crossed: LowStockSummaryRow[] = [];
     for (let at = 0; at < lowered.length; at += LOW_STOCK_DIGEST_READ_CHUNK) {
       crossed.push(...(await this.crossedBy(lowered.slice(at, at + LOW_STOCK_DIGEST_READ_CHUNK))));
     }
     if (crossed.length === 0) return;
-    crossed.sort((a, b) => a.cumulativeOnHand - b.cumulativeOnHand || a.productSku.localeCompare(b.productSku));
+    crossed.sort((a, b) => lowestOf(a) - lowestOf(b) || a.productSku.localeCompare(b.productSku));
 
     const count = crossed.length;
     const listed = crossed.slice(0, LOW_STOCK_DIGEST_PRODUCTS_MAX);
@@ -283,10 +317,14 @@ export class LowStockAlertService {
             name: row.productName,
             sku: row.productSku,
             cumulativeOnHand: row.cumulativeOnHand,
-            threshold: row.lowStockThreshold,
+            threshold: thresholdText(row),
+            warehouses: row.warehouses.map(mailWarehouse),
           })),
           productList: listed
-            .map((row) => `${row.productName} (${row.productSku}): ${row.cumulativeOnHand} / ${row.lowStockThreshold}`)
+            .map((row) => {
+              const stock = row.warehouses.map((one) => `${one.name} ${one.onHand} / ${one.threshold}`).join(', ');
+              return `${row.productName} (${row.productSku}): ${stock || `${row.cumulativeOnHand} / ${row.lowStockThreshold}`}`;
+            })
             .join('\n'),
           ...(more > 0 ? { moreCount: more } : {}),
         },
@@ -295,14 +333,15 @@ export class LowStockAlertService {
       fallback: async (language) => {
         const lines: string[] = [];
         for (const row of listed) {
-          lines.push(
-            await this.prose('lowStockDigest.email.line', language, {
-              name: row.productName,
-              sku: row.productSku,
-              cumulative: row.cumulativeOnHand,
-              threshold: row.lowStockThreshold,
-            }),
-          );
+          const of = { name: row.productName, sku: row.productSku };
+          if (row.warehouses.length > 0) {
+            lines.push(await this.prose('lowStockDigest.email.warehousesLine', language, of));
+            lines.push(...(await this.warehouseLines(row.warehouses, language)));
+          } else {
+            lines.push(
+              await this.prose('lowStockDigest.email.line', language, { ...of, cumulative: row.cumulativeOnHand, threshold: row.lowStockThreshold! }),
+            );
+          }
         }
         if (more > 0) lines.push(await this.prose('lowStockDigest.email.more', language, { count: more }));
         return {
@@ -356,64 +395,67 @@ export class LowStockAlertService {
     });
   }
 
-  /** The products among `changes` whose cumulative on-hand crossed their threshold downwards. */
-  private async crossedBy(
-    changes: readonly { productId: string; before: number; after: number; ofVariants?: true }[],
-  ): Promise<LowStockSummaryRow[]> {
+  /** The products among `changes` that the run took to their threshold. */
+  private async crossedBy(changes: readonly LowStockChange[]): Promise<LowStockSummaryRow[]> {
     // A change of a product's own row does not count once the product counts per variant.
     const perVariant = await perVariantProducts(this.emFactory(), changes.map((change) => change.productId));
-    const counting = changes.filter((change) => perVariant.has(change.productId) === (change.ofVariants === true));
-    const products = (await this.catalogProducts.findByIds(counting.map((change) => change.productId))).filter(
-      (product) => product.manageStock && product.lowStockThreshold !== null,
+    const counting = new Map(
+      changes.filter((change) => perVariant.has(change.productId) === (change.ofVariants === true)).map((change) => [change.productId, change]),
     );
+    const products = (await this.catalogProducts.findByIds([...counting.keys()])).filter((product) => product.manageStock);
     if (products.length === 0) return [];
-    const sums = (await this.emFactory().execute(
-      `select product_id, sum(on_hand) as on_hand from stock_levels sl
-        where ${countedRows('sl')} and product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) group by product_id`,
-      [JSON.stringify(products.map((product) => product.id))],
-    )) as Array<{ product_id: string; on_hand: string | null }>;
-    const onHandById = new Map(sums.map((row) => [row.product_id, Number(row.on_hand ?? 0)]));
-    const deltaById = new Map(counting.map((change) => [change.productId, change.after - change.before]));
+    const stockOf = await readWarehouseStock(this.emFactory(), { productIds: products.map((product) => product.id) });
     return products.flatMap((product) => {
-      const threshold = product.lowStockThreshold!;
-      const cumulativeAfter = onHandById.get(product.id) ?? 0;
-      const cumulativeBefore = cumulativeAfter - deltaById.get(product.id)!;
-      if (cumulativeBefore <= threshold || cumulativeAfter > threshold) return [];
-      return [
-        {
-          productId: product.id,
-          productSku: product.sku,
-          productName: String(product.name || product.sku),
-          cumulativeOnHand: cumulativeAfter,
-          lowStockThreshold: threshold,
-        },
-      ];
+      // What the stock is now, less what the run changed: a quantity corrected meanwhile alarms nobody.
+      const change = counting.get(product.id)!;
+      const stock = stockOf.get(product.id) ?? [];
+      const delta = new Map((change.warehouses ?? []).map((one) => [one.warehouseId, one.after - one.before]));
+      const before: StockBefore = {
+        onHand: sumOnHand(stock) - (change.after - change.before),
+        byWarehouse: new Map(stock.map((one) => [one.warehouseId, one.onHand - (delta.get(one.warehouseId) ?? 0)])),
+      };
+      const lowered = loweredBy(product, before, stock);
+      return lowered ? [summaryOf(product, lowered)] : [];
     });
   }
 
-  private async fireEmail(
-    product: CatalogProductRecord,
-    cumulative: number,
-    threshold: number,
-  ): Promise<void> {
-    const productName = String(product.name || product.sku);
+  private async fireEmail(row: LowStockSummaryRow): Promise<void> {
+    const { productId, productName, productSku, cumulativeOnHand, warehouses } = row;
+    const threshold = thresholdText(row);
     await this.deliver({
       code: 'low_stock_alert',
-      messageId: `inventory.low-stock:${product.id}:${Date.now()}`,
+      messageId: `inventory.low-stock:${productId}:${Date.now()}`,
       variables: {
-        product: { name: productName, sku: product.sku },
-        cumulativeOnHand: cumulative,
+        product: { name: productName, sku: productSku },
+        cumulativeOnHand,
         threshold,
+        warehouses: warehouses.map(mailWarehouse),
+        ...(warehouses.length > 0 ? { warehouseList: warehouses.map((one) => `${one.name}: ${one.onHand} / ${one.threshold}`).join('\n') } : {}),
       },
-      meta: { productId: product.id, cumulativeOnHand: cumulative, threshold },
+      meta: { productId, cumulativeOnHand, threshold },
       fallback: async (language) => {
-        const params = { name: productName, sku: product.sku, cumulative, threshold };
+        const params = { name: productName, sku: productSku, cumulative: cumulativeOnHand };
         return {
           subject: await this.prose('lowStockAlert.email.subject', language, params),
-          text: await this.prose('lowStockAlert.email.text', language, params),
+          text:
+            warehouses.length > 0
+              ? await this.prose('lowStockAlert.email.warehousesText', language, {
+                  ...params,
+                  list: (await this.warehouseLines(warehouses, language)).join('\n'),
+                })
+              : await this.prose('lowStockAlert.email.text', language, { ...params, threshold }),
         };
       },
     });
+  }
+
+  /** One line of the plain text per warehouse. */
+  private async warehouseLines(warehouses: readonly LowStockWarehouse[], language: TranslationLanguage): Promise<string[]> {
+    const lines: string[] = [];
+    for (const { name, onHand, threshold } of warehouses) {
+      lines.push(`  ${await this.prose('lowStockAlert.email.warehouseLine', language, { warehouse: name, onHand, threshold })}`);
+    }
+    return lines;
   }
 
   /** Sends `message` to the configured mailbox: its template, else its plain text. */

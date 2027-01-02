@@ -628,8 +628,9 @@ Obok pola wyszukiwania pasek narzędzi listy produktów ma do czterech filtrów:
 - **Stan magazynowy** — **Niski stan** albo **Brak w magazynie**, w tym samym znaczeniu co na
   liście Magazyn. *Brak w magazynie* to produkt, którego stan jest śledzony, a łączna ilość na
   stanie we wszystkich magazynach wynosi 0. *Niski stan* to produkt, którego stan jest śledzony,
-  który ma próg niskiego stanu i którego łączna ilość na stanie jest większa od 0 i nie większa niż
-  ten próg. Produkt bez żadnego zapisu stanu nie należy do żadnej z tych grup. Widoczny tylko
+  a łączna ilość na stanie jest większa od 0 i nie większa niż jego próg niskiego stanu albo, gdy go
+  nie ma, domyślny próg jego magazynów. Przy progach dla magazynów wystarczy jeden magazyn, którego stan
+  nie przekracza jego progu. Produkt bez żadnego zapisu stanu nie należy do żadnej z tych grup. Widoczny tylko
   wtedy, gdy moduł Magazyn jest włączony.
 
 Filtry łączą się ze sobą, z zakładkami statusu i z wyszukiwaniem. **Wyczyść filtry** przy pustym

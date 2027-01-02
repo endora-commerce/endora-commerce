@@ -21,8 +21,10 @@ import { orgCartOrderHref } from '../../../../../lib/account/org-cart-order';
 import { isRecordId } from '../../../../../lib/record-id';
 import { approveCartAction, rejectCartAction } from './actions';
 import { CartTotals } from '../../../../../components/CartTotals';
+import { cartDiscounts } from '../../../../../lib/cart-discounts';
 import { cartTotalsStrings } from '../../../../../lib/cart-totals-strings';
 import { TableScroll } from '../../../../../components/TableScroll';
+import { formatMoney } from '../../../../../lib/i18n/money';
 import { formatDayAndTime } from '../../../../../lib/i18n/moment';
 import { pageTitle } from '../../../../../lib/seo/page-title';
 
@@ -126,6 +128,9 @@ export default async function OrganizationCartPage({
   // and an older backend answers no amounts: then the lines' total stays where it was.
   const amounts =
     cart.items.length > 0 && cart.grandTotal && cart.vat ? { grandTotal: cart.grandTotal, vat: cart.vat } : null;
+  // Issue #4015 — the coupon and the promotions without a code apart, as in the basket its buyer sees.
+  const discounts = cartDiscounts(cart);
+  const off = ({ amount, currency }: { amount: number; currency: string }): string => `−${formatMoney(amount, currency, locale)}`;
 
   return (
     <>
@@ -240,7 +245,7 @@ export default async function OrganizationCartPage({
         <div className="mt-4 mb-6 sm:ml-auto sm:max-w-[420px]">
           <CartTotals
             subtotal={cart.total}
-            discount={cart.discount ?? null}
+            discount={discounts.total}
             grandTotal={amounts.grandTotal}
             vat={amounts.vat}
             itemCount={cart.items.length}
@@ -249,6 +254,15 @@ export default async function OrganizationCartPage({
             grossTotalFirst
             strings={{ ...cartTotalsStrings(t), grandTotalLabel: t('account.orgCart.toPay') }}
           />
+          {discounts.promotion && discounts.coupon ? (
+            <p className="mb-0 mt-2 text-[12px] text-fg">
+              <code className="font-mono font-semibold text-ok">{discounts.coupon.code}</code> · {t('commerce.cart.coupon.active')} —{' '}
+              {off(discounts.coupon)}
+            </p>
+          ) : null}
+          {discounts.promotion ? (
+            <p className="mb-0 mt-2 text-[12px] text-fg">{format(t('checkout.coupon.promotion'), { amount: off(discounts.promotion) })}</p>
+          ) : null}
           <p className="mb-0 mt-2 text-[12px] text-muted">{t('account.orgCart.toPayNote')}</p>
         </div>
       ) : null}
