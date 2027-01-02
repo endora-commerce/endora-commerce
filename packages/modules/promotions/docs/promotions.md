@@ -42,6 +42,19 @@ and surfaces the result in the cart and on the placed order.
   `spend_x_amount_off`, `every_nth_product_percent_off`, `buy_x_units_y_free`,
   `buy_x_units_percent_off`, `buy_x_units_amount_off`. Other modules register
   additional action types via `PromotionActionRegistry.register(...)`.
+- **Older promotions** — a promotion created through the API or an import may
+  hold the legacy `kind` and `value` instead of an action. The form then names
+  its discount, and saving keeps it. The same holds for an action type that
+  another module registered: its settings cannot be edited in the form.
+  Choosing an action type replaces the older discount. The dates, the minimum
+  cart value, the organization, the customer group and the code of the
+  promotion still apply then, but its limits to a product, a category or other
+  criteria do not: an action reads only the rule, and the older discount never
+  reads the rule.
+- **Linked saved rule** — a promotion created through the API may link a saved
+  rule (`ruleId`). The form shows that rule, and the promotion keeps the link
+  until you change the rule in the form. When the rule cannot be loaded, the
+  form says so and saving keeps the link.
 - **Priority & stacking** — eligible promotions apply in `priority` DESC order
   (deterministic tie-break: `createdAt`, then `id`). A promotion flagged
   `stopFurther` halts any lower-priority promotion. Discounts never push a

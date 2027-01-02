@@ -388,6 +388,15 @@ describe('RuleBuilder — a section of its host by default (issue #1503, SHELL-2
     expect(container.querySelector('h2, h3')).toBeNull();
   });
 
+  it('wraps its add buttons, so that a phone keeps them inside the card (issue #3882)', () => {
+    const wraps = (button: HTMLElement): boolean => button.parentElement!.classList.contains('flex-wrap');
+    const empty = render(<RuleBuilder value={{ kind: 'all' }} onChange={vi.fn()} />);
+    expect(empty.getAllByRole('button').every(wraps)).toBe(true);
+    empty.unmount();
+    render(<RuleBuilder value={GROUP} onChange={vi.fn()} />);
+    expect(wraps(screen.getByRole('button', { name: 'Group' }))).toBe(true);
+  });
+
   it('lists a group’s children as rows divided by a rule, with no left rule or box around them', () => {
     const { container } = render(<RuleBuilder value={GROUP} onChange={vi.fn()} />);
     const rows = container.querySelector('[data-slot="rule-group-children"]') as HTMLElement;

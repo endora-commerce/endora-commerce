@@ -53,7 +53,7 @@
 import type { EnvironmentInput } from '@endora-commerce/contracts';
 
 /**
- * The 25 inputs the host and the platform read.
+ * The 26 inputs the host and the platform read.
  *
  * Order is the order a prompt asks in: the values without which nothing runs
  * first, then the addresses the platform composes links from, then the knobs.
@@ -369,6 +369,25 @@ export const PLATFORM_ENVIRONMENT_INPUTS: readonly EnvironmentInput[] = [
       without: {
         en: 'the client address is whoever opened the socket, unless a hop count is configured instead.',
         pl: 'adresem klienta jest ten, kto otworzył połączenie, chyba że skonfigurowano zamiast tego liczbę przeskoków.',
+      },
+    },
+    secret: false,
+    generable: false,
+    owner: { kind: 'platform' },
+    consumers: ['backend'],
+    addressOf: null,
+  },
+  {
+    name: 'DATABASE_POOL_MAX',
+    describes: {
+      en: 'How many PostgreSQL connections one backend process may open; 10 when empty. Multiply it by the number of backend processes, web and worker, and keep the result below the connections PostgreSQL allows (`max_connections`, 100 by default), with some left for migrations and administration.',
+      pl: 'Ile połączeń z PostgreSQL może otworzyć jeden proces backendu; puste oznacza 10. Pomnóż tę wartość przez liczbę procesów backendu, obsługujących żądania i zadania w tle, i zachowaj wynik poniżej liczby połączeń dozwolonej w PostgreSQL (`max_connections`, domyślnie 100), z zapasem na migracje i administrację.',
+    },
+    requirement: {
+      kind: 'optional',
+      without: {
+        en: 'each process opens at most 10 connections, which also limits how many orders it writes at the same time.',
+        pl: 'każdy proces otwiera najwyżej 10 połączeń, co ogranicza też liczbę zamówień zapisywanych jednocześnie.',
       },
     },
     secret: false,

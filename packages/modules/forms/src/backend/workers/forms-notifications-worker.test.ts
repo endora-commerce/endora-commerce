@@ -119,7 +119,9 @@ function dispatchOf(store: NotificationStore, port: { send(input: EmailMailerSen
     isPresent: () => present,
     store,
     mailer: port,
-    translate: async (_language, key, params) => (params ? `${key}:${JSON.stringify(params)}` : key),
+    translate: async (_language, key) => key.endsWith('.subject') || key.endsWith('.heading') || key === 'mail.confirmation.body'
+      ? [{ kind: 'text', text: `${key}:{"form":"` }, { kind: 'placeholder', name: 'form' }, { kind: 'text', text: '"}' }]
+      : [{ kind: 'text', text: key }],
   });
 }
 
