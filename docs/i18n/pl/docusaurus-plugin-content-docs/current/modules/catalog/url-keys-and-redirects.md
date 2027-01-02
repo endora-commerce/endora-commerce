@@ -332,6 +332,13 @@ przejmuje przekierowania innego produktu i nigdy nie jest proszona o potwierdzen
 tylko operator, w edytorze produktu (FR-093). Integracja rezerwuje najwyżej 1 000 nowych kluczy na
 przebieg; pozostałe są zgłaszane jako `limit_reached`.
 
+**Klucz dla kanału, na którym produktu jeszcze nie ma.** Kanał sprzedaży odrzuca produkt, którego klucz
+ma tam inny produkt. Dlatego najpierw zapisz wolny `urlKey` dla tego kanału albo dla jego języków przez
+`applyScopedValues`, a potem dodaj produkt do kanału przez `salesChannelMembershipPort`. Każdy zapis ma
+własny wpis w dzienniku audytu. Każde inne pole kanału, na którym produktu nie ma, jest nadal odrzucane
+z `SCOPE_INVALID`, podobnie jak klucz dla kanału, który nie istnieje, albo języka, którego kanał nie
+oferuje. Import CSV produktów przyjmuje klucze tylko dla kanałów, na których produkt jest.
+
 **Nie jest wykonywane sprawdzenie kompletności** przy zapisie z integracji; ostrzeżenia operatora o
 brakujących nazwach i kluczach w zakresie to funkcja edytora.
 

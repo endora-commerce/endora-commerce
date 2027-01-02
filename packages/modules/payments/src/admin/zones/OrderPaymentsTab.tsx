@@ -1,8 +1,9 @@
 import { documentDayOf } from '@endora-commerce/contracts';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FileDown } from 'lucide-react';
 import type { AdminZoneProps } from '@endora-commerce/contracts';
-import { apiBaseUrl, apiClient, formatDate, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
+import { useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { ApiError, apiBaseUrl, apiClient, formatDate, formatDateTime, formatMoney, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -50,6 +51,10 @@ interface PaymentRow {
     notifiedAmount: string | null;
     notifiedCurrency: string | null;
   }[];
+  /** When an operator closed the attempt, which had no result then. */
+  closedAt?: string | null;
+  /** Whether an operator may close it: open, and at a payment provider. */
+  closable?: boolean;
 }
 
 /** The order's own payment status, which an operator can change without any attempt. */
@@ -87,6 +92,9 @@ interface LedgerEntry {
   reference: string | null;
   failure: string | null;
   mismatches: PaymentRow['settlementMismatches'];
+  closedAt: string | null;
+  /** The attempt to close, when it may be. */
+  closes: string | null;
 }
 
 function toLedger(payments: PaymentRow[]): LedgerEntry[] {
@@ -106,6 +114,8 @@ function toLedger(payments: PaymentRow[]): LedgerEntry[] {
       // Shown only while the attempt is unsettled: a later matching settlement
       // supersedes it.
       mismatches: wasPaid ? [] : p.settlementMismatches,
+      closedAt: p.closedAt ?? null,
+      closes: p.closable ? p.id : null,
     });
     if (p.refundedAmount > 0) {
       entries.push({
@@ -120,10 +130,19 @@ function toLedger(payments: PaymentRow[]): LedgerEntry[] {
         reference: p.refundReference ?? p.externalReference,
         failure: null,
         mismatches: [],
+        closedAt: null,
+        closes: null,
       });
     }
   }
   return entries;
+}
+
+/** `GET /api/v1/admin/orders/:id/payments`; `secondPayment` while money of a second payment is owed (issue #3807). */
+interface PaymentsReply {
+  data: PaymentRow[];
+  order?: OrderPaymentState;
+  secondPayment?: { paid: number; due: number; owed: number; receivedAfter?: 'refund' | 'cancellation' };
 }
 
 interface InvoiceRow {
@@ -210,17 +229,29 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
   const tp = useTranslation('payments');
   const { language } = useTranslationContext();
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [second, setSecond] = useState<PaymentsReply['secondPayment'] | null>(null);
   const [order, setOrder] = useState<OrderPaymentState | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [closed, setClosed] = useState<number | null>(null);
+  const isVisible = useSurfaceVisibility();
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const status = useRef<HTMLParagraphElement>(null);
+
+  const readPayments = useCallback(async (): Promise<void> => {
+    const p = await apiClient.get<PaymentsReply>(`/api/v1/admin/orders/${props.orderId}/payments`);
+    setPayments(p.data);
+    setOrder(p.order ?? null);
+    setSecond(p.secondPayment ?? null);
+  }, [props.orderId]);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setError(false);
     void Promise.all([
-      apiClient.get<{ data: PaymentRow[]; order?: OrderPaymentState }>(`/api/v1/admin/orders/${props.orderId}/payments`),
+      apiClient.get<PaymentsReply>(`/api/v1/admin/orders/${props.orderId}/payments`),
       apiClient.get<{ data: InvoiceRow[] }>(
         `/api/v1/admin/invoices?filter[orderId]=${props.orderId}`,
       ),
@@ -229,6 +260,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
         if (!alive) return;
         setPayments(p.data);
         setOrder(p.order ?? null);
+        setSecond(p.secondPayment ?? null);
         setInvoices(inv.data);
       })
       .catch(() => {
@@ -252,7 +284,23 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
     return <p className="text-sm text-destructive">{t('common.state.error')}</p>;
   }
 
+  const close = async (paymentId: string, attempt: number): Promise<void> => {
+    setClosed(null);
+    const done = await confirm({
+      title: tp('orderPayments.close.title', { attempt }),
+      message: tp('orderPayments.close.message'),
+      confirmLabel: tp('orderPayments.close.action'),
+      action: () => apiClient.post(`/api/v1/admin/orders/${props.orderId}/payments/${paymentId}/close`, {}),
+      describeError: (err) => (err instanceof ApiError ? err.envelope.error.message : tp('orderPayments.close.error')),
+    });
+    if (!done) return;
+    await readPayments().catch(() => setError(true));
+    setClosed(attempt);
+    status.current?.focus();
+  };
+
   const outside = settledOutsideAttempts(order, payments);
+  const mayClose = isVisible({ requiredPermission: 'payments:write' }) && payments.some((p) => p.closable);
   return (
     <>
       <Section title={t('orderDetail.payments.title')}>
@@ -268,6 +316,21 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
             </AlertDescription>
           </Alert>
         ) : null}
+        {second && payments[0] ? (
+          <Alert variant="warning" className="mb-4">
+            <AlertDescription>
+              {tp(second.receivedAfter ? `orderPayments.paidAfter_${second.receivedAfter}` : 'orderPayments.paidMoreThanOnce', {
+                paid: formatMoney(second.paid, payments[0].currency, language),
+                due: formatMoney(second.due, payments[0].currency, language),
+                owed: formatMoney(second.owed, payments[0].currency, language),
+              })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <p ref={status} role="status" tabIndex={-1} className={closed === null ? 'sr-only' : 'mb-3 text-sm outline-none'}>
+          {closed === null ? '' : tp('orderPayments.close.done', { attempt: closed })}
+        </p>
+        {confirmDialog}
         {payments.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('orderDetail.payments.empty')}</p>
         ) : (
@@ -280,6 +343,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                 <TableHead>{t('orderDetail.payments.columns.actionDate')}</TableHead>
                 <TableHead>{t('orderDetail.payments.columns.reference')}</TableHead>
                 <TableHead>{t('orderDetail.payments.columns.failure')}</TableHead>
+                {mayClose ? <TableHead /> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -295,6 +359,9 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                   <TableCell>{e.at ? formatDateTime(e.at, language) : '—'}</TableCell>
                   <TableCell className="font-mono text-xs">{e.reference ?? '—'}</TableCell>
                   <TableCell className="text-destructive">
+                    {e.closedAt ? (
+                      <span className="block text-muted-foreground">{tp('orderPayments.closed', { date: formatDateTime(e.closedAt, language) })}</span>
+                    ) : null}
                     {e.failure ?? ''}
                     {e.mismatches.map((mismatch, i) => (
                       <span key={i} className="block">
@@ -313,6 +380,21 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                       </span>
                     ))}
                   </TableCell>
+                  {mayClose ? (
+                    <TableCell className="text-right">
+                      {e.closes ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={tp('orderPayments.close.actionLabel', { attempt: e.attemptNo })}
+                          onClick={() => void close(e.closes!, e.attemptNo)}
+                        >
+                          {tp('orderPayments.close.action')}
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>

@@ -508,6 +508,7 @@
   "settlement.sum.missing.deduction_reason": "informacji, za co jest potrącenie",
   "settlement.sum.missing.payment_not_recorded": "decyzji, co dzieje się z pieniędzmi",
   "settlement.sum.missing.nothing_done_earlier": "potwierdzenia, że wcześniej niczego nie wypłacono ani nie wystawiono",
+  "settlement.sum.missing.seller_data": "NIP sprzedawcy i danych firmy w ustawieniach faktur, potrzebnych do noty księgowej",
   "settlement.approvedFor": "Zatwierdzony zwrot: {product}",
   "shipments.title": "Przesyłki zwrotne",
   "shipments.recordInbound": "Zarejestruj przesyłkę przychodzącą",

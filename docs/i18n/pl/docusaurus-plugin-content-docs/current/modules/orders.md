@@ -28,7 +28,7 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `POST /api/v1/admin/orders/:id/payment-status` | administrator | Zmiana statusu płatności (audytowana) |
 | `GET /api/v1/admin/orders/:id/refund-mark` | administrator | Kwoty stojące za oznaczeniem zwrotu: otrzymane, zwrócone, zatrzymane i to, co doda oznaczenie (`orders:write`) |
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | administrator | Wycofuje oznaczenie zwrotu ustawione ręcznie: zamówienie jest znów opłacone (`orders:write`, w dzienniku audytu) |
-| `POST /api/v1/admin/orders/:id/overpayment-returns` | administrator | Zapisuje, że oddano różnicę, którą klient zapłacił ponad obniżoną kwotę: `amount`, `returnedOn` (`orders:write`, w dzienniku audytu) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | administrator | Zapisuje, że oddano różnicę, którą klient zapłacił ponad obniżoną kwotę albo drugą płatnością: `amount`, `returnedOn` (`orders:write`, w dzienniku audytu) |
 | `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | administrator | Wycofuje taki wpis (`orders:write`, w dzienniku audytu) |
 
 Kod po stronie serwera zmienia zamówienie przez `orderCommandPort` (zob. *Zapisy po stronie

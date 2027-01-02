@@ -1,7 +1,7 @@
 /**
  * `scripts/npm-publish-auth-report.mjs` reads npm's debug logs after
  * `changeset publish` and says, per package, which npm published it and whether
- * the OIDC exchange or the token authenticated it. `changeset publish` discards
+ * the OIDC exchange authenticated it. `changeset publish` discards
  * npm's output on success, so these logs are the only witness.
  *
  * The fixtures are shaped on logs npm 11.21.3 and npm 10 wrote for a real
@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { readJobEnv, readJobSteps, readWorkflowJobs } from '../../helpers/actions-workflows.js';
+import { readJobSteps, readWorkflowJobs } from '../../helpers/actions-workflows.js';
 
 const SCRIPT = fileURLToPath(new URL('../../../../scripts/npm-publish-auth-report.mjs', import.meta.url));
 const WORKFLOW = fileURLToPath(new URL('../../../../.github/workflows/publish.yml', import.meta.url));
@@ -196,38 +196,38 @@ describe('scripts/npm-publish-auth-report.mjs', () => {
     expect(line).toContain('exchange POST 201');
     expect(line).toContain('oidc Successfully retrieved and set token');
     expect(line).toContain('PUT 200');
-    expect(summary(stdout)).toContain('1 via OIDC, 0 via token');
+    expect(summary(stdout)).toContain('1 via OIDC, 0 not authenticated');
   });
 
-  it('reports a refused exchange with the registry\'s own reason, as a token fallback', () => {
+  it('reports a refused exchange with the registry\'s own reason', () => {
     write({ '2026-12-27T10_00_00_000Z-debug-0.log': EXCHANGE_REFUSED });
     const { stdout } = report();
     const line = lineFor(stdout, '@endora-commerce/platform@0.118.0');
-    expect(line).toContain('auth=token');
+    expect(line).toContain('auth=none');
     expect(line).toContain('first-publish=no');
     expect(line).toContain('exchange POST 404');
     expect(line).toContain(
       'oidc Failed token exchange request with body message: OIDC token exchange error - package not found',
     );
-    expect(summary(stdout)).toContain('0 via OIDC, 1 via token');
-    expect(summary(stdout)).toContain('token on an existing package (1): @endora-commerce/platform@0.118.0');
-    expect(summary(stdout)).toContain('first publishes, token expected (0)');
+    expect(summary(stdout)).toContain('0 via OIDC, 1 not authenticated');
+    expect(summary(stdout)).toContain('no exchange, other (1): @endora-commerce/platform@0.118.0');
+    expect(summary(stdout)).toContain('no exchange, package new on npm (0)');
   });
 
-  it('lists a first publish apart from a fallback, from npm\'s own packument lookup', () => {
+  it('lists a package new on npm apart from a refused one, from npm\'s own packument lookup', () => {
     write({
       '2026-12-27T10_00_00_000Z-debug-0.log': FIRST_PUBLISH,
       '2026-12-27T10_00_01_000Z-debug-0.log': OIDC_SUCCESS,
     });
     const { stdout } = report();
     const line = lineFor(stdout, '@endora-commerce/mod-url-redirects@0.118.0');
-    expect(line).toContain('auth=token');
+    expect(line).toContain('auth=none');
     expect(line).toContain('first-publish=yes');
     expect(line).toContain('oidc Failed token exchange request with body message: Package not found');
     const text = summary(stdout);
-    expect(text).toContain('1 via OIDC, 1 via token');
-    expect(text).toContain('first publishes, token expected (1): @endora-commerce/mod-url-redirects@0.118.0');
-    expect(text).toContain('token on an existing package (0)');
+    expect(text).toContain('1 via OIDC, 1 not authenticated');
+    expect(text).toContain('no exchange, package new on npm (1): @endora-commerce/mod-url-redirects@0.118.0');
+    expect(text).toContain('no exchange, other (0)');
   });
 
   it('says so when npm wrote no oidc line at all, as npm 10 does', () => {
@@ -236,16 +236,16 @@ describe('scripts/npm-publish-auth-report.mjs', () => {
     // npm 10 makes no packument request before the PUT, so the tarball names the line.
     const line = lineFor(stdout, 'endora-commerce-admin-kit-0.118.0.tgz');
     expect(line).toContain('npm=10.9.7');
-    expect(line).toContain('auth=token');
+    expect(line).toContain('auth=none');
     expect(line).toContain('first-publish=unknown');
     expect(line).toContain('no oidc line');
-    expect(summary(stdout)).toContain('token on an existing package (1): endora-commerce-admin-kit-0.118.0.tgz');
+    expect(summary(stdout)).toContain('no exchange, other (1): endora-commerce-admin-kit-0.118.0.tgz');
   });
 
   it('carries npm\'s reason for skipping the exchange', () => {
     write({ '2026-12-27T10_00_00_000Z-debug-0.log': SKIPPED });
     const line = lineFor(report().stdout, '@endora-commerce/cli@0.118.0');
-    expect(line).toContain('auth=token');
+    expect(line).toContain('auth=none');
     expect(line).toContain('oidc Skipped because incorrect permissions for id-token within GitHub workflow');
   });
 
@@ -286,7 +286,7 @@ describe('scripts/npm-publish-auth-report.mjs', () => {
     });
     const { stdout } = report();
     expect(stdout).not.toContain('@endora-commerce/contracts');
-    expect(summary(stdout)).toContain('0 via OIDC, 1 via token');
+    expect(summary(stdout)).toContain('0 via OIDC, 1 not authenticated');
   });
 
   it('refuses to guess when two npm processes wrote one log file', () => {
@@ -351,30 +351,16 @@ describe('publish.yml wires the report to the npm that really publishes', () => 
     expect(lines[reportLine]).toMatch(/\|\|/);
   });
 
-  it('offers `authentication` at dispatch, trusted-publishing by default, token-only as the way back', () => {
+  it('takes no input at dispatch: trusted publishing is the only way', () => {
     const source = readFileSync(WORKFLOW, 'utf8');
     const on = source.slice(source.indexOf('\non:\n'), source.indexOf('\npermissions:'));
-    expect(on).toMatch(/authentication:\n(?:\s+#[^\n]*\n)*\s+description:[^\n]*\n\s+type: choice\n\s+options:\n\s+- trusted-publishing\n\s+- token-only\n\s+default: trusted-publishing/);
-  });
-
-  it('hands the input to the steps through `env`, never interpolated into a script', () => {
-    expect(job === undefined ? undefined : readJobEnv(job).PUBLISH_AUTHENTICATION).toBe('${{ inputs.authentication }}');
-    for (const step of steps) {
-      expect(step.runLines.join('\n'), `step ${step.name ?? step.runLines[0]} interpolates an expression into its script`).not.toMatch(/\$\{\{\s*(inputs|github\.event\.inputs)\./);
-    }
-  });
-
-  it('writes npm-path only for trusted-publishing, and refuses an unknown value', () => {
-    const install = steps.find((step) => step.runLines.some((line) => line.includes('npm@11.21.3')));
-    const text = install?.runLines.join('\n') ?? '';
-    expect(text).toMatch(/case "\$PUBLISH_AUTHENTICATION" in\n\s*trusted-publishing\)\n(?:[^\n]*\n){0,3}[^\n]*npm-path=/);
-    expect(text).toMatch(/token-only\) ;;/);
-    expect(text).toMatch(/\*\)\n[^\n]*unknown authentication[^\n]*\n\s*exit 2/);
+    expect(on).toContain('workflow_dispatch:');
+    expect(on).not.toContain('inputs:');
   });
 
   describe('the guard, run as the publish step runs it', () => {
     const guardStart = at((line) => line.includes('npm_path=$(pnpm config get npm-path)'));
-    const guardEnd = at((line) => line.startsWith('mkdir -p "$NPM_CONFIG_LOGS_DIR"'));
+    const guardEnd = at((line) => line.includes('npm-trusted-publishing-check.mjs'));
     const guard = lines.slice(guardStart, guardEnd).join('\n');
     let bin: string;
 
@@ -387,49 +373,30 @@ describe('publish.yml wires the report to the npm that really publishes', () => 
     });
     afterEach(() => rmSync(bin, { recursive: true, force: true }));
 
-    const run = (authentication: string, npmPath?: string) =>
+    const run = (npmPath?: string) =>
       spawnSync('bash', ['-eo', 'pipefail', '-c', guard], {
         encoding: 'utf8',
         env: {
           PATH: `${bin}:${process.env.PATH ?? ''}`,
-          PUBLISH_AUTHENTICATION: authentication,
-          ...(npmPath === undefined ? {} : { FAKE_NPM_PATH: npmPath === 'npm11' ? join(bin, 'npm11') : npmPath }),
+          ...(npmPath === undefined ? {} : { FAKE_NPM_PATH: npmPath }),
         },
       });
 
-    it('is found between the token check and the publish', () => {
+    it('is found before the publish', () => {
       expect(guardStart).toBeGreaterThan(-1);
       expect(guardEnd).toBeGreaterThan(guardStart);
     });
 
-    it('passes trusted-publishing when pnpm names npm 11, and says so in one line', () => {
-      const result = run('trusted-publishing', 'npm11');
+    it('passes when pnpm names npm 11, and says so in one line', () => {
+      const result = run(join(bin, 'npm11'));
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toMatch(/^publish:packages — authentication=trusted-publishing: pnpm publishes with npm 11\.21\.3 /m);
+      expect(result.stdout).toMatch(/^publish:packages — pnpm publishes with npm 11\.21\.3 /m);
     });
 
-    it('stops trusted-publishing when pnpm would start Node\'s own npm', () => {
-      const result = run('trusted-publishing');
+    it('stops when pnpm would start Node\'s own npm', () => {
+      const result = run();
       expect(result.status).toBe(2);
       expect(result.stderr).toContain('not 11.21.3');
-    });
-
-    it('passes token-only when pnpm starts Node\'s own npm, and says so in one line', () => {
-      const result = run('token-only');
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toMatch(/^publish:packages — authentication=token-only: pnpm publishes with Node's npm \S+ \(.*\/npm\), every package with ENDORA_NPM_TOKEN$/m);
-    });
-
-    it('stops token-only when an npm-path would take pnpm elsewhere', () => {
-      const result = run('token-only', 'npm11');
-      expect(result.status).toBe(2);
-      expect(result.stderr).toContain('authentication=token-only, but pnpm has npm-path=');
-    });
-
-    it('stops on a value it does not know', () => {
-      const result = run('oidc-maybe', 'npm11');
-      expect(result.status).toBe(2);
-      expect(result.stderr).toContain("unknown authentication 'oidc-maybe'");
     });
   });
 

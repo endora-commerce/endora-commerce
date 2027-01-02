@@ -54,7 +54,7 @@ const ORG = randomUUID();
 const RETURN_CASE = '00000000-0000-4000-8000-0000000004c1';
 const SENTINELS = [ORG, '470470', '470471', '4704.70'];
 
-function harness(execute: () => Promise<unknown[]> = async () => [{ total: 0 }]) {
+function harness(execute: (sql: string) => Promise<unknown[]> = async () => [{ total: 0 }]) {
   const limit = { id: 'limit-1', organizationId: ORG, grantedAmount: '470470.00', currency: 'PLN' };
   const tx = {
     findOne: async (entity: { name: string }) => (entity.name === 'CreditLimit' ? limit : null),
@@ -108,7 +108,8 @@ describe('credit-limit audit state carries names, never values (#470)', () => {
     'credit_limit.merge_reassign (%s) records the merge and the moved ids only',
     async (part) => {
       const moved = [randomUUID(), randomUUID()];
-      const h = harness(async () => moved.map((id) => ({ id })));
+      // Nothing is owed in another currency: the read that asks answers no row.
+      const h = harness(async (sql) => (sql.includes('"loserCurrency"') ? [] : moved.map((id) => ({ id }))));
       await withSystemScope('credit limit sentinel test', () =>
         h.bus.run(
           makeCreditLimitMergeReassignCommand(part, {

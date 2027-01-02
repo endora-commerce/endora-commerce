@@ -188,7 +188,9 @@ describe('deleting a customer to whom a refund is still owed (#905)', () => {
     const dialog = await openDialog({ load });
     await confirmIn(dialog);
     fail();
-    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('returns'));
+    // Issue #3998 — the module by its translated name, not its id.
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(`(module: ${bundle('en')['returns']!['module.name']})`));
+
     expect(writes).toEqual([]);
     await userEvent.click(within(dialog).getByRole('button', { name: cu['detail.confirm.delete.anyway']! }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

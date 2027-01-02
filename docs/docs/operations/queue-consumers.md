@@ -201,6 +201,18 @@ delivery contract.
 **If no worker consumes this queue**, nothing is lost: the rows wait in the
 database and are delivered once a worker runs.
 
+### Erasure for switched-off modules — `platform.erasure-while-off`
+
+Once a day erases what switched-off modules still keep about customers whose
+accounts were anonymised. It runs only the erasure of modules that are off; a
+module that is on does this itself, so with every module on the job does nothing.
+A module that fails is logged and the others go on; the next day retries it.
+A log line saying that a write to another module's data was refused names a fault
+of that module: report it to its author.
+
+**If no worker consumes this queue**, that data stays until the module is on
+again.
+
 ### Cart abandonment sweep — `carts.abandonment.sweep`
 
 Marks active carts idle past `carts.abandonment.inactivity_minutes` as abandoned (and sends the
