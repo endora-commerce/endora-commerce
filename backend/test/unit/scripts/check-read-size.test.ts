@@ -108,21 +108,22 @@ const SPAWN_TIMEOUT_MS = 900_000;
  * files for 318 MB and `check-port-shape` 2049 for 825. What costs memory is the
  * TypeScript program, not the walk.
  *
- * Measured 2026-12-27 on a two-CPU slice of a developer box, pool of two, over
- * every recorded check: `check-port-shape` 1828 MB, `check-env-inputs` 1269 MB,
- * `check-port-catches` 1224 MB, 53 measured. The figure is a sum of each
+ * Measured 2027-01-02 in four runs on a 4 vCPU GitHub runner, pool of four:
+ * `check-port-shape` 1991, 1997, 2040 and 2049 MB; the next ones, in the run
+ * with the highest figure, were `check-entity-null-comparisons` 1831 MB and
+ * `check-env-inputs` 1420 MB, 57 measured. The figure is a sum of each
  * process's own peak — `pnpm`, the `tsx` launcher and the process holding the
  * program — so it overstates what the tree held at once, which is the side a
- * divisor may err on. The previous value, 900 MB, was a 2026-09-11 measurement
- * of per-tree PSS that the heaviest check had since outgrown by two thirds while
- * nothing said so.
+ * divisor may err on. The previous value, 2048 MB, was 12 % over a measurement
+ * of 2026-12-27 (1828 MB).
  *
- * 2048 MB is the heaviest rounded up to a power of two, about 12 % over it.
+ * 2304 MB is about 12 % over the heaviest run again. On that runner the pool
+ * stays four.
  * When the assertion above fails, re-measure from that line and raise this in
  * the merge request that grew the check; it is a measurement, not a budget, so
  * it is never raised to make room ahead of one.
  */
-const PEAK_BYTES_PER_CHECK = 2048 * 1024 * 1024;
+const PEAK_BYTES_PER_CHECK = 2304 * 1024 * 1024;
 
 /**
  * How many checks run at once — derived, never chosen.
