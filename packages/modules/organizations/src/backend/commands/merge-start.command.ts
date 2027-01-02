@@ -48,6 +48,16 @@ export interface MergeStartCommandInput {
   readonly extensions?: Readonly<Record<string, unknown>>;
 }
 
+/** An earlier merge waits for switched-off modules: the answer names them, as its translated sentence lists none. */
+function waitingForModules(details: Readonly<Record<string, unknown>> | undefined): string | null {
+  const modules = details?.['modules'];
+  if (details?.['code'] !== 'module_off' || !Array.isArray(modules)) return null;
+  return (
+    `The duplicate took over another organization earlier, and part of that merge waits for modules that are switched off: ` +
+    `${modules.join(', ')}. Switch them on, let the earlier merge finish, then merge again.`
+  );
+}
+
 export function mergeRefusalError(refusal: {
   readonly code: string;
   readonly details?: Readonly<Record<string, unknown>> | undefined;
@@ -56,7 +66,7 @@ export function mergeRefusalError(refusal: {
   return new HttpError(
     status,
     refusal.code as ErrorCode,
-    mergeIncompleteMessage(refusal) ?? 'These organizations cannot be merged.',
+    mergeIncompleteMessage(refusal) ?? waitingForModules(refusal.details) ?? 'These organizations cannot be merged.',
     refusal.details ? { ...refusal.details } : undefined,
   );
 }

@@ -338,6 +338,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   requestHeaders.set(LANGUAGE_REQUEST_HEADER, parsed.languageCode);
   requestHeaders.set(LANGUAGE_PREFIX_REQUEST_HEADER, parsed.prefix);
   requestHeaders.set('x-pathname', parsed.logicalPath);
+  if (parsed.logicalPath === OFFLINE_PATH) keepLanguageCookieOnly(request, requestHeaders);
 
   // Feature 171 — the operator's blog prefix of this language, mapped onto the
   // fixed `app/blog` route; `/blog` and a former prefix move to the current one.

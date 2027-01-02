@@ -2251,8 +2251,9 @@ Jak operator scala organizacje, śledzi scalanie i je wznawia w panelu administr
   (`RECORD_MERGE_RECORD_UNAVAILABLE`), podobnie jak para, której rekord bierze udział w innym
   trwającym scalaniu (`RECORD_MERGE_ALREADY_RUNNING`). Tak samo jest z duplikatem, który
   wchłonął inną organizację w scalaniu, którego część dla wyłączonego modułu nie została jeszcze
-  nadrobiona (`RECORD_MERGE_ALREADY_RUNNING`, z identyfikatorem tamtego scalania): najpierw
-  włącz ten moduł.
+  nadrobiona (`RECORD_MERGE_ALREADY_RUNNING`, z identyfikatorem tamtego scalania
+  i modułami w `details.modules`): włącz ten moduł, poczekaj, aż tamto scalanie się zakończy,
+  i dopiero wtedy scal.
 
 ### API panelu administracyjnego {#merge-admin-api}
 

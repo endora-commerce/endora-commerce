@@ -344,7 +344,7 @@ export const manifest = defineModuleManifest({
     // (`ORGANIZATION_MERGE_*`) are the host's.
     { code: 'RECORD_MERGE_SAME_RECORD' },
     { code: 'RECORD_MERGE_RECORD_UNAVAILABLE' },
-    { code: 'RECORD_MERGE_ALREADY_RUNNING' },
+    { code: 'RECORD_MERGE_ALREADY_RUNNING', tokens: ['module_off'] },
     { code: 'RECORD_MERGE_PARTICIPATION_INCOMPLETE' },
     { code: 'RECORD_MERGE_PARTICIPANT_CONFLICT' },
     { code: 'RECORD_MERGE_BUSY' },

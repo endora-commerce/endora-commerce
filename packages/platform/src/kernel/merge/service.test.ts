@@ -38,6 +38,8 @@ function service(options: {
   /** Participants that answer `countsNarrowedFor`, and what; every question is logged in `asked`. */
   narrowsRecordFor?: ReadonlyMap<string, boolean>;
   asked?: string[];
+  /** The modules with an open step in an earlier merge into the loser. */
+  openSteps?: string[];
 }) {
   const participant = (moduleId: string, conflict?: { code: string; resolution: string }): MergeParticipant<'organization'> => ({
     host: 'organization',
@@ -92,7 +94,7 @@ function service(options: {
       declared('crm'),
     ]),
   });
-  const em = { fork: () => em, findOne: async () => null, execute: async () => [] } as unknown as EntityManager;
+  const em = { fork: () => em, findOne: async () => null, execute: async () => (options.openSteps ? [{ id: 'earlier', module_ids: options.openSteps }] : []) } as unknown as EntityManager;
   return new PlatformRecordMergeService({
     emFactory: () => em,
     registry,
@@ -138,6 +140,21 @@ describe('PlatformRecordMergeService.preview', () => {
     expect(preview.participants.map((p) => p.moduleId)).toEqual(['organizations', 'carts']);
     expect(preview.incomplete).toEqual([]);
     expect(preview.refusals).toEqual([]);
+  });
+
+  it('names the switched-off modules an earlier merge waits for, and none when it waits for no such module', async () => {
+    const refusalsWith = async (openSteps: string[]) =>
+      (
+        await service({ present: new Set(['organizations', 'carts']), called: [], openSteps }).preview(
+          'organization',
+          '00000000-0000-4000-8000-0000000000e1',
+          '00000000-0000-4000-8000-0000000000e2',
+        )
+      ).refusals;
+    expect(await refusalsWith(['carts', 'crm', 'orders'])).toEqual([
+      { code: 'RECORD_MERGE_ALREADY_RUNNING', details: { mergeId: 'earlier', code: 'module_off', modules: ['crm', 'orders'] } },
+    ]);
+    expect(await refusalsWith(['carts'])).toEqual([{ code: 'RECORD_MERGE_ALREADY_RUNNING', details: { mergeId: 'earlier' } }]);
   });
 
   it('forwards a viewer to every participant and never to the host (issue #2071)', async () => {

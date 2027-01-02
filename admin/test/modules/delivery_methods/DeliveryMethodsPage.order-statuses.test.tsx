@@ -142,7 +142,8 @@ describe('delivery methods — order statuses by their names (#3976)', () => {
   it('shows a stored status the shop deleted as deleted, with a warning, and marks the method in the list', async () => {
     await mount('en');
     await waitFor(() => expect(screen.getByText('legacy')).toBeInTheDocument());
-    expect(within(rowOf('legacy')).getByText('Uses a deleted order status')).toBeInTheDocument();
+    // In the first cell, which a narrow screen shows without scrolling the table.
+    expect(within(within(rowOf('legacy')).getAllByRole('cell')[0]!).getByText('Uses a deleted order status')).toBeInTheDocument();
     expect(within(rowOf('courier')).queryByText('Uses a deleted order status')).toBeNull();
 
     const dialog = await openEdit('legacy');

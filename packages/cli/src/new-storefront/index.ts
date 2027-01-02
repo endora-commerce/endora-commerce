@@ -505,9 +505,8 @@ function nextSteps(
           } there. `}Nothing in it was invented — a generated secret is named in the ` +
         `\`[inputs] resolved:\` line above and its value is in the file, never on your screen.`
       : `set ${unanswered.join(' and ')} (and the rest of ${ENV_EXAMPLE_FILE}) to the ` +
-        `backend this storefront talks to. Its fetchers fall back to a compiled-in address when ` +
-        `the environment names none, so an instance that sets none of them talks to that ` +
-        `address rather than refusing.${baked.length === 0 ? '' : ` Next inlines ${baked.join(
+        `backend this storefront talks to. None of them has a built-in default: while one is ` +
+        `missing, the storefront refuses and names it.${baked.length === 0 ? '' : ` Next inlines ${baked.join(
           ' and ',
         )} into the browser bundle at build time, so set ${
           baked.length === 1 ? 'it' : 'them'

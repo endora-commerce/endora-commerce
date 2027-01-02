@@ -101,6 +101,9 @@ function conflict(code: ErrorCode, message: string, details?: Record<string, unk
   return new HttpError(409, code, message, details);
 }
 
+/** The `details` of a refusal because of an earlier merge: its id and, where it waits for modules that are off, which. */
+type UnfinishedMerge = { mergeId: string; code?: 'module_off'; modules?: string[] };
+
 /**
  * A completed merge into `recordId` that still has a step to catch up — a
  * deferred, failed or trailing one (D-299). Its record may not be merged away:
@@ -108,14 +111,23 @@ function conflict(code: ErrorCode, message: string, details?: Record<string, unk
  * which every later write refuses. Its locks are gone, so the lock check does
  * not see it.
  */
-async function unfinishedMergeInto(em: EntityManager, hostType: RecordMergeHostType, recordId: string): Promise<string | null> {
-  const [row] = await em.execute<{ id: string }[]>(
-    `select m."id" from "record_merges" m where m."host_type" = ? and m."survivor_id" = ? and m."state" = 'completed' ` +
+async function unfinishedMergeInto(
+  em: EntityManager,
+  hostType: RecordMergeHostType,
+  recordId: string,
+  isPresent: (moduleId: string) => boolean,
+): Promise<UnfinishedMerge | null> {
+  const [row] = await em.execute<{ id: string; module_ids: string[] }[]>(
+    `select m."id", array(select distinct w."module_id" from "record_merge_steps" w where w."merge_id" = m."id" ` +
+      `and w."state" <> 'done' order by w."module_id") as "module_ids" from "record_merges" m where m."host_type" = ? and m."survivor_id" = ? and m."state" = 'completed' ` +
       `and exists (select 1 from "record_merge_steps" s where s."merge_id" = m."id" and s."state" <> 'done') ` +
       `order by m."started_at" limit 1`,
     [hostType, recordId],
   );
-  return row?.id ?? null;
+  if (row === undefined) return null;
+  const modules = row.module_ids.filter((moduleId) => !isPresent(moduleId));
+  // `code` picks the sentence that says which modules to switch on; without it the merge is at work, or needs attention.
+  return modules.length === 0 ? { mergeId: row.id } : { mergeId: row.id, code: 'module_off', modules };
 }
 
 export class PlatformRecordMergeService implements RecordMergeService {
@@ -126,11 +138,13 @@ export class PlatformRecordMergeService implements RecordMergeService {
     if (host === undefined) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, `No module hosts merges of ${input.hostType}.`);
     }
-    const unfinished = await unfinishedMergeInto(em, input.hostType, input.loserId);
+    const unfinished = await unfinishedMergeInto(em, input.hostType, input.loserId, this.deps.isPresent);
     if (unfinished !== null) {
-      throw conflict(ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, 'An earlier merge into this record still has a step to catch up.', {
-        mergeId: unfinished,
-      });
+      throw conflict(
+        ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING,
+        'An earlier merge into this record still has a step to catch up.',
+        unfinished,
+      );
     }
     const merge = em.create(RecordMerge, {
       ...(input.mergeId !== undefined ? { id: input.mergeId } : {}),
@@ -275,8 +289,8 @@ export class PlatformRecordMergeService implements RecordMergeService {
     const lock = await lockEm.findOne(RecordMergeLock, { hostType, recordId: { $in: [survivorId, loserId] } });
     if (lock !== null) refusals.push({ code: ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, details: { mergeId: lock.mergeId } });
     else {
-      const unfinished = await unfinishedMergeInto(lockEm, hostType, loserId);
-      if (unfinished !== null) refusals.push({ code: ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, details: { mergeId: unfinished } });
+      const unfinished = await unfinishedMergeInto(lockEm, hostType, loserId, this.deps.isPresent);
+      if (unfinished !== null) refusals.push({ code: ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, details: unfinished });
     }
 
     const participants: RecordMergePreview['participants'][number][] = [];
