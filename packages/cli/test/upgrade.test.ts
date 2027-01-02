@@ -181,7 +181,7 @@ function registry(versions: readonly string[], missing: readonly string[] = []):
 }
 
 /** A registry whose packages need no library at all. */
-const NO_PEERS: RegistryPeers = async () => ({});
+const NO_PEERS: RegistryPeers = async () => ({ peers: {}, optional: [] });
 
 /** A runner that records and answers 0, or the given code for one step. */
 function recorder(fail?: { id: UpgradeStep['id']; code: number }): {
@@ -726,7 +726,8 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
     );
   }
 
-  const peersAt = (peers: Record<string, string>): RegistryPeers => async (name) => (name === SETTINGS ? peers : {});
+  const peersAt = (peers: Record<string, string>, optional: readonly string[] = []): RegistryPeers => async (name) =>
+    name === SETTINGS ? { peers, optional } : { peers: {}, optional: [] };
 
   function upgrade(t: Tree, peers: Record<string, string>, over: Partial<Parameters<typeof runUpgrade>[0]> = {}) {
     const runner = recorder();
@@ -801,6 +802,88 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
       `${file} holds web-push at \`^3.6.0\` under \`${where}\`, and ${SETTINGS} needs \`^4\`. Change that entry to \`^4\`, then run \`pnpm run upgrade\`.`,
     );
     expect(ran).toEqual([]);
+  });
+
+  describe('an override below the range of a peer the release marks optional', () => {
+    const held = (t: Tree): void => {
+      const file = join(t.instance, 'pnpm-workspace.yaml');
+      write(file, `${read(file)}\noverrides:\n  web-push: ^3.6.0\n`);
+    };
+    const optional = { registryPeers: peersAt({ 'web-push': '^4', sharp: '^0' }, ['web-push']) };
+
+    it('stops nothing while the instance does not use the library', async () => {
+      const t = tree({ storefront: false });
+      held(t);
+      write(join(t.instance, 'pnpm-lock.yaml'), locked('0.1.0', { 'web-push': '^3' }, { sharp: '0.35.6' }));
+      expect((await upgrade(t, {}, optional).result).exitCode).toBe(0);
+    });
+
+    it('is refused when a package of the release was given the library', async () => {
+      const t = tree({ storefront: false });
+      held(t);
+      write(join(t.instance, 'pnpm-lock.yaml'), locked('0.1.0', { 'web-push': '^3' }, { 'web-push': '3.6.7' }));
+      await expect(upgrade(t, {}, optional).result).rejects.toThrow('holds web-push at `^3.6.0`');
+    });
+
+    it('is refused when the instance declares the library', async () => {
+      const t = tree({ storefront: false });
+      held(t);
+      const file = join(t.instance, 'package.json');
+      const own = JSON.parse(read(file)) as { devDependencies: Record<string, string> };
+      own.devDependencies['web-push'] = '^4';
+      write(file, json(own));
+      await expect(upgrade(t, {}, optional).result).rejects.toThrow('holds web-push at `^3.6.0`');
+    });
+
+    it('is not asked about by `--finish` either, which reads the mark from the lockfile', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      held(t);
+      const lock = (sharp: string): string =>
+        locked('0.2.0', { 'web-push': '^4', sharp: '^1' }, { sharp }).replace(
+          "      'sharp': ^1\n", "      'sharp': ^1\n    peerDependenciesMeta:\n      web-push:\n        optional: true\n");
+      write(join(t.instance, 'pnpm-lock.yaml'), lock('0.35.6'));
+      const ran: string[] = [];
+      const result = await runUpgradeFinish({
+        cwd: t.instance,
+        releaseIndexFile: t.index,
+        run: async (step) => {
+          ran.push(step.command);
+          if (step.id === 'install') write(join(t.instance, 'pnpm-lock.yaml'), lock('1.0.0'));
+          return 0;
+        },
+      });
+      expect(result.exitCode).toBe(0);
+      expect(ran).toEqual(['pnpm install', 'pnpm run setup']);
+    });
+  });
+
+  describe('a lockfile pnpm 8 or older wrote', () => {
+    // Its keys start with `/` and it has no `snapshots:`, so nothing in it can be judged.
+    const old = `lockfileVersion: '6.0'\n\npackages:\n\n  /${SETTINGS}@0.2.0(web-push@3.6.7):\n    resolution: {integrity: sha512-x}\n`;
+    const says = (file: string): string =>
+      `${file} has lockfileVersion 6.0, which pnpm 8 or older writes. It does not say which libraries the packages were given.`;
+
+    it.each(['instance', 'storefront'] as const)('is refused in the %s before anything is written', async (which) => {
+      const t = tree();
+      const file = join(t[which], 'pnpm-lock.yaml');
+      write(file, old);
+      const before = read(join(t.instance, 'package.json'));
+      const { result, ran } = upgrade(t, {});
+      await expect(result).rejects.toThrow(says(file));
+      expect(read(join(t.instance, 'package.json'))).toBe(before);
+      expect(ran).toEqual([]);
+    });
+
+    it('stops `--finish` before the build and the migrations', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      const file = join(t.instance, 'pnpm-lock.yaml');
+      write(file, old);
+      const runner = recorder();
+      const result = await runUpgradeFinish({ cwd: t.instance, releaseIndexFile: t.index, run: runner.run });
+      expect(result.exitCode).toBe(1);
+      expect(result.lines.join('\n')).toContain(says(file));
+      expect(runner.ran).toEqual([]);
+    });
   });
 
   it('is not up to date while the install it pruned for has not gone through', async () => {

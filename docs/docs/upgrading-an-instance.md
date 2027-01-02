@@ -105,6 +105,9 @@ later one. From release `0.119.0` the command takes care of that:
 - **A library one of your `package.json` files declares too low** stops the upgrade before anything
   is written. The message names the file, the range and the command that corrects it. The same goes
   for an entry in `overrides` or in a pnpm catalog that holds the library back.
+- **A `pnpm-lock.yaml` written by pnpm 8 or older** stops the upgrade too, because it does not say which
+  libraries are installed. Run `pnpm install` with pnpm 9 or later, which keeps the versions, and
+  upgrade again.
 - The installed libraries are checked once more after `pnpm install`, **before** the build and the
   migrations. If one is still too old, the upgrade stops there and the database is not changed.
 

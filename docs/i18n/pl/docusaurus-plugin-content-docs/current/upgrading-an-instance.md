@@ -109,6 +109,9 @@ wydanie potrzebuje późniejszej. Od wydania `0.119.0` polecenie się tym zajmuj
   aktualizację, zanim cokolwiek zostanie zapisane. Komunikat podaje plik, zakres i polecenie, które
   to poprawia. Tak samo jest z wpisem w `overrides` albo w katalogu pnpm, który trzyma bibliotekę
   w starszej wersji.
+- **Plik `pnpm-lock.yaml` zapisany przez pnpm 8 lub starszy** też zatrzymuje aktualizację, bo nie mówi,
+  które biblioteki są zainstalowane. Uruchom `pnpm install` w pnpm 9 lub nowszym, który zachowa
+  wersje, i zaktualizuj jeszcze raz.
 - Zainstalowane biblioteki są sprawdzane jeszcze raz po `pnpm install`, **przed** budowaniem
   i migracjami. Jeśli któraś nadal jest za stara, aktualizacja zatrzymuje się w tym miejscu, a baza
   danych pozostaje bez zmian.

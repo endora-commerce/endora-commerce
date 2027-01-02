@@ -72,7 +72,17 @@ import {
   parseReleaseIndex,
   rewriteRange,
 } from '../lib/release-index.js';
-import { askedPeers, lockedPackages, stalePeers, type LockedPackage, type PeerRanges, type StalePeer } from '../lib/lockfile-peers.js';
+import {
+  askedPeers,
+  lockedPackages,
+  oldLockfileVersion,
+  stalePeers,
+  type DeclaredPeers,
+  type LockedPackage,
+  type PeerAsk,
+  type PeerRanges,
+  type StalePeer,
+} from '../lib/lockfile-peers.js';
 import { catalogPin, pnpmPins, type PnpmPin } from '../lib/pnpm-pins.js';
 import { compareVersions, plainRange, reaches } from '../lib/version-range.js';
 import { workspaceGlobs } from '../new-module/host.js';
@@ -106,7 +116,7 @@ export type DeclaredRanges = Readonly<Record<string, string>>;
 export type RegistryRanges = (name: string, version: string) => Promise<DeclaredRanges | null>;
 
 /** The peers `name@version` declares in the registry, or `null` when it could not be read. */
-export type RegistryPeers = (name: string, version: string) => Promise<PeerRanges | null>;
+export type RegistryPeers = (name: string, version: string) => Promise<DeclaredPeers | null>;
 
 /** One command of the run. Data, so a test asserts the list rather than a shell. */
 export interface UpgradeStep {
@@ -452,7 +462,15 @@ function pnpmRegistry(cwd: string): {
     ranges: async (name, version) => declaredRangesOf(await manifest(`${name}@${version}`)),
     peers: async (name, version) => {
       const answer = await manifest(`${name}@${version}`);
-      return answer === null ? null : ((answer as { peerDependencies?: PeerRanges }).peerDependencies ?? {});
+      if (answer === null) return null;
+      const { peerDependencies, peerDependenciesMeta } = answer as {
+        peerDependencies?: PeerRanges;
+        peerDependenciesMeta?: Readonly<Record<string, { optional?: boolean }>>;
+      };
+      return {
+        peers: peerDependencies ?? {},
+        optional: Object.entries(peerDependenciesMeta ?? {}).flatMap(([peer, meta]) => (meta.optional === true ? [peer] : [])),
+      };
     },
   };
 }
@@ -537,12 +555,12 @@ async function targetPeers(
   to: string,
   registry: RegistryPeers,
   declared: ReadonlySet<string>,
-): Promise<readonly { readonly name: string; readonly peers: PeerRanges }[]> {
+): Promise<readonly PeerAsk[]> {
   const answers = await bounded([...names].sort(), 8, async (name) => {
     const held = locked.find((entry) => entry.name === name && entry.version === to);
-    return { name, peers: held?.peers ?? (await registry(name, to)) };
+    return { name, declares: held ?? (await registry(name, to)) };
   });
-  const silent = answers.filter(({ name, peers }) => peers === null && declared.has(name));
+  const silent = answers.filter(({ name, declares }) => declares === null && declared.has(name));
   if (silent.length > 0) {
     throw new UpgradeHostError(
       `the registry did not answer which libraries ${silent.map(({ name }) => `${name}@${to}`).join(', ')} ` +
@@ -550,7 +568,9 @@ async function targetPeers(
     );
   }
   // One that is only in the lockfile and has no such version left the release.
-  return answers.flatMap(({ name, peers }) => (peers === null ? [] : [{ name, peers }]));
+  return answers.flatMap(({ name, declares }) =>
+    declares === null ? [] : [{ name, peers: declares.peers, optional: declares.optional }],
+  );
 }
 
 /**
@@ -583,15 +603,35 @@ function pkgSet(field: string, name: string, range: string): string {
   return `pnpm pkg set "${field}.${name}=${range}"`;
 }
 
-/** A refusal for each range the instance declares that cannot give what the release needs. */
+/** What to do about a lockfile whose format says too little to judge it, or `null`. */
+function unreadableLockfile(file: string, text: string, again: string): string | null {
+  const version = oldLockfileVersion(text);
+  if (version === null) return null;
+  return (
+    `${file} has lockfileVersion ${version}, which pnpm 8 or older writes. It does not say which libraries the ` +
+    `packages were given. In ${dirname(file)} run \`pnpm install\` with pnpm 9 or later, which rewrites the file ` +
+    `and keeps the versions, then \`${again}\`.`
+  );
+}
+
+/**
+ * A refusal for each range the instance declares that cannot give what the release needs. An
+ * optional peer is asked about only where the instance has the library: one it does without
+ * may stay in an `overrides` entry at any version.
+ */
 function declaredTooLow(
   plans: readonly ManifestText[],
-  asks: readonly { readonly name: string; readonly peers: PeerRanges }[],
+  locked: readonly LockedPackage[],
+  asks: readonly PeerAsk[],
   release: ReadonlySet<string>,
   rootDir: string,
   again: string,
 ): readonly string[] {
-  const asked = askedPeers(asks, release);
+  const used = new Set([
+    ...locked.flatMap((entry) => Object.keys(entry.resolved)),
+    ...plans.flatMap((plan) => ownEntries(plan).map(({ name }) => name)),
+  ]);
+  const asked = askedPeers(asks, release, used);
   const pins = pnpmPins(rootDir);
   const held = new Set<string>();
   for (const pin of pins) {
@@ -809,6 +849,11 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
 
   const conflicts: string[] = [];
   const owed = new Set<FilePlan['tree']>();
+  for (const plan of files) {
+    const unreadable = plan.file.endsWith('pnpm-lock.yaml') ? unreadableLockfile(plan.file, plan.before, 'pnpm run upgrade') : null;
+    if (unreadable !== null) conflicts.push(unreadable);
+  }
+  if (conflicts.length > 0) throw refusal(conflicts);
   for (const { tree, dir } of trees) {
     const at = files.findIndex((plan) => plan.file === join(dir, 'pnpm-lock.yaml'));
     const locked = at === -1 ? [] : lockedPackages(files[at]!.before, release);
@@ -822,7 +867,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
           declared,
         )
       : locked;
-    conflicts.push(...declaredTooLow(files.filter((plan) => plan.tree === tree), asks, release, dir, 'pnpm run upgrade'));
+    conflicts.push(...declaredTooLow(files.filter((plan) => plan.tree === tree), locked, asks, release, dir, 'pnpm run upgrade'));
     if (at === -1) continue;
     if (installOwed(dir, locked, release)) owed.add(tree);
     const plan = files[at]!;
@@ -1052,6 +1097,8 @@ async function settlePeers(
   };
 
   const before = readText(lockfile);
+  const unreadable = unreadableLockfile(lockfile, before, again);
+  if (unreadable !== null) return stop([unreadable]);
   const locked = lockedPackages(before, release);
   const stale = stalePeers(locked, locked, release);
   if (stale.length === 0 && !installOwed(instanceDir, locked, release)) return true;
@@ -1059,7 +1106,7 @@ async function settlePeers(
     const file = join(dir, 'package.json');
     return { file, after: readText(file) };
   });
-  const conflicts = declaredTooLow(manifests, locked, release, instanceDir, again);
+  const conflicts = declaredTooLow(manifests, locked, locked, release, instanceDir, again);
   if (conflicts.length > 0) return stop(conflicts);
   for (const peer of stale) say(`  ${peer.name} ${peer.version} → ${peer.wanted} — what ${peer.by} needs`);
   if (stale.length === 0) say('  an earlier install did not go through, so it runs again');
