@@ -32,6 +32,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `_i18n` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `_lifecycle` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `admin_roles` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `audit_logs` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `credentials` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
